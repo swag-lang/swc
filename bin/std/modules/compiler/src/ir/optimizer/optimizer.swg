@@ -34,6 +34,7 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full)
 
     var optimizer: Optimizer
     optimizer.calls.build(module)
+    optimizer.evaluator.start(module)
     for function in optimizer.calls.order
     {
         optimizer.optimizeFunction(module, function, level)
@@ -44,6 +45,7 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full)
 internal struct Optimizer
 {
     calls:     CallOrder
+    evaluator: CallEvaluator
     inliner:   Inliner
     graph:     FlowGraph
     cfg:       CfgSimplifier
@@ -70,6 +72,7 @@ internal impl Optimizer
         .separateArguments(function)
         if level == .Full
         {
+            discard .evaluator.run(module, function)
             discard .inliner.run(module, index, ref .calls)
         }
 
@@ -81,6 +84,11 @@ internal impl Optimizer
         }
 
         .numberValues(module, function)
+
+        if level == .Full and .evaluator.run(module, function)
+        {
+            .numberValues(module, function)
+        }
 
         if level == .Full and .calls.isRecursive[index] and .recursion.run(function, index)
         {

@@ -2254,9 +2254,13 @@ private impl Body
             return
         }
 
-        let at   = .values[compare.a].lastDef - 1
-        if not mask or
-           mask.op != .And or
+        if not mask
+        {
+            return
+        }
+
+        let at = .values[compare.a].lastDef - 1
+        if mask.op != .And or
            mask.type != compare.type or
            mask.flags & .MemB or
            at < first or
@@ -2339,9 +2343,13 @@ private impl Body
         }
 
         let load = .onlyDef(compare.a)
-        let at   = .values[compare.a].lastDef - 1
-        if not load or
-           load.op != .Load or
+        if not load
+        {
+            return
+        }
+
+        let at = .values[compare.a].lastDef - 1
+        if load.op != .Load or
            load.type != compare.type or
            at < first or
            at > user or

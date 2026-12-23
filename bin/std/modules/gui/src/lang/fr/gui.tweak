@@ -88,9 +88,9 @@ lens_Examples    Exemples
 lens_NeedsArguments Arguments requis
 lens_Unavailable Indisponible : %
 lens_UnclosedQuote  Guillemet non fermé
-lens_UnknownOption  Option inconnue %
+lens_UnknownOption  Argument inconnu %
 lens_InvalidValue  Valeur invalide %
-lens_AmbiguousOption  Option ambiguë %
+lens_AmbiguousOption  Argument ambigu %
 lens_TypeNumber  nombre
 lens_TypeText  texte
 lens_CommandUnavailable  Cette commande n'est plus disponible

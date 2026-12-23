@@ -22,7 +22,7 @@ using Core, Gui, Pixel
     let strip    = tabs.presentation
     let lastId   = tabs.items[2].tabId
     let initialX = strip.painted[0].rect.x
-    workspace.activeDocument().sendCommandEvent(TabCommands.Close, ["--tab=2"])
+    workspace.activeDocument().sendCommandEvent(TabCommands.Close, ["tab: 2"])
     Swag.require(tabs.items.count == 2 and tabs.items[1].tabId == lastId and strip.progress < 1)
     let finalX = tabs.position.x + tabs.items[0].rect.x
     host.advanceAnimations(tabs.themeMetrics().motion_LeaveSeconds * 0.5)

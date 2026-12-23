@@ -41,9 +41,13 @@ struct HlodReservation
 
 private var g_MountId: u64 = 1
 
-private struct WorldPackArguments
+// Arguments of [[Prism.WorldStreaming.MountPack]].
+struct WorldPackArguments
 {
-    path: String
+    public
+    {
+        path: String     // Path of the world pack file.
+    }
 }
 
 private struct DetailFade
@@ -128,7 +132,8 @@ impl WorldStreaming
         name: "prism.worldStreaming.mountPack",
         title: "Mount World Pack",
         description: "Open and mount a world pack without prefetching its cells.",
-        argumentHelp: "Pass --path with the path to the world pack file.",
+        argumentHelp: "Pass path: with the path to the world pack file.",
+        argumentType: WorldPackArguments,
         argumentRequired: true}
 
     // Reserves space for future mounts and returns the accepted [[Prism.HlodReservation]].
@@ -136,7 +141,8 @@ impl WorldStreaming
         name: "prism.worldStreaming.reserveHlod",
         title: "Reserve HLOD Catalog Space",
         description: "Grow the catalog ahead of time without registering meshes.",
-        argumentHelp: "Pass --meshes and --primitives as additional positive entry counts.",
+        argumentHelp: "Pass meshes: and primitives: with additional positive entry counts.",
+        argumentType: HlodReservation,
         argumentRequired: true}
 
     // Reads a snapshot of [[Prism.VulkanDeviceStats]] for the renderer's device.
@@ -178,7 +184,7 @@ impl WorldStreaming
             {spec: MountPack, invoke: func|cells = me|(_, arguments, receive) fail
                 {
                     var input: WorldPackArguments
-                    discard try CommandLine.parse(ref input, arguments)
+                    discard try Commands.parse(ref input, arguments)
                     if input.path.isEmpty()
                     {
                         fail Errors.BadParameterError{"Mounting a world pack requires its path"}
@@ -194,7 +200,7 @@ impl WorldStreaming
             {spec: ReserveHlod, invoke: func|cells = me|(_, arguments, receive) fail
                 {
                     var input: HlodReservation
-                    discard try CommandLine.parse(ref input, arguments)
+                    discard try Commands.parse(ref input, arguments)
                     try cells.reserveHlod(input.meshes, input.primitives)
                     if receive
                     {

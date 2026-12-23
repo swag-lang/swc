@@ -148,13 +148,13 @@ impl Panel
 
     private mtd addGlyphLink(page: *DetailPage, glyph: u32, value: string)
     {
-        let argument = Format.toString("--glyph=%", glyph)
+        let argument = Format.toString("glyph: %", glyph)
         page.addLink(.glyphLabel(glyph), value, "scope.font.glyph.inspect", argument)
     }
 
     private mtd addNameLink(page: *DetailPage, label: string, name: UnicodeName)
     {
-        let argument = Format.toString(name.isScript ? "--script=%" : "--block=%", name.text())
+        let argument = Format.toString(name.isScript ? "script: %" : "block: %", name.text())
         page.addLink(label, name.text(), "scope.font.coverage", argument)
     }
 
@@ -174,7 +174,7 @@ impl Panel
             page.addHeading(strings.ui_Characters)
             for character in glyph.characters
             {
-                page.addLink(codeText(cast(u32, character)), "", "scope.font.showCharacter", Format.toString("--position=%", codeText(cast(u32, character))))
+                page.addLink(codeText(cast(u32, character)), "", "scope.font.showCharacter", Format.toString("position: %", codeText(cast(u32, character))))
             }
 
             let first  = cast(u32, glyph.characters[0])
@@ -343,7 +343,7 @@ impl Panel
         }
         else
         {
-            page.addLink(strings.ui_SharedGlyphs, Format.toString("%", coverage.aliases.count), "scope.font.coverage", "--aliases")
+            page.addLink(strings.ui_SharedGlyphs, Format.toString("%", coverage.aliases.count), "scope.font.coverage", "aliases: true")
         }
 
         if coverage.unassigned
@@ -366,14 +366,14 @@ impl Panel
         for entry, index in coverage.blocks where entry.mapped
         {
             let block = ref UnicodeBlocks[index]
-            page.addLink(block.name, Format.toString(strings.ui_CountOf, entry.mapped, block.assigned), "scope.font.coverage", Format.toString("--block=%", block.name))
+            page.addLink(block.name, Format.toString(strings.ui_CountOf, entry.mapped, block.assigned), "scope.font.coverage", Format.toString("block: %", block.name))
         }
 
         page.addHeading(strings.ui_Scripts)
         for entry, index in coverage.scripts where entry.mapped
         {
             let name = UnicodeScripts[index]
-            page.addLink(name, Format.toString(strings.ui_CountOf, entry.mapped, scriptSize(cast(u32, index))), "scope.font.coverage", Format.toString("--script=%", name))
+            page.addLink(name, Format.toString(strings.ui_CountOf, entry.mapped, scriptSize(cast(u32, index))), "scope.font.coverage", Format.toString("script: %", name))
         }
     }
 
@@ -419,7 +419,7 @@ impl Panel
         page.addReading(strings.ui_Covered, Format.toString(strings.ui_CountOf, entry.mapped, assigned))
         if entry.mapped
         {
-            page.addLink(strings.ui_ShowInMap, codeText(cast(u32, entry.first)), "scope.font.showRange", Format.toString(name.isScript ? "--script=%" : "--block=%", name.text()))
+            page.addLink(strings.ui_ShowInMap, codeText(cast(u32, entry.first)), "scope.font.showRange", Format.toString(name.isScript ? "script: %" : "block: %", name.text()))
         }
 
         .describeRuns(page, runs.toSlice())
@@ -439,7 +439,7 @@ impl Panel
                 .addGlyphLink(page, glyph, codeText(cast(u32, .document.glyphCharacters[glyph])))
             }
 
-            page.addLink("", codeText(cast(u32, shared.character)), "scope.font.showCharacter", Format.toString("--position=%", codeText(cast(u32, shared.character))))
+            page.addLink("", codeText(cast(u32, shared.character)), "scope.font.showCharacter", Format.toString("position: %", codeText(cast(u32, shared.character))))
         }
     }
 
@@ -662,7 +662,7 @@ impl Panel
     private mtd inspect(arguments: [..] const string)
     {
         var options: GlyphOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if options.glyph != NoGlyph
         {
             .inspectGlyph(options.glyph)
@@ -711,7 +711,7 @@ impl Panel
     private mtd showCoverage(arguments: [..] const string)
     {
         var options: CoverageOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if options.aliases
         {
             .showDetailSubject({kind: .Aliases})
@@ -734,7 +734,7 @@ impl Panel
     private mtd showUnicodeName(arguments: [..] const string)
     {
         var options: RangeOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if options.block.isEmpty() and options.script.isEmpty()
         {
             .showRangeMenu()
@@ -761,7 +761,7 @@ impl Panel
     private mtd showMissing(arguments: [..] const string)
     {
         var options: MissingOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if not options.range.isEmpty()
         {
             let range = parseCharacterRun(options.range)
@@ -799,11 +799,11 @@ impl Panel
         let strings = texts()
         let ready   = .document != null
         let open    = .detail.kind != .None
-        entries.addArgumentCommand("scope.font.glyph.inspect", strings.ui_InspectGlyph, .Information, func|view = me|(args) { view.inspect(args) }, disabled: not ready, argumentHelp: "Use --glyph with a glyph index, or --character with a character or its U+ code point. Without them the marked character is inspected.", argumentType: GlyphOptions)
-        entries.addArgumentCommand("scope.font.coverage", strings.ui_UnicodeCoverage, .Information, func|view = me|(args) { view.showCoverage(args) }, disabled: not ready, argumentHelp: "Use --block or --script with a Unicode name to list what the font lacks of it, or --aliases for the characters sharing a glyph.", argumentType: CoverageOptions)
-        entries.addArgumentCommand("scope.font.missing", strings.ui_MissingInSample, .Information, func|view = me|(args) { view.showMissing(args) }, disabled: not ready, argumentHelp: "Use --text with a text, --clipboard for the clipboard text, or --range with an interval such as U+0600-U+06FF. Without them the sample text is checked.", argumentType: MissingOptions)
-        entries.addInvocation("scope.font.missing", ["--clipboard"], strings.ui_MissingInClipboard, .Information, disabled: not ready)
-        entries.addArgumentCommand("scope.font.showRange", strings.ui_CharacterRange, .GoTo, func|view = me|(args) { view.showUnicodeName(args) }, disabled: not ready, list: false, argumentHelp: "Use --block or --script with a Unicode name.", argumentType: RangeOptions)
+        entries.addArgumentCommand("scope.font.glyph.inspect", strings.ui_InspectGlyph, .Information, func|view = me|(args) { view.inspect(args) }, disabled: not ready, argumentHelp: "Use glyph: with a glyph index, or character: with a character or its U+ code point. Without them the marked character is inspected.", argumentType: GlyphOptions)
+        entries.addArgumentCommand("scope.font.coverage", strings.ui_UnicodeCoverage, .Information, func|view = me|(args) { view.showCoverage(args) }, disabled: not ready, argumentHelp: "Use block: or script: with a Unicode name to list what the font lacks of it, or aliases: for the characters sharing a glyph.", argumentType: CoverageOptions)
+        entries.addArgumentCommand("scope.font.missing", strings.ui_MissingInSample, .Information, func|view = me|(args) { view.showMissing(args) }, disabled: not ready, argumentHelp: "Use text: with a text, clipboard: for the clipboard text, or range: with an interval such as U+0600-U+06FF. Without them the sample text is checked.", argumentType: MissingOptions)
+        entries.addInvocation("scope.font.missing", ["clipboard: true"], strings.ui_MissingInClipboard, .Information, disabled: not ready)
+        entries.addArgumentCommand("scope.font.showRange", strings.ui_CharacterRange, .GoTo, func|view = me|(args) { view.showUnicodeName(args) }, disabled: not ready, list: false, argumentHelp: "Use block: or script: with a Unicode name.", argumentType: RangeOptions)
         if open or entries.requestedId.count
         {
             entries.add(strings.ui_CopyReadings, .Copy, func|view = me|() { view.copyDetails() }, disabled: not open, bindId: "scope.font.details.copy")
@@ -820,7 +820,7 @@ impl Panel
         if glyph < .document.face!.glyphCount
         {
             let name     = .document.face.glyphName(glyph)
-            let argument = Format.toString("--glyph=%", glyph)
+            let argument = Format.toString("glyph: %", glyph)
             entries.addInvocation("scope.font.glyph.inspect", [argument.toString()], Format.toString(strings.ui_InspectGlyphNamed, name ? String.from(name) : Format.toString("%", glyph)), .Information, answered: true)
         }
 
@@ -857,7 +857,7 @@ impl Panel
                 }
 
                 let title    = Format.toString(name.isScript ? strings.ui_ShowScript : strings.ui_ShowBlock, name.text())
-                let argument = Format.toString(name.isScript ? "--script=%" : "--block=%", name.text())
+                let argument = Format.toString(name.isScript ? "script: %" : "block: %", name.text())
                 if let row = entries.addInvocation("scope.font.showRange", [argument.toString()], title, .GoTo, disabled: not covered, answered: true)
                 {
                     row.detail = covered ? characterCountText(entry.mapped) : String.from(strings.ui_NotInFont)

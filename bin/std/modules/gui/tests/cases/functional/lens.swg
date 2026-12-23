@@ -834,6 +834,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
             state.name             = "Open Document"
             state.help             = "Open a document in this window."
             state.argumentHelp     = "The absolute document path."
+            state.argumentType     = #typeof(LensOpenArguments)
             state.argumentRequired = true
             state.updatedFields.add(.Name)
             state.accepted = true
@@ -858,12 +859,12 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(Utf8.contains(missing, "argument_required"))
     Swag.require(received.isEmpty())
 
-    let queued = expect lens.runMcpCommand(#raw """{"name":"test.open","arguments":["/tmp/test document.txt","--read-only=true"]}""")
+    let queued = expect lens.runMcpCommand(#raw """{"name":"test.open","arguments":{"path":"/tmp/test document.txt","readOnly":true}}""")
     Swag.require(Utf8.contains(queued, "queued"))
     Swag.require(received.isEmpty())
     host.pumpPostedEvents()
     Swag.require(received.count == 2)
-    Swag.require(received[0] == "/tmp/test document.txt" and received[1] == "--read-only=true")
+    Swag.require(received[0] == "path: /tmp/test document.txt" and received[1] == "readOnly: true")
 }
 
 // Typed after `>`, the stable name of a command makes the query a command line: its arguments are
@@ -881,34 +882,34 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     // The name alone cannot run a command that needs arguments.
     lens.open(">test.open")
     let line = unwrap lens.results.sections[0]
-    Swag.require(lens.results.sections.count == 1)
+    Swag.require(lens.results.sections.count == 2)
     Swag.require(line.page and line.invocation)
     Swag.require(Utf8.contains(line.note, "Open a document in this window.") and Utf8.contains(line.note, "Use the absolute document path"))
     Swag.require(line.entries.count == 1 and line.entries[0].title == "Open Document")
     Swag.require(line.entries[0].disabled and line.entries[0].detail == strings().lens_NeedsArguments)
     
     // The help page opens on the command, then says what it is for and why it cannot run yet.
-    Swag.require(lens.rows.count == 2 and lens.rows[0].entry == 0)
+    Swag.require(lens.rows[0].entry == 0)
     Swag.require(lens.rows[1].entry == Lens.NoteRow and lens.rows[1].height > 0)
     let lines = lens.noteLines(line)
     Swag.require(lines[lines.count - 1].reason and lines[lines.count - 1].text == strings().lens_NeedsArguments)
 
     // A quoted path stays one token; Enter closes the lens and queues the command.
-    lens.setQuery(">test.open \"/tmp/my file.txt\" --read-only")
+    lens.setQuery(">test.open path: \"/tmp/my file.txt\" readOnly: true")
     let entry = unwrap lens.chosenEntry()
     Swag.require(not entry.disabled)
-    Swag.require(entry.arguments.count == 2 and entry.arguments[0] == "/tmp/my file.txt")
+    Swag.require(entry.arguments.count == 2 and entry.arguments[0] == "path: /tmp/my file.txt")
     lens.runChosen()
     Swag.require(not lens.isOpen() and received.isEmpty())
     host.pumpPostedEvents()
     Swag.require(received.count == 2)
-    Swag.require(received[0] == "/tmp/my file.txt" and received[1] == "--read-only")
+    Swag.require(received[0] == "path: /tmp/my file.txt" and received[1] == "readOnly: true")
 
     // `>` alone offers the command lines run last, ready to run again.
     lens.open(">")
     let history = unwrap lens.results.sections[0]
     Swag.require(history.label == strings().lens_Recent and history.invocation)
-    Swag.require(history.entries[0].title == "test.open \"/tmp/my file.txt\" --read-only")
+    Swag.require(history.entries[0].title == "test.open path: \"/tmp/my file.txt\" readOnly: true")
     Swag.require(history.entries[0].arguments.count == 2)
 
     // An open quote leaves the line unusable as typed, and says so.
@@ -925,12 +926,12 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(lens.foundCommand and lens.results.sections[0]!.entries[0].commandId() == "test.open")
 
     // A handle followed by arguments is read as the stable name, which the line then spells.
-    lens.setQuery(">open /tmp/a.txt --read-only")
+    lens.setQuery(">open /tmp/a.txt readOnly:true")
     Swag.require(lens.results.sections[0]!.invocation)
     Swag.require(lens.chosenEntry()!.bindId == "test.open" and lens.chosenEntry()!.arguments.count == 2)
     lens.runChosen()
     host.pumpPostedEvents()
-    Swag.require(received.count == 2 and received[0] == "/tmp/a.txt")
+    Swag.require(received.count == 2 and received[0] == "path: /tmp/a.txt" and received[1] == "readOnly: true")
     lens.setQuery(">test.missing")
     Swag.require(lens.results.sections.isEmpty() or not lens.results.sections[0]!.invocation)
 }
@@ -953,19 +954,23 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     host.keyPress(.Tab)
     Swag.require(lens.query() == ">test.open ")
 
-    let examples = unwrap lens.results.sections[1]
+    let examples = unwrap lens.results.sections[lens.results.sections.count - 1]
     Swag.require(examples.label == strings().lens_Examples and examples.invocation)
-    Swag.require(examples.entries.count == 2 and examples.entries[0].title == "test.open /tmp/example.txt")
-    Swag.require(examples.entries[1].title == "test.open \"/tmp/release notes.md\"")
+    Swag.require(examples.entries.count == 2 and examples.entries[0].title == "test.open path: /tmp/example.txt")
+    Swag.require(examples.entries[1].title == "test.open path: \"/tmp/release notes.md\"")
 
-    // The line without its arguments cannot run, so the keys stand on the example, which Tab
-    // writes in turn.
+    // The line without its arguments cannot run, so the keys stand on the first argument, then
+    // reach the example, which Tab writes in turn.
+    Swag.require(lens.chosenEntry()!.title == "path:")
+    host.keyPress(.Down)
+    host.keyPress(.Down)
     Swag.require(unwrap lens.chosenEntry() == ref examples.entries[0])
     Swag.require(lens.completeCommandLine())
-    Swag.require(lens.query() == ">test.open /tmp/example.txt")
+    Swag.require(lens.query() == ">test.open path: /tmp/example.txt")
 
-    // The typed line is already what Tab would write: the key goes on to the input.
-    Swag.require(not lens.completeCommandLine())
+    // Once the path is given, Tab writes the name of the argument the line still lacks.
+    Swag.require(lens.completeCommandLine())
+    Swag.require(lens.query() == ">test.open path: /tmp/example.txt readOnly: ", lens.query())
 }
 
 // Running a command by name reports why it did not run, or queues it with its tokens.
@@ -983,10 +988,17 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(missing.status == .ArgumentRequired and Utf8.startsWith(missing.reason, "Use the absolute"))
     Swag.require((expect lens.runCommand("test.unknown", [])).status == .Unavailable)
 
-    let queued = expect lens.runCommand("test.open", ["/tmp/a.txt"])
+    let queued = expect lens.runCommand("test.open", ["path: /tmp/a.txt"])
     Swag.require(queued.status == .Queued)
     host.pumpPostedEvents()
-    Swag.require(received.count == 1 and received[0] == "/tmp/a.txt")
+    Swag.require(received.count == 1 and received[0] == "path: /tmp/a.txt")
+
+    // A control names the arguments it gives, and only they reach the command.
+    host.root.sendCommand!{LensOpenArguments}("test.open", {path: "/tmp/b c.txt", readOnly: true})
+    Swag.require(received.count == 2 and received[0] == "path: /tmp/b c.txt" and received[1] == "readOnly: true")
+    host.root.postCommand!{LensOpenArguments}("test.open", {path: "/tmp/d.txt"})
+    host.pumpPostedEvents()
+    Swag.require(received.count == 1 and received[0] == "path: /tmp/d.txt")
 }
 
 // The commands of a catalog source are listed, completed and run by the lens as its own, and
@@ -1015,25 +1027,25 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(lens.isOpen() and lens.query() == ">test.view.zoom " and zoom == 0)
 
     // Typed by name, the command becomes a command line with its argument help.
-    lens.setQuery(">test.view.zoom --zoom 150")
+    lens.setQuery(">test.view.zoom zoom: 150")
     let line = unwrap lens.results.sections[0]
-    Swag.require(line.page and Utf8.contains(line.note, "Use --zoom"))
+    Swag.require(line.page and Utf8.contains(line.note, "Use zoom:"))
     Swag.require(not line.entries[0].disabled and line.entries[0].arguments.count == 2)
     lens.runChosen()
     Swag.require(zoom == 150 and not lens.isOpen())
     Swag.require(lens.resultToast != null and lens.resultToast.isLocallyVisible())
-    Swag.require(lens.resultToast.message == "test.view.zoom --zoom 150" and lens.resultToast.detail == "zoom: 150")
+    Swag.require(lens.resultToast.message == "test.view.zoom zoom: 150" and lens.resultToast.detail == "zoom: 150")
 
     // A refusal of its target shows in the toast, which says why.
-    lens.open(">test.view.zoom --zoom nine")
+    lens.open(">test.view.zoom zoom: nine")
     lens.runChosen()
     Swag.require(lens.resultToast.tone == .Failure and not lens.resultToast.detail.isEmpty() and zoom == 150)
 
     // The history offers both lines again on their target, the refused one first, to be corrected.
     lens.open(">")
     let history = unwrap lens.results.sections[0]
-    Swag.require(history.entries[0].title == "test.view.zoom --zoom nine")
-    Swag.require(history.entries[1].title == "test.view.zoom --zoom 150")
+    Swag.require(history.entries[0].title == "test.view.zoom zoom: nine")
+    Swag.require(history.entries[1].title == "test.view.zoom zoom: 150")
     Swag.require(history.entries[1].catalogTarget == "view.1")
     lens.close()
 
@@ -1054,11 +1066,11 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(Utf8.contains(listing, "test.view.zoom") and Utf8.contains(listing, "view.1"))
     let status = expect lens.runMcpCommand(#raw """{"name":"test.view.status"}""")
     Swag.require(Utf8.contains(status, "150"))
-    let named = expect lens.runMcpCommand(#raw """{"name":"test.view.zoom","target":"view.1","arguments":["--zoom","75"]}""")
+    let named = expect lens.runMcpCommand(#raw """{"name":"test.view.zoom","target":"view.1","arguments":{"zoom":75}}""")
     Swag.require(zoom == 75 and Utf8.contains(named, "75"))
     let missing = expect lens.runMcpCommand(#raw """{"name":"test.view.zoom","target":"view.1"}""")
     Swag.require(Utf8.contains(missing, "argument_required"))
-    let gone = expect lens.runMcpCommand(#raw """{"name":"test.view.zoom","target":"view.2","arguments":["--zoom","5"]}""")
+    let gone = expect lens.runMcpCommand(#raw """{"name":"test.view.zoom","target":"view.2","arguments":{"zoom":5}}""")
     Swag.require(Utf8.contains(gone, "unavailable") and zoom == 75)
 }
 
@@ -1084,39 +1096,39 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     lens.open(">test.settings.set ")
     let options = unwrap lens.results.sections[1]
     Swag.require(options.table and options.entries.count == 4)
-    Swag.require(options.entries[2].title == "--render.volumetricFog" and options.entries[2].detail == "true | false")
+    Swag.require(options.entries[2].title == "render.volumetricFog:" and options.entries[2].detail == "true | false")
     Swag.require(options.entries[3].detail == "Low | High")
 
     // The table says what each option does, so the sentence on all of them is left out.
     Swag.require(options.entries[0].about == "Whether the grid shows.")
-    Swag.require(not Utf8.contains(lens.results.sections[0]!.note, "--"))
+    Swag.require(not Utf8.contains(lens.results.sections[0]!.note, "name: value"))
 
     // A typed part that starts no option narrows the options, scattered letters included; the line
     // names no option yet, so the keys stand on the first one, which Enter writes into the line.
-    lens.setQuery(">test.settings.set --vf")
+    lens.setQuery(">test.settings.set vf")
     Swag.require(lens.results.sections[0]!.entries[0].disabled)
-    Swag.require(lens.results.sections[0]!.entries[0].detail == Format.toString(strings().lens_UnknownOption, "--vf"))
-    Swag.require(lens.chosenEntry()!.title == "--render.volumetricFog")
+    Swag.require(lens.results.sections[0]!.entries[0].detail == Format.toString(strings().lens_UnknownOption, "vf"))
+    Swag.require(lens.chosenEntry()!.title == "render.volumetricFog:")
     lens.runChosen()
-    Swag.require(lens.isOpen() and lens.query() == ">test.settings.set --render.volumetricFog ")
+    Swag.require(lens.isOpen() and lens.query() == ">test.settings.set render.volumetricFog: ")
 
     // Under a bool or an enum option being typed, its values.
     let values = unwrap lens.results.sections[1]
-    Swag.require(values.entries.count == 6 and values.entries[2].title == "--render.volumetricFog")
+    Swag.require(values.entries.count == 6 and values.entries[2].title == "render.volumetricFog:")
     Swag.require(values.entries[3].argument == .Value and
                  values.entries[3].title == "true" and
                  values.entries[4].title == "false")
-    lens.setQuery(">test.settings.set --render.fogQuality h")
+    lens.setQuery(">test.settings.set render.fogQuality: h")
     Swag.require(lens.chosenEntry()!.title == "High")
     lens.runChosen()
     Swag.require(owner.adopted == 1 and owner.settings.render.fogQuality == .High and not lens.isOpen())
 
     // An option that waits for its value holds the others back.
-    lens.open(">test.settings.set --render.fogQuality ")
+    lens.open(">test.settings.set render.fogQuality: ")
     Swag.require(lens.chosenEntry()!.title == "Low")
 
     // The options given already show their value and cannot be chosen again.
-    lens.setQuery(">test.settings.set --render.volumetricFog true ")
+    lens.setQuery(">test.settings.set render.volumetricFog: true ")
     let rest = unwrap lens.results.sections[1]
     Swag.require(rest.entries.count == 4 and rest.entries[2].argument == .Given)
     Swag.require(rest.entries[2].detail == "true" and rest.entries[2].disabled and not rest.entries[0].disabled)
@@ -1133,8 +1145,8 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     let names = ["capture.screen.area", "capture.screen.recordActiveWindow", "scope.viewer.sort", "scope.viewer.copy", "capture.screen.copy"]
 
-    let area = Lens.NameResolution.resolve("area --delay 2", names)
-    Swag.require(area.status == .Found and area.name == "capture.screen.area" and area.rest == "--delay 2")
+    let area = Lens.NameResolution.resolve("area delay: 2", names)
+    Swag.require(area.status == .Found and area.name == "capture.screen.area" and area.rest == "delay: 2")
     Swag.require(Lens.NameResolution.resolve("screen area", names).name == "capture.screen.area")
     Swag.require(Lens.NameResolution.resolve("screen.area", names).name == "capture.screen.area")
     Swag.require(Lens.NameResolution.resolve("capture area", names).name == "capture.screen.area")
@@ -1154,7 +1166,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(Lens.NameResolution.resolve("copy", names).status == .Ambiguous)
     Swag.require(Lens.NameResolution.resolve("screen copy", names).name == "capture.screen.copy")
     Swag.require(Lens.NameResolution.resolve("viewer copy", names).name == "scope.viewer.copy")
-    Swag.require(Lens.NameResolution.resolve("--area", names).status == .None)
+    Swag.require(Lens.NameResolution.resolve("-area", names).status == .None)
     Swag.require(Lens.NameResolution.resolve("unknown 2", names).status == .None)
     Swag.require(Lens.NameResolution.resolve("", names).status == .None)
 }
@@ -1180,9 +1192,9 @@ enum LensSortMode
     Grid
 }
 
-// The words after a command name are read as its options and spelled as `--name=value`: options
-// without dashes, bare words in the order of the fields, bool names, enum values and shortened
-// option names. A dashed token that is already valid keeps its form.
+// The words after a command name are read as its options and spelled as `name: value`: named
+// values, bare words in the order of the fields, bool names, enum values and shortened
+// names.
 #test
 {
     func read(words: [..] const string)->Lens.ArgumentResolution
@@ -1209,50 +1221,52 @@ enum LensSortMode
 
     let positional = read(["2", "desc"])
     Swag.require(positional.tokens.count == 2 and
-                 positional.tokens[0] == "--column=2" and
-                 positional.tokens[1] == "--descending=true")
+                 positional.tokens[0] == "column: 2" and
+                 positional.tokens[1] == "descending: true")
 
-    let named = read(["column:2", "delay=5", "!descending"])
+    let named = read(["column:2", "delay: 5", "!descending"])
     Swag.require(named.tokens.count == 3 and
-                 named.tokens[0] == "--column=2" and
-                 named.tokens[1] == "--delay=5" and
-                 named.tokens[2] == "--descending=false")
-    Swag.require(read(["no-desc"]).tokens[0] == "--descending=false")
+                 named.tokens[0] == "column: 2" and
+                 named.tokens[1] == "delay: 5" and
+                 named.tokens[2] == "descending: false")
+    Swag.require(read(["no-desc"]).tokens[0] == "descending: false")
 
     // An enum value goes to its option wherever it stands, and a text takes what no other takes.
     let grid = read(["grid", "3", "Hello"])
-    Swag.require(grid.tokens[0] == "--mode=Grid" and
-                 grid.tokens[1] == "--column=3" and
-                 grid.tokens[2] == "--title=Hello")
+    Swag.require(grid.tokens[0] == "mode: Grid" and
+                 grid.tokens[1] == "column: 3" and
+                 grid.tokens[2] == "title: Hello")
 
-    // A dashed token keeps its form, its option name may be shortened, and its value is left alone.
-    let dashed = read(["--column", "2", "--desc", "-delay=4"])
-    Swag.require(dashed.tokens.count == 4 and dashed.tokens[0] == "--column" and dashed.tokens[1] == "2")
-    Swag.require(dashed.tokens[2] == "--descending" and
-                 dashed.tokens[3] == "--delay=4" and
-                 dashed.problem.isEmpty())
+    // A typed line splits a name from its value, the name may be shortened, and a last name waits.
+    let split = read(["column:", "2", "desc:", "true", "title:", "a: b", "del:"])
+    Swag.require(split.tokens.count == 4 and split.tokens[0] == "column: 2" and split.tokens[1] == "descending: true")
+    Swag.require(split.tokens[2] == "title: a: b" and split.tokens[3] == "delay:" and split.problem.isEmpty())
+
+    // The old dashes name nothing: the word is a value like any other.
+    Swag.require(read(["--column=2"]).tokens[0] == "title: --column=2")
 
     // A nested option is named by its own last segment, with or without its group.
-    Swag.require(readSettings(["fog:high"]).tokens[0] == "--render.fogQuality=High")
-    Swag.require(readSettings(["vol"]).tokens[0] == "--render.volumetricFog=true")
-    Swag.require(readSettings(["--fog", "low"]).tokens[0] == "--render.fogQuality")
+    Swag.require(readSettings(["fog:high"]).tokens[0] == "render.fogQuality: High")
+    Swag.require(readSettings(["vol"]).tokens[0] == "render.volumetricFog: true")
+    Swag.require(readSettings(["fog:", "low"]).tokens[0] == "render.fogQuality: Low")
     Swag.require(readSettings(["grid", "vol"]).tokens.count == 2)
 
     // A shortened name that starts two options is not guessed.
-    let ambiguous = read(["--d"])
-    Swag.require(ambiguous.problem == "--d" and ambiguous.tokens[0] == "--d")
+    let ambiguous = read(["d:", "3"])
+    Swag.require(ambiguous.problem == "d" and ambiguous.tokens[0] == "d:")
+    Swag.require(ambiguous.tokens.count == 2 and ambiguous.tokens[1] == "3")
 
     // A list takes every word up to the next option.
     var list: Array!{String}
-    list.add(String.from("--paths"))
+    list.add(String.from("paths:"))
     list.add(String.from("a"))
     list.add(String.from("b"))
     let listed = Lens.ArgumentResolution.resolve(list.toSlice(), #typeof(LensListArguments))
-    Swag.require(listed.tokens.count == 3 and listed.tokens[2] == "b" and listed.hint == "[title]")
+    Swag.require(listed.tokens.count == 2 and listed.tokens[0] == "paths: a" and listed.tokens[1] == "b" and listed.hint == "[title]")
 
     // A canonical line stays as it is, and a word nothing takes is kept.
-    Swag.require(read(["--column=2", "--descending=true"]).tokens[1] == "--descending=true")
-    Swag.require(read(["--column=2", "stray"]).tokens[1] == "--title=stray")
+    Swag.require(read(["column: 2", "descending: true"]).tokens[1] == "descending: true")
+    Swag.require(read(["column: 2", "stray"]).tokens[1] == "title: stray")
     Swag.require(read([]).tokens.isEmpty())
 }
 
@@ -1270,15 +1284,15 @@ enum LensSortMode
     let entry = unwrap lens.chosenEntry()
     Swag.require(entry.bindId == "test.settings.set" and not entry.disabled)
     Swag.require(entry.arguments.count == 2 and
-                 entry.arguments[0] == "--gridVisible=true" and
-                 entry.arguments[1] == "--render.fogQuality=High")
+                 entry.arguments[0] == "gridVisible: true" and
+                 entry.arguments[1] == "render.fogQuality: High")
     lens.runChosen()
     Swag.require(owner.settings.gridVisible and owner.settings.render.fogQuality == .High)
 
     // A shortened option name that fits two options is declined, and says why.
-    lens.setQuery(">settings set --render.v --render.g")
-    Swag.require(lens.chosenEntry()!.arguments[0] == "--render.volumetricFog")
-    lens.setQuery(">settings set --render")
+    lens.setQuery(">settings set render.v: true render.g: true")
+    Swag.require(lens.chosenEntry()!.arguments[0] == "render.volumetricFog: true")
+    lens.setQuery(">settings set render: true")
     Swag.require(lens.results.sections[0]!.entries[0].disabled)
 }
 
@@ -1308,8 +1322,8 @@ enum LensSortMode
     let line = unwrap lens.chosenEntry()
     Swag.require(not line.disabled)
     Swag.require(line.signature == "[render.globalIllumination] [render.volumetricFog] [render.fogQuality]")
-    Swag.require(lens.completeCommandLine() and lens.query() == ">test.settings.set --gridVisible=true")
-    Swag.require(lens.completeCommandLine() and Utf8.startsWith(lens.query(), ">test.settings.set --gridVisible=true --render."))
+    Swag.require(lens.completeCommandLine() and lens.query() == ">test.settings.set gridVisible: true")
+    Swag.require(lens.completeCommandLine() and Utf8.startsWith(lens.query(), ">test.settings.set gridVisible: true render."))
 }
 
 // The shortest handle of each command is the fewest last segments that name it alone; commands that
@@ -1365,4 +1379,42 @@ enum LensSortMode
             Swag.require(entry.commandId() != LensSave)
         }
     }
+}
+
+// The console answers with the command that was named, even one that cannot run now. Letters
+// scattered in a title it does not show bring no row, and a row found by its title shows it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    defer host.shutdown()
+
+    let lens = lensSetup(ref host)
+    lens.addSource(.Action, func(results)
+    {
+        let section = results.addSection("View As")
+        section.inline = true
+        for title in ["Digits and tabs", "Words"]
+        {
+            with let entry = section.addEntry(title)
+            {
+                .id = "test.viewer.choose"
+                .arguments.add("viewer: text")
+            }
+        }
+    })
+
+    lens.open(">disab")
+    for section in lens.results.sections where section!.label == "View As"
+    {
+        Swag.require(section.entries.isEmpty())
+    }
+
+    lens.setQuery(">tabs")
+    let row = unwrap lens.chosenEntry()
+    Swag.require(row.commandId() == "test.viewer.choose" and lens.rowNote(row) == "Digits and tabs")
+
+    lens.setQuery(">view as")
+    let section = unwrap lens.results.sections[0]
+    Swag.require(section.label == "View As" and section.entries.count == 2)
 }

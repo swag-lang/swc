@@ -109,9 +109,9 @@ struct Strings
         lens_NeedsArguments:     string = "Arguments needed"                               // Why a typed command line that has no arguments cannot run.
         lens_Unavailable:        string = "Unavailable: %"                                 // Sentence of the console saying why a command cannot run now.
         lens_UnclosedQuote:      string = "Quote not closed"                               // Why a typed command line with an open quote cannot run.
-        lens_UnknownOption:      string = "Unknown option %"                               // Why a typed command line naming an option its command lacks cannot run.
-        lens_InvalidValue:       string = "Invalid value %"                                // Why a typed command line giving an option a value it cannot take cannot run.
-        lens_AmbiguousOption:    string = "Ambiguous option %"                             // Why a typed command line naming a shorter option name that fits several options cannot run.
+        lens_UnknownOption:      string = "Unknown argument %"                             // Why a typed command line naming an argument its command lacks cannot run.
+        lens_InvalidValue:       string = "Invalid value %"                                // Why a typed command line giving an argument a value it cannot take cannot run.
+        lens_AmbiguousOption:    string = "Ambiguous argument %"                           // Why a typed command line naming a shorter name that fits several arguments cannot run.
         lens_TypeNumber:         string = "number"                                         // What an argument that takes a number is given, in the console.
         lens_TypeText:           string = "text"                                           // What an argument that takes a text is given, in the console.
         lens_CommandUnavailable: string = "This command is no longer available"            // Why a command line run from the lens found no command to run.

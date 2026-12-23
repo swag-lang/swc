@@ -142,8 +142,9 @@ for canonical names, target ownership, typed arguments, and validation.
 When adding or changing an application action, including in a viewer, follow
 [Command identity and execution](docs/design/silence/README.md#command-identity-and-execution).
 Route each discrete application action through one named `Core.Commands` operation shared by
-Lens, direct controls, and MCP. Use the Core command-line helpers for its arguments so a command
-line or console can invoke the same operation by name.
+Lens, direct controls, and MCP. Its arguments are written `name: value`, never with `--`, and are
+declared by a struct that `Core.Commands` reads, so the console, a button and MCP invoke the same
+operation by name.
 
 Everything this repository intends to do, and every lead it has recorded and not yet explained,
 lives in one file per domain under [backlog/](backlog/). Evidence, open decisions, and committed

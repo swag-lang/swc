@@ -355,7 +355,7 @@ impl Panel
                 .label   = filter.label(cellLabel(me.document.columns[filter.column]))
                 .toolTip = Format.toString("% · %", .label, appStrings().explore_ClearFilter)
                 .command = "scope.table.removeFilter"
-                .arguments.add(Format.toString("--index=%", index + 1))
+                .arguments.add(Format.toString("index: %", index + 1))
             }
 
             entries.add(#move entry)
@@ -368,7 +368,7 @@ impl Panel
                 .label   = Format.toString(strings.ui_ThenBy, cellLabel(me.document.columns[sort.column]), sort.descending ? "↓" : "↑")
                 .toolTip = strings.ui_RemoveSort
                 .command = "scope.table.removeSort"
-                .arguments.add(Format.toString("--column=%", sort.column + 1))
+                .arguments.add(Format.toString("column: %", sort.column + 1))
             }
 
             entries.add(#move entry)

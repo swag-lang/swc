@@ -95,10 +95,10 @@ impl Streaming.ISource for CatalogReadSource
     var commands: Commands.Catalog
     expect cells.registerCommands(ref commands, "world", "Test World")
     Swag.require(commands.entries("world").count == 3)
-    requireError(try commands.run("world", WorldStreaming.MountPack.name, ["--path="]))
-    requireError(try commands.run("world", WorldStreaming.ReserveHlod.name, ["--meshes=8", "--primitives=4"]))
+    requireError(try commands.run("world", WorldStreaming.MountPack.name, ["path: "]))
+    requireError(try commands.run("world", WorldStreaming.ReserveHlod.name, ["meshes: 8", "primitives: 4"]))
     var accepted: HlodReservation
-    expect commands.run("world", WorldStreaming.ReserveHlod.name, ["--meshes=8", "--primitives=16"], func|ref accepted|(value) fail
+    expect commands.run("world", WorldStreaming.ReserveHlod.name, ["meshes: 8", "primitives: 16"], func|ref accepted|(value) fail
     {
         if value is HlodReservation as result
         {
@@ -108,7 +108,7 @@ impl Streaming.ISource for CatalogReadSource
     Swag.require(accepted.meshes == 8 and accepted.primitives == 16)
     Swag.require(world.meshBoxes.count == 2 and world.meshBoxes.capacity >= 10)
     var secondMount: WorldPackMount
-    let argument = Format.toString("--path=%", other)
+    let argument = Format.toString("path: %", other)
     expect commands.run("world", WorldStreaming.MountPack.name, [argument.toString()], func|ref secondMount|(value) fail
     {
         if value is WorldPackMount as result

@@ -150,3 +150,41 @@ using Core, Core.Math
     Swag.require(published.buffer != grown)
     requireValues(device, published.buffer, values[1 until 3])
 }
+
+// Scattered ranges written at once reach the GPU at their own offsets and leave the rest alone.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var initial: [64] u8
+    for index in initial.count
+    {
+        initial[index] = cast(u8, 100 + index)
+    }
+
+    let buffer = expect gpu.createBuffer({size: 64, usage: .Storage}, initial)
+    defer gpu.destroyBuffer(buffer)
+    let first:  [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
+    let second: [4] u8 = [9, 10, 11, 12]
+    let writes: [3] BufferWrite = [{40, first}, {20, []}, {4, second}]
+    expect gpu.writeBufferRanges(buffer, writes)
+
+    let readback = expect gpu.createBuffer({size: 64, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(buffer, .AnyRead, .CopySource))
+    commands.copyBuffer(buffer, 0, readback, 0, 64)
+    commands.barrier(Barrier.ofBuffer(buffer, .CopySource, .AnyRead))
+    let ticket = expect submitList(gpu, ref commands)
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(readback, 0, 64)
+
+    var expected = initial
+    Memory.copy(ref expected[40], ref first[0], first.count)
+    Memory.copy(ref expected[4], ref second[0], second.count)
+    Swag.require((expect gpu.mapBuffer(readback))[0 until 64] == expected)
+    Swag.require(device.stats().validationMessages == 0)
+}

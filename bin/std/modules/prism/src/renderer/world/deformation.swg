@@ -181,8 +181,9 @@ impl ElementArray
 // a fixed size; marks are kept as record indices and merged into runs when written.
 struct DirtyRecords
 {
-    indices: Array!{u32}     // Records marked since the last write, in any order, maybe twice.
-    whole:   bool            // Whether every record is written, as after a change of count.
+    indices: Array!{u32}             // Records marked since the last write, in any order, maybe twice.
+    whole:   bool                    // Whether every record is written, as after a change of count.
+    runs:    Array!{BufferWrite}     // Ranges of the write in progress; keeps its storage.
 }
 
 impl DirtyRecords
@@ -207,7 +208,7 @@ impl DirtyRecords
     mtd const isClean()->bool => not .whole and .indices.isEmpty()
 
     // Writes the changed records of `elements`, each `stride` elements long, to `array`: every
-    // run of consecutive marked records in one write, or the whole array when it was marked
+    // run of consecutive marked records as one range, or the whole array when it was marked
     // whole or does not hold `elements` yet. Clears the marks.
     mtd write(device: IDevice, array: *ElementArray, elements: [..] const Vector4, stride: u64) fail
     {
@@ -225,6 +226,7 @@ impl DirtyRecords
         }
 
         Slice.sort(.indices.toSlice())
+        .runs.clear()
         var index = 0_u64
         while index < .indices.count
         {
@@ -239,9 +241,11 @@ impl DirtyRecords
 
             let start = cast(u64, first) * stride
             let count = (cast(u64, last) - first + 1) * stride
-            try array.writeAt(device, start, Swag.makeSlice(elements.buffer + start, count))
+            .runs.add(BufferWrite{offset: start * #sizeof(Vector4), data: Swag.makeSlice(cast([*] const u8, elements.buffer + start), count * #sizeof(Vector4))})
         }
 
+        defer .runs.clear()
+        try device.writeBufferRanges(array.buffer, .runs.toSlice())
         .indices.clear()
     }
 }

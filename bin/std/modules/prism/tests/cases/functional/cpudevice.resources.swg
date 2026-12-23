@@ -42,6 +42,33 @@ using Core, Core.Math
     gpu.destroyBuffer(other)
 }
 
+// Several ranges are written at once, and a range past the end of the buffer writes none of them.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+
+    var zeros: [16] u8
+    let buffer = expect gpu.createBuffer(BufferDesc{size: 16, usage: .Storage}, zeros)
+    defer gpu.destroyBuffer(buffer)
+
+    let first:  [4] u8 = [1, 2, 3, 4]
+    let second: [2] u8 = [8, 9]
+    let writes: [3] BufferWrite = [{12, first}, {0, first}, {7, second}]
+    expect gpu.writeBufferRanges(buffer, writes)
+    expect gpu.writeBufferRanges(buffer, [])
+
+    let expected: [16] u8 = [1, 2, 3, 4, 0, 0, 0, 8, 9, 0, 0, 0, 1, 2, 3, 4]
+    Swag.require((expect device.buffer(buffer)).data.toSlice() == expected)
+
+    let outside: [2] BufferWrite = [{4, second}, {15, second}]
+    var error:   Swag.Error
+    discard catch gpu.writeBufferRanges(buffer, outside) into error
+    Swag.require(failed(error))
+    Swag.require((expect device.buffer(buffer)).data.toSlice() == expected)
+}
+
 // Buffers with a device address get distinct ranges that resolve back to their buffer.
 #test
 {

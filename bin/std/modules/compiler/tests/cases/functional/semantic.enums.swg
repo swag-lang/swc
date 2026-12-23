@@ -410,3 +410,64 @@
            }"""
     expectOutput(source, "1true01")
 }
+
+// An enum marked `Swag.Incomplete` takes values that none of its names has.
+#test
+{
+    let source =
+        """#[Swag.Incomplete]
+           enum Level: u32
+           {
+               None = 0
+               Fast = 1
+           }
+           const Second = cast(Level, 2)
+           #main { Swag.print(cast(u32, Second), "\\n") }"""
+    expectOutput(source, "2\n")
+}
+
+#test
+{
+    let source =
+        """enum E { A = 1
+            #assert(A == 1)
+            #static if #sizeof(u8) == 1 { B } else { C }
+            #static switch 2 { case 1: X
+             case 2: Y }
+            D }
+           #main { Swag.print(cast(s32, E.B), cast(s32, E.Y), cast(s32, E.D), E.count) }"""
+    expectOutput(source, "2344")
+}
+
+#test
+{
+    let source =
+        """#[Swag.EnumFlags] enum F: u8 { A, B, C }
+           #main { var f = F.B
+            #assert(#typeof(f | 1) == u8 and #typeof(f | F.A) == F)
+            Swag.print(f | 1, 5 & f, f ^ 7_u8, (f & F.A) == 0) }"""
+    expectOutput(source, "305true")
+}
+
+#test
+{
+    let source =
+        """enum G { A, B }
+           #main { discard G.A | 1 }"""
+    let expected =
+        """2:17 sema_err_invalid_op_enum: operator '|' cannot be applied to non-flag enum type 'G'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """enum E { A, B }
+           const N = 3
+           #main { #assert(#typeof(E.count) == s32 and #typeof("ab".count) == s32)
+            for x in E.count { #assert(#typeof(x) == u32)
+             Swag.print(x) }
+            for x in N { #assert(#typeof(x) == s32)
+             Swag.print(-x) } }"""
+    expectOutput(source, "010-1-2")
+}

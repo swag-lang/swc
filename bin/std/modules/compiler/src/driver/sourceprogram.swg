@@ -225,6 +225,7 @@ impl SourceProgram
             isFile: isBuild,
             modules: .modules.toSlice(),
             isDevmode: .options.configuration != .Release,
+            configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,
             context: isBuild ? 0 : context}
     }

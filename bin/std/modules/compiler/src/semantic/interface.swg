@@ -507,7 +507,9 @@ private func answersSame(program: *Program, method, other: u32)->bool
     var body   = Body.forConstants(program, program.function(method).unit, program.function(method).container)
     let first  = returnTypeOf(ref body, method, program.function(method).node)
     let second = returnTypeOf(ref body, other, program.function(other).node)
-    return first == second and program.function(method).isFallible == program.function(other).isFallible
+
+    // One that never fails does what is asked of one that can.
+    return first == second and (program.function(method).isFallible or not program.function(other).isFallible)
 }
 
 private func reportSignature(program: *Program, method, other: u32)
@@ -916,8 +918,8 @@ func lowerMakeInterface(body: *Body, object, type, goal: Operand, list: [..] con
     let result = program.types.withFlags(target, isConst | .Maybe)
     let place  = body.addStorage(result)
     body.store(place, Operand.constant(result, 0))
-    let view    = Operand.value(program.types.blockPointerTo(Native.U64), body.addressOf(place))
-    let address = Operand.value(Native.U64, body.scalar(object))
+    let view     = Operand.value(program.types.blockPointerTo(Native.U64), body.addressOf(place))
+    let address  = Operand.value(Native.U64, body.scalar(object))
     let goalInfo = infoOf(program, program.types.interfaceOf(target).type)
     discard callLibrary(body, "findInterface", [address, info, goalInfo, view, Operand.constant(Native.S32, 0)], list[0])
     return body.detach(place)

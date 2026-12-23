@@ -356,10 +356,10 @@ impl ReceiverReader
                 continue
             }
 
-            // The code of a macro or of a mixin can name what is around the call.
+            // The code of a macro or of a mixin can name what is around the call, but few do: it is not followed.
             if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
             {
-                return true
+                continue
             }
 
             resolveSignature(program, i)

@@ -13,7 +13,7 @@ func viewerPlugin()->Viewer.Plugin
         .attach       = ref registerTexts
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Ods)
-        .create       = func(host) { Xlsx.createWorkbookViewer(host, ref load) }
+        .create       = func(host) { Xlsx.createWorkbookViewer(host, func(fileName: string, _: maybe Xlsx.PublishFirstRows)->Xlsx.Workbook fail => try load(fileName)) }
         .thumbnail    = ref loadThumbnail
         .smokeFixture = "ods/sample.ods"
         .addSelectors(".ods")

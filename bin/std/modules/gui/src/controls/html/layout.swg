@@ -60,6 +60,12 @@ struct HtmlLayout
     // nearest positioned ancestor, and that ancestor's own height is not settled while it is
     // still stacking its children.
     outOfFlow: Array!{u32}
+
+    // Work running on a worker looks for a cancellation request between boxes. A stopped layout
+    // is incomplete, and only its release remains meaningful.
+    cancellable: bool
+    stopped:     bool
+    work:        u32
 }
 
 // The size a box resolves its percentages against.
@@ -124,6 +130,48 @@ struct HtmlFloatBand
 
 impl HtmlLayout
 {
+    // Reports whether the work was asked to stop, looking at the request once in a while.
+    private mtd shouldStop()->bool
+    {
+        if .cancellable and not .stopped
+        {
+            .work += 1
+            if .work & 255 == 0
+            {
+                .stopped = Swag.isCancelled()
+            }
+        }
+
+        return .stopped
+    }
+
+    // Copies the built boxes of another layout, to place them in another width while it is still
+    // being painted. The caches it fills when it paints stay its own.
+    mtd copyBoxes(other: *const HtmlLayout)
+    {
+        .document       = other.document
+        .pool           = other.pool
+        .defaults       = other.defaults
+        .rootFontSize   = other.rootFontSize
+        .styles         = other.styles
+        .nodeStyles     = other.nodeStyles
+        .boxes          = other.boxes
+        .pseudoStyles   = other.pseudoStyles
+        .nodeBox        = other.nodeBox
+        .root           = other.root
+        .documentWidth  = other.documentWidth
+        .documentHeight = other.documentHeight
+        .textPool       = other.textPool
+    }
+
+    // Drops the fonts and the measures of the theme this layout was built with.
+    mtd forgetFonts()
+    {
+        .fontCache.clear()
+        .widthCache.clear()
+        .cancellable = false
+    }
+
     mtd box(index: u32)->*HtmlBox => ref .boxes[index]
 
     mtd const constBox(index: u32)->*const HtmlBox => ref .boxes[index]
@@ -524,6 +572,11 @@ impl HtmlLayout
     // Emits one DOM child into the box that contains it.
     private mtd buildChild(parentBox: u32, node: u32, pending: *Array!{HtmlInlineItem})
     {
+        if .shouldStop()
+        {
+            return
+        }
+
         let child = .document.constNode(node)
         if child.kind == .Text
         {
@@ -1934,6 +1987,11 @@ impl HtmlLayout
             // A float leaves the stack: it is placed beside the flow position and the position
             // does not advance past it.
             let childStyle = ref .styles[.boxes[child].style]
+            if .shouldStop()
+            {
+                break
+            }
+
             if childStyle.floatLeft or childStyle.floatRight
             {
                 .placeFloat(child, contentX, y, contentWidth, inner)

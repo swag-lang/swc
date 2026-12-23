@@ -37,7 +37,7 @@ using Core
     var host: Testing.HeadlessHost
     host.setup(520, 270)
     let view = HtmlView.createFile(ref host.root, file, localResourceRoot: root)
-    Swag.require(view.isLoading() and view.parsedStyleNodes.count == 1)
+    Swag.require(view.isLoading() and view.styles.parsedStyleNodes.count == 1)
     Swag.require(Path.equals(view.images.basePath.toString(), pages))
     while view.isLoading()
     {
@@ -54,9 +54,9 @@ using Core
     Swag.require(card.content.width == 91)
     let picture = view.layout.constBox(view.boxOfNode(view.elementById("picture")))
     Swag.require(picture.rect.width == 18 and picture.rect.height == 12)
-    let parseCount = view.sheet.parseCount
+    let parseCount = view.styles.sheet.parseCount
     view.rebuild()
-    Swag.require(view.sheet.parseCount == parseCount)
+    Swag.require(view.styles.sheet.parseCount == parseCount)
 
     let link = view.layout.constBox(view.boxOfNode(view.elementById("continue")))
     let at   = Math.Point{link.rect.x + 8, link.rect.y + 8}

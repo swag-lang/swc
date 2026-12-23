@@ -852,8 +852,8 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
     }
 }
 
-// Dependent substreams and the substreams of other programs stay out of the sound, whose core can be
-// AC-3 even in an `.eac3` file.
+// A dependent substream without a place in the sound of its core, and the substreams of other programs, stay
+// out of the sound. The core can be AC-3 even in an `.eac3` file.
 #test
 {
     let coreBytes   = expect File.readAllBytes(audioGetTestFixturePath("ac3-switched-48000.ac3"))
@@ -874,6 +874,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
             let at = bytes.count
             bytes.add(secondBytes.toSlice()[side.sourceOffset until side.sourceOffset + side.byteSize])
             bytes[at + 2] |= substream
+            bytes[at + 4] = (bytes[at + 4] & 0x3F) | (substream == 0x40 ? 0x80_u8 : 0)     // Another rate.
         }
 
         expect File.writeAllBytes(path, bytes.toSlice())
@@ -881,6 +882,74 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
         Swag.require(sound.sampleEncoding() == .Ac3 and sound.packetCount() == core.packetCount())
         Swag.require(sound.numChannels() == 2 and not sound.isIncomplete())
     }
+}
+
+// Dolby Digital Plus 7.1: a dependent quad substream replaces the surround channels of an AC-3 5.1 core and
+// adds the back ones. A packet whose substream is damaged or missing keeps the sound of the core.
+#test
+{
+    const FrameValues = 1536 * 8
+    let samples = decodeDolbyFixture("eac3-7.1-48000.eac3", .Eac3, 48_000, 8)
+    requireDolbyPcmRms(samples.toSlice(), "eac3-7.1-48000.pcm", 0.0002)
+
+    let whole = expect SoundFile.load(audioGetTestFixturePath("eac3-7.1-48000.eac3"))
+    let bytes = expect File.readAllBytes(audioGetTestFixturePath("eac3-7.1-48000.eac3"))
+    let path  = audioTempPath("dolby-layers", "eac3")
+    defer discard catch File.delete(path)
+    Swag.require((expect whole.packet(1)).byteSize == 1536 + 768)
+    for isCut in [false, true]
+    {
+        const LayerAt = 1536 + 768 + 1536
+        var changed: Array!{u8}
+        changed.add(bytes.toSlice())
+        if isCut
+        {
+            changed.remove(LayerAt, 768)
+        }
+        else
+        {
+            Memory.set(changed.storage() + LayerAt + 9, 0xFF, 768 - 9)
+        }
+
+        expect File.writeAllBytes(path, changed.toSlice())
+        let sound = expect SoundFile.load(path)
+        Swag.require(sound.numChannels() == 8 and sound.packetCount() == 3)
+        var actual: Array!{s16}
+        actual.resize(3 * FrameValues)
+        expect sound.decodePcm16(0, actual.toSlice())
+        Swag.require(Slice.equals(actual.toSlice()[until FrameValues], samples.toSlice()[until FrameValues]))
+        for frame in 1536 until 2 * 1536
+        {
+            for channel in 8
+            {
+                let value = actual[frame * 8 + channel]
+                if channel == 4 or channel == 5
+                {
+                    Swag.require(not value)
+                }
+                else if channel < 4
+                {
+                    Swag.require(value == samples[frame * 8 + channel])
+                }
+            }
+        }
+
+        // The surround channels of the core, at 550 and 660 Hz.
+        for channel in 2
+        {
+            let side   = 6 + channel
+            let wanted = audioTonePower(actual.storage(), 2048, 1024, 8, side, 550.0 + 110.0 * cast(f64, channel))
+            let other  = audioTonePower(actual.storage(), 2048, 1024, 8, side, 1100.0 + 220.0 * cast(f64, channel))
+            Swag.require(wanted > 8.0 * other)
+        }
+    }
+
+    // A container can count channels that its packets do not have, or not count the ones they add.
+    let packets = whole.packets.toSlice()
+    let named   = expect SoundFile.openPacketStream(audioGetTestFixturePath("eac3-7.1-48000.eac3"), .Eac3, 48_000, 6, 3 * 1536, packets, [])
+    Swag.require(named.numChannels() == 8 and named.waveSpeakerMask == whole.waveSpeakerMask)
+    let core = expect SoundFile.openPacketStream(audioGetTestFixturePath("eac3-5.1-48000.eac3"), .Eac3, 48_000, 8, 1536, [SoundPacket{0, 1536, 1536}], [])
+    Swag.require(core.numChannels() == 6)
 }
 
 // An `.ac3` file opens on its own, and the index it builds is the one this suite builds by hand.

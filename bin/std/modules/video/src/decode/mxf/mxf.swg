@@ -478,7 +478,7 @@ impl StreamIndex
         return true
     }
 
-    mtd decodeNext(source: *ByteSource, target: *Image) fail => try .pictures.video.decodeNext(.coded.activeSource(source), target)
+    mtd decodeNext(source: *ByteSource, target: *Image) fail             => try .pictures.video.decodeNext(.coded.activeSource(source), target)
     mtd decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail     => try .pictures.video.decodeNextDeep(.coded.activeSource(source), target)
     mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail => try .pictures.video.decodeNextPlanes(.coded.activeSource(source), target)
 }

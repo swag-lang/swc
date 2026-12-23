@@ -73,7 +73,7 @@ impl IPacketCodec for PlanarCodec
         .apart.resize(frames * outputBytes)
         let toPcm16:   ICodec = ref .toPcm16
         let toFloat32: ICodec = ref .toFloat32
-        let converter = .base.writesFloat32() ? toFloat32 : toPcm16
+        let converter         = .base.writesFloat32() ? toFloat32 : toPcm16
         for channel in .channels where frames != 0
         {
             let stored = packet[channel * frames * .sampleBytes to]

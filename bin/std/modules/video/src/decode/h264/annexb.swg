@@ -281,7 +281,9 @@ impl AnnexIndex
 
         if .hasPicture and samePicture(.firstHeader, slice.header, .isReference, isReference)
         {
-            if .startsSync and not isIdr and slice.header.type != SliceTypeI
+            // The second field may predict from the first one.
+            let isInFirstField = .awaitsField or slice.header.structure == StructureFrame
+            if .startsSync and not .startsIdr and isInFirstField and slice.header.type != SliceTypeI
             {
                 .startsSync = false
                 if not .frames.count and .canRefresh()
@@ -480,7 +482,9 @@ impl IDecoder for AnnexBReader
     }
 
     mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .stream.IPictureDecoder.decodeNext(source, target)
-    mtd impl syncFrameAt(index: u64)->u64 => .stream.IPictureTrack.syncRankAt(index)
+
+    // The pictures a gradual refresh hides at the start are no frames, so the first frame needs none.
+    mtd impl syncFrameAt(index: u64)->u64 => index ? .stream.IPictureTrack.syncRankAt(index) : 0
 }
 
 impl IPlanarDecoder for AnnexBReader

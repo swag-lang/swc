@@ -116,13 +116,15 @@ func requireTail(bytes: [..] const u8, whole: Array!{PlanarFrame}, count: u64)
 // an open group do too.
 #test
 {
-    for stem in ["ffmpeg-h264-gradual-refresh", "ffmpeg-h264-open-gop"]
+    const Names = [
+        ["ffmpeg-h264-gradual-refresh.h264", "ffmpeg-h264-gradual-refresh.mp4", "ffmpeg-h264-gradual-refresh.mkv"],
+        ["ffmpeg-h264-open-gop.h264", "ffmpeg-h264-open-gop.mp4", "ffmpeg-h264-open-gop.mkv"]]
+    for names in Names
     {
-        var stream = expect Reader.open(videoFixturePath(stem + ".h264"))
+        var stream = expect Reader.open(videoFixturePath(names[0]))
         let whole  = readPictures(ref stream)
-        for extension in [".mp4", ".mkv"]
+        for name in [names[1], names[2]]
         {
-            let name   = stem + extension
             var reader = expect Reader.open(videoFixturePath(name))
             for step in whole.count
             {
@@ -151,9 +153,9 @@ func requireTail(bytes: [..] const u8, whole: Array!{PlanarFrame}, count: u64)
     var plain = expect Reader.open(path)
     var whole: Array!{PlanarFrame}
     whole.resize(1000)
-    for ref picture, index in whole
+    for index in whole.count
     {
-        expect plain.decodeFramePlanesInto(ref picture, index)
+        expect plain.decodeFramePlanesInto(ref whole[index], index)
     }
 
     for step in 90_u64
@@ -178,7 +180,7 @@ func requireTail(bytes: [..] const u8, whole: Array!{PlanarFrame}, count: u64)
     let whole  = readPictures(ref reader)
     let sets   = unitOffsets(bytes.toSlice(), 7)
     let second = reader.syncFrameAt(1)
-    Swag.require(whole.count == 75 and second < 12 and reader.syncFrameAt(second + 1) < 24)
+    Swag.require(whole.count == 75 and second == 10 and reader.syncFrameAt(second + 1) == 20)
     requireTail(bytes.toSlice()[sets[1] until bytes.count], whole, whole.count - second)
     for step in whole.count
     {

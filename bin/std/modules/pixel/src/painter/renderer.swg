@@ -157,6 +157,8 @@ interface IRenderer
 
     // Copies an image into a texture owned by this renderer.
     //
+    // Textures hold display values: [[Pixel.ColorEncoding.Linear]] light is clipped at one, encoded as
+    // sRGB and stored in [[Pixel.PixelFormat.RGBA8]]. The other images keep their pixel format.
     // Returns an invalid texture if the source is invalid or the backend cannot upload it.
     mtd addImage(image: Image)->Texture
 

@@ -346,6 +346,7 @@ are also available.
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.
   Bookmarks and internal links stay within the document. Repeated table cells/rows retain their
   reading order. Footnotes, endnotes and comments link to their place in the text and back.
+  A long text shows its first pages while the rest is read.
   Tracked changes show their markup or their accepted projection, with next and previous change
   navigation. Unsupported pictures and embedded objects are labelled. External resources and
   macros never load or execute. Master-page columns, column and
@@ -526,7 +527,7 @@ are also available.
   video sync frame without moving or stretching sound.
 - `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), AIFF, FLAC, MP3, MPEG
   Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, Opus, WavPack, Monkey's Audio,
-  Matroska sound (`.mka`), and MPEG-4 sound (`.m4a`, `.m4b`) files. A Matroska or WebM file with a decodable sound track and
+  Matroska sound (`.mka`), and MPEG-4 sound (`.m4a`, `.m4b`) files. A Matroska, WebM or MP4 movie with a decodable sound track and
   an unsupported picture track opens in Sound, which names the unavailable picture codec and
   offers the playable audio tracks. A loop can be set, the markers and the loops that WAV, AIFF and
   CAF files hold stand on the waveform and can be played, and ID3, FLAC, Vorbis and Opus tags and

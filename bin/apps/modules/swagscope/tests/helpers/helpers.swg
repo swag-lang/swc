@@ -310,6 +310,18 @@ func completeContentsProbe(host: *Testing.HeadlessHost, window: *ViewerWindow)
     }
 }
 
+// Delivers the ends of the work that a closed viewer still had, until the explorer is back.
+//
+// Each end asks the viewer to leave again, and leaving can end more work.
+func completeViewerRetirement(host: *Testing.HeadlessHost, window: *ViewerWindow)
+{
+    for 64 where not (window.explorer?.isLocallyVisible() orelse false)
+    {
+        Swag.drainWork()
+        host.pump()
+    }
+}
+
 func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
     defer completeContentsProbe(host, window)

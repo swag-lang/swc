@@ -208,7 +208,7 @@ internal impl IPictureDecoder for Mpeg2Stream
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let frame = try .nextFrame(source)
-        frame.writePlanar(ref .decoder.sequence, target)
+        frame.writePlanar(target)
         .nextRank += 1
     }
 
@@ -216,8 +216,10 @@ internal impl IPictureDecoder for Mpeg2Stream
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail
     {
         let frame = try .nextFrame(source)
-        frame.writePlanar(ref .decoder.sequence, ref .packed)
+        frame.writePlanar(ref .packed)
         .packed.view().convertToRgb(target)
         .nextRank += 1
     }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail { try decodeWidened(me, source, target) }
 }

@@ -15,6 +15,7 @@ struct SurfaceFormat
     matrix:      YuvMatrix = .Bt601
     studioRange: bool      = true
     namesMatrix: bool      = false     // Whether the pictures name their matrix or leave it to the container.
+    matrixCode:  u8        = 2         // The one they name, as a code of H.273.
 }
 
 impl SurfaceFormat
@@ -112,6 +113,44 @@ impl Surface
         }
     }
 
+    // Returns the colors the pictures declare. The rest is left to the container.
+    mtd const color()->FrameColor => {range: .format.studioRange ? .Limited : .Full, matrix: .format.matrixCode}
+
+    // Copies the picture with every bit of its samples. 4:4:0 chroma is interpolated to 4:4:4.
+    mtd const copyDeep(target: *DeepFrame)
+    {
+        target.resize(.width, .height, cast(s32, .format.shiftX), .format.shiftX > .format.shiftY, .format.bitDepth, .format.bitDepth)
+        target.studioRange = .format.studioRange
+        if .format.bitDepth == 8
+        {
+            .copyDeepPlanes!{u8}(target)
+        }
+        else
+        {
+            .copyDeepPlanes!{u16}(target)
+        }
+    }
+
+    private mtd const copyDeepPlanes!{T}(target: *DeepFrame)
+    {
+        copyDeepPlane!{T}(target.luma.storage(), target.strideLuma, cast([*] const T, .luma.storage()), .strideLuma, cast(u64, .width), cast(u64, .height))
+        let width  = cast(u32, .chromaWidth())
+        let height = cast(u32, .chromaHeight())
+        for chroma in 2_u32
+        {
+            let output = chroma ? target.chromaR.storage() : target.chromaB.storage()
+            let source = cast([*] const T, chroma ? .chromaR.storage() : .chromaB.storage())
+            if .format.shiftY > .format.shiftX
+            {
+                expandPlane!{u16, T}(output, target.strideChroma, source, .strideChroma, width, cast(u32, .height), height, 0)
+            }
+            else
+            {
+                copyDeepPlane!{T}(output, target.strideChroma, source, .strideChroma, width, height)
+            }
+        }
+    }
+
     private mtd const convertPlanes!{T}(target: *PlanarFrame)
     {
         let shift    = .format.bitDepth - 8
@@ -125,7 +164,7 @@ impl Surface
             let source = cast([*] const T, chroma ? .chromaR.storage() : .chromaB.storage())
             if expanded
             {
-                expandPlane!{T}(output, target.strideChroma, source, .strideChroma, width, cast(u32, .height), height, shift)
+                expandPlane!{u8, T}(output, target.strideChroma, source, .strideChroma, width, cast(u32, .height), height, shift)
             }
             else
             {
@@ -164,7 +203,7 @@ private func convertPlane!{T}(destination: [*] u8, destinationStride: u32, sourc
 }
 
 // Doubles the rows of a plane. Every row lies a quarter of the source spacing from its nearest source row.
-private func expandPlane!{T}(destination: [*] u8, destinationStride: u32, source: [*] const T, sourceStride, width, height, sourceHeight, shift: u32)
+private func expandPlane!{Out, T}(destination: [*] Out, destinationStride: u32, source: [*] const T, sourceStride, width, height, sourceHeight, shift: u32)
 {
     let rounding = 2_u32 << shift
     for row in height
@@ -177,7 +216,7 @@ private func expandPlane!{T}(destination: [*] u8, destinationStride: u32, source
         for column in width
         {
             let sum = 3 * cast(u32, near[column]) + far[column] + rounding
-            output[column] = cast(u8, min(sum >> (shift + 2), 255_u32))
+            output[column] = cast(Out, min(sum >> (shift + 2), Out == u8 ? 255_u32 : 65535))
         }
     }
 }

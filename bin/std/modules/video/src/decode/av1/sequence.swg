@@ -69,6 +69,16 @@ const ChosenPerFrame = 2_u32
 
 impl SequenceHeader
 {
+    // Returns the colors the sequence declares.
+    mtd const color()->FrameColor
+    {
+        return {range: .fullRange ? .Full : .Limited,
+                primaries: colorCode(.primaries),
+                transfer: colorCode(.transfer),
+                matrix: matrixCode(.matrix),
+                chromaLocation: .chromaPosition == 1 ? .Left : .chromaPosition == 2 ? .TopLeft : .Unspecified}
+    }
+
     // Returns how far `first` lies after `second` in presentation order, negative when it lies before.
     #[Swag.Inline]
     mtd const distance(first, second: u32)->s32

@@ -80,6 +80,16 @@ interface IPictureDecoder
 
     // Decodes the picture with the current display rank and converts it to packed colour.
     mtd decodeNext(source: *ByteSource, target: *Image) fail
+
+    // Decodes the picture with the current display rank at the depth of the codec.
+    mtd decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+}
+
+// Decodes the next picture of a codec that decodes eight bits.
+func decodeWidened(decoder: IPictureDecoder, source: *ByteSource, target: *DeepFrame) fail
+{
+    try decoder.decodeNextPlanes(source, ref target.narrow)
+    target.widen(ref target.narrow)
 }
 
 // Decodes the next picture of a codec that has no shorter way to packed colour than its planes.
@@ -188,11 +198,12 @@ impl PictureStream
     // `prefix` is what the container took off the front of every stored frame, if it did.
     // H.264 crops its last macroblocks to the dimensions from the container.
     // WMV9 pictures have no other size than the one from the container.
-    // VP8, VP9 and AV1 check the dimensions from the container against the raw pictures, and VP9, AV1
-    // ProRes and DNxHD use the container's `matrixCoefficients` for pictures that declare none.
-    mtd open(kind: PictureKind, config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8, width = 0_s32, height = 0_s32, undisplayed: [..] const SampleEntry = [], matrixCoefficients = UnspecifiedMatrix) fail
+    // VP8, VP9 and AV1 check the dimensions from the container against the raw pictures. `color` is what the
+    // container declares, for the pictures that leave it out.
+    mtd open(kind: PictureKind, config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8, width = 0_s32, height = 0_s32, undisplayed: [..] const SampleEntry = [], color = FrameColor{}) fail
     {
         .kind = kind
+        .declareColor(ref color)
         if kind == PictureKind.Vp8
         {
             try .vp8.open(frames, prefix, width, height, undisplayed)
@@ -201,9 +212,7 @@ impl PictureStream
 
         if kind == PictureKind.Vp9
         {
-            var declared = Vp9.readCodecFeatures(config)
-            declared.matrixCoefficients = matrixCoefficients
-            try .vp9.open(frames, prefix, declared, width, height, undisplayed)
+            try .vp9.open(frames, prefix, Vp9.readCodecFeatures(config), width, height, undisplayed)
             return
         }
 
@@ -211,20 +220,19 @@ impl PictureStream
         {
             // Early writers left the record out, and every key packet repeats what it holds.
             var declared = config.count ? try Av1.readConfigurationRecord(config) : Av1.Configuration{}
-            declared.matrixCoefficients = matrixCoefficients
             try .av1.open(frames, prefix, #move declared, width, height, undisplayed)
             return
         }
 
         if kind == PictureKind.ProRes
         {
-            try .prores.open(config, frames, prefix, matrixCoefficients)
+            try .prores.open(config, frames, prefix)
             return
         }
 
         if kind == PictureKind.Dnxhd
         {
-            try .dnxhd.open(config, frames, prefix, matrixCoefficients)
+            try .dnxhd.open(config, frames, prefix)
             return
         }
 
@@ -269,6 +277,34 @@ impl PictureStream
             .avc.prefix.clear()
             .avc.prefix.add(prefix)
             try .avc.open(config, #move owned)
+        }
+    }
+
+    // Hands the colors a container declares to the decoder that shows its pictures.
+    mtd declareColor(color: *const FrameColor)
+    {
+        switch .kind
+        {
+        case .Avc:
+            .avc.output.declared = deref color
+
+        case .Hevc:
+            .hevc.output.declared = deref color
+
+        case .Vp9:
+            .vp9.output.declared = deref color
+
+        case .Av1:
+            .av1.output.declared = deref color
+
+        case .ProRes:
+            .prores.output.declared = deref color
+
+        case .Dnxhd:
+            .dnxhd.output.declared = deref color
+
+        default:
+            break     // The reader completes the pictures of the other codecs.
         }
     }
 
@@ -344,16 +380,20 @@ impl PictureStream
     mtd const sampleIndexAtRank(rank: u64)->u32                                                      => .track().sampleIndexAtRank(rank)
     mtd seekTo(rank: u64) { .track().seekTo(rank) }
 
+    // Returns the sample that holds the second field of one display-order picture, when it is apart, or null.
+    mtd const secondFieldAt(rank: u64)->maybe *const u32 => .kind == .Hevc ? .hevc.secondFieldAt(rank) : null
+
     // Returns the first rank that decodes without the samples before the installed ones, when the
     // first of these comes from the middle of a track.
     mtd firstRankOfWindow(source: *ByteSource)->u64 fail => .kind == .Avc ? try .avc.firstRankOfWindow(source) : 0
 
     mtd releasePending() { .track().releasePending() }
-    mtd decodeNext(source: *ByteSource, target: *Image) fail => try .decoder().decodeNext(source, target)
+    mtd decodeNext(source: *ByteSource, target: *Image) fail             => try .decoder().decodeNext(source, target)
     mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail => try .decoder().decodeNextPlanes(source, target)
-    mtd const geometry()->PictureGeometry => .decoder().geometry()
-    mtd const width()->s32  => .geometry().width
-    mtd const height()->s32 => .geometry().height
+    mtd decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail     => try .decoder().decodeNextDeep(source, target)
+    mtd const geometry()->PictureGeometry                                => .decoder().geometry()
+    mtd const width()->s32                                               => .geometry().width
+    mtd const height()->s32                                              => .geometry().height
 
     // Applies a pixel aspect ratio without changing the coded frame dimensions. A zero ratio
     // means the caller has no container override and the codec ratio is used.

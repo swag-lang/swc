@@ -1175,7 +1175,7 @@ private impl Builder
     mtd decodeImage(path: string)->Pixel.Image fail
     {
         let bytes = try .package.read(path, ref .budget)
-        return catch Pixel.Image.decode(path, bytes.toSlice(), .decodeOptions(bytes.count)) as e
+        return catch decodeTexels(path, bytes.toSlice(), .decodeOptions(bytes.count)) as e
         {
             fail invalidError("3MF texture \"%\" cannot be decoded: %", path, Errors.message(e))
         }

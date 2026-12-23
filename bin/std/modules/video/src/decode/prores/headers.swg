@@ -73,7 +73,9 @@ struct FrameHeader
     is444:              bool
     structure:          FrameStructure
     alpha:              AlphaKind
-    matrixCoefficients: u16         // H.273 code of the colour matrix.
+    primaries:          u8     // H.273 codes. Zero leaves the choice to the container, as two does.
+    transfer:           u8
+    matrixCoefficients: u16
     lumaWeights:        [64] u8     // In raster order.
     chromaWeights:      [64] u8
 }
@@ -139,6 +141,8 @@ impl FrameHeader
         default: fail InvalidFormatError{"ProRes frame states a reserved alpha format"}
         }
 
+        .primaries = frame[14]
+        .transfer  = frame[15]
         .matrixCoefficients = frame[16]
 
         // A matrix the frame leaves out is flat. Chroma then takes the one of luma.
@@ -168,6 +172,13 @@ impl FrameHeader
 
     // The macroblock rows of one picture, a whole frame or one of its fields.
     mtd const mbHeight()->u32 => .isInterlaced() ? (.height + 31) / 32 : (.height + 15) / 16
+
+    // Returns the colours the frame declares.
+    mtd const color()->FrameColor =>
+    {range: .Limited,
+     primaries: colorCode(.primaries),
+     transfer: colorCode(.transfer),
+     matrix: colorCode(.matrixCoefficients)}
 
     // The matrix that turns the planes to RGB. `declared` is the one the container states, for a
     // frame that leaves its own unspecified.

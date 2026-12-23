@@ -252,6 +252,7 @@ struct PayloadSpan
 // Extracts the elementary stream one packet identifier carries in PES packets, clause 2.4.3.6.
 struct PayloadReader
 {
+    extension:   u8     // The only extension of the stream identifier to deliver, or zero for every packet.
     state:       PayloadState
     remaining:   u32
     header:      [264] u8     // Nine fixed bytes and at most 255 more.
@@ -391,6 +392,49 @@ impl PayloadReader
         }
     }
 
+    // Returns the extension of the stream identifier in the header, clause 2.4.3.7, or zero.
+    private mtd const extensionId()->u8
+    {
+        const PrivateData = 0x80_u8
+        const PackHeader  = 0x40_u8
+        const Sequence    = 0x20_u8
+        const BufferSize  = 0x10_u8
+        const SecondFlag  = 0x01_u8
+        const FixedBytes  = 9_u64
+        let flags = .header[7]
+        if not (flags & 1)
+        {
+            return 0
+        }
+
+        // The fields before the extension, in the order of their flags.
+        var at = FixedBytes + (flags & 0x80 ? (flags & 0x40 ? 10_u64 : 5) : 0)
+        at += flags & 0x20 ? 6 : 0
+        at += flags & 0x10 ? 3 : 0
+        at += flags & 0x08 ? 1 : 0
+        at += flags & 0x04 ? 1 : 0
+        at += flags & 0x02 ? 2 : 0
+        let end = FixedBytes + .header[8]
+        if at >= end
+        {
+            return 0
+        }
+
+        let parts = .header[at]
+        at += 1 + (parts & PrivateData ? 16_u64 : 0)
+        if parts & PackHeader and at < end
+        {
+            at += 1 + cast(u64, .header[at])
+        }
+
+        at += parts & Sequence ? 2 : 0
+        at += parts & BufferSize ? 2 : 0
+
+        // A clear first bit says that the second byte is an identifier.
+        let isStated = parts & SecondFlag and at + 1 < end and not (.header[at + 1] & 0x80)
+        return isStated ? .header[at + 1] : 0
+    }
+
     // Moves header bytes out of `bytes`, and reports when the header is complete.
     private mtd readHeader(bytes: *[..] const u8, span: *PayloadSpan)->bool
     {
@@ -421,6 +465,12 @@ impl PayloadReader
         if not hasPrefix or (.header[6] & 0xC0) != 0x80
         {
             .interrupt()
+            return false
+        }
+
+        if .extension and .extensionId() != .extension
+        {
+            .state = .Idle
             return false
         }
 

@@ -16,14 +16,16 @@ ships; history lives in Git, not here.
 
 ## Entries
 
-### std.pixel.001 — Images and rendering have no color-space contract
+### std.pixel.001 — Images and rendering have no complete color-space contract
 
-- Evidence: `PixelFormat` describes channels and precision but not primaries or transfer function.
-  Brushes, gradients, blending, interpolation, filters, textures, render targets, and surfaces
-  therefore cannot distinguish sRGB-encoded values from linear-light values.
-- Next: define immutable color-space identity, default assumptions, conversion points, and the
-  working space for each operation. Connect the existing limited ICC parser after defining
-  how profiles accompany images and renderer resources.
+- Evidence: `Image.colorEncoding` tells linear light from sRGB values, and linear images are encoded
+  when they become integer samples or textures. Primaries are still unstated: every decoder converts
+  to sRGB or leaves its samples as they are. Float TIFF, PFM, FITS, RLA and most integer files stay
+  `Unspecified`. Brushes, gradients, blending, texture interpolation, render targets, and surfaces
+  still work on encoded values, and Prism samples linear color textures as if they were encoded.
+- Next: add the primaries, the default assumptions, and the working space for each operation.
+  Connect the existing limited ICC parser after defining how profiles accompany images and
+  renderer resources.
 - Done when: an image and a surface each declare their color space, conversion is explicit,
   linear-light and encoded-space operations are intentionally distinguished, and CPU/GPU fixtures
   catch dark-edge and gradient errors.
@@ -41,15 +43,15 @@ ships; history lives in Git, not here.
 
 ### std.pixel.003 — No HDR presentation and tone-mapping path
 
-- Evidence: half/full-float CPU images retain extended values, but render targets are RGBA8 and no
-  API carries transfer function, reference white, mastering/content-light metadata, display
-  capability, or tone-map policy. Direct2D's advanced-color sample uses an FP16 pipeline and
-  explicit display adaptation.
+- Evidence: half/full-float CPU images retain extended values, and linear light has its reference
+  white at one, but render targets are RGBA8 and renderers clip light at one, without tone mapping.
+  No API carries mastering/content-light metadata, display capability, or tone-map policy.
+  Direct2D's advanced-color sample uses an FP16 pipeline and explicit display adaptation.
 - Next: define scRGB/PQ/HLG representation boundaries, scene/display luminance units, FP16 surface
   capabilities, metadata ownership, and HDR-to-SDR fallback before choosing a tone mapper.
 - Done when: an HDR fixture reaches a capable display without clipping, produces a stable SDR
   rendering through an explicit tone mapper, and never silently treats encoded PQ as linear RGB.
-- Related: std.pixel.001, std.pixel.image.019, std.pixel.002, std.video.046, std.screen.005
+- Related: std.pixel.001, std.pixel.image.019, std.pixel.002, std.screen.005
 
 ### std.pixel.004 — Painter texture sampling stops at nearest and bilinear
 

@@ -115,6 +115,7 @@ struct Decoder
     containerHeight: s32
 
     rbsp:         Array!{u8}             // Unescape scratch, reused across NAL units.
+    messages:     ColorMessageState      // What the stream says about its colours outside its sequence sets.
     preparedRbsp: Array!{Array!{u8}}     // Owns the bytes of deferred slices until their lane decodes them.
 
     sps: maybe *Sps     // Active sequence set of the current picture.
@@ -345,9 +346,10 @@ impl Decoder
         .prevFrameNum       = 0
         .prevFrameNumOffset = 0
         .prevRefFrameNum    = Swag.U32.Max
-        .skippedLeading     = 0
-        .loneField          = 0
-        .setsUncertain      = true
+        .messages.restart()
+        .skippedLeading = 0
+        .loneField      = 0
+        .setsUncertain  = true
     }
 
     // Abandons a parsed picture when its container pipeline is flushed by a seek.
@@ -389,6 +391,7 @@ impl Decoder
         .pictureSerial      = previous.pictureSerial
         .loneField          = previous.loneField
         .loneFrameNum       = previous.loneFrameNum
+        .messages.inherit(ref previous.messages)
         .inheritParameterSets(previous)
     }
 
@@ -1335,9 +1338,12 @@ impl Decoder
             unescapeRbsp(ref .rbsp, nal[1 until nal.count])
             .addPartition(nalType - 3)
 
+        case 6:
+            .messages.readUnit(nal[1 until nal.count])
+
         default:
 
-            // Access-unit delimiters, SEI messages, filler, and end markers carry nothing the
+            // Access-unit delimiters, filler, and end markers carry nothing the
             // decoder needs. The units of scalable and multiview extensions add to a picture that
             // decodes without them.
             break
@@ -1725,7 +1731,7 @@ impl Decoder
         {
             let frame = try .takeFrame()
             frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome(), bitDepth: sps.bitDepth)
-            frame.setColorSignal(sps)
+            frame.setColorSignal(sps, ref .messages.current)
             frame.setWindow(sps)
             frame.fillFlat()
             frame.frameNum = (frameNum - #wrap distance) & (maxFrameNum - 1)
@@ -1770,7 +1776,8 @@ impl Decoder
         let sps   = unwrap .sps
         let frame = try .takeFrame()
         frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome(), bitDepth: sps.bitDepth)
-        frame.setColorSignal(sps)
+        .messages.startPicture(.isIdrPicture)
+        frame.setColorSignal(sps, ref .messages.current)
         frame.setWindow(sps)
         frame.frameNum    = frameNum
         frame.poc         = poc

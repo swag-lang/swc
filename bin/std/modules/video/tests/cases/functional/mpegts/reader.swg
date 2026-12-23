@@ -489,9 +489,9 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
 
     requireOpenError(ref bytes, "MPEG transport stream program is scrambled")
 
-    // Another program after the splice.
+    // Another program after the splice, whose pictures need another decoder.
     bytes = fixtureBytes(TwoName)
-    let other = fixtureBytes(AvcName)
+    let other = fixtureBytes(HevcName)
     bytes.add(other.toSlice())
     requireOpenError(ref bytes, "MPEG transport stream replaces its program")
 
@@ -517,24 +517,85 @@ func moveTrack(bytes: *Array!{u8}, source, target: u32)
         }
         else if pidOf(bytes.toSlice(), at) == ProgramMapPid
         {
-            // The clock, then the first track, whose identifiers follow the section header.
+            // The clock, then the first two tracks, whose identifiers follow the section header.
             let section = at + 5
             let size    = 3 + (((cast(u64, bytes[section + 1]) & 15) << 8) | bytes[section + 2])
             let info    = ((cast(u64, bytes[section + 10]) & 15) << 8) | bytes[section + 11]
-            for field in [section + 8, section + 13 + info] where pidOf(bytes.toSlice(), field - 1) == source
+            let entry   = section + 12 + info
+            let content = ((cast(u64, bytes[entry + 3]) & 15) << 8) | bytes[entry + 4]
+            for field in [section + 8, entry + 1, entry + 6 + content] where pidOf(bytes.toSlice(), field - 1) == source
             {
                 bytes[field]     = cast(u8, 0xE0 | (target >> 8))
                 bytes[field + 1] = cast(u8, target & 255)
             }
 
-            let checksum = MpegTs.sectionChecksum(bytes.toSlice()[section until section + size - 4])
-            for index in 4_u64
-            {
-                bytes[section + size - 4 + index] = cast(u8, ((checksum >> (24 - 8 * cast(u32, index))) & 255))
-            }
+            signSection(ref bytes[section], size)
         }
 
         at += Packet
+    }
+}
+
+// Writes the checksum of a changed section.
+func signSection(section: [*] u8, size: u64)
+{
+    let checksum = MpegTs.sectionChecksum(section[until size - 4])
+    for index in 4_u64
+    {
+        section[size - 4 + index] = cast(u8, ((checksum >> (24 - 8 * cast(u32, index))) & 255))
+    }
+}
+
+// Gives another number to the only program of a stream.
+func renumberProgram(bytes: *Array!{u8}, number: u8)
+{
+    var at = 0_u64
+    while at < bytes.count
+    {
+        let pid = pidOf(bytes.toSlice(), at)
+        if pid == 0 or pid == ProgramMapPid
+        {
+            let section = at + 5
+            let size    = 3 + (((cast(u64, bytes[section + 1]) & 15) << 8) | bytes[section + 2])
+            bytes[section + (pid ? 4 : 9)] = number
+            signSection(ref bytes[section], size)
+        }
+
+        at += Packet
+    }
+}
+
+// A recording goes on with another program number and other packet identifiers, and so do its sounds.
+#test
+{
+    let first  = fixtureBytes(AvcName)
+    var second = fixtureBytes(AvcName)
+    moveTrack(ref second, PicturePid, 0x105)
+    moveTrack(ref second, SoundPid, 0x106)
+    renumberProgram(ref second, 7)
+    var bytes = first
+    bytes.add(second.toSlice())
+    let path = videoTempPath("program", "ts")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, bytes.toSlice())
+
+    let reader = expect Reader.open(path)
+    Swag.require(reader.frameCount() == 80 and reader.audioTrackCount() == 1)
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.sampleFrameCount() >= 2 * 77_824 - 4096)
+
+    // The tone is as loud in the second part.
+    for start in [20_000_u64, 77_824 + 20_000]
+    {
+        var samples: [4096] s16
+        expect sound.decodePcm16(start, samples)
+        var peak: s32
+        for value in samples
+        {
+            peak = Math.max(peak, Math.abs(cast(s32, value)))
+        }
+
+        Swag.require(peak > 2000)
     }
 }
 
@@ -544,9 +605,12 @@ func moveTrack(bytes: *Array!{u8}, source, target: u32)
 {
     const CodedName = "ffmpeg-ts-h264-gradual-refresh"
     for entry in [{first: AvcName, second: CodedName, moves: false}, {first: CodedName, second: AvcName, moves: false},
+                  {first: TwoName, second: AvcName, moves: false},
                   {first: AvcName, second: CodedName, moves: true}, {first: AvcName, second: AvcName, moves: true},
                   {first: HevcName, second: "ffmpeg-ts-hevc-main10", moves: false},
                   {first: "ffmpeg-ts-hevc-main10", second: HevcName, moves: true},
+                  {first: "ffmpeg-ts-mpeg2-ac3", second: "generated-ts-mpeg2-fields", moves: false},
+                  {first: "generated-ts-mpeg2-fields", second: "ffmpeg-ts-mpeg2-ac3", moves: false},
                   {first: "generated-vc1-groups", second: "generated-vc1-fields-1", moves: false},
                   {first: "generated-vc1-fields-1", second: "generated-vc1-groups", moves: true}]
     {

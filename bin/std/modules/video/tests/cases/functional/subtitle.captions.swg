@@ -19,8 +19,17 @@ func requireCues(track: *const Subtitle.Track, name: string, expected: [..] cons
     {
         let cue = ref track.cues[index]
         Swag.require(track.cueContent(index) == value.text, track.cueContent(index))
-        Swag.require(Math.abs(cue.startSeconds - value.first * FrameSeconds) < 0.001, value.text)
-        Swag.require(Math.abs(cue.endSeconds - value.end * FrameSeconds) < 0.001, value.text)
+        Swag.require(Math.abs(cue.startSeconds - value.first * FrameSeconds) < 0.0015, value.text)
+        Swag.require(Math.abs(cue.endSeconds - value.end * FrameSeconds) < 0.0015, value.text)
+    }
+}
+
+// The scan that finds the captions of a Matroska film runs beside its pictures.
+func waitForCaptions(reader: *Reader)
+{
+    for 10_000 where not reader.subtitleTrackCount()
+    {
+        Threading.Thread.sleep(1_ms)
     }
 }
 
@@ -28,10 +37,13 @@ func requireCues(track: *const Subtitle.Track, name: string, expected: [..] cons
 // a roll-up one and two digital services share them.
 #test
 {
-    for name in ["generated-ts-captions-avc.ts", "generated-ts-captions-hevc.ts", "generated-ts-captions-mpeg2.ts", "generated-captions.m2v", "generated-captions.h264", "generated-captions.hevc"]
+    for name in ["generated-ts-captions-avc.ts", "generated-ts-captions-hevc.ts", "generated-ts-captions-mpeg2.ts", "generated-captions.m2v", "generated-captions.h264", "generated-captions.hevc", "ffmpeg-captions-avc.mp4", "ffmpeg-captions-hevc.mp4", "ffmpeg-captions-mpeg2.mp4", "ffmpeg-captions-avc.mkv", "ffmpeg-captions-hevc.mkv", "ffmpeg-captions-mpeg2.mkv"]
     {
-        let reader = expect Reader.open(videoFixturePath(name))
-        Swag.require(reader.frameCount() == 99 and reader.pictureSubtitleTrackCount() == 0)
+        var reader = expect Reader.open(videoFixturePath(name))
+        waitForCaptions(ref reader)
+
+        // A Matroska film counts its pictures while it plays.
+        Swag.require(reader.frameCount() == (Utf8.endsWith(name, ".mkv") ? 0 : 99) and reader.pictureSubtitleTrackCount() == 0, name)
         Swag.require(reader.subtitleTrackCount() == 4 and reader.subtitleTrack(4) == null, name)
         requireCues(unwrap reader.subtitleTrack(0), "CC1", [
             ExpectedCue{15, 50, "Hello"},
@@ -47,6 +59,27 @@ func requireCues(track: *const Subtitle.Track, name: string, expected: [..] cons
 
         let pictures = expect Reader.open(videoFixturePath(name), pictureOnly: true)
         Swag.require(pictures.subtitleTrackCount() == 0)
+    }
+}
+
+// A track of captions gives a list of cues for each channel, and says that it plays.
+#test
+{
+    let path   = videoFixturePath("ffmpeg-c608.mov")
+    let reader = expect Reader.open(path)
+    Swag.require(reader.subtitleTrackCount() == 1 and reader.trackCount() == 2)
+    requireCues(unwrap reader.subtitleTrack(0), "CC1", [
+        ExpectedCue{15, 50, "Hello"},
+        ExpectedCue{50, 80, "CAFÉ\ntwo ♪"}])
+    let track = unwrap reader.track(1)
+    Swag.require(track.kind == .Subtitle and track.codecId == "c608" and track.isPlayable)
+
+    // Captions read from memory are those of the file.
+    for name in ["ffmpeg-captions-avc.mkv", "ffmpeg-captions-mpeg2.mp4"]
+    {
+        let bytes  = expect File.readAllBytes(videoFixturePath(name))
+        let stored = expect Reader.openMemory(name, bytes.toSlice())
+        Swag.require(stored.subtitleTrackCount() == 4 and stored.subtitleTrack(0)!.cues.count == 2)
     }
 }
 

@@ -196,3 +196,12 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: compare the lowering of the returned conditional with that of the initialized local, which is
   correct.
 - Done when: a native test counts the owners of every form above, in both configurations.
+
+### compiler.frontend.032 — The help on number suffixes shows a retired spelling
+
+- Evidence: `let a = 12abc` reports `lex_err_invalid_number_suffix` with the help "use an apostrophe for
+  a literal suffix as in '10'u32'". This spelling is gone: the suffix is written `10_u32`.
+- Next: correct the message in `src/Support/Report/Msg/Errors.Lex.msg`, and check the other messages
+  for the retired marks of suffixes and of generic arguments.
+- Done when: every help of a lexer or parser message shows source that compiles.
+- Related: language.design.076.

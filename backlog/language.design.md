@@ -555,11 +555,18 @@ propose language declarations where they can express facts that the compiler can
   one number. User suffixes have no such exception. `10_deg` is an angle, but `0x10_deg` reports that
   `g` is not a hexadecimal digit, and a suffix made of the letters `a` to `f` would silently become
   part of the value.
+- Evidence: the suffix is also known by the token before it, so blanks may separate them: `10 _u32` is
+  one literal, while `_u32` alone is a name.
 - Proposed contract: `'` separates digits, as in C++ (`1'000'000`, `0xFF'FF`, `1'000_u64`), and `_`
   after a literal always starts a suffix. The digits then end at the first character that is not one,
   in every base and without looking further. No character literal can directly follow a digit, so `'`
   is free there. The rule for characters and strings, such as `'a'_u8`, does not change.
-- Alternatives: `'` for the suffix (`10'u32`, as in Nim) keeps the usual `1_000`, but gives `'a''u8` for
+  A suffix must touch its literal; one test of the lexer is the only source with a blank there.
+- History: in earlier versions, `'` was the mark of suffixes and of generic arguments. Three roles for one mark
+  led to `_` and `!{...}`, and `003_003_string.swg` now says that an apostrophe always delimits a
+  character. The proposal gives it a second role again, but only between two digits, where the
+  characters around it decide. The reference would have to say so.
+- Alternatives: `'` for the suffix again (`10'u32`) keeps the usual `1_000`, but gives `'a''u8` for
   characters. In `.swg` and `.swgs` files, about 48400 literals have a suffix and 8300 numbers have a
   separator, so it also changes six times more code. Refusing a suffix after a hexadecimal number would
   need no new mark, but about 5200 numbers use one, mostly with integer types. Refusing only `f32` and
@@ -568,3 +575,70 @@ propose language declarations where they can express facts that the compiler can
   `swc format` rewrite `_` to `'`, then report `_` between digits with a message that names the new form.
 - Done when: neither lexer looks past a `_` or names a type to end a number, `0x10_deg` has the suffix
   `deg`, and the reference, the formatter and the editor grammars state the chosen form.
+
+### language.design.077 — Give the dot of a number and the dot of a member distinct readings
+
+- Evidence: the lexer takes a `.` after digits as the start of a fraction, whatever follows. `1.max(2)`
+  reports that `max` is attached to a number, while `5.0.max` parses as a member access. A tool
+  that receives incomplete text, such as `1..`, also loses the first dot to the number.
+- Proposed contract: a `.` belongs to a number only when a digit follows it, so `1.` and `2.e3` are
+  written `1.0` and `2.0e3`.
+- Impact: no `.swg` or `.swgs` source writes a float that ends with its dot, apart from the test of
+  `lex_err_leading_num_sep`.
+- Next: reject `1.` and `2.e3` in the two lexers with a message that shows the added zero, and measure
+  whether anything outside the repository's tests depends on them.
+- Done when: `1.max` reads as a member of `1`, and the two lexers never take a dot without a digit.
+- Related: language.design.076.
+
+### language.design.078 — Read an array type without scanning to its closing bracket
+
+- Evidence: `[N] s32` is a type and `[a, b]` is a value, so in an expression the parser searches for the
+  closing `]`, then guesses from the next token of the same line (`looksLikeArrayTypeExpression` in
+  `src/Compiler/Parser/Parser/Parser.Expression.cpp`). The guess can be wrong: `[n] (4)` and `[n] * 3`
+  report `expected a type here`, which hides the real error. The same tokens on two lines are a value,
+  so a line break changes the kind of the expression. `[..] T`, `[*] T` and `[?] T` have no such doubt.
+- Proposed contract: an expression that starts with `[` is always a value. A type at that place takes
+  `#type`, as `#type [3] s32` already does. Places that only accept a type do not change.
+- Next: count the array types in expressions with the syntax tree, mostly in `#sizeof(...)`, casts and
+  generic arguments, and list the ones where the grammar already expects a type and needs no mark.
+- Done when: the parser knows what a `[` opens from the tokens before it, and `[n] (4)` reports what
+  is wrong with it.
+
+### language.design.079 — Give captures a delimiter that is not an operator
+
+- Evidence: in `func|a, c = x | y|(z: s32)`, `|` opens the list, computes a value and closes the list.
+  The parser decides that a `|` closes it by skipping the parentheses that follow and looking for
+  `->`, `fail`, `=>` or `{` (`isClosureCaptureEndPipe`). Captures with an initial value are common:
+  about 1600 of the 4700 capture lists have one. `#code(a, b) { ... }` needs a similar scan to
+  tell its names from an expression between parentheses.
+- Proposed contract: `func[a, c = x | y](z: s32)`. Nothing else starts with `func[`, and `]` can only
+  close it, so no scan is needed. Look for a form of `#code` with names that one token can tell too.
+- Alternatives: keep `|` and ask for parentheses around a `|` operator inside the list. It costs almost
+  nothing to migrate and is enough to remove the scan.
+- Next: count the initial values that use `|`, then decide between the two forms.
+- Done when: neither parser looks past the token that follows a capture list or a `#code`.
+
+### language.design.080 — Let a line break mean the same thing before every operator
+
+- Evidence: a line that starts with a binary operator continues the previous one: `let x = 1`, then
+  `- 2`, gives -1. A line that starts with `.` does not, because `.name` is also a member of the
+  receiver. In a method, `let r = .f()` followed by a line `.f()` is then a second call on the
+  receiver, not a chain. Only an unused result reports it, so a method without result, or
+  `#[Swag.Discardable]`, gives no message. A chain on several lines needs its dot at the end of the line.
+- Decisions: whether a statement may start with `.name`, or needs `me.name`; or else whether the
+  compiler reports a line that starts with `.` below an expression that has such a member.
+- Next: count the statements that start with `.name` below a line that does not end its block. Then
+  try the diagnostic alone, as it changes no valid source.
+- Done when: the misread chain is either valid or reported in every case, and the chapter on statements
+  states which tokens continue a line.
+- Related: language.design.050.
+
+### language.design.081 — Accept a blank before the colon of a named argument
+
+- Evidence: `f(a: 1)` and `f(a:1)` name an argument, but `f(a :1)` and `f(a : 1)` report a missing comma,
+  because the parser checks that the name touches the colon. Declarations have no such rule. The
+  conditional operator does not need it: at the start of an argument, a name followed by `:` cannot be
+  one of its parts, since its `?` always comes first.
+- Proposed contract: a name followed by `:` at the start of an argument names it, whatever the blanks.
+- Next: remove the check in both parsers and let `swc format` write the usual form.
+- Done when: the two spellings give the same tree, with tests that include `f(c ? a : b, b: 2)`.

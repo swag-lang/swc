@@ -57,6 +57,7 @@ internal struct Optimizer
     indices:    IndexSimplifier
     mover:      LoopInvariantMover
     copies:     CopyCoalescer
+    carrier:    StoreCarrier
     unfolder:   LoopUnfolder
 
     arguments: Array!{IrValue}
@@ -272,6 +273,14 @@ internal impl Optimizer
             // Computations that met before the same loop can now be the same.
             .numberValues(module, function)
             discard .cfg.run(function)
+        }
+
+        .graph.build(function)
+        .graph.findLoops()
+        if .carrier.run(function, ref .graph, ref .indices)
+        {
+            discard .cfg.run(function)
+            .numberValues(module, function)
         }
     }
 

@@ -107,7 +107,7 @@ impl TreeWriter
         let right  = .b.binary(.dice.chance(90) ? .ShrU : .ShrS, type, .dice.chance(90) ? source : .operand(type), .b.constant(type, other))
         .reuse(type, left)
         .disturb(5)
-        return .join(type, left, right)
+        return .dice.chance(20) ? .b.binary(.Add, type, left, right) : .join(type, left, right)
     }
 
     mtd turnBy(type: IrType)->u32
@@ -127,7 +127,7 @@ impl TreeWriter
         .disturb(5)
         let right  = .b.binary(.ShrU, type, source, isLeft == .dice.chance(90) ? back : amount)
         .reuse(type, right)
-        return .join(type, left, right)
+        return .dice.chance(15) ? .b.binary(.Add, type, left, right) : .join(type, left, right)
     }
 
     // Puts bytes next to each other in an integer, in one order or the other.

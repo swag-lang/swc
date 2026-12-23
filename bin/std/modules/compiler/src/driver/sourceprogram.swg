@@ -143,7 +143,7 @@ impl SourceProgram
         }
 
         .printed.write = .writer.output
-        .lowered       = lowerSources(.sources.toSlice(), {safety: safetyOf(.options.configuration), hasTests: .options.command == .Test, context: cast(u64, ref .printed)})
+        .lowered       = lowerSources(.sources.toSlice(), {safety: safetyOf(.options.configuration, .options.command == .Test), hasTests: .options.command == .Test, context: cast(u64, ref .printed)})
     }
 
     // Writes the diagnostics that are new and that no source expects.
@@ -429,7 +429,7 @@ impl SourceProgram
         }
 
         let choices = ProgramOptions{
-            lowering: {safety: safetyOf(.options.configuration)},
+            lowering: {safety: safetyOf(.options.configuration, artifact == .Test)},
             level: levelOf(.options.configuration),
             exports: exports.toSlice(),
             hasDebugInfo: .options.configuration == .DevMode,
@@ -615,10 +615,10 @@ func testText(passed, refused: u32)->String
 }
 
 // Returns the checks of a configuration.
-func safetyOf(configuration: BuildConfiguration)->SafetyOptions
+func safetyOf(configuration: BuildConfiguration, isTest: bool)->SafetyOptions
 {
     let isChecked = configuration != .Release
-    return {isChecked, isChecked, isChecked, isChecked, isChecked}
+    return {isChecked, isChecked, isChecked, isChecked, isChecked or isTest}
 }
 
 // Returns the optimizations of a configuration.

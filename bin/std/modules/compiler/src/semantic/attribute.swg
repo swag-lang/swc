@@ -40,6 +40,7 @@ enum AttributeFlags: u8
     Distinct    = 0x08     // `Swag.NoDuplicate`
     Open        = 0x10     // `Swag.Incomplete`
     Propagate   = 0x20     // `Swag.Propagate`
+    NoInline    = 0x40     // `Swag.NoInline`
 }
 
 // Holds the attributes of a declaration.
@@ -109,7 +110,7 @@ private const KnownAttributes: [?] KnownAttribute =
         {"Offset", .Field, .Offset},
         {"CallingConvention", .Function | .Struct | .Field | .Alias | .File | .Block, .Convention},
         {"Inline", .Function, .None},
-        {"NoInline", .Function, .None},
+        {"NoInline", .Function, .Flag, .NoInline},
         {"ConstExpr", .Function | .Struct, .None},
         {"ReadOnly", .Function, .None},
         {"Implicit", .Function, .None},

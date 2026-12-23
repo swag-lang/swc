@@ -433,7 +433,7 @@ func checkFuzz(seed: u64, size: u32 = 60)->bool
 func checkModule(module: *const IrModule)->bool => checkModule(module, module)
 
 // Runs the last function of `module` in every variant and returns whether each does what
-// interpreting `reference` does.
+// interpreting the last one of `reference` does.
 func checkModule(module, reference: *const IrModule)->bool
 {
     let main = cast(u32, module.functions.count - 1)
@@ -442,7 +442,7 @@ func checkModule(module, reference: *const IrModule)->bool
     for i in FuzzInputs.count
     {
         var interpreter = IrInterpreter{module: reference}
-        wanted[i] = interpreter.run(main, inputsOf(i))
+        wanted[i] = interpreter.run(cast(u32, reference.functions.count - 1), inputsOf(i))
         traps[i]  = interpreter.trap
         if traps[i] == GaveUp
         {

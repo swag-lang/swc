@@ -297,7 +297,10 @@ private impl Inliner
                 let target = function.code[at].a
                 let callee = ref module.functions[target]
                 let size   = callee.code.count
-                var chosen = target != index and not calls.isRecursive[target] and isSmall(callee)
+                var chosen = target != index and
+                             not calls.isRecursive[target] and
+                             not callee.isKept and
+                             isSmall(callee)
                 if chosen and size > AlwaysInlined
                 {
                     chosen = size <= budget

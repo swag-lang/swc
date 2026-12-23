@@ -314,7 +314,22 @@ private impl IrLoopWriter
         b.begin(loop)
         .writeBody(size, into, carried.toSlice())
         b.copy(.counter, b.op(.Add, .index, .counter, b.integer(.index, 1)))
-        .writeTest(limit, loop, done)
+        if .dice.chance(10)
+        {
+            // The loop is left from its middle, and its last block ends with a jump.
+            let rest  = b.addBlock()
+            let count = .values.count
+            .writeTest(limit, rest, done)
+            b.begin(rest)
+            .writeBody(size, into, carried.toSlice())
+            .values.resize(count)     // The code after the loop does not always see the others
+            b.jump(loop)
+        }
+        else
+        {
+            .writeTest(limit, loop, done)
+        }
+
         b.begin(done)
 
         // Let the rest of the program see what is left.
@@ -619,7 +634,8 @@ private impl IrLoopWriter
         case 2:
             if isFloat
             {
-                .values.add(b.op(.hasNegate ? .NegF : .SqrtF, .type, x))
+                // The sign of a NaN stays as it is, since an operation on two of them returns either one.
+                .values.add(.hasNegate ? .select(b.op(.EqF, .type, x, x), b.op(.NegF, .type, x), x) : b.op(.SqrtF, .type, x))
             }
             else
             {

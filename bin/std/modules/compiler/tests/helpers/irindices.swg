@@ -128,12 +128,15 @@ private impl IrIndexRandomizer
         return .b.integer(type, .last)
     }
 
-    // Writes a loop that tests its counter first or last, and goes on in `done`.
+    // Writes a loop that tests its counter first, last or in its middle, and goes on in `done`.
+    //
+    // The last block of a loop left from its middle ends with a jump.
     #[Swag.Macro]
     mtd loop(counter: *IrCounter, done: u32, stmt: #code)
     {
         let writer  = ref .b
-        let isFirst = .dice.chance(50)
+        let isFirst = .dice.chance(40)
+        let isSplit = not isFirst and .dice.chance(35)
         let body    = writer.addBlock()
         let head    = isFirst ? writer.addBlock() : body
         let test    = .dice.pick([IrOp.LtU, .LtU, .LtS, .LtS, .LeU, .LeS, .Ne])
@@ -145,10 +148,28 @@ private impl IrIndexRandomizer
         }
 
         writer.begin(body)
-        let next = writer.addBlock()
-        .burn(done, next)
-        writer.begin(next)
+        let burnsLast = isSplit and .dice.chance(60)
+        if not burnsLast
+        {
+            let next = writer.addBlock()
+            .burn(done, next)
+            writer.begin(next)
+        }
+
         #inject(stmt)
+        if isSplit
+        {
+            let rest = writer.addBlock()
+            writer.branch(writer.op(test, counter.type, counter.value, counter.limit), rest, done)
+            writer.begin(rest)
+            if burnsLast
+            {
+                let next = writer.addBlock()
+                .burn(done, next)
+                writer.begin(next)
+            }
+        }
+
         let old  = writer.value(counter.type)
         let kept = not .isWild and .dice.chance(30) ? .address() : NoValue
         writer.copy(old, counter.value)
@@ -162,7 +183,7 @@ private impl IrIndexRandomizer
             .statement()
         }
 
-        if isFirst
+        if isFirst or isSplit
         {
             writer.jump(head)
         }

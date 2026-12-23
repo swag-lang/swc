@@ -17,7 +17,8 @@ enum IrType: u8
 // Names every IR operation.
 //
 // `d`, `a`, `b` and `imm` are the fields of [[Compiler.IrInst]], and `T` its type. An integer has no
-// sign of its own: the operation states how it reads its operands.
+// sign of its own: the operation states how it reads its operands. A float operation that gives a NaN
+// does not state its sign nor its payload.
 enum IrOp: u8
 {
     Nop               // Does nothing
@@ -141,6 +142,7 @@ struct IrFunction
     public blocks:     Array!{IrBlock}     // Blocks
     public code:       Array!{IrInst}      // Instructions of every block
     public arguments:  Array!{IrValue}     // Arguments of the calls
+    public isKept:     bool                // The optimizer does not copy the code in its callers
 }
 
 impl IrFunction

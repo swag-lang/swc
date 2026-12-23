@@ -105,6 +105,8 @@ enum Escape
     Inclusive     // It can be equal to the limit
     TwoWays       // Some turns go back from another place, without a step
     AfterLoop     // It is read after the loop
+    Opposite      // The loop ends when the test holds, which it never does
+    Endless       // No test follows the step
 }
 
 // Writes a loop, run 20 times, whose counter goes up to 10, and adds `extension(counter + distance)`.
@@ -170,11 +172,35 @@ func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
     {
     case .OldTest:   break
     case .Inclusive: test = b.op(.LeU, .I32, i, b.op(.And, .I32, b.op(.Truncate, .I32, 1), b.integer(.I32, 10)))
+    case .Opposite:  test = b.op(.LtU, .I32, i, b.integer(.I32, 1))
     default:         test = b.op(.LtU, .I32, i, b.integer(.I32, 10))
     }
 
     let next = b.addBlock()
-    b.branch(test, inner, next)
+    if escape == .Opposite or escape == .Endless
+    {
+        // Something else stops the loop.
+        let stop = b.addBlock()
+        let back = b.addBlock()
+        let fuel = b.op(.Eq, .I32, i, b.op(.Or, .I32, b.op(.And, .I32, b.op(.Truncate, .I32, 1), one), b.integer(.I32, 30)))
+        b.branch(escape == .Opposite ? test : fuel, next, back)
+        b.begin(back)
+        if escape == .Opposite
+        {
+            b.branch(fuel, stop, inner)
+        }
+        else
+        {
+            b.jump(inner)
+        }
+
+        b.begin(stop)
+        b.jump(next)
+    }
+    else
+    {
+        b.branch(test, inner, next)
+    }
 
     b.begin(next)
     if escape == .AfterLoop
@@ -193,11 +219,11 @@ func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
 // The index wraps, or changes sign, for one value of the counter that a wrong bound would forget.
 #test
 {
-    for escape in [Escape.None, .Entry, .OldTest, .Inclusive, .TwoWays, .AfterLoop]
+    for escape in [Escape.None, .Entry, .OldTest, .Inclusive, .TwoWays, .AfterLoop, .Opposite, .Endless]
     {
         for extension in [IrOp.ExtendU, .ExtendS]
         {
-            for near in 0 until 16
+            for near in 0 until 40
             {
                 let source = buildCounter(escape, extension, (extension == .ExtendU ? 0x1_0000_0000 : 0x8000_0000) - near)
                 Swag.require(verifyModule(ref source).isValid())
@@ -206,5 +232,37 @@ func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
                 Swag.require(checkModule(ref module, ref source))
             }
         }
+    }
+}
+
+// Writes a loop that stops when its counter is below ten, which happens once it has wrapped.
+func buildWrapping(factor: s64)->IrModule
+{
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "wrapping", .I64, [.I64, .I64, .I64, .I64])
+    let sum  = b.value(.I64)
+    let i    = b.value(.I32)
+    let loop = b.addBlock()
+    let done = b.addBlock()
+    b.copy(sum, 0)
+    b.copy(i, b.integer(.I32, 5))
+    b.jump(loop)
+    b.begin(loop)
+    b.copy(sum, b.op(.Add, .I64, sum, b.op(.ExtendU, .I64, b.op(.Mul, .I32, i, b.integer(.I32, factor)))))
+    b.copy(i, b.op(.Add, .I32, i, b.integer(.I32, 0x1000_0000)))
+    b.branch(b.op(.LtU, .I32, i, b.integer(.I32, 10)), done, loop)
+    b.begin(done)
+    b.ret(sum)
+    return module
+}
+
+#test
+{
+    for factor in [1, 2, 3, 7, 8, 12]
+    {
+        let source = buildWrapping(factor)
+        var module = source
+        optimizeModule(ref module, .Full)
+        Swag.require(checkModule(ref module, ref source))
     }
 }

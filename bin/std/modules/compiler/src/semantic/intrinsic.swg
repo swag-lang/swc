@@ -109,6 +109,7 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
 
     let builder = ref body.builder
     let isKept  = isRequired or body.has(.Assert)
+    let mark    = builder.mark()
     let passed  = builder.addBlock()
     let failed  = builder.addBlock()
     if list.count > 1
@@ -122,14 +123,21 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
         discard lowerCondition(body, list[0], passed, failed)
     }
 
-    beginAfter(builder, failed)
-    body.locate(node)
     if not isKept
     {
-        // The condition still runs, and nothing depends on it.
-        builder.jump(passed)
+        // The arguments are checked and do not run, but the code that follows may rely on the condition.
+        builder.rewind(mark)
+        if list.count != 0
+        {
+            applyFacts(body, list[0], true)
+        }
+
+        return Operand.nothing()
     }
-    else if not builder.isDead
+
+    beginAfter(builder, failed)
+    body.locate(node)
+    if not builder.isDead
     {
         builder.trap(.Assert)
     }

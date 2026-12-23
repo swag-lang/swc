@@ -131,9 +131,45 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
         break
     }
 
+    dropUnused(module, ref native, ref exports)
     optimizeModule(module, options.level)
+    if options.level != .None
+    {
+        // Some functions are now copied in all their callers.
+        dropUnused(module, ref native, ref exports)
+    }
+
     result.bytes = try buildNative(module, native)
     return result
+}
+
+// Removes the functions that the program cannot reach, and translates the indices of the others.
+private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Array!{NativeExport})
+{
+    let entries = [ref native.entry, ref native.exit, ref native.initialize, ref native.finalize, ref native.trap]
+    var kept: Array!{u32}
+    for entry in entries where deref entry != NoValue
+    {
+        kept.add(deref entry)
+    }
+
+    for ref it in exports
+    {
+        kept.add(it.function)
+    }
+
+    let moved = removeUnusedFunctions(module, kept.toSlice())
+    for entry in entries where deref entry != NoValue
+    {
+        deref entry = moved[deref entry]
+    }
+
+    for ref it in exports
+    {
+        it.function = moved[it.function]
+    }
+
+    native.exports = exports.toSlice()
 }
 
 // Returns what follows the last dot of a full name.

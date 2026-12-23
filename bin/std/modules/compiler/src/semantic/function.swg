@@ -195,6 +195,7 @@ func lowerFunction(program: *Program, index: u32)
     body.dropLocals(0)
     body.builder.finish()
     let target = targetOf(program, index)
+    body.builder.target.isKept = info.attributes.flags & .NoInline != .Zero
     program.module.functions[target]  = #move body.builder.target
     program.function(index).bodyState = program.errors == hadErrors ? .Done : .Failed
 }

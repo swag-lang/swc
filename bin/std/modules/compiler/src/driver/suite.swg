@@ -126,7 +126,7 @@ private func measureSource(options: *const Options, path: string, index: u64, st
     let sources   = [LoweringSource{ref file, ref unit}]
     if isLowered
     {
-        lowered = lowerSources(sources, {safety: safetyOf(options.configuration), context: cast(u64, ref printed)})
+        lowered = lowerSources(sources, {safety: safetyOf(options.configuration, true), context: cast(u64, ref printed)})
     }
 
     // What is not supported hides or causes the other errors, so it is looked for first.
@@ -258,7 +258,7 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 private func runFile(options: *const Options, sources: [..] const LoweringSource, isTest: bool, index: u64, starting: *Swag.Mutex)->String
 {
     let choices = ProgramOptions{
-        lowering: {safety: safetyOf(options.configuration)},
+        lowering: {safety: safetyOf(options.configuration, isTest)},
         level: levelOf(options.configuration),
         isTest: isTest,
         native: {output: .Executable}}

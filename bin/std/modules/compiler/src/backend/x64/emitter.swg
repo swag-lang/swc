@@ -1752,6 +1752,13 @@ private impl Emitter
         let factor  = (inst.flags & .MemB) ? memOperand(.addressOf(inst.c)) : .source(inst.c, scratch + 1)
         var a       = .source(inst.a, scratch + 1)
         let b       = .source(inst.b, scratch)
+        if dst != NoReg and a.reg == dst and b.reg != NoReg
+        {
+            // dst = dst * factor + b
+            .asm.vex(false, .P66, .Op0F38, opcode - 0x10, dst, b.reg, factor, w: double)
+            return
+        }
+
         if dst != NoReg and a.reg == dst and factor.reg != NoReg
         {
             // dst = factor * dst + b

@@ -68,7 +68,7 @@
     expectMessages(source, expected)
 }
 
-// Without its check, the condition of an assertion still runs and still proves what follows.
+// Without its check, an assertion runs nothing, and still proves what follows.
 #test
 {
     let source =
@@ -76,7 +76,7 @@
            func count(x: bool)->bool { calls += 1; return x }
            func size(p: maybe *s32)->s32 { Swag.assert(p != null); return deref p }
            #main { var x = 5; Swag.assert(count(false)); Swag.print(calls, size(ref x)) }"""
-    expectOutput(source, "15", {safety: {asserts: false}})
+    expectOutput(source, "05", {safety: {asserts: false}})
 }
 
 #test

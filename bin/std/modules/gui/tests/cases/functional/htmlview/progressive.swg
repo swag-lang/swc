@@ -152,10 +152,17 @@ private func requireSameLayout(view, reference: *HtmlView)
     view.scroll.setScrollPos(0, 500)
     let passage = view.readingPosition()
     let height  = view.layout.documentHeight
+    var changes = 0_u32
+    view.sigDocumentChanged += func|ref changes|(_) { changes += 1 }
     view.completeText(source)
-    Swag.require(view.isLoading() and view.layout.documentHeight == height and view.scroll.scrollPosition().y == 500)
+    Swag.require(view.isLoading() and
+                 view.layout.documentHeight == height and
+                 view.scroll.scrollPosition().y == 500)
     completeHtmlDocument(ref host, view)
     Swag.require(not view.isLoading() and view.headings().count == 2)
+
+    // It was laid out in the width it is shown in, so one pass was enough.
+    Swag.require(changes == 1)
     Swag.require(view.scroll.scrollPosition().y == 500 and view.readingPosition().sourceByteOffset() == passage.sourceByteOffset())
     requireSameLayout(view, reference)
 
@@ -193,5 +200,7 @@ private func requireSameLayout(view, reference: *HtmlView)
 
     // Without a beginning on screen, the document is a new one.
     view.completeText("<p>short</p>")
-    Swag.require(not view.isLoading() and view.document.textContent(0) == "short" and view.scroll.scrollPosition().y == 0)
+    Swag.require(not view.isLoading() and
+                 view.document.textContent(0) == "short" and
+                 view.scroll.scrollPosition().y == 0)
 }

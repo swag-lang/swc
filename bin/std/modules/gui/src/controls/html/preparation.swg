@@ -414,7 +414,15 @@ impl HtmlView
             .focusedLink = HtmlNoNode
         }
 
+        // Setting the new extent tries the page with and without its bar, which asks for a pass in each
+        // width. Nothing is left to work out when it settles on the one this pass was laid out in.
+        let requested = .nextPreparation
         .presentLayout(passage, sourceTop)
+        if requested == .None and .nextPreparation == .Place and .layoutViewportSize() == work.viewport
+        {
+            .nextPreparation = .None
+        }
+
         .restoreRegionScrolls(regionScrolls.toSlice())
         if passage.isValid()
         {

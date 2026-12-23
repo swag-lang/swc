@@ -17,7 +17,7 @@ math operations use `Core.Math`. The module design lives in
 - Evidence: the parser rejects `OpSpecConstantOp`, `OpPtrAccessChain`, physical storage buffers,
   `OpImageTexelPointer`, `InterpolateAt*`, helper invocation queries, the `MinLod` operand, cube
   arrays, 1D and rectangle images, and sparse images. The larger features have their own entries:
-  std.softgpu.013 to std.softgpu.017.
+  std.softgpu.014 to std.softgpu.017.
 - Next: choose the smallest feature with a concrete test shader and implement its SPIR-V contract.
 - Done when: supported SPIR-V constructs have exact-answer tests and unsupported ones are reported
   clearly.
@@ -100,18 +100,6 @@ math operations use `Core.Math`. The module design lives in
 - Done when: the mixed-depth cases select the expected
   surface and the fully clamped test cases still match.
 - Related: std.softgpu.005
-
-### std.softgpu.013 — Execute fragment shaders that read `gl_PrimitiveID`
-
-- Evidence: of 740 shaders that Prism's tests compile, 65 are refused. 19 of them are the
-  fragment shaders of the visibility buffer, refused only because `gl_PrimitiveID` declares the
-  `Geometry` capability, which the parser rejects whole.
-- Next: accept the capability on a fragment stage, give `PrimitiveId` from the rasterizer, and
-  keep refusing the geometry stage itself with a clear message. Do the same for `Layer` and
-  `ViewportIndex`.
-- Done when: the visibility shaders run on the software device, and tests check the identifier
-  for lists, strips, instances and clipped triangles.
-- Related: std.softgpu.002
 
 ### std.softgpu.014 — Execute mesh and task shaders
 

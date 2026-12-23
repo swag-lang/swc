@@ -95,15 +95,17 @@ impl SoftGpu.IFragmentRunner for CpuFragmentRunner
                 into.varyings[location * 4 + 3] = cast #bit (u32, value.w)
             }
 
-            into.fragCoord[0] = from.fragCoord.x
-            into.fragCoord[1] = from.fragCoord.y
-            into.fragCoord[2] = from.fragCoord.z
-            into.fragCoord[3] = from.fragCoord.w
-            into.frontFacing  = from.frontFacing
-            into.helper       = not from.active
-            into.primitiveId  = quad.primitiveId
-            into.sampleId     = quad.sampleId
-            into.sampleMask   = from.sampleMaskIn
+            into.fragCoord[0]  = from.fragCoord.x
+            into.fragCoord[1]  = from.fragCoord.y
+            into.fragCoord[2]  = from.fragCoord.z
+            into.fragCoord[3]  = from.fragCoord.w
+            into.frontFacing   = from.frontFacing
+            into.helper        = not from.active
+            into.primitiveId   = quad.primitiveId
+            into.layer         = quad.layer
+            into.viewportIndex = quad.viewportIndex
+            into.sampleId      = quad.sampleId
+            into.sampleMask    = from.sampleMaskIn
         }
 
         .module.runFragmentQuad(.entry, .bindings, ref .quad)
@@ -1324,8 +1326,10 @@ impl CpuEncoder
         module.runVertex(ref module.entryPoints[.pipeline.vertexEntry], bindings, ref inputs, ref outputs)
 
         var result: SoftGpu.VertexOutput
-        result.position  = {outputs.position[0], outputs.position[1], outputs.position[2], outputs.position[3]}
-        result.pointSize = outputs.pointSize
+        result.position      = {outputs.position[0], outputs.position[1], outputs.position[2], outputs.position[3]}
+        result.pointSize     = outputs.pointSize
+        result.layer         = outputs.layer
+        result.viewportIndex = outputs.viewportIndex
         for location in SoftGpu.Raster.MaxVaryings
         {
             let first = location * 4

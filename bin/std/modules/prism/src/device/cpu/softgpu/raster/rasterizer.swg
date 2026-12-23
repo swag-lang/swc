@@ -678,6 +678,8 @@ impl Rasterizer
             return
         }
 
+        .quad.layer         = provoking.layer
+        .quad.viewportIndex = provoking.viewportIndex
         .rasterize()
     }
 

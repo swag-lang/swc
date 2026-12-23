@@ -20,6 +20,8 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -V --target-env vulkan1.3 -S frag  image-bindless.frag    -o image-bindless.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  image-storage.comp     -o image-storage.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  bitvec.comp   -o bitvec.spv
+    glslangValidator -V --target-env vulkan1.3 -S frag  fragment-id.frag -o fragment-id.spv
+    glslangValidator -V --target-env vulkan1.3 -S geom  geometry.geom    -o geometry.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
     glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
 
@@ -42,4 +44,8 @@ The PBR test stores expected colors from an independent float64 calculation.
 The `faults` fixtures run undefined operations, each alone and behind a guard. They keep their debug
 information, so a fault has its line. [Fault tests](../../cases/functional/softgpu/spirv.faults.swg)
 
-Known rejections: ray query compute shaders (capability RayQueryKHR) and mesh/task stages.
+`fragment-id` writes the primitive, layer and viewport that the rasterizer gives a fragment. `geometry` is only there
+to be refused. [Fragment identifier tests](../../cases/functional/softgpu/spirv.fragmentid.swg)
+
+Known rejections: ray query compute shaders (capability RayQueryKHR), mesh/task stages and geometry stages. The
+capability Geometry itself is accepted, because a fragment shader that reads `gl_PrimitiveID` declares it.

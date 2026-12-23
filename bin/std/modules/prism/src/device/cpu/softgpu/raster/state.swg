@@ -240,8 +240,10 @@ struct VertexOutput
 {
     public
     {
-        position:  Math.Vector4     // Clip space position.
-        pointSize: f32 = 1          // Side of a point primitive in pixels.
-        varyings:  [Raster.MaxVaryings] Math.Vector4     // Outputs by location.
+        position:      Math.Vector4     // Clip space position.
+        pointSize:     f32 = 1          // Side of a point primitive in pixels.
+        varyings:      [Raster.MaxVaryings] Math.Vector4     // Outputs by location.
+        layer:         u32              // `gl_Layer`, which the fragments of the primitive read from its provoking vertex.
+        viewportIndex: u32              // `gl_ViewportIndex`, read the same way.
     }
 }

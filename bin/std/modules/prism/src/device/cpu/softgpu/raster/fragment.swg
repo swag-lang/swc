@@ -32,12 +32,14 @@ struct FragmentQuad
 {
     public
     {
-        lanes:        [4] FragmentLane     // The four pixels in lane order.
-        x:            u32     // Column of the top left pixel; even.
-        y:            u32     // Row of the top left pixel; even.
-        primitiveId:  u32     // `gl_PrimitiveID`: index of the primitive in the draw, counted from zero.
-        sampleId:     u32     // `gl_SampleID`: the sample a sample-rate invocation shades, zero otherwise.
-        varyingCount: u32     // Number of varying locations that hold values.
+        lanes:         [4] FragmentLane     // The four pixels in lane order.
+        x:             u32     // Column of the top left pixel; even.
+        y:             u32     // Row of the top left pixel; even.
+        primitiveId:   u32     // `gl_PrimitiveID`: index of the primitive in the draw, counted from zero.
+        layer:         u32     // `gl_Layer`: the one of the provoking vertex.
+        viewportIndex: u32     // `gl_ViewportIndex`: the one of the provoking vertex.
+        sampleId:      u32     // `gl_SampleID`: the sample a sample-rate invocation shades, zero otherwise.
+        varyingCount:  u32     // Number of varying locations that hold values.
     }
 }
 

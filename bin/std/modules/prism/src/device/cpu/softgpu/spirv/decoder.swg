@@ -959,7 +959,7 @@ impl Decoder
             let cap = .word(at, 1)
             switch cap
             {
-            case 2, 3, 4, 5, 6, 9, 10, 22, 39, 4472, 5283, 5345:
+            case 3, 4, 5, 6, 9, 10, 22, 39, 4472, 5283, 5345:
                 var message = String.from("unsupported SPIR-V capability ")
                 message += Format.toString("%", cap)
                 fail rejection(message)
@@ -987,6 +987,12 @@ impl Decoder
 
             case 5:
                 decl.stage = .Compute
+
+            case 3:
+
+                // Its capability is accepted: it is also the one of a fragment shader that reads
+                // `gl_PrimitiveID` or `gl_Layer`.
+                fail reject("unsupported SPIR-V execution model Geometry (geometry shaders are not executed)")
 
             default:
                 var message = String.from("unsupported execution model ")

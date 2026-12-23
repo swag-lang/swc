@@ -11,6 +11,7 @@ private enum SoundFileLoader
 {
     Wav
     Aiff
+    Caf
     Flac
     Mp3
     Mp2
@@ -30,6 +31,7 @@ private impl SoundFileLoader
         {
         case .Wav:  return Audio.Wav.matchesFileHeader(bytes)
         case .Aiff: return Audio.Aiff.matchesFileHeader(bytes)
+        case .Caf:  return Audio.Caf.matchesFileHeader(bytes)
         case .Flac: return Audio.Flac.matchesFileHeader(bytes)
         case .Mp3:  return Audio.Mp3.matchesFileHeader(bytes)
         case .Mp2:  return Audio.Mp2.matchesFileHeader(bytes)
@@ -49,9 +51,10 @@ private struct SoundFileFormatSpec
     loader:     SoundFileLoader
 }
 
-private const SoundFileFormats: [11] SoundFileFormatSpec = [
+private const SoundFileFormats: [12] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".wav"], .Wav},
     SoundFileFormatSpec{[".aiff", ".aif", ".aifc"], .Aiff},
+    SoundFileFormatSpec{[".caf"], .Caf},
     SoundFileFormatSpec{[".flac"], .Flac},
     SoundFileFormatSpec{[".mp3"], .Mp3},
     SoundFileFormatSpec{[".mp2", ".m2a", ".mpa"], .Mp2},
@@ -59,7 +62,7 @@ private const SoundFileFormats: [11] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".latm", ".loas"], .Latm},
     SoundFileFormatSpec{[".ac3"], .Ac3},
     SoundFileFormatSpec{[".eac3", ".ec3"], .Eac3},
-    SoundFileFormatSpec{[".dts"], .Dts},
+    SoundFileFormatSpec{[".dts", ".dtshd"], .Dts},
     SoundFileFormatSpec{[".ogg", ".oga", ".opus"], .Ogg}]
 
 private const SoundFileProbeBytes = 4 * 1024_u64
@@ -133,10 +136,11 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts:          return 6
-    case .Flac, .Alac, .Vorbis, .Opus, .PcmDvd:        return 8
+    case .AacLc, .AacLatm, .Ac3:                       return 6
+    case .Dts:                                         return 7
+    case .Eac3, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd: return 8
     case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2: return 2
-    default: return 0
+    default:                                           return 0
     }
 }
 
@@ -676,8 +680,8 @@ impl SoundFile
 
     // Loads and validates a sound file.
     //
-    // `preloadData` keeps the complete PCM, float, or G.711 WAVE payload or the integer
-    // PCM AIFF/AIFF-C payload in memory. Otherwise voices stream it from `path`. Packet
+    // `preloadData` keeps the complete PCM, float, or G.711 WAVE payload or the
+    // PCM of an AIFF, AIFF-C or Core Audio file in memory. Otherwise voices stream it from `path`. Packet
     // formats, including ADPCM WAVE, are always streamed.
     // A recognized extension selects the decoder. Without one, the selection follows
     // [[Audio.SoundFile.tryDetectFormat]]. Unrecognized formats, unsupported encodings, and malformed
@@ -704,6 +708,7 @@ impl SoundFile
         case .Ogg:        return Ogg.openFile(path)
         case .Wav:        return Wav.openFile(path, preloadData)
         case .Aiff:       return Aiff.openFile(path, preloadData)
+        case .Caf:        return Caf.openFile(path, preloadData)
         }
     }
 
@@ -757,9 +762,12 @@ impl SoundFile
     // `options` become those of the decoded sound. [[Audio.aacFormat]] tells them beforehand.
     //
     // `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
-    // voice seeking and playback positions remain local to this sound. AAC, AC-3, E-AC-3, and DTS
-    // support up to six channels; MP3, MP2, and ADPCM support up to two; FLAC, ALAC, Vorbis, Opus,
-    // and DVD linear PCM support up to eight. The optional display name and language are copied from `options` and
+    // voice seeking and playback positions remain local to this sound. AAC and AC-3
+    // support up to six channels; DTS supports up to seven; MP3, MP2, and ADPCM support up to two; E-AC-3, FLAC, ALAC, Vorbis, Opus,
+    // and DVD linear PCM support up to eight.
+    //
+    // The packets of an E-AC-3 stream can hold dependent substreams after the frame that `channels`
+    // describes. The sound then has the channels of all of them, up to eight. The optional display name and language are copied from `options` and
     // remain valid for this value's lifetime.
     func openPacketStream(path: string,
                           encoding: SoundFileEncoding,
@@ -883,6 +891,36 @@ impl SoundFile
             }
         }
 
+        // Dependent substreams add their channels to the ones of the independent frame. A container can count
+        // channels that the packets do not have.
+        var speakerMask = options.speakerMask
+        var layeredConfig: Array!{u8}
+        if encoding == .Eac3
+        {
+            let unit = Dolby.AccessUnit.findLayered(ref source, packets)
+            if unit.layerCount
+            {
+                channels      = unit.channels
+                speakerMask   = unit.speakerMask
+                layeredConfig = Dolby.layeredConfig(speakerMask)
+            }
+            else if unit.channels and unit.channels < channels
+            {
+                channels    = unit.channels
+                speakerMask = unit.speakerMask
+            }
+        }
+        // A container can count the channels of the core alone, while the frames have one more.
+        else if encoding == .Dts
+        {
+            let info = catch Dts.firstFrameInfo(ref source, packets) orelse {}
+            if info.extended and info.channels == channels + 1
+            {
+                channels    = info.channels
+                speakerMask = info.speakerMask
+            }
+        }
+
         with var result: #returntype
         {
             .layout              = options.layout
@@ -892,7 +930,7 @@ impl SoundFile
             .channelCount        = channels
             .bitsPerSample       = 16
             .validBitsPerSample  = 16
-            .waveSpeakerMask     = options.speakerMask
+            .waveSpeakerMask     = speakerMask
             .timelineStart       = options.timelineStartSeconds
             .packetCodecResolver = resolve
             .usesBandReplication = usesBandReplication
@@ -919,7 +957,7 @@ impl SoundFile
         result.trailingTrim = Math.min(options.trailingTrimFrames, frameCount) * frameScale
         result.packets.reserve(packets.count)
         result.packetStarts.reserve(packets.count)
-        result.decoderConfig.add(decoderConfig)
+        result.decoderConfig.add(layeredConfig.isEmpty() ? decoderConfig : layeredConfig.toSlice())
 
         var decodedFrames = 0_u64
         var payloadBytes  = 0_u64

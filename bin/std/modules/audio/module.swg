@@ -1,8 +1,10 @@
 /*
 Audio streams decoded sound through a process-wide audio engine. It loads PCM, floating-point,
-G.711 A-law and mu-law, and ADPCM WAVE, also past 4 GiB as RF64. It also reads `.flac`, `.mp3`, `.mp2`, `.aac`, `.latm`, `.loas`,
-`.ac3`, `.eac3`, `.dts`, `.ogg`, `.oga`, and `.opus` files directly.
-The Ogg reader plays Vorbis, Opus, and FLAC.
+G.711 A-law and mu-law, and ADPCM WAVE, also past 4 GiB as RF64,
+and the AC-3 or DTS frames that a PCM WAVE file can hold in place of samples. It also reads `.aiff`, `.caf`, `.flac`, `.mp3`, `.mp2`, `.aac`, `.latm`, `.loas`,
+`.ac3`, `.eac3`, `.dts`, `.dtshd`, `.ogg`, `.oga`, and `.opus` files directly.
+The Ogg reader plays Vorbis, Opus, and FLAC. The Core Audio one plays PCM, AAC, ALAC, IMA ADPCM, Opus, Dolby and
+MPEG Layers II and III.
 [[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
 Container readers can expose indexed AAC-LC, HE-AAC, AC-3, E-AC-3, DTS Core, FLAC, ALAC, MPEG Layers II and III,
 QuickTime IMA ADPCM, DVD linear PCM, Vorbis, and Opus access units without copying their media payload,
@@ -13,7 +15,8 @@ implemented in Swag and add no platform codec dependency.
 HE-AAC sound decodes with its band replication and parametric stereo, at the rate and the channels that
 these produce. [[Audio.aacFormat]] tells both from a decoder configuration and the first packets.
 
-DTS-HD access units play through their backward-compatible Core prefix. The decoder does not
+DTS-HD access units play through their backward-compatible Core prefix, with the center surround channel
+that its XCh extension can add. The decoder does not
 reconstruct the lossless extension substream.
 
 The high-level API revolves around three objects: [[Audio.SoundFile]] describes
@@ -24,6 +27,7 @@ default Windows backend is XAudio2; Linux uses FAudio through the SDL audio devi
 playable file prefix on every flush, fills silence gaps, and can resume from that prefix after an
 interruption. A recording that passes 4 GiB becomes an RF64 file.
 [[Audio.Flac.Writer]] compresses PCM16 recordings into resumable native FLAC files.
+[[Audio.SoundMarkers.read]] gives the cue points and the loops of WAVE and AIFF files.
 [[Audio.SoundFile.fromSource]] makes a sound of samples computed while they play, through
 [[Audio.ISampleSource]]. [[Audio.Midi.Synthesizer]] is a small General MIDI synthesizer without a
 sound bank, and [[Audio.Midi.SequencePlayer]] plays timed MIDI messages through it.

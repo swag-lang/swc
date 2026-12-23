@@ -124,12 +124,13 @@ public struct ElementaryFrame
 {
     public
     {
-        byteSize:     u32     // Size of the whole frame in the stream, in bytes.
-        headerSize:   u32     // Leading bytes that belong to the stream and not to the packet a decoder takes.
-        sampleFrames: u32     // Decoded sample frames, or zero for a frame that only extends the one before it.
-        sampleRate:   u32     // Sample frames per second, in hertz, or zero when an earlier frame states it.
-        channels:     u32     // Number of interleaved channels, or zero when an earlier frame states it.
-        speakerMask:  u32     // WAVE speaker mask, or zero when the channel count alone decides it.
+        byteSize:     u32      // Size of the whole frame in the stream, in bytes.
+        headerSize:   u32      // Leading bytes that belong to the stream and not to the packet a decoder takes.
+        sampleFrames: u32      // Decoded sample frames, or zero for a frame that only extends the one before it.
+        sampleRate:   u32      // Sample frames per second, in hertz, or zero when an earlier frame states it.
+        channels:     u32      // Number of interleaved channels, or zero when an earlier frame states it.
+        speakerMask:  u32      // WAVE speaker mask, or zero when the channel count alone decides it.
+        isExtension:  bool     // Its channels add to the frame before it, and the two make one packet.
     }
 }
 
@@ -157,6 +158,36 @@ public struct AacFormat
 // a stream that [[Audio.PacketDecoder.aacLc]] does not decode.
 public func aacFormat(config: [..] const u8, source: *ByteSource, packets: [..] const SoundPacket)->AacFormat fail
     => try Aac.streamFormat(config, false, source, packets)
+
+// Describes the sound of an ALAC stream.
+public struct AlacFormat
+{
+    public
+    {
+        decoderConfig: Array!{u8}     // Configuration that the packets need, without what a container puts around it.
+        packetFrames:  u32            // Decoded sample frames in every packet but the last, which can have less.
+        sampleRate:    u32            // Sample rate, in hertz.
+        channels:      u32            // Number of channels.
+        sampleBits:    u32            // Width of one channel sample, in bits.
+    }
+}
+
+// Reads the shape of an ALAC stream from the record of its container.
+//
+// `record` is the configuration, alone or inside the `frma` and `alac` atoms of QuickTime. The sample entry of a
+// container can state another rate or width. Fails when the configuration is truncated or not supported.
+public func alacFormat(record: [..] const u8)->AlacFormat fail
+{
+    let config = try Alac.findConfig(record)
+    let stream = try Alac.readConfig(config)
+    var result: AlacFormat
+    result.decoderConfig.add(config)
+    result.packetFrames = stream.frameSamples
+    result.sampleRate   = stream.sampleRate
+    result.channels     = stream.channels
+    result.sampleBits   = stream.sampleBits
+    return result
+}
 
 // Number of leading bytes that describe any frame [[Audio.elementaryFrame]] reads.
 public const ElementaryFrameHeaderBytes = 32_u64
@@ -197,7 +228,7 @@ public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->
         // the frame before it. The first one alone is a complete sound, clause E.2.8.2.
         let frame  = try Dolby.eac3FrameInfo(bytes)
         let isMain = (bytes[2] & 0x38) == 0 and (bytes[2] >> 6) != 1
-        return {cast(u32, frame.frameBytes), 0, isMain ? frame.frames : 0, frame.sampleRate, frame.channels, frame.speakerMask}
+        return {cast(u32, frame.frameBytes), 0, isMain ? frame.frames : 0, frame.sampleRate, frame.channels, frame.speakerMask, (bytes[2] >> 6) == 1}
 
     case .Dts:
         let frame = try Dts.frameInfo(bytes)

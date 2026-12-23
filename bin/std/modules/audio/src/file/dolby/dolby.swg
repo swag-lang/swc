@@ -1,6 +1,6 @@
 //! Format: Dolby Digital (AC-3) and Dolby Digital Plus (E-AC-3) elementary streams.
-//! Supported: Native `.ac3` and `.eac3` files: a sequence of sync frames, indexed by walking their headers.
-//! Not supported: Dependent substreams and further programs, which are left out, transport-stream and IEC 61937 wrappers, and writing either format.
+//! Supported: Native `.ac3` and `.eac3` files: a sequence of sync frames, indexed by walking their headers, with the dependent substreams of their first program.
+//! Not supported: Further programs, which are left out, transport-stream and IEC 61937 wrappers, and writing either format.
 //! Role: This file owns native Dolby elementary stream traversal and the streamed packet sound it builds.
 //
 #global namespace Dolby
@@ -10,6 +10,9 @@ using Core, Core.Errors
 
 // Bytes the walk peeks at each frame: the sync frame fields both formats state their shape in.
 private const HeaderBytes = 8_u64
+
+// Bytes that a frame and its dependent substreams can have. There are eight of them at most.
+private const MaxPacketBytes = 9 * 4096_u32
 
 internal func matchesAc3FileHeader(bytes: [..] const u8)->bool => matchesFileHeader(bytes, ref ac3FrameInfo, enhanced: false)
 
@@ -72,6 +75,9 @@ private func isSideFrame(header: [..] const u8)->bool => header[0] == 0x0B and
                                                          isEnhancedFrame(header) and
                                                          ((header[2] >> 6) == 1 or (header[2] & 0x38) != 0)
 
+// Returns whether a side frame is a substream of another program than the first.
+private func startsOtherProgram(header: [..] const u8)->bool => (header[2] >> 6) != 1
+
 // Reads the shape of the frame at `header`, whose identifier tells its format.
 private func readFrameInfo(header: [..] const u8)->FrameInfo fail => isEnhancedFrame(header) ? try eac3FrameInfo(header) : try ac3FrameInfo(header)
 
@@ -128,6 +134,8 @@ private func findFrame(source: *ByteSource, start: u64)->u64 fail
 // The two formats share a sync word, and the first frame tells which one the file holds: the core of
 // an E-AC-3 stream can be AC-3. A recording taken from a broadcast can start inside a frame. A stream
 // that needs a coding tool the decoder lacks is refused here rather than while it plays.
+//
+// The dependent substreams of a frame belong to its packet, and the sound has their channels too.
 internal func openElementaryStream(path: string)->SoundFile fail
 {
     var source    = try ByteSource.openFile(path)
@@ -143,6 +151,8 @@ internal func openElementaryStream(path: string)->SoundFile fail
     var speakerMask  = 0_u32
     var incomplete   = false
     var enhanced     = false
+    var isLayered    = false     // The dependent substreams play.
+    var isAttached   = false     // A dependent substream that comes next extends the last packet.
 
     for
     {
@@ -174,6 +184,7 @@ internal func openElementaryStream(path: string)->SoundFile fail
         let probe  = window[header until header + HeaderBytes]
         if probe[0] != 0x0B or probe[1] != 0x77
         {
+            isAttached = false
             byteOffset = try findFrame(ref source, byteOffset + 1)
             window     = []
             continue
@@ -193,6 +204,23 @@ internal func openElementaryStream(path: string)->SoundFile fail
 
         if isSideFrame(probe)
         {
+            isAttached = isAttached and
+                         not startsOtherProgram(probe) and
+                         packets.back().byteSize + info.frameBytes <= MaxPacketBytes
+            if isAttached and not isLayered and packets.count <= ProbedPackets
+            {
+                // The first of them decides whether the decoder can place the channels.
+                let packet = packets.back()
+                let whole  = SoundPacket{packet.sourceOffset, packet.byteSize + cast(u32, info.frameBytes), packet.sampleFrameCount}
+                isLayered = AccessUnit.findLayered(ref source, [whole]).layerCount != 0
+                window    = []
+            }
+
+            if isAttached and isLayered
+            {
+                packets.backPtr().byteSize += cast(u32, info.frameBytes)
+            }
+
             byteOffset += info.frameBytes
             continue
         }
@@ -226,6 +254,7 @@ internal func openElementaryStream(path: string)->SoundFile fail
         }
 
         packets.add(SoundPacket{byteOffset, cast(u32, info.frameBytes), info.frames})
+        isAttached = true
         let frameCount = cast(u64, info.frames)
         if totalFrames > Swag.U64.Max - frameCount
         {
@@ -244,7 +273,7 @@ internal func openElementaryStream(path: string)->SoundFile fail
     source.close()
     var config: Array!{u8}
     var result = try SoundFile.openPacketStream(path,
-                                                enhanced ? SoundFileEncoding.Eac3 : SoundFileEncoding.Ac3,
+                                                enhanced or isLayered ? SoundFileEncoding.Eac3 : SoundFileEncoding.Ac3,
                                                 sampleRate,
                                                 channelCount,
                                                 totalFrames,

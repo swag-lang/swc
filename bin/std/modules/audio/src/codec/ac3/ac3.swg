@@ -635,6 +635,17 @@ private impl Ac3Codec
         // Bytes after the logical packet remain zero even when sync sizes change.
         let buffer = cast([*] u8, ref .packetCopy[0])
         Memory.copy(buffer, packet.buffer, packet.count)
+
+        // A frame taken from PCM16 samples comes in little-endian words.
+        if packet.count % 2 == 0 and buffer[0] == 0x77 and buffer[1] == 0x0B
+        {
+            let words = Swag.makeSlice(cast([*] u16, buffer), packet.count / 2)
+            for ref word in words
+            {
+                deref word = Math.byteSwap(deref word)
+            }
+        }
+
         if .packetCopyBytes > packet.count
         {
             Memory.set(buffer + packet.count, 0, .packetCopyBytes - packet.count)

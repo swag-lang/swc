@@ -57,6 +57,7 @@ internal struct Optimizer
     indices:    IndexSimplifier
     mover:      LoopInvariantMover
     copies:     CopyCoalescer
+    unfolder:   LoopUnfolder
 
     arguments: Array!{IrValue}
 }
@@ -139,6 +140,7 @@ internal impl Optimizer
 
         if level == .Full
         {
+            .unfoldLoops(module, function)
             .moveInvariants(module, function)
         }
 
@@ -239,6 +241,25 @@ internal impl Optimizer
 
         discard .cfg.run(function)
         return true
+    }
+
+    // Unfolding a loop can make the one around it short enough.
+    mtd unfoldLoops(module: *IrModule, function: *IrFunction)
+    {
+        const MaxRounds = 2
+        for MaxRounds
+        {
+            .graph.build(function)
+            .graph.findLoops()
+            if not .unfolder.run(function, ref .graph)
+            {
+                return
+            }
+
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
     }
 
     mtd moveInvariants(module: *IrModule, function: *IrFunction)

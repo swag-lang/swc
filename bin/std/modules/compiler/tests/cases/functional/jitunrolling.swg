@@ -125,7 +125,7 @@ impl LoopWriter
 
     mtd write(seed: u64)
     {
-        const Counts: [10] u32 = [1, 8, 15, 16, 17, 18, 32, 60, 63, 64]
+        const Counts: [14] u32 = [1, 2, 3, 7, 8, 9, 15, 16, 17, 18, 32, 60, 63, 64]
         .dice    = IrDice{seed}
         .type    = .next(2) ? .I32 : .I64
         .counter = .next(2) ? .I32 : .I64
@@ -162,6 +162,7 @@ impl LoopWriter
             .b.copy(.index, .b.constant(.counter, start))
         }
 
+        .b.copy(.totals[0], .b.binary(.Mul, .type, .totals[0], .b.constant(.type, 7)))
         .b.jump(loop)
         .b.enter(loop)
         for 1 + .next(4)
@@ -169,28 +170,53 @@ impl LoopWriter
             .statement()
         }
 
+        // A loop can end early, before what follows changes the values.
+        let hasBreak = .next(4) == 0
+        if hasBreak
+        {
+            let rest = .b.newBlock()
+            .b.branch(.b.compare(.Eq, .type, .totals[1], .operand()), after, rest)
+            .b.enter(rest)
+            .statement()
+        }
+
         // The number of turns is a multiple of the number of copies, or not.
-        let limit = start + step * Counts[.next(10)] + .next(4) / 3
+        let limit = start + step * Counts[.next(14)] + .next(4) / 3
         .b.copy(.index, .b.binary(.Add, .counter, .index, .b.constant(.counter, step)))
         if not .next(8)
         {
             .b.copy(.totals[0], .b.binary(.Xor, .type, .totals[0], .position()))
         }
 
-        .b.branch(.b.compare(.next(2) ? .LtU : .LtS, .counter, .index, .b.constant(.counter, Math.min(limit, Elements - 1))), loop, after)
+        let bound = .b.constant(.counter, Math.min(limit, Elements - 1))
+        switch .next(7)
+        {
+        case 6:
+
+            // The test reads the counter of the turn that ends.
+            let old = .b.binary(.Sub, .counter, .index, .b.constant(.counter, step))
+            .b.branch(.b.compare(.LtU, .counter, old, .b.constant(.counter, Math.min(limit, Elements - 5))), loop, after)
+
+        case 0:  .b.branch(.b.compare(.LtU, .counter, bound, .index), after, loop)
+        case 1:  .b.branch(.b.compare(.LeS, .counter, bound, .index), after, loop)
+        case 2:  .b.branch(.b.compare(.LeU, .counter, .index, bound), loop, after)
+        case 3:  .b.branch(.b.compare(.LtU, .counter, .index, bound), loop, after)
+        default: .b.branch(.b.compare(.LtS, .counter, .index, bound), loop, after)
+        }
+
         .b.enter(after)
         if .next(2)
         {
             .b.copy(.totals[1], .b.binary(.Add, .type, .totals[1], .position()))
         }
 
-        if .locals.count and .next(2)
+        if .locals.count and not hasBreak and .next(2)
         {
             .b.copy(.totals[2], .b.binary(.Xor, .type, .totals[2], .locals[.next(cast(u32, .locals.count))]))
         }
 
         .b.copy(outer, .b.binary(.Add, .I64, outer, .b.constant(.I64, 1)))
-        .b.branch(.b.compare(.LtU, .I64, outer, .b.constant(.I64, isShared ? 1 : 3)), next, end)
+        .b.branch(.b.compare(.LtU, .I64, outer, .b.constant(.I64, isShared and limit > 60 ? 1 : 3)), next, end)
         .b.enter(end)
         var result = .b.constant(.I64, 0)
         for i in 13_u32
@@ -208,10 +234,41 @@ impl LoopWriter
     }
 }
 
+// Returns how many blocks are left of a loop that adds elements `turns` times.
+func countBlocks(turns: u32)->u64
+{
+    var b: IrBuilder
+    discard b.begin("sum", .I64, [.I64])
+    let index = b.value(.I64)
+    let total = b.value(.I64)
+    b.copy(index, b.constant(.I64, 0))
+    b.copy(total, b.constant(.I64, 0))
+    let loop = b.newBlock()
+    let done = b.newBlock()
+    b.jump(loop)
+    b.enter(loop)
+    let value = b.load(.I64, b.binary(.Add, .I64, 0, b.binary(.Shl, .I64, index, b.constant(.I64, 3))))
+    b.copy(total, b.binary(.Add, .I64, total, value))
+    b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
+    b.branch(b.compare(.LtU, .I64, index, b.constant(.I64, turns)), loop, done)
+    b.enter(done)
+    b.ret(.I64, total)
+    optimizeModule(ref b.module, .Full)
+    return b.module.functions[0].blocks.count
+}
+
+// A loop of a few turns is written without a loop.
+#test
+{
+    Swag.require(countBlocks(turns: 1) == 1)
+    Swag.require(countBlocks(turns: 8) == 1)
+    Swag.require(countBlocks(turns: 9) > 1)
+}
+
 // Runs the loops as they are written, and once optimized.
 #test
 {
-    for seed in 0_u64 until 1500
+    for seed in 0_u64 until 2500
     {
         var writer: LoopWriter
         writer.write(seed)

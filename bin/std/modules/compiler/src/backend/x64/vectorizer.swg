@@ -357,6 +357,14 @@ private struct Addend
     identity:  u64     // The operand that changes nothing
 }
 
+// Names the partial totals that a later choice made meaningless: it changed what they had added.
+private struct StalePhases
+{
+    total: u32
+    first: u32
+    last:  u32
+}
+
 // Looks for the first or the last of the greatest or least elements of an array.
 private struct Search
 {
@@ -410,15 +418,19 @@ struct Vectorizer
         guards:    Array!{ExtendGuard}
         totals:    Array!{Accumulated}
         addends:   Array!{Addend}
+        stale:     Array!{StalePhases}
         searches:  Array!{Search}
         lowering:  VectorLowering
+        flattener: LoopFlattener
         insts:     Array!{Inst}      // The new instructions
         blocks:    Array!{Block}     // The new blocks
         entries:   Array!{u32}       // New index of each block, for a jump from outside its loop
         moved:     Array!{u32}       // New position of each instruction
         spares:    [4] Reg           // Registers for the end of a search
         fresh:     Array!{u32}       // New blocks written here
-        block:     u32               // Loop being converted
+        block:     u32               // Loop being converted, or its first block
+        latch:     u32               // Its last block
+        mask:      u32               // Truth value on which the current instruction depends, or `NoValue`
         first:     u32               // Its instructions
         end:       u32
         firstOp:   u32
@@ -432,6 +444,8 @@ struct Vectorizer
 
         // Control of the loop
         counter:        u32
+        next:           u32     // Value that `nextCounter` takes at the end of the iteration, or `NoValue`
+        nextCounter:    u32
         limit:          u32     // Value it is compared to, or `NoValue` for `limitImm`
         limitImm:       u64
         type:           IrType
@@ -453,16 +467,20 @@ impl Vectorizer
         .target         = body
         .firstTemporary = cast(u32, body.values.count)
         var isStarted = false
-        for k in body.blocks.count
+        var index     = 0_u32
+        while index < cast(u32, body.blocks.count)
         {
-            let index       = cast(u32, k)
-            let isCandidate = .isCandidate(index)
-            if isCandidate
+            let latch       = LoopFlattener.findLatch(body, index)
+            let isFlat      = latch != NoValue
+            let isCandidate = isFlat or .isCandidate(index)
+            .block = index
+            .latch = isFlat ? latch : index
+            if isCandidate and not isFlat
             {
                 .restoreCounter(index)
             }
 
-            if isCandidate and (.analyze(index, 1) or (.stride and .analyze(index, .stride)))
+            if isCandidate and (.analyzeLoop(1) or (not isFlat and .stride and .analyzeLoop(.stride)))
             {
                 if not isStarted
                 {
@@ -479,11 +497,18 @@ impl Vectorizer
                     }
                 }
 
-                let entry  = cast(u32, .blocks.count)
-                let copies = .fields == 1 ? .mostCopies() : .fields
-                if .build(copies) or (.fields != 3 and copies > 1 and .build(copies / 2))
+                let entry   = cast(u32, .blocks.count)
+                let copies  = .fields == 1 ? .mostCopies() : .fields
+                let isBuilt = .build(copies) or (.fields != 3 and copies > 1 and .build(copies / 2))
+                if isFlat
                 {
-                    .appendLoop(index, entry)
+                    .flattener.drop(isBuilt)
+                }
+
+                if isBuilt
+                {
+                    .appendLoop(entry)
+                    index = .latch + 1
                     continue
                 }
             }
@@ -492,6 +517,8 @@ impl Vectorizer
             {
                 .appendBlock(index, NoValue)
             }
+
+            index += 1
         }
 
         if isStarted
@@ -610,8 +637,31 @@ private impl Vectorizer
         }
     }
 
-    // Finds the operations of loop `block`, whose elements have `fields` fields.
-    mtd analyze(block, fields: u32)->bool
+    // Analyzes the loop from `block` to `latch`. The copy of a loop of several blocks stays on success.
+    mtd analyzeLoop(fields: u32)->bool
+    {
+        if .latch == .block
+        {
+            let info = .body().blocks[.block]
+            return .analyze(info.first, info.end, fields)
+        }
+
+        if not .flattener.run(.body(), .block, .latch)
+        {
+            return false
+        }
+
+        if not .analyze(cast(u32, .flattener.firstInst()), cast(u32, .body().insts.count), fields)
+        {
+            .flattener.drop()
+            return false
+        }
+
+        return true
+    }
+
+    // Finds the operations of the loop in instructions `first` to `end`, whose elements have `fields` fields.
+    mtd analyze(first, end, fields: u32)->bool
     {
         for value in .touched
         {
@@ -625,12 +675,14 @@ private impl Vectorizer
         .guards.clear()
         .totals.clear()
         .addends.clear()
+        .stale.clear()
         .searches.clear()
         .facts.resize(.body().values.count)
-        .block       = block
-        .first       = .body().blocks[block].first
-        .end         = .body().blocks[block].end
-        .depth       = .body().blocks[block].depth
+        .first       = first
+        .end         = end
+        .depth       = .body().blocks[.block].depth
+        .next        = NoValue
+        .mask        = NoValue
         .firstOp     = cast(u32, .body().vectorOps.count)
         .fields      = fields
         .stride      = 0
@@ -662,6 +714,7 @@ private impl Vectorizer
             }
 
             .field = fields == 1 ? 0 : NoValue
+            .mask  = .latch != .block ? .flattener.maskOf(i) : NoValue
             if not .classify(inst, i)
             {
                 .body().vectorOps.resize(.firstOp)
@@ -670,6 +723,7 @@ private impl Vectorizer
         }
 
         .field = fields == 1 ? 0 : NoValue
+        .mask  = NoValue
         for addend in .addends
         {
             .merge(addend)
@@ -743,17 +797,52 @@ private impl Vectorizer
                 return false
             }
 
-            let isSum = inst.op == .Add and (inst.flags & .ImmB) and inst.a == inst.dst
-            if isSum and (inst.type == .I32 or inst.type == .I64)
+            let isSum   = inst.op == .Add and (inst.flags & .ImmB) and inst.a == inst.dst
+            let isWhole = inst.type == .I32 or inst.type == .I64
+            var step    = inst.imm
+            if (isSum or (inst.op == .Copy and .isNext(inst, i, ref step))) and isWhole
             {
                 fact.kind  = .Linear
-                fact.step  = cast #bit(s64, inst.imm)
+                fact.step  = cast #bit(s64, step)
                 fact.grows = i + 1
                 .growing.add(inst.dst)
             }
         }
 
+        // Of a loop of several blocks, only the references outside the copy matter later.
+        if .latch != .block
+        {
+            for value in .touched
+            {
+                .facts[value].uses = .flattener.usesOf(value)
+            }
+        }
+
         return true
+    }
+
+    // Returns whether `copy`, at `at`, gives an induction value its next value, computed before with
+    // `step`: `t = i + 1; ...; i = t`.
+    mtd isNext(copy: *const Inst, at: u32, step: *u64)->bool
+    {
+        if .latch == .block or .body().values[copy.a].defs != 1 or not .facts[copy.a].defs
+        {
+            return false
+        }
+
+        for i in .first until at
+        {
+            let sum = ref .body().insts[i]
+            if sum.op == .Add and sum.dst == copy.a
+            {
+                deref step   = sum.imm
+                .next        = copy.a
+                .nextCounter = copy.dst
+                return (sum.flags & .ImmB) and not (sum.flags & .MemA) and sum.a == copy.dst
+            }
+        }
+
+        return false
     }
 
     mtd touch(value: u32)
@@ -777,8 +866,13 @@ private impl Vectorizer
 
         let hasImm    = (compare.flags & .ImmB) == .ImmB
         let isSwapped = (compare.flags & .Swapped) == .Swapped
-        let isSecond  = not hasImm and .isCounter(compare.b, last.c)
-        .counter  = isSecond ? compare.b : compare.a
+        let isSecond  = not hasImm and .isCounter(compare.b == .next and .next != NoValue ? .nextCounter : compare.b, last.c)
+        .counter = isSecond ? compare.b : compare.a
+        if .counter == .next and .next != NoValue
+        {
+            .counter = .nextCounter
+        }
+
         .limit    = hasImm ? NoValue : isSecond ? compare.a : compare.b
         .limitImm = compare.imm
         .type     = compare.type
@@ -1063,6 +1157,11 @@ private impl Vectorizer
     // Returns the operation that gives `value` in vectors of `type`, or `NoValue`.
     mtd operand(value: u32, type: IrType, at: u32)->u32
     {
+        if .facts[value].defs and .facts[value].kind == .Linear
+        {
+            return .linearOp(value, type, at)
+        }
+
         let fact = .factOf(value, at)
         switch fact.kind
         {
@@ -1086,6 +1185,47 @@ private impl Vectorizer
         default:
             return NoValue
         }
+    }
+
+    // Returns the operation that gives what `value`, which grows steadily, is at position `at` in each
+    // lane.
+    mtd linearOp(value: u32, type: IrType, at: u32)->u32
+    {
+        let fact   = .facts[value]
+        let step   = fact.step
+        let isLong = type == .I64
+        if .fields > 1 or .body().values[value].type != type or (type != .I32 and not isLong)
+        {
+            return NoValue
+        }
+
+        var number = NoValue
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            let op = ref .body().vectorOps[i]
+            if op.shape == .Index and op.type == type
+            {
+                number = i
+            }
+        }
+
+        if number == NoValue
+        {
+            number = .addOp(VectorOp{shape: .Index, type: type})
+        }
+
+        if step != 1
+        {
+            if step <= 0 or (step & (step - 1)) != 0
+            {
+                return NoValue
+            }
+
+            number = .shiftOp(.Shl, type, number, Math.trailingZeros(cast(u64, step)))
+        }
+
+        let result = .binaryOp(.Add, type, number, .broadcastOp(type, value))
+        return fact.grows and at >= fact.grows ? .binaryOp(.Add, type, result, .constantOp(type, cast(u64, step))) : result
     }
 
     // Returns the operation that gives the second operand of `inst`.
@@ -1137,7 +1277,7 @@ private impl Vectorizer
             return .classifySelect(inst, at)
 
         case .Load:
-            if .addressStep(inst.c, at) == 0 and not .hasStore
+            if .addressStep(inst.c, at) == 0 and not .hasStore and .mask == NoValue
             {
                 .facts[inst.dst].kind = .Invariant
                 return true
@@ -1357,6 +1497,11 @@ private impl Vectorizer
             }
         }
 
+        if .mask != NoValue and not .addMask(ref added, at)
+        {
+            return NoValue
+        }
+
         let address = .body().addresses[index]
         let group   = .groupOf(address, cast(u32, step))
         let known   = ref .groups[group]
@@ -1404,6 +1549,31 @@ private impl Vectorizer
         return .accessOp(VectorOp{shape: .Load, type: type, from: type}, address, at)
     }
 
+    // Makes memory operation `op` work on the lanes that the current condition selects.
+    mtd addMask(op: *VectorOp, at: u32)->bool
+    {
+        // Only larger lanes have such an instruction.
+        let size = sizeLog2(op.type)
+        let fact = .factOf(.mask, at)
+        if size < 2 or
+           op.from != op.type or
+           op.shape == .Pick or
+           fact.kind != .Vector or
+           not fact.isMask
+        {
+            return false
+        }
+
+        let mask = .resize(fact.index, integerOf(size))
+        if mask == NoValue
+        {
+            return false
+        }
+
+        op.c = fact.isInverse ? .maskedOp(mask, true, .constantOp(integerOf(size), Swag.U64.Max)) : mask
+        return true
+    }
+
     // Returns the operation that loads one of `stride` elements, or `op` when shuffles do not do it.
     func pickOf(op: VectorOp, stride: u32)->VectorOp
     {
@@ -1428,7 +1598,9 @@ private impl Vectorizer
         else
         {
             let fact = .factOf(inst.b, at)
-            if fact.kind == .Vector and sizeLog2(.body().vectorOps[fact.index].type) > sizeLog2(inst.type)
+            if .mask == NoValue and
+               fact.kind == .Vector and
+               sizeLog2(.body().vectorOps[fact.index].type) > sizeLog2(inst.type)
             {
                 return .classifyNarrowStore(inst, fact, at)
             }
@@ -2069,6 +2241,16 @@ private impl Vectorizer
             return false
         }
 
+        let both = .joinMasks(inst.op, left, right)
+        discard .setVector(inst.dst, both.index)
+        fact.isMask    = true
+        fact.isInverse = both.isInverse
+        return true
+    }
+
+    // Applies `And`, `Or`, `Xor`, `Eq` or `Ne` to two masks.
+    mtd joinMasks(kind: IrOp, left, right: Fact)->Fact
+    {
         // The narrower of the two costs less.
         let x    = ref .body().vectorOps[left.index]
         let y    = ref .body().vectorOps[right.index]
@@ -2077,10 +2259,10 @@ private impl Vectorizer
         var b    = .resize(right.index, type)
         var op   = VectorOp{shape: .Binary, type: type, isMask: true}
         var isInverse: bool
-        if inst.op == .And or inst.op == .Or
+        if kind == .And or kind == .Or
         {
             // `not a or not b` is `not (a and b)`, and `not a and b` has its own operation.
-            let isAnd = (inst.op == .And) != (left.isInverse and right.isInverse)
+            let isAnd = (kind == .And) != (left.isInverse and right.isInverse)
             if left.isInverse == right.isInverse
             {
                 op.code   = vectorCodeOf(isAnd ? .And : .Or, type)
@@ -2089,7 +2271,7 @@ private impl Vectorizer
             else
             {
                 op.code   = VectorCode{.P66, .Op0F, 0xDF}
-                isInverse = inst.op == .Or
+                isInverse = kind == .Or
                 if right.isInverse != isInverse
                 {
                     exchange(ref a, ref b)
@@ -2099,15 +2281,12 @@ private impl Vectorizer
         else
         {
             op.code   = vectorCodeOf(.Xor, type)
-            isInverse = (left.isInverse != right.isInverse) != (inst.op == .Eq)
+            isInverse = (left.isInverse != right.isInverse) != (kind == .Eq)
         }
 
         op.a = a
         op.b = b
-        discard .setVector(inst.dst, .addOp(op))
-        fact.isMask    = true
-        fact.isInverse = isInverse
-        return true
+        return Fact{kind: .Vector, index: .addOp(op), field: .field, isMask: true, isInverse: isInverse}
     }
 
     mtd classifyCompare(inst: *const Inst, at: u32)->bool
@@ -2398,15 +2577,23 @@ private impl Vectorizer
             return false
         }
 
+        for it in .stale where it.total == old.index and old.phase >= it.first and old.phase <= it.last
+        {
+            return false
+        }
+
+        .stale.add(StalePhases{new.index, old.phase + 1, new.phase})
         for ref addend in .addends where addend.total == new.index and addend.phase > old.phase
         {
+            var chosen = condition
+            chosen.isInverse = (condition.isInverse != ((inst.flags & .Invert) == .Invert)) == isNewLeft
             if addend.mask != NoValue
             {
-                return false
+                chosen = .joinMasks(.And, Fact{kind: .Vector, index: addend.mask, isMask: true, isInverse: addend.isInverse}, chosen)
             }
 
-            addend.mask      = condition.index
-            addend.isInverse = (condition.isInverse != ((inst.flags & .Invert) == .Invert)) == isNewLeft
+            addend.mask      = chosen.index
+            addend.isInverse = chosen.isInverse
         }
 
         total.phase += 1
@@ -3512,7 +3699,7 @@ private impl Vectorizer
             let last    = ref .body().insts[block.end - 1]
             let isEntry = (last.op == .Jump or last.op == .Branch) and
                           (last.a == .block or (last.op == .Branch and last.b == .block))
-            if isEntry and k != .block
+            if isEntry and k != .latch
             {
                 if from != NoValue
                 {
@@ -4411,7 +4598,7 @@ private impl Vectorizer
     }
 
     // Copies loop `block` after the vector loop that starts at new block `entry`.
-    mtd appendLoop(block, entry: u32)
+    mtd appendLoop(entry: u32)
     {
         let scalar = cast(u32, .blocks.count) | IsNew
         for i in entry until cast(u32, .blocks.count)
@@ -4428,10 +4615,14 @@ private impl Vectorizer
             }
         }
 
-        .appendBlock(block, entry)
-        .lastBlock().depth -= 1
+        for block in .block until .latch + 1
+        {
+            .appendBlock(block, block == .block ? entry : NoValue)
+            .lastBlock().depth -= 1
+        }
+
         let last = .lastInst()
-        if last.a == block
+        if last.a == .block
         {
             last.a = scalar
         }
@@ -4442,15 +4633,14 @@ private impl Vectorizer
 
         if not .isScalarUsed
         {
-            .dropLast(block)
+            .dropScalar(scalar & ~IsNew)
         }
     }
 
     // Removes the scalar loop, that nothing enters.
-    mtd dropLast(block: u32)
+    mtd dropScalar(index: u32)
     {
-        let source = .body().blocks[block]
-        for i in source.first until source.end
+        for i in .body().blocks[.block].first until .body().blocks[.latch].end
         {
             let inst = ref .body().insts[i]
             if inst.op == .Nop or ((inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select)
@@ -4471,8 +4661,8 @@ private impl Vectorizer
             }
         }
 
-        .insts.resize(.lastBlock().first)
-        discard .blocks.popBack()
+        .insts.resize(.blocks[index].first)
+        .blocks.resize(index)
     }
 
     // Gives the new code to the body.

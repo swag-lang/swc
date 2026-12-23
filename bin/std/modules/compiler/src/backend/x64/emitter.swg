@@ -3496,14 +3496,32 @@ private impl Emitter
                 asm.byte((ops[op.c].register(c) - FirstXmm) << 4)
 
             case .Load:
-                .emitVectorLoad(op, dst, mem)
+                if op.c != NoValue
+                {
+                    let mask = ops[op.c].register(c)
+                    asm.vex(true, .P66, .Op0F38, 0x8C, dst, mask, memOperand(mem), w: sizeLog2(op.type) == 3)
+                }
+                else
+                {
+                    .emitVectorLoad(op, dst, mem)
+                }
+
                 mem.disp += cast(s32, VectorBytes >> (sizeLog2(op.type) - sizeLog2(op.from)))
 
             case .Pick:
                 .emitPick(op, c, op.registers(copies), mem)
 
             case .Store:
-                asm.vex(not .isHalfStep, .None, .Op0F, 0x11, a, NoReg, memOperand(mem))
+                if op.c != NoValue
+                {
+                    let mask = ops[op.c].register(c)
+                    asm.vex(true, .P66, .Op0F38, 0x8E, a, mask, memOperand(mem), w: sizeLog2(op.type) == 3)
+                }
+                else
+                {
+                    asm.vex(not .isHalfStep, .None, .Op0F, 0x11, a, NoReg, memOperand(mem))
+                }
+
                 mem.disp += cast(s32, VectorBytes)
 
             case .Unary:

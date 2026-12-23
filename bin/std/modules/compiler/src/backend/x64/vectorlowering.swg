@@ -131,7 +131,7 @@ private impl VectorLowering
             at = .old(at).a
         }
 
-        return .old(at).shape == .Load
+        return .old(at).shape == .Load and .old(at).c == NoValue
     }
 
     mtd chooseBase()
@@ -146,7 +146,7 @@ private impl VectorLowering
                 continue
             }
 
-            if op.shape == .Load
+            if op.shape == .Load and op.c == NoValue
             {
                 if .onlyExtension(i) == NoValue
                 {
@@ -170,10 +170,11 @@ private impl VectorLowering
         .isInterleaved = true
         for i in .first until .first + .count where .reads[i - .first] != 0
         {
-            let op     = .old(i)
-            let size   = sizeLog2(op.type)
-            let isWide = (op.shape == .Load or op.shape == .Store) and sizeLog2(op.from) > .base
-            if isWide or (op.shape == .Index and size != .base)
+            let op       = .old(i)
+            let size     = sizeLog2(op.type)
+            let isWide   = (op.shape == .Load or op.shape == .Store) and sizeLog2(op.from) > .base
+            let isMasked = (op.shape == .Load or op.shape == .Store) and op.c != NoValue and size > .base
+            if isWide or isMasked or (op.shape == .Index and size != .base)
             {
                 .isInterleaved = false
             }
@@ -199,7 +200,7 @@ private impl VectorLowering
             plan.type     = op.type
             plan.isSigned = op.isSigned
             plan.max      = op.max
-            var at = .onlyExtension(i)
+            var at = op.c == NoValue ? .onlyExtension(i) : NoValue
             while at != NoValue
             {
                 let wide    = .old(at)

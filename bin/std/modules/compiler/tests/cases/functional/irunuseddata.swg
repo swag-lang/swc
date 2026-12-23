@@ -124,7 +124,7 @@ func buildLinkedValues(seed: u64, values: *Array!{LinkedValue})->IrModule
 #test
 {
     // What a program computes does not depend on what it never reaches.
-    var removed: u64
+    var before, after: u64
     for seed in 60
     {
         var values: Array!{LinkedValue}
@@ -140,14 +140,15 @@ func buildLinkedValues(seed: u64, values: *Array!{LinkedValue})->IrModule
             Swag.require(dropsData or module.variables.count == source.variables.count)
             Swag.require(compileVariant(ref module, 0).call(moved[main], 0, 0, 0, 0) == wanted, Format.toString("seed %", seed).toString())
             discard placeData(ref module)
-            removed += source.data.count - module.data.count
+            before += source.data.count
+            after  += module.data.count
             Swag.require(verifyModule(ref module).isValid())
             optimizeModule(ref module)
             Swag.require(compileVariant(ref module, 0).call(moved[main], 0, 0, 0, 0) == wanted, Format.toString("seed %", seed).toString())
         }
     }
 
-    Swag.require(removed > 10_000)
+    Swag.require(after + 10_000 < before)
 }
 
 #test

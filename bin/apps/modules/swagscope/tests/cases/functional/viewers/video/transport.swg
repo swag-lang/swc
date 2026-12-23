@@ -133,8 +133,7 @@ func moveClock(bytes: *Array!{u8}, at: u64, ticks: u64)
         view.playing = true
         view.seekSeconds(seconds)
         waitForVideoFrame(view)
-        Swag.require(view.provisional.isProvisional and not view.hasFailure and view.playing,
-                     Format.toString("% at % of %, failure '%'", view.provisional.isProvisional, view.frameIndex, view.video.frameCount(), view.failureText))
+        Swag.require(view.provisional.isProvisional and not view.hasFailure and view.playing)
         Swag.require(Math.abs(view.provisional.seconds - seconds) < 0.05)
 
         // Nothing follows this picture yet.

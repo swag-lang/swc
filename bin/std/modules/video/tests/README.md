@@ -3773,6 +3773,30 @@ last in their rows.
 | `fate-ts-dvb-subtitles.ts` | The same subtitles in a transport stream | 24,628 | `303f744ce8bdc9ca02a2fbe7e0e227455527e7543a56809c498ca26a3d33c3b6` |
 | `generated-dvb-subtitles.mkv` | Six pages with regions of 2, 4 and 8 bits | 8,630 | `5cfc63c43191bbb8a9438283f2de3448b1eb57a56da9bba2b7d8d40a2d0d28c4` |
 
+### Ordered Matroska edition
+
+FFmpeg 6.1.1 wrote the media: eight seconds of pictures, 8.6 seconds of a sound of rising frequency in FLAC
+and AAC, four SubRip cues, and DVD subpictures that a script drew.
+
+```sh
+A="aevalsrc=0.1*sin(2*PI*(200+90*t)*t):s=8000:d=8.6"
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25:d=8 -f lavfi -i "$A" -i sub.srt -i dvd.idx \
+  -map 0:v -map 1:a -map 1:a -map 2:s -map 3:s -c:v libx264 -preset slow -pix_fmt yuv420p \
+  -x264-params keyint=60:min-keyint=60:scenecut=0:bframes=2 -crf 40 -c:a:0 flac -c:a:1 aac -b:a:1 12k \
+  -c:s:0 srt -c:s:1 copy -flags:v +bitexact -flags:a +bitexact -reserve_index_space 1500 \
+  -cluster_time_limit 1000 base.mkv
+```
+
+A script then wrote two chapter lists into the space reserved for the index. The first one is the default
+and is ordered: parts that repeat, overlap, skip and end past the pictures, a disabled one, one that names
+this file, and one that names another file. It also compressed the frames of the AAC track with zlib.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `ordered-edition.mkv` | 106,020 | `ea4ce33e4222be7e997b2abf2081edf2dca8260d9a1f63b6d0d7d0fd7c4f2526` |
+
+License: same as this repository.
+
 ### Tracks without a decoder
 
 QuickTime Animation pictures beside two AAC tracks, and H.264 beside Vorbis and AAC, all from FFmpeg

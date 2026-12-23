@@ -126,7 +126,9 @@ The built-in formats cover these streams.
 - ISO-BMFF and Matroska readers describe every declared track ([[Video.TrackInfo]]) and chapter
   ([[Video.ChapterInfo]]). Matroska also lists attached files ([[Video.AttachmentInfo]]), read on
   demand through [[Video.Reader.readAttachment]]. A malformed chapter or attachment list is left
-  out whole, and the media plays without it. Ordered Matroska editions are listed and not played.
+  out whole, and the media plays without it. An ordered Matroska edition
+  plays as one timeline, in the order its chapters state, unless [[Video.Reader.open]] is asked for the
+  stored order. A chapter that plays another file is listed and not played.
 - An AVI, MP4 or Matroska file that a stopped copy or recording cut short plays as far as it goes. An MP4
   file needs its movie box in front of its media data for that.
 - A bare MPEG-4 Part 2 stream (`.m4e`, or any other extension when its content tells) is timed by the

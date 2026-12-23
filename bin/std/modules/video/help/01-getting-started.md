@@ -157,7 +157,11 @@ playable track to its description.
 
 [[Video.Reader.chapter]] lists chapters in container order, each one followed by the chapters
 nested in it. A file can hold several lists, told apart by [[Video.ChapterInfo.edition]]. A list marked
-by [[Video.ChapterInfo.isOrdered]] states an order of play, which the caller follows if it wants to.
+by [[Video.ChapterInfo.isOrdered]] states an order of play: its chapters can repeat, skip or reorder
+parts of the file. When it is the default list, the reader presents the result as one continuous
+timeline, on which frames, sound, subtitles and chapters are placed. Pass `storedOrder: true` to
+[[Video.Reader.open]] to read the file as it is stored. A chapter with
+[[Video.ChapterInfo.isElsewhere]] plays another file, which the reader does not open.
 
 [[Video.Reader.attachment]] gives the name, type and size of a file attached to a Matroska
 container. [[Video.Reader.readAttachment]] then reads as much of it as the caller's buffer holds,

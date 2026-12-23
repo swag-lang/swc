@@ -6,16 +6,16 @@ using Core, Gui, Audio
 // Visible strings of the video viewer.
 struct Texts
 {
-    ui_TipPlay:                string = "Play"                                            // Tooltip while playback is stopped or paused.
-    ui_TipPause:               string = "Pause"                                           // Tooltip while playback is running.
-    ui_TipStop:                string = "Stop"                                                    // Tooltip of the stop button.
-    ui_TipSeek:                string = "Seek"                                                    // Tooltip of the playback timeline.
-    ui_TipTracks:              string = "Audio and Subtitles"                                     // Tooltip of the track settings button.
-    ui_TipOptions:             string = "Playback Options"                                        // Tooltip of the playback options button.
-    cmd_Subtitles:             string = "Subtitles…"                                              // Lens command opening the subtitle choices.
-    cmd_AudioTrack:            string = "Audio Track…"                                            // Lens command opening the sound track choices.
-    cmd_Tracks:                string = "Audio and Subtitles…"                                    // Lens command opening the track settings.
-    cmd_Speed:                 string = "Speed…"                                                  // Lens command opening the speeds on their chip.
+    ui_TipPlay:                string = "Play"                     // Tooltip while playback is stopped or paused.
+    ui_TipPause:               string = "Pause"                    // Tooltip while playback is running.
+    ui_TipStop:                string = "Stop"                     // Tooltip of the stop button.
+    ui_TipSeek:                string = "Seek"                     // Tooltip of the playback timeline.
+    ui_TipTracks:              string = "Audio and Subtitles"      // Tooltip of the track settings button.
+    ui_TipOptions:             string = "Playback Options"         // Tooltip of the playback options button.
+    cmd_Subtitles:             string = "Subtitles…"               // Lens command opening the subtitle choices.
+    cmd_AudioTrack:            string = "Audio Track…"             // Lens command opening the sound track choices.
+    cmd_Tracks:                string = "Audio and Subtitles…"     // Lens command opening the track settings.
+    cmd_Speed:                 string = "Speed…"                   // Lens command opening the speeds on their chip.
     cmd_LoadSubtitles:         string = "Load Subtitles…"
     cmd_GoToTime:              string = "Go to Time…"
     cmd_GoToFrame:             string = "Go to Frame…"
@@ -72,6 +72,7 @@ struct Texts
     ui_ChapterCount:           string = "Count"
     ui_ChaptersSkipped:        string = "Chapters past the end were left out."
     ui_ChaptersOverlap:        string = "Some chapters overlap."
+    ui_ChapterElsewhere:       string = "In another file: %"
     cmd_PlaybackHelp:          string = "Show Playback Shortcuts"
     ui_Go:                     string = "Go"
     ui_TimeHelp:               string = "Enter mm:ss or hh:mm:ss, or +30 / -10 seconds."

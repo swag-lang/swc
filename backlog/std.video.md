@@ -327,19 +327,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
 - Related: std.video.046, std.video.047
 
-### std.video.051 — Play the ordered editions of Matroska files
+### std.video.051 — Find Matroska chapters stored behind the media without a seek table
 
-- Evidence: `ChapterInfo.isOrdered` marks the chapters of an ordered edition, which a reader lists and
-  does not play. A chapter that names another segment is left out, and nothing says so. Chapters
-  stored behind the media without a seek table are not found in a file with neither sound nor text,
-  since nothing walks it in the background.
+- Evidence: a chapter list stored behind the media, which the seek table does not mention, is found by the
+  background pass that indexes sound and text. A file with neither is not walked, so it lists no
+  chapters, and an ordered edition of that kind plays in stored order.
   [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Decision: whether `Reader` maps such an edition onto one timeline of its own, or a player jumps from
-  chapter to chapter.
-- Next: play the chapters of one file in their stated order.
-- Done when: an ordered edition plays in its stated order, and a chapter stored in another file is
-  reported.
-- Related: std.video.047, app.scope.video.004
+- Next: walk the top-level elements behind the media in such a file too, on the background thread.
+- Done when: a file with pictures alone and an unmentioned chapter list at its end lists its chapters.
+- Related: std.video.047
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
 
@@ -366,7 +362,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
 - Next: read the text and the times of `stpp` documents, then the CEA-608 captions of H.264 pictures.
 - Done when: each kind above gives cues, or is described as a track without a decoder.
-- Related: std.video.051, std.video.052, app.scope.video.008
+- Related: std.video.052, app.scope.video.008
 
 ### std.video.054 — Open video from caller-owned byte streams
 

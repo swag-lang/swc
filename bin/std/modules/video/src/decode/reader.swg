@@ -244,6 +244,13 @@ internal interface ITimeSeekDecoder
     mtd const resolvePosition(position: FramePosition)->FramePosition fail
 }
 
+// Internal capability for a container that can state another order of play than the one of its media.
+internal interface IOrderedDecoder
+{
+    // Asks for the media as stored. It must be called before the stream opens.
+    mtd keepStoredOrder()
+}
+
 // Internal capability for a container whose sync index is in decoding order.
 internal interface ISyncPictureDecoder
 {
@@ -555,6 +562,11 @@ impl Reader
     // [[Video.Reader.frameCount]] is zero and the duration an estimate until it is done, and decoding
     // a picture past the part read so far waits for it. A stream in memory is always read whole.
     //
+    // A Matroska file can hold an ordered edition: a default list of chapters that plays parts of the file in
+    // another order, some of them several times. The reader presents what that list plays as one timeline.
+    // Frames, sound, subtitles and chapters are all placed on it, without a gap where parts join.
+    // `storedOrder` opens the media as stored instead, and the chapters then keep their stored times.
+    //
     // One program of a transport stream is indexed. Pictures damaged by
     // lost packets are left out, with those up to the next clean decode point, and the frame
     // times keep the gap. `program` selects a program by its number, as
@@ -572,11 +584,11 @@ impl Reader
     //     try reader.decodeFrameInto(ref frame, index)
     // }
     // ```
-    func open(fileName: string, pictureOnly: bool = false, program: u32 = 0)->Reader fail
+    func open(fileName: string, pictureOnly: bool = false, program: u32 = 0, storedOrder: bool = false)->Reader fail
     {
         var result: #returntype
         result.source = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
-        try result.start(fileName, pictureOnly, program)
+        try result.start(fileName, pictureOnly, program, storedOrder)
         return result
     }
 
@@ -608,18 +620,18 @@ impl Reader
     //
     // `fileName` supplies an extension for streams whose first bytes identify no container, as
     // [[Video.Reader.open]] states. No file is opened. `bytes` is borrowed and
-    // must stay valid and unchanged until the reader is closed. `pictureOnly` and `program` have
-    // the meaning they have for [[Video.Reader.open]].
-    func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false, program: u32 = 0)->Reader fail
+    // must stay valid and unchanged until the reader is closed. `pictureOnly`, `program` and `storedOrder`
+    // have the meaning they have for [[Video.Reader.open]].
+    func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false, program: u32 = 0, storedOrder: bool = false)->Reader fail
     {
         var result: #returntype
         result.source = ByteSource.openMemory(bytes)
-        try result.start(fileName, pictureOnly, program)
+        try result.start(fileName, pictureOnly, program, storedOrder)
         return result
     }
 
     // Selects the decoder for `fileName`, creates its instance, and opens the source with it.
-    private mtd start(fileName: string, pictureOnly: bool, program: u32) fail
+    private mtd start(fileName: string, pictureOnly: bool, program: u32, storedOrder: bool) fail
     {
         var head: [SignatureBytes] u8
         let count    = try .source.read(head)
@@ -668,6 +680,11 @@ impl Reader
             .audioDecoder     = Swag.makeInterface(instance, selected.type, IAudioDecoder)
             .subtitleDecoder  = Swag.makeInterface(instance, selected.type, ISubtitleDecoder)
             .pictureSubtitles = Swag.makeInterface(instance, selected.type, IPictureSubtitleDecoder)
+        }
+
+        if storedOrder
+        {
+            Swag.makeInterface(instance, selected.type, IOrderedDecoder)?.keepStoredOrder()
         }
 
         .info = try .decoder.open(ref .source)

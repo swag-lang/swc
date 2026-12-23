@@ -123,6 +123,7 @@ struct PictureTrack
         unit:    Array!{u8}            // DVD unit of which the last packets are still to come.
         pieces:  u64                   // Number of packets it takes so far.
         begun:   f64                   // Time of the first of them, which is that of the unit.
+        isApart: bool                  // The next packets do not follow those listed.
     }
 }
 
@@ -257,10 +258,14 @@ impl PictureTrack
         }
 
         let summary = .summarize(whole)
-        if .sets.isEmpty() and .format != .VobSub and not (summary.beginsSet and summary.isRestart)
+        if (.sets.isEmpty() or .isApart) and
+           .format != .VobSub and
+           not (summary.beginsSet and summary.isRestart)
         {
             return false
         }
+
+        .isApart = false
 
         if summary.beginsSet
         {
@@ -316,17 +321,36 @@ impl PictureTrack
     internal mtd closeCues()
     {
         .cues.clear()
-        for ref set, index in .sets where set.isShown
+        .addCues(0, 0, Swag.F64.Inf, 0)
+    }
+
+    // Starts packets that do not follow those listed so far, and returns the number of their first set.
+    internal mtd beginRun()->u64
+    {
+        .isApart = true
+        .unit.clear()
+        .pieces = 0
+        return .sets.count
+    }
+
+    // Adds the cues of the sets from `firstSet` on that are shown between `from` and `last`, two times of the
+    // media. The first one is at `start` on the timeline of the cues, where nothing comes later yet.
+    internal mtd addCues(firstSet: u64, from, last: f64, start: f64)
+    {
+        for index in firstSet until .sets.count where .sets[index].isShown
         {
+            let set = ref .sets[index]
             var end = set.duration > 0 ? set.startSeconds + set.duration : Swag.F64.Inf
             if index + 1 < .sets.count
             {
                 end = Math.min(end, .sets[index + 1].startSeconds)
             }
 
-            if end > set.startSeconds and end > 0
+            let begin = Math.max(set.startSeconds, from)
+            end = Math.min(end, last)
+            if end > begin
             {
-                .cues.add({Math.max(set.startSeconds, 0), end, set.isForced, index})
+                .cues.add({begin - from + start, end - from + start, set.isForced, index})
             }
         }
     }

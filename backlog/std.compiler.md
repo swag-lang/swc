@@ -125,11 +125,10 @@ in the `compiler.*` files.
 ### std.compiler.012 — Reach the generated code of the C++ backend
 
 - Evidence: `src/Backend/Micro` holds about 115000 lines of passes and tests of machine-level shapes.
-  The optimizer of this module works on the IR: slots become values, then value numbering, inlining,
-  loop-invariant motion and dead code. It has no strength reduction, and the JIT neither fuses a
-  multiplication with an addition nor places blocks by frequency. On IR written by hand, `fib(35)`
-  took 31 ms against 14 ms for `swc`, a float loop 93 ms against 51 ms, and a sieve 3.5 ms against
-  3.3 ms.
+  The optimizer of this module works on the IR, and the emitter fuses instructions and vectorizes
+  loops. On 21 kernels written in Swag and compiled by both, without safety checks, the geometric mean
+  of the run times is 1.03 times that of `swc`, on a shared machine. The largest gaps were a recursive
+  `fib` at 1.17, a matrix product at 1.15 and a quicksort at 1.12.
 - Next: run `bench/codegen-benchmark` on both compilers and take the largest gap first. Port the
   transformation that closes it, not the pass that contains it.
 - Done when: each program of `bench/codegen-benchmark` runs within 10% of the time of the C++

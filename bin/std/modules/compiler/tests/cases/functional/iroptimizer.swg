@@ -577,3 +577,76 @@ func addShortBranch(module: *IrModule, name: string, op: IrOp)
         }
     }
 }
+
+// Writes a function of three parameters that calls itself, then its result merged with something by `odd` or `even`.
+//
+// `Nop` returns the call alone. The second call of `both` stays.
+private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both: bool)
+{
+    var b    = IrWriter.start(module, "walk", type, [.I32, type, type])
+    let stop = b.addBlock()
+    let next = b.addBlock()
+    b.branch(b.op(.Eq, .I32, 0, b.integer(.I32, 0)), stop, next)
+    b.begin(stop)
+    b.ret(b.op(.Sub, type, 1, 2))
+
+    b.begin(next)
+    let sides = [b.addBlock(), b.addBlock()]
+    let bit   = b.op(.And, .I32, 0, b.integer(.I32, 1))
+    b.branch(b.op(.Ne, .I32, bit, b.integer(.I32, 0)), sides[0], sides[1])
+    for side, i in sides
+    {
+        b.begin(side)
+        let op   = i ? even : odd
+        let less = b.op(.Sub, .I32, 0, b.integer(.I32, 1))
+        var x    = b.op(.Add, type, b.op(.Mul, type, 1, b.integer(type, 5)), 2)
+        if both
+        {
+            x = b.op(.Xor, type, x, b.call(.Call, type, 0, [b.op(.ShrU, .I32, 0, b.integer(.I32, 1)), 2, 1]))
+        }
+
+        // The parameters change places.
+        let found = b.call(.Call, type, 0, [less, 2, b.op(.Add, type, 1, b.integer(type, 3))])
+        b.ret(op == .Nop ? found : b.op(op, type, i ? x : found, i ? found : x))
+    }
+}
+
+#test
+{
+    // A call whose result is returned, alone or merged with something, becomes a loop.
+    const Merges: [7] IrOp = [.Nop, .Add, .Mul, .And, .Or, .Xor, .Sub]
+    for type in [IrType.I8, .I32, .I64]
+    {
+        for odd in Merges
+        {
+            for even in Merges
+            {
+                for both in [false, true]
+                {
+                    var source: IrModule
+                    addRecursion(ref source, odd, even, type, both)
+                    Swag.require(verifyModule(ref source).isValid())
+                    var module = source
+                    optimizeModule(ref module, .Full)
+                    Swag.require(verifyModule(ref module).isValid())
+
+                    let isMerged = odd != .Nop and even != .Nop and odd != even
+                    let isLoop   = odd != .Sub and even != .Sub and not isMerged and not both
+                    Swag.require(not isLoop or countOf(ref module, 0, .Call) == 0)
+
+                    let program = expect JitProgram.compile(ref module)
+                    #[Swag.CallingConvention(.C)]
+                    alias Walk = func(u32, u64, u64)->u64
+                    for n in 13_u32
+                    {
+                        let args   = [cast(u64, n), 0x5A & maskOf(type), 0x33]
+                        let wanted = runOnce(ref source, 0, args)
+                        Swag.require(wanted.isFinished())
+                        Swag.require(runOnce(ref module, 0, args).value == wanted.value)
+                        Swag.require(cast(Walk, program.address(0))(n, args[1], args[2]) & maskOf(type) == wanted.value)
+                    }
+                }
+            }
+        }
+    }
+}

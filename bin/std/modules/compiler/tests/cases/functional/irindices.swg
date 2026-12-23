@@ -1,0 +1,210 @@
+#global private
+
+using Core
+
+// Runs random loops over indices that wrap or not, before and after the optimizations.
+#test
+{
+    const Count = 400
+    for seed in 0_u64 until Count
+    {
+        let source = IrIndexRandomizer.build(seed)
+        let check  = verifyModule(ref source)
+        if not check.isValid()
+        {
+            Console.println(check.message)
+            Swag.require(false)
+        }
+
+        var module = source
+        optimizeModule(ref module, .Full)
+        Swag.require(verifyModule(ref module).isValid())
+        if not checkModule(ref module, ref source)
+        {
+            Console.println("seed ", seed)
+            Swag.require(false)
+        }
+    }
+}
+
+// Writes `for i < rows: for j < columns: sum += cells[i * width + j + 3]`, with indices of 32 bits.
+func buildTable(columns: u32, width: s64)->IrModule
+{
+    var module: IrModule
+    var b   = IrWriter.start(ref module, "table", .I64, [.I64, .I32])
+    let one = b.integer(.I32, 1)
+    let sum = b.value(.I64)
+    let i   = b.value(.I32)
+    let j   = b.value(.I32)
+    b.copy(sum, b.integer(.I64, 0))
+    b.copy(i, b.integer(.I32, 0))
+    let rows  = b.addBlock()
+    let cells = b.addBlock()
+    let next  = b.addBlock()
+    let done  = b.addBlock()
+    b.jump(rows)
+    b.begin(rows)
+    b.copy(j, b.integer(.I32, 0))
+    b.jump(cells)
+
+    b.begin(cells)
+    let index   = b.op(.Add, .I32, b.op(.Add, .I32, b.op(.Mul, .I32, i, b.integer(.I32, width)), j), b.integer(.I32, 3))
+    let address = b.op(.Add, .I64, 0, b.op(.Shl, .I64, b.op(.ExtendU, .I64, index), b.integer(.I64, 3)))
+    b.copy(sum, b.op(.Add, .I64, sum, b.op(.Load, .I64, address)))
+    b.copy(j, b.op(.Add, .I32, j, one))
+    b.branch(b.op(.LtU, .I32, j, columns ? b.integer(.I32, columns) : 1), cells, next)
+
+    b.begin(next)
+    b.copy(i, b.op(.Add, .I32, i, one))
+    b.branch(b.op(.LtU, .I32, i, b.integer(.I32, 100)), rows, done)
+    b.begin(done)
+    b.ret(sum)
+    return module
+}
+
+// Returns how many instructions the loop that contains the load has.
+func innerCount(module: *const IrModule)->u32
+{
+    let function = ref module.functions[0]
+    for block in function.blocks
+    {
+        for ref inst in function.code[block.first until block.first + block.count] where inst.op == .Load
+        {
+            return block.count
+        }
+    }
+
+    return 0
+}
+
+#test
+{
+    // Everything that depends on the row leaves the inner loop when the index cannot wrap: what remains
+    // is the extension of the column, its scale and its sum for the address, the load, the sum and its copy,
+    // the next column, the test and the branch.
+    var module = buildTable(100, 100)
+    optimizeModule(ref module, .Full)
+    let count = innerCount(ref module)
+    Swag.require(count == 9)
+
+    // With a limit that is not known, or a product too large, the index stays as it is.
+    module = buildTable(0, 100)
+    optimizeModule(ref module, .Full)
+    Swag.require(innerCount(ref module) > count)
+    module = buildTable(100, 0x0400_0000)
+    optimizeModule(ref module, .Full)
+    Swag.require(innerCount(ref module) > count)
+}
+
+// What makes a counter pass the limit it is compared with.
+enum Escape
+{
+    None          // Nothing: it starts again from zero with each turn of the loop around
+    Entry         // It goes on from where it was
+    OldTest       // It is compared before the step
+    Inclusive     // It can be equal to the limit
+    TwoWays       // Some turns go back from another place, without a step
+    AfterLoop     // It is read after the loop
+}
+
+// Writes a loop, run 20 times, whose counter goes up to 10, and adds `extension(counter + distance)`.
+func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
+{
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "counter", .I64, [.I64, .I64, .I64, .I64])
+    let one  = b.integer(.I32, 1)
+    let sum  = b.value(.I64)
+    let turn = b.value(.I32)
+    let i    = b.value(.I32)
+    b.copy(sum, b.integer(.I64, 0))
+    b.copy(turn, b.integer(.I32, 0))
+    b.copy(i, b.integer(.I32, 0))
+    let outer = b.addBlock()
+    let inner = b.addBlock()
+    b.jump(outer)
+
+    func add(b: *IrWriter, sum, i: u32, extension: IrOp, distance: s64)
+    {
+        let index = b.op(.Add, .I32, i, b.integer(.I32, distance))
+        b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), b.op(extension, .I64, index)))
+    }
+
+    b.begin(outer)
+    if escape != .Entry
+    {
+        b.copy(i, b.integer(.I32, 0))
+    }
+
+    b.copy(sum, b.op(.Xor, .I64, sum, b.op(.ExtendU, .I64, turn)))
+    b.jump(inner)
+    b.begin(inner)
+    if escape != .AfterLoop
+    {
+        add(ref b, sum, i, extension, distance)
+    }
+    else
+    {
+        // Something that keeps the loop.
+        b.copy(sum, b.op(.Xor, .I64, sum, b.op(.ExtendU, .I64, i)))
+    }
+
+    if escape == .TwoWays
+    {
+        let other = b.addBlock()
+        let next  = b.addBlock()
+        b.branch(b.op(.Eq, .I64, b.op(.And, .I64, sum, b.integer(.I64, 3)), b.integer(.I64, 1)), other, next)
+        b.begin(other)
+        b.copy(sum, b.op(.Add, .I64, sum, b.integer(.I64, 5)))
+        b.jump(inner)
+        b.begin(next)
+    }
+
+    var test: u32
+    if escape == .OldTest
+    {
+        test = b.op(.LtU, .I32, i, b.integer(.I32, 10))
+    }
+
+    b.copy(i, b.op(.Add, .I32, i, one))
+    switch escape
+    {
+    case .OldTest:   break
+    case .Inclusive: test = b.op(.LeU, .I32, i, b.op(.And, .I32, b.op(.Truncate, .I32, 1), b.integer(.I32, 10)))
+    default:         test = b.op(.LtU, .I32, i, b.integer(.I32, 10))
+    }
+
+    let next = b.addBlock()
+    b.branch(test, inner, next)
+
+    b.begin(next)
+    if escape == .AfterLoop
+    {
+        add(ref b, sum, i, extension, distance)
+    }
+
+    let done = b.addBlock()
+    b.copy(turn, b.op(.Add, .I32, turn, one))
+    b.branch(b.op(.LtU, .I32, turn, b.integer(.I32, 20)), outer, done)
+    b.begin(done)
+    b.ret(sum)
+    return module
+}
+
+// The index wraps, or changes sign, for one value of the counter that a wrong bound would forget.
+#test
+{
+    for escape in [Escape.None, .Entry, .OldTest, .Inclusive, .TwoWays, .AfterLoop]
+    {
+        for extension in [IrOp.ExtendU, .ExtendS]
+        {
+            for near in 0 until 16
+            {
+                let source = buildCounter(escape, extension, (extension == .ExtendU ? 0x1_0000_0000 : 0x8000_0000) - near)
+                Swag.require(verifyModule(ref source).isValid())
+                var module = source
+                optimizeModule(ref module, .Full)
+                Swag.require(checkModule(ref module, ref source))
+            }
+        }
+    }
+}

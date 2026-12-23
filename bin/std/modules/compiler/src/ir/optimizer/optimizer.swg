@@ -43,18 +43,20 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full)
 // Runs the passes on one function after the other, and keeps their memory in between.
 internal struct Optimizer
 {
-    calls:    CallOrder
-    inliner:  Inliner
-    graph:    FlowGraph
-    cfg:      CfgSimplifier
-    slots:    SlotPromoter
-    webs:     WebRenamer
-    numbers:  ValueNumbering
-    deadCode: DeadCodeEliminator
-    ifs:      IfConverter
-    rotator:  LoopRotator
-    mover:    LoopInvariantMover
-    copies:   CopyCoalescer
+    calls:     CallOrder
+    inliner:   Inliner
+    graph:     FlowGraph
+    cfg:       CfgSimplifier
+    slots:     SlotPromoter
+    webs:      WebRenamer
+    numbers:   ValueNumbering
+    deadCode:  DeadCodeEliminator
+    recursion: RecursionRemover
+    ifs:       IfConverter
+    rotator:   LoopRotator
+    indices:   IndexSimplifier
+    mover:     LoopInvariantMover
+    copies:    CopyCoalescer
 
     arguments: Array!{IrValue}
 }
@@ -73,6 +75,15 @@ internal impl Optimizer
         discard .cfg.run(function)
         discard .slots.run(function)
         .numberValues(module, function)
+
+        if level == .Full and .calls.isRecursive[index] and .recursion.run(function, index)
+        {
+            // The new loop can hold a call that is worth following too.
+            discard .inliner.runOnItself(function, index)
+            .separateArguments(function)
+            discard .cfg.run(function)
+            .numberValues(module, function)
+        }
 
         var changed = .cfg.run(function)
         if level == .Full and .convertBranches(function)
@@ -139,7 +150,8 @@ internal impl Optimizer
     {
         .graph.build(function)
         .graph.findLoops()
-        if .mover.run(function, ref .graph)
+        let isSplit = .indices.run(function, ref .graph)
+        if .mover.run(function, ref .graph) or isSplit
         {
             // Computations that met before the same loop can now be the same.
             .numberValues(module, function)

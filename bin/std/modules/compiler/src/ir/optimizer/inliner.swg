@@ -146,6 +146,7 @@ struct Inliner
         code:     Array!{IrInst}
         blocks:   Array!{IrBlock}
         chosen:   Array!{bool}     // Tells which of the calls, in order, are replaced
+        original: IrFunction       // Copy of a function that is inserted in itself
     }
 }
 
@@ -193,18 +194,65 @@ impl Inliner
                 .code.add(inst)
             }
 
-            let last = .code.backPtr()
-            if last.op == .Jump or last.op == .Branch
+            .endBlock(first)
+        }
+
+        swap(ref function.code, ref .code)
+        swap(ref function.blocks, ref .blocks)
+        return true
+    }
+}
+
+impl Inliner
+{
+    // Replaces the only call that function `index` makes to itself by its code, once: half of the
+    // calls are gone. Returns false when it is too large or makes several.
+    mtd runOnItself(function: *IrFunction, index: u32)->bool
+    {
+        var count = 0_u32
+        for ref inst in function.code where inst.op == .Call and inst.a == index
+        {
+            count += 1
+        }
+
+        if count != 1 or not isSmall(function)
+        {
+            return false
+        }
+
+        .original = deref function
+        .newIndex.clear()
+        var next = 0_u32
+        for ref block in function.blocks
+        {
+            .newIndex.add(next)
+            next += 1
+            for at in block.first until block.first + block.count where isCallTo(ref function.code[at], index)
             {
-                last.a = .newIndex[last.a]
+                next += cast(u32, .original.blocks.count) + 1
+            }
+        }
+
+        .code.clear()
+        .blocks.clear()
+        for ref block in .original.blocks
+        {
+            var first = cast(u32, .code.count)
+            for at in block.first until block.first + block.count
+            {
+                let inst = .original.code[at]
+                if isCallTo(ref inst, index)
+                {
+                    .insertCallee(function, ref .original, inst, first)
+                    first = cast(u32, .code.count)
+                }
+                else
+                {
+                    .code.add(inst)
+                }
             }
 
-            if last.op == .Branch
-            {
-                last.b = .newIndex[last.b]
-            }
-
-            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+            .endBlock(first)
         }
 
         swap(ref function.code, ref .code)
@@ -215,6 +263,23 @@ impl Inliner
 
 private impl Inliner
 {
+    // Ends a block of the caller, whose last instruction still names the old blocks.
+    mtd endBlock(first: u32)
+    {
+        let last = .code.backPtr()
+        if last.op == .Jump or last.op == .Branch
+        {
+            last.a = .newIndex[last.a]
+        }
+
+        if last.op == .Branch
+        {
+            last.b = .newIndex[last.b]
+        }
+
+        .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+    }
+
     // Selects the calls to replace, and numbers the blocks as they will be afterwards.
     mtd chooseCalls(module: *IrModule, function: *IrFunction, index: u32, calls: *const CallOrder)->bool
     {
@@ -347,6 +412,8 @@ private impl Inliner
         .code.backPtr().position = call.position
     }
 }
+
+private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call and inst.a == index
 
 private func isSmall(callee: *const IrFunction)->bool
 {

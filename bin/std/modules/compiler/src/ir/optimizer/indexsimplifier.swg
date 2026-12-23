@@ -1,0 +1,740 @@
+#global internal
+
+using Core
+
+// Separates, in the addresses that a loop computes, what the loop changes from what it does not.
+//
+// The address of `cells[row * width + column]` is `cells + (row * width + column) * 8`. Read this
+// way, nothing leaves the loop over `column`. Written `(cells + row * width * 8) + column * 8`, the
+// first sum does, and the machine adds the rest while it accesses memory.
+//
+// Indices are often 32-bit integers, and the extension of a sum is not the sum of the extensions
+// unless it never wraps. The bounds of the loop counters tell when that is so.
+//
+// This pass writes the computations where they are used. [[Compiler.LoopInvariantMover]] moves them.
+struct IndexSimplifier
+{
+    private
+    {
+        definitions: Definitions
+        writers:     Array!{Writer}     // Instructions that write each variable, as linked lists
+        firstWriter: Array!{u32}
+        isExtended:  Array!{bool}     // An extension reads the value, directly or through a sum
+        wide:        Array!{u32}      // Its 64-bit form, or `NoValue`
+        home:        Array!{u32}      // Innermost loop that changes the value, or `NoValue`
+        replaced:    Array!{Replacement}
+        terms:       Array!{Term}
+        code:        Array!{IrInst}
+        blocks:      Array!{IrBlock}
+    }
+}
+
+private struct Writer
+{
+    at:    u32
+    block: u32
+    next:  u32
+}
+
+// Holds `value * factor`, a part of an address.
+private struct Term
+{
+    value:  u32
+    depth:  u32     // Loops around the access that change it, counted from the outermost
+    factor: u64
+}
+
+private struct Replacement
+{
+    block: u32 = NoValue
+    value: u32
+}
+
+private const MaxSteps  = 6_u32     // Instructions followed from a value to what it is made of
+private const MaxTerms  = 8_u64
+private const Unbounded = Swag.U64.Max
+
+impl IndexSimplifier
+{
+    // Rewrites the addresses, and tells whether there was one. `graph` must know the loops.
+    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    {
+        if graph.loops.count == 0
+        {
+            return false
+        }
+
+        .prepare(function, graph)
+        let isWidened = .widenIndices(function, graph)
+        if isWidened
+        {
+            .prepare(function, graph)
+        }
+
+        return .splitAddresses(function, graph) or isWidened
+    }
+}
+
+private impl IndexSimplifier
+{
+    mtd prepare(function: *IrFunction, graph: *const FlowGraph)
+    {
+        .definitions.build(function, graph)
+        reset(ref .firstWriter, function.values.count, NoValue)
+        .writers.clear()
+        for ref block, i in function.blocks
+        {
+            for at in block.first until block.first + block.count
+            {
+                let inst = ref function.code[at]
+                if writesValue(inst) and .definitions.isVariable[inst.dst]
+                {
+                    .writers.add(Writer{at, cast(u32, i), .firstWriter[inst.dst]})
+                    .firstWriter[inst.dst] = cast(u32, .writers.count - 1)
+                }
+            }
+        }
+    }
+
+    // Returns the only instruction that computes `value`, or null.
+    mtd definitionOf(function: *IrFunction, value: u32)->maybe *IrInst
+    {
+        let at = .definitions.at[value]
+        return .definitions.isVariable[value] or at == NoValue ? null : ref function.code[at]
+    }
+
+    mtd isConstant(function: *IrFunction, value: u32, bits: *u64)->bool
+    {
+        let def = .definitionOf(function, value)
+        if not def or def.op != .Const
+        {
+            return false
+        }
+
+        deref bits = def.imm & maskOf(def.type)
+        return true
+    }
+
+    // Adds an instruction that computes a new value.
+    mtd emit(function: *IrFunction, inst: IrInst)->u32
+    {
+        let value = cast(u32, function.values.count)
+        function.values.add(inst.type)
+        .code.add(inst)
+        .code.backPtr().dst = value
+        return value
+    }
+
+    mtd constant(function: *IrFunction, bits: u64, position: u32)->u32
+    {
+        return .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, bits})
+    }
+
+    // Calls `stmt` for every instruction, to write what replaces it in `code`.
+    #[Swag.Macro]
+    mtd rewrite(function: *IrFunction, stmt: #code(at: u32, inst: IrInst, block: u32))
+    {
+        .code.clear()
+        .blocks.clear()
+        for i in cast(u32, function.blocks.count)
+        {
+            let old   = function.blocks[i]
+            let first = cast(u32, .code.count)
+            for at in old.first until old.first + old.count
+            {
+                #inject(stmt, at = at, inst = function.code[at], block = i)
+            }
+
+            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+        }
+
+        swap(ref function.code, ref .code)
+        swap(ref function.blocks, ref .blocks)
+    }
+}
+
+// Bounds.
+private impl IndexSimplifier
+{
+    // Returns a number that `value`, an integer, never exceeds.
+    mtd mostOf(function: *IrFunction, graph: *const FlowGraph, value, steps: u32)->u64
+    {
+        let limit = maskOf(function.values[value])
+        if not steps
+        {
+            return limit
+        }
+
+        if .definitions.isVariable[value]
+        {
+            return Swag.min(limit, .mostOfCounter(function, graph, value, steps - 1))
+        }
+
+        let def = .definitionOf(function, value)
+        if not def
+        {
+            return limit
+        }
+
+        var bits: u64
+        switch def.op
+        {
+        case .Const:           return def.imm & limit
+        case .Copy, .ExtendU:  return .mostOf(function, graph, def.a, steps - 1)
+        case .And:             return .isConstant(function, def.b, ref bits) ? bits : limit
+        case .RemU:            return .isConstant(function, def.b, ref bits) and bits ? bits - 1 : limit
+        case .DivU:            return .isConstant(function, def.b, ref bits) and bits ? .mostOf(function, graph, def.a, steps - 1) / bits : limit
+        case .Add, .Mul, .Shl: return def.type == .I32 ? Swag.min(limit, .mostOfResult(function, graph, def, steps)) : limit
+        default:               return limit
+        }
+    }
+
+    // Returns a number that the result of `inst`, on 32 bits, would never exceed if it could not wrap.
+    mtd mostOfResult(function: *IrFunction, graph: *const FlowGraph, inst: *const IrInst, steps: u32)->u64
+    {
+        let a = .mostOf(function, graph, inst.a, steps - 1)
+        let b = .mostOf(function, graph, inst.b, steps - 1)
+        switch inst.op
+        {
+        case .Add: return a + b
+        case .Mul: return a * b
+        default:   return b < 32 ? a << cast(u32, b) : Unbounded
+        }
+    }
+
+    // Returns the greatest value of a variable that a loop increases while it is below a limit.
+    mtd mostOfCounter(function: *IrFunction, graph: *const FlowGraph, value, steps: u32)->u64
+    {
+        // One instruction gives the first value, and another one makes it grow.
+        let first = .firstWriter[value]
+        if value < function.paramCount or first == NoValue
+        {
+            return Unbounded
+        }
+
+        var step   = .writers[first]
+        let second = step.next
+        if second == NoValue or .writers[second].next != NoValue
+        {
+            return Unbounded
+        }
+
+        var start = .writers[second]
+        if not isLoopStep(graph, start, step)
+        {
+            swap(ref step, ref start)
+            if not isLoopStep(graph, start, step)
+            {
+                return Unbounded
+            }
+        }
+
+        // The step is `value = value + growth`, in one instruction or two.
+        var sum   = function.code[step.at]
+        var sumAt = step.at
+        if sum.op == .Copy
+        {
+            sumAt = .definitions.at[sum.a]
+            let def = .definitionOf(function, sum.a)
+            if not def or .definitions.block[sum.a] != step.block or sumAt > step.at
+            {
+                return Unbounded
+            }
+
+            sum = deref def
+        }
+
+        // The test that ends the loop comes after, on the new value, by either of its names.
+        let last = function.terminatorOf(step.block)
+        let test = .definitionOf(function, last.dst)
+        var growth: u64
+        if sum.op != .Add or
+           sum.a != value or
+           not .isConstant(function, sum.b, ref growth) or
+           not test or
+           .definitions.block[last.dst] != step.block or
+           .definitions.at[last.dst] < step.at or
+           (test.a != value and test.a != sum.dst) or
+           test.type != function.values[value]
+        {
+            return Unbounded
+        }
+
+        let isSigned = test.op == .LtS or test.op == .LeS
+        let isStrict = test.op == .LtS or test.op == .LtU
+        if not isSigned and not isStrict and test.op != .LeU
+        {
+            return Unbounded
+        }
+
+        // Read as signed, a value that is not negative is below the limit too.
+        let begin = function.code[start.at]
+        var most  = Unbounded
+        if begin.op == .Const
+        {
+            most = begin.imm & maskOf(begin.type)
+        }
+        else if begin.op == .Copy
+        {
+            most = .mostOf(function, graph, begin.a, steps)
+        }
+
+        let limit = .mostOf(function, graph, test.b, steps)
+        let top   = maskOf(test.type) >> (isSigned ? 1_u32 : 0)
+        most = Swag.max(most, isStrict and limit ? limit - 1 : limit)
+        return most <= top and growth <= top - most ? most + growth : Unbounded
+    }
+}
+
+// Returns whether `step` ends each turn of a loop that nothing enters without executing `start`.
+private func isLoopStep(graph: *const FlowGraph, start, step: Writer)->bool
+{
+    const MaxDistance = 8
+
+    let loop = graph.loopOf[step.block]
+    if loop == NoValue or graph.isInLoop(start.block, loop)
+    {
+        return false
+    }
+
+    let header = graph.loops[loop].header
+    var entry  = NoValue
+    for block in graph.predecessorsOf(header) where block != step.block
+    {
+        if entry != NoValue or graph.isInLoop(block, loop)
+        {
+            return false
+        }
+
+        entry = block
+    }
+
+    // Without a predecessor in the loop, this block would not be the one that goes back.
+    var goesBack: bool
+    for block in graph.predecessorsOf(header)
+    {
+        goesBack = goesBack or block == step.block
+    }
+
+    if not goesBack or entry == NoValue
+    {
+        return false
+    }
+
+    // Go back from the loop while there is only one way.
+    for MaxDistance
+    {
+        if entry == start.block
+        {
+            return true
+        }
+
+        let before = graph.predecessorsOf(entry)
+        if before.count != 1
+        {
+            return false
+        }
+
+        entry = before[0]
+    }
+
+    return false
+}
+
+// Extensions.
+private impl IndexSimplifier
+{
+    // Extends the operands of the sums and the products of 32 bits instead of their result.
+    mtd widenIndices(function: *IrFunction, graph: *const FlowGraph)->bool
+    {
+        var found: bool
+        reset(ref .isExtended, function.values.count, false)
+        reset(ref .wide, function.values.count, NoValue)
+        var i = function.code.count
+        while i
+        {
+            i -= 1
+            let inst = ref function.code[i]
+            if isExtension(function, inst)
+            {
+                .isExtended[inst.a] = true
+            }
+            else if writesValue(inst) and .isExtended[inst.dst] and .canSplit(graph, inst)
+            {
+                .isExtended[inst.a] = true
+                .isExtended[inst.b] = true
+                found = true
+            }
+        }
+
+        if not found
+        {
+            return false
+        }
+
+        found = false
+        .rewrite(function)
+        {
+            if isExtension(function, ref inst) and
+               .wide[inst.a] != NoValue and
+               (inst.op == .ExtendU or .mostOf(function, graph, inst.a, MaxSteps) <= cast(u64, Swag.S32.Max))
+            {
+                .code.add(IrInst{.Copy, .I64, inst.dst, .wide[inst.a], NoValue, inst.position, 0})
+            }
+            else
+            {
+                .code.add(inst)
+                if writesValue(ref inst) and
+                   .isExtended[inst.dst] and
+                   .canSplit(graph, ref inst) and
+                   .mostOfResult(function, graph, ref inst, MaxSteps) <= cast(u64, Swag.U32.Max)
+                {
+                    let a = .widen(function, inst.a, inst.position)
+                    let b = .widen(function, inst.b, inst.position)
+                    .wide[inst.dst] = .emit(function, IrInst{inst.op, .I64, NoValue, a, b, inst.position, 0})
+                    found = true
+                }
+            }
+        }
+
+        return found
+    }
+
+    // Returns whether `inst` can be computed on 64 bits, provided that it does not wrap.
+    mtd canSplit(graph: *const FlowGraph, inst: *const IrInst)->bool
+    {
+        return (inst.op == .Add or inst.op == .Mul or inst.op == .Shl) and
+               inst.type == .I32 and
+               not .definitions.isVariable[inst.dst] and
+               graph.loopOf[.definitions.block[inst.dst]] != NoValue
+    }
+
+    mtd widen(function: *IrFunction, value, position: u32)->u32
+    {
+        var bits: u64
+        if .isConstant(function, value, ref bits)
+        {
+            return .constant(function, bits, position)
+        }
+
+        let known = .wide[value]
+        return known != NoValue ? known : .emit(function, IrInst{.ExtendU, .I64, NoValue, value, NoValue, position, 0})
+    }
+}
+
+private func isExtension(function: *IrFunction, inst: *const IrInst)->bool
+{
+    return (inst.op == .ExtendU or inst.op == .ExtendS) and
+           inst.type == .I64 and
+           function.values[inst.a] == .I32
+}
+
+// Addresses.
+private impl IndexSimplifier
+{
+    mtd splitAddresses(function: *IrFunction, graph: *const FlowGraph)->bool
+    {
+        var found: bool
+        .findHomes(function, graph)
+        reset(ref .replaced, function.values.count, Replacement{})
+        .rewrite(function)
+        {
+            var copy = inst
+            if (inst.op == .Load or inst.op == .Store) and graph.loopOf[block] != NoValue
+            {
+                if .replaced[inst.a].block != block
+                {
+                    let address = .split(function, graph, at, graph.loopOf[block])
+                    .replaced[inst.a] = Replacement{block, address}
+                }
+
+                copy.a = .replaced[inst.a].value
+                found  = found or copy.a != inst.a
+            }
+
+            .code.add(copy)
+        }
+
+        return found
+    }
+
+    // Finds the innermost loop around each value where something it is computed from changes.
+    mtd findHomes(function: *IrFunction, graph: *const FlowGraph)
+    {
+        reset(ref .home, function.values.count, NoValue)
+        for block in graph.order where graph.loopOf[block] != NoValue
+        {
+            let range = function.blocks[block]
+            for at in range.first until range.first + range.count
+            {
+                let inst = ref function.code[at]
+                if not writesValue(inst) or .definitions.isVariable[inst.dst]
+                {
+                    continue
+                }
+
+                var loop = graph.loopOf[block]
+                if not (traitsOf(inst.op) & IrTraits.Effect) and not (traitsOf(inst.op) & IrTraits.LoadsMemory)
+                {
+                    while loop != NoValue
+                    {
+                        var changes: bool
+                        visitReads(function, inst)
+                        {
+                            changes = changes or .changesIn(graph, deref operand, loop)
+                        }
+
+                        if changes
+                        {
+                            break
+                        }
+
+                        loop = graph.loops[loop].parent
+                    }
+                }
+
+                .home[inst.dst] = loop
+            }
+        }
+    }
+
+    // Returns whether `value` may change from one turn of `loop` to the next.
+    mtd changesIn(graph: *const FlowGraph, value, loop: u32)->bool
+    {
+        const MaxWriters = 32
+
+        if not .definitions.isVariable[value]
+        {
+            return isInside(graph, .home[value], loop)
+        }
+
+        var writer = .firstWriter[value]
+        for MaxWriters
+        {
+            if writer == NoValue
+            {
+                return false
+            }
+
+            if isInside(graph, graph.loopOf[.writers[writer].block], loop)
+            {
+                return true
+            }
+
+            writer = .writers[writer].next
+        }
+
+        return true
+    }
+
+    // Returns the value of the address that access `at` reads, computed again when more of it can leave `loop`.
+    mtd split(function: *IrFunction, graph: *const FlowGraph, at, loop: u32)->u32
+    {
+        let root     = function.code[at].a
+        let position = function.code[at].position
+        var offset: u64
+        if .definitions.isVariable[root] or .isSeparate(function, graph, at, loop)
+        {
+            return root
+        }
+
+        .terms.clear()
+        if not .collect(function, root, 1, MaxSteps, ref offset, at)
+        {
+            return root
+        }
+
+        var fixed   = 0_u64
+        let deepest = depthOf(graph, loop)
+        for ref term in .terms
+        {
+            var changing = loop
+            while changing != NoValue and not .changesIn(graph, term.value, changing)
+            {
+                changing = graph.loops[changing].parent
+            }
+
+            term.depth = depthOf(graph, changing)
+            fixed      += term.depth < deepest ? 1 : 0
+            if not term.factor
+            {
+                return root
+            }
+        }
+
+        // One part leaves by itself, and all of them do together.
+        if fixed < 2 or fixed + 1 != .terms.count
+        {
+            return root
+        }
+
+        // Start with what leaves the most loops.
+        for i in 1 until .terms.count
+        {
+            var k = i
+            while k and .terms[k - 1].depth > .terms[k].depth
+            {
+                swap(ref .terms[k - 1], ref .terms[k])
+                k -= 1
+            }
+        }
+
+        var sum = NoValue
+        for term in .terms
+        {
+            let part = .scale(function, term, position)
+            sum = sum == NoValue ? part : .emit(function, IrInst{.Add, .I64, NoValue, sum, part, position, 0})
+        }
+
+        if not offset
+        {
+            return sum
+        }
+
+        let last = .constant(function, offset, position)
+        return .emit(function, IrInst{.Add, .I64, NoValue, sum, last, position, 0})
+    }
+
+    // Returns whether the address of access `at` already adds one part that changes to all the others.
+    mtd isSeparate(function: *IrFunction, graph: *const FlowGraph, at, loop: u32)->bool
+    {
+        var bits: u64
+        var def = .definitionOf(function, function.code[at].a)
+        if def and def.op == .Add and .isConstant(function, def.b, ref bits)
+        {
+            def = .definitionOf(function, def.a)
+        }
+
+        if not def or def.op != .Add
+        {
+            return false
+        }
+
+        let isFirst = .changesIn(graph, def.a, loop)
+        if isFirst == .changesIn(graph, def.b, loop)
+        {
+            return false
+        }
+
+        .terms.clear()
+        return .collect(function, isFirst ? def.a : def.b, 1, MaxSteps, ref bits, at) and .terms.count == 1
+    }
+
+    // Returns whether access `at` can read the operand `value` of instruction `from` itself.
+    mtd isKept(function: *IrFunction, value: u32, from: *const IrInst, at: u32)->bool
+    {
+        const MaxWriters = 32
+
+        if not .definitions.isVariable[value]
+        {
+            return true
+        }
+
+        // Both must be in one block, without a write in between.
+        let start = .definitions.at[from.dst]
+        let block = .definitions.block[from.dst]
+        let range = function.blocks[block]
+        if at < start or at >= range.first + range.count
+        {
+            return false
+        }
+
+        var writer = .firstWriter[value]
+        for MaxWriters
+        {
+            if writer == NoValue
+            {
+                return true
+            }
+
+            if .writers[writer].at >= start and .writers[writer].at <= at
+            {
+                return false
+            }
+
+            writer = .writers[writer].next
+        }
+
+        return false
+    }
+
+    mtd scale(function: *IrFunction, term: Term, position: u32)->u32
+    {
+        if term.factor == 1
+        {
+            return term.value
+        }
+
+        let isShift = isPowerOfTwo(term.factor)
+        let factor  = .constant(function, isShift ? Swag.trailingZeros(term.factor) : term.factor, position)
+        return .emit(function, IrInst{isShift ? .Shl : .Mul, .I64, NoValue, term.value, factor, position, 0})
+    }
+
+    // Adds the parts of `value * factor` to `terms`, and its constant part to `offset`. Access `at` reads them.
+    mtd collect(function: *IrFunction, value: u32, factor: u64, steps: u32, offset: *u64, at: u32)->bool
+    {
+        let def = .definitionOf(function, value)
+        if def and steps and def.type == .I64
+        {
+            var bits: u64
+            switch def.op
+            {
+            case .Const:
+                deref offset = deref offset + #wrap (def.imm * #wrap factor)
+                return true
+
+            case .Copy:
+                if .isKept(function, def.a, def, at)
+                {
+                    return .collect(function, def.a, factor, steps - 1, offset, at)
+                }
+
+            case .Add:
+                if .isKept(function, def.a, def, at) and .isKept(function, def.b, def, at)
+                {
+                    return .collect(function, def.a, factor, steps - 1, offset, at) and
+                           .collect(function, def.b, factor, steps - 1, offset, at)
+                }
+
+            case .Mul:
+                if .isKept(function, def.a, def, at) and .isConstant(function, def.b, ref bits)
+                {
+                    return .collect(function, def.a, factor * #wrap bits, steps - 1, offset, at)
+                }
+
+            case .Shl:
+                if .isKept(function, def.a, def, at) and
+                   .isConstant(function, def.b, ref bits) and
+                   bits < 64
+                {
+                    return .collect(function, def.a, factor * #wrap (1_u64 << cast(u32, bits)), steps - 1, offset, at)
+                }
+
+            default:
+                break
+            }
+        }
+
+        for ref term in .terms where term.value == value
+        {
+            term.factor = term.factor + #wrap factor
+            return true
+        }
+
+        .terms.add(Term{value, 0, factor})
+        return .terms.count <= MaxTerms
+    }
+}
+
+private func depthOf(graph: *const FlowGraph, loop: u32)->u32
+{
+    var depth = 0_u32
+    var at    = loop
+    while at != NoValue
+    {
+        depth += 1
+        at    = graph.loops[at].parent
+    }
+
+    return depth
+}

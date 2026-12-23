@@ -563,6 +563,11 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         // Nothing here gives a program to a linker, which alone uses the name of an import library.
         break
 
+    case .CompilerImport where Path.hasExtension(program.units[unit].source.path, ".swgs"):
+
+        // The driver has read the imports of a script, as those of a `module.swg`.
+        break
+
     default:
         program.report(unit, .SemaErrNotSupported, node, {"what", "this declaration"})
     }

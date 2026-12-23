@@ -206,7 +206,7 @@ impl SourceProgram
             .needs.add(cast(u32, i))
         }
 
-        if .space.length
+        if .space.length or .imports.count
         {
             .modules.add({space: .space, needs: .needs.toSlice()})
         }
@@ -218,8 +218,14 @@ impl SourceProgram
 
         .printed.write = .writer.output
         .printed.arguments.clear()
-        .printed.arguments.append(.sources.isEmpty() ? "" : .sources[0].file.path.toString())
+        .printed.arguments.append(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
         .printed.arguments.append(0_u8)
+        for argument in .options.arguments
+        {
+            .printed.arguments.append(argument.toString())
+            .printed.arguments.append(0_u8)
+        }
+
         .lowered = lowerSources(.sources.toSlice(), .loweringOptions(cast(u64, ref .printed)))
     }
 

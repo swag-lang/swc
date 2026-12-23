@@ -64,6 +64,8 @@ struct Options
         fileFilters:     Array!{String}     // Keep the sources of `directories` and of a module whose path holds all these texts
         module:          String             // Directory of a module, or nothing
         workspace:       String             // Directory of a workspace, or nothing
+        script:          String             // Source with its own imports, as `name.swgs`, or nothing
+        arguments:       Array!{String}     // Arguments of the script
         workspaceModule: String             // Module of the workspace, with those that it imports from it; all of them when empty
         directory:       String             // Absolute directory that the other paths start from, also left out of the shown ones
 
@@ -167,10 +169,27 @@ private const Specs: [24] OptionSpec = [
 
 // Reads the arguments of a command line, without the name of the program.
 //
-// The first one is the command, and the options are those of `swc` where both have them. It returns false
-// when it has reported an error, or shown the help that the arguments ask for: there is then nothing to run.
+// The first one is the command, and the options are those of `swc` where both have them. Without a command, the
+// arguments are the options of `run`, then the path of a script and the arguments of this script.
+//
+// It returns false when it has reported an error, or shown the help that the arguments ask for: there is then
+// nothing to run.
 func parseArguments(arguments: [..] const string, options: *Options, writer: *RecordWriter)->bool
 {
+    let script = findScript(arguments)
+    if script != Swag.U64.Max
+    {
+        options.command  = .Run
+        options.script   = arguments[script]
+        options.isSilent = true
+        for argument in arguments[script + 1 until arguments.count]
+        {
+            options.arguments.add(argument)
+        }
+
+        return ArgumentReader{arguments[until script], 0, options, writer, "run"}.readAll()
+    }
+
     let isHelp = arguments.count == 0 or arguments[0] == "help"
     if isHelp and arguments.count < 2
     {
@@ -193,16 +212,42 @@ func parseArguments(arguments: [..] const string, options: *Options, writer: *Re
         return false
     }
 
-    var reader = ArgumentReader{arguments, 1, options, writer, name}
-    while reader.next < arguments.count
+    if not ArgumentReader{arguments, 1, options, writer, name}.readAll()
     {
-        if not reader.read()
-        {
-            return false
-        }
+        return false
+    }
+
+    // Other commands can take a script too, with its imports.
+    if options.files.count == 1 and
+       options.directories.isEmpty() and
+       not isReadOnly(options.command) and
+       isScript(options.files[0].toString())
+    {
+        options.script = options.files[0]
     }
 
     return true
+}
+
+private func isScript(path: string)->bool => Path.hasExtension(path, ".swgs")
+
+// Returns the index of the script that a command line without a command names, or `U64.Max`.
+private func findScript(arguments: [..] const string)->u64
+{
+    if arguments.count == 0 or
+       arguments[0] == "help" or
+       Slice.contains(cast([..] const string, CommandNames), arguments[0])
+    {
+        return Swag.U64.Max
+    }
+
+    for argument, i in arguments
+        where not Utf8.startsWith(cast([..] const u8, argument), "-") and isScript(argument)
+    {
+        return i
+    }
+
+    return Swag.U64.Max
 }
 
 private func commandList()->String
@@ -228,6 +273,20 @@ private struct ArgumentReader
 
 private impl ArgumentReader
 {
+    // Reads every option, and returns whether they are right.
+    mtd readAll()->bool
+    {
+        while .next < .arguments.count
+        {
+            if not .read()
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Reads one option with its value.
     mtd read()->bool
     {
@@ -424,7 +483,7 @@ private func writeHelp(writer: *RecordWriter)
     var text: String
     text.append("Compile Swag sources with the compiler written in Swag\n")
     text.append("Output is one plain ASCII record per line, as the output of swc\n")
-    text.append("Usage:\n  <command> [options]\n  help <command>\nCommands:\n")
+    text.append("Usage:\n  <command> [options]\n  [options of run] <script.swgs> [arguments]\n  help <command>\nCommands:\n")
     for name, i in CommandNames
     {
         text.appendFormat("  %: %\n", name, CommandHelps[i])

@@ -25,11 +25,12 @@ func lowerProgram(program: *Program)
     resolveAll(program)
     discard checkAttributes(program)
 
-    dropGlobals(program)
-
-    // A body can declare other functions, which are added at the end.
+    // A body can declare other functions, which are added at the end, and use other variables.
     var i, next = 0_u64
-    while i < program.functions.count or completeWaiting(program) or checkAttributes(program)
+    while i < program.functions.count or
+          completeWaiting(program) or
+          checkAttributes(program) or
+          dropGlobals(program)
     {
         if i < program.functions.count
         {

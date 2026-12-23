@@ -153,6 +153,8 @@ struct Program
     expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
     lastExpansion:   u32                                // Number of the last one
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
+    globalDrop:      u32                                // Function that ends the global variables, once one of them needs it
+    droppedGlobals:  u32                                // Number of variables that it ends
 
     private
     {

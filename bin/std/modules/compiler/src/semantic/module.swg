@@ -5,7 +5,8 @@ using Core
 
 // Holds one module of a program made of several.
 //
-// The declarations of each module are in a namespace of their own, which stands beside those of the others.
+// The declarations of each module are in a namespace of their own, which stands beside those of the others. A script
+// has none: its own stand beside these namespaces.
 struct ModuleInfo
 {
     space: SymbolId     // Namespace that holds its declarations
@@ -19,9 +20,13 @@ func addModules(program: *Program, modules: [..] const LoweringModule)
 {
     for ref module in modules
     {
-        let name = program.names.intern(module.space)
-        var info = ModuleInfo{needs: module.needs}
-        info.space = program.declare({kind: .Namespace, state: .Done, name: name, parent: RootSymbol, token: NoToken, isPublic: true})
+        var info = ModuleInfo{space: RootSymbol, needs: module.needs}
+        if module.space.count
+        {
+            let name = program.names.intern(module.space)
+            info.space = program.declare({kind: .Namespace, state: .Done, name: name, parent: RootSymbol, token: NoToken, isPublic: true})
+        }
+
         program.modules.add(info)
     }
 

@@ -19,19 +19,19 @@ struct SafetyOptions
 // Configures [[Compiler.lowerSources]].
 struct LoweringOptions
 {
-    public safety:        SafetyOptions                      // Mistakes the code detects
-    public system:        Swag.TargetOs = #os                // Value of `#os`
-    public hasTests:      bool          = true               // Check the `#test` functions; they are left out without it
-    public needsStart:    bool                               // Without `#test` nor `#main`, leave out `#init` and `#drop`
-    public modules:       [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
-    public testTags:      [..] const String = []            // Tags of the tests to keep, or of those to leave out after `!`
-    public isDevmode:     bool                               // The allocator of the program looks for its mistakes
-    public configuration: string        = "devmode"          // Value of `#cfg`
-    public skipsValues:   bool                               // Leave out the analysis of the values, which only finds more mistakes
-    public isFile:        bool                               // The program has a process of its own, or shares one that expects it
-    public isRuntime:     bool                               // The sources are those of the runtime, which declare all that others find in it
-    public tellsAdded:    bool                               // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
-    public context:       u64                                // First argument given to the host functions behind `Swag.print`
+    public safety:        SafetyOptions                             // Mistakes the code detects
+    public system:        Swag.TargetOs             = #os           // Value of `#os`
+    public hasTests:      bool                      = true          // Check the `#test` functions; they are left out without it
+    public needsStart:    bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`
+    public modules:       [..] const LoweringModule = []            // Modules of the sources, or nothing for sources without a name
+    public testTags:      [..] const String         = []            // Tags of the tests to keep, or of those to leave out after `!`
+    public isDevmode:     bool                                      // The allocator of the program looks for its mistakes
+    public configuration: string                    = "devmode"     // Value of `#cfg`
+    public skipsValues:   bool                                      // Leave out the analysis of the values, which only finds more mistakes
+    public isFile:        bool                                      // The program has a process of its own, or shares one that expects it
+    public isRuntime:     bool                                      // The sources are those of the runtime, which declare all that others find in it
+    public tellsAdded:    bool                                      // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
+    public context:       u64                                       // First argument given to the host functions behind `Swag.print`
 }
 
 // Gives one parsed source to [[Compiler.lowerSources]].
@@ -46,7 +46,7 @@ struct LoweringSource
 // Describes one module of a program that is made of several.
 struct LoweringModule
 {
-    public space:      string         = ""     // Namespace that holds its declarations
+    public space:      string         = ""     // Namespace that holds its declarations, or nothing for a script
     public needs:      [..] const u32 = []     // Modules whose public declarations it can use, those behind them included
     public isImported: bool     // Another module needs it: only what the program uses is checked and written
 }
@@ -317,10 +317,10 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     var program: Semantic.Program
     var result:  LoweredProgram
     program.clear()
-    program.checks        = Semantic.checksOf(options.safety)
-    program.context       = options.context
-    program.system        = options.system
-    program.hasTests      = options.hasTests
+    program.checks   = Semantic.checksOf(options.safety)
+    program.context  = options.context
+    program.system   = options.system
+    program.hasTests = options.hasTests
     program.testTags.add(options.testTags)
     program.isFile        = options.isFile
     program.hasRuntime    = options.isRuntime

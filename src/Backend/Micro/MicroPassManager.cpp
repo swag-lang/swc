@@ -500,8 +500,10 @@ namespace
 #endif
         }
 
+        // Report what the budget counts, so the profile compares the work with the configured limit.
+        const uint32_t budgetedSweeps = sweeps - (sweepLimit - settings.maxIterations);
         if (context.optimizerStats)
-            context.optimizerStats->observeBudget(settings.name, sweeps, sweepLimit, !reachedFixedPoint, !reachedFixedPoint && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+            context.optimizerStats->observeBudget(settings.name, budgetedSweeps, settings.maxIterations, !reachedFixedPoint, !reachedFixedPoint && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
         if (!reachedFixedPoint)
         {
             context.ssaState = nullptr;

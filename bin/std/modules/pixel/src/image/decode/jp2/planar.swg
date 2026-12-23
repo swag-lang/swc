@@ -107,7 +107,7 @@ private func checkPlanes(stream: *const Stream, width, height: u32, targets: [..
 }
 
 // Inverts the reversible color transform of the first three components.
-private func restoreColors!{T}(luma, blueDifference, redDifference: [..] T)
+internal func restoreColors!{T}(luma, blueDifference, redDifference: [..] T)
 {
     for index in luma.count
     {
@@ -121,7 +121,7 @@ private func restoreColors!{T}(luma, blueDifference, redDifference: [..] T)
 }
 
 // Inverts the irreversible color transform of the first three components.
-private func restoreLossyColors(luma, blueDifference, redDifference: [..] f32)
+internal func restoreLossyColors(luma, blueDifference, redDifference: [..] f32)
 {
     for index in luma.count
     {
@@ -222,10 +222,15 @@ internal func decodePlanes(bytes: [..] const u8, width, height: u32, targets: [.
 {
     let stream = try readPlanarStream(bytes)
     try checkPlanes(ref stream, width, height, targets, lossy)
-    let parts    = try readTileParts(ref stream)
+    let parts = try readTileParts(ref stream)
+    if parts[0].hasParameters
+    {
+        fail UnsupportedFormatError{"JPEG 2000 rasters need every coding parameter in the main header"}
+    }
+
     let coding   = ref stream.coding
     let geometry = ref stream.geometry
-    let tile     = try readTilePackets(ref stream, 0, parts[0].payload(), coding.levels, parts[0].progression.toSlice())
+    let tile     = try readTilePackets(ref stream, 0, ref parts[0], 0)
     var rasters: Array!{PlanarRaster}
     rasters.resize(targets.count)
     for ref raster, index in rasters
@@ -238,17 +243,17 @@ internal func decodePlanes(bytes: [..] const u8, width, height: u32, targets: [.
         if not stream.codings[c].reversible
         {
             raster.lossy.resize(samples)
-            try reconstructComponent!{f32}(raster.lossy.toSlice(), component, bounds, ref stream.codings[c], coding.levels)
+            try reconstructComponent!{f32}(raster.lossy.toSlice(), component, bounds, ref stream.codings[c], stream.codings[c].levels)
         }
         else if targets[c].sampleBytes == 2
         {
             raster.narrow.resize(samples)
-            try reconstructComponent!{s32}(raster.narrow.toSlice(), component, bounds, ref stream.codings[c], coding.levels)
+            try reconstructComponent!{s32}(raster.narrow.toSlice(), component, bounds, ref stream.codings[c], stream.codings[c].levels)
         }
         else
         {
             raster.wide.resize(samples)
-            try reconstructComponent!{s64}(raster.wide.toSlice(), component, bounds, ref stream.codings[c], coding.levels)
+            try reconstructComponent!{s64}(raster.wide.toSlice(), component, bounds, ref stream.codings[c], stream.codings[c].levels)
         }
     }
 

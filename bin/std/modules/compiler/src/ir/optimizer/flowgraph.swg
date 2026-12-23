@@ -107,6 +107,16 @@ impl FlowGraph
         return false
     }
 
+    // Finds only the predecessors and the order of the blocks, for a graph that never calls `build`.
+    mtd buildOrder(function: *IrFunction)
+    {
+        if .readSuccessors(function)
+        {
+            .findPredecessors(function.blocks.count)
+            .findOrder(function.blocks.count)
+        }
+    }
+
     // Finds the predecessors, the order of the blocks and the dominator tree.
     //
     // As long as the definitions of the values are known, the function is the same.

@@ -223,14 +223,22 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
 }
 
 // Lowers what follows the condition of an assertion, which only runs when it fails.
-private func lowerMessage(body: *Body, list: [..] const u32)
+private func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, isKept: bool)
 {
     let facts = saveFacts(body)
     let mark  = body.defers.count
     if list.count > 1
     {
         let message = evaluateValue(body, list[1], Native.String)
-        discard convert(body, message, Native.String, list[1])
+        let text    = convert(body, message, Native.String, list[1])
+        body.locate(node)
+        if isKept and
+           not text.isError() and
+           not noteMessage(body, text) and
+           not body.program.units[body.unit].isOwn
+        {
+            panicWith(body, text, node)
+        }
     }
 
     for i in 2 until list.count
@@ -262,7 +270,7 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
     }
 
     beginAfter(builder, failed)
-    lowerMessage(body, list)
+    lowerMessage(body, node, list, isKept)
     if not isKept
     {
         // The arguments are checked and do not run, but the code that follows may rely on the condition.
@@ -306,7 +314,7 @@ private func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operan
     }
 
     beginAfter(builder, failed)
-    lowerMessage(body, list)
+    lowerMessage(body, node, list, true)
     body.locate(node)
     if not builder.isDead
     {
@@ -644,6 +652,13 @@ private func checkDomain(body: *Body, kind: IntrinsicKind, value: Operand, node:
 {
     let isArc = kind == .ASin or kind == .ACos
     let isLog = kind == .Log or kind == .Log2 or kind == .Log10
+    if isArc or isLog or kind == .Sqrt
+    {
+        let name = body.program.tokenText(body.unit, body.tree().node(node).token)
+        body.locate(node)
+        body.builder.markValue(isArc ? .Unit : .NotNegative, body.irType(value.type), body.scalar(value), NoValue, name)
+    }
+
     if not (body.checks & .Math) or not isArc and not isLog and kind != .Sqrt
     {
         return

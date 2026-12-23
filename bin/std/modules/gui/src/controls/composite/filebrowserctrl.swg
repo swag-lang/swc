@@ -1369,7 +1369,7 @@ impl FileBrowserCtrl
 
         var typed = String.from(.typedIsPath() ? "" : .pathField.text())
         typed.trim()
-        let nameFilter = assume Text.NameFilter.create(typed.toString(), wildcards: true)
+        var nameFilter = assume Text.NameFilter.create(typed.toString(), wildcards: true)
         let now        = Time.DateTime.now()
 
         for ref fi in .currentEntries

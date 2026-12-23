@@ -106,6 +106,7 @@ enum InstForm: u8
     Setup         // Part of a vector loop: fills the registers that keep a value through the loop
     Step          // Part of a vector loop: runs the operations once
     Total         // Part of a vector loop: reduces accumulator `position` to a scalar
+    Found         // Part of a vector loop: takes the iteration of the element that the total just before found
     Leave         // Part of a vector loop: forgets the high half of the vector registers
     Pack          // Does the work of several stores on vectors, with the operations of [[PackOp]]
     MulAdd        // `a * c + b`, rounded once; with flag `MemB`, `c` is an address
@@ -244,14 +245,14 @@ struct Body
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
         blockAt:    Array!{u32}
-        first:      u32      // First instruction of the block being optimized
-        depth:      u32      // Number of loops around it
+        first:      u32             // First instruction of the block being optimized
+        depth:      u32             // Number of loops around it
         tests:      Array!{u32}     // Tests of truth values, for [[repeatCompares]]
-        dataBase:   u32      // Value that the last address in the module data comes from
-        lastWrite:  u32      // Position of the last instruction that may write memory
-        function:   u32      // Index of the function
-        sum:        u32      // What the calls turned into loops add to the result, if any
-        isLoop:     bool     // Some calls of the function to itself are jumps to its start
+        dataBase:   u32             // Value that the last address in the module data comes from
+        lastWrite:  u32             // Position of the last instruction that may write memory
+        function:   u32             // Index of the function
+        sum:        u32             // What the calls turned into loops add to the result, if any
+        isLoop:     bool            // Some calls of the function to itself are jumps to its start
     }
 }
 
@@ -787,7 +788,7 @@ private impl Body
 
             for target in [last.a, last.op == .Branch ? last.b : last.a]
             {
-                if target <= i and target >= latest and .blocks[target].depth
+                if target <= i and target >= latest
                 {
                     .blocks[target].isLoop = true
                     latest = target
@@ -1333,7 +1334,10 @@ private impl Body
     {
         let count = inst.type == .I64 ? 63_u64 : 31
         var def   = .onlyDef(inst.b)
-        if def and (def.op == .Truncate or def.op == .ExtendU) and def.flags == .Zero and .isStable(def.a, .values[inst.b].lastDef)
+        if def and
+           (def.op == .Truncate or def.op == .ExtendU) and
+           def.flags == .Zero and
+           .isStable(def.a, .values[inst.b].lastDef)
         {
             // The type of the count does not matter, only its low bits.
             def = .onlyDef(def.a)
@@ -2065,7 +2069,9 @@ private impl Body
         .tests.clear()
         for ref inst, i in .insts
         {
-            if (inst.op == .Branch or inst.op == .Select) and inst.form == .None and not (inst.flags & .Fused)
+            if (inst.op == .Branch or inst.op == .Select) and
+               inst.form == .None and
+               not (inst.flags & .Fused)
             {
                 if inst.c != NoValue and .isRepeatable(inst.c)
                 {
@@ -2111,7 +2117,11 @@ private impl Body
     mtd isRepeatable(value: u32)->bool
     {
         let def = .onlyDef(value)
-        if not def or not (traits(def.op) & .Compare) or def.form != .None or def.flags != .ImmB or isFloat(def.type)
+        if not def or
+           not (traits(def.op) & .Compare) or
+           def.form != .None or
+           def.flags != .ImmB or
+           isFloat(def.type)
         {
             return false
         }
@@ -2219,7 +2229,7 @@ private impl Body
                         inst.form       = .SameFlags
                         inst.c          = NoValue
                         info.givesFlags = true
-                        info.uses -= 1
+                        info.uses       -= 1
                     }
                     else
                     {

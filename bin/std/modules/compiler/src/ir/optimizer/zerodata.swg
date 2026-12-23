@@ -74,6 +74,11 @@ func moveZeros(module: *IrModule)
         module.interpreted = placeOf(module, module.interpreted - 1, shifts.toSlice(), places.toSlice()) + 1
     }
 
+    if module.sources != 0
+    {
+        module.sources = placeOf(module, module.sources - 1, shifts.toSlice(), places.toSlice()) + 1
+    }
+
     for i in targets.count
     {
         let offset = module.distances[i]

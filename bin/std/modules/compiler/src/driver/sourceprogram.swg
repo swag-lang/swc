@@ -222,11 +222,11 @@ impl SourceProgram
             safety: .safety(isTest),
             hasTests: isTest,
             needsStart: .options.command == .Test,
-            isFile: isBuild,
             modules: .modules.toSlice(),
             isDevmode: .options.configuration != .Release,
             configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,
+            isFile: isBuild,
             context: isBuild ? 0 : context}
     }
 

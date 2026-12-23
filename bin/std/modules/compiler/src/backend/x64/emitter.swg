@@ -40,6 +40,7 @@ enum Routine: u8
     Enter      // Calls the function at `rax` for the host, with `r11` stack arguments
     Trap       // Stops with trap `eax`
     Unwind     // Goes back to the innermost call from the host
+    Raise      // Tells the program about a trap, whose number, position and site are the arguments, then stops
 }
 
 // The entry of a function for a caller of unknown origin takes this many bytes before its body.
@@ -122,7 +123,7 @@ struct Emitter
     sites:          Array!{TrapSite}
     functions:      Array!{u32}     // Offset of the body of each function
     sizes:          Array!{u32}     // Bytes of the body of each function
-    routines:       [3] u32         // Offset of each [[Routine]]
+    routines:       [4] u32         // Offset of each [[Routine]]
     checkStack:     bool
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
     isNative:       bool
@@ -132,26 +133,26 @@ struct Emitter
 
     private
     {
-        body:       Body
-        allocator:  Allocator
-        labels:     Array!{u32}
-        jumps:      Array!{BlockJump}
-        cold:       Array!{ColdJump}
-        tableUses:  Array!{TableUse}
-        tableAt:    Array!{u32}     // Offset of each table
-        slots:      Array!{s32}     // Offset of each stack slot
-        function:   u32
-        block:      u32      // Block being written
-        longJumps:  bool     // Write every forward jump with a 32-bit displacement
-        jumpsFit:   bool
-        reach:      Array!{u32}     // Bytes that the code before each instruction should take
-        farJumps:   Array!{u32}     // Jumps that did not reach with a short displacement, in order
-        nextFar:    u32             // First of them that is not written yet
-        isCopying:  bool     // The code of another block is being written
+        body:      Body
+        allocator: Allocator
+        labels:    Array!{u32}
+        jumps:     Array!{BlockJump}
+        cold:      Array!{ColdJump}
+        tableUses: Array!{TableUse}
+        tableAt:   Array!{u32}     // Offset of each table
+        slots:     Array!{s32}     // Offset of each stack slot
+        function:  u32
+        block:     u32      // Block being written
+        longJumps: bool     // Write every forward jump with a 32-bit displacement
+        jumpsFit:  bool
+        reach:     Array!{u32}     // Bytes that the code before each instruction should take
+        farJumps:  Array!{u32}     // Jumps that did not reach with a short displacement, in order
+        nextFar:   u32             // First of them that is not written yet
+        isCopying: bool            // The code of another block is being written
 
-        regionFirst: u32              // Blocks of the loop whose values are in registers for now
+        regionFirst: u32     // Blocks of the loop whose values are in registers for now
         regionLast:  u32
-        regionLocal: u32              // First of these values
+        regionLocal: u32     // First of these values
         regionSlots: Array!{Place}     // Their places outside the loop
 
         isHalfStep: bool     // The step of a vector loop works on half registers
@@ -370,6 +371,22 @@ private impl Emitter
             .emitThreadExit(savedFloats, vectorBytes)
         }
 
+        if .module.trapped != NoValue
+        {
+            // The function that stops does not go on: its registers are free.
+            asm.need(64)
+            .routines[cast(u8, Routine.Raise)] = asm.size()
+            asm.mov(true, Rbx, .abi.intArgs[2])
+            asm.aluImm(.And, true, regOperand(Rsp), -16)
+            if .abi.shadow
+            {
+                asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
+            }
+
+            asm.callTo(.Function, .module.trapped)
+            asm.mov(true, Rax, Rbx)
+        }
+
         // The first trap is the one to report.
         .routines[cast(u8, Routine.Trap)] = asm.size()
         asm.compareImm(2, memOperand(contextMem(PendingAt)), 0)
@@ -495,6 +512,18 @@ private impl Emitter
         if .abi.shadow
         {
             asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
+        }
+
+        if .module.trapped != NoValue
+        {
+            // This one can go elsewhere, and what comes next never returns.
+            asm.mov(true, Rbx, .abi.intArgs[0])
+            asm.mov(true, R12, .abi.intArgs[1])
+            asm.mov(true, R13, .abi.intArgs[2])
+            asm.callTo(.Function, .module.trapped)
+            asm.mov(true, .abi.intArgs[0], Rbx)
+            asm.mov(true, .abi.intArgs[1], R12)
+            asm.mov(true, .abi.intArgs[2], R13)
         }
 
         asm.callTo(.Function, .trap)
@@ -1044,18 +1073,22 @@ private impl Emitter
     // Stops the program at trap site `site`, counted from one.
     mtd emitStop(site: u32)
     {
-        if not .isNative
+        let from = ref .sites[site - 1]
+        if not .isNative and (.module.trapped == NoValue or from.reason == .StackOverflow)
         {
             .asm.movImm(Rax, site)
             .asm.jumpTo(.Label, cast(u8, Routine.Trap))
             return
         }
 
-        let from = ref .sites[site - 1]
         .asm.movImm(.abi.intArgs[0], from.code)
         .asm.movImm(.abi.intArgs[1], from.position)
-        .asm.movImm(.abi.intArgs[2], from.function)
-        if .trap == NoValue
+        .asm.movImm(.abi.intArgs[2], .isNative ? from.function : site)
+        if not .isNative
+        {
+            .asm.jumpTo(.Label, cast(u8, Routine.Raise))
+        }
+        else if .trap == NoValue
         {
             .asm.undefined()
         }
@@ -2950,19 +2983,19 @@ private impl Emitter
     {
         switch inst.op
         {
-        case .Nop:                                                    return (inst.flags & .Vector) ? 160 : 0
-        case .Select:                                                 return 12
-        case .Branch:                                                 return 7
-        case .Return:                                                 return 12
-        case .Store:                                                  return (inst.flags & .ImmB) ? 7 : 4
-        case .Call, .CallHost, .CallIndirect:                         return 5 + 3 * cast(u32, inst.imm)
-        case .MemCopy:                                                return inst.imm > MaxInlineBytes ? 24 : 6 + cast(u32, inst.imm)
-        case .MemZero:                                                return inst.imm > MaxInlineBytes ? 24 : 8 + cast(u32, inst.imm / 2)
-        case .MemEqual:                                               return 20
-        case .DivS, .DivU, .RemS, .RemU:                              return 16
-        case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:       return 20
+        case .Nop:                                                     return (inst.flags & .Vector) ? 160 : 0
+        case .Select:                                                  return 12
+        case .Branch:                                                  return 7
+        case .Return:                                                  return 12
+        case .Store:                                                   return (inst.flags & .ImmB) ? 7 : 4
+        case .Call, .CallHost, .CallIndirect:                          return 5 + 3 * cast(u32, inst.imm)
+        case .MemCopy:                                                 return inst.imm > MaxInlineBytes ? 24 : 6 + cast(u32, inst.imm)
+        case .MemZero:                                                 return inst.imm > MaxInlineBytes ? 24 : 8 + cast(u32, inst.imm / 2)
+        case .MemEqual:                                                return 20
+        case .DivS, .DivU, .RemS, .RemU:                               return 16
+        case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:        return 20
         case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU, .EqF, .NeF, .LtF, .LeF: return (inst.flags & .Fused) ? 0 : 10
-        default:                                                      break
+        default:                                                       break
         }
 
         return (inst.flags & .Fused) ? 0 : 4
@@ -3993,6 +4026,13 @@ private impl Emitter
                 .emitVectorTotal(op, loop.copies, inst.dst)
             }
 
+        case .Found:
+
+            // The code of the element ends with the iteration in this register.
+            let target = .intTarget(inst.dst)
+            .asm.vex(false, .P66, .Op0F, 0x7E, loop.spares[1], NoReg, regOperand(target))
+            .storePlace(inst.dst, target)
+
         case .Leave:
             .asm.clearHighVectors()
 
@@ -4414,7 +4454,7 @@ private impl Emitter
         {
         case .I32:
             asm.vex(not .isHalfStep, .None, .Op0F, 0xC6, dst, first, second)
-            asm.byte(0x88)
+            asm.byte(op.offset ? 0xDD : 0x88)
 
         case .I16:
             if op.isSigned
@@ -4509,16 +4549,14 @@ private impl Emitter
         .storePlace(value, target)
     }
 
-    // Ends a search, whose lanes each hold their best element and its iteration. `op` is one of its two
-    // accumulators, and tells which of the two results goes to `value`.
-    mtd emitSearchTotal(loop: *const VectorLoop, op: *const VectorOp, value: u32)
+    // Ends a search, whose lanes each hold their best element and its iteration. Puts the element of all in
+    // `value`, and leaves its iteration in a register for `Found`.
+    mtd emitSearchTotal(loop: *const VectorLoop, best: *const VectorOp, value: u32)
     {
         const Quarters: [2] u8 = [8, 4]
 
         let asm      = ref .asm
-        let isIndex  = op.scalar == NoValue
-        let best     = isIndex ? ref .body.vectorOps[op.b] : op
-        let index    = isIndex ? op : ref .body.vectorOps[op.b]
+        let index    = ref .body.vectorOps[best.b]
         let size     = sizeLog2(best.type)
         let count    = best.registers(loop.copies)
         let folds    = size == 3 ? 1_u32 : 2
@@ -4571,14 +4609,6 @@ private impl Emitter
             asm.vex(false, .P66, .Op0F, 0x73, 3, lanes, regOperand(at))
             asm.byte(Quarters[k])
             asm.vex(false, .P66, .Op0F38, pick, at, at, regOperand(lanes))
-        }
-
-        if isIndex
-        {
-            let target = .intTarget(value)
-            asm.vex(false, .P66, .Op0F, 0x7E, at, NoReg, regOperand(target))
-            .storePlace(value, target)
-            return
         }
 
         // Take the element of this iteration, since two zeros can be equal and differ.

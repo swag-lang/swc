@@ -281,6 +281,12 @@ enum DiagnosticId: u16
     SafetyErrLargeShift
     SafetyErrInvalidArgument
     SafetyErrRuntime
+    SanityErrDivisionZero
+    SanityErrOutOfBounds
+    SanityErrIntegerOverflow
+    SanityErrInvalidArgument
+    SanityErrNullDeref
+    SanityErrNullCall
     SemaErrAssertFailed
     SemaNoteSignedUnsigned
     SemaNoteCastExplicit
@@ -807,6 +813,12 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SafetyErrLargeShift,                         "safety_err_large_shift",                            .Error,   "shift amount is not below the bit width of the shifted value"},
     {.SafetyErrInvalidArgument,                    "safety_err_invalid_argument",                       .Error,   "argument to '{sym}' is outside its accepted domain"},
     {.SafetyErrRuntime,                            "safety_err_runtime",                                .Error,   "{because}"},
+    {.SanityErrDivisionZero,                       "sanity_err_division_zero",                          .Error,   "the divisor is provably zero on this path; [help] handle the zero case before dividing or taking the remainder"},
+    {.SanityErrOutOfBounds,                        "sanity_err_out_of_bounds",                          .Error,   "memory access starts outside the variable's storage; [help] check the index and offset against the original allocation before accessing it"},
+    {.SanityErrIntegerOverflow,                    "sanity_err_integer_overflow",                       .Error,   "signed division of the minimum value by -1 overflows; [help] handle the minimum value before dividing it or taking its remainder by -1"},
+    {.SanityErrInvalidArgument,                    "sanity_err_invalid_argument",                       .Error,   "argument to 'Swag.{sym}' is outside its domain; [help] pass an argument that satisfies this domain: {what}"},
+    {.SanityErrNullDeref,                          "sanity_err_null_deref",                             .Error,   "cannot dereference a null pointer; [help] handle the null case before dereferencing, or obtain a live address on this path"},
+    {.SanityErrNullCall,                           "sanity_err_null_call",                              .Error,   "cannot call a null function pointer; [help] handle the null case before calling, or assign a function on this path"},
     {.SemaErrAssertFailed,                         "sema_err_assert_failed",                            .Error,   "assertion does not hold"},
     {.SemaNoteSignedUnsigned,                      "sema_note_signed_unsigned",                         .Note,    "value is negative, but the target type is unsigned"},
     {.SemaNoteCastExplicit,                        "sema_note_cast_explicit",                           .Note,    "consider an explicit cast if this conversion is intentional"},

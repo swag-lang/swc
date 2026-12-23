@@ -42,11 +42,10 @@ impl DataMap
     }
 
     // Returns the first multiple of 8 from `offset` on where an address or a distance can start in the 8 bytes,
-    // or `U64.Max`.
-    mtd const nextWord(offset: u64)->u64 => nextMark(ref .addresses, offset, Swag.U64.Max)
+    // or `U64.Max`. It can give any larger number when there is none before `end`.
+    mtd const nextWord(offset, end: u64)->u64 => nextMark(ref .addresses, offset, end)
 
-    // Returns the first multiple of 8 from `offset` on where an address can start in the 8 bytes. It can give
-    // any larger number when there is none before `end`.
+    // Returns the same for an address alone.
     mtd const nextLink(offset, end: u64)->u64 => nextMark(ref .links, offset, end)
 
     private func nextMark(bits: *const Array!{u64}, offset, end: u64)->u64
@@ -173,7 +172,7 @@ private func reach(program: *Program, waiting: *Array!{u32}, offset: u64)
 private func readAddresses(program: *Program, reached: *Array!{IrRelocation}, waiting: *Array!{u32}, start, end: u64)
 {
     let map  = ref program.dataMap
-    var word = map.nextWord(start)
+    var word = map.nextWord(start, end)
     while word < end
     {
         for offset in Math.max(word, start) until Math.min(word + 8, end)
@@ -200,6 +199,6 @@ private func readAddresses(program: *Program, reached: *Array!{IrRelocation}, wa
             }
         }
 
-        word = map.nextWord(word + 8)
+        word = map.nextWord(word + 8, end)
     }
 }

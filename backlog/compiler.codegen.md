@@ -879,3 +879,48 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 - Next: give the conditional the address of the array literal of each branch, as for a struct.
 - Done when: the program prints `150 2`, and a native case covers array literals in both branches.
+
+### compiler.codegen.057 — Keep the definition of a value that folds to zero
+
+- Evidence: this program prints `falsetrue 0.0 0.0` with `-bc release`, on x64 Linux, and `truetrue 0.0 0.0` in
+  `devmode`, which is right. `#main` begins with `test ecx, 8; sete cl; test eax, 8; sete al`: both products
+  `v11 * 5` were removed, and the tests that read them were not. The results depend on what the registers
+  hold, so a change elsewhere in the program can hide the fault. `pick` alone, without parameters, is right.
+
+  ```swag
+  var g_V: [64] u64
+
+  func pick(a1: u16, a3: f32, a4: u64)->bool
+  {
+      discard a1
+      discard a3
+      discard a4
+      var v7  = 0_u8
+      var v11 = 4_u8 != v7 ? 0_s64 : 1_s64
+      return ((v11 * #wrap 5_s64) & 8) == 0
+  }
+
+  func second(a20: s32, a21: s64 = 9_s64)->f64
+  {
+      discard a20
+      discard a21
+      return 0
+  }
+
+  func third()->f64
+  {
+      return 0
+  }
+
+  #main
+  {
+      let r59 = pick(0_u16, 0.0_f32, g_V[45])
+      let r60 = pick(0_u16, cast(f32, 0_s32 & 127), g_V[11])
+      let r34 = second(0)
+      let r35 = third()
+      Swag.print(r59, r60, " ", r34, " ", r35, "\n")
+  }
+  ```
+
+- Next: find which pass removes the product, or its zero, while the test still reads its register.
+- Done when: the program prints `truetrue 0.0 0.0` in both configurations, and a native case covers it.

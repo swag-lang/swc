@@ -49,11 +49,15 @@ func expectCompiledOutput(source, expected: string, caller = #callerlocation)
 }
 
 // Checks that the `#main` of a program stops at a position for a reason, in every mode.
+//
+// The analysis of the values is left out: it refuses most of these programs before they can stop.
 func expectTrap(source: string, trap: IrTrap, line, column: u32, options: LoweringOptions = {}, caller = #callerlocation)
 {
+    var choices = options
+    choices.skipsValues = true
     for mode in RunMode
     {
-        let report  = runProgram(source, mode, options, caller)
+        let report  = runProgram(source, mode, choices, caller)
         let isThere = report.location.line == line and report.location.column == column
         if report.isEnded or report.trap != trap or not isThere
         {
@@ -67,7 +71,7 @@ func expectCompiledTrap(source: string, trap: IrTrap, caller = #callerlocation)
 {
     for mode in [RunMode.Compiled, .CompiledOptimized]
     {
-        let report = runProgram(source, mode, {}, caller)
+        let report = runProgram(source, mode, {skipsValues: true}, caller)
         Swag.require(not report.isEnded and report.trap == trap, "the machine code did not stop as expected", caller)
     }
 }

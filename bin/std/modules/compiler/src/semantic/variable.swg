@@ -911,7 +911,10 @@ private func lentStruct(body: *Body, node: NodeId)->u32
         root = tree.slot(root, 0)
     }
 
-    let local = root != node and tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0_u32
+    // A leading dot stands for what `with` opened, which can be inside of the parameter.
+    let path  = tree.kindOf(root) == .AutoMemberAccessExpr ? pathOf(body, root) : 0_u32
+    let named = root != node and tree.kindOf(root) == .Identifier
+    let local = path != 0 ? rootOf(body, path) : named ? body.findLocal(body.nameOf(root)) : 0_u32
     if local == 0 or not (body.locals[local - 1].value.flags & .Parameter)
     {
         return 0

@@ -483,7 +483,7 @@ func endTemporary(body: *Body, item: *const Deferred)
 func takeTemporaries(body: *Body, count: u64)->Array!{Deferred}
 {
     var result: Array!{Deferred}
-    var place  = count
+    var place = count
     for i in count until body.defers.count
     {
         let item = body.defers[i]

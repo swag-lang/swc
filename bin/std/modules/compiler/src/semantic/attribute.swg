@@ -4,8 +4,11 @@
 using Core
 
 // Names the mistakes the code can detect. The values are those of `Swag.SafetyWhat`.
+//
+// Where a declaration or a body holds its checks, the high half tells which ones the analysis of the
+// values looks for, as `Swag.Sanity` states: see [[Compiler.Semantic.sanityOf]].
 #[Swag.EnumFlags]
-enum SafetyChecks: u16
+enum SafetyChecks: u32
 {
     Zero        = 0x0000
     BoundCheck  = 0x0001     // Indices and ranges
@@ -28,6 +31,13 @@ enum SafetyChecks: u16
 
 // The checks this compiler never generates, which a source cannot ask for.
 private const MissingChecks: SafetyChecks = .Lifecycle | .ValueBorrow
+
+// Returns the static checks that `checks` holds, or places them where it does.
+#[Swag.Inline]
+{
+    func sanityOf(checks: SafetyChecks)->SafetyChecks => cast(SafetyChecks, cast(u32, checks) >> 16)
+    func asSanity(checks: SafetyChecks)->SafetyChecks => cast(SafetyChecks, cast(u32, checks & .All) << 16)
+}
 
 // States what the attributes of a declaration change.
 #[Swag.EnumFlags]
@@ -122,6 +132,7 @@ private enum AttributeEffect: u8
     Flag            // Sets a flag
     Switch          // Nothing, but takes a `bool`
     Safety          // Changes the checks
+    Sanity          // Changes what the analysis of the values looks for
     Align           // Sets the least alignment
     Pack            // Sets the largest alignment of the fields
     Offset          // Places a field over another one
@@ -166,7 +177,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"Optimize", .Function | .File | .Block, .Switch},
         {"StrictFloat", .Function | .File | .Block, .Flag, .StrictFloat},
         {"Warning", .All, .Warning},
-        {"Sanity", .All, .None},
+        {"Sanity", .All, .Sanity},
         {"NoDoc", .All, .None},
         {"Opaque", .Struct, .None},
         {"ExportType", .Struct, .Export},
@@ -210,7 +221,7 @@ private func canRepeat(name: string)->bool
 // Converts the options of a program.
 func checksOf(options: SafetyOptions)->SafetyChecks
 {
-    var result = SafetyChecks.Unreachable
+    var result = SafetyChecks.Unreachable | asSanity(.All)
     result |= options.overflow ? .Overflow : .Zero
     result |= options.bounds ? SafetyChecks.BoundCheck | .DynCast | .Switch | .Bool | .NaN | .Memory : .Zero
     result |= options.math ? .Math : .Zero
@@ -367,7 +378,10 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         }
 
     case .Safety:
-        isRead = readSafety(program, unit, list, result)
+        isRead = readSafety(program, unit, list, false, result)
+
+    case .Sanity:
+        isRead = readSafety(program, unit, list, true, result)
 
     case .Warning:
         isRead = readWarning(program, unit, list, result)
@@ -589,8 +603,8 @@ private func readUsage(program: *Program, unit: u32, node: NodeId, result: *Attr
     return true
 }
 
-// Reads `Swag.Safety(what, isEnabled)`, whose arguments are written as names here.
-private func readSafety(program: *Program, unit: u32, list: [..] const u32, result: *Attributes)->bool
+// Reads `Swag.Safety(what, isEnabled)`, or `Swag.Sanity` when `isStatic`, whose arguments are written as names here.
+private func readSafety(program: *Program, unit: u32, list: [..] const u32, isStatic: bool, result: *Attributes)->bool
 {
     let tree = program.treeOf(unit)
     var what: SafetyChecks
@@ -605,6 +619,11 @@ private func readSafety(program: *Program, unit: u32, list: [..] const u32, resu
         var body  = Body.forConstants(program, unit, program.units[unit].place)
         let value = convert(ref body, evaluateConstant(ref body, list[1], Native.Bool, 0), Native.Bool, list[1])
         isEnabled = value.bits != 0
+    }
+
+    if isStatic
+    {
+        what = asSanity(what)
     }
 
     if isEnabled and what & MissingChecks != .Zero

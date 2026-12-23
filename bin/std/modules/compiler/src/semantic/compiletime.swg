@@ -9,6 +9,9 @@ private const StepLimit = 500_000_000_s64
 // Instructions that it runs before the optimizer works on its code.
 private const ShortSteps = 400_000_s64
 
+// Bytes for the variables of an evaluation that needs more than the usual.
+private const LongStack = 64_u64 * 1024 * 1024
+
 // Instructions that all of those of a program can run.
 const TotalSteps = 4_000_000_000_s64
 
@@ -329,10 +332,25 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *const Ir
     image.versions.add(0)
     image.module.functions.add(#copy deref code)
     let kind = program.types.storageKind(value.type)
-    image.isPlain = TypeTable.isNumeric(kind) or kind == .Bool or kind == .Rune or kind == .String or kind == .Enum
+    image.isPlain = TypeTable.isNumeric(kind) or
+                    kind == .Bool or
+                    kind == .Rune or
+                    kind == .String or
+                    kind == .Enum or
+                    isInfoPointer(program, value.type)
     if not gather(body, ref image, node)
     {
         return Operand.error()
+    }
+
+    // A function that always fails is not run: its mistake is reported where it is.
+    var analyzer: ValueAnalyzer
+    for source in image.sources where source != NoValue
+    {
+        if reportFunctionValues(program, program.owners[source], ref analyzer)
+        {
+            return Operand.error()
+        }
     }
 
     // Lowering what the expression calls can have added constants.
@@ -375,10 +393,23 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *const Ir
     interpreter.budget = Math.min(limit, ShortSteps)
     var result = interpreter.call(0, [])
     var used   = Math.min(limit, ShortSteps) - interpreter.budget
+    var options: InterpreterOptions
+    if result.status == .StackOverflow
+    {
+        // A variable can be larger than what most evaluations need.
+        options.stackSize = LongStack
+        discard interpreter.loadWith(ref image.module, image.size, fill, {stackSize: LongStack, runsLong: false})
+        memory.release()
+        interpreter.forbidMemory()
+        bindHosts(program, ref image, ref interpreter, ref memory)
+        interpreter.budget = Math.min(limit, ShortSteps)
+        result = interpreter.call(0, [])
+        used   += Math.min(limit, ShortSteps) - interpreter.budget
+    }
+
     if result.status == .OutOfBudget and limit > ShortSteps
     {
         // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again.
-        var options: InterpreterOptions
         for ref function, i in image.module.functions where function.name == "Swag.multiplyWide"
         {
             function.isKept      = true
@@ -833,14 +864,14 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->O
     return Operand.error()
 }
 
-private struct StopPlace
+struct StopPlace
 {
     unit:  u32
     token: TokenId = NoToken
 }
 
 // Finds the token where an evaluation stopped, unless it is in a library of the compiler.
-private func stopPlace(program: *Program, position: u32)->StopPlace
+func stopPlace(program: *Program, position: u32)->StopPlace
 {
     for ref unit, i in program.units where not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
     {
@@ -1069,11 +1100,15 @@ impl ResultReader
             var place  = 0_u64
             if count != 0
             {
+                if size == 0 or count > .room / size
+                {
+                    return false
+                }
+
+                // The memory that the evaluation allocated goes away with it: what it holds is copied too.
                 let limit = .image.size
-                if size == 0 or
-                   offset > limit or
-                   count > (limit - offset) / size or
-                   count * size > .room
+                let isOwn = offset <= limit and count * size <= limit - offset
+                if not isOwn and not .run.isAllowed(address, count * size)
                 {
                     return false
                 }

@@ -177,33 +177,13 @@ private impl Linker
 // Writes what `Stop.report` reads about the sources, and the function that calls it.
 private func addTrapFunction(module: *IrModule, report: u32, sources: [..] const LoweringSource)->u32
 {
-    const RecordSize = 20_u32
-
-    module.data.resize((module.data.count + 15) & ~15_u64)
-    let table = module.data.count
-    var records, rest: Array!{u8}
-    var first = 0_u32
-    for ref source in sources
+    var table = module.sources
+    if table == 0
     {
-        let lines = indexLines(source.file)
-        let base  = cast(u32, sources.count) * RecordSize
-        records.addLittleEndian(first)
-        records.addLittleEndian(cast(u32, base + rest.count + lines.count * 4))
-        records.addLittleEndian(cast(u32, source.file.path.count))
-        records.addLittleEndian(cast(u32, base + rest.count))
-        records.addLittleEndian(cast(u32, lines.count))
-        for line in lines
-        {
-            rest.addLittleEndian(line)
-        }
-
-        rest.add(cast([..] const u8, source.file.path.toString()))
-        rest.resize((rest.count + 3) & ~3_u64)
-        first += cast(u32, source.file.count()) + 1
+        module.data.resize((module.data.count + 15) & ~15_u64)
+        table = module.data.count + 1
+        module.data.add(Semantic.packSources(sources).toSlice())
     }
-
-    module.data.add(records.toSlice())
-    module.data.add(rest.toSlice())
 
     var function: IrFunction
     function.name       = "Stop.trap"
@@ -216,7 +196,7 @@ private func addTrapFunction(module: *IrModule, report: u32, sources: [..] const
     let block   = function.addBlock()
     function.arguments.add([address, count, trap, position])
     function.beginBlock(block)
-    function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: table})
+    function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: table - 1})
     function.emit(block, IrInst{op: .Const, type: .I32, dst: count, a: NoValue, b: NoValue, position: NoValue, imm: sources.count})
     function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: report, b: 0, position: NoValue, imm: 4})
     function.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})

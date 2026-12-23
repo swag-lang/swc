@@ -4443,7 +4443,7 @@ private impl Parser
             let cached = .externalImages.tryFind(key)
             if (cached or .externalImages.count < MaxCachedRasterFiles) and Image.canLoad(fullPath.toString())
             {
-                let file     = try File.MappedFile.open(fullPath.toString())
+                var file     = try File.MappedFile.open(fullPath.toString())
                 let fileSize = try file.size()
                 if fileSize <= MaxCachedRasterBytes
                 {

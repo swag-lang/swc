@@ -1025,6 +1025,16 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             return body.unsupported(node, "this field of the context")
         }
 
+        if body.caught != NoValue and
+           text == "curError" and
+           not program.units[body.unit].isOwn and
+           layout.symbol != 0 and
+           program.symbols[layout.symbol].unit == program.library.processUnit
+        {
+            // Only the handler of an error can find it there.
+            return convert(body, caughtValue(body, body.caught), field.type, node)
+        }
+
         if layout.tag != Native.Invalid and not requireCase(body, subject, ref layout, i, node)
         {
             return Operand.error()
@@ -1197,6 +1207,18 @@ func isAroundMember(body: *Body, node: NodeId)->bool
     return self != 0 and hasMember(body, body.locals[self - 1].value, id)
 }
 
+// Marks what a dot without a name before it gives, when it is only read.
+private func dotted(value: Operand)->Operand
+{
+    var result = value
+    if value.kind == .Place and not (value.flags & .Mutable)
+    {
+        result.flags |= .Dotted
+    }
+
+    return result
+}
+
 private func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
     let program = body.program
@@ -1230,14 +1252,14 @@ private func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Op
         let subject = body.subjects[i]
         if hasMember(body, subject, id)
         {
-            return memberOf(body, subject, name)
+            return dotted(memberOf(body, subject, name))
         }
     }
 
     let self = body.findReceiver()
     if self != 0 and (body.kindOf(expected) != .Enum or hasMember(body, body.locals[self - 1].value, id))
     {
-        return memberOf(body, useLocal(body, self), name)
+        return dotted(memberOf(body, useLocal(body, self), name))
     }
 
     let text = program.names.get(id)
@@ -1607,7 +1629,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     if record.kind == .Array
     {
         base  = body.placeOf(value)
-        flags = value.flags & (OperandFlags.Mutable | .Let | .Constant | .Parameter | .Temporary)
+        flags = value.flags & (OperandFlags.Mutable | .Let | .Constant | .Parameter | .Temporary | .Dotted)
         if value.hasWritableElements() and not isVector(body.program, value.type)
         {
             flags = value.flags & .Temporary | .Mutable
@@ -1652,7 +1674,15 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
             builder.trapWhen(builder.compare(.LeU, .I64, limit, wanted), .Bounds)
         }
 
-        let result = Operand.place(element, base.first, base.bits + offset.bits * size, flags)
+        // The address of an element is a value of its own, as with an index that is not known: the analysis of
+        // the values only takes a pointer for null where the access itself starts from it.
+        var result = Operand.place(element, base.first, base.bits + offset.bits * size, flags)
+        if record.kind != .Array and offset.bits != 0
+        {
+            result.first = builder.compute(.Add, .I64, base.first, builder.constant(.I64, result.bits))
+            result.bits  = 0
+        }
+
         body.lastElement = {result.first, NoValue, offset.bits, record.kind == .Array ? record.count : 0, size}
         return result
     }
@@ -1881,7 +1911,7 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
     completeType(body.program, type)
 
     // The bits of a number say nothing about the type that they are read as.
-    let value = evaluateItem(body, operand, modifiers & NodeModifier.Bit != 0 ? 0 : type)
+    let value = evaluateItem(body, operand, modifiers & NodeModifier.Bit != 0 or keepsItsType(body, operand, type) ? 0 : type)
     if value.isError() or type == Native.Invalid
     {
         return Operand.error()
@@ -2447,7 +2477,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     case .CompilerInject:
         return evaluateInject(body, node, 0)
 
-    case .CompilerSafety:
+    case .CompilerSafety, .CompilerSanity:
         var checks: SafetyChecks
         if not readChecks(program, body.unit, argument, ref checks)
         {
@@ -2466,7 +2496,8 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
             checks = cast(SafetyChecks, cast(u16, value.bits & 0xFFFF))
         }
 
-        return Operand.boolean(body.checks & checks == checks)
+        let active = word == .CompilerSanity ? sanityOf(body.checks) : body.checks
+        return Operand.boolean(active & checks == checks)
 
     case .CompilerHasTag:
         return hasTag(body, argument)

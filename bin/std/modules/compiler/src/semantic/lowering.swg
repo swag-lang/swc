@@ -26,6 +26,7 @@ struct LoweringOptions
     public modules:       [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
     public isDevmode:     bool                               // The allocator of the program looks for its mistakes
     public configuration: string        = "devmode"          // Value of `#cfg`
+    public skipsValues:   bool                               // Leave out the analysis of the values, which only finds more mistakes
     public isFile:        bool                               // The program has a process of its own, or shares one that expects it
     public isRuntime:     bool                               // The sources are those of the runtime, which declare all that others find in it
     public context:       u64                                // First argument given to the host functions behind `Swag.print`
@@ -334,6 +335,15 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     program.units[0].base = base
     Semantic.addModules(ref program, options.modules)
     Semantic.lowerProgram(ref program)
+    if not options.skipsValues
+    {
+        Semantic.reportValues(ref program)
+    }
+
+    if program.library.contextUnit != 0
+    {
+        Semantic.linkTraps(ref program, sources)
+    }
 
     // What the compiler declares is not seen by the caller, but must not fail in silence.
     for ref unit in program.units where unit.isOwn and
@@ -355,10 +365,22 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     {
         switch info.kind
         {
-        case .Test: result.entries.add(LoweredEntry{.Test, info.target, Semantic.positionOf(program, info.unit, info.node)})
-        case .Main: result.entries.add(LoweredEntry{.Main, info.target})
-        case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
-        case .Init: result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
+        case .Test where Semantic.isIntegration(program, info.attributes.uses):
+
+            // Its code is checked, but it needs something that only a chosen run gives, such as a display.
+            break
+
+        case .Test:
+            result.entries.add(LoweredEntry{.Test, info.target, Semantic.positionOf(program, info.unit, info.node)})
+
+        case .Main:
+            result.entries.add(LoweredEntry{.Main, info.target})
+
+        case .Run:
+            result.entries.add(LoweredEntry{.Run, info.target})
+
+        case .Init:
+            result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
         case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
              .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:

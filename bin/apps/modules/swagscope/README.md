@@ -341,7 +341,7 @@ are also available.
   charts and wrapped pictures are drawn at their place; commented text is tinted and replies follow
   their comment. Multi-column sections, SmartArt and revisions inside headers, footnotes and comments
   are not reproduced.
-- `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
+- `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.
   Bookmarks and internal links stay within the document. Repeated table cells/rows retain their

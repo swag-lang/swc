@@ -410,7 +410,7 @@ impl StyleCatalog
                     {
                         current.properties.readGraphic(ref token)
                     }
-                    else if token.isElement("map")
+                    else if token.isElement("map") or (token.isElement("background-image") and token.attribute("href"))
                     {
                         current.properties.limited = true
                     }

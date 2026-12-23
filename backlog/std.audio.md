@@ -254,3 +254,12 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Next: read correction files or older Monkey's Audio versions only when files that need them turn up.
 - Done when: the decision changes.
 - Related: std.video.048
+
+### std.audio.037 — Matroska blocks with several short E-AC-3 frames
+
+- Evidence: FFmpeg puts three frames of two blocks of `tests/fixtures/eac3/eac3-7.1-48000.eac3` in one Matroska
+  block (`ffmpeg -i eac3-7.1-48000.eac3 -c copy eac3.mka`). The Matroska reader
+  (`src/file/matroska/track.swg`) counts the duration of the first frame alone, so decoding fails with
+  "E-AC-3 destination buffer is too small". The MP4 reader divides such samples (`addEnhancedPackets`).
+- Next: divide the blocks of an E-AC-3 track in the same way, compressed ones too.
+- Done when: that file decodes to the 4,608 sample frames of its source.

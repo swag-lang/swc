@@ -1029,7 +1029,9 @@ impl SoundFile
             }
 
             let info = catch Dts.firstFrameInfo(ref source, packets) orelse {}
-            if not isExtended and info.extended and info.channels == channels + 1
+            if not isExtended and
+               info.channels and
+               (info.channels < channels or (info.extended and info.channels == channels + 1))
             {
                 channels    = info.channels
                 speakerMask = info.speakerMask

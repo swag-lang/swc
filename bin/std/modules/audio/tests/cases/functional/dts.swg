@@ -859,6 +859,29 @@ private func requireLosslessReference(sound: *const SoundFile, fixture: string, 
     requireLosslessReference(ref doubled, "dts-hd-stereo-96000.pcm", 0)
 }
 
+// Matroska and MP4 files give the whole access units, whatever they say of the channels and the rate.
+#test
+{
+    struct Case
+    {
+        file:      string
+        reference: string
+        skipped:   u32
+    }
+
+    const Cases: [5] Case = [
+        {"dts-hd-7.1-48000.mka",     "dts-hd-7.1-48000.pcm",     512},
+        {"dts-hd-7.1-48000.m4a",     "dts-hd-7.1-48000.pcm",     512},
+        {"dts-hd-stereo-96000.mka",  "dts-hd-stereo-96000.pcm",  0},
+        {"dts-hd-stereo-96000.m4a",  "dts-hd-stereo-96000.pcm",  0},
+        {"dts-hd-stereo-192000.mka", "dts-hd-stereo-192000.pcm", 0}]
+    for ref item in Cases
+    {
+        let sound = expect SoundFile.load(audioGetTestFixturePath(item.file))
+        requireLosslessReference(ref sound, item.reference, item.skipped)
+    }
+}
+
 // Damage to a lossless frame leaves the core of its access unit, and silence where there is no core.
 #test
 {

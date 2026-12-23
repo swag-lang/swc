@@ -6,15 +6,22 @@ using Core
 // Holds one source of the program.
 struct SourceUnit
 {
-    source: *const SourceFile         // Text
-    syntax: *SyntaxUnit               // Tokens, tree and diagnostics
-    base:   u32                       // Position of its first byte among the sources, which follow each other
-    isHost: bool                      // Declares the functions of the host, without their body
-    isOwn:  bool                      // Belongs to the compiler
-    isLazy: bool                      // Only what something uses is checked and written
-    module: u32      = NoModule       // Module it is a part of
-    place:  SymbolId = RootSymbol     // Scope that holds its declarations
-    usings: u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
+    source:   *const SourceFile         // Text
+    syntax:   *SyntaxUnit               // Tokens, tree and diagnostics
+    base:     u32                       // Position of its first byte among the sources, which follow each other
+    isHost:   bool                      // Declares the functions of the host, without their body
+    isOwn:    bool                      // Belongs to the compiler
+    isLazy:   bool                      // Only what something uses is checked and written
+    module:   u32      = NoModule       // Module it is a part of
+    place:    SymbolId = RootSymbol     // Scope that holds its declarations
+    usings:   u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
+    messages: maybe *DiagnosticList     // Receives the messages instead of the syntax, or nothing
+}
+
+impl SourceUnit
+{
+    // Returns the list that receives the messages.
+    mtd const diagnostics()->*DiagnosticList => .messages orelse ref .syntax.diagnostics
 }
 
 // Fills one placeholder of a message.
@@ -103,6 +110,7 @@ struct Program
     modules:         Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
     library:         Library                            // Sources of the runtime that something needed
     isFile:          bool                               // The program does not run inside the compiler
+    canStop:         bool                               // Nobody wants the result once the task that makes it is cancelled
     hasTests:        bool                               // `#test` functions are checked and written
     testFiles:       Array!{String}                     // Texts of which the path of the tests to keep holds one, or nothing for all
     testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
@@ -536,7 +544,7 @@ impl Program
         .isPartial = .isPartial or id == .SemaErrNotSupported
 
         // The same code can be looked at more than once, such as the body of a `defer`.
-        let list    = ref .units[unit].syntax.diagnostics
+        let list    = .units[unit].diagnostics()
         var isKnown = false
         var first   = 0_u64
         for ref known, i in list.items where known.id == id and known.start == start and known.length == length
@@ -592,7 +600,7 @@ impl Program
 
         let tokens = ref .units[unit].syntax.tokens
         let start  = tokens.items[first].start
-        .units[unit].syntax.diagnostics.report(id, start, tokens.items[last].start + tokens.lengthOf(last) - start, values.toSlice())
+        .units[unit].diagnostics().report(id, start, tokens.items[last].start + tokens.lengthOf(last) - start, values.toSlice())
     }
 
     // Reports a message at a token.

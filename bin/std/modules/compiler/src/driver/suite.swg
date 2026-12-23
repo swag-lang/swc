@@ -290,7 +290,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
             sources.add(LoweringSource{ref files[i], ref units[i]})
         }
 
-        lowered = lowerSources(sources.toSlice(), {safety: safetyOf(options.configuration, true), configuration: configurationName(options.configuration), needsStart: true, context: cast(u64, ref printed)})
+        lowered = lowerSources(sources.toSlice(), {safety: safetyOf(options.configuration, true), configuration: configurationName(options.configuration), needsStart: true, context: cast(u64, ref printed), workers: 1})
     }
 
     // What is not supported hides or causes the other errors, so it is looked for first.

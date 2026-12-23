@@ -894,6 +894,11 @@ func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth =
     }
 
     let layout = program.types.structOf(type)
+    if not layout.isLending
+    {
+        return false
+    }
+
     for i in layout.firstField until layout.firstField + layout.fieldCount
     {
         let field = ref program.types.fields[i]

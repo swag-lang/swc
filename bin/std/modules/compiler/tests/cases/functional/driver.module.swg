@@ -148,3 +148,43 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
         Swag.require(Utf8.contains(actual, "\nother\n") == item.other, text.toString())
     }
 }
+
+// The modules that several threads compile report the same thing in the same order, up to the first wrong one.
+//
+// What comes after the wrong module is given up at any time, so that the command runs several times.
+#test
+{
+    const Names = "abcdefgh"
+    var work: DriverWorkspace
+    var body: String
+    for i in 40
+    {
+        body.appendFormat("func sum%(x: s32)->s32 { var all = x\n for k in 9 { all += k }\n return all }\n", i)
+    }
+
+    for _, i in Names
+    {
+        let folder = Format.toString("w/modules/%", Names[i to i])
+        let source = Format.toString("#main {}\n#test { Swag.print(\"%\\n\"); Swag.require(% == 1) }\npublic func bad!{T}(x: T)->T => x + 1\n%", Names[i to i], i == 5 ? "2" : "1", body)
+        work.add(String.join("", folder, "/module.swg"), i ? "#import(\"a\")\n" : Setup)
+        work.add(String.join("", folder, "/src/a.swg"), source)
+    }
+
+    for command in ["sema -w w", "test -w w"]
+    {
+        let expected = work.run(Format.toString("% -j 1", command))
+        let isTest   = command[0] == 't'
+        Swag.require(Utf8.contains(cast([..] const u8, expected), isTest ? "module error: f" : "module ok: h"), expected.toString())
+        Swag.require(not isTest or not Utf8.contains(cast([..] const u8, expected), "module ok: g"), expected.toString())
+        for 8
+        {
+            work.require(Format.toString("% -j 4", command), expected)
+        }
+    }
+
+    // An error in a shared source is reported once, by the first module that sees it.
+    work.add("w/modules/a/src/a.swg", "func (\n")
+    let expected = work.run("sema -w w -j 1")
+    Swag.require(Utf8.contains(cast([..] const u8, expected), "module error: a"), expected.toString())
+    work.require("sema -w w -j 4", expected)
+}

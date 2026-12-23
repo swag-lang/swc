@@ -29,9 +29,11 @@ struct LoweringOptions
     public isDevmode:     bool                                      // The allocator of the program looks for its mistakes
     public configuration: string                    = "devmode"     // Value of `#cfg`
     public skipsValues:   bool                                      // Leave out the analysis of the values, which only finds more mistakes
+    public workers:       u32                                       // Largest number of threads, or zero for one per processor
     public isFile:        bool                                      // The program has a process of its own, or shares one that expects it
     public isRuntime:     bool                                      // The sources are those of the runtime, which declare all that others find in it
     public tellsAdded:    bool                                      // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
+    public canStop:       bool                                      // Give up when the task of the caller is cancelled: the result then has an error and no code
     public context:       u64                                       // First argument given to the host functions behind `Swag.print`
 }
 
@@ -42,6 +44,16 @@ struct LoweringSource
     public syntax: *SyntaxUnit           // Its syntax, without errors; receives the messages
     public isHost: bool                  // Its functions have no body: the host provides them
     public module: u32                   // Its module in [[Compiler.LoweringOptions.modules]], which can be empty
+
+    // Receives the messages instead of the syntax, which several programs then share. The lines of the
+    // text must be known, by a call to [[Compiler.SourceFile.locationOf]].
+    public messages: maybe *DiagnosticList
+}
+
+impl LoweringSource
+{
+    // Returns the list that receives the messages.
+    mtd const diagnostics()->*DiagnosticList => .messages orelse ref .syntax.diagnostics
 }
 
 // Describes one module of a program that is made of several.
@@ -325,6 +337,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     program.testFiles.add(options.testFiles)
     program.testTags.add(options.testTags)
     program.isFile        = options.isFile
+    program.canStop       = options.canStop
     program.hasRuntime    = options.isRuntime
     program.isDevmode     = options.isDevmode
     program.configuration = options.configuration
@@ -337,16 +350,22 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     {
         let hasModule = source.module < options.modules.count
         let isLazy    = hasModule and options.modules[source.module].isImported
-        program.units.add({source.file, source.syntax, base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule})
+        program.units.add({source.file, source.syntax, base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule, messages: source.messages})
         base += cast(u32, source.file.count()) + 1
     }
 
     program.units[0].base = base
     Semantic.addModules(ref program, options.modules)
     Semantic.lowerProgram(ref program)
+    if options.canStop and Swag.isCancelled()
+    {
+        result.errorCount = 1
+        return result
+    }
+
     if not options.skipsValues
     {
-        Semantic.reportValues(ref program)
+        Semantic.reportValues(ref program, options.workers)
     }
 
     if program.library.contextUnit != 0
@@ -356,11 +375,11 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
 
     // What the compiler declares is not seen by the caller, but must not fail in silence.
     for ref unit in program.units where unit.isOwn and
-                                        unit.syntax.diagnostics.hasErrors() and
+                                        unit.diagnostics().hasErrors() and
                                         sources.count != 0 and
                                         not options.isRuntime
     {
-        let what  = ref unit.syntax.diagnostics.items[0]
+        let what  = ref unit.diagnostics().items[0]
         let place = (cast #unconst (*SourceFile, unit.source)).locationOf(what.start)
         let text  = Format.toString("%:%:%: %", unit.source.path, place.line, place.column, what.message)
         if options.tellsAdded and result.addedError.isEmpty()
@@ -440,7 +459,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     result.errorCount = result.addedError.isEmpty() ? 0 : 1
     for ref source in sources
     {
-        result.errorCount += source.syntax.diagnostics.errorCount
+        result.errorCount += source.diagnostics().errorCount
     }
 
     for _, id in program.withheld

@@ -455,12 +455,3 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   pictures scaled as annex B states.
 - Done when: such an MXF file and a stream with each value of `RESPIC` show their pictures.
 - Related: std.video.047
-
-### std.video.071 — State the codec of a Matroska film read from memory
-
-- Evidence: `Reader.streamInfo().codecName` is empty when `Reader.openMemory` opens `generated-vc1-simple.mkv`, and
-  "Windows Media Video 9" when `Reader.open` opens the same file. `openMemory` of `matroska/matroska.swg` does not call
-  `configureMetadata`, which names the codec of every picture track for a file.
-- Next: fill the same description from both paths, and keep the frame rate that the whole index gives.
-- Done when: one test opens a Matroska file of each picture codec both ways and gets the same description.
-- Related: std.video.047

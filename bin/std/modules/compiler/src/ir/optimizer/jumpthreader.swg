@@ -43,14 +43,14 @@ impl JumpThreader
 {
     // Threads the jumps of `function`, and tells whether there were some. `graph` must be built.
     // The blocks that nothing reaches any more stay.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
         if not hasDecidedJoin(function, graph)
         {
             return false
         }
 
-        .definitions.build(function, graph)
+        graph.describeValues(function, ref .definitions)
         .code.clear()
         .blocks.clear()
         .budget = Swag.min(MaxGrowth, cast(u32, function.code.count))

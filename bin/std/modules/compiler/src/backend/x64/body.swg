@@ -752,7 +752,7 @@ private impl Body
             .values[copy.dst].defs += 1
         }
 
-        .insts.add(copy)
+        deref append(ref .insts) = copy
     }
 
     // Counts the loops around each block, taking the blocks between a jump back and its target as the loop.

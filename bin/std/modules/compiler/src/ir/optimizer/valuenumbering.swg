@@ -109,6 +109,8 @@ impl ValueNumbering
         .variables   = definitions.isVariable.toSlice()
         .definitions = definitions
         .prepare(function, graph, definitions.hasVariables)
+        var isSorted  = true
+        var following = 0_u32
         .walk.start()
         while .walk.next(graph)
         {
@@ -121,6 +123,15 @@ impl ValueNumbering
             .walk.mark = cast(u32, .undo.count)
             .enterBlock(graph, .walk.block)
             .visitBlock(.walk.block)
+            isSorted  = isSorted and .walk.block == following
+            following += 1
+        }
+
+        if isSorted and following == .blocks.count
+        {
+            swap(ref function.code, ref .code)
+            swap(ref function.blocks, ref .blocks)
+            return
         }
 
         // The walk did not follow the order of the blocks.
@@ -142,16 +153,20 @@ private impl ValueNumbering
     {
         // The content of the memory is a variable of its own, after the values.
         let memoryVariable = cast(u32, function.values.count)
-        .placer.start(function.blocks.count, function.values.count + 1)
         graph.findFrontiers()
-        for ref block, i in function.blocks where graph.hasMerges()
+        let hasMerges = graph.hasMerges()
+        .placer.start(function.blocks.count, hasMerges ? function.values.count + 1 : 0)
+        for ref block, i in function.blocks where hasMerges
         {
-            for at in block.first until block.first + block.count where hasVariables
+            if hasVariables
             {
-                let inst = ref function.code[at]
-                if writesValue(inst) and .variables[inst.dst]
+                for at in block.first until block.first + block.count
                 {
-                    .placer.addDefinition(inst.dst, cast(u32, i))
+                    let inst = ref function.code[at]
+                    if writesValue(inst) and .variables[inst.dst]
+                    {
+                        .placer.addDefinition(inst.dst, cast(u32, i))
+                    }
                 }
             }
 
@@ -207,7 +222,7 @@ private impl ValueNumbering
     // Adds a number about which nothing is known.
     mtd newNumber(result: IrType)->u32
     {
-        .facts.add(Fact{op: .Nop, type: .Void, result: result})
+        deref append(ref .facts) = Fact{op: .Nop, type: .Void, result: result}
         return cast(u32, .facts.count - 1)
     }
 
@@ -235,7 +250,7 @@ private impl ValueNumbering
         // A value written once is only read below its definition, so nothing has to be restored.
         if .isVariable(value)
         {
-            .undo.add(Undo{.Current, value, .current[value]})
+            deref append(ref .undo) = Undo{.Current, value, .current[value]}
         }
 
         .current[value] = number
@@ -259,12 +274,12 @@ private impl ValueNumbering
         let fact = ref .facts[number]
         if fact.holder == NoValue or .current[fact.holder] != number
         {
-            .undo.add(Undo{.Holder, number, fact.holder})
+            deref append(ref .undo) = Undo{.Holder, number, fact.holder}
             fact.holder = value
         }
         else if fact.spare == NoValue and .isVariable(fact.holder) and not .isVariable(value)
         {
-            .undo.add(Undo{.Spare, number, fact.spare})
+            deref append(ref .undo) = Undo{.Spare, number, fact.spare}
             fact.spare = value
         }
     }
@@ -317,9 +332,9 @@ private impl ValueNumbering
         }
 
         let number = cast(u32, .facts.count)
-        .facts.add(Fact{imm, left, right, op, type, result, isBool: .isBoolean(op, left, right, imm), next: head})
-        .undo.add(Undo{.Bucket, cast(u32, bucket), head})
-        .buckets[bucket] = number
+        deref append(ref .facts) = Fact{imm, left, right, op, type, result, isBool: .isBoolean(op, left, right, imm), next: head}
+        deref append(ref .undo)  = Undo{.Bucket, cast(u32, bucket), head}
+        .buckets[bucket]         = number
         return number
     }
 
@@ -339,8 +354,9 @@ private impl ValueNumbering
 
     mtd emit(inst: IrInst)
     {
-        .code.add(inst)
-        .code.backPtr().position = .position
+        let added = append(ref .code)
+        deref added    = inst
+        added.position = .position
     }
 
     // Returns a value that holds `number`, emitting it when it is a constant that nothing holds.
@@ -418,7 +434,7 @@ private impl ValueNumbering
         if last.op == .Branch and last.a != last.b
         {
             let condition = .numberOf(last.dst)
-            .undo.add(Undo{.Known, condition, .facts[condition].known})
+            deref append(ref .undo) = Undo{.Known, condition, .facts[condition].known}
             .facts[condition].known = last.a == block ? 2 : 1
         }
     }
@@ -426,7 +442,7 @@ private impl ValueNumbering
     // Gives the memory a content about which nothing is known.
     mtd changeMemory()
     {
-        .undo.add(Undo{.Memory, 0, .memory})
+        deref append(ref .undo) = Undo{.Memory, 0, .memory}
         .memory = .newNumber(.Void)
     }
 
@@ -437,9 +453,9 @@ private impl ValueNumbering
         let block    = function.blocks[index]
         for at in block.first until block.first + block.count
         {
-            var inst = function.code[at]
+            let inst = ref function.code[at]
             .position = inst.position
-            .visit(ref inst)
+            .visit(inst)
         }
 
         .blocks[index] = IrBlock{first, cast(u32, .code.count) - first}

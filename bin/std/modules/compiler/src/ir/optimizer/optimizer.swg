@@ -140,6 +140,7 @@ internal impl Optimizer
     mtd optimizeFunction(module: *IrModule, index: u32, level: OptimizationLevel)
     {
         let function = ref module.functions[index]
+        .graph.forgetValues()
         .separateArguments(function)
         .evaluator.startFunction(index)
         if level == .Full
@@ -181,6 +182,7 @@ internal impl Optimizer
             .graph.build(function)
             if .tests.run(function, ref .graph)
             {
+                .graph.forgetValues()
                 discard .cfg.run(function)
             }
         }
@@ -205,7 +207,10 @@ internal impl Optimizer
         {
             .unrollLoops(module, function)
             .moveInvariants(module, function)
-            discard .divisions.run(function)
+            if .divisions.run(function)
+            {
+                .graph.forgetValues()
+            }
         }
 
         .graph.build(function)
@@ -257,6 +262,7 @@ internal impl Optimizer
         const MaxRounds = 3
         for MaxRounds
         {
+            .graph.forgetValues()
             if not hasSlotCopy(function)
             {
                 return
@@ -298,6 +304,7 @@ internal impl Optimizer
                 break
             }
 
+            .graph.forgetValues()
             discard .cfg.run(function)
             changed = true
         }
@@ -371,6 +378,11 @@ internal impl Optimizer
         .graph.build(function)
         .graph.findLoops()
         let isSplit = .indices.run(function, ref .graph)
+        if isSplit
+        {
+            .graph.forgetValues()
+        }
+
         if .mover.run(function, ref .graph) or isSplit
         {
             // Computations that met before the same loop can now be the same.
@@ -406,10 +418,12 @@ internal impl Optimizer
 
     mtd numberValues(module: *IrModule, function: *IrFunction)
     {
+        .graph.forgetValues()
         .graph.build(function)
         .webs.run(function, ref .graph)
         .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures)
         .deadCode.run(function)
+        .graph.forgetValues()
     }
 
     // Gives each call arguments of its own, that a pass can rewrite.

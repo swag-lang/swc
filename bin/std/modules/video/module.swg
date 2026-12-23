@@ -212,7 +212,8 @@ The built-in formats cover these streams.
   [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
   [[Video.Reader.open]] takes the number of the one to read. Reading the file once
   builds a compact index of pictures and sound packets, and a file longer than 32 MiB opens from its
-  beginning while a background thread indexes the rest. Random access
+  beginning while a background thread indexes the rest. [[Video.Reader.decodeFrameNear]] shows a
+  picture past the part indexed so far without waiting for what precedes it. Random access
   starts at IDR, BLA, and CRA pictures and at H.264 recovery points. The 33-bit clock may wrap,
   and a stream that restarts its clock, such as joined recordings, continues on one timeline.
   Pictures damaged by lost packets are left out up to the next random access picture, and lost

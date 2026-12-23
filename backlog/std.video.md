@@ -294,17 +294,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.048 — Complete MPEG transport stream tracks and seeks in long captures
 
-- Evidence: a long capture shows its first picture from its first 8 MiB, and a background pass indexes
-  the rest. A seek past the part already read waits for that pass, which on a network share costs
-  the reading time of everything before the target. TrueHD tracks that interleave AC-3, and AAC that
-  FFmpeg stores as private data in `.m2ts`, are not offered. The second MPEG audio track of
-  `xdcam8mp2-1s_small.ts` and of the program stream `t.mpg` is missing too. A recording whose program
-  number or picture codec changes is refused.
-- Decision: a picture near the end of a capture has no known rank before everything ahead of it is
-  indexed. `Reader` names pictures by rank, so a fast seek needs a call by time whose picture has a
-  provisional rank, or none.
-- Next: decode a picture near a wanted time from the clock references around it.
-- Done when: a capture of several gigabytes shows a picture near its end without a full read.
+- Evidence: TrueHD tracks that interleave AC-3, and AAC that FFmpeg stores as private data in `.m2ts`,
+  are not offered. The second MPEG audio track of `xdcam8mp2-1s_small.ts` and of the program stream
+  `t.mpg` is missing too. A recording whose program number or picture codec changes is refused.
+  `Reader.decodeFrameNear` reaches a time past the indexed part from the clocks around it, but a
+  capture of more than 26.5 hours wraps its clock, and one part of it cannot tell which turn it is on.
+- Next: list the tracks of these files that are not offered, and read each of them in `mpegts/audio.swg`.
+- Done when: each of these files plays with every one of its tracks.
 - Related: std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback

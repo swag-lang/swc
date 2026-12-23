@@ -43,6 +43,19 @@ while index < reader.frameCount()
 
 ```
 
+A long transport stream has no index of its own: the reader opens its beginning and indexes the
+rest in the background. [[Video.Reader.decodeFrameInto]] waits for the frames before the one it
+returns, which can mean reading gigabytes. [[Video.Reader.decodeFrameNear]] takes a time instead and
+reads a few megabytes around it. The rank it returns is provisional until the index gets there:
+
+```swag
+var position = try reader.decodeFrameNear(ref frame, seconds)
+// Later, for example each time a frame is drawn.
+if position.isProvisional {
+    position = try reader.resolvePosition(position)}
+
+```
+
 The file stays open until the reader is closed, so it must remain available and unchanged.
 [[Video.Reader.openMemory]] reads an encoded stream already held in memory, borrowing it
 rather than copying it.

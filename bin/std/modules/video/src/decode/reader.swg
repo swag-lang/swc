@@ -214,6 +214,36 @@ interface IKeyPictureDecoder
     mtd seekKeyPicture(source: *ByteSource, seconds: f64)->bool fail
 }
 
+// Where the picture that [[Video.Reader.decodeFrameNear]] decoded stands in the stream.
+struct FramePosition
+{
+    public
+    {
+        index:         u64      // Rank of the frame, or an estimate of it.
+        seconds:       f64      // Time of the frame, or an estimate of it when the clock of the stream breaks before it.
+        isProvisional: bool     // The two others can change: see [[Video.Reader.resolvePosition]].
+    }
+
+    internal
+    {
+        storedAt: u64     // Where the picture lies in the file.
+        clock:    u64     // Time its container states, which tells it from its neighbors.
+    }
+}
+
+// Internal capability for a container that reaches a time its index does not cover yet.
+internal interface ITimeSeekDecoder
+{
+    // Positions the decoder on the picture at `seconds`, reading only what lies around it.
+    //
+    // Returns false when the picture has a rank already: the reader then seeks to that rank.
+    mtd seekTime(source: *ByteSource, seconds: f64, position: *FramePosition)->bool fail
+
+    // Returns `position` with its final rank, or as it is while the index does not reach it. Fails when
+    // the index will never do.
+    mtd const resolvePosition(position: FramePosition)->FramePosition fail
+}
+
 // Internal capability for a container whose sync index is in decoding order.
 internal interface ISyncPictureDecoder
 {
@@ -321,6 +351,7 @@ struct Reader
         planarDecoder:     maybe IPlanarDecoder                 // Optional unconverted-picture capability.
         timedDecoder:      maybe ITimedDecoder                  // Optional exact-timestamp capability.
         keyPictureDecoder: maybe IKeyPictureDecoder             // Optional clean-point-by-time capability.
+        timeSeekDecoder:   maybe ITimeSeekDecoder               // Optional seek past the indexed part.
         deferred:          maybe IDeferredDecoder               // Optional deferred sample-index capability.
         programDecoder:    maybe IProgramDecoder                // Optional multiplexed-program capability.
         listDecoder:       maybe IContainerInfoDecoder          // Finds the chapters and attachments, some of them late.
@@ -614,6 +645,7 @@ impl Reader
         .planarDecoder     = Swag.makeInterface(instance, selected.type, IPlanarDecoder)
         .timedDecoder      = Swag.makeInterface(instance, selected.type, ITimedDecoder)
         .keyPictureDecoder = Swag.makeInterface(instance, selected.type, IKeyPictureDecoder)
+        .timeSeekDecoder   = Swag.makeInterface(instance, selected.type, ITimeSeekDecoder)
         .deferred          = Swag.makeInterface(instance, selected.type, IDeferredDecoder)
         .programDecoder    = Swag.makeInterface(instance, selected.type, IProgramDecoder)
         if program
@@ -672,6 +704,7 @@ impl Reader
             .planarDecoder     = null
             .timedDecoder      = null
             .keyPictureDecoder = null
+            .timeSeekDecoder   = null
             .deferred          = null
             .programDecoder    = null
             .container         = null
@@ -1164,6 +1197,97 @@ impl Reader
         catch .decoder.decodeFrame(ref .source, target) into problem
         try .settleFrame(problem, index)
     }
+
+    // Decodes the frame presented at `seconds` into `target`, without waiting for the index of the stream.
+    //
+    // A long transport stream has no index of its own: the reader opens its beginning and indexes the
+    // rest in the background. A frame past that part has no known rank, so
+    // [[Video.Reader.decodeFrameInto]] waits for everything before it to be read. This method finds
+    // the frame from the times around it instead, and reads a few megabytes wherever it lies. The
+    // position it returns is then provisional, and [[Video.Reader.resolvePosition]] makes it final later.
+    //
+    // In every other stream, and in the part already indexed, the result is the frame
+    // [[Video.Reader.frameAtTime]] returns, and its position is final. Negative times give the first
+    // frame, and times past the end the last one.
+    //
+    // A time is close to the wanted one, and not exact, past a break in the clock of the stream. A damaged
+    // frame fails as it does for [[Video.Reader.decodeFrameInto]]. When its position is provisional,
+    // [[Video.Reader.missingFramesAt]] does not record it.
+    mtd decodeFrameNear(target: *Image, seconds: f64)->FramePosition fail
+    {
+        var position: FramePosition
+        if try .seekProvisional(seconds, ref position)
+        {
+            var problem: Swag.Error
+            catch .decoder!.decodeFrame(ref .source, target) into problem
+            try raiseDecodeError(problem)
+            return position
+        }
+
+        try .decodeFrameInto(target, position.index)
+        return .finalPosition(position.index)
+    }
+
+    // Decodes the frame presented at `seconds` into `target` in the codec's own planar layout.
+    //
+    // See [[Video.Reader.decodeFrameNear]] for which frame that is and what the position means, and
+    // [[Video.Reader.decodeFramePlanesInto]] for the layout.
+    mtd decodeFramePlanesNear(target: *PlanarFrame, seconds: f64)->FramePosition fail
+    {
+        var position: FramePosition
+        if .hasPlanarFrames() and (try .seekProvisional(seconds, ref position))
+        {
+            var problem: Swag.Error
+            catch .planarDecoder!.decodeFramePlanes(ref .source, target) into problem
+            try raiseDecodeError(problem)
+            return position
+        }
+
+        position.index = .wantedFrame(seconds)
+        try .decodeFramePlanesInto(target, position.index)
+        return .finalPosition(position.index)
+    }
+
+    // Returns `position` with its final rank and time once the stream is indexed that far.
+    //
+    // Until then, the result is `position` itself, still provisional. A final position does not change
+    // any more. This method reads nothing and does not move the decoder, so a player can call it on
+    // each tick. Fails with the reason when the reader cannot index the stream up to the frame.
+    mtd const resolvePosition(position: FramePosition)->FramePosition fail
+    {
+        return position.isProvisional and .timeSeekDecoder ? try .timeSeekDecoder.resolvePosition(position) : position
+    }
+
+    // Seeks to a time that no rank stands for yet. Otherwise, `position` receives the rank to decode.
+    private mtd seekProvisional(seconds: f64, position: *FramePosition)->bool fail
+    {
+        if not .decoder
+        {
+            fail BadParameterError{"video reader has no open stream"}
+        }
+
+        if .timeSeekDecoder and seconds > 0
+        {
+            if try .timeSeekDecoder.seekTime(ref .source, seconds, position)
+            {
+                return true
+            }
+
+            .refreshDeferredInfo()
+        }
+
+        position.index = .wantedFrame(seconds)
+        return false
+    }
+
+    private mtd const wantedFrame(seconds: f64)->u64
+    {
+        let index = .frameAtTime(seconds)
+        let count = .frameCount()
+        return count ? Math.min(index, count - 1) : index
+    }
+
+    private mtd const finalPosition(index: u64)->FramePosition => {index: index, seconds: .frameTimestamp(index)}
 
     // Returns the range of frames around `index` that are known to have no picture.
     //

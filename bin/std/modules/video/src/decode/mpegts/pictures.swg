@@ -397,6 +397,22 @@ impl PictureIndex
         try .parser!.openStream(stream, #move .frames)
     }
 
+    // Ends the index of a part of a stream, whose last picture can be cut.
+    mtd leaveOutLast()
+    {
+        if not .finish()
+        {
+            return
+        }
+
+        discard .frames.popBack()
+        discard .timings.popBack()
+        while not .refreshes.isEmpty() and .refreshes.back().ready >= .frames.count
+        {
+            discard .refreshes.popBack()
+        }
+    }
+
     // Leaves out the last group of a stream that goes on, whose pictures are not all there.
     //
     // The pictures stored before a sync picture are shown before the ones stored after it, so what
@@ -491,12 +507,31 @@ impl PictureIndex
     }
 
     // Moves every picture to the timeline all tracks share.
-    mtd resolveTimes(clock: *const ProgramClock)
+    //
+    // `marks` receives the clock of one picture out of `interval`, and of the first one of each clock.
+    mtd resolveTimes(clock: *const ProgramClock, marks: *Array!{ClockMark}, interval: u64)
     {
+        var count = interval
+        var epoch = 0_u32
         for ref frame, index in .frames
         {
             let timing = .timings[index]
-            frame.presentationTime = timing.isHidden ? NoDisplaySampleTime : clock.resolve({timing.epoch, frame.presentationTime})
+            if timing.isHidden
+            {
+                frame.presentationTime = NoDisplaySampleTime
+                continue
+            }
+
+            let time = clock.resolve({timing.epoch, frame.presentationTime})
+            if count >= interval or timing.epoch != epoch
+            {
+                marks.add({frame.offset, time, time - frame.presentationTime})
+                count = 0
+                epoch = timing.epoch
+            }
+
+            count += 1
+            frame.presentationTime = time
         }
 
         .timings.free()

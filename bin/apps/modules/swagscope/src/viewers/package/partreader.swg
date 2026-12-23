@@ -30,6 +30,15 @@ struct PartReader
     opcNames:        bool
 }
 
+// Returns how large the main markup of a document may be: a share of the memory that is free now.
+//
+// Expanding one member is the cost that this bounds, so a long document opens wherever it fits.
+func documentMarkupLimit()->u64
+{
+    let memory = Swag.availablePhysicalMemory()
+    return memory.valid ? Math.clamp(memory.bytes / 4, 64 * 1024 * 1024_u64, 2 * 1024 * 1024 * 1024_u64) : 256 * 1024 * 1024_u64
+}
+
 // Checks the structure of one XML document without resolving external identifiers.
 func validatePartXml(source, invalid, tooLarge: string, allowDocumentType = false) fail
 {

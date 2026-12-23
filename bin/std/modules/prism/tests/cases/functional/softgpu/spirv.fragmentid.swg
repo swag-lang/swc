@@ -15,7 +15,7 @@ func drawIds(state: *const RasterState, vertices: [..] const VertexOutput, indic
     var target = MemoryAttachment.create(8, 8, 1, .Uint32)
     target.uints.fill(Untouched)
     var attachments = colorOnly(ref target)
-    var module      = loadCheckedModule("fragment-id.spv", loc)
+    var module      = loadModule("fragment-id.spv", true, loc)
     var binds       = TestBindings{}
     let entry       = unwrap module.entry("main")
     Swag.require(entry.readsPrimitiveId and entry.readsLayer)

@@ -15,7 +15,7 @@ impl RayResult
     // Requires a committed triangle.
     mtd const requireTriangle(t, u, v: f32, front: bool, instance, geometry, primitive: u32, loc: Swag.SourceCodeLocation = #callerlocation)
     {
-        requireWords(Swag.makeSlice(ref .words[0], 6), [1, cast #bit (u32, t), cast #bit (u32, u), cast #bit (u32, v), front ? 1 : 0, instance], loc)
+        requireWords(Swag.makeSlice(ref .words[0], 6), [1, bits(t), bits(u), bits(v), front ? 1 : 0, instance], loc)
         requireWords(Swag.makeSlice(ref .words[8], 2), [geometry, primitive], loc)
     }
 
@@ -318,14 +318,14 @@ impl RayScene
     top.addInstance({toWorld: placed(0, 0, 0), mask: 1, level: ref slope})
     top.build(ref buildTree)
 
-    var module = loadCheckedModule("rayquery-quad.spv")
+    var module = loadModule("rayquery-quad.spv", checked: true)
     var binds  = TestBindings{scene: ref top}
     var quad: SoftGpu.Spirv.FragmentQuad
     for lane in 4_u32
     {
         quad.inputs[lane].helper      = lane != 0
-        quad.inputs[lane].varyings[0] = cast #bit (u32, cast(f32, 2 + (lane & 1) * 2))
-        quad.inputs[lane].varyings[1] = cast #bit (u32, cast(f32, 2 + (lane >> 1) * 2))
+        quad.inputs[lane].varyings[0] = bits(cast(f32, 2 + (lane & 1) * 2))
+        quad.inputs[lane].varyings[1] = bits(cast(f32, 2 + (lane >> 1) * 2))
     }
 
     module.runFragmentQuad(unwrap module.entry("main"), ref binds, ref quad)
@@ -354,9 +354,9 @@ func runRayFaults(which: u32, flags: u32, value: f32, guarded, boxes: bool)->Sof
     var top: SoftGpu.Ray.TopLevel
     top.addInstance({toWorld: placed(0, 0, 0), mask: 1, level: ref level})
     top.build(ref buildTree)
-    var module = loadCheckedModule("rayquery-faults.spv")
+    var module = loadModule("rayquery-faults.spv", checked: true)
     var binds  = TestBindings{scene: ref top}
-    discard binds.addBuffer(0, 0, 0, [which, flags, cast #bit (u32, value)])
+    discard binds.addBuffer(0, 0, 0, [which, flags, bits(value)])
     discard binds.addZeroBuffer(0, 1, 0, 1)
     binds.setPush([guarded ? 1_u32 : 0])
     module.runCompute(unwrap module.entry("main"), ref binds, [1, 1, 1])
@@ -366,17 +366,8 @@ func runRayFaults(which: u32, flags: u32, value: f32, guarded, boxes: bool)->Sof
 // Requires that a case reports one fault whose message holds `text`, and that its guard leaves none.
 func requireRayFault(which: u32, text: string, flags: u32 = 0, value: f32 = 0, boxes: bool = false, kind: SoftGpu.Spirv.FaultKind = .RayQuery, loc: Swag.SourceCodeLocation = #callerlocation)
 {
-    let bare = runRayFaults(which, flags, value, false, boxes)
-    for ref fault in bare.faults()
-    {
-        Console.println(fault.message())
-    }
-
-    Swag.require(bare.faults().count == 1, "one fault", loc)
-    Swag.require(bare.faults()[0].kind == kind, "its kind", loc)
-    Swag.require(bare.faults()[0].message().contains(text), "its message", loc)
-    let guarded = runRayFaults(which, flags, value, true, boxes)
-    requireNoFault(ref guarded)
+    requireOneFault(runRayFaults(which, flags, value, false, boxes), kind, text, loc)
+    requireNoFault(runRayFaults(which, flags, value, true, boxes), loc)
 }
 
 // A query without the state or the intersection that an instruction needs.
@@ -414,11 +405,7 @@ func requireRayFault(which: u32, text: string, flags: u32 = 0, value: f32 = 0, b
     var words = loadWords("rayquery.spv")
 
     // OpRayQueryGetIntersectionTriangleVertexPositionsKHR takes the operands of the distance.
-    var at = 5_u32
-    while (words[at] & 0xFFFF) != 6018
-    {
-        at += words[at] >> 16
-    }
+    var at = findOp(words.toSlice(), 6018)
 
     words[at] = (words[at] & 0xFFFF_0000) | 5340
     let message = parseFailure(words.toSlice())

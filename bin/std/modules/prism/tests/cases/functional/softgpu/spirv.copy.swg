@@ -28,7 +28,7 @@ using Swag, Core
 // written over the heap, which the results alone do not always show.
 #test
 {
-    var module = loadCheckedModule("large-copy.spv")
+    var module = loadModule("large-copy.spv", checked: true)
     var binds  = TestBindings{}
     discard binds.addZeroBuffer(0, 0, 0, 400)
     discard binds.addZeroBuffer(0, 1, 0, 600)

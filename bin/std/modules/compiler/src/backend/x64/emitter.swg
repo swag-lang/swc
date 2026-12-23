@@ -2546,7 +2546,7 @@ private impl Emitter
         let block = .body.blocks[target]
         let last  = .body.insts[block.end - 1].op
         let limit = last == .Branch and target <= .block and target ? 8_u32 : last == .Return ? 3 : 0
-        if block.end - block.first <= limit and not .isCopying
+        if limit and not .isCopying and .codeCount(ref block, limit) <= limit
         {
             .isCopying = true
             .enterRegion(target)
@@ -2572,6 +2572,22 @@ private impl Emitter
         }
 
         .jumpTo(target, at)
+    }
+
+    // Counts the instructions of `block` that write code, up to a little more than `limit`.
+    mtd const codeCount(block: *const Block, limit: u32)->u32
+    {
+        var count = 0_u32
+        for i in block.first until block.end where .body.insts[i].op != .Nop or (.body.insts[i].flags & .Vector)
+        {
+            count += 1
+            if count > limit
+            {
+                break
+            }
+        }
+
+        return count
     }
 
     // Writes in place the few instructions that lead from `target` to a jump through a table in a loop,
@@ -2604,7 +2620,7 @@ private impl Emitter
             let info = .body.blocks[block]
             chain[count] = block
             count += 1
-            insts += info.end - info.first
+            insts += .codeCount(ref info, MaxInsts)
             if insts > MaxInsts
             {
                 return false
@@ -2668,24 +2684,29 @@ private impl Emitter
         }
 
         // The register can hold anything above the type.
-        let index = table.first ? R10 : value
-        if size < 2
+        var index = table.first ? R10 : value
+        if table.first or .body.values[inst.c].dirty
         {
-            asm.extend(false, size, false, R10, regOperand(index))
-        }
-        else if index != R10
-        {
-            asm.mov(size == 3, R10, index)
+            if size < 2
+            {
+                asm.extend(false, size, false, R10, regOperand(index))
+            }
+            else if index != R10
+            {
+                asm.mov(size == 3, R10, index)
+            }
+
+            index = R10
         }
 
-        asm.aluImm(.Cmp, size == 3, regOperand(R10), cast(s32, table.entryCount))
+        asm.aluImm(.Cmp, size == 3, regOperand(index), cast(s32, table.entryCount))
         .jumpIf(.AboveEqual, inst.a, at)
 
         // The distance to the table is known at the end of the function.
         asm.lea(true, R11, Mem{fix: .Data})
         discard asm.fixups.popBack()
         .tableUses.add({asm.size(), inst.b})
-        asm.extendDword(R10, memOperand(Mem{base: R11, index: R10, scale: 2}))
+        asm.extendDword(R10, memOperand(Mem{base: R11, index: index, scale: 2}))
         asm.alu(.Add, true, R10, regOperand(R11))
         asm.rr(0, 0xFF, 0, 4, R10)
     }

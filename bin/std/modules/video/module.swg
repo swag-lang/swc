@@ -93,7 +93,7 @@ The built-in formats cover these streams.
   write and rebuild that index using temporary disk storage. [[Video.Reader]] reads samples
   by scanning fragment headers and
   recovers complete fragments after an
-  interrupted final write. 3GPP timed text (`tx3g`) and WebVTT (`wvtt`) tracks with classic
+  interrupted final write. 3GPP timed text (`tx3g`), WebVTT (`wvtt`) and TTML (`stpp`) tracks with classic
   sample tables are read at open into subtitle tracks on the picture timeline, following their
   edit lists, with the default track first. A text track whose tables are malformed or whose
   edits change its speed is left out of the list, and a damaged text sample counts as a

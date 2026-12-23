@@ -177,6 +177,7 @@ func subtitleFormatText(format: Video.Subtitle.Format)->string
     case .MicroDvd:        return "MicroDVD"
     case .MatroskaText:    return "Matroska"
     case .TimedText:       return "MP4 timed text"
+    case .Ttml:            return "TTML"
     case .ClosedCaption:   return "Closed captions"
     }
 }

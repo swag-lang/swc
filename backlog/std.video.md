@@ -354,14 +354,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.053 — Read the remaining embedded subtitles
 
-- Evidence: MP4 `stpp` and teletext are left out. Closed captions are read from the pictures of transport
-  streams and of MPEG-2 streams alone or in program streams, and not from H.264 and H.265 pictures in
-  Annex B files, MP4 (`c608` tracks included) and Matroska. The subpictures of a DVD program stream have
+- Evidence: teletext is left out, and so are the ruby placement and the images of TTML documents. Closed
+  captions are read from the pictures of transport streams, and of MPEG-2 streams alone or in program
+  streams. They are not read from H.264 and H.265 pictures in Annex B files, MP4 (`c608` tracks included)
+  and Matroska. The subpictures of a DVD program stream have
   the neutral palette of VobSub units, because their own lies in another file of the disc. MP4 subtitles
   are read sample by sample at open, which costs one round trip per cue across a network share.
   [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: read the text and the times of `stpp` documents, then give the captions of the other containers to
-  `subtitle/captions.swg` while their pictures are indexed.
+- Next: give the captions of the other containers to `subtitle/captions.swg` while their pictures are indexed.
 - Done when: each kind above gives cues, or is described as a track without a decoder.
 - Related: std.video.052, app.scope.video.008
 

@@ -3798,6 +3798,26 @@ this file, and one that names another file. It also compressed the frames of the
 
 License: same as this repository.
 
+### TTML documents in MP4
+
+FFmpeg 6.1.1 stored three SubRip cues, two of which overlap, as one document:
+
+```sh
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=5:d=5 -i cues.srt -map 0:v -map 1:s -c:v libx264 -preset slow -crf 45 \
+  -pix_fmt yuv420p -c:s ttml -tag:s stpp -metadata:s:s:0 language=fra -fflags +bitexact -flags:v +bitexact \
+  ffmpeg-ttml.mp4
+```
+
+A script made the second file from the first one. It has four documents, the way a segmented stream holds
+them: the first two share a cue, the third one is empty, and a span of the last one has its own times.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `ffmpeg-ttml.mp4` | 4,180 | `fdf3b3496dff3b8d7a29ea2ced7d4e886330fb54f666b760c05956e2e17ec5db` |
+| `generated-ttml.mp4` | 5,877 | `5a313df9f4e4c918d06e491b1c5b0705f3d67fbc1f13bf924561c8f0983e587a` |
+
+License: same as this repository.
+
 ### Closed captions
 
 FFmpeg 6.1.1 encoded `testsrc2=size=64x64:rate=30000/1001:duration=3.3` three times, with `-pix_fmt yuv420p`:

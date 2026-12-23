@@ -122,6 +122,7 @@ struct Body
     subjects:       Array!{Operand}              // Values that a leading dot refers to, the innermost one last
     paths:          Array!{AccessPath}           // Places about which something was proven
     caseTests:      Array!{CaseTest}             // What was told about tagged unions, in the order of the code
+    plain:          PlainCondition               // Left part of the last `and` or `or` lowered, when it proves nothing
     nullTested:     NodeId                       // Call whose result is only compared with `null`
     asserted:       AssertedMember               // Member of a tagged union that `!` or `unwrap` applies to
     checked:        Array!{u32}                  // Paths that are proven not to be null here

@@ -1919,18 +1919,26 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let isAnd    = body.operatorOf(node) == .KwdAnd
         let leftNode = tree.child(node, Slot.LogicalExpr.Left)
         let next     = builder.addBlock()
-        let left     = isAnd
-                       ? lowerCondition(body, leftNode, next, no)
-                       : lowerCondition(body, leftNode, yes, next)
+        body.plain = {}
+        let left = isAnd
+                   ? lowerCondition(body, leftNode, next, no)
+                   : lowerCondition(body, leftNode, yes, next)
         let facts = saveFacts(body)
         builder.begin(next)
-        applyFacts(body, leftNode, isAnd)
+
+        // The left part of a long chain is itself one, which was looked at for its own right part.
+        var plain    = body.plain
+        let wasPlain = hasNoFact(body)
+        let count    = body.reproven.count
+        applyFacts(body, leftNode, isAnd, plain)
+        plain = wasPlain and hasNoFact(body) and body.reproven.count == count ? PlainCondition{leftNode, isAnd} : {}
 
         // The other side has no effect once the first one decides.
         let wasConstant = body.isConstant
         body.isConstant = wasConstant and not (left.isKnown() and (left.bits != 0) != isAnd)
         let right = lowerCondition(body, tree.child(node, Slot.LogicalExpr.Right), yes, no)
         body.isConstant = wasConstant
+        body.plain      = plain
         mergeFacts(body, facts)
         if left.isError() or right.isError()
         {

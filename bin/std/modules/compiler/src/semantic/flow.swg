@@ -465,26 +465,38 @@ func forgetFields(body: *Body, path: u32)
     forgetAliases(body, path, false)
 }
 
-// Adds what the outcome of a condition proves.
-func applyFacts(body: *Body, node: NodeId, isTrue: bool)
+// Tells that an outcome of a condition proves nothing.
+struct PlainCondition
 {
+    node:   NodeId     // Condition, or zero
+    isTrue: bool       // Outcome
+}
+
+// Adds what the outcome of a condition proves. `plain` is a part of it that was found to prove nothing.
+func applyFacts(body: *Body, node: NodeId, isTrue: bool, plain: PlainCondition = {})
+{
+    if node == plain.node and isTrue == plain.isTrue and hasNoFact(body)
+    {
+        return
+    }
+
     let tree = body.tree()
     switch tree.kindOf(node)
     {
     case .ParenExpr:
-        applyFacts(body, tree.slot(node, 0), isTrue)
+        applyFacts(body, tree.slot(node, 0), isTrue, plain)
 
     case .UnaryExpr:
         if body.operatorOf(node) == .KwdNot
         {
-            applyFacts(body, tree.slot(node, 0), not isTrue)
+            applyFacts(body, tree.slot(node, 0), not isTrue, plain)
         }
 
     case .LogicalExpr:
         if (body.operatorOf(node) == .KwdAnd) == isTrue
         {
             // The second part runs after what the first one proves.
-            applyFacts(body, tree.slot(node, 0), isTrue)
+            applyFacts(body, tree.slot(node, 0), isTrue, plain)
             forgetChanged(body, tree.slot(node, 1))
             applyFacts(body, tree.slot(node, 1), isTrue)
         }
@@ -524,6 +536,9 @@ func applyFacts(body: *Body, node: NodeId, isTrue: bool)
         break
     }
 }
+
+// Returns whether nothing is known about any place at the current position.
+func hasNoFact(body: *const Body)->bool => body.checked.isEmpty() and body.caseTests.isEmpty()
 
 // Remembers that the place an expression names is not null.
 func addFact(body: *Body, node: NodeId)

@@ -85,9 +85,8 @@ lens_AmbiguousOption  Option ambiguë %
 lens_Options  Options
 lens_Values  Valeurs
 lens_CommandUnavailable  Cette commande n'est plus disponible
-lens_Line        ligne
 lens_Files       fichiers
-lens_Actions     actions
+lens_Console     console
 lens_Recent      Dernières utilisées
 lens_Application Application
 shortcuts_Open Raccourcis clavier…

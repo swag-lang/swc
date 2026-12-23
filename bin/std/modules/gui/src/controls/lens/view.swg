@@ -41,7 +41,7 @@ using Core, Pixel
 // of everything: the sections of the rest sources ([[Gui.Lens.View.addRestSource]]) — the actions
 // of the object in hand — then the commands chosen last. An application that declares neither
 // still lists all its commands at rest. Typed into, sections rank by their best match. Declared
-// aliases and family names also find commands without changing their displayed labels.
+// aliases, family names and dotted parts of command names also find commands without changing their labels.
 // Sources keep their own row order, while commands rank from the best answer down. Commands
 // matched only by scattered letters or a typo are left out when usable commands answer precisely.
 //
@@ -994,6 +994,7 @@ impl View
         }
 
         .updateNotice()
+        .spreadConsoleChoices()
         .rankResults()
         .buildRows()
         .buildInlineChoices()
@@ -1563,7 +1564,7 @@ private impl View
                     continue
                 }
 
-                var found = command.find(.results.folded, title)
+                var found = command.find(.results.folded, title, console: .results.prefix == .Action)
                 if not found.matched
                 {
                     if not familyAnswer
@@ -1646,10 +1647,18 @@ private impl View
             {
                 .rows.add(Row{section, i, y, metrics.lens_RowHeight})
                 y += metrics.lens_RowHeight
-                let entry = ref section.entries[i]
-                if not entry.about.isEmpty() and not entry.paint
+                let entry   = ref section.entries[i]
+                let command = .consoleTitle(entry)
+                let console = not command.isEmpty()
+                if .rowNote(entry, console).count and not entry.paint
                 {
-                    let width = Painter.measureString(entry.title, .entryTitleFont(entry)).width
+                    let font  = .entryTitleFont(entry, console)
+                    var width = Painter.measureString(console ? command : entry.title, font).width
+                    if console and not entry.signature.isEmpty()
+                    {
+                        width += metrics.hintLine_KeyGap + Painter.measureString(entry.signature, font).width
+                    }
+
                     .aboutTitleWidth = Math.max(.aboutTitleWidth, width)
                 }
             }
@@ -2413,10 +2422,10 @@ private impl View
         }
     }
 
-    mtd entryTitleFont(entry: *Entry)->*Font
+    mtd entryTitleFont(entry: *Entry, console: bool)->*Font
     {
         let size = .themeMetrics().lens_RowFontSize
-        return entry.monoTitle ? .theme().createDefaultFontFs(size - 1) : .theme().createDefaultFont(size)
+        return entry.monoTitle or console ? .theme().createDefaultFontFs(size - 1) : .theme().createDefaultFont(size)
     }
 
     // Every visible description starts at this column, including on rows with no shortcut.
@@ -2425,8 +2434,85 @@ private impl View
         let metrics = .themeMetrics()
         let left    = rect.x + metrics.lens_TextInset + metrics.lens_LeadWidth
         let width   = Math.max(rect.right() - metrics.lens_RowInset - metrics.lens_TextInset - left, 0)
-        let offset  = Math.clamp(.aboutTitleWidth + metrics.hintLine_GroupGap, width * 0.4, width * 0.55)
+        let offset  = Math.clamp(Math.ceil(.aboutTitleWidth) + 1 + metrics.hintLine_GroupGap, width * 0.4, width * (.results.prefix == .Action ? 0.65 : 0.55))
         return Math.round(left + offset)
+    }
+
+    // Returns the command line a row stands for after `>`, where the lens is a console: the stable
+    // name of its command, then its arguments. Returns an empty text everywhere else, and for a row
+    // that names no command or already spells one.
+    mtd consoleTitle(entry: *const Entry)->String
+    {
+        if .results.prefix != .Action or entry.monoTitle or entry.paint
+        {
+            return String{}
+        }
+
+        let id = entry.commandId() orelse entry.bindId.toString()
+        return isStableName(id) ? commandLineText(id, entry.arguments.toSlice()) : String{}
+    }
+
+    // Returns what a row says after its title: what it is for, or in the console the title its
+    // command has elsewhere when it says nothing more. A line with its arguments keeps the whole row.
+    mtd rowNote(entry: *const Entry, console: bool)->string
+    {
+        return console and entry.about.isEmpty() and entry.arguments.isEmpty() ? entry.title.toString() : entry.about.toString()
+    }
+
+    // Spreads the choices drawn as one control over rows in the console, one command to a row.
+    //
+    // Only the choices the query answers stay, unless it answers none and named their section.
+    mtd spreadConsoleChoices()
+    {
+        for section in .results.sections where section!.inline
+        {
+            var named = true
+            for ref entry in section.entries where .consoleTitle(entry).isEmpty()
+            {
+                named = false
+                break
+            }
+
+            if not named
+            {
+                continue
+            }
+
+            section.inline = false
+            var answers: u64
+            for ref entry in section.entries
+            {
+                entry.checkable = true
+                if .results.query.isEmpty()
+                {
+                    continue
+                }
+
+                let title   = match(.results.folded, entry.title)
+                let command = match(.results.folded, .consoleTitle(entry))
+                entry.answered = true
+                entry.score    = Math.max(title.matched ? title.score : 0, command.matched ? command.score : 0)
+                if entry.score >= ClearMatchScore
+                {
+                    answers += 1
+                }
+            }
+
+            if answers == 0
+            {
+                continue
+            }
+
+            var index = section.entries.count
+            while index > 0
+            {
+                index -= 1
+                if section.entries[index].score < ClearMatchScore
+                {
+                    section.entries.removeAtOrdered(index)
+                }
+            }
+        }
     }
 
     mtd paintEntryRow(painter: *Painter, rect: Math.Rectangle, entry: *Entry, chosen: bool, aboutLeft: f32)
@@ -2506,10 +2592,13 @@ private impl View
 
         // Keep the title clear of the shared description column wherever the description fits.
         let aboutRoom = trailing - metrics.hintLine_GroupGap - aboutLeft
-        let showAbout = not entry.about.isEmpty() and not entry.paint and aboutRoom > small.height * 6
+        let command   = .consoleTitle(entry)
+        let console   = not command.isEmpty()
+        let note      = .rowNote(entry, console)
+        let showAbout = note.count != 0 and not entry.paint and aboutRoom > small.height * 6
         let titleEnd  = showAbout ? aboutLeft - metrics.hintLine_GroupGap : trailing
         let titleRoom = Math.max(titleEnd - titleLeft, 0)
-        let font      = .entryTitleFont(entry)
+        let font      = .entryTitleFont(entry, console)
         let titleRect = Math.Rectangle{titleLeft, rect.y, titleRoom, rect.height}
         painter.pushClippingRect(titleRect)
 
@@ -2522,13 +2611,21 @@ private impl View
         }
         else
         {
-            let original      = entry.title.toString()
+            let original      = console ? command.toString() : entry.title.toString()
             var title         = original
             var spans         = entry.spans.toSlice()
             var matchedBytes  = original.count
             var spanTextBytes = original.count
             var fitted:  String
             var matches: Match
+            if console
+            {
+                matches = match(.results.folded, original)
+                spans   = matches.matched and
+                          matches.score >= ClearMatchScore and
+                          Latin1.trim(.results.query) != original ? matches.spans.toSlice() : []
+            }
+
             if entry.pathDetail and Painter.measureString(original, font).width > titleRoom
             {
                 fitted        = Painter.elideStringMiddle(original, font, titleRoom)
@@ -2556,13 +2653,21 @@ private impl View
             }
 
             painter.drawString(titleLeft, top, title, font, inkText)
+
+            // The arguments a command takes follow its name in the room it leaves.
+            if console and not entry.signature.isEmpty()
+            {
+                let start     = Painter.measureString(title, font).width + metrics.hintLine_KeyGap
+                let signature = fitText(entry.signature, font, titleRoom - start)
+                painter.drawString(titleLeft + start, top, signature, font, colors.faintText)
+            }
         }
 
         painter.popClippingRect()
 
         if showAbout
         {
-            let fitted = fitText(entry.about, small, aboutRoom)
+            let fitted = fitText(note, small, aboutRoom)
             discard paintTextLine(painter, aboutLeft, centerY, fitted, small, colors.faintText)
         }
     }
@@ -2700,7 +2805,8 @@ private impl View
     }
 }
 
-private const FooterPrefixes = [Prefix.Action, Prefix.File, Prefix.Line]
+// `:` needs no link: it goes to a line, and the row of the line says so as the number is typed.
+private const FooterPrefixes = [Prefix.Action, Prefix.File]
 
 // Returns what the queries of `prefix` look for, as the foot of the lens words it.
 private func prefixWords(prefix: Prefix)->string
@@ -2708,9 +2814,9 @@ private func prefixWords(prefix: Prefix)->string
     switch #complete prefix
     {
     case .None:   return ""
-    case .Line:   return strings().lens_Line
+    case .Line:   return ""
     case .File:   return strings().lens_Files
-    case .Action: return strings().lens_Actions
+    case .Action: return strings().lens_Console
     }
 }
 
@@ -2760,6 +2866,11 @@ private func addCommandEntry(section: *Section, id: WndId, title: string, state:
         .checkable  = state.updatedFields.has(.Checked)
         .critical   = state.updatedFields.has(.RenderingHint) and state.renderingHint.has(.Critical)
         .monoDetail = true
+        if not state.argumentHelp.isEmpty()
+        {
+            .signature = "…"
+        }
+
         if state.updatedFields.has(.Icon)
         {
             .glyph = state.icon
@@ -2965,9 +3076,29 @@ private const MaxRankScore = 1000000_s32
 
 private impl Command
 {
-    mtd const find(query: Query, title: string)->Match
+    mtd const find(query: Query, title: string, console: bool)->Match
     {
         var best = match(query, title, tolerateTypos: true)
+
+        // The name a tool or the command line uses finds its command as well: any clear part of it
+        // in the console, a dotted part in the search.
+        if console
+        {
+            var named = match(query, .commandId)
+            if named.matched and
+               named.score >= ClearMatchScore and
+               (not best.matched or named.score > best.score)
+            {
+                named.spans.clear()
+                best = #move named
+            }
+        }
+        else if not best.matched and namesCommand(query, .commandId)
+        {
+            best.matched = true
+            best.score   = 8500
+        }
+
         if query.runes.isEmpty() or not .aliases
         {
             return best
@@ -2993,6 +3124,22 @@ private impl Command
 
         return best
     }
+}
+
+// Reports whether `query` holds a part of the command name `id`, such as `file.back`.
+//
+// The dot sets a name apart from ordinary words, which many names contain.
+private func namesCommand(query: Query, id: string)->bool
+{
+    var text:   String
+    var dotted: bool
+    for one in query.runes
+    {
+        text.append(one.folded)
+        dotted = dotted or one.folded == '.'
+    }
+
+    return dotted and text.length > 1 and Utf8.indexOf(id, text, 0, .Latin1NoCase) != Swag.U64.Max
 }
 
 // Lens rows can bind contextual operations directly, such as selecting a search result.

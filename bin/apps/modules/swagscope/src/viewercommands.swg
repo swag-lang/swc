@@ -26,6 +26,8 @@ namespace ViewerCommands
     const PreviousFile      = "scope.previousFile"
     const NextFile          = "scope.nextFile"
     const OpenLink          = "scope.file.openLink"
+    const DocumentBack      = "scope.file.back"
+    const DocumentForward   = "scope.file.forward"
     const OpenDefault       = "scope.file.openDefault"
     const OpenWith          = "scope.file.openWith"
     const ExploreContents   = "scope.file.exploreContents"
@@ -370,8 +372,12 @@ impl ViewerWindow
                 }
 
                 window.lens.addCommandRows(section,
-                                           [ViewerCommands.Open, ViewerCommands.Explore, ViewerCommands.ReturnToExplorer, ViewerCommands.Print, ViewerCommands.Close],
+                                           [ViewerCommands.Open, ViewerCommands.Explore,
+                                            ViewerCommands.ReturnToExplorer, ViewerCommands.Print, ViewerCommands.Close],
                                            enabledOnly: true)
+
+                // A search names them at any time; at rest they take room only while they lead somewhere.
+                window.lens.addCommandRows(section, [ViewerCommands.DocumentBack, ViewerCommands.DocumentForward], enabledOnly: true)
             })
             .addRestSource(func|window = me|(results)
             {
@@ -399,6 +405,8 @@ impl ViewerWindow
                          inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.Explore, func()->string => appStrings().search_Browse)
             .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.Close, ViewerCommands.ReturnToExplorer, ViewerCommands.Reload, ViewerCommands.Print])
+            .addCommand(func()->string => appStrings().lens_File, ViewerCommands.DocumentBack, func()->string => appStrings().search_Back, menuFamily: func()->string => appStrings().lens_Find, menuSection: 3)
+            .addCommand(func()->string => appStrings().lens_File, ViewerCommands.DocumentForward, func()->string => appStrings().search_Forward, menuFamily: func()->string => appStrings().lens_Find, menuSection: 3)
             .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.PreviousFile, ViewerCommands.NextFile], menuSection: 1)
             .addCommands(func()->string => appStrings().lens_File,
                          [ViewerCommands.ComputeSha256, ViewerCommands.CancelSha256, ViewerCommands.CopySha256],
@@ -583,6 +591,7 @@ impl ViewerWindow
                     with let entry = viewers.addEntry(name, #move found)
                     {
                         .checked = choice.key == "archive"
+                        .glyph   = me.pluginIcon(plugin)
                         .id      = ViewerCommands.ChooseViewer
                         .arguments.add(Format.toString("--viewer=%", choice.key))
                     }
@@ -616,6 +625,7 @@ impl ViewerWindow
             with let entry = section.addEntry(name, #move found)
             {
                 .checked = index == me.activeChoiceIndex
+                .glyph   = me.pluginIcon(ref me.index.plugins[choice.pluginIndex])
                 .id      = ViewerCommands.ChooseViewer
                 .arguments.add(Format.toString("--viewer=%", choice.key))
             }
@@ -1469,7 +1479,7 @@ impl ViewerWindow
             name                 = texts.cmd_OpenLink
             icon                 = .commandGlyph(.OpenExternal)
             hidden               = not hasFile or exploring
-            evt.argumentHelp     = "Use --url with the web address from the document."
+            evt.argumentHelp     = "Use --url with the web address from the document, or --path with a file and an optional --section."
             evt.argumentRequired = true
 
         case ViewerCommands.ExploreContents:
@@ -1708,6 +1718,20 @@ impl ViewerWindow
             icon     = .commandGlyph(.ChevronRight)
             hidden   = not browsing
             disabled = browsing and not .explorer!.history.canGoForward()
+
+        case ViewerCommands.DocumentBack, ViewerCommands.DocumentForward:
+            let back = evt.id == ViewerCommands.DocumentBack
+            name         = back ? texts.cmd_DocumentBack : texts.cmd_DocumentForward
+            icon         = .commandGlyph(back ? .ChevronLeft : .ChevronRight)
+            hidden       = not hasFile or browsing
+            disabled     = not .canStepReading(back ? -1 : 1)
+            evt.shortcut = .keyShortcutName(back ? ViewerCommands.Back : ViewerCommands.Forward)
+            evt.updatedFields.add(.Shortcut)
+            if disabled
+            {
+                evt.reason = back ? texts.lens_NoEarlierPlace : texts.lens_NoLaterPlace
+                evt.updatedFields.add(.Reason)
+            }
 
         case ViewerCommands.Up:
             name     = texts.explore_Up
@@ -2356,6 +2380,18 @@ impl ViewerWindow
         case ViewerCommands.Print:
             .printCurrentView()
 
+        case ViewerCommands.Back where not .isExploring():
+            .stepReading(-1)
+
+        case ViewerCommands.Forward where not .isExploring():
+            .stepReading(1)
+
+        case ViewerCommands.DocumentBack:
+            .stepReading(-1)
+
+        case ViewerCommands.DocumentForward:
+            .stepReading(1)
+
         case ViewerCommands.PreviousFile:
             .navigate(-1)
 
@@ -2967,7 +3003,7 @@ private struct PlaceSectionOptions { section: ViewerHomePlaceGroup }
 private struct PinPlaceOptions { path: String, position: u64 }
 private struct QueryOptions { query: String }
 private struct CriterionOptions { criterion: String }
-private struct LinkOptions { url: String }
+private struct LinkOptions { url, path, section: String }
 private struct RecentRetentionOptions { enabled: bool }
 private struct ViewerOptions { viewer: String }
 private struct OffsetOptions { offset, length: u64 }
@@ -3052,6 +3088,10 @@ impl ViewerWindow
             if Env.isWebUrl(options.url)
             {
                 discard Env.openUrl(options.url)
+            }
+            else if File.exists(options.path)
+            {
+                .followDocumentLink(options.path, options.section)
             }
 
         case ViewerCommands.SearchBelow:

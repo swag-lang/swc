@@ -12,6 +12,8 @@ struct AppStrings
     location_PathHint:          string = "Enter a folder or volume path."
     help_ExploreContents:       string = "Show what the file holds, such as icons, pictures or attachments, as files to open."
     help_ReadDocument:          string = "Go back to reading the document whose contents are shown."
+    help_LinkBack:              string = "Return to the place left in this document, then to the document a link came from."
+    help_LinkForward:           string = "Go again to the place or the document the last return left."
     help_ReturnToExplorer:      string = "Show the folder in Explorer again and restore the previous listing when available."
     tab_New:                    string = "New Tab"
     tab_NewGrid:                string = "New Grid Tab"
@@ -107,6 +109,8 @@ struct AppStrings
     scene_AlignFailed:          string = "The recordings could not be aligned from their sound."
 
     // Alternative phrases for command discovery; semicolons separate complete phrases.
+    search_Back:       string = "go back;previous document;return;navigation history"
+    search_Forward:    string = "go forward;next document;navigation history"
     search_Open:       string = "open movie;open video;open image"
     search_Browse:     string = "browse library;browse folder;media library"
     search_FullScreen: string = "cinema;fullscreen"
@@ -509,6 +513,10 @@ struct AppStrings
     lens_NoFileIndex:              string = "No file index available"
     lens_InFile:                   string = "In This File"     // Lens section listing the lines of the open file that hold the query.
     menu_ThisFile:                 string = "This File"        // Command menu submenu of the actions on the open file's path and history entry.
+    lens_NoEarlierPlace:           string = "No place to go back to"
+    lens_NoLaterPlace:             string = "No place to go forward to"
+    cmd_DocumentBack:              string = "Back to Previous Place"
+    cmd_DocumentForward:           string = "Forward to Next Place"
     cmd_OpenLink:                  string = "Open Document Link"
     cmd_GoToStructure:             string = "Go to Structure Entry"
     cmd_GoToLine:                  string = "Go to Line…"

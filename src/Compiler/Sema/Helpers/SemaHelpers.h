@@ -35,6 +35,10 @@ namespace SemaHelpers
     // Remove from a body frame the attributes that belong to the function itself, so that
     // declarations nested in its body choose their own.
     void keepFunctionAttributesOutOfBody(AttributeList& bodyAttributes);
+
+    // Remove from the frame of a struct body the attributes that describe the struct as a
+    // whole, so that the types its fields declare do not receive them.
+    void keepStructAttributesOutOfBody(AttributeList& bodyAttributes);
     bool isVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef);
 
     // The declaration under any attribute lists written in front of it.

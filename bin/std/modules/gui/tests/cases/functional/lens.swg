@@ -1314,3 +1314,26 @@ enum LensSortMode
     let report = Lens.HandleReport.audit(CommandLine.argumentViews(names.toSlice()).toSlice())
     Swag.require(report[0].handle == "zoom" and report[2].handle == "reset")
 }
+
+// `>` is a console: a part of a stable name finds its command and `Tab` writes the whole name,
+// while a plain search reads titles alone.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 560)
+    let lens = lensSetup(ref host)
+    lens.open(">lens.sa")
+    Swag.require(lens.chosenEntry()!.commandId() == LensSave)
+    Swag.require(lens.completeCommandLine())
+    Swag.require(Latin1.trim(lens.query()) == Format.toString(">%", LensSave))
+    Swag.require(lens.chosenEntry()!.commandId() == LensSave)
+
+    lens.setQuery("test")
+    for section in lens.results.sections
+    {
+        for ref entry in section!.entries
+        {
+            Swag.require(entry.commandId() != LensSave)
+        }
+    }
+}

@@ -17,7 +17,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .thumbnail    = ref loadThumbnail
         .smokeFixture = "xlsx/sample.xlsx"
-        .addSelectors(".xlsx")
+        .addSelectors(".xlsx;.xlsm;.xltx;.xltm")
     }
 
     return result

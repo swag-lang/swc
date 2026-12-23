@@ -157,7 +157,7 @@ impl IWnd for SplitterCtrl
                 if it.label
                 {
                     var labelRect = paneRect
-                    labelRect.height = Math.max(Math.min(.titleSize, paneRect.height), 0)
+                    labelRect.height = Math.clamp(.titleSize, 0, paneRect.height)
                     it.label.setPosition(labelRect)
 
                     paneRect.y      += labelRect.height
@@ -175,7 +175,7 @@ impl IWnd for SplitterCtrl
                 if it.label
                 {
                     var labelRect = paneRect
-                    labelRect.width = Math.max(Math.min(.titleSize, paneRect.width), 0)
+                    labelRect.width = Math.clamp(.titleSize, 0, paneRect.width)
                     it.label.setPosition(labelRect)
 
                     paneRect.x     += labelRect.width

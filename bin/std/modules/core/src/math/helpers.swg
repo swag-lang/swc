@@ -9,6 +9,10 @@ using Swag
 #[ConstExpr, Inline]
 func clamp!{T}(x, low, up: T)->T => Swag.max(Swag.min(x, up), low)
 
+// Returns the middle one of `x`, `y`, and `z`.
+#[ConstExpr, Inline]
+func median!{T}(x, y, z: T)->T => Swag.max(Swag.min(x, y), Swag.min(Swag.max(x, y), z))
+
 #[ConstExpr, Inline]
 {
     // Returns the smaller of `x` and `y`.
@@ -98,9 +102,19 @@ func nativeToLittleEndian!{T}(x: T)->T
 #[ConstExpr, Inline]
 func readBigEndian!{T}(source: [*] const u8)->T => bigEndianToNative(cast([*] const T, source)[0])
 
+// Reads the big-endian integer of type `T` at byte `offset` of `bytes`, which must hold all of it.
+#[ConstExpr, Inline]
+func readBigEndian!{T}(bytes: [..] const u8, offset: u64)->T
+    => readBigEndian!{T}(bytes[offset until offset + #sizeof(T)].buffer)
+
 // Reads the little-endian integer of type `T` stored at `source`, which needs no alignment.
 #[ConstExpr, Inline]
 func readLittleEndian!{T}(source: [*] const u8)->T => littleEndianToNative(cast([*] const T, source)[0])
+
+// Reads the little-endian integer of type `T` at byte `offset` of `bytes`, which must hold all of it.
+#[ConstExpr, Inline]
+func readLittleEndian!{T}(bytes: [..] const u8, offset: u64)->T
+    => readLittleEndian!{T}(bytes[offset until offset + #sizeof(T)].buffer)
 
 // Stores `value` at `target` as a big-endian integer. `target` needs no alignment.
 #[ConstExpr, Inline]

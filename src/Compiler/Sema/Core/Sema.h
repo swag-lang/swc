@@ -92,8 +92,12 @@ struct SemaEscapeInfo
     // accessor's final returned-payload projection decides whether each one detached it.
     SmallVector4<SemaEscapeDetachedPayloadField> detachedOwnedPayloadFields;
 
-    // Lexical depth of the storage backing a Materialized borrow (0 = unknown).
+    // Lexical depth of the storage backing a Materialized or Temporary borrow (0 = unknown).
     uint32_t sourceScopeDepth = 0;
+
+    // The expansion that evaluated a Temporary as its argument. The temporary outlives the
+    // expansion, so code the expansion runs, a loop body included, can name it.
+    AstNodeRef sourceExpansionRef = AstNodeRef::invalid();
 
     // This borrow refers to an owned allocation, not the owner's storage.
     // Its normal release must not imply that the callee frees a passed parameter.
@@ -671,7 +675,8 @@ public:
     Result waitSemaCompleted(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitSemaCompletedOptional(const Symbol* symbol, const SourceCodeRef& codeRef, bool& outReleased);
     Result waitPostCopyDecided(TypeRef typeRef, const SourceCodeRef& codeRef);
-    void   releaseOptionalWait() { optionalWaitReleased_ = true; }
+    void   releaseOptionalWait();
+    bool   isOptionalWaitReleased(const Symbol* symbol) const;
     Result waitCodeGenPreSolved(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitCodeGenCompleted(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitDeclared(const Symbol* symbol, const SourceCodeRef& codeRef);
@@ -679,6 +684,8 @@ public:
     Result waitConstraintsResolved(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitSemaCompleted(const TypeInfo* type, AstNodeRef nodeRef);
     Result waitTypeInfoGeneration(std::atomic<uint64_t>& owner, uint64_t generation, AstNodeRef nodeRef);
+
+    bool hasExcludedWaitRetries() const { return !excludedWaitRetries_.empty(); }
 
     // A candidate that a compiler condition excludes after lookup ends its wait at once. The
     // node then resolves its name again; a second wait on that symbol is a stale reference.
@@ -802,7 +809,7 @@ private:
     std::optional<std::unordered_map<const SymbolVariable*, uint32_t>> variableScopeDepths_;
     std::vector<EscapeBranchState>                                     escapeBranchStack_;
     std::vector<const Symbol*>                                         excludedWaitRetries_;
-    bool                                                               optionalWaitReleased_ = false;
+    std::vector<const Symbol*>                                         releasedOptionalWaits_;
 
     AstVisit visit_;
 

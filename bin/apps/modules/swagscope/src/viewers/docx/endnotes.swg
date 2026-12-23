@@ -41,6 +41,7 @@ private struct EndnoteReader
     strike:          bool
     skipEndnote:     bool
     limited:         bool
+    equation:        EquationReader
 }
 
 private impl EndnoteReader
@@ -172,6 +173,26 @@ impl EndnoteCatalog
 
         while scan.next(ref token)
         {
+            if reader.equation.active()
+            {
+                if reader.equation.read(ref token)
+                {
+                    reader.appendInline(reader.equation.html())
+                    reader.limited = reader.limited or reader.equation.limited
+                }
+
+                continue
+            }
+
+            if reader.inEndnote and
+               reader.inParagraph and
+               not reader.inRunProperties and
+               opensEquation(ref token)
+            {
+                reader.equation.begin(ref token)
+                continue
+            }
+
             if token.kind == .Start
             {
                 if not sawRoot

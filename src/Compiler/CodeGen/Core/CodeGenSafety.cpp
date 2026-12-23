@@ -916,6 +916,10 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
     codeGen.valueBorrowSites.clear();
     codeGen.returnStorageBorrowChecked = false;
     codeGen.needsValueBorrowRuntime    = hasValueBorrowSafety(codeGen);
+    codeGen.valueBorrowValueScopeRefs  = {};
+    codeGen.valueBorrowExpressionRefs  = {};
+    if (!codeGen.compiler().mayUseValueBorrowSafety())
+        return;
 
     RefSet<AstNodeRef> visited;
     StorageExposure    exposure;
@@ -1113,8 +1117,6 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
             pending.push_back({child, bodyEnabled});
     }
 
-    codeGen.valueBorrowValueScopeRefs = {};
-    codeGen.valueBorrowExpressionRefs = {};
     for (const CodeGen::ValueBorrowSite& site : codeGen.valueBorrowSites)
     {
         if (!site.addressHome && site.scopeRef.isValid())

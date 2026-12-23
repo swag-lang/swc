@@ -154,7 +154,7 @@ impl SymbolReader
     // Decodes a value below `limit` in as few bits as its distribution allows.
     mtd bounded(limit: u32)->u32
     {
-        let width = 32 - Swag.leadingZeros(limit)
+        let width = Math.bitWidth(limit)
         let short = (1_u32 << width) - limit
         let value = .literal(width - 1)
         return value < short ? value : (value << 1) - short + cast(u32, .half())

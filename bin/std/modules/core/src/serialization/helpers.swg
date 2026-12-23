@@ -192,12 +192,6 @@ internal func xmlForbiddenByteOffset(bytes: [..] const u8)->u64
     return offset
 }
 
-// Computes a signed integer's magnitude, including the minimum s64.
-internal func decimalMagnitude(value: s64)->u64
-{
-    return value < 0 ? cast(u64, -(value + 1)) + 1 : cast(u64, value)
-}
-
 internal func appendDecimal(output: *ConcatBuffer, value: u64, negative = false)
 {
     var buffer: [20] u8
@@ -208,7 +202,7 @@ internal func appendDecimal(output: *ConcatBuffer, value: u64, negative = false)
 
 internal func appendDecimal(output: *ConcatBuffer, value: s64)
 {
-    appendDecimal(output, decimalMagnitude(value), value < 0)
+    appendDecimal(output, Math.magnitude(value), value < 0)
 }
 
 private func writeDecimalValue!{T}(end: [*] u8, value: T)->[*] u8
@@ -216,7 +210,7 @@ private func writeDecimalValue!{T}(end: [*] u8, value: T)->[*] u8
     #static if T == s8 or T == s16 or T == s32 or T == s64
     {
         let signed = cast(s64, value)
-        return StrConv.writeAsciiDecimal(end, decimalMagnitude(signed), signed < 0)
+        return StrConv.writeAsciiDecimal(end, Math.magnitude(signed), signed < 0)
     }
     else
     {

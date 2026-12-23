@@ -9,7 +9,7 @@ const GlbBinChunk        = 0x004E4942_u32     // "BIN\0"
 const GlbHeaderSize      = 12_u64
 const GlbChunkHeaderSize = 8_u64
 
-func isGlb(bytes: [..] const u8)->bool => bytes.count >= 4 and readU32(bytes, 0) == GlbMagic
+func isGlb(bytes: [..] const u8)->bool => bytes.count >= 4 and readLittleEndian!{u32}(bytes, 0) == GlbMagic
 
 // The payload of a chunk, relative to the beginning of its container.
 struct GlbRange
@@ -43,13 +43,13 @@ func readGlbLayout(size: u64, read: func||(u64, [..] u8)->bool fail)->GlbLayout 
         fail invalidError("GLB file has an invalid signature")
     }
 
-    let version = readU32(head, 4)
+    let version = readLittleEndian!{u32}(head, 4)
     if version != 2
     {
         fail unsupportedError("GLB version % is not supported", version)
     }
 
-    let length = cast(u64, readU32(head, 8))
+    let length = cast(u64, readLittleEndian!{u32}(head, 8))
     if length > size or length < GlbHeaderSize + GlbChunkHeaderSize
     {
         fail invalidError("GLB header declares % bytes but the file holds %", length, size)
@@ -66,8 +66,8 @@ func readGlbLayout(size: u64, read: func||(u64, [..] u8)->bool fail)->GlbLayout 
         }
 
         let dataOffset = offset + GlbChunkHeaderSize
-        let dataLength = cast(u64, readU32(chunk, 0))
-        let kind       = readU32(chunk, 4)
+        let dataLength = cast(u64, readLittleEndian!{u32}(chunk, 0))
+        let kind       = readLittleEndian!{u32}(chunk, 4)
         if dataLength > length - dataOffset
         {
             fail invalidError("GLB chunk at byte % extends past the end of the file", offset)

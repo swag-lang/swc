@@ -904,6 +904,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   in the video, PDF and compression workloads. Merged calls then reported the source line of the
   retained copy. Requiring one source location for each merged call left 53,376 and 49,248 bytes,
   so the pass was dropped.
+- Shared lifecycle calls. A struct whose lifecycle makes at least three calls now runs through its
+  generated wrapper, and constant arrays of more than four elements run in a counted loop. With
+  the earlier stack-frame change, the same sources give Linux Release images of 15,398,424 bytes
+  for Swag Vault (from 15,854,144), 23,624,064 for Swag Capture (from 24,508,312) and 49,372,816
+  for Swag Scope (from 51,932,288). Each call keeps its source line. What remains is one call per
+  live local at each exit, and the error-frame calls around it.
 - Next: share cleanup between sites only when the live actions match and every triggering source
   location remains visible in runtime stack traces. Check the cleanup and source-location records
   together. The runtime can report source locations even when full debug information is disabled.
@@ -942,11 +948,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   0.703x paired CPU when the prefix aligns all three. Aligning only the destination
   leaves the time flat. Preserve the runtime alias checks and compare scalar, aligned,
   and mixed-phase inputs before enabling the prefix.
-- Next. Widen elementwise results as well as sums. Storing bytes into `u32` elements takes 2.9x
-  the time of Clang and the weighted sum of interleaved RGB bytes 4x that of GCC, both over
-  65,536 elements: the first needs stores wider than the loads, the second loads three elements
-  apart. The sums of squared differences, of `u32` into `u64` and of `u16` products into `u64`
-  in `native/optimizer/widened_sums.swg` still run scalar.
+- Next. Add remainders by a constant into a wider sum on lanes: `sum += value % 1000` with a
+  `u64` sum computes the remainder in 64 bits and stays scalar. The sums of squared differences,
+  of `u32` into `u64` and of `u16` products into `u64` in `native/optimizer/widened_sums.swg`
+  still run scalar.
 - Done when: the byte kernel's remaining gap is measured or removed, and supported additional
   reduction widths and conversions vectorize with proven memory behavior and scalar-equivalent
   results across short lengths, tails, and overlap.

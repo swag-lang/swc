@@ -146,7 +146,8 @@ private func readFunctionNumbers(parser: *PdfParser, node: u32, target: [..] f64
     return true
 }
 
-private func functionSample(data: [..] const u8, index: u64, bits: u32)->u32
+// Returns the `bits`-wide sample at `index` of a table packed most significant bit first.
+internal func functionSample(data: [..] const u8, index: u64, bits: u32)->u32
 {
     let start  = index * bits
     let prefix = start % 8

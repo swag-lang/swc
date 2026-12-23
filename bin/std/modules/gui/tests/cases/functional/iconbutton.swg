@@ -58,6 +58,31 @@ func iconButtonHeadlessReset()
     Swag.require(choice.isChecked and host.renderSettled().pixelColor(x, y) == selected)
 }
 
+// A wide icon beside a label shrinks to the room of the button instead of overflowing it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(120, 60)
+    defer host.shutdown()
+
+    let button = IconButton.create(ref host.root, {}, {40, 10, 40, 40})
+    button.padding = {}
+    button.setText(".")
+    button.setIconSize(80, 20)
+
+    var painted: Math.Rectangle
+    let output = ref painted
+    button.setIconPainter(func|output|(_, _, rect, _) { deref output = rect })
+    for position in [IconButtonTextPosition.Left, .Right]
+    {
+        painted = {}
+        button.setTextPosition(position)
+        host.pump()
+        discard host.renderSettled()
+        Swag.require(painted.width > 0 and painted.x >= 0 and painted.right() <= 40)
+    }
+}
+
 // A quiet icon button reflows when a menu arrow is added.
 #test
 {

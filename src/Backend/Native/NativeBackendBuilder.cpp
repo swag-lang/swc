@@ -2060,6 +2060,11 @@ Result NativeBackendBuilder::prepareBackend(std::vector<SymbolFunction*>* outJit
             std::vector<uint64_t>().swap(codeGenEstimates);
             constantScan.callDependencies = SmallVector<SymbolFunction*>{};
 
+            // Lowering is over, so no later job reads the scratch each worker sized for its largest
+            // function. A test run lowers through the JIT and keeps its workers.
+            if (preparesArtifact)
+                ctx_.global().jobMgr().retireWorkers();
+
             bool ignoredCallersDiscarded = false;
             if (discardIgnoredCallers(*this, functions))
             {

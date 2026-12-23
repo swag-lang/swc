@@ -69,6 +69,11 @@ struct SemaEscapeDeferredCheck
     const SymbolVariable* selectedReturnField = nullptr;
     TypeRef               selectedCarrierType = TypeRef::invalid();
 
+    // The borrowed temporary and where it is still alive, as in SemaEscapeInfo.
+    AstNodeRef sourceRef          = AstNodeRef::invalid();
+    AstNodeRef sourceExpansionRef = AstNodeRef::invalid();
+    uint32_t   sourceScopeDepth   = 0;
+
     // Variable identity for provenance matching; symName supplies diagnostic text.
     const SymbolVariable* borrowedVar = nullptr;
     DiagnosticId          diagId      = {};
@@ -95,6 +100,10 @@ struct SemaEscapeDeferredCheck
     const SymbolVariable*               borrowedPayloadField    = nullptr;
     const SymbolVariable*               receiverProjectionField = nullptr;
     SmallVector4<const SymbolVariable*> detachedPayloadFields;
+
+    // The field of 'borrowedVar' the call was made on. Changing another field leaves the view.
+    const SymbolVariable* argumentField = nullptr;
+
     Utf8                                valueName;
 };
 

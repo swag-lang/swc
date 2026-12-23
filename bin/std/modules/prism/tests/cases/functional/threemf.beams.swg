@@ -50,21 +50,25 @@ func isUnder(volume, exact: f32)->bool => volume < exact and volume > exact * 0.
 // end. Radii default to those of the lattice, then to the first one.
 #test
 {
-    let pi  = Math.ConstF32.Pi
-    let one = ref (expect loadLattice("cap=\"butt\"", "<b:beams><b:beam v1=\"0\" v2=\"1\"/></b:beams>")).meshes[0].primitives[0]
+    let pi   = Math.ConstF32.Pi
+    let butt = expect loadLattice("cap=\"butt\"", "<b:beams><b:beam v1=\"0\" v2=\"1\"/></b:beams>")
+    let one  = ref butt.meshes[0].primitives[0]
     Swag.require(isUnder(enclosedVolume(one), 10 * pi) and one.material == NoMaterial)
     Swag.require(Math.abs(one.bounds().min.x) < 1e-5 and
                  Math.abs(one.bounds().max.x - 10) < 1e-5 and
                  Math.abs(one.bounds().max.y - 1) < 1e-5)
 
-    let round = ref (expect loadLattice("", "<b:beams><b:beam v1=\"0\" v2=\"2\" r1=\"2\"/></b:beams>")).meshes[0].primitives[0]
+    let tapered = expect loadLattice("", "<b:beams><b:beam v1=\"0\" v2=\"2\" r1=\"2\"/></b:beams>")
+    let round   = ref tapered.meshes[0].primitives[0]
     Swag.require(isUnder(enclosedVolume(round), pi * 4 * 10 + pi * 32 / 3) and Math.abs(round.bounds().max.y - 12) < 1e-5)
 
     // The sphere at the wide end shows inside too, and the one at the thin end is half hidden.
-    let ends   = "<b:beams><b:beam v1=\"0\" v2=\"1\" r1=\"3\" r2=\"1\" cap1=\"%\" cap2=\"%\"/></b:beams>"
-    let halves = ref (expect loadLattice("", Format.toString(ends, "hemisphere", "hemisphere"))).meshes[0].primitives[0]
-    let whole  = ref (expect loadLattice("", Format.toString(ends, "sphere", "sphere"))).meshes[0].primitives[0]
-    let cone   = pi / 3 * 10 * (9 + 3 + 1)
+    let ends       = "<b:beams><b:beam v1=\"0\" v2=\"1\" r1=\"3\" r2=\"1\" cap1=\"%\" cap2=\"%\"/></b:beams>"
+    let halfCapped = expect loadLattice("", Format.toString(ends, "hemisphere", "hemisphere"))
+    let halves     = ref halfCapped.meshes[0].primitives[0]
+    let capped     = expect loadLattice("", Format.toString(ends, "sphere", "sphere"))
+    let whole      = ref capped.meshes[0].primitives[0]
+    let cone       = pi / 3 * 10 * (9 + 3 + 1)
     Swag.require(isUnder(enclosedVolume(halves), cone + pi * 2 / 3 * 28))
     Swag.require(isUnder(enclosedVolume(whole) - enclosedVolume(halves), pi * 18))
 }

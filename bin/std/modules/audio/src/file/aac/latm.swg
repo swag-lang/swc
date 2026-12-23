@@ -87,19 +87,27 @@ func matchesLatmFileHeader(bytes: [..] const u8)->bool
 // the sound ends where the configuration changes or an element is cut.
 func openLatmFile(path: string)->SoundFile fail
 {
-    var source    = try ByteSource.openFile(path)
-    let fileBytes = source.size()
+    var source     = try ByteSource.openFile(path)
+    let fileBytes  = source.size()
     var packets: Array!{SoundPacket}
     var config:  Array!{u8}
     var shape:   ElementaryFrame
-    var offset    = 0_u64
-    while fileBytes - offset > LoasHeaderBytes
+    var offset     = 0_u64
+    var incomplete = false
+    while offset < fileBytes
     {
+        if fileBytes - offset <= LoasHeaderBytes
+        {
+            incomplete = true
+            break
+        }
+
         try source.seek(offset)
         let bytes = try source.peek(Math.min(LoasProbeBytes, fileBytes - offset))
         let frame = try latmElementaryFrame(bytes)
         if frame.byteSize > fileBytes - offset
         {
+            incomplete = true
             break
         }
 
@@ -110,6 +118,7 @@ func openLatmFile(path: string)->SoundFile fail
         }
         else if frame.sampleRate and (frame.sampleRate != shape.sampleRate or frame.channels != shape.channels)
         {
+            incomplete = true
             break
         }
 
@@ -124,11 +133,13 @@ func openLatmFile(path: string)->SoundFile fail
 
     source.close()
     let frameCount = packets.count * shape.sampleFrames
-    return try SoundFile.openPacketStream(path,
-                                          .AacLatm,
-                                          shape.sampleRate,
-                                          shape.channels,
-                                          frameCount,
-                                          packets.toSlice(),
-                                          config.toSlice())
+    var result     = try SoundFile.openPacketStream(path,
+                                                    .AacLatm,
+                                                    shape.sampleRate,
+                                                    shape.channels,
+                                                    frameCount,
+                                                    packets.toSlice(),
+                                                    config.toSlice())
+    result.incomplete = incomplete
+    return result
 }

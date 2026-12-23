@@ -36,23 +36,6 @@ internal struct PropFieldValue
 
 internal impl PropFieldValue
 {
-    // True for the types the grid can snapshot/restore safely: dynamic String (by content) or
-    // any POD value (native/enum/bool/color/vector/POD struct/static array of POD).
-    func canSnapshot(type: maybe typeinfo)->bool
-    {
-        if not type
-        {
-            return false
-        }
-
-        if type == Core.String
-        {
-            return true
-        }
-
-        return Reflection.isPod(type)
-    }
-
     // Snapshot the current value of 'item' across all its edited instances. Leaves the value
     // invalid for rows that cannot be snapshotted.
     mtd capture(prop: *Properties, item: *PropertiesItem)
@@ -65,12 +48,7 @@ internal impl PropFieldValue
         .bytes.clear()
         .strings.clear()
 
-        if not item.data or not item.type
-        {
-            return
-        }
-
-        if not canSnapshot(item.type)
+        if not item.data or not item.type or not Properties.canHaveDefault(item.type)
         {
             return
         }

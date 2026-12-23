@@ -108,6 +108,7 @@ public struct Voice
         decodedBuffers:    [NumDecodedBuffers] Array!{u8}     // Decoded buffers rotated while streaming.
         decodedBufferIdx:  u32                 // Buffer the mixing thread reads next.
         streamPacketIdx:   u64                 // Next compressed packet in playback order.
+        packetCodecEnd:    u64                 // First packet that `packetCodec` is not set up for.
         seekDiscardFrames: u32                 // Leading decoded frames omitted after a seek.
         decodedCapacity:   u64                 // Bytes each decoded buffer holds, enough for the largest packet.
 

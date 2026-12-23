@@ -18,8 +18,8 @@ struct MountPrivacy
         privateMode: bool       // Whether consumers must suppress persistent records.
     }
 
-    #[Swag.Owns]
-    internal reader: maybe *MountPrivacyReader
+    // Shared with every copy, so that they retain the terminal state without the source files.
+    internal reader: Shared!{MountPrivacyReader}
 }
 
 // Owns one process-local publication of a mount's retention policy in shared memory.
@@ -38,11 +38,23 @@ struct MountPrivacyPublisher
     }
 }
 
+// Owns a read view of a live publication.
+#[Swag.NoCopy]
 internal struct MountPrivacyReader
 {
-    references: s32 = 1
-    handle:     maybe [*] const void
-    data:       maybe *MountPrivacyData
+    handle: maybe [*] const void
+    data:   maybe *MountPrivacyData
+}
+
+private impl MountPrivacyReader
+{
+    mtd opDrop()
+    {
+        if .data
+        {
+            closeMountPrivacyReaderNative(me)
+        }
+    }
 }
 
 internal struct MountPrivacyData
@@ -142,7 +154,8 @@ impl MountPrivacy
         let previousInstance   = .instance
         let previousActivation = .activation
         let previousPrivate    = .privateMode
-        let readable           = .reader ? readMountPrivacyData(unwrap .reader.data, me) : readMountPrivacyNative(.channel, me)
+        let reader             = .reader.get()
+        let readable           = reader ? readMountPrivacyData(unwrap reader.data, me) : readMountPrivacyNative(.channel, me)
         if not readable
         {
             .privateMode = true
@@ -151,27 +164,6 @@ impl MountPrivacy
         return .instance != previousInstance or
                .activation != previousActivation or
                .privateMode != previousPrivate
-    }
-
-    // Shares the live read view, so copies retain terminal state without retaining source files.
-    mtd opPostCopy()
-    {
-        if .reader
-        {
-            Atomic.add(ref .reader.references, 1)
-        }
-    }
-
-    // Releases this snapshot's shared view.
-    mtd opDrop()
-    {
-        if .reader and Atomic.add(ref .reader.references, -1) == 1
-        {
-            closeMountPrivacyReaderNative(.reader)
-            Memory.delete(.reader)
-        }
-
-        .reader = null
     }
 }
 

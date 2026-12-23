@@ -2848,6 +2848,9 @@ impl Wnd
         return surface.app.keyboardFocusWnd == .focusTarget()
     }
 
+    // Reports whether a caption underlines its access key.
+    internal mtd showsAccessKeys()->bool => .surface?.accessKeysVisible orelse false
+
     // Reports whether this window must show the keyboard focus.
     //
     // Keyboard navigation shows the ring. A pointer press hides it and clears any remembered
@@ -3490,10 +3493,7 @@ impl Wnd
     // Offers persistent-state serialization to this window, then recursively to children if declined.
     mtd serializeState(ser: *Serialization.Serializer) fail
     {
-        var evt: SerializeStateEvent
-        evt.accepted   = false
-        evt.serializer = ser
-        evt.target     = me
+        var evt = SerializeStateEvent{base: {target: me}, serializer: ser}
         .processEvent(ref evt)
 
         if not evt.accepted

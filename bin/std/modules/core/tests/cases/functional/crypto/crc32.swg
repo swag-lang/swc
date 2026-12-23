@@ -44,16 +44,6 @@ func assertCrc32(buffer: [..] const u8, seed: u32 = 0)
     Swag.require(crc.value() == expected)
 }
 
-func fillCrc32Pattern(buffer: [..] u8)
-{
-    var i = 0_u64
-    while i < buffer.count
-    {
-        buffer[i] = cast(u8, ((i * 73 + 19) & 0xFF))
-        i         += 1
-    }
-}
-
 #test
 {
     Swag.require(Hash.Crc32.compute("") == 0_u32)
@@ -71,7 +61,7 @@ func fillCrc32Pattern(buffer: [..] u8)
     Swag.require(crc.value() == 0_u32)
 
     var data: [257] u8
-    fillCrc32Pattern(data)
+    fillBytePattern(data, 73, 19)
 
     for length in 130
     {
@@ -112,7 +102,7 @@ func fillCrc32Pattern(buffer: [..] u8)
 {
     let seed = 0x1234_5678_u32
     var data: [4391] u8
-    fillCrc32Pattern(data)
+    fillBytePattern(data, 73, 19)
 
     const Sizes = [383, 384, 385, 447, 448, 449, 767, 768, 769, 1023, 1024, 1025,
                    1151, 1152, 1153, 2048, 2063, 4095, 4096, 4097, 4351, 4352, 4353]

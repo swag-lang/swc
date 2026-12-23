@@ -150,38 +150,10 @@ namespace
         return type.isPointerOrReference() || type.isAnyString() || type.isSlice();
     }
 
-    bool temporaryResultCanHoldBorrow(CodeGen& codeGen, TypeRef resultTypeRef, AstNodeRef rootRef)
-    {
-        if (resultTypeRef.isInvalid())
-            return false;
-        if (isTemporaryBorrowView(codeGen, resultTypeRef))
-            return true;
-
-        const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), resultTypeRef);
-        // A dynamic descriptor can retain the operand's storage after conversion.
-        if (type.isAny() || type.isInterface())
-            return true;
-        if (!type.isStructOrAggregateStruct() && !type.isArray() && !type.isAggregateArray())
-            return false;
-
-        // A view can be stored in a field or array element before the outer
-        // expression stores the composite. Keep the owner available in that case.
-        for (size_t up = 0;; ++up)
-        {
-            const AstNodeRef ref = codeGen.enclosingNodeRef(up);
-            if (ref.isInvalid() || ref == rootRef)
-                return false;
-            const TypeRef storedTypeRef = codeGen.sema().viewStored(ref, SemaNodeViewPartE::Type).typeRef();
-            if (isTemporaryBorrowView(codeGen, storedTypeRef) || isTemporaryBorrowView(codeGen, codeGen.viewType(ref).typeRef()))
-                return true;
-        }
-    }
-
     // How a node that skips some of its operands constrains the temporaries of one of them.
     enum class LazyTemporary : uint8_t
     {
-        Unconstrained, // The node runs all its operands.
-        Forwarded,     // The operand always runs, and its value may leave the node while it borrows the temporaries.
+        Unconstrained, // The operand always runs.
         OperandEnd,    // The node keeps nothing of the temporaries and drops them once it has read the operand.
         Conditional,   // The operand may be skipped, and its value may still borrow the temporaries.
     };
@@ -212,14 +184,14 @@ namespace
 
             case AstNodeId::NullCoalescingExpr:
                 if (isOperand(parent.cast<AstNullCoalescingExpr>().nodeLeftRef))
-                    return LazyTemporary::Forwarded;
+                    return LazyTemporary::Unconstrained;
                 return selectsScalar() ? LazyTemporary::OperandEnd : LazyTemporary::Conditional;
 
             case AstNodeId::OptionalChainExpr:
             {
                 // Everything before the first null exit runs whatever the chain finds.
                 const auto* state = codeGen.safeNodePayload<OptionalChainCodeGenPayload>(parentRef);
-                return state && !state->hasExit ? LazyTemporary::Forwarded : LazyTemporary::Conditional;
+                return state && !state->hasExit ? LazyTemporary::Unconstrained : LazyTemporary::Conditional;
             }
 
             case AstNodeId::ErrorManagementExpr:
@@ -229,29 +201,6 @@ namespace
             default:
                 return LazyTemporary::Unconstrained;
         }
-    }
-
-    AstNodeRef temporaryDropStoredValue(CodeGen& codeGen, AstNodeRef nodeRef)
-    {
-        const AstNode& node = codeGen.node(nodeRef);
-        if (const auto* decl = node.safeCast<AstSingleVarDecl>())
-            return decl->nodeInitRef;
-        if (const auto* decl = node.safeCast<AstMultiVarDecl>())
-            return decl->nodeInitRef;
-        if (const auto* assign = node.safeCast<AstAssignStmt>())
-        {
-            // An assignment operator borrows the value for its call only, like any argument.
-            const auto* payload = codeGen.sema().semaPayload<AssignSpecOpPayload>(nodeRef);
-            if (payload && payload->calledFn)
-                return AstNodeRef::invalid();
-
-            return assign->nodeRightRef;
-        }
-
-        if (const auto* result = node.safeCast<AstReturnStmt>())
-            return result->nodeExprRef;
-
-        return AstNodeRef::invalid();
     }
 
     bool isStackAddressPayload(const CodeGen& codeGen, const SymbolVariable& sym, const CodeGenNodePayload& payload)
@@ -384,6 +333,24 @@ namespace
                 return &SymbolStruct::opPostCopy;
             case CodeGenLifecycleKind::PostMove:
                 return &SymbolStruct::opPostMove;
+        }
+
+        SWC_UNREACHABLE();
+    }
+
+    // Elements of a constant-size array whose lifecycle calls are written out one after the other.
+    constexpr uint32_t K_MAX_UNROLLED_LIFECYCLES = 4;
+
+    SpecOpKind lifecycleSpecOp(const CodeGenLifecycleKind lifecycleKind)
+    {
+        switch (lifecycleKind)
+        {
+            case CodeGenLifecycleKind::Drop:
+                return SpecOpKind::OpDrop;
+            case CodeGenLifecycleKind::PostCopy:
+                return SpecOpKind::OpPostCopy;
+            case CodeGenLifecycleKind::PostMove:
+                return SpecOpKind::OpPostMove;
         }
 
         SWC_UNREACHABLE();
@@ -560,6 +527,12 @@ namespace
             // An imported complete wrapper already includes the hidden fields.
             return codeGen.emitLifecycleAction(*effectiveLifecycle, addressReg);
         }
+
+        // The checks of an open borrow report the place that ends the value, so they need the
+        // expansion there. The body of the wrapper is that expansion.
+        const SymbolFunction* sharedWrapper = SemaSpecOp::sharedLifecycleWrapper(codeGen.ctx(), typeInfo.payloadSymStruct(), lifecycleSpecOp(lifecycleKind));
+        if (sharedWrapper && sharedWrapper != &codeGen.function() && sharedWrapper->isSemaCompleted() && !CodeGenSafety::hasValueBorrowSafety(codeGen))
+            return codeGen.emitLifecycleAction(*sharedWrapper, addressReg);
 
         const SymbolFunction* directLifecycle = resolveDirectLifecycleFunction(typeInfo, lifecycleKind);
         const auto&           fields          = typeInfo.payloadSymStruct().fields();
@@ -922,7 +895,7 @@ const CodeGenLoweringPayload* CodeGen::loweringPayload(AstNodeRef nodeRef) const
     return sema().loweringPayload<CodeGenLoweringPayload>(nodeRef);
 }
 
-const SymbolVariable* CodeGen::runtimeStorageSymbol(AstNodeRef nodeRef) const
+SymbolVariable* CodeGen::runtimeStorageSymbol(AstNodeRef nodeRef) const
 {
     const auto* exactPayload = loweringPayload(nodeRef);
     if (exactPayload && exactPayload->runtimeStorageSym != nullptr)
@@ -1425,11 +1398,10 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
 
     const AstNodeRef argumentInlineRootRef = callerInlineRootRef;
 
-    AstNodeRef flushRootRef         = valueRef;
-    AstNodeRef forwardedValueRef    = resolvedNodeRef(valueRef);
-    AstNodeRef childRef             = curNodeRef();
-    bool       crossesBorrowingNode = false;
-    bool       isConditional        = false;
+    AstNodeRef flushRootRef      = valueRef;
+    AstNodeRef forwardedValueRef = resolvedNodeRef(valueRef);
+    AstNodeRef childRef          = curNodeRef();
+    bool       isConditional     = false;
     for (size_t up = 0;; ++up)
     {
         const AstNodeRef parentRef = enclosingNodeRef(up);
@@ -1468,11 +1440,10 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         if (const auto* wrapper = parent.safeCast<AstErrorManagementExpr>())
         {
             const TokenId kind = token(wrapper->codeRef()).id;
-            if (kind == TokenId::KwdTry || kind == TokenId::KwdExpect)
+            if (kind == TokenId::KwdTry || kind == TokenId::KwdExpect || kind == TokenId::KwdAssume)
             {
                 // On failure the enclosing expression is abandoned and unwinds its drops, so
                 // the value always exists past the wrapper.
-                crossesBorrowingNode = true;
                 if (forwardsResult)
                     forwardedValueRef = resolvedNodeRef(parentRef);
                 flushRootRef = parentRef;
@@ -1485,9 +1456,6 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
             forwardedValueRef = resolvedNodeRef(parentRef);
 
         const LazyTemporary lazyTemporary = classifyLazyTemporary(*this, parentRef, flushRootRef);
-        if (lazyTemporary == LazyTemporary::Forwarded)
-            crossesBorrowingNode = true;
-
         if (lazyTemporary == LazyTemporary::OperandEnd)
         {
             flushRootRef = parentRef;
@@ -1500,16 +1468,17 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
             {
                 // The lazy value can still borrow this operand, so it lives until the end of
                 // the statement. Only a flag tells there whether its branch built it.
-                crossesBorrowingNode = true;
-                isConditional        = true;
-                flushRootRef         = parentRef;
-                childRef             = parentRef;
+                isConditional = true;
+                flushRootRef  = parentRef;
+                childRef      = parentRef;
                 continue;
             }
 
             if (parent.is(AstNodeId::ErrorManagementStmt))
                 break;
-            if (!ownsValue)
+
+            // 'catch' joins the operand and the fallback in a slot of its own, and drops that slot.
+            if (!ownsValue || parent.is(AstNodeId::ErrorManagementExpr))
                 return;
 
             if (parent.is(AstNodeId::ConditionalExpr))
@@ -1547,18 +1516,6 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         flushRootRef = parentRef;
         childRef     = parentRef;
     }
-
-    if (crossesBorrowingNode)
-    {
-        // A stored or returned view can still name the operand after the expression ends. Keep
-        // the existing lifetime until semantic analysis can account for that borrow.
-        const AstNodeRef storedRef = temporaryDropStoredValue(*this, flushRootRef);
-        if (storedRef.isValid() && temporaryResultCanHoldBorrow(*this, viewType(storedRef).typeRef(), flushRootRef))
-            return;
-    }
-
-    if (flushRootRef == resolvedNodeRef(function().declNodeRef()) && temporaryResultCanHoldBorrow(*this, function().returnTypeRef(), flushRootRef))
-        return;
 
     CodeGenTemporaryDrop drop = {flushRootRef, typeRef, &storage};
     if (isConditional)
@@ -1703,28 +1660,6 @@ Result CodeGen::flushTemporaryDrops(const AstNodeRef rootRef)
     return Result::Continue;
 }
 
-Result CodeGen::emitLifecycleAction(const SymbolFunction& calledFunction, const MicroReg addressReg, const uint32_t sizeOf, const uint32_t count)
-{
-    if (!count)
-        return Result::Continue;
-
-    if (count == 1)
-        return emitLifecycleAction(calledFunction, addressReg);
-
-    SWC_ASSERT(sizeOf != 0);
-
-    const MicroReg cursorReg = nextVirtualIntRegister();
-    builder().emitLoadRegReg(cursorReg, addressReg, MicroOpBits::B64);
-    for (uint32_t i = 0; i < count; i++)
-    {
-        SWC_RESULT(emitLifecycleAction(calledFunction, cursorReg));
-        if (i + 1 != count)
-            builder().emitOpBinaryRegImm(cursorReg, ApInt(sizeOf, 64), MicroOp::Add, MicroOpBits::B64);
-    }
-
-    return Result::Continue;
-}
-
 Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecycleKind, const MicroReg addressReg, const uint32_t count)
 {
     if (!count)
@@ -1737,6 +1672,14 @@ Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecyc
     SWC_ASSERT(normalizedTypeRef.isValid());
     if (normalizedTypeRef.isInvalid())
         return Result::Continue;
+
+    // Past a few elements the calls dominate the loop around them, and the copies only add size.
+    if (count > K_MAX_UNROLLED_LIFECYCLES)
+    {
+        const MicroReg countReg = nextVirtualIntRegister();
+        builder().emitLoadRegImm(countReg, ApInt(count, 64), MicroOpBits::B64);
+        return emitLifecycle(typeRef, lifecycleKind, addressReg, countReg);
+    }
 
     const uint64_t sizeOf = lifecycleElementSize(*this, normalizedTypeRef);
 
@@ -2289,7 +2232,7 @@ Result CodeGen::emitDeferredActionsDownTo(size_t stopScopeIndex)
     return emitDeferredActionsFrom(deferScopes_.size() - 1, deferScopes_.back().actions.size(), stopScopeIndex, true);
 }
 
-Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::* ownerField, AstNodeRef ownerRef)
+Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::*ownerField, AstNodeRef ownerRef)
 {
     ownerRef = resolvedNodeRef(ownerRef);
     if (ownerRef.isInvalid())
@@ -2751,6 +2694,7 @@ Result CodeGen::postNode(AstNode& node)
     if (result == Result::Pause || result == Result::Error)
         return result;
 
+    const SymbolVariable* inlineResultTemporary = nullptr;
     if (frame().hasCurrentInlineBoundary() && frame().currentInlineBoundaryRootRef() == curNodeRef())
     {
         if (frame().hasCurrentInlineContext() && frame().currentInlineContext().rootNodeRef == curNodeRef())
@@ -2778,6 +2722,7 @@ Result CodeGen::postNode(AstNode& node)
                     // This undeclared result temporary needs a fresh address at the join;
                     // a cached return-branch definition would not dominate every path.
                     inlineNodePayload.reg = resolveLocalStackPayload(*resultStorageSym, false).reg;
+                    inlineResultTemporary = resultStorageSym;
                 }
             }
         }
@@ -2795,6 +2740,10 @@ Result CodeGen::postNode(AstNode& node)
         popFrame();
         setCurrentInlineMetadata();
     }
+
+    // The statement owns what the expansion built, as it owns the result of an emitted call.
+    if (inlineResultTemporary && CodeGenFunctionHelpers::isOwnedCallResult(*this, curNodeRef()) && hasLifecycle(inlineResultTemporary->typeRef(), LifecycleKind::Drop))
+        registerTemporaryDrop(curNodeRef(), inlineResultTemporary->typeRef(), *inlineResultTemporary);
 
     if (valueBorrowValueScopeRefs.contains(curNodeRef()))
         SWC_RESULT(popDeferScope());

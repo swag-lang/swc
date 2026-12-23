@@ -212,8 +212,9 @@ internal impl Properties
             var newData = data
             for i in typeArr.count
             {
+                let name = Format.toString("%", i)
                 var subValue: Swag.TypeValue
-                subValue.name        = Format.toString("%", i).toString()
+                subValue.name        = name.toString()
                 subValue.pointedType = typeArr.pointedType
                 .addValue(subValue, newData, item)
                 newData += typeArr.pointedType.sizeof

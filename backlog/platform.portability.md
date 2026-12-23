@@ -154,39 +154,6 @@ products.
 - Related: platform.portability.038
 - Done when: Common environment APIs expose desktop actions without registration or native window types; a separate application-integration API reports support and failures for registration, and current Windows callers migrate with focused tests.
 
-### platform.portability.016 — Replace the native installed-font descriptor
-
-- Evidence: `SystemFontFaceInfo` currently stores `LOGFONTW`, so Pixel's public system-font model is
-  a Windows descriptor. `FontFileFace` and `FontCatalog` already provide owned portable
-  metadata and file/index loading, including a conventional Linux installed-font source.
-- Next: migrate the Windows installed-font source and shared `FontFamily` consumers to
-  `FontCatalog`/`FontFileFace`, preserving installed-face selection. Keep native handle creation
-  only in an optional Windows adapter, not in the portable descriptor.
-- Done when: The public installed-font descriptor contains normalized family, subfamily, style, path, and face index without LOGFONTW or native handles, while Windows enumeration still loads and selects the same installed faces.
-
-### platform.portability.018 — Finish installed-family grouping and cache integration
-
-- Next: replace the Windows grouping callbacks and process cache with the common catalog and
-  fallback policy. Linux uses an owned process snapshot and caches successful and unsuccessful
-  rune lookups. The catalog groups typographic names and retains legacy-name lookup for light
-  and semibold faces; Windows parity still needs validation.
-- Related: platform.portability.016
-- Done when: One common catalog groups scanned faces by family, selects regular/bold/italic fallbacks, and sorts and caches results identically for equivalent Windows and synthetic second-host font lists.
-
-### platform.portability.019 — Windows installed-family selection still requires GDI
-
-- Evidence: `TypeFace.createAt(fullName, bytes, faceIndex)` and
-  `TypeFace.loadAt(fullName, faceIndex)` now select a zero-based collection face. Existing
-  `create`/`load` select index zero. Cache keys include both name and index; native and JIT
-  regressions cover distinct styles, repeated lookups, invalid indices, and copied-byte lifetime.
-  Installed-family selection still uses `createFromHfont`; it does not yet supply a portable
-  descriptor to these APIs.
-- Next: migrate Windows installed-family selection to the file/index path already used by
-  `FontFileFace.load` and Linux fallback, keeping `createFromHfont` as an optional adapter.
-- Done when: a system-family selection loads the requested collection face from its
-  descriptor without manufacturing a GDI font handle.
-- Related: platform.portability.067, platform.portability.016
-
 ### platform.portability.021 — Application-message payloads have no ownership contract
 
 - Evidence: application-message identifiers are platform-neutral, but `SysUserEvent.param` carries
@@ -492,7 +459,7 @@ products.
   workflows. Bitmap-only color emoji remains outside the outline reader's supported formats.
   The property editor consumes portable owned family names, and `Font.resolveRune` uses cached
   installed fallback.
-- Related: platform.portability.016, platform.portability.057
+- Related: platform.portability.057
 - Done when: The chosen second-platform GUI selects installed faces and fallback families through the portable font catalog, and renders a mixed-script sample without relying on Windows font descriptors.
 
 ### platform.portability.060 — Accessibility has no second-platform integration
@@ -548,23 +515,6 @@ products.
   using that matrix and the port plan in platform.portability.050.
 - Done when: the matrix names a default and fallback for each target, and the next required
   backend presents through the portable surface contract.
-
-### platform.portability.067 — Collection-face selection depends on one localized family name
-
-- Evidence: `TypeFace.createFromHfont` reads the `ttcf` collection through GDI, and
-  `loadFaceForFamily` (`pixel/src/text/typeface.win32.swg`) picks the face whose
-  `Face.familyNameAt` equals the LOGFONT family. Windows localizes that family, while
-  `familyNameAt` returns the best-scoring, English-biased `name` record. On a mismatch face
-  zero is taken silently, which selects the wrong family rather than refusing. For example, a
-  Japanese or Chinese Windows enumerates `ＭＳ ゴシック` or `宋体`.
-- Next: either let `truetype` answer whether a face declares a given family in any `name`
-  record and match on that, or read the face index from the offset tables. The offset-table
-  route is locale-proof but needs both the synthesized single-face file and the collection,
-  so it reads the font twice.
-- Done when: the Windows adapter returns the portable file-and-face-index descriptor from
-  platform.portability.016/platform.portability.019 without locale-dependent matching, and the
-  same descriptor accepts the conventional Linux `FontCatalog.loadSystem` source.
-- Related: platform.portability.016, platform.portability.019
 
 ### platform.portability.068 — Capture clipboard files are specified as OLE data
 

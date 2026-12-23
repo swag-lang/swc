@@ -302,3 +302,69 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
     defer face.destroy()
     Swag.require(face.familyName == "Arial")
 }
+
+// A file reader skips the outlines and must describe each face as the complete bytes do.
+#test
+{
+    func check(label: string, bytes: [..] const u8)
+    {
+        let path = fontTempPath(label, ".ttf")
+        defer discard catch File.delete(path)
+        discard expect File.writeAllBytes(path, bytes)
+        let faces = expect Face.readFileMetadata(path)
+        Swag.require(faces.count == expect Face.countFaces(bytes))
+        for ref found, index in faces
+        {
+            let wanted = expect Face.metadataAt(bytes, cast(u32, index))
+            Swag.require(found.familyName == wanted.familyName and found.styleName == wanted.styleName)
+            Swag.require(found.typographicFamilyName == wanted.typographicFamilyName)
+            Swag.require(found.typographicStyleName == wanted.typographicStyleName)
+            Swag.require(found.localizedFamilyNames.count == wanted.localizedFamilyNames.count)
+            Swag.require(found.weight == wanted.weight and found.widthClass == wanted.widthClass)
+            Swag.require(found.embedding == wanted.embedding and found.style == wanted.style)
+            Swag.require(found.isFixedPitch == wanted.isFixedPitch and found.italicAngle == wanted.italicAngle)
+            Swag.require(found.underlinePosition == wanted.underlinePosition)
+            Swag.require(found.underlineThickness == wanted.underlineThickness)
+        }
+    }
+
+    for name in ["arial-regular.ttf", "arial-bold-italic.ttf", "bungee-color-regular.ttf", "google-colrv1-test-glyphs.ttf", "segoe-ui.ttf"]
+    {
+        let bytes = loadFontBytes(name)
+        check(name, bytes.toSlice())
+    }
+
+    let single = loadFontBytes("arial-regular.ttf")
+    let woff   = expect buildWoffFont(single.toSlice())
+    check("woff", woff.toSlice())
+    let collection = buildFontCollection(["arial-regular.ttf", "arial-bold.ttf", "arial-italic.ttf"])
+    check("collection", collection.toSlice())
+}
+
+// Malformed files fail instead of describing a face.
+#test
+{
+    let path = fontTempPath("broken-metadata", ".ttf")
+    defer discard catch File.delete(path)
+    requireError(try Face.readFileMetadata(path))
+
+    var bytes = loadFontBytes("arial-regular.ttf")
+    for size in [0_u64, 4, 11, 12, 40]
+    {
+        discard expect File.writeAllBytes(path, bytes.toSlice()[until size])
+        requireError(try Face.readFileMetadata(path))
+    }
+
+    let record = metadataTableRecord(ref bytes, TAG_NAME)
+    writeBigU32(ref bytes, record + 12, Swag.U32.Max)
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    requireError(try Face.readFileMetadata(path))
+
+    var collection = buildFontCollection(["arial-regular.ttf", "arial-bold.ttf"])
+    writeBigU32(ref collection, 8, Swag.U32.Max)
+    discard expect File.writeAllBytes(path, collection.toSlice())
+    requireError(try Face.readFileMetadata(path))
+    writeBigU32(ref collection, 8, 0)
+    discard expect File.writeAllBytes(path, collection.toSlice())
+    requireError(try Face.readFileMetadata(path))
+}

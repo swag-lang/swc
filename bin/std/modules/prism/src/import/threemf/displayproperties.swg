@@ -12,10 +12,6 @@ enum DisplayKind
     SpecularTexture     // Images of the reflectance and the glossiness, with their factors.
 }
 
-// Reflectance of a dielectric at normal incidence with the default index of refraction of a
-// [[Prism.Material]], which its specular color multiplies.
-private const DielectricReflectance = 0.04_f32
-
 // How a screen shows one member of a property group, beside its color.
 struct DisplayProperty
 {

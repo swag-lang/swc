@@ -2,9 +2,6 @@
 
 using Core, Core.Math
 
-// Reflectance at normal incidence of a dielectric of index 1.5, the unit of the specular color.
-private const DielectricReflectance = 0.04_f32
-
 // Output of a material for every renderer that has none of its own.
 private const UniversalOutput = "outputs:surface"
 

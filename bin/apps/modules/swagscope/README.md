@@ -320,7 +320,7 @@ are also available.
   for the same archive revision, and supplies the Explorer thumbnail. CBR, spreads and continuous
   scroll are not offered. Other archive members remain available in the Archive alternative.
 - `Word document` reads `.docx`, `.docm`, `.dotx` and `.dotm`; VBA stays inert. It shows paragraphs, numbered and bulleted lists, nested tables, grid-spanned
-  cells, vertical merges, bounded inline raster pictures, and default header/footer text. Paragraph
+  cells, vertical merges, bounded inline raster, WMF and EMF pictures, and default header/footer text. Paragraph
   and character styles inherit document defaults, named parent styles and basic theme fonts/colors;
   direct formatting can override them. Font sizes, emphasis, highlights, spacing and indents are
   retained, and styled headings populate the filterable outline. Referenced footnotes and endnotes
@@ -389,7 +389,7 @@ are also available.
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
   supported. Shapes keep their preset or custom outline, dashes, line heads, picture and pattern
-  fills; pictures keep their crop, frame and opacity. Connectors and nested groups keep their place,
+  fills; pictures keep their crop, frame and opacity. WMF and EMF pictures are drawn. Connectors and nested groups keep their place,
   flips and rotation. The sheet's details count the drawings that are not shown and state when some are
   simplified, and a chart names the trendlines and error bars it leaves out. Print preview and PDF output use one saved rectangular print area and repeat up to
   39 saved title rows. Supported paper sizes, orientations and four page margins apply to the print
@@ -418,32 +418,30 @@ are also available.
   slide; hidden slides are labelled. The slide can hide master objects or its background.
   Unsupported transforms and drawings use an explicit simplified reading layout; unavailable
   images and embedded objects are named. Gradients, hatches, dashes, line markers and paths are
-  drawn. Animations, media, charts, static tables, full master placeholder geometry and exact font
-  reproduction are not supported. Macros,
+  drawn, and so are static tables, embedded charts, custom shapes, list labels and paragraph spacing.
+  Animations, media, full master placeholder geometry and exact font reproduction are not supported. Macros,
   actions and external links never execute or fetch resources.
   Read Speaker Notes in the lens opens the slide's text notes separately, retaining emphasis
   in a theme-aware reading flow. Notes-page counters, thumbnails, dates and footers stay out.
 - `OpenDocument Drawing` opens `.odg` packages and `.fodg` flat XML pages in the fitted canvas.
-  Positioned text frames, rectangles, ellipses and circles, straight lines and connectors, filled
-  regular and freeform polygons, paths made of straight segments, triangles, diamonds, pentagons,
-  hexagons, stars, octagons, parallelograms, trapezoids, crosses, arrows, common flowchart nodes and
-  embedded raster pictures retain their authored order and supported bounds. Rectangles, ellipses,
-  custom shapes and frames can be rotated. Solid, gradient and hatched fills, solid and dashed
+  Positioned text frames, rectangles, whole and partial ellipses, lines, straight, curved and
+  multi-segment connectors, polygons, open and curved paths, custom shapes with a saved path and
+  embedded raster pictures retain their authored order and supported bounds. Shapes and lines can be
+  rotated or sheared. Solid, gradient and hatched fills, solid and dashed
   strokes, line markers and fill or stroke opacity are drawn. Page names and screen-visible layers
-  are retained. Children of an unbounded group keep their absolute bounds, and a transform on the
-  group itself is ignored, as in LibreOffice Draw.
-  Bounded groups, skewed shapes, rotated lines, stroked or self-intersecting freeform polygons,
-  partial ellipses, concave or stroked regular polygons, open polylines, curved paths, other custom
-  shapes, captions, measurements, 3D scenes, curved or multi-segment connectors, bitmap page
-  backgrounds, line joins and caps outside the defaults, visible shadows, image opacity and filters,
-  vector pictures and embedded objects use a simplified reading layout or omission marker.
+  are retained. Children of a group keep their absolute bounds, and bounds or a transform on the
+  group itself are ignored, as in LibreOffice Draw.
+  Captions, measurements, 3D scenes, custom shapes without a saved path, bitmap page backgrounds,
+  visible shadows, image opacity and filters, vector pictures and embedded objects use a simplified reading layout or omission marker.
   Macros and external resources remain inert.
 - `Presentation` reads `.pptx`, `.ppsx` and `.pptm` as static slide decks. VBA stays inert; legacy
   `.ppt`/`.pps` presentations and `.pot`/`.potx`/`.potm` templates receive a format-specific
   unsupported notice. It fits one slide at a time at its authored aspect ratio. The first
   visible slide can appear while the rest of the deck is decoded. Text boxes, bounded
-  raster pictures, solid, picture and gradient backgrounds, common shapes, simple connectors, groups,
-  and static tables keep their supported positions and sizes. Supported shapes and their text follow authored rotation
+  raster pictures, solid, picture, pattern and gradient backgrounds, common shapes, connectors with their
+  authored line ends, inherited bullets and numbering, turned text, groups,
+  and static tables keep their supported positions and sizes. WMF and EMF pictures and the saved previews
+  of embedded objects are drawn; the objects stay inert. Supported shapes and their text follow authored rotation
   and flips, including within groups. Title placeholders inherit layout/master bounds
   and basic theme colors and text sizes. Cached bar, column, line, area, scatter, pie and doughnut
   charts render with direct or theme colors, including stacked series and smoothed lines.

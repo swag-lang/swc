@@ -66,7 +66,7 @@ internal func readSqueezes(input: *BitInput, width, height, first, count: u32, p
 }
 
 #[Swag.Inline]
-func squeezeTendency(previous, average, next: s32)->s32
+func squeezeTendency!{T}(previous, average, next: T)->T
 {
     let head = previous - average
     let tail = average - next
@@ -91,7 +91,7 @@ func squeezeTendency(previous, average, next: s32)->s32
     return previous < next ? -prediction : prediction
 }
 
-internal func restoreSqueezed(mean: *ModularPlane, detail: *const ModularPlane, horizontal: bool) fail
+internal func restoreSqueezed!{T}(mean: *ModularPlane, detail: *const ModularPlane, horizontal: bool) fail
 {
     let width  = horizontal ? mean.width + detail.width : mean.width
     let height = horizontal ? mean.height : mean.height + detail.height
@@ -121,21 +121,16 @@ internal func restoreSqueezed(mean: *ModularPlane, detail: *const ModularPlane, 
         let average     = averages + cast(u64, y) * meanStride
         let residual    = errors + cast(u64, y) * errorStride
         let destination = output + cast(u64, y) * packedStride
-        var previous    = average[0]
+        var previous    = cast(T, average[0])
         for x in pairs
         {
             let index      = x * inputStep
-            let value      = average[index]
-            let next       = x + 1 < available ? average[index + inputStep] : value
-            let difference = residual[index] + squeezeTendency(previous, value, next)
+            let value      = cast(T, average[index])
+            let next       = x + 1 < available ? cast(T, average[index + inputStep]) : value
+            let difference = residual[index] + squeezeTendency!{T}(previous, value, next)
             let first      = value + difference / 2
-            let second     = first - difference
-            if Math.abs(first) > 0x100000 or Math.abs(second) > 0x100000
-            {
-                fail InvalidFormatError{"JPEG XL inverse squeeze exceeds the sample range"}
-            }
-
-            destination[2 * x * outputStep]       = first
+            let second     = try checkedSample!{T}(first - difference)
+            destination[2 * x * outputStep]       = try checkedSample!{T}(first)
             destination[(2 * x + 1) * outputStep] = second
             previous = second
         }

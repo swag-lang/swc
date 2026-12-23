@@ -67,8 +67,7 @@ ships; history lives in Git, not here.
   against libjxl before adding adaptive transform sizes.
 - Done when: RGB, grayscale and alpha files written by Pixel open in libjxl at the requested
   fidelity with a measured size.
-- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064,
-  std.pixel.image.076
+- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064
 
 ### std.pixel.image.036 — Include decoder indexes and scratch in the image memory budget
 
@@ -271,14 +270,6 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.066 — Read the remaining old-style JPEG TIFF pages
-
-- Evidence: the TIFF decoder rejects old-style JPEG pages with separate planes or several complete
-  streams.
-- Next: find a redistributable page of each kind, then decode every stream into its own area.
-- Done when: both pages match libtiff.
-- Related: std.pixel.image.044
-
 ### std.pixel.image.068 — Preserve Photoshop layer masks and blend state
 
 - Evidence: `Psd.Decoder` exposes every raster layer with its own transparency, and skips the mask
@@ -332,19 +323,6 @@ ships; history lives in Git, not here.
   samples agree with the CPU fallback at the same face and mip level.
 - Related: std.pixel.002, std.pixel.image.042
 
-### std.pixel.image.076 — Decode JPEG XL float mantissas, HDR transfers and CMYK
-
-- Evidence: the decoder covers the modular and VarDCT tools of libjxl 0.7. It refuses modular
-  samples beyond 20 bits, which excludes most lossless 32-bit float pictures, PQ and HLG
-  transfers, black extra channels, and primaries other than sRGB without an ICC profile.
-  [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
-- Next: widen the modular predictors for 32-bit samples and measure the cost on ordinary
-  pictures. Define how PQ, HLG and CMYK pictures reach the shared pixel formats before
-  accepting them.
-- Done when: the added sample ranges and color encodings match the reference and predictive
-  stills keep their decoding time.
-- Related: std.pixel.image.027, std.pixel.image.036
-
 ### std.pixel.image.077 — Resolve portable fonts for SVG text
 
 - Evidence: the original Rust Book `trpl04-01.svg` diagram uses `Times,serif`. Chromium
@@ -358,7 +336,7 @@ ships; history lives in Git, not here.
 - Done when: the original Rust diagram shows its serif labels and vector geometry on Linux
   without Windows font files. A caller-provided face still wins and a fontless environment
   preserves drawable geometry with a diagnostic identifying the font limitation.
-- Related: std.pixel.image.072, platform.portability.016
+- Related: std.pixel.image.072
 
 ### std.pixel.image.078 — Render passive XHTML labels inside SVG
 
@@ -476,15 +454,3 @@ ships; history lives in Git, not here.
   Office documents embed.
 - Next: read ICNS entries as sizes of one image, as ICO entries are, then decide on the others.
 - Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
-
-### std.pixel.image.092 — Read the JPEG 2000 files that OpenJPEG tolerates or maps to other colors
-
-- Evidence: every stream of the ISO/IEC 15444-4 set decodes, and the files of the OpenJPEG regression set that
-  decode match OpenJPEG. These valid or slightly damaged files of that set are refused:
-  - color spaces e-sYCC and CIELab (`issue236-ESYCC-CDEF`, `issue559-eci-090-CIELab`), CMYK (`issue208`),
-    and four components without a channel definition (`orb-blue10-lin-jp2`, `p0_05`), which only
-    `Jp2.decodeIndependentComponents` reads;
-  - trailing bytes in a tile part (`issue134`), and a damaged box after the codestream (`issue254`).
-- Next: convert the e-sYCC and CIELab spaces, then stop reading boxes after the codestream.
-- Done when: each file above decodes as OpenJPEG does, or its refusal states what is wrong with it.
-- Related: std.pixel.image.059

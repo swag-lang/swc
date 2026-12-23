@@ -3,6 +3,7 @@
 
 #global namespace Jxl
 #global private
+#global #[Swag.Safety(.NaN, false)]
 
 using Core.Math.Simd
 using Swag, Core, Core.Errors
@@ -10,13 +11,15 @@ using Swag, Core, Core.Errors
 // Describes the conversion from the internal color representation.
 internal struct OutputCoding
 {
-    matrix: [9] f32
-    bias:   [3] f32
-    roots:  [3] f32
+    matrix:   [9] f32
+    bias:     [3] f32
+    roots:    [3] f32
     gamma = 0_f32     // Encoding exponent. Zero selects the sRGB curve.
+    source:   SourceEncoding
+    converts: bool     // The coded samples need more than their own curve to be displayed.
 }
 
-internal func prepareOutput(image: *const ImageHeader)->OutputCoding
+internal func prepareOutput(image: *const ImageHeader)->OutputCoding fail
 {
     var result: OutputCoding
     let scale = 255 / image.intensity
@@ -35,6 +38,29 @@ internal func prepareOutput(image: *const ImageHeader)->OutputCoding
     if image.color.transfer == .Gamma
     {
         result.gamma = cast(f32, image.color.gamma) / 10_000_000
+    }
+
+    if image.color.needsConversion()
+    {
+        var fromSrgb: Math.Matrix3x3
+        fromSrgb.setIdentity()
+        result.converts = true
+        result.source   = try prepareEncoding(image, ref fromSrgb)
+
+        // Frames are blended in the coded color space.
+        var matrix: [9] f32
+        for row in 3
+        {
+            for column in 3
+            {
+                for i in 3
+                {
+                    matrix[row * 3 + column] += fromSrgb.m[i][row] * result.matrix[i * 3 + column]
+                }
+            }
+        }
+
+        result.matrix = matrix
     }
 
     return result
@@ -84,6 +110,18 @@ struct ColorWork
     encodes: bool
 }
 
+// Encodes one row of linear samples with a curve of the source.
+func encodeRow(source: *const SourceEncoding, rows: [3] [*] f32, width: u32)
+{
+    for x in width
+    {
+        let color = source.encode({rows[0][x], rows[1][x], rows[2][x]})
+        rows[0][x] = color.x
+        rows[1][x] = color.y
+        rows[2][x] = color.z
+    }
+}
+
 func convertStrip(work: *ColorWork, lane, lanes: u32) fail
 {
     let colors = ref work.canvas.colors
@@ -91,6 +129,14 @@ func convertStrip(work: *ColorWork, lane, lanes: u32) fail
     let height = cast(u64, (deref colors)[0].height)
     let width  = (deref colors)[0].width
     let gamma  = coding.gamma
+
+    // The sRGB and power curves are applied with the conversion.
+    let curved = work.color != .Ycbcr and
+                 work.encodes and
+                 coding.converts and
+                 coding.source.transfer != .Srgb and
+                 coding.source.transfer != .Gamma
+    let encodes = work.encodes and not curved
     var matrix: [9] F32x4
     for value, i in coding.matrix
     {
@@ -134,7 +180,7 @@ func convertStrip(work: *ColorWork, lane, lanes: u32) fail
                 red   = matrix[0] * l + matrix[1] * m + matrix[2] * s
                 green = matrix[3] * l + matrix[4] * m + matrix[5] * s
                 blue  = matrix[6] * l + matrix[7] * m + matrix[8] * s
-                if work.encodes
+                if encodes
                 {
                     red   = encodeSamples(red, gamma)
                     green = encodeSamples(green, gamma)
@@ -146,6 +192,11 @@ func convertStrip(work: *ColorWork, lane, lanes: u32) fail
             Simd.store(second + x, green)
             Simd.store(third + x, blue)
             x += 4
+        }
+
+        if curved
+        {
+            encodeRow(ref coding.source, [first, second, third], width)
         }
     }
 }
@@ -168,7 +219,8 @@ struct FinishWork
     canvas: *Canvas
     extras: [..] const ExtraChannel
     coding: *const OutputCoding
-    linear: bool
+    linear: bool     // The samples hold linear light.
+    black:  u32      // Index of the black extra channel, or the count of extra channels.
 }
 
 func finishStrip(work: *FinishWork, lane, lanes: u32) fail
@@ -176,11 +228,13 @@ func finishStrip(work: *FinishWork, lane, lanes: u32) fail
     let colors = ref work.canvas.colors
     let height = cast(u64, (deref colors)[0].height)
     let width  = (deref colors)[0].width
+    let coding = work.coding
+    let curves = coding.converts ? not coding.source.isHighRange() : work.linear
     for y in cast(u32, height * lane / lanes) until cast(u32, height * (lane + 1) / lanes)
     {
-        for c in 3
+        let rows: [3] [*] f32 = [(deref colors)[0].row(y), (deref colors)[1].row(y), (deref colors)[2].row(y)]
+        for line, c in rows
         {
-            let line = (deref colors)[c].row(y)
             for extra, index in work.extras where extra.kind == .Spot
             {
                 let source = work.canvas.extras[index].row(y)
@@ -191,31 +245,55 @@ func finishStrip(work: *FinishWork, lane, lanes: u32) fail
                 }
             }
 
-            if work.linear
+            if work.black < work.extras.count
             {
-                var x: u32
-                while x < width
+                // Zero is full ink in every channel.
+                let ink = work.canvas.extras[work.black].row(y)
+                for x in width
                 {
-                    Simd.store(line + x, encodeSamples(Simd.load(line + x), work.coding.gamma))
-                    x += 4
+                    line[x] *= ink[x]
                 }
+            }
+        }
+
+        if coding.converts
+        {
+            coding.source.displayRow(rows, width, work.linear)
+        }
+
+        for line in rows where curves
+        {
+            var x: u32
+            while x < width
+            {
+                Simd.store(line + x, encodeSamples(Simd.load(line + x), coding.gamma))
+                x += 4
             }
         }
     }
 }
 
-// Mixes the spot colors and encodes the remaining linear samples.
-internal func finishColors(canvas: *Canvas, extras: [..] const ExtraChannel, coding: *const OutputCoding, linear: bool) fail
+// Mixes the spot colors and the black channel, then converts the samples to the displayed encoding.
+internal func finishColors(canvas: *Canvas, image: *const ImageHeader, coding: *const OutputCoding, linear: bool) fail
 {
-    var needed = linear
-    for extra in extras
+    let extras = image.extras.toSlice()
+    var needed = linear or coding.converts
+    var black  = cast(u32, extras.count)
+    for extra, index in extras
     {
+        // The internal colors of lossy pictures already include their black channel.
+        if extra.kind == .Black and not image.xyb and black == extras.count
+        {
+            black  = cast(u32, index)
+            needed = true
+        }
+
         needed = needed or extra.kind == .Spot
     }
 
     if needed
     {
-        var work = FinishWork{canvas, extras, coding, linear}
+        var work = FinishWork{canvas, extras, coding, linear, black}
         let area = cast(u64, canvas.colors[0].width) * canvas.colors[0].height
         try runLanes(ref work, groupLanes(area, canvas.colors[0].height), ref finishStrip)
     }

@@ -2,17 +2,32 @@
 
 using Core, Core.Math
 
+// Instances that get a node of their own to move, and keyframes over all of them, past which a set is
+// drawn as it starts.
+private const MaxMovingInstances = 16_384_u64
+private const MaxInstanceKeys    = 4_000_000_u64
+
 // One instance of a point instancer.
 private struct PointInstance
 {
     prototype: u32     // Position in the prototypes of the instancer.
-    transform: Affine
+    index:     u32     // Position in the arrays of the instancer.
+    placement: Placement
 }
 
 private struct InstanceSet
 {
     prototypes: Array!{u32}     // Prims to repeat; `NoPrim` for a path that leads nowhere.
     instances:  Array!{PointInstance}     // The visible instances.
+    tracks:     Array!{InstanceTrack}     // What moves them, empty for a still set.
+}
+
+// The keyframes of one array of a point instancer.
+private struct InstanceTrack
+{
+    path:   AnimationPath
+    times:  Array!{f32}
+    values: Array!{Array!{f32}}     // The whole array, per time.
 }
 
 // A mesh of a prototype, placed relative to the instance.
@@ -42,7 +57,13 @@ impl SceneReader
     mtd placeInstances(index, prim: u32) fail
     {
         let builder = .builder
-        let set     = try .readInstances(prim)
+        let set     = try .readInstances(prim, canMove: true)
+        if not set.tracks.isEmpty()
+        {
+            try .placeMovingInstances(index, prim, ref set)
+            return
+        }
+
         var meshes: Array!{MeshInstances}
         var slots:  HashTable!{u32, u64}
 
@@ -61,7 +82,7 @@ impl SceneReader
                 for instance in set.instances where instance.prototype == slot
                 {
                     try .countInstances(prim, 1)
-                    let placed = part.transform.multiplied(instance.transform)
+                    let placed = part.transform.multiplied(Affine.ofPlacement(instance.placement))
                     let split  = placed.decomposed()
                     if not split.isExact
                     {
@@ -128,25 +149,76 @@ impl SceneReader
         }
     }
 
-    // Adds under node `parent` the skeleton of `part`, which `finishSkeletons` gives its joints. The
-    // instances of the mesh share its pose.
-    private mtd addSkeleton(parent: u32, part: *const MeshPlacement) fail
+    // Gives node `index` one child per instance of `set`, which its tracks move, with the meshes of
+    // its prototype under it.
+    private mtd placeMovingInstances(index, prim: u32, set: *const InstanceSet) fail
     {
-        let builder   = .builder
-        let index     = try .addNode(builder.nameOf(part.skeleton), part.skeleton)
-        let split     = part.skeletonTransform.decomposed()
-        with let node = ref builder.scene.nodes[index]
+        let builder = .builder
+        for prototype, slot in set.prototypes
+        {
+            let parts = try .prototypeMeshes(prim, prototype)
+            for ref instance in set.instances where instance.prototype == slot and not parts.isEmpty()
+            {
+                try .countInstances(prim, parts.count)
+                let mover     = try .addNode(builder.nameOf(prototype), NoPrim)
+                with let node = ref builder.scene.nodes[mover]
+                {
+                    .translation = instance.placement.translationVector()
+                    .rotation    = instance.placement.rotation.toQuaternion()
+                    .scale       = instance.placement.scaleVector()
+                }
+
+                builder.scene.nodes[index].children.add(mover)
+                for ref track in set.tracks
+                {
+                    var sampler = track.samplerOf(instance.index)
+                    if sampler.components
+                    {
+                        .addTrack(mover, track.path, ref sampler)
+                    }
+                }
+
+                var skeletons: HashSet!{u32}
+                for ref part in parts
+                {
+                    let child = try .addNode(builder.scene.meshes[part.mesh].name, part.prim)
+                    .placeMesh(child, part.mesh)
+                    .placePart(child, part.transform)
+                    builder.scene.nodes[mover].children.add(child)
+                    if part.skeleton != NoPrim and not skeletons.contains(part.skeleton)
+                    {
+                        skeletons.add(part.skeleton)
+                        try .addSkeleton(mover, part)
+                    }
+                }
+            }
+        }
+    }
+
+    // Places node `index` by `transform`.
+    private mtd placePart(index: u32, transform: Affine)
+    {
+        let split     = transform.decomposed()
+        with let node = ref .builder.scene.nodes[index]
         {
             .translation = split.placement.translationVector()
             .rotation    = split.placement.rotation.toQuaternion()
             .scale       = split.placement.scaleVector()
             if not split.isExact
             {
-                .matrix    = part.skeletonTransform.toMatrix4x4()
+                .matrix    = transform.toMatrix4x4()
                 .hasMatrix = true
             }
         }
+    }
 
+    // Adds under node `parent` the skeleton of `part`, which `finishSkeletons` gives its joints. The
+    // instances of the mesh share its pose.
+    private mtd addSkeleton(parent: u32, part: *const MeshPlacement) fail
+    {
+        let builder = .builder
+        let index   = try .addNode(builder.nameOf(part.skeleton), part.skeleton)
+        .placePart(index, part.skeletonTransform)
         builder.scene.nodes[parent].children.add(index)
     }
 
@@ -316,7 +388,7 @@ impl SceneReader
     // Appends to `result` the meshes that the instancer `prim`, itself in a prototype, places.
     private mtd collectInstances(prim: u32, world: Affine, result: *Array!{MeshPlacement}) fail
     {
-        let set = try .readInstances(prim)
+        let set = try .readInstances(prim, canMove: false)
         for prototype, slot in set.prototypes
         {
             let parts = try .prototypeMeshes(prim, prototype)
@@ -326,15 +398,16 @@ impl SceneReader
                 for part in parts
                 {
                     var placed: MeshPlacement = part
-                    placed.transform = part.transform.multiplied(instance.transform).multiplied(world)
+                    placed.transform = part.transform.multiplied(Affine.ofPlacement(instance.placement)).multiplied(world)
                     result.add(placed)
                 }
             }
         }
     }
 
-    // Reads the instances of the point instancer `prim`, without those it hides.
-    private mtd readInstances(prim: u32)->InstanceSet fail
+    // Reads the instances of the point instancer `prim`, without those it hides, and what moves them
+    // when they `canMove`. What stays as it starts is listed as ignored.
+    private mtd readInstances(prim: u32, canMove: bool)->InstanceSet fail
     {
         var result: #returntype
         let builder = .builder
@@ -352,16 +425,16 @@ impl SceneReader
             }
         }
 
-        // Every array is read at the first second: an instance cannot be animated in the scene.
         func numbers(element: *const Prim, name: string, code: f64, width, count: u64)->Array!{f32}
         {
-            let value = element.property(name)?.valueAt(code)
+            let property = element.property(name)
+            let value    = property?.valueAt(code)
             if value == null or elementLayout(value.type).count != width or value.count() != count
             {
                 return {}
             }
 
-            return value.floats()
+            return property!.floatsAt(code)
         }
 
         let indexValue = element.property("protoIndices")?.valueAt(code)
@@ -372,16 +445,49 @@ impl SceneReader
             fail invalidError("USD instancer % does not have one position for each of its % instances", path, indices.count)
         }
 
-        if let animated = element.property("positions") where animated.sampleCount() > 1
-        {
-            builder.ignore("UsdGeomPointInstancer.positions.timeSamples")
-        }
-
         let scales       = numbers(element, "scales", code, 3, indices.count)
-        var orientations = numbers(element, "orientationsf", code, 4, indices.count)
+        var turnName     = "orientationsf"
+        var orientations = numbers(element, turnName, code, 4, indices.count)
         if orientations.isEmpty()
         {
-            orientations = numbers(element, "orientations", code, 4, indices.count)
+            turnName     = "orientations"
+            orientations = numbers(element, turnName, code, 4, indices.count)
+        }
+
+        // An instance keeps its prototype, and its place in the arrays tells it from the others.
+        var isStable: bool = true
+        for name in ["protoIndices", "ids", "invisibleIds"]
+        {
+            if let property = element.property(name) where property.varies()
+            {
+                isStable = isStable and name == "invisibleIds"
+                builder.ignore(Format.toString("UsdGeomPointInstancer.%.timeSamples", name))
+            }
+        }
+
+        let names: [3] string        = ["positions", turnName, "scales"]
+        let paths: [3] AnimationPath = [.Translation, .Rotation, .Scale]
+        let rests: [3] u64           = [positions.count, orientations.count, scales.count]
+        for name, slot in names
+        {
+            let property = element.property(name)
+            if property == null or not property.varies() or indices.isEmpty()
+            {
+                continue
+            }
+
+            var track = InstanceTrack{path: paths[slot]}
+            if not canMove or
+               not isStable or
+               rests[slot] == 0 or
+               indices.count > MaxMovingInstances or
+               not try .readTrack(property, path, indices.count, ref track)
+            {
+                builder.ignore(Format.toString("UsdGeomPointInstancer.%.timeSamples", name))
+                continue
+            }
+
+            result.tracks.add(#move track)
         }
 
         // Instances are hidden by their identifier, or by their position without identifiers.
@@ -448,7 +554,88 @@ impl SceneReader
                 fail invalidError("USD instancer % has an instance % that is not finite", path, index)
             }
 
-            result.instances.add({cast(u32, prototype), Affine.ofPlacement(placement)})
+            result.instances.add({cast(u32, prototype), cast(u32, index), placement})
+        }
+
+        return result
+    }
+
+    // Reads into `track` the samples of `property`, an array over the `count` instances of the
+    // instancer at `path`. Returns `false` when they do not all hold every instance, or are too many
+    // to keep.
+    private mtd readTrack(property: *const Property, path: string, count: u64, track: *InstanceTrack)->bool fail
+    {
+        let width = cast(u64, track.path.components())
+        if property.sampleCount() > MaxInstanceKeys / count
+        {
+            return false
+        }
+
+        for time, sample in property.samples.times.toSlice()[0 until property.sampleCount()]
+        {
+            try checkImportCancellation("USD")
+            let value   = ref property.samples.values[sample]
+            let seconds = .builder.seconds(time)
+            if elementLayout(value.type).count != width or value.count() != count
+            {
+                return false
+            }
+
+            if not Math.isFinite(seconds) or (not track.times.isEmpty() and seconds <= track.times.back())
+            {
+                continue
+            }
+
+            var numbers = value.floats()
+            for number, index in numbers where not Math.isFinite(number)
+            {
+                fail invalidError("USD instancer % has an instance % that is not finite", path, index / width)
+            }
+
+            if track.path == .Rotation
+            {
+                for index in count
+                {
+                    let at     = index * 4
+                    let turned = Rotation{numbers[at], numbers[at + 1], numbers[at + 2], numbers[at + 3]}.normalized().toQuaternion()
+                    numbers[at]     = turned.x
+                    numbers[at + 1] = turned.y
+                    numbers[at + 2] = turned.z
+                    numbers[at + 3] = turned.w
+                }
+            }
+
+            track.times.add(seconds)
+            track.values.add(#move numbers)
+        }
+
+        return track.times.count > 1
+    }
+}
+
+private impl InstanceTrack
+{
+    // Returns the keyframes of the instance `index`, without components when it keeps one value.
+    mtd const samplerOf(index: u32)->AnimationSampler
+    {
+        let width = cast(u64, .path.components())
+        let first = index * width
+        var varies: bool
+        for ref numbers in .values
+        {
+            varies = varies or not Slice.equals(numbers[first until first + width], .values[0][first until first + width])
+        }
+
+        if not varies
+        {
+            return {}
+        }
+
+        var result = AnimationSampler{times: .times, components: cast(u32, width), interpolation: .Linear}
+        result.values.reserve(.times.count * width)
+        for ref numbers in .values
+        {
+            result.values.add(numbers[first until first + width])
         }
 
         return result

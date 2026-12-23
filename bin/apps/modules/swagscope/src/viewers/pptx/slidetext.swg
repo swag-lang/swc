@@ -3,111 +3,335 @@
 
 using Core
 
+// The bullet or number that opens one paragraph of a slide text.
+struct SlideBullet
+{
+    label:  String     // The glyph or number as the slide shows it, without markup.
+    length: u64        // How many bytes of the paragraph's markup hold the label and the space after it.
+}
+
 // A safe reading projection of one slide or shape, including bounded raster pictures.
 struct SlideText
 {
     html:               String
     plainText:          String
+    bullets:            Array!{SlideBullet}     // One entry per paragraph.
     omittedImages:      u64
     requiresSimplified: bool
 }
 
+// The running numbers of a text body, one sequence per list level.
+struct SlideNumbering
+{
+    types:  [9] String
+    starts: [9] u32
+    values: [9] u32
+}
+
+impl SlideNumbering
+{
+    // The number of the next item. A repeated start continues the sequence that it opened, as PowerPoint
+    // states it on every item.
+    mtd next(level: u32, type: string, start: u32)->u32
+    {
+        let slot      = Math.min(level, 8)
+        let continues = .values[slot] != 0 and .types[slot] == type and (not start or start == .starts[slot])
+        if continues
+        {
+            .values[slot] += 1
+        }
+        else
+        {
+            .types[slot]  = type
+            .starts[slot] = start
+            .values[slot] = start ? start : 1
+        }
+
+        for deeper in slot + 1 until 9
+        {
+            .values[deeper] = 0
+        }
+
+        return .values[slot]
+    }
+
+    // An item without a number ends the sequences of its level and of the levels below it.
+    mtd interrupt(level: u32)
+    {
+        for slot in Math.min(level, 8) until 9
+        {
+            .values[slot] = 0
+        }
+    }
+}
+
+// The label of an automatic number, or an empty string for a scheme that this viewer does not write.
+func autoNumberLabel(type: string, value: u32)->String
+{
+    var number: String
+    if Utf8.startsWith(type, "arabic")
+    {
+        number = Format.toString("%", value)
+    }
+    else if Utf8.startsWith(type, "alphaLc") or Utf8.startsWith(type, "alphaUc")
+    {
+        // Past the end of the alphabet the letter repeats: z, aa, bb.
+        let letter = cast(u8, 'A'_u8 + cast(u8, (value - 1) % 26))
+        for 0 until Math.min((value - 1) / 26 + 1, 32)
+        {
+            number += letter
+        }
+    }
+    else if (Utf8.startsWith(type, "romanLc") or Utf8.startsWith(type, "romanUc")) and value < 4000
+    {
+        const Values: [?] u32 = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+        const Names = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
+        var rest = value
+        for amount, index in Values
+        {
+            while rest >= amount
+            {
+                number += Names[index]
+                rest   -= amount
+            }
+        }
+    }
+    else
+    {
+        return number
+    }
+
+    if Utf8.startsWith(type, "alphaLc") or Utf8.startsWith(type, "romanLc")
+    {
+        number.makeLower()
+    }
+
+    if Utf8.endsWith(type, "ParenBoth") or type == "arabicParen"
+    {
+        return Format.toString("(%)", number)
+    }
+
+    if Utf8.endsWith(type, "ParenR")
+    {
+        return Format.toString("%)", number)
+    }
+
+    return Utf8.endsWith(type, "Period") ? Format.toString("%.", number) : number
+}
+
+// The character that a bullet font draws for an authored bullet. Symbol fonts give letters another shape.
+func bulletGlyph(font, authored: string)->String
+{
+    let wingdings = font == "Wingdings"
+    var result    = String.from(authored)
+    if (not wingdings and font != "Symbol") or not authored.count
+    {
+        return result
+    }
+
+    let code  = cast(u32, Utf8.decodeRune(authored).c)
+    let glyph = Rtf.symbolRune(code >= 0xF000 and code < 0xF100 ? code - 0xF000 : code, wingdings)
+    if glyph
+    {
+        // The arrowheads and shadowed boxes of Wingdings are rare in text faces, so common marks stand for them.
+        result.clear()
+        switch cast(u32, glyph)
+        {
+        case 0x27A2, 0x27A4: result.append(cast(rune, 0x25BA))
+        case 0x274F, 0x2750, 0x2751, 0x2752: result.append(cast(rune, 0x25A1))
+        default: result.append(glyph)
+        }
+    }
+
+    return result
+}
+
 private struct RunStyle
 {
-    bold:      bool
-    plain:     bool     // An explicit `b="0"`, which overrides bold inherited from the shape.
-    italic:    bool
-    underline: bool
-    strike:    bool
-    size:      u32
-    color:     String
-    family:    String
+    bold:            bool
+    plain:           bool     // An explicit `b="0"`, which overrides bold inherited from the shape.
+    italic:          bool
+    upright:         bool     // An explicit `i="0"`.
+    underline:       bool
+    plainLine:       bool     // An explicit `u="none"`, which keeps a link plain.
+    underlineStyle:  string = ""
+    approximateLine: bool     // The underline is drawn with a plainer line than the authored one.
+    strike:          bool
+    superscript:     bool
+    subscript:       bool
+    allCaps:         bool
+    smallCaps:       bool
+    link:            bool
+    ownLinkColor:    bool     // The run keeps its own color although it is a link.
+    size:            u32
+    spacing:         f32     // Extra space between letters in points.
+    color:           String
+    highlight:       String
+    family:          String
 }
 
 private impl RunStyle
 {
-    mtd append(paragraph, run: *String, pageWidth: f32, readerStyle: bool)
+    // The CSS of the canvas; the text view removes it.
+    mtd const css(pageWidth, fontScale: f32, theme: *const SlideTheme)->String
     {
-        if not readerStyle and (.size or .plain or not .color.isEmpty() or not .family.isEmpty())
+        var result: #returntype
+        if .size
         {
-            deref paragraph += "<span style=\""
-            if .size
+            let pixels = cast(f32, Math.clamp(.size, 100_u32, 40000)) * fontScale / 100 * 96 / 72
+            result += Format.toString("font-size:%{f4}vw;", pixels / pageWidth * 100)
+        }
+
+        let linkColor = .link and not .ownLinkColor ? theme.color("hlink") : String{}
+        let color     = Package.isRgbHex(linkColor) ? linkColor.toString() : .color.toString()
+        if color.count
+        {
+            result += Format.toString("color:#%;", color)
+        }
+
+        if not .highlight.isEmpty()
+        {
+            result += Format.toString("background-color:#%;", .highlight)
+        }
+
+        if not .family.isEmpty()
+        {
+            result += Format.toString("font-family:'%';", .family)
+        }
+
+        if .plain
+        {
+            result += "font-weight:400;"
+        }
+
+        if .upright
+        {
+            result += "font-style:normal;"
+        }
+
+        if .spacing != 0
+        {
+            result += Format.toString("letter-spacing:%{f4}vw;", .spacing * fontScale * 96 / 72 / pageWidth * 100)
+        }
+
+        if .allCaps
+        {
+            result += "text-transform:uppercase;"
+        }
+
+        return result
+    }
+
+    // Draws the lowercase letters of escaped text as smaller capitals.
+    func smallCapitals(text: string)->String
+    {
+        var result: #returntype
+        var at = 0_u64
+        while at < text.count
+        {
+            // Markup and character references pass through.
+            var end   = at
+            let first = text[at]
+            if first == '<'_u8 or first == '&'_u8
             {
-                let pixels = cast(f32, Math.clamp(.size, 100_u32, 40000)) / 100 * 96 / 72
-                deref paragraph += Format.toString("font-size:%{f4}vw;", pixels / pageWidth * 100)
+                let close = Utf8.indexOf(text[at to], first == '<'_u8 ? '>'_rune : ';'_rune)
+                end    = close == Swag.U64.Max ? text.count : at + close + 1
+                result += text[at until end]
+                at     = end
+                continue
             }
 
-            if not .color.isEmpty()
+            func lowered(value: u8)->bool => value >= 0x80 or (value >= 'a'_u8 and value <= 'z'_u8)
+            let small = lowered(first)
+            while end < text.count and
+                  text[end] != '<'_u8 and
+                  text[end] != '&'_u8 and
+                  lowered(text[end]) == small
             {
-                deref paragraph += Format.toString("color:#%;", .color)
+                end += 1
             }
 
-            if not .family.isEmpty()
-            {
-                deref paragraph += Format.toString("font-family:'%';", .family)
-            }
-
-            if .plain
-            {
-                deref paragraph += "font-weight:400;"
-            }
-
-            deref paragraph += "\">"
+            result += small ? "<span style=\"font-size:80%;text-transform:uppercase;\">" : ""
+            result += text[at until end]
+            result += small ? "</span>" : ""
+            at     = end
         }
 
-        if .bold
+        return result
+    }
+
+    mtd append(paragraph, run: *String, pageWidth, fontScale: f32, theme: *const SlideTheme, readerStyle: bool)
+    {
+        let style      = readerStyle ? String{} : .css(pageWidth, fontScale, theme)
+        let underlined = .underline or (.link and not .plainLine)
+        let underline  = readerStyle ? "" : .underlineStyle
+        if not style.isEmpty()
         {
-            deref paragraph += "<b>"
+            deref paragraph += Format.toString("<span style=\"%\">", style)
         }
 
-        if .italic
+        deref paragraph += .bold ? "<b>" : ""
+        deref paragraph += .italic ? "<i>" : ""
+        if underlined
         {
-            deref paragraph += "<i>"
+            deref paragraph += underline.count ? Format.toString("<u style=\"text-decoration-style:%\">", underline) : String.from("<u>")
         }
 
-        if .underline
+        deref paragraph += .strike ? "<s>" : ""
+        deref paragraph += .superscript ? "<sup>" : .subscript ? "<sub>" : ""
+        if .smallCaps and not readerStyle
         {
-            deref paragraph += "<u>"
+            deref paragraph += smallCapitals(run.toString())
         }
-
-        if .strike
+        else
         {
-            deref paragraph += "<s>"
+            deref paragraph += deref run
         }
 
-        deref paragraph += deref run
-        if .strike
-        {
-            deref paragraph += "</s>"
-        }
-
-        if .underline
-        {
-            deref paragraph += "</u>"
-        }
-
-        if .italic
-        {
-            deref paragraph += "</i>"
-        }
-
-        if .bold
-        {
-            deref paragraph += "</b>"
-        }
-
-        if not readerStyle and (.size or .plain or not .color.isEmpty() or not .family.isEmpty())
-        {
-            deref paragraph += "</span>"
-        }
-
+        deref paragraph += .superscript ? "</sup>" : .subscript ? "</sub>" : ""
+        deref paragraph += .strike ? "</s>" : ""
+        deref paragraph += underlined ? "</u>" : ""
+        deref paragraph += .italic ? "</i>" : ""
+        deref paragraph += .bold ? "</b>" : ""
+        deref paragraph += style.isEmpty() ? "" : "</span>"
         (deref run).clear()
+    }
+
+    mtd readAttributes(token: *const Package.Token)
+    {
+        func enabled(value: maybe string)->bool => value == "1" or value == "true" or value == "on"
+        .bold    = enabled(token.attribute("b"))
+        .plain   = token.attribute("b") != null and not .bold
+        .italic  = enabled(token.attribute("i"))
+        .upright = token.attribute("i") != null and not .italic
+        .strike  = token.attribute("strike") != null and token.attribute("strike") != "noStrike"
+        .size    = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+        if let underline = token.attribute("u")
+        {
+            .underline = underline != "none"
+            .plainLine = not .underline
+            switch underline
+            {
+            case "dotted", "dottedHeavy":         .underlineStyle = "dotted"
+            case "none", "sng", "heavy", "words": break
+            default: .approximateLine = true
+            }
+        }
+
+        let raised = catch StrConv.toS64(token.attribute("baseline") orelse "") orelse 0
+        .superscript = raised > 0
+        .subscript   = raised < 0
+        .allCaps     = token.attribute("cap") == "all"
+        .smallCaps   = token.attribute("cap") == "small"
+        let tracking = catch StrConv.toS64(token.attribute("spc") orelse "") orelse 0
+        .spacing = cast(f32, Math.clamp(tracking, -400_000_s64, 400_000)) / 100
     }
 }
 
 impl SlideText
 {
-    func parse(source: string, images: *Package.ImageCatalog, theme: *const SlideTheme, pageWidth: f32, readerStyle = false)->SlideText fail
+    // Reads the paragraphs of one shape, table cell or notes body. `fontScale` is the shape's autofit scale.
+    func parse(source: string, images: *Package.ImageCatalog, theme: *const SlideTheme, pageWidth: f32, readerStyle = false, fontScale = 1.0_f32)->SlideText fail
     {
         func readPictureExtent(token: *const Package.Token, width, height: *u32)
         {
@@ -120,53 +344,98 @@ impl SlideText
             }
         }
 
-        var result:              #returntype
-        var scan                        = Package.Scanner.create(source)
-        var token:               Package.Token
-        var inText                      = false
-        var inParagraph                 = false
-        var inParagraphProperties       = false
-        var currentAutoNum              = false
-        var currentAutoNumType:  String
-        var currentAutoNumValue         = 0_u32
-        var previousAutoNum             = false
-        var previousAutoNumType: String
-        var nextAutoNumValue            = 1_u32
-        var bulletFont:          String
-        var bulletColor:         String
-        var inBulletColor               = false
-        var inRun                       = false
-        var runStyle:            RunStyle
-        var inRunProperties             = false
-        var inRunFill                   = false
-        var inRunColor                  = false
-        var alignment:           string = ""
-        var paragraph:           String
-        var run:                 String
-        var inPicture                   = false
-        var pictureId:           String
-        var pictureDescription:  String
-        var pictureWidth:        u32
-        var pictureHeight:       u32
+        var result:             #returntype
+        var scan                       = Package.Scanner.create(source)
+        var token:              Package.Token
+        var inText                     = false
+        var inParagraph                = false
+        var inParagraphProperties      = false
+        var numbering:          SlideNumbering
+        var level                      = 0_u32
+        var bullet:             String     // The authored bullet, which waits for the paragraph's first content.
+        var bulletFont:         String
+        var bulletColor:        String
+        var inBulletColor              = false
+        var numberType:         String
+        var numberStart                = 0_u32
+        var opened                     = false     // The paragraph has content.
+        var inRun                      = false
+        var runStyle:           RunStyle
+        var inRunProperties            = false
+        var inRunLine                  = false     // The outline of the letters has its own fill.
+        var inRunEffects               = false
+        var fillStart                  = Swag.U64.Max
+        var highlightStart             = Swag.U64.Max
+        var alignment:          string = ""
+        var paragraph:          String
+        var run:                String
+        var inPicture                  = false
+        var pictureId:          String
+        var pictureDescription: String
+        var pictureWidth:       u32
+        var pictureHeight:      u32
         while scan.next(ref token)
         {
+            // An empty paragraph shows neither its bullet nor its number.
+            let content = inParagraph and
+                          not opened and
+                          ((token.kind == .Start and token.isElement("br")) or (token.kind == .Text and inText and token.text.count))
+            if content
+            {
+                opened = true
+                var entry: SlideBullet
+                if not numberType.isEmpty()
+                {
+                    entry.label = autoNumberLabel(numberType, numbering.next(level, numberType, numberStart))
+                    if entry.label.isEmpty()
+                    {
+                        result.requiresSimplified = true
+                        entry.label = "•"
+                    }
+                }
+                else
+                {
+                    numbering.interrupt(level)
+                    entry.label = bulletGlyph(bulletFont, bullet)
+                }
+
+                if not entry.label.isEmpty()
+                {
+                    result.plainText += entry.label
+                    result.plainText += " "
+                    if not bulletColor.isEmpty()
+                    {
+                        paragraph += Format.toString("<span style=\"color:#%;\">", bulletColor)
+                    }
+
+                    Package.appendHtmlEscaped(ref paragraph, entry.label)
+                    paragraph    += bulletColor.isEmpty() ? " " : "</span> "
+                    entry.length = paragraph.count
+                    result.bullets[result.bullets.count - 1] = entry
+                }
+            }
+
             if token.kind == .Start
             {
                 if token.isElement("p")
                 {
                     inParagraph = true
                     paragraph.clear()
-                    alignment      = ""
-                    currentAutoNum = false
-                    currentAutoNumType.clear()
-                    currentAutoNumValue = 0
+                    alignment   = ""
+                    level       = 0
+                    numberStart = 0
+                    opened      = false
+                    bullet.clear()
+                    numberType.clear()
                     bulletFont.clear()
                     bulletColor.clear()
+                    result.bullets.add({})
                 }
                 else if inParagraph and token.isElement("pPr")
                 {
                     inParagraphProperties = not token.empty
                     alignment = drawingParagraphAlignment(token.attribute("algn") orelse "")
+                    level     = catch StrConv.toU32(token.attribute("lvl") orelse "") orelse 0
                 }
                 else if inParagraphProperties and token.isElement("buFont")
                 {
@@ -176,98 +445,34 @@ impl SlideText
                 {
                     inBulletColor = not token.empty
                 }
-                else if inBulletColor and token.isElement("srgbClr")
+                else if inBulletColor and SlideTheme.isColorElement(ref token)
                 {
-                    let value = token.attribute("val") orelse ""
-                    if Package.isRgbHex(value)
-                    {
-                        bulletColor = String.from(value)
-                    }
+                    bulletColor = theme.colorElement(ref token)
                 }
                 else if inParagraphProperties and token.isElement("buChar")
                 {
-                    var value = String.from(token.attribute("char") orelse "•")
-                    if bulletFont == "Wingdings" and value == "§"
-                    {
-                        value = "▪"
-                    }
-
+                    let value = token.attribute("char") orelse "•"
                     if value.count > 0 and value.count <= 8
                     {
-                        result.plainText += value
-                        result.plainText += " "
-                        if not bulletColor.isEmpty()
-                        {
-                            paragraph += Format.toString("<span style=\"color:#%;\">", bulletColor)
-                        }
-
-                        Package.appendHtmlEscaped(ref paragraph, value)
-                        if not bulletColor.isEmpty()
-                        {
-                            paragraph += "</span>"
-                        }
-
-                        paragraph += " "
+                        bullet = value
                     }
                 }
                 else if inParagraphProperties and token.isElement("buAutoNum")
                 {
-                    let type = token.attribute("type") orelse "arabicPeriod"
-                    if type == "arabicPeriod" or
-                       type == "arabicParen" or
-                       type == "arabicParenR" or
-                       type == "arabicPlain"
+                    numberType  = String.from(token.attribute("type") orelse "arabicPeriod")
+                    numberStart = catch StrConv.toU32(token.attribute("startAt") orelse "") orelse 0
+                    if numberStart > 1_000_000
                     {
-                        currentAutoNum     = true
-                        currentAutoNumType = String.from(type)
-                        if let startAt = token.attribute("startAt")
-                        {
-                            currentAutoNumValue = catch StrConv.toU32(startAt) orelse 1
-                        }
-                        else if previousAutoNum and previousAutoNumType == type
-                        {
-                            currentAutoNumValue = nextAutoNumValue
-                        }
-                        else
-                        {
-                            currentAutoNumValue = 1
-                        }
-
-                        if currentAutoNumValue == 0 or currentAutoNumValue > 1_000_000
-                        {
-                            currentAutoNumValue = 1
-                        }
-
-                        nextAutoNumValue = currentAutoNumValue + 1
-                        let number = Format.toString("%", currentAutoNumValue)
-                        var label: String
-                        if type == "arabicParen"
-                        {
-                            label += "("
-                        }
-
-                        label += number
-                        if type == "arabicPeriod"
-                        {
-                            label += "."
-                        }
-                        else if type == "arabicParen" or type == "arabicParenR"
-                        {
-                            label += ")"
-                        }
-
-                        label += " "
-                        result.plainText += label
-                        Package.appendHtmlEscaped(ref paragraph, label)
-                    }
-                    else
-                    {
-                        result.requiresSimplified = true
-                        result.plainText += "• "
-                        paragraph        += "• "
+                        numberStart = 0
                     }
                 }
-                else if inParagraph and token.isElement("r")
+                else if inParagraphProperties and token.isElement("buBlip")
+                {
+                    // A picture bullet shows as the plain one.
+                    bullet = "•"
+                    result.requiresSimplified = true
+                }
+                else if inParagraph and (token.isElement("r") or token.isElement("fld"))
                 {
                     inRun = true
                     run.clear()
@@ -275,19 +480,53 @@ impl SlideText
                 }
                 else if inRun and token.isElement("rPr")
                 {
-                    let b = token.attribute("b") orelse "0"
-                    let i = token.attribute("i") orelse "0"
-                    runStyle.bold      = b == "1" or b == "true" or b == "on"
-                    runStyle.plain     = token.attribute("b") != null and not runStyle.bold
-                    runStyle.italic    = i == "1" or i == "true" or i == "on"
-                    runStyle.underline = token.attribute("u") != null and token.attribute("u") != "none"
-                    runStyle.strike    = token.attribute("strike") != null and token.attribute("strike") != "noStrike"
-                    runStyle.size      = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
-                    inRunProperties    = not token.empty
+                    runStyle.readAttributes(ref token)
+                    result.requiresSimplified = result.requiresSimplified or runStyle.approximateLine
+                    inRunProperties = not token.empty
                 }
-                else if inRunProperties and token.isElement("solidFill")
+                else if inRunProperties and token.isElement("ln")
                 {
-                    inRunFill = not token.empty
+                    inRunLine = not token.empty
+                }
+                else if inRunProperties and token.isElement("effectLst")
+                {
+                    inRunEffects = not token.empty
+                }
+                else if inRunEffects or
+                        (inRunLine and
+                         (token.isElement("solidFill") or
+                          token.isElement("gradFill") or
+                          token.isElement("pattFill")))
+                {
+                    // Outlined letters, shadows and glows are not drawn.
+                    result.requiresSimplified = true
+                }
+                else if inRunProperties and
+                        not inRunLine and
+                        (token.isElement("solidFill") or
+                         token.isElement("gradFill") or
+                         token.isElement("pattFill"))
+                {
+                    fillStart = token.empty ? Swag.U64.Max : scan.offset
+                    if not token.isElement("solidFill")
+                    {
+                        // One color stands for the gradient or the pattern.
+                        result.requiresSimplified = true
+                    }
+                }
+                else if inRunProperties and token.isElement("highlight") and not token.empty
+                {
+                    highlightStart = scan.offset
+                }
+                else if inRunProperties and token.isElement("hlinkClick")
+                {
+                    let id     = token.attribute("r:id") orelse ""
+                    let action = token.attribute("action") orelse ""
+                    runStyle.link = id.count != 0 or action.count != 0
+                }
+                else if runStyle.link and token.isElement("hlinkClr")
+                {
+                    runStyle.ownLinkColor = token.attribute("val") == "tx"
                 }
                 else if inRunProperties and (token.isElement("latin") or token.isElement("cs"))
                 {
@@ -296,25 +535,6 @@ impl SlideText
                     {
                         runStyle.family = family
                     }
-                }
-                else if inRunFill and (token.isElement("srgbClr") or token.isElement("schemeClr"))
-                {
-                    let value = token.attribute("val") orelse ""
-                    let color = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
-                    if Package.isRgbHex(color)
-                    {
-                        runStyle.color = color
-                    }
-
-                    inRunColor = not token.empty
-                }
-                else if inRunColor and (token.isElement("tint") or token.isElement("shade") or token.isElement("alpha"))
-                {
-                    runStyle.color = theme.transformColorElement(runStyle.color, ref token)
-                }
-                else if inRunColor and (token.isElement("lumMod") or token.isElement("lumOff"))
-                {
-                    runStyle.color = theme.transformLuminance(runStyle.color, ref token)
                 }
                 else if token.isElement("t")
                 {
@@ -376,9 +596,8 @@ impl SlideText
                     inParagraph = false
                 }
 
-                if token.empty and token.isElement("r")
+                if token.empty and (token.isElement("r") or token.isElement("fld"))
                 {
-                    runStyle.append(ref paragraph, ref run, pageWidth, readerStyle)
                     inRun = false
                 }
             }
@@ -389,7 +608,7 @@ impl SlideText
                     result.plainText += '\n'_u8
                     if inRun
                     {
-                        runStyle.append(ref paragraph, ref run, pageWidth, readerStyle)
+                        runStyle.append(ref paragraph, ref run, pageWidth, fontScale, theme, readerStyle)
                     }
 
                     result.html += "<p"
@@ -400,38 +619,62 @@ impl SlideText
                         result.html += "\""
                     }
 
-                    result.html         += ">"
-                    result.html         += paragraph.isEmpty() ? "&nbsp;" : paragraph
-                    result.html         += "</p>"
-                    previousAutoNum     = currentAutoNum
-                    previousAutoNumType = currentAutoNum ? currentAutoNumType : ""
-                    inParagraph         = false
-                    inRun               = false
+                    result.html += ">"
+                    result.html += paragraph.isEmpty() ? "&nbsp;" : paragraph
+                    result.html += "</p>"
+                    inParagraph = false
+                    inRun       = false
                 }
                 else if token.isElement("pPr")
                 {
                     inParagraphProperties = false
                 }
-                else if token.isElement("r")
+                else if token.isElement("r") or token.isElement("fld")
                 {
-                    runStyle.append(ref paragraph, ref run, pageWidth, readerStyle)
+                    if not run.isEmpty()
+                    {
+                        runStyle.append(ref paragraph, ref run, pageWidth, fontScale, theme, readerStyle)
+                    }
+
                     inRun = false
                 }
                 else if token.isElement("rPr")
                 {
                     inRunProperties = false
+                    inRunLine       = false
+                    inRunEffects    = false
+                    fillStart       = Swag.U64.Max
+                    highlightStart  = Swag.U64.Max
                 }
-                else if token.isElement("solidFill")
+                else if token.isElement("ln")
                 {
-                    inRunFill = false
+                    inRunLine = false
+                }
+                else if token.isElement("effectLst")
+                {
+                    inRunEffects = false
+                }
+                else if fillStart != Swag.U64.Max and
+                        (token.isElement("solidFill") or
+                         token.isElement("gradFill") or
+                         token.isElement("pattFill"))
+                {
+                    let color = theme.paintColor(source[fillStart until scan.offset])
+                    if not color.isEmpty()
+                    {
+                        runStyle.color = color
+                    }
+
+                    fillStart = Swag.U64.Max
+                }
+                else if highlightStart != Swag.U64.Max and token.isElement("highlight")
+                {
+                    runStyle.highlight = theme.paintColor(source[highlightStart until scan.offset])
+                    highlightStart     = Swag.U64.Max
                 }
                 else if token.isElement("buClr")
                 {
                     inBulletColor = false
-                }
-                else if token.isElement("srgbClr") or token.isElement("schemeClr")
-                {
-                    inRunColor = false
                 }
                 else if token.isElement("t")
                 {

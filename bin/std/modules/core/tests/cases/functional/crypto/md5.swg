@@ -31,16 +31,6 @@ func assertMd5Split(buffer: [..] const u8, split0, split1: u64, expected: string
     Swag.require(Hash.Md5.toString(digest) == expected)
 }
 
-func fillMd5Pattern(buffer: [..] u8)
-{
-    var i = 0_u64
-    while i < buffer.count
-    {
-        buffer[i] = cast(u8, ((i * 37 + 11) & 0xFF))
-        i         += 1
-    }
-}
-
 #test
 {
     // The final block holds all 64 bits of the message length. The state stands for a message that
@@ -66,7 +56,7 @@ func fillMd5Pattern(buffer: [..] u8)
     Swag.require(md5String("") == "D41D8CD98F00B204E9800998ECF8427E")
 
     var data: [130] u8
-    fillMd5Pattern(data)
+    fillBytePattern(data)
 
     assertMd5(data[until 0], "D41D8CD98F00B204E9800998ECF8427E")
     assertMd5(data[until 1], "13C8FFD977013703A701CF8E11DEAC65")
@@ -96,7 +86,7 @@ func fillMd5Pattern(buffer: [..] u8)
 #test
 {
     var backing: [4098] u8
-    fillMd5Pattern(backing)
+    fillBytePattern(backing)
     let data = backing[1 until backing.count]
     const Expected = "2A92DF8FF6521FCB633132F11E93082F"
     assertMd5(data, Expected)

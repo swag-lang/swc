@@ -2187,9 +2187,7 @@ impl LossyCoder
             return c.vector
         }
 
-        #[Swag.Inline]
-        func median(a, b, c: s32)->s32 => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
-        return {median(a.vector.x, b.vector.x, c.vector.x), median(a.vector.y, b.vector.y, c.vector.y)}
+        return {Math.median(a.vector.x, b.vector.x, c.vector.x), Math.median(a.vector.y, b.vector.y, c.vector.y)}
     }
 
     // Section 8.4.1.1: the vector a skipped macroblock takes without a single bit.

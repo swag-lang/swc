@@ -347,7 +347,7 @@ func blendAngularLeftEdge(reference: *const IntraReference, destination: [*] u16
     {
         let input  = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, ref reference.samples[2 * size - 4])[0]))
         let left   = cast #bit(Simd.S16x8, Simd.shuffle(input, ReverseIntraFour))
-        let values = cast #bit(Simd.U16x8, Math.max(Math.min(top + ((left - corner) >> 1), max), zero))
+        let values = cast #bit(Simd.U16x8, Math.clamp(top + ((left - corner) >> 1), zero, max))
         let packed = cast #bit(Simd.U64x2, values)[0]
         destination[0]        = cast #wrap(u16, packed)
         destination[size]     = cast #wrap(u16, (packed >> 16))
@@ -361,7 +361,7 @@ func blendAngularLeftEdge(reference: *const IntraReference, destination: [*] u16
     {
         let input  = cast #bit(Simd.U8x16, Simd.load(ref reference.samples[2 * size - y - 8]))
         let left   = cast #bit(Simd.S16x8, Simd.shuffle(input, ReverseIntraWords))
-        let values = cast #bit(Simd.U16x8, Math.max(Math.min(top + ((left - corner) >> 1), max), zero))
+        let values = cast #bit(Simd.U16x8, Math.clamp(top + ((left - corner) >> 1), zero, max))
         let packed = cast #bit(Simd.U64x2, values)
         let low    = packed[0]
         let high   = packed[1]
@@ -391,7 +391,7 @@ func blendAngularTopEdge(reference: *const IntraReference, destination: [*] u16,
     if size == 4
     {
         let top    = cast #bit(Simd.S16x8, Simd.splat(cast([*] const u64, source)[0]))
-        let values = Math.max(Math.min(left + ((top - corner) >> 1), max), zero)
+        let values = Math.clamp(left + ((top - corner) >> 1), zero, max)
         cast([*] u64, destination)[0] = cast #bit(Simd.U64x2, values)[0]
         return
     }
@@ -400,7 +400,7 @@ func blendAngularTopEdge(reference: *const IntraReference, destination: [*] u16,
     while x < size
     {
         let top    = cast #bit(Simd.S16x8, Simd.load(source + x))
-        let values = Math.max(Math.min(left + ((top - corner) >> 1), max), zero)
+        let values = Math.clamp(left + ((top - corner) >> 1), zero, max)
         Simd.store(destination + x, cast #bit(Simd.U16x8, values))
         x += 8
     }

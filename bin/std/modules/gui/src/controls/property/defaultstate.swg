@@ -43,7 +43,7 @@ internal impl Properties
 {
     mtd revertButtonSize()->f32 => .kind == .Condensed ? PropCondensedControlHeight : .themeMetrics().editBox_Height
 
-    mtd revertIconSize(buttonSize: f32)->f32 => Math.max(Math.min(PropRevertIconSize, buttonSize - 4), 8.0)
+    mtd revertIconSize(buttonSize: f32)->f32 => Math.clamp(PropRevertIconSize, 8.0, buttonSize - 4)
 
     // Build the default-constructed instance for the struct whose rows start at 'fromIdx', and
     // point every such row's defaultData into it. Called right after assignInstances, so it uses

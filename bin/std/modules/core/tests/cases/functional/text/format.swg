@@ -8,15 +8,6 @@ enum FormatFallbackState
     Ready
 }
 
-func assertFormatString(value: String, expected: string)->bool
-{
-    let text = value.toString()
-    return value == expected and
-           value.count == expected.count and
-           text.count == expected.count and
-           Memory.compare(text.buffer, expected.buffer, expected.count) == 0
-}
-
 func formatReferencedString(value: String)->String => Format.toString("%", value)
 
 #test
@@ -29,38 +20,38 @@ func formatReferencedString(value: String)->String => Format.toString("%", value
 #test
 {
     let mixed = Format.toString("%% % %{X} %{D03}", "core", 255, 7)
-    Swag.require(assertFormatString(mixed, "% core FF 007"))
+    Swag.require(isExactString(mixed, "% core FF 007"))
 
     var replaced: String = "seed"
     Format.replaceString(ref replaced, "%{02}:%{02}", 3, 9)
-    Swag.require(assertFormatString(replaced, "03:09"))
+    Swag.require(isExactString(replaced, "03:09"))
 }
 
 #test
 {
     let padded = Format.toString("%{04}", 7)
-    Swag.require(assertFormatString(padded, "0007"))
+    Swag.require(isExactString(padded, "0007"))
 
     let forcedPositive = Format.toString("%{+04}", 7)
-    Swag.require(assertFormatString(forcedPositive, "+007"))
+    Swag.require(isExactString(forcedPositive, "+007"))
 
     let forcedNegative = Format.toString("%{+04}", -7)
-    Swag.require(assertFormatString(forcedNegative, "-007"))
+    Swag.require(isExactString(forcedNegative, "-007"))
 }
 
 // Decimal integers of every width keep their digits, sign and padding at both ends of the range.
 #test
 {
-    Swag.require(assertFormatString(Format.toString("%", 0), "0"))
-    Swag.require(assertFormatString(Format.toString("%", Swag.S64.Min), "-9223372036854775808"))
-    Swag.require(assertFormatString(Format.toString("%", Swag.S64.Max), "9223372036854775807"))
-    Swag.require(assertFormatString(Format.toString("%", Swag.U64.Max), "18446744073709551615"))
-    Swag.require(assertFormatString(Format.toString("%", Swag.S8.Min), "-128"))
-    Swag.require(assertFormatString(Format.toString("%", Swag.U8.Max), "255"))
-    Swag.require(assertFormatString(Format.toString("%", Swag.S16.Min), "-32768"))
-    Swag.require(assertFormatString(Format.toString("%", Swag.U32.Max), "4294967295"))
-    Swag.require(assertFormatString(Format.toString("% %", 99, 100), "99 100"))
-    Swag.require(assertFormatString(Format.toString("%{+D022}", Swag.S64.Min), "-009223372036854775808"))
+    Swag.require(isExactString(Format.toString("%", 0), "0"))
+    Swag.require(isExactString(Format.toString("%", Swag.S64.Min), "-9223372036854775808"))
+    Swag.require(isExactString(Format.toString("%", Swag.S64.Max), "9223372036854775807"))
+    Swag.require(isExactString(Format.toString("%", Swag.U64.Max), "18446744073709551615"))
+    Swag.require(isExactString(Format.toString("%", Swag.S8.Min), "-128"))
+    Swag.require(isExactString(Format.toString("%", Swag.U8.Max), "255"))
+    Swag.require(isExactString(Format.toString("%", Swag.S16.Min), "-32768"))
+    Swag.require(isExactString(Format.toString("%", Swag.U32.Max), "4294967295"))
+    Swag.require(isExactString(Format.toString("% %", 99, 100), "99 100"))
+    Swag.require(isExactString(Format.toString("%{+D022}", Swag.S64.Min), "-009223372036854775808"))
 }
 
 struct ShortestFloatCase
@@ -123,7 +114,7 @@ struct ShortestFloatCase
 {
     var dest: String
     Format.replaceString(ref dest, "fresh %", "value")
-    Swag.require(assertFormatString(dest, "fresh value"))
+    Swag.require(isExactString(dest, "fresh value"))
     Swag.require(dest.storage()[dest.count] == 0)
 }
 
@@ -131,7 +122,7 @@ struct ShortestFloatCase
 {
     var dest: String = "small"
     Format.replaceString(ref dest, "a replacement larger than inline storage: %", 42)
-    Swag.require(assertFormatString(dest, "a replacement larger than inline storage: 42"))
+    Swag.require(isExactString(dest, "a replacement larger than inline storage: 42"))
     Swag.require(dest.storage()[dest.count] == 0)
 }
 
@@ -140,7 +131,7 @@ struct ShortestFloatCase
     var dest: String = "original"
     let borrowed     = dest.toString()
     Format.replaceString(ref dest, "[%] %", borrowed, borrowed)
-    Swag.require(assertFormatString(dest, "[original] original"))
+    Swag.require(isExactString(dest, "[original] original"))
 }
 
 #test
@@ -148,7 +139,7 @@ struct ShortestFloatCase
     var dest: String = "abcdefghijklmnopqrstuvwxyz"
     let storage      = dest.buffer
     Format.replaceString(ref dest, "%", "short")
-    Swag.require(assertFormatString(dest, "short"))
+    Swag.require(isExactString(dest, "short"))
     Swag.require(dest.buffer == storage)
     Swag.require(dest.storage()[dest.count] == 0)
     Format.replaceString(ref dest, "")
@@ -171,13 +162,13 @@ struct ShortestFloatCase
     StrConv.convertAny(ref direct, " ", fmt, null)
     StrConv.convertAny(ref direct, cast(rune, 'A'), fmt, null)
 
-    Swag.require(assertFormatString(direct.toString(), "literal variable true A"))
+    Swag.require(isExactString(direct.toString(), "literal variable true A"))
 }
 
 #test
 {
     let value = String.from("referenced")
-    Swag.require(assertFormatString(formatReferencedString(value), "referenced"))
+    Swag.require(isExactString(formatReferencedString(value), "referenced"))
 }
 
 // An enum value without a declared name uses the documented conversion fallback.
@@ -191,15 +182,15 @@ struct ShortestFloatCase
 #test
 {
     let swapped = Format.toString("%{#1} then %{#0}", "first", "second")
-    Swag.require(assertFormatString(swapped, "second then first"))
+    Swag.require(isExactString(swapped, "second then first"))
 
     let repeated = Format.toString("%{#0} and %{#0} again", "twice")
-    Swag.require(assertFormatString(repeated, "twice and twice again"))
+    Swag.require(isExactString(repeated, "twice and twice again"))
 
     // An indexed placeholder carries a conversion format after ':' and leaves the
     // running position of plain '%' placeholders untouched.
     let mixed = Format.toString("% %{#2:X} %", "a", "b", 255)
-    Swag.require(assertFormatString(mixed, "a FF b"))
+    Swag.require(isExactString(mixed, "a FF b"))
 }
 
 // 'byteSize' scales through the 1024-based units and keeps three significant digits.

@@ -31,16 +31,6 @@ func assertSha1(buffer: [..] const u8, e0, e1, e2, e3, e4: u32)
     assertSha1Digest(digest, e0, e1, e2, e3, e4)
 }
 
-func fillSha1Pattern(buffer: [..] u8)
-{
-    var i = 0_u64
-    while i < buffer.count
-    {
-        buffer[i] = cast(u8, ((i * 37 + 11) & 0xFF))
-        i         += 1
-    }
-}
-
 #test
 {
     assertSha1("", 0xDA39A3EE_u32, 0x5E6B4B0D_u32, 0x3255BFEF_u32, 0x95601890_u32, 0xAFD80709_u32)
@@ -48,7 +38,7 @@ func fillSha1Pattern(buffer: [..] u8)
     assertSha1("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 0x84983E44_u32, 0x1C3BD26E_u32, 0xBAAE4AA1_u32, 0xF95129E5_u32, 0xE54670F1_u32)
 
     var data: [128] u8
-    fillSha1Pattern(data)
+    fillBytePattern(data)
 
     assertSha1(data[until 0], 0xDA39A3EE_u32, 0x5E6B4B0D_u32, 0x3255BFEF_u32, 0x95601890_u32, 0xAFD80709_u32)
     assertSha1(data[until 1], 0x067D5096_u32, 0xF219C64B_u32, 0x53BB1C7D_u32, 0x5E375428_u32, 0x5B565A47_u32)
@@ -83,7 +73,7 @@ func fillSha1Pattern(buffer: [..] u8)
     }
 
     var data: [257] u8
-    fillSha1Pattern(data)
+    fillBytePattern(data)
 
     var hardware, software: Hash.Sha1
     for blocks in 1 until 5

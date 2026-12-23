@@ -378,3 +378,14 @@
            1:13 sema_note_capture_source_declared_here: outer-scope variable 'v' is declared here"""
     expectMessages(source, expected)
 }
+
+// A tag gives its value, and a missing one the default, both of the type that is asked.
+#test
+{
+    let source =
+        """const Order = #gettag("Swag.Endian", string, "big")
+           const Missing = #gettag("Swag.Missing", u8, 42)
+           #assert(#typeof(Missing) == u8)
+           #main { Swag.print(Order, " ", Missing, " ", #gettag("Swag.None", bool, false)) }"""
+    expectOutput(source, "little 42 false")
+}

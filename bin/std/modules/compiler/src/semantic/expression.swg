@@ -340,6 +340,12 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
     var found = findName(body, name)
     if found.symbol == 0 and found.owner == Native.Invalid
     {
+        let outside = evaluateOutside(body, node)
+        if outside.kind != .Nothing
+        {
+            return outside
+        }
+
         // Every source sees the names of the runtime.
         discard loadReflection(body.program)
         found = findName(body, name)
@@ -354,8 +360,7 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
         return foundOperand(body, found, node)
     }
 
-    let outside = evaluateOutside(body, node)
-    if outside.kind == .Nothing and body.bareEnum != Native.Invalid
+    if body.bareEnum != Native.Invalid
     {
         completeType(body.program, body.bareEnum)
         let value = enumValue(body.program, body.bareEnum, name)
@@ -365,9 +370,7 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
         }
     }
 
-    return outside.kind != .Nothing
-           ? outside
-           : body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
+    return body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
 }
 
 // Evaluates a field of the receiver named alone.
@@ -526,6 +529,12 @@ private func evaluateMember(body: *Body, node: NodeId)->Operand
     if left.isError()
     {
         return left
+    }
+
+    if tree.kindOf(name) == .GenericArgListExpr
+    {
+        let what = tree.child(name, Slot.GenericArgListExpr.What)
+        return specialize(body, memberOf(body, left, what, node), name)
     }
 
     if tree.kindOf(name) != .Identifier
@@ -2198,9 +2207,24 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
 
     case .CompilerSafety:
         var checks: SafetyChecks
-        return readChecks(program, body.unit, argument, ref checks)
-               ? Operand.boolean(body.checks & checks == checks)
-               : body.unsupported(argument, "this set of checks")
+        if not readChecks(program, body.unit, argument, ref checks)
+        {
+            // Another constant, such as the argument of a macro.
+            let value = evaluateConstant(body, argument, Native.Invalid, 0)
+            if value.isError()
+            {
+                return value
+            }
+
+            if not value.isKnown() or body.kindOf(value.type) != .Enum
+            {
+                return body.unsupported(argument, "this set of checks")
+            }
+
+            checks = cast(SafetyChecks, cast(u16, value.bits & 0xFFFF))
+        }
+
+        return Operand.boolean(body.checks & checks == checks)
 
     case .CompilerHasTag:
         return hasTag(body, argument)

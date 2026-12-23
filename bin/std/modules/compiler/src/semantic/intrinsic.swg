@@ -3,6 +3,15 @@
 
 using Core
 
+// Compares two strings. A null one is equal to an empty one.
+private func lowerStringCmp(body: *Body, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+{
+    let type  = body.program.types.withFlags(Native.String, .Maybe)
+    let left  = convert(body, values[0], type, list[0])
+    let right = convert(body, values[1], type, list[1])
+    return left.isError() or right.isError() ? Operand.error() : callLibrary(body, "equalTexts", [left, right], node)
+}
+
 // Checks a call written `Swag.name(...)` and writes the code it stands for.
 func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
@@ -108,6 +117,8 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .MulWide:                                                              return lowerMulWide(body, node, list, ref values)
     case .GetContext, .SetContext, .ProcessInfo, .Args, .Jit, .RtFlags, .Panic: return lowerContext(body, kind, node, list, ref values)
     case .Compiler, .Modules, .GlobalsToDrop where body.program.hasRuntime:     return lowerContext(body, kind, node, list, ref values)
+    case .CompilerError, .CompilerWarning:                                      return lowerContext(body, kind, node, list, ref values)
+    case .StringCmp:                                                            return lowerStringCmp(body, node, list, ref values)
     default:                                                                    return body.unsupported(node, "this intrinsic")
     }
 }

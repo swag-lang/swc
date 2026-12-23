@@ -272,6 +272,11 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     program.steps -= used
+    for ref warning in memory.warnings
+    {
+        reportMessage(body, warning, node)
+    }
+
     if not result.isFinished()
     {
         return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, node) : reportStop(body, result, node)

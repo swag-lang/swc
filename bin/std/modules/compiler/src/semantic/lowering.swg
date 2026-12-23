@@ -190,6 +190,7 @@ namespace Swag
         if text != null { while text[count] != 0 { count += 1 } }
         return count
     }
+    func equalTexts(left, right: maybe string)->bool => (left orelse "") == (right orelse "")
     func multiplyWide(left, right, first, second: u64, high: *u64)->u64
     {
         const Mask = 0xFFFF_FFFF_u64

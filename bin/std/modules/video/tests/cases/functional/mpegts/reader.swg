@@ -449,6 +449,8 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
     retypeTrack(ref bytes, PicturePid, 0x02)
     requireOpenError(ref bytes, "MPEG transport stream program has no coded picture")
     retypeTrack(ref bytes, PicturePid, 0xEA)
+    requireOpenError(ref bytes, "MPEG transport stream program has no coded picture")
+    retypeTrack(ref bytes, PicturePid, 0x33)
     requireOpenError(ref bytes, "MPEG transport stream carries pictures in an unsupported video codec")
 
     // A track of private data leaves the sound, which memory streams do not expose but accept.
@@ -569,7 +571,8 @@ func moveTrack(bytes: *Array!{u8}, source, target: u32)
         for index in count + 6
         {
             // Every picture in order, then some across the join.
-            let rank = index < count ? index : (index & 1 ? cut - 1 - (index - count) : cut + (index - count))
+            let away = index < count ? 0 : (index - count) % Math.min(cut, count - cut)
+            let rank = index < count ? index : (index & 1 ? cut - 1 - away : cut + away)
             expect reader.decodeFramePlanesInto(ref picture, rank)
             expect (rank < cut ? ref before : ref after).decodeFramePlanesInto(ref expected, rank < cut ? rank : rank - cut)
             Swag.require(picture.width == expected.width and picture.height == expected.height)

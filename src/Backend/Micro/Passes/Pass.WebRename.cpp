@@ -116,8 +116,6 @@ namespace
 
 Result MicroWebRenamePass::run(MicroPassContext& context)
 {
-    if (!context.builder || !context.instructions || !context.operands)
-        return Result::Continue;
     if (context.instructions->count() == 0)
         return Result::Continue;
 

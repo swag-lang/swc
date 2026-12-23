@@ -188,19 +188,15 @@ namespace
         SWC_ASSERT(srcCst.isStruct());
 
         const std::span<const std::byte> srcBytes = srcCst.getStruct();
-        uint64_t                         offset   = 0;
+        AggregateLayout                  layout;
         outValues.reserve(count);
 
         for (size_t i = 0; i < count; ++i)
         {
             const TypeRef   elemTypeRef = srcType.isStruct() ? srcType.payloadSymStruct().fields()[i]->typeRef() : srcType.payloadAggregate().types[i];
             const TypeInfo& elemType    = sema.typeMgr().get(elemTypeRef);
-            uint32_t        align       = elemType.alignOf(sema.ctx());
             const uint64_t  elemSize    = elemType.sizeOf(sema.ctx());
-            if (!align)
-                align = 1;
-
-            offset = srcType.isStruct() ? srcType.payloadSymStruct().fields()[i]->offset() : Math::alignUpU64(offset, align);
+            const uint64_t  offset      = srcType.isStruct() ? srcType.payloadSymStruct().fields()[i]->offset() : layout.place(sema.ctx(), elemType).offset;
             if (!elemSize)
             {
                 outValues.push_back(sema.cstMgr().addZeroPayloadConstant(sema.ctx(), elemTypeRef));
@@ -212,7 +208,6 @@ namespace
             const ConstantRef el = ConstantHelpers::materializeStaticPayloadConstant(sema, elemTypeRef, elemBytes);
             SWC_INTERNAL_CHECK(el.isValid());
             outValues.push_back(el);
-            offset += elemSize;
         }
 
         return Result::Continue;
@@ -283,8 +278,7 @@ namespace
             reordered.push_back(castedRef.isValid() ? castedRef : values[sourceIndex]);
         }
 
-        const ConstantValue result = ConstantValue::makeAggregateStruct(sema.ctx(), dstAggregate.names, reordered.span());
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), result));
+        castRequest.setConstantFoldingResult(sema, ConstantValue::makeAggregateStruct(sema.ctx(), dstAggregate.names, reordered.span()));
 
         return Result::Continue;
     }
@@ -384,7 +378,7 @@ namespace
 
         ConstantValue result = sema.cstMgr().get(castRequest.constantFoldingSrc());
         result.setTypeRef(dstTypeRef);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), result));
+        castRequest.setConstantFoldingResult(sema, result);
 
         return Result::Continue;
     }
@@ -1474,8 +1468,7 @@ Result Cast::castToEnum(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRef
                 return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
         }
 
-        const ConstantValue enumCst = ConstantValue::makeEnumValue(sema.ctx(), underlyingRequest.constantFoldingResult(), dstTypeRef);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), enumCst));
+        castRequest.setConstantFoldingResult(sema, ConstantValue::makeEnumValue(sema.ctx(), underlyingRequest.constantFoldingResult(), dstTypeRef));
     }
     else if (!dstType.isEnumFlags() && !dstType.payloadSymEnum().isIncomplete())
     {

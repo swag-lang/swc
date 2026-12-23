@@ -1,5 +1,6 @@
 #pragma once
 #include "Backend/Micro/MicroReg.h"
+#include "Compiler/Sema/Type/TypeInfo.h"
 #include "Support/Core/RefTypes.h"
 #include "Support/Core/Result.h"
 
@@ -8,7 +9,6 @@ SWC_BEGIN_NAMESPACE();
 class CodeGen;
 class SymbolStruct;
 class SymbolVariable;
-class TypeInfo;
 struct SourceCodeRef;
 
 namespace SemaHelpers
@@ -27,8 +27,8 @@ namespace CodeGenStructHelpers
     // Reuse only within one traversal of the same aggregate type.
     struct StructLikeFieldLayoutCursor
     {
-        size_t   nextFieldIndex = 0;
-        uint64_t offset         = 0;
+        size_t          nextFieldIndex = 0;
+        AggregateLayout layout;
     };
 
     const SymbolStruct* variableOwnerStruct(const SymbolVariable& symVar);

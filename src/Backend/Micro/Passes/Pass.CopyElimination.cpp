@@ -144,7 +144,7 @@ namespace
         // allocator one live value each.
         if (ops[2].opBits != MicroOpBits::B64 && ops[2].opBits != MicroOpBits::B128)
         {
-            if (rootReachingDef.isPhi || !rootReachingDef.inst)
+            if (!rootReachingDef.isInstruction())
                 return false;
             if (!MicroPassHelpers::definesZeroHighBits(*rootReachingDef.inst, rootReachingDef.inst->ops(*context.operands)))
                 return false;

@@ -318,17 +318,6 @@ namespace
         diag.report(sema.ctx());
     }
 
-    void addFunctionDeclaredHereNote(Sema& sema, Diagnostic& diag, const Symbol& fn)
-    {
-        const SourceCodeRange codeRange = fn.codeRange(sema.ctx());
-        if (codeRange.srcView == nullptr)
-            return;
-
-        diag.addNote(DiagnosticId::sema_note_function_declared_here);
-        diag.last().addArgument(Diagnostic::ARG_SYM, fn.name(sema.ctx()));
-        diag.last().addSpan(codeRange);
-    }
-
     Result reportOutsideFallibleContext(Sema& sema, AstNodeRef errorRef, DiagnosticId id)
     {
         auto diag = SemaError::report(sema, id, errorRef);
@@ -345,7 +334,7 @@ namespace
             }
             else if (decl)
             {
-                addFunctionDeclaredHereNote(sema, diag, *currentFn);
+                SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_function_declared_here, *currentFn);
             }
         }
         diag.report(sema.ctx());
@@ -365,7 +354,7 @@ namespace
 
         auto diag = SemaError::report(sema, DiagnosticId::sema_err_fallible_call_requires_handler, errorRef);
         diag.addArgument(Diagnostic::ARG_SYM, callable->name(sema.ctx()));
-        addFunctionDeclaredHereNote(sema, diag, *callable);
+        SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_function_declared_here, *callable);
         diag.report(sema.ctx());
 
         return Result::Error;
@@ -399,7 +388,7 @@ namespace
 
         const auto* fn = calledFunctionFromNode(sema, childRef);
         if (fn && !fn->isFallible())
-            addFunctionDeclaredHereNote(sema, diag, *fn);
+            SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_function_declared_here, *fn);
 
         diag.report(sema.ctx());
 

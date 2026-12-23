@@ -1222,7 +1222,7 @@ namespace
 
     bool hoistLoopCallFrame(const MicroPassContext& context, const CallConv& conv)
     {
-        if (!context.builder || !context.encoder)
+        if (!context.encoder)
             return false;
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
         MicroPassHelpers::LoopNest   nest;
@@ -1637,7 +1637,7 @@ namespace
     // thin wrapper and a function whose fast paths return before a call ends its slow path.
     bool formStackFreeTailCall(MicroPassContext& context, const CallConv& conv)
     {
-        if (!context.builder || context.forceFramePointer || !context.preservePersistentRegs ||
+        if (context.forceFramePointer || !context.preservePersistentRegs ||
             !context.builder->backendBuildCfg().optimizes() || context.builder->backendBuildCfg().debugInfo ||
             context.builder->ctx().cmdLine().targetOs != Runtime::TargetOs::Linux || conv.stackShadowSpace)
             return false;
@@ -2069,7 +2069,7 @@ namespace
     // deferred prologue, so the guard and its return must form a contiguous leaf prefix.
     bool sinkPrologueBelowEarlyExit(MicroPassContext& context, const CallConv& conv)
     {
-        if (!context.builder || context.forceFramePointer || !context.preservePersistentRegs ||
+        if (context.forceFramePointer || !context.preservePersistentRegs ||
             !context.builder->backendBuildCfg().optimizes() || context.builder->backendBuildCfg().debugInfo)
             return false;
 
@@ -2328,7 +2328,7 @@ namespace
     // nothing in the loop reading the copy.
     bool sinkLoopExitCopies(MicroPassContext& context, const CallConv& conv)
     {
-        if (!context.builder || !context.builder->backendBuildCfg().optimizes())
+        if (!context.builder->backendBuildCfg().optimizes())
             return false;
         auto& storage  = *context.instructions;
         auto& operands = *context.operands;
@@ -2419,8 +2419,6 @@ namespace
 
     bool shareIdenticalReturnTails(MicroPassContext& context, const CallConv& conv)
     {
-        if (!context.builder)
-            return false;
         std::vector<ReturnTail> tails;
         MicroInstrRef           firstRet       = MicroInstrRef::invalid();
         bool                    collectedFirst = false;

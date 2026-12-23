@@ -3411,9 +3411,7 @@ namespace
         if (info.typeRef.isValid())
             diag.addArgument(Diagnostic::ARG_TYPE, info.typeRef);
 
-        diag.addNote(DiagnosticId::sema_note_borrow_source_declared_here);
-        diag.last().addArgument(Diagnostic::ARG_SYM, info.sourceVar->name(sema.ctx()));
-        diag.last().addSpan(info.sourceVar->codeRange(sema.ctx()));
+        SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_borrow_source_declared_here, *info.sourceVar);
 
         diag.report(sema.ctx());
         return Result::Error;
@@ -3428,9 +3426,7 @@ namespace
         diag.addArgument(Diagnostic::ARG_SYM, info.sourceVar->name(sema.ctx()));
         diag.addArgument(Diagnostic::ARG_VALUE, dstVar.name(sema.ctx()));
 
-        diag.addNote(DiagnosticId::sema_note_borrow_source_declared_here);
-        diag.last().addArgument(Diagnostic::ARG_SYM, info.sourceVar->name(sema.ctx()));
-        diag.last().addSpan(info.sourceVar->codeRange(sema.ctx()));
+        SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_borrow_source_declared_here, *info.sourceVar);
 
         SourceCodeRange destinationRange;
         if (dstVar.decl() && sema.compiler().tryTokenCodeRange(sema.ctx(), destinationRange, dstVar.codeRef()))
@@ -3972,35 +3968,25 @@ namespace
             return false;
         const SourceCodeRange assignmentRange = sema.node(assignmentRef).codeRange(sema.ctx());
 
-        SmallVector<AstNodeRef> worklist{bodyRef};
-        uint32_t                budget = 8192;
-        while (!worklist.empty() && budget--)
-        {
-            const AstNodeRef ref = worklist.back();
-            worklist.pop_back();
-            if (ref.isInvalid())
-                continue;
-
-            const AstNode& node = sema.node(ref);
+        const auto visit = [&](AstNodeRef ref, const AstNode& node) {
             if (ref != bodyRef && (node.is(AstNodeId::FunctionDecl) || node.is(AstNodeId::FunctionExpr) || node.is(AstNodeId::ClosureExpr)))
-                continue;
+                return Ast::VisitResult::Skip;
             const bool abortingAssertion = node.is(AstNodeId::ErrorManagementExpr) && Token::isPresenceAssertion(sema.token(node.codeRef()).id);
             if (node.is(AstNodeId::IfStmt) || node.is(AstNodeId::IfVarDecl) || node.is(AstNodeId::SwitchStmt) ||
                 node.is(AstNodeId::ConditionalExpr) || node.is(AstNodeId::NullCoalescingExpr) || isLoopStatement(node) ||
                 node.is(AstNodeId::FailExpr) || node.is(AstNodeId::DeferStmt) ||
                 node.is(AstNodeId::ErrorManagementStmt) || (node.is(AstNodeId::ErrorManagementExpr) && !abortingAssertion))
-                return false;
+                return Ast::VisitResult::Stop;
             if (node.is(AstNodeId::ReturnStmt))
             {
                 const SourceCodeRange returnRange = node.codeRange(sema.ctx());
                 if (returnRange.srcView == assignmentRange.srcView && returnRange.offset < assignmentRange.offset)
-                    return false;
+                    return Ast::VisitResult::Stop;
             }
+            return Ast::VisitResult::Continue;
+        };
 
-            node.collectChildrenFromAst(worklist, sema.ast());
-        }
-
-        return budget != 0;
+        return Ast::visit(sema.ast(), bodyRef, visit, 8192);
     }
 
     // Which alternative of one branch statement holds this position. Arms exclude each
@@ -4027,28 +4013,17 @@ namespace
         uint32_t first = result.offset;
         uint32_t last  = result.offset + result.len;
 
-        SmallVector<AstNodeRef> worklist;
-        worklist.push_back(nodeRef);
-
-        uint32_t budget = 8192;
-        while (!worklist.empty() && budget != 0)
-        {
-            budget--;
-            const AstNodeRef currentRef = worklist.back();
-            worklist.pop_back();
-            if (currentRef.isInvalid())
-                continue;
-
-            const AstNode&        node  = sema.node(currentRef);
+        const auto visit = [&](AstNodeRef, const AstNode& node) {
             const SourceCodeRange range = node.codeRange(sema.ctx());
             if (range.srcView == result.srcView)
             {
                 first = std::min(first, range.offset);
                 last  = std::max(last, range.offset + range.len);
             }
+            return Ast::VisitResult::Continue;
+        };
 
-            node.collectChildrenFromAst(worklist, sema.ast());
-        }
+        Ast::visit(sema.ast(), nodeRef, visit, 8192);
 
         result.offset = first;
         result.len    = last > first ? last - first : result.len;
@@ -4073,28 +4048,17 @@ namespace
     {
         const SourceCodeRange declarationRange = viewVar.codeRange(sema.ctx());
 
-        SmallVector<AstNodeRef> worklist;
-        worklist.push_back(bodyRef);
-
-        uint32_t budget = 8192;
-        while (!worklist.empty() && budget != 0)
-        {
-            budget--;
-            const AstNodeRef nodeRef = worklist.back();
-            worklist.pop_back();
-            if (nodeRef.isInvalid())
-                continue;
-
-            const AstNode& node = sema.node(nodeRef);
+        const auto visit = [&](AstNodeRef nodeRef, const AstNode& node) {
             if (isLoopStatement(node))
             {
                 const SourceCodeRange range = subtreeRange(sema, nodeRef);
                 if (sourceRangeContains(range, mutationRange) && !sourceRangeContains(range, declarationRange))
                     outLoops.push_back({nodeRef, range});
             }
+            return Ast::VisitResult::Continue;
+        };
 
-            node.collectChildrenFromAst(worklist, sema.ast());
-        }
+        Ast::visit(sema.ast(), bodyRef, visit, 8192);
 
         // The innermost loop takes its back edge first.
         std::ranges::sort(outLoops, [](const BackEdgeLoop& a, const BackEdgeLoop& b) { return a.range.len < b.range.len; });
@@ -4188,27 +4152,12 @@ namespace
     // mutation: an exit nested in another conditional is not unconditional.
     bool mutationArmExitsBeforeRead(Sema& sema, AstNodeRef bodyRef, const SourceCodeRange& mutationRange, const SourceCodeRange& readRange, const SymbolVariable& viewVar)
     {
-        SmallVector<AstNodeRef> worklist;
-        worklist.push_back(bodyRef);
-
-        uint32_t budget = 8192;
-
-        SmallVector<SourceCodeRange> arms;
-
         SourceCodeRange innermostLoop;
         SourceCodeRange innermostBreakable;
 
         const SourceCodeRange declarationRange = viewVar.codeRange(sema.ctx());
 
-        while (!worklist.empty() && budget != 0)
-        {
-            budget--;
-            const AstNodeRef nodeRef = worklist.back();
-            worklist.pop_back();
-            if (nodeRef.isInvalid())
-                continue;
-
-            const AstNode& node = sema.node(nodeRef);
+        const auto findInnermost = [&](AstNodeRef nodeRef, const AstNode& node) {
             if (isLoopStatement(node) || node.is(AstNodeId::SwitchStmt))
             {
                 const SourceCodeRange range = subtreeRange(sema, nodeRef);
@@ -4221,25 +4170,18 @@ namespace
                 }
             }
 
-            node.collectChildrenFromAst(worklist, sema.ast());
-        }
+            return Ast::VisitResult::Continue;
+        };
+
+        Ast::visit(sema.ast(), bodyRef, findInnermost, 8192);
 
         // A continue only makes the view safe when the targeted loop rebuilds it. A
         // return or unreachable statement ends the path outright, inside a loop or not.
         const bool loopRebuildsView = innermostLoop.srcView && sourceRangeContains(innermostLoop, declarationRange);
 
-        worklist.clear();
-        worklist.push_back(bodyRef);
-        budget = 8192;
-
-        while (!worklist.empty() && budget != 0)
-        {
-            budget--;
-            const AstNodeRef nodeRef = worklist.back();
-            worklist.pop_back();
-            if (nodeRef.isInvalid())
-                continue;
-
+        bool                         exits = false;
+        SmallVector<SourceCodeRange> arms;
+        const auto                   findExit = [&](AstNodeRef nodeRef, const AstNode& node) {
             collectBranchArms(sema, nodeRef, arms);
             for (size_t armIndex = 0; armIndex < arms.size(); ++armIndex)
             {
@@ -4248,7 +4190,7 @@ namespace
                     continue;
 
                 AstNodeRef armRef = AstNodeRef::invalid();
-                for (const AstNodeRef childRef : sema.ast().childrenOf(nodeRef))
+                for (const AstNodeRef childRef : sema.ast().childrenOf(node))
                 {
                     if (sourceRangeContains(armRange, subtreeRange(sema, childRef)))
                     {
@@ -4267,22 +4209,22 @@ namespace
                         continue;
 
                     const AstNode& statement = sema.node(statementRef);
-                    if (statement.is(AstNodeId::ReturnStmt) || statement.is(AstNodeId::UnreachableStmt))
-                        return true;
-                    if (statement.is(AstNodeId::ContinueStmt) && loopRebuildsView)
-                        return true;
 
                     // A break skips later reads inside its target, but a borrow may
                     // still be read after that loop or switch has ended.
-                    if (statement.is(AstNodeId::BreakStmt) && sourceRangeContains(innermostBreakable, readRange))
-                        return true;
+                    exits = statement.is(AstNodeId::ReturnStmt) || statement.is(AstNodeId::UnreachableStmt) ||
+                            (statement.is(AstNodeId::ContinueStmt) && loopRebuildsView) ||
+                            (statement.is(AstNodeId::BreakStmt) && sourceRangeContains(innermostBreakable, readRange));
+                    if (exits)
+                        return Ast::VisitResult::Stop;
                 }
             }
 
-            sema.node(nodeRef).collectChildrenFromAst(worklist, sema.ast());
-        }
+            return Ast::VisitResult::Continue;
+        };
 
-        return false;
+        Ast::visit(sema.ast(), bodyRef, findExit, 8192);
+        return exits;
     }
 
     bool mutationFollowedByLoopExit(Sema& sema, AstNodeRef bodyRef, AstNodeRef callRef);
@@ -4290,27 +4232,14 @@ namespace
     // Whether 'targetRef' sits in the subtree under 'rootRef'.
     bool subtreeContains(Sema& sema, AstNodeRef rootRef, AstNodeRef targetRef)
     {
-        if (rootRef.isInvalid() || targetRef.isInvalid())
-            return false;
+        bool       found = false;
+        const auto visit = [&](AstNodeRef nodeRef, const AstNode&) {
+            found = nodeRef == targetRef;
+            return found ? Ast::VisitResult::Stop : Ast::VisitResult::Continue;
+        };
 
-        SmallVector<AstNodeRef> worklist;
-        worklist.push_back(rootRef);
-
-        uint32_t budget = 4096;
-        while (!worklist.empty() && budget != 0)
-        {
-            budget--;
-            const AstNodeRef nodeRef = worklist.back();
-            worklist.pop_back();
-            if (nodeRef == targetRef)
-                return true;
-            if (nodeRef.isInvalid())
-                continue;
-
-            sema.node(nodeRef).collectChildrenFromAst(worklist, sema.ast());
-        }
-
-        return false;
+        Ast::visit(sema.ast(), rootRef, visit, 4096);
+        return found;
     }
 
     // Find the first read after a mutation; a preceding write refreshes the view.
@@ -4521,33 +4450,22 @@ namespace
     // restore; it does not prove the correct context is restored on every path.
     bool functionRestoresContext(Sema& sema, AstNodeRef declRef, AstNodeRef exceptRef)
     {
-        if (declRef.isInvalid())
-            return false;
-
-        SmallVector<AstNodeRef> worklist;
-        worklist.push_back(declRef);
-
-        uint32_t budget = 8192;
-
-        while (!worklist.empty() && budget != 0)
-        {
-            budget--;
-            const AstNodeRef nodeRef = worklist.back();
-            worklist.pop_back();
-            if (nodeRef.isInvalid())
-                continue;
-
-            const AstNode& node = sema.node(nodeRef);
+        bool       restores = false;
+        const auto visit    = [&](AstNodeRef nodeRef, const AstNode& node) {
             if (nodeRef != exceptRef &&
                 node.is(AstNodeId::IntrinsicCallExpr) &&
                 node.cast<AstIntrinsicCallExpr>().intrinsicId == TokenId::IntrinsicSetContext &&
                 !setContextInstallsFrameStorage(sema, sema.ast().nthNode(node.cast<AstIntrinsicCallExpr>().spanChildrenRef, 0)))
-                return true;
+            {
+                restores = true;
+                return Ast::VisitResult::Stop;
+            }
 
-            node.collectChildrenFromAst(worklist, sema.ast());
-        }
+            return Ast::VisitResult::Continue;
+        };
 
-        return false;
+        Ast::visit(sema.ast(), declRef, visit, 8192);
+        return restores;
     }
 
     // Approximate a safe post-mutation exit by source order, which survives opVisit
@@ -4655,21 +4573,9 @@ namespace
                 addExternalBorrowEdge(sema, fn, *callee, SemaEscapeSummaryEdgeKind::ExternalToExternal);
         }
 
-        SmallVector<AstNodeRef> pending;
-        pending.push_back(bodyRef);
-
-        uint32_t budget = 16384;
-
-        while (!pending.empty() && budget--)
-        {
-            const AstNodeRef ref = pending.back();
-            pending.pop_back();
-            if (ref.isInvalid())
-                continue;
-
-            const AstNode& node = sema.node(ref);
+        const auto visit = [&](AstNodeRef ref, const AstNode& node) {
             if (node.is(AstNodeId::FunctionDecl) || node.is(AstNodeId::FunctionExpr) || node.is(AstNodeId::ClosureExpr))
-                continue;
+                return Ast::VisitResult::Skip;
 
             if (hasUnmodeledBorrowHook(sema, ref, node))
                 fn.markExternalBorrowObservation();
@@ -4705,11 +4611,10 @@ namespace
             if (node.is(AstNodeId::FailExpr) || node.is(AstNodeId::ErrorManagementStmt) ||
                 (node.is(AstNodeId::ErrorManagementExpr) && !Token::isPresenceAssertion(sema.token(node.codeRef()).id)))
                 fn.markExternalBorrowObservation();
+            return Ast::VisitResult::Continue;
+        };
 
-            node.collectChildrenFromAst(pending, sema.ast());
-        }
-
-        if (!pending.empty())
+        if (!Ast::visit(sema.ast(), bodyRef, visit, 16384))
             fn.markExternalBorrowObservation();
     }
 
@@ -6248,9 +6153,7 @@ namespace SemaEscape
 
         auto diag = SemaError::report(sema, DiagnosticId::sanity_err_context_escape, intrinsicRef);
         diag.addArgument(Diagnostic::ARG_SYM, root->name(sema.ctx()));
-        diag.addNote(DiagnosticId::sema_note_borrow_source_declared_here);
-        diag.last().addArgument(Diagnostic::ARG_SYM, root->name(sema.ctx()));
-        diag.last().addSpan(root->codeRange(sema.ctx()));
+        SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_borrow_source_declared_here, *root);
 
         diag.report(sema.ctx());
         return Result::Error;
@@ -7446,9 +7349,7 @@ namespace SemaEscape
                 if (!guard.callee)
                     continue;
 
-                diag.addNote(DiagnosticId::sema_note_borrow_propagated_through);
-                diag.last().addArgument(Diagnostic::ARG_SYM, guard.callee->name(ctx));
-                diag.last().addSpan(guard.callee->codeRange(ctx));
+                SemaError::addSymbolNote(ctx, diag, DiagnosticId::sema_note_borrow_propagated_through, *guard.callee);
             }
 
             diag.report(ctx);

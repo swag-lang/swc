@@ -384,25 +384,15 @@ void NativeValidate::validateNativeStaticPayload(const TypeRef typeRef, const ui
 
     if (typeInfo.isAggregateStruct() || typeInfo.isAggregateArray())
     {
-        uint64_t offset = 0;
+        AggregateLayout layout;
         for (const TypeRef fieldTypeRef : typeInfo.payloadAggregate().types)
         {
-            const TypeInfo& fieldType = builder_->ctx().typeMgr().get(fieldTypeRef);
-            uint32_t        align     = fieldType.alignOf(builder_->ctx());
-            const uint64_t  fieldSize = fieldType.sizeOf(builder_->ctx());
-            if (!align)
-                align = 1;
-
-            if (!fieldSize)
+            const auto field = layout.place(builder_->ctx(), builder_->ctx().typeMgr().get(fieldTypeRef));
+            if (!field.size)
                 continue;
 
-            offset = Math::alignUpU64(offset, align);
-            SWC_ASSERT(offset + fieldSize <= bytes.size());
-
-            const auto fieldBytes = std::span{bytes.data() + offset, static_cast<size_t>(fieldSize)};
-            validateNativeStaticPayload(fieldTypeRef, shardIndex, baseOffset + static_cast<uint32_t>(offset), fieldBytes);
-
-            offset += fieldSize;
+            SWC_ASSERT(field.offset + field.size <= bytes.size());
+            validateNativeStaticPayload(fieldTypeRef, shardIndex, baseOffset + static_cast<uint32_t>(field.offset), bytes.subspan(field.offset, field.size));
         }
 
         return;

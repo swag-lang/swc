@@ -320,9 +320,6 @@ namespace PreRaPeephole
 
     bool tryForwardConstantLike(Context& ctx, const MicroInstrRef defRef, const MicroInstr& defInst)
     {
-        if (ctx.isClaimed(defRef))
-            return false;
-
         const MicroInstrOperand* defOps = defInst.ops(*ctx.operands);
         ConstantProducer         producer;
         if (!getConstantProducer(producer, defInst, defOps))

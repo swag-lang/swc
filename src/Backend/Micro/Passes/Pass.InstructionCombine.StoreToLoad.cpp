@@ -237,7 +237,7 @@ namespace InstructionCombine
         // would already have dropped the entries.
         bool trySplitWideCopyOfNarrowStores(Context& ctx, const Cache& cache, MicroInstrRef storeRef, const MicroInstr& storeInst)
         {
-            if (ctx.isClaimed(storeRef) || ctx.isRelocated(storeRef) || !ctx.ssa)
+            if (ctx.isClaimed(storeRef) || ctx.isRelocated(storeRef))
                 return false;
             const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
             if (!storeOps)
@@ -378,9 +378,6 @@ namespace InstructionCombine
 
     void runStoreToLoadForwarding(Context& ctx)
     {
-        if (!ctx.ssa)
-            return;
-
         // Relocation identity per instruction, so RIP-relative loads of the
         // same target can forward to each other: their (base, off) pair is
         // always ([ip], 0) and only the relocation tells two targets apart.
@@ -391,13 +388,10 @@ namespace InstructionCombine
             if (relocationsReady)
                 return;
             relocationsReady = true;
-            if (ctx.builder)
+            for (const MicroRelocation& reloc : ctx.builder->codeRelocations())
             {
-                for (const MicroRelocation& reloc : ctx.builder->codeRelocations())
-                {
-                    if (reloc.instructionRef.isValid())
-                        relocationByRef.set(reloc.instructionRef, &reloc);
-                }
+                if (reloc.instructionRef.isValid())
+                    relocationByRef.set(reloc.instructionRef, &reloc);
             }
         };
 
@@ -553,9 +547,6 @@ namespace InstructionCombine
 
     void runDeadStoreElimination(Context& ctx)
     {
-        if (!ctx.ssa)
-            return;
-
         // `live` holds one bit per byte of the store that no later store has
         // written again yet. A store is dead once all of its bytes are, by one
         // later store or by several: a wide clear followed by the field stores
@@ -688,12 +679,8 @@ namespace InstructionCombine
     // have changed those bytes in between; a volatile load has its own opcode.
     bool tryEraseStoreOfLoadedValue(Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
     {
-        if (ctx.isClaimed(storeRef) || ctx.isRelocated(storeRef) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
-        if (!storeOps)
-            return false;
-        const MicroReg base  = storeOps[0].reg;
+        const MicroReg           base     = storeOps[0].reg;
         const MicroReg value = storeOps[1].reg;
         if (!base.isVirtualInt() || !value.isVirtual() || base == value)
             return false;
@@ -744,11 +731,9 @@ namespace InstructionCombine
     // it stored where the lane is read.
     bool tryForwardStoredFloatLane(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         // LoadRegReg: [dst, src, opBits].
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[2].opBits != MicroOpBits::B32 || !ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualInt())
+        if (ops[2].opBits != MicroOpBits::B32 || !ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualInt())
             return false;
         const MicroReg dst = ops[0].reg;
 

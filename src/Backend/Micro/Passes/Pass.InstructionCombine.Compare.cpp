@@ -32,10 +32,8 @@ namespace InstructionCombine
     // cannot make its dead upper bytes look like another mask observation.
     bool tryFoldVectorEqualityMask(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (!ctx.ssa || ctx.isClaimed(cmpRef))
-            return false;
         const auto* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || !cmp[0].reg.isVirtualInt() || cmp[1].opBits != MicroOpBits::B32 ||
+        if (!cmp[0].reg.isVirtualInt() || cmp[1].opBits != MicroOpBits::B32 ||
             cmp[2].hasWideImmediateValue() || cmp[2].valueU64 != 0xFFFF)
             return false;
         const MicroInstrRef readerRef = ctx.storage->findNextInstructionRef(cmpRef);
@@ -96,10 +94,8 @@ namespace InstructionCombine
     // movemask bits, provided the masked value is not otherwise observed.
     bool tryFoldWordCompareMask(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (!ctx.ssa || ctx.isClaimed(cmpRef))
-            return false;
         const auto* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || !cmp[0].reg.isVirtualInt() || cmp[1].opBits != MicroOpBits::B32 ||
+        if (!cmp[0].reg.isVirtualInt() || cmp[1].opBits != MicroOpBits::B32 ||
             cmp[2].hasWideImmediateValue() || cmp[2].valueU64 != 0xAAAA)
             return false;
         MicroStorage::Iterator cursor{ctx.storage, cmpRef};
@@ -212,10 +208,8 @@ namespace InstructionCombine
     // the branch fusions read it as the inverted test, which an `xor` would hide.
     bool tryForwardBooleanByteRetest(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (!ctx.ssa || ctx.isClaimed(cmpRef))
-            return false;
         const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || !cmp[0].reg.isVirtualInt() || cmp[1].opBits != MicroOpBits::B8 || cmp[2].hasWideImmediateValue() || cmp[2].valueU64 != 0)
+        if (!cmp[0].reg.isVirtualInt() || cmp[1].opBits != MicroOpBits::B8 || cmp[2].hasWideImmediateValue() || cmp[2].valueU64 != 0)
             return false;
 
         MicroStorage::Iterator cursor{ctx.storage, cmpRef};
@@ -273,10 +267,8 @@ namespace InstructionCombine
     // is its only reader, use the still-current source byte directly.
     bool tryBypassByteCopyInIndexedCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef) || !ctx.ssa)
-            return false;
         const auto* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || cmp[4].opBits != MicroOpBits::B8 || !cmp[2].reg.isVirtualInt() ||
+        if (cmp[4].opBits != MicroOpBits::B8 || !cmp[2].reg.isVirtualInt() ||
             cmp[2].reg == cmp[0].reg || cmp[2].reg == cmp[1].reg)
             return false;
         const MicroReg copied = cmp[2].reg;
@@ -316,10 +308,8 @@ namespace InstructionCombine
     // the normal register allocator instead of carrying a load-bearing arm.
     bool trySelectComparedIndexedLoad(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (!ctx.ssa || ctx.isClaimed(cmpRef) || cmpInst.op != MicroInstrOpcode::CmpAmcReg)
-            return false;
         const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || cmp[3].opBits != MicroOpBits::B64 ||
+        if (cmp[3].opBits != MicroOpBits::B64 ||
             (cmp[4].opBits != MicroOpBits::B32 && cmp[4].opBits != MicroOpBits::B64))
             return false;
 
@@ -448,10 +438,8 @@ namespace InstructionCombine
     // the compare and let register allocation coalesce the fallthrough copy.
     bool tryReuseComparedIndexedLoad(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef) || cmpInst.op != MicroInstrOpcode::CmpAmcReg)
-            return false;
         const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || cmp[3].opBits != MicroOpBits::B64 ||
+        if (cmp[3].opBits != MicroOpBits::B64 ||
             (cmp[4].opBits != MicroOpBits::B32 && cmp[4].opBits != MicroOpBits::B64))
             return false;
 
@@ -482,16 +470,13 @@ namespace InstructionCombine
                 continue;
             if (candidate[1].reg != cmp[0].reg)
             {
-                if (!ctx.ssa)
-                    continue;
                 const auto  base = ctx.ssa->reachingDef(candidate[1].reg, patternIt.current);
                 const auto* copy = base.isInstruction(MicroInstrOpcode::LoadRegReg) ? base.inst->ops(*ctx.operands) : nullptr;
                 if (!copy || copy[2].opBits != MicroOpBits::B64 || copy[1].reg != cmp[0].reg ||
                     !ctx.ssa->sameValueAt(cmp[0].reg, cmpRef, base.instRef))
                     continue;
             }
-            if (distance && (!ctx.ssa || !ctx.builder ||
-                             !ctx.ssa->sameValueAt(cmp[0].reg, cmpRef, patternIt.current) ||
+            if (distance && (!ctx.ssa->sameValueAt(cmp[0].reg, cmpRef, patternIt.current) ||
                              !ctx.ssa->sameValueAt(cmp[1].reg, cmpRef, patternIt.current) ||
                              !hasUnchangedComparedMemory(ctx, cmpRef, patternIt.current)))
                 continue;
@@ -524,10 +509,8 @@ namespace InstructionCombine
     // comparison; both then read the updated index instead.
     bool tryDelayCopiedAddressIncrement(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.ssa || copyInst.op != MicroInstrOpcode::LoadRegReg)
-            return false;
         const MicroInstrOperand* copy = copyInst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 ||
+        if (copy[2].opBits != MicroOpBits::B64 ||
             !copy[0].reg.isVirtualInt() || !copy[1].reg.isVirtualInt() || copy[0].reg == copy[1].reg)
             return false;
         MicroStorage::Iterator patternIt{ctx.storage, copyRef};
@@ -600,11 +583,8 @@ namespace InstructionCombine
     // does not change how their upper bits are represented in the micro IR.
     bool tryFoldIndexedSignBit(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef) || !ctx.ssa || cmpInst.op != MicroInstrOpcode::CmpAmcImm)
-            return false;
-
         const MicroInstrOperand* cmpOps = cmpInst.ops(*ctx.operands);
-        if (!cmpOps || (cmpOps[2].opBits != MicroOpBits::B32 && cmpOps[2].opBits != MicroOpBits::B64) ||
+        if ((cmpOps[2].opBits != MicroOpBits::B32 && cmpOps[2].opBits != MicroOpBits::B64) ||
             cmpOps[6].hasWideImmediateValue() || cmpOps[6].valueU64 != 0)
             return false;
 
@@ -667,11 +647,8 @@ namespace InstructionCombine
     // Dead-code elimination removes the now-unused limit chain.
     bool tryReuseSaturatingAddFlags(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef) || !ctx.ssa || cmpInst.op != MicroInstrOpcode::CmpRegReg)
-            return false;
-
         const MicroInstrOperand* cmpOps = cmpInst.ops(*ctx.operands);
-        if (!cmpOps || (cmpOps[2].opBits != MicroOpBits::B32 && cmpOps[2].opBits != MicroOpBits::B64))
+        if (cmpOps[2].opBits != MicroOpBits::B32 && cmpOps[2].opBits != MicroOpBits::B64)
             return false;
         const MicroOpBits bits = cmpOps[2].opBits;
 
@@ -739,10 +716,8 @@ namespace InstructionCombine
     // select's own unchanged path; once that select is gone, nothing reads it.
     bool tryFoldChainedSelect(Context& ctx, MicroInstrRef selectRef, const MicroInstr& selectInst)
     {
-        if (ctx.isClaimed(selectRef) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* ops = selectInst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || ops[2].cpuCond == MicroCond::Unconditional)
+        if (!ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || ops[2].cpuCond == MicroCond::Unconditional)
             return false;
 
         const MicroInstrRef firstRef = ctx.previousRef(selectRef);
@@ -819,10 +794,8 @@ namespace InstructionCombine
     // the erased copy no longer writes.
     bool tryReuseCompareOperandForSelect(Context& ctx, MicroInstrRef selectRef, const MicroInstr& selectInst)
     {
-        if (ctx.isClaimed(selectRef) || !ctx.ssa || selectInst.op != MicroInstrOpcode::LoadCondRegReg)
-            return false;
         const MicroInstrOperand* selectOps = selectInst.ops(*ctx.operands);
-        if (!selectOps || !selectOps[0].reg.isVirtualInt() || !selectOps[1].reg.isVirtualInt() ||
+        if (!selectOps[0].reg.isVirtualInt() || !selectOps[1].reg.isVirtualInt() ||
             (selectOps[3].opBits != MicroOpBits::B32 && selectOps[3].opBits != MicroOpBits::B64))
             return false;
 
@@ -936,9 +909,6 @@ namespace InstructionCombine
     bool tryReuseSubtractionFlags(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         using MicroOptimizationLimits::InstructionCombineCompare::K_MAX_WINDOW;
-
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
 
         const MicroInstrOperand* ops   = inst.ops(*ctx.operands);
         const MicroReg           left  = ops[0].reg;
@@ -1236,11 +1206,7 @@ namespace InstructionCombine
     {
         using MicroOptimizationLimits::InstructionCombineCompare::K_MAX_THREE_WAY_WINDOW;
 
-        if (!ctx.ssa || ctx.isClaimed(cmpRef))
-            return false;
         const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp)
-            return false;
 
         // The flags are tested by a zero compare of the sign or, once a rule reused them, by the
         // subtraction itself, whose result then has no reader.
@@ -1406,10 +1372,8 @@ namespace InstructionCombine
     // Every reader of the flags must ask only for equality, and takes the opposite condition.
     bool tryNormalizeSingleBitMaskCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (!ctx.ssa || ctx.isClaimed(cmpRef))
-            return false;
         const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || !cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue())
+        if (!cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue())
             return false;
         const MicroOpBits cmpBits = cmp[1].opBits;
         const uint64_t    bit     = cmp[2].valueU64 & getBitsMask(cmpBits);
@@ -1456,10 +1420,8 @@ namespace InstructionCombine
     // copy, takes the and off the chain that feeds a conditional move.
     bool tryFoldMaskCompareIntoTest(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (!ctx.ssa || ctx.isClaimed(cmpRef))
-            return false;
         const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || !cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue() || cmp[2].valueU64 != 0)
+        if (!cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue() || cmp[2].valueU64 != 0)
             return false;
         const MicroReg    masked  = cmp[0].reg;
         const MicroOpBits cmpBits = cmp[1].opBits;
@@ -1592,10 +1554,8 @@ namespace InstructionCombine
     // moves read the result: a test feeding a jump fuses with it, and a shift does not.
     bool tryReuseShiftCarryForLowBitTest(Context& ctx, MicroInstrRef testRef, const MicroInstr& testInst)
     {
-        if (!ctx.ssa || ctx.isClaimed(testRef))
-            return false;
         const MicroInstrOperand* test = testInst.ops(*ctx.operands);
-        if (!test || !test[0].reg.isVirtualInt() || test[2].hasWideImmediateValue() || test[2].valueU64 != 1)
+        if (!test[0].reg.isVirtualInt() || test[2].hasWideImmediateValue() || test[2].valueU64 != 1)
             return false;
 
         SmallVector<FlagConsumer, 4> readers;

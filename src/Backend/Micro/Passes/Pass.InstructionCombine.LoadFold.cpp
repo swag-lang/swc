@@ -39,7 +39,7 @@ namespace InstructionCombine
         // changing the 64-bit instruction lengths (REX.W is already present).
         void protectReturnedB64ComparisonSource(Context& ctx, MicroInstrRef cmpRef, MicroReg source)
         {
-            if (!ctx.builder || !ctx.passContext || !source.isVirtualInt())
+            if (!source.isVirtualInt())
                 return;
 
             MicroStorage::Iterator patternIt{ctx.storage, cmpRef};
@@ -156,12 +156,7 @@ namespace InstructionCombine
 
     bool tryFoldLoadIntoRegOp(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         // LoadRegMem: [dst, base, bits, offset]. LoadZeroExtRegMem: [dst, base, dstBits, srcBits, offset].
         const bool        zeroExtend = loadInst.op == MicroInstrOpcode::LoadZeroExtRegMem;
@@ -271,12 +266,8 @@ namespace InstructionCombine
     // Left to the legalizer, that address cost a multiply and two adds.
     bool tryFoldIndexedAddressIntoAccess(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const bool               isLoad = inst.op == MicroInstrOpcode::LoadRegMem;
         const MicroInstrOperand* ops    = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         const MicroReg    dst      = ops[0].reg;
         const MicroReg    address  = ops[1].reg;
@@ -490,10 +481,8 @@ namespace InstructionCombine
     // hoists in their indexed form too, so a loop does not keep them scalar.
     bool tryFoldIndexedAddressIntoAccesses(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* leaOps = inst.ops(*ctx.operands);
-        if (!leaOps || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64)
+        if (leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64)
             return false;
 
         IndexedAddressForm form{.address = leaOps[0].reg,
@@ -529,11 +518,9 @@ namespace InstructionCombine
     // Every reader must see the values of B and I the copy and the add read.
     bool tryFoldCopiedSumIntoVectorAccesses(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         // OpBinaryRegReg: [dst, src, opBits, microOp].
         const MicroInstrOperand* addOps = inst.ops(*ctx.operands);
-        if (!addOps || addOps[2].opBits != MicroOpBits::B64 || addOps[3].microOp != MicroOp::Add)
+        if (addOps[2].opBits != MicroOpBits::B64 || addOps[3].microOp != MicroOp::Add)
             return false;
         const MicroReg address = addOps[0].reg;
         const MicroReg index   = addOps[1].reg;
@@ -576,11 +563,7 @@ namespace InstructionCombine
     // The access stays a plain load or store, so it needs no loop guard.
     bool tryFoldMergedIndexedAddressIntoAccess(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         // LoadRegMem: [dst, address, bits, offset]. LoadMemReg: [address, src, bits, offset].
         const bool        isLoad  = inst.op == MicroInstrOpcode::LoadRegMem;
@@ -697,11 +680,11 @@ namespace InstructionCombine
     // waited on every trip disappears.
     bool trySplitBoundedIndexSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa || !ctx.isInsideLoop(ref))
+        if (!ctx.isInsideLoop(ref))
             return false;
         // LoadAmcRegMem and OpBinaryRegAmcMem: [dst, base, index, bits, addrBits, scale, offset, ...].
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[4].opBits != MicroOpBits::B64 || !ops[1].reg.isVirtualInt() || !ops[2].reg.isVirtualInt())
+        if (ops[4].opBits != MicroOpBits::B64 || !ops[1].reg.isVirtualInt() || !ops[2].reg.isVirtualInt())
             return false;
         const MicroReg base  = ops[1].reg;
         const MicroReg index = ops[2].reg;
@@ -767,12 +750,8 @@ namespace InstructionCombine
     // its address computation.
     bool tryFoldIndexedAddressIntoCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const bool               isImm = inst.op == MicroInstrOpcode::CmpMemImm;
         const MicroInstrOperand* ops   = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         // CmpMemImm: [base, opBits, offset, imm]. CmpMemReg: [base, reg, opBits, offset].
         const MicroReg    address  = ops[0].reg;
@@ -823,12 +802,7 @@ namespace InstructionCombine
     // consumer. Keeping this atomic avoids changing standalone indexed loads.
     bool tryFoldAmcAddressedLoadIntoRegOp(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         const MicroReg vt      = loadOps[0].reg;
         const MicroReg address = loadOps[1].reg;
@@ -870,12 +844,10 @@ namespace InstructionCombine
     bool tryFoldAmcLoadIntoRegOp(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
         const bool zeroExtend = loadInst.op == MicroInstrOpcode::LoadZeroExtAmcRegMem;
-        if (ctx.isClaimed(loadRef) || !ctx.ssa || (loadInst.op != MicroInstrOpcode::LoadAmcRegMem && !zeroExtend))
+        if (ctx.isClaimed(loadRef) || (loadInst.op != MicroInstrOpcode::LoadAmcRegMem && !zeroExtend))
             return false;
 
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         // LoadAmcRegMem: [dst, base, index, loadBits, addrBits, mul, add].
         // LoadZeroExtAmcRegMem: [dst, base, index, dstBits, srcBits, mul, add], 64-bit address.
@@ -923,12 +895,7 @@ namespace InstructionCombine
     // The operands keep their order, so the flags mean the same thing.
     bool tryFoldLoadIntoRegCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         // LoadRegMem: [dst, base, loadBits, offset].
         const MicroReg    vt       = loadOps[0].reg;
@@ -974,12 +941,7 @@ namespace InstructionCombine
     // extension is the load's first and only reader.
     bool tryFoldLoadIntoExtend(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         // LoadRegMem: [dst, base, loadBits, offset].
         const MicroReg    vt       = loadOps[0].reg;
@@ -1083,12 +1045,7 @@ namespace InstructionCombine
     // mem2reg promotion depends on.
     bool tryFoldAmcLoadIntoSignExtend(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         // Indexed sign extension accepts byte/word sources into 32/64 bits
         // and dword sources into 64 bits, with 64-bit addressing.
@@ -1112,12 +1069,7 @@ namespace InstructionCombine
     // above, under the same no-store/no-call/no-redef window.
     bool tryFoldAmcLoadIntoZeroExtend(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         // The encoder's indexed movzx handles byte and word sources into a 32-
         // or 64-bit register with 64-bit addressing.
@@ -1520,10 +1472,8 @@ namespace InstructionCombine
     // A bounded straight-line scan proves the two reads observe one value.
     bool tryFactorReloadedProduct(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref))
-            return false;
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64) ||
+        if (!ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64) ||
             (ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract) ||
             keepAccessScalar(ctx, ref, ops[1].reg))
             return false;
@@ -1601,12 +1551,7 @@ namespace InstructionCombine
     // source width; both are checked.
     bool tryFoldZeroExtAmcLoadIntoCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         // LoadZeroExtAmcRegMem: [dst, base, index, dstBits, srcBits, mul, add].
         const MicroReg    vt      = loadOps[0].reg;
@@ -1631,12 +1576,7 @@ namespace InstructionCombine
     // narrowing, so every condition is preserved as-is.
     bool tryFoldAmcLoadIntoCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         // LoadAmcRegMem: [dst, base, index, loadBits, addrBits, mul, add].
         const MicroReg    vt       = loadOps[0].reg;
@@ -1663,10 +1603,8 @@ namespace InstructionCombine
     // ordered reader takes the mirrored condition (`a < [m]` is `[m] > a`).
     bool tryFoldRightAmcLoadIntoCompare(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa)
-            return false;
         const auto* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps || loadOps[4].opBits != MicroOpBits::B64)
+        if (loadOps[4].opBits != MicroOpBits::B64)
             return false;
 
         const MicroReg    vt    = loadOps[0].reg;
@@ -1789,12 +1727,7 @@ namespace InstructionCombine
     // changes - so a relocation bound to it stays bound.
     bool tryLoadDirectlyIntoFloat(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa || !ctx.builder)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         // LoadRegMem: [dst, base, valBits, offset].
         // LoadAmcRegMem: [dst, base, index, valBits, addrBits, scale, disp].
@@ -1853,7 +1786,7 @@ namespace InstructionCombine
         // that copy of one scalar lane and the vector register still holds the same value there.
         bool findLaneSource(Context& ctx, const MicroInstrRef useRef, const MicroReg reg, const MicroOpBits bits, MicroReg& outSource, MicroInstrRef& outSourceDef)
         {
-            if (!ctx.ssa || !ctx.builder || !reg.isVirtualInt() || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
+            if (!reg.isVirtualInt() || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
                 return false;
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, useRef);
             if (!def.isInstruction(MicroInstrOpcode::LoadRegReg) || ctx.isRelocated(def.instRef))
@@ -1883,11 +1816,7 @@ namespace InstructionCombine
     // are the lane. The move stays for dead-code elimination, in case another reader remains.
     bool tryStoreLaneFromVectorRegister(Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
     {
-        if (ctx.isClaimed(storeRef) || ctx.isRelocated(storeRef))
-            return false;
         const MicroInstrOperand* ops = storeInst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         uint32_t valueIndex = 1;
         uint32_t bitsIndex  = 2;
@@ -1924,12 +1853,10 @@ namespace InstructionCombine
     // The round trip costs two cross-domain moves and keeps a general register live.
     bool tryReturnLaneWithoutGeneralRegister(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || ctx.isRelocated(copyRef))
-            return false;
         const MicroInstrOperand* ops = copyInst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualInt())
+        if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualInt())
             return false;
-        if (ctx.builder && ctx.builder->shouldPreserveVirtualCopy(ops[0].reg))
+        if (ctx.builder->shouldPreserveVirtualCopy(ops[0].reg))
             return false;
 
         MicroReg      source;

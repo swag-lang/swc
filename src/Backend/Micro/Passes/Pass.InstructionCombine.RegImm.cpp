@@ -18,7 +18,7 @@ namespace InstructionCombine
         // optional copy then carry that masked input to the final shift.
         bool tryMaskShiftedValue(Context& ctx, MicroInstrRef ref, MicroReg dst, MicroOpBits bits, uint64_t mask)
         {
-            if (!ctx.ssa || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
+            if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
                 return false;
             MicroReg      shifted = dst;
             auto          def     = ctx.ssa->reachingDef(shifted, ref);
@@ -53,9 +53,6 @@ namespace InstructionCombine
 
         bool feedsReassociableImmediate(const Context& ctx, MicroInstrRef ref, MicroReg dst, MicroOpBits opBits, MicroOp op, uint64_t imm)
         {
-            if (!ctx.ssa)
-                return false;
-
             uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
             if (!ctx.ssa->defValue(dst, ref, valueId))
                 return false;
@@ -203,7 +200,7 @@ namespace InstructionCombine
         // shift. Shifts of one keep the base form, which encodes shorter.
         bool tryShiftToAddress(Context& ctx, MicroInstrRef ref, MicroReg dst, MicroOpBits opBits, MicroOp op, uint64_t imm)
         {
-            if (op != MicroOp::ShiftLeft || imm < 1 || imm > 3 || !ctx.ssa)
+            if (op != MicroOp::ShiftLeft || imm < 1 || imm > 3)
                 return false;
             if (opBits != MicroOpBits::B32 && opBits != MicroOpBits::B64)
                 return false;
@@ -280,14 +277,14 @@ namespace InstructionCombine
             return false;
         const auto* ops     = inst.ops(*ctx.operands);
         const bool  address = inst.op == MicroInstrOpcode::LoadAddrRegMem;
-        if (!ops || ops[3].hasWideImmediateValue() || ops[3].valueU64 != 1 ||
+        if (ops[3].hasWideImmediateValue() || ops[3].valueU64 != 1 ||
             (!address && ops[2].microOp != MicroOp::Add))
             return false;
         const MicroReg    source = ops[address ? 1 : 0].reg;
         const MicroOpBits bits   = ops[address ? 2 : 1].opBits;
         if (!source.isVirtualInt() || !ops[0].reg.isVirtualInt())
             return false;
-        if (!ctx.ssa || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
+        if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
             return false;
         auto          def = ctx.ssa->reachingDef(source, ref);
         MicroInstrRef copyRef;
@@ -316,10 +313,8 @@ namespace InstructionCombine
     // writes flags NOT preserves.
     bool tryFoldComplementOfDecrement(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[2].microOp != MicroOp::BitwiseNot || !ops[0].reg.isVirtualInt())
+        if (ops[2].microOp != MicroOp::BitwiseNot || !ops[0].reg.isVirtualInt())
             return false;
         const MicroOpBits bits = ops[1].opBits;
         if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
@@ -372,11 +367,8 @@ namespace InstructionCombine
 
     bool tryOpBinaryRegImm(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt())
+        if (!ops[0].reg.isVirtualInt())
             return false;
 
         const MicroReg    dst    = ops[0].reg;
@@ -388,8 +380,6 @@ namespace InstructionCombine
         // was; at 32 bits it also clears the upper half, which only matters
         // when that half may be set.
         const auto identityKeepsValue = [&] {
-            if (!ctx.ssa)
-                return false;
             if (opBits != MicroOpBits::B32 || !ctx.ssa->isRegUsedAfter(dst, ref))
                 return true;
             const MicroSsaState::ReachingDef input = ctx.ssa->reachingDef(dst, ref);
@@ -481,7 +471,7 @@ namespace InstructionCombine
         // Fold an operation chain before strength-reducing either member. Besides
         // preserving the more general reassociation opportunity, this keeps
         // `x *= 3; x *= 5` as one multiply by 15 instead of two address computations.
-        if (ctx.ssa && tryReassociateWithPrevious(ctx, ref, dst, opBits, op, imm))
+        if (tryReassociateWithPrevious(ctx, ref, dst, opBits, op, imm))
             return true;
 
         if (tryShiftToAddress(ctx, ref, dst, opBits, op, imm))
@@ -498,12 +488,7 @@ namespace InstructionCombine
     // DCE) is pure overhead the shift makes redundant. Anchored on the shift.
     bool tryFoldRedundantMaskBeforeShift(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         const MicroOp op = ops[2].microOp;
         if (op != MicroOp::ShiftLeft && op != MicroOp::ShiftArithmeticLeft)
@@ -607,10 +592,8 @@ namespace InstructionCombine
     // Rebuild only the final result after checking both source snapshots.
     bool tryFoldComplementedSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt() || ops[2].microOp != MicroOp::BitwiseNot ||
+        if (!ops[0].reg.isVirtualInt() || ops[2].microOp != MicroOp::BitwiseNot ||
             (ops[1].opBits != MicroOpBits::B32 && ops[1].opBits != MicroOpBits::B64) ||
             !ctx.areCpuFlagsDeadAfter(ref))
             return false;
@@ -714,7 +697,6 @@ namespace InstructionCombine
         }
         return false;
     }
-
 }
 
 SWC_END_NAMESPACE();

@@ -1337,10 +1337,10 @@ namespace PostRaPeephole
     // can start without waiting for a general-register-to-XMM transfer.
     bool tryLoadIntoFirstFloatConsumer(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* load = inst.ops(*ctx.operands);
-        if (!load || !load[0].reg.isInt() || ctx.isPrivateFrameBase(load[0].reg) ||
+        if (!load[0].reg.isInt() || ctx.isPrivateFrameBase(load[0].reg) ||
             (load[2].opBits != MicroOpBits::B32 && load[2].opBits != MicroOpBits::B64))
             return false;
         const auto [copyRef, copyInst, copy] = ctx.nextView(ref);
@@ -1370,10 +1370,10 @@ namespace PostRaPeephole
 
     bool tryFoldLoadIntoTest(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* load = inst.ops(*ctx.operands);
-        if (!load || !load[0].reg.isInt() ||
+        if (!load[0].reg.isInt() ||
             (!load[1].reg.isInt() && !load[1].reg.isInstructionPointer()) ||
             ctx.isPrivateFrameBase(load[0].reg))
             return false;
@@ -1482,10 +1482,10 @@ namespace PostRaPeephole
 
     bool tryFoldLoadIntoNarrowExtract(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* load = inst.ops(*ctx.operands);
-        if (!load || !load[0].reg.isInt() || !load[1].reg.isInt() ||
+        if (!load[0].reg.isInt() || !load[1].reg.isInt() ||
             load[1].reg.isInstructionPointer() || ctx.isPrivateFrameBase(load[0].reg) ||
             (load[2].opBits != MicroOpBits::B32 && load[2].opBits != MicroOpBits::B64))
             return false;
@@ -1556,11 +1556,10 @@ namespace PostRaPeephole
     // unobservable, so the clear is pure encoding overhead.
     bool tryEraseScalarReturnConversionClear(Context& ctx, const MicroInstrRef clearRef, const MicroInstr& clearInst)
     {
-        if (ctx.isClaimed(clearRef) ||
-            !ctx.passContext || !ctx.passContext->usesFloatReturnRegOnRet)
+        if (!ctx.passContext || !ctx.passContext->usesFloatReturnRegOnRet)
             return false;
         const auto* clear = clearInst.ops(*ctx.operands);
-        if (!clear || clear[0].reg != ctx.floatReturn ||
+        if (clear[0].reg != ctx.floatReturn ||
             (clear[1].opBits != MicroOpBits::B32 && clear[1].opBits != MicroOpBits::B64))
             return false;
 
@@ -1590,10 +1589,10 @@ namespace PostRaPeephole
     // memory. The unpack must overwrite its first source, and the temporary dies.
     bool tryFoldIndexedHigh64Insert(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (loadInst.op != MicroInstrOpcode::LoadAmcRegMem || loadInst.numOperands < 7)
+        if (loadInst.numOperands < 7)
             return false;
         const MicroInstrOperand* load = ctx.operandsFor(loadRef);
-        if (!load || !load[0].reg.isFloat() || !load[1].reg.isInt() || !load[2].reg.isInt() ||
+        if (!load[0].reg.isFloat() || !load[1].reg.isInt() || !load[2].reg.isInt() ||
             load[3].opBits != MicroOpBits::B64 || load[4].opBits != MicroOpBits::B64 ||
             (load[2].reg == ctx.stackPointer && load[5].valueU64 != 1))
             return false;
@@ -1618,11 +1617,11 @@ namespace PostRaPeephole
     // in another XMM register. The source register must die at the compare.
     bool tryFoldIndexedFloatCompare(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (loadInst.op != MicroInstrOpcode::LoadAmcRegMem || loadInst.numOperands < 8)
+        if (loadInst.numOperands < 8)
             return false;
 
         const MicroInstrOperand* loadOps = ctx.operandsFor(loadRef);
-        if (!loadOps || !loadOps[0].reg.isFloat() || !loadOps[1].reg.isInt() || !loadOps[2].reg.isInt() ||
+        if (!loadOps[0].reg.isFloat() || !loadOps[1].reg.isInt() || !loadOps[2].reg.isInt() ||
             loadOps[3].opBits != loadOps[4].opBits ||
             (loadOps[3].opBits != MicroOpBits::B32 && loadOps[3].opBits != MicroOpBits::B64))
             return false;
@@ -1672,11 +1671,11 @@ namespace PostRaPeephole
     // register for the fused form instead.
     bool tryFoldIndexedFloatAccumulation(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (loadInst.op != MicroInstrOpcode::LoadAmcRegMem || loadInst.numOperands < 8)
+        if (loadInst.numOperands < 8)
             return false;
 
         const MicroInstrOperand* loadOps = ctx.operandsFor(loadRef);
-        if (!loadOps || !loadOps[0].reg.isFloat() ||
+        if (!loadOps[0].reg.isFloat() ||
             loadOps[3].opBits != loadOps[4].opBits ||
             (loadOps[3].opBits != MicroOpBits::B32 && loadOps[3].opBits != MicroOpBits::B64))
             return false;
@@ -2178,7 +2177,7 @@ namespace PostRaPeephole
 
     bool tryForwardStoredValueToIntegerOperand(Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
     {
-        if (!ctx.encoder || ctx.isClaimed(storeRef))
+        if (!ctx.encoder)
             return false;
         const auto* store = storeInst.ops(*ctx.operands);
         const auto  base  = store[0].reg;
@@ -2233,8 +2232,6 @@ namespace PostRaPeephole
             return false;
 
         const MicroInstrOperand* ops = ctx.operandsFor(opRef);
-        if (!ops)
-            return false;
 
         const MicroReg dst  = ops[0].reg;
         const MicroReg base = ops[1].reg;
@@ -2469,7 +2466,7 @@ namespace PostRaPeephole
     bool tryFoldNotIntoAndNot(Context& ctx, const MicroInstrRef notRef, const MicroInstr& notInst)
     {
         const MicroInstrOperand* notOps = ctx.operandsFor(notRef);
-        if (!notOps || notInst.numOperands < 3 || notOps[2].microOp != MicroOp::BitwiseNot || ctx.isClaimed(notRef))
+        if (notInst.numOperands < 3 || notOps[2].microOp != MicroOp::BitwiseNot)
             return false;
         const MicroReg    target  = notOps[0].reg;
         const MicroOpBits notBits = notOps[1].opBits;
@@ -2603,11 +2600,9 @@ namespace PostRaPeephole
         if (copyInst.numOperands < 3)
             return false;
 
-        const MicroInstrOperand* copyOps = ctx.operandsFor(copyRef);
-        if (!copyOps)
-            return false;
-        const MicroReg    dst      = copyOps[0].reg;
-        const MicroReg    src      = copyOps[1].reg;
+        const MicroInstrOperand* copyOps  = ctx.operandsFor(copyRef);
+        const MicroReg           dst      = copyOps[0].reg;
+        const MicroReg           src      = copyOps[1].reg;
         const MicroOpBits copyBits = copyOps[2].opBits;
         if (!dst.isFloat() || !src.isFloat() || dst == src || !ctx.isRegDeadAfterCurrent(src))
             return false;
@@ -2668,10 +2663,10 @@ namespace PostRaPeephole
     // until a full write replaces it, without adding another live value.
     bool tryFoldFloatSqrtResultCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (!ctx.encoder || ctx.isClaimed(copyRef))
+        if (!ctx.encoder)
             return false;
         const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isFloat() || !copy[1].reg.isFloat() ||
+        if (!copy[0].reg.isFloat() || !copy[1].reg.isFloat() ||
             copy[0].reg == copy[1].reg || copy[2].opBits != MicroOpBits::B128)
             return false;
 
@@ -2807,7 +2802,7 @@ namespace PostRaPeephole
             return false;
 
         const MicroInstrOperand* copyOps = ctx.operandsFor(copyRef);
-        if (!copyOps || copyOps[2].opBits != MicroOpBits::B128)
+        if (copyOps[2].opBits != MicroOpBits::B128)
             return false;
 
         const MicroReg dst = copyOps[0].reg;
@@ -2845,8 +2840,6 @@ namespace PostRaPeephole
             return false;
 
         const MicroInstrOperand* copyOps = ctx.operandsFor(copyRef);
-        if (!copyOps)
-            return false;
 
         const MicroReg dst  = copyOps[0].reg;
         const MicroReg src1 = copyOps[1].reg;
@@ -2856,7 +2849,7 @@ namespace PostRaPeephole
         // A scalar copy can feed the first operation of an expression without
         // becoming its destination: `tmp = arg0; result = tmp + arg1`. Forward
         // the original value when the copied value has no other use.
-        if ((copyOps[2].opBits == MicroOpBits::B32 || copyOps[2].opBits == MicroOpBits::B64))
+        if (copyOps[2].opBits == MicroOpBits::B32 || copyOps[2].opBits == MicroOpBits::B64)
         {
             const MicroInstrRef      opRef  = ctx.nextRef(copyRef);
             const MicroInstr*        opInst = ctx.instruction(opRef);

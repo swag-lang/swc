@@ -118,8 +118,6 @@ namespace InstructionCombine
     // the use/def model must not mistake setcc for a full-register definition.
     bool tryFoldBooleanSelect(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* ops  = inst.ops(*ctx.operands);
         const MicroReg           dst  = ops[0].reg;
         const MicroReg           src  = ops[1].reg;
@@ -250,12 +248,7 @@ namespace InstructionCombine
 
     bool tryFoldConstStore(Context& ctx, MicroInstrRef storeRef, const MicroInstr& storeInst)
     {
-        if (ctx.isClaimed(storeRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
-        if (!storeOps)
-            return false;
 
         const MicroReg    base      = storeOps[0].reg;
         const MicroReg    srcReg    = storeOps[1].reg;
@@ -367,12 +360,7 @@ namespace InstructionCombine
 
     bool tryFoldConstCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* cmpOps = cmpInst.ops(*ctx.operands);
-        if (!cmpOps)
-            return false;
 
         const MicroReg    lhs    = cmpOps[0].reg;
         const MicroReg    rhs    = cmpOps[1].reg;
@@ -400,8 +388,6 @@ namespace InstructionCombine
         if (needsSwap && !collectFlagConsumersForSwap(consumers, ctx, cmpRef))
             return false;
 
-        if (ctx.isClaimed(cmpRef))
-            return false;
         for (const FlagConsumer& c : consumers)
             if (ctx.isClaimed(c.ref))
                 return false;
@@ -431,10 +417,8 @@ namespace InstructionCombine
     // after the compare is folded, and only when the flags die behind it.
     bool tryFoldKnownCompareIntoSetcc(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (!ctx.ssa || ctx.isClaimed(cmpRef) || ctx.isRelocated(cmpRef))
-            return false;
         const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || !cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue())
+        if (!cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue())
             return false;
 
         const MicroOpBits opBits = cmp[1].opBits;
@@ -488,12 +472,7 @@ namespace InstructionCombine
     // stay in a register and are legalized exactly as before.
     bool tryFoldConstAmcCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef) || !ctx.ssa || cmpInst.op != MicroInstrOpcode::CmpAmcReg)
-            return false;
-
         const MicroInstrOperand* cmpOps = cmpInst.ops(*ctx.operands);
-        if (!cmpOps)
-            return false;
 
         const MicroOpBits opBits = cmpOps[4].opBits;
         uint64_t          rawImm = 0;
@@ -530,11 +509,9 @@ namespace InstructionCombine
     // 64-bit prime held in a register, as gcc and clang emit it.
     bool trySplitWideLoopImmediate(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         // OpBinaryRegImm: [dst, opBits, microOp, imm].
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt() || ops[1].opBits != MicroOpBits::B64 || ops[3].hasWideImmediateValue())
+        if (!ops[0].reg.isVirtualInt() || ops[1].opBits != MicroOpBits::B64 || ops[3].hasWideImmediateValue())
             return false;
         switch (ops[2].microOp)
         {
@@ -565,12 +542,7 @@ namespace InstructionCombine
 
     bool tryFoldConstBinaryRhs(Context& ctx, MicroInstrRef binRef, const MicroInstr& binInst)
     {
-        if (ctx.isClaimed(binRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* binOps = binInst.ops(*ctx.operands);
-        if (!binOps)
-            return false;
 
         const MicroReg    dst     = binOps[0].reg;
         const MicroReg    rhs     = binOps[1].reg;
@@ -632,12 +604,7 @@ namespace InstructionCombine
     // that CopyElimination skips when the source/destination widths differ).
     bool tryFoldConstCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* copyOps = copyInst.ops(*ctx.operands);
-        if (!copyOps)
-            return false;
 
         const MicroReg    dst    = copyOps[0].reg;
         const MicroReg    src    = copyOps[1].reg;
@@ -689,12 +656,7 @@ namespace InstructionCombine
     // been substituted per copy, and it frees the index register on the spot.
     bool tryFoldConstIndexAmc(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         // Per-opcode operand shape: where the addressing pieces live, and
         // what the base+offset rewrite looks like.
@@ -914,9 +876,6 @@ namespace InstructionCombine
     // once its last consumer is gone, and its relocation is pruned with it.
     bool tryFoldRelocatedAddressIntoAccess(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa || !ctx.builder)
-            return false;
-
         uint8_t baseIdx = 0;
         uint8_t offIdx  = 0;
         switch (inst.op)
@@ -935,8 +894,6 @@ namespace InstructionCombine
         }
 
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         // Sixteen bytes read into a vector register are the one wide form the
         // instruction-pointer-relative encoding covers, and the form every
@@ -1264,12 +1221,7 @@ namespace InstructionCombine
     // consumer of the flags and drop the compare.
     bool tryDropRangeProvedCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* cmpOps = cmpInst.ops(*ctx.operands);
-        if (!cmpOps)
-            return false;
 
         const MicroReg reg      = cmpOps[0].reg;
         const uint64_t cmpMask  = getBitsMask(cmpOps[1].opBits);
@@ -1459,9 +1411,6 @@ namespace InstructionCombine
     // fails goes away, and the report nothing reaches any more is dead code.
     bool tryResolveRangeProvedBranch(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa)
-            return false;
-
         const MicroInstrRef jumpRef = ctx.nextRef(ref);
         const MicroInstr*   jump    = jumpRef.isValid() ? ctx.instruction(jumpRef) : nullptr;
         if (!jump || jump->op != MicroInstrOpcode::JumpCond || ctx.isClaimed(jumpRef))
@@ -1471,8 +1420,6 @@ namespace InstructionCombine
             return false;
 
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         bool     isSum       = false;
         bool     hasConstant = false;

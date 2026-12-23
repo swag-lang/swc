@@ -83,7 +83,7 @@ namespace InstructionCombine
         // load fold directly into POPCNT on the following combine sweep.
         bool tryFoldPowerOfTwoBoolean(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || ops[3].microOp != MicroOp::And || ops[2].opBits != MicroOpBits::B8 ||
+            if (ops[3].microOp != MicroOp::And || ops[2].opBits != MicroOpBits::B8 ||
                 !ops[1].reg.isVirtualInt() || !ctx.areCpuFlagsDeadAfter(ref))
                 return false;
 
@@ -181,8 +181,6 @@ namespace InstructionCombine
             MicroInstrRef copyRef;
             if (ops[0].reg != ops[1].reg)
             {
-                if (!ctx.ssa)
-                    return false;
                 const auto def = ctx.ssa->reachingDef(ops[0].reg, ref);
                 if (!def.isInstruction(MicroInstrOpcode::LoadRegReg))
                     return false;
@@ -475,7 +473,7 @@ namespace InstructionCombine
         // address scale already handles and any observed arithmetic flags.
         bool tryParallelizeScaledAdd(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || ops[3].microOp != MicroOp::Add || !ops[1].reg.isVirtualInt())
+            if (ops[3].microOp != MicroOp::Add || !ops[1].reg.isVirtualInt())
                 return false;
             const MicroOpBits bits = ops[2].opBits;
             if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
@@ -548,7 +546,7 @@ namespace InstructionCombine
         // Keep each input read at its original address-computation position.
         bool tryFactorScaledInputs(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || !ops[1].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 ||
+            if (!ops[1].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 ||
                 (ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract))
                 return false;
             std::array                              defs{ctx.ssa->reachingDef(ops[0].reg, ref), ctx.ssa->reachingDef(ops[1].reg, ref)};
@@ -639,7 +637,7 @@ namespace InstructionCombine
         // commute with either direction, including arithmetic right shifts.
         bool tryFactorCommonShifts(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || !ops[1].reg.isVirtualInt())
+            if (!ops[1].reg.isVirtualInt())
                 return false;
             const MicroOp outer    = ops[3].microOp;
             const bool    leftOnly = outer == MicroOp::Add || outer == MicroOp::Subtract;
@@ -755,7 +753,7 @@ namespace InstructionCombine
         // Bypass a source mask only when it preserves all those low count bits.
         bool tryBypassShiftCountMaskImpl(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
         {
-            if (ctx.isClaimed(ref) || !ctx.ssa)
+            if (ctx.isClaimed(ref))
                 return false;
             const auto*    ops        = inst.ops(*ctx.operands);
             const uint32_t countIndex = inst.op == MicroInstrOpcode::OpBinaryRegRegReg ? 2 : 1;
@@ -801,7 +799,7 @@ namespace InstructionCombine
         // The three-operand shift form keeps both input snapshots explicit.
         bool tryFoldVariableRotate(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || ops[3].microOp != MicroOp::Or || !ops[1].reg.isVirtualInt() ||
+            if (ops[3].microOp != MicroOp::Or || !ops[1].reg.isVirtualInt() ||
                 (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64) ||
                 !ctx.areCpuFlagsDeadAfter(ref))
                 return false;
@@ -919,7 +917,7 @@ namespace InstructionCombine
         // `(x << 8) | (x >> 8)` on a word is `rol ax, 8`.
         bool tryFoldRotate(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || ops[3].microOp != MicroOp::Or || !ops[1].reg.isVirtualInt())
+            if (ops[3].microOp != MicroOp::Or || !ops[1].reg.isVirtualInt())
                 return false;
             const MicroOpBits bits = ops[2].opBits;
             if (bits != MicroOpBits::B8 && bits != MicroOpBits::B16 && bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
@@ -1066,7 +1064,7 @@ namespace InstructionCombine
         bool tryCombineBitMasks(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
             const MicroOp op = ops[3].microOp;
-            if (!ctx.ssa || (op != MicroOp::And && op != MicroOp::Or && op != MicroOp::Xor) || !ops[1].reg.isVirtualInt())
+            if ((op != MicroOp::And && op != MicroOp::Or && op != MicroOp::Xor) || !ops[1].reg.isVirtualInt())
                 return false;
             const MicroOpBits bits = ops[2].opBits;
             if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
@@ -1108,7 +1106,7 @@ namespace InstructionCombine
         // computes the same result and flags even when a branch reads them.
         bool tryCancelBitwiseComplements(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || ops[3].microOp != MicroOp::Xor || !ops[1].reg.isVirtualInt())
+            if (ops[3].microOp != MicroOp::Xor || !ops[1].reg.isVirtualInt())
                 return false;
             const MicroOpBits bits = ops[2].opBits;
             if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
@@ -1149,7 +1147,7 @@ namespace InstructionCombine
         // negation preserves its input snapshot through any intervening copy.
         bool tryFoldNegatedRhs(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || (ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract) ||
+            if ((ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract) ||
                 !ops[1].reg.isVirtualInt())
                 return false;
             const MicroOpBits bits = ops[2].opBits;
@@ -1170,7 +1168,7 @@ namespace InstructionCombine
         // arithmetic while retaining both original operand snapshots.
         bool tryFoldNegatedLhs(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || ops[3].microOp != MicroOp::Subtract ||
+            if (ops[3].microOp != MicroOp::Subtract ||
                 !ops[1].reg.isVirtualInt())
                 return false;
             const MicroOpBits bits = ops[2].opBits;
@@ -1193,7 +1191,7 @@ namespace InstructionCombine
         // consume the original value so the complemented temporary can die.
         bool tryMoveXorComplement(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || ops[3].microOp != MicroOp::Xor || !ops[1].reg.isVirtualInt())
+            if (ops[3].microOp != MicroOp::Xor || !ops[1].reg.isVirtualInt())
                 return false;
             const MicroOpBits bits = ops[2].opBits;
             if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
@@ -1269,7 +1267,7 @@ namespace InstructionCombine
         // there. Dead-code elimination then removes the old single-use arms.
         bool tryFoldBitwiseSelect(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || (ops[3].microOp != MicroOp::Or && ops[3].microOp != MicroOp::Xor) || !ops[1].reg.isVirtualInt())
+            if ((ops[3].microOp != MicroOp::Or && ops[3].microOp != MicroOp::Xor) || !ops[1].reg.isVirtualInt())
                 return false;
             const MicroOpBits bits = ops[2].opBits;
             if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
@@ -1375,7 +1373,7 @@ namespace InstructionCombine
         // already set in the minuend, so no borrow can cross a bit position.
         bool tryFoldBitwiseDifference(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || ops[3].microOp != MicroOp::Subtract || !ops[1].reg.isVirtualInt() ||
+            if (ops[3].microOp != MicroOp::Subtract || !ops[1].reg.isVirtualInt() ||
                 (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64) ||
                 !ctx.areCpuFlagsDeadAfter(ref))
                 return false;
@@ -1436,7 +1434,7 @@ namespace InstructionCombine
         // Replacing only the subtraction also preserves other address users.
         bool tryFoldAddressDifference(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || ops[3].microOp != MicroOp::Subtract || !ops[1].reg.isVirtualInt() ||
+            if (ops[3].microOp != MicroOp::Subtract || !ops[1].reg.isVirtualInt() ||
                 (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64) ||
                 !ctx.areCpuFlagsDeadAfter(ref))
                 return false;
@@ -1561,7 +1559,7 @@ namespace InstructionCombine
         bool tryFoldRepeatedBitwiseComplement(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
             const MicroOp outer = ops[3].microOp;
-            if (!ctx.ssa || (outer != MicroOp::And && outer != MicroOp::Xor) || !ops[1].reg.isVirtualInt())
+            if ((outer != MicroOp::And && outer != MicroOp::Xor) || !ops[1].reg.isVirtualInt())
                 return false;
             const MicroOpBits bits = ops[2].opBits;
             if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
@@ -1613,7 +1611,7 @@ namespace InstructionCombine
         bool tryFoldRepeatedInput(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
             const MicroOp outer = ops[3].microOp;
-            if (!ctx.ssa || (outer != MicroOp::And && outer != MicroOp::Or && outer != MicroOp::Xor && outer != MicroOp::Add && outer != MicroOp::Subtract) || !ops[1].reg.isVirtualInt())
+            if ((outer != MicroOp::And && outer != MicroOp::Or && outer != MicroOp::Xor && outer != MicroOp::Add && outer != MicroOp::Subtract) || !ops[1].reg.isVirtualInt())
                 return false;
             const MicroOpBits bits = ops[2].opBits;
             if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
@@ -1679,7 +1677,7 @@ namespace InstructionCombine
         // subtraction in place and reduce its single-use address product.
         bool tryReduceAddedScaledDifference(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
-            if (!ctx.ssa || ops[3].microOp != MicroOp::Add || ops[2].opBits != MicroOpBits::B64 || !ops[1].reg.isVirtualInt())
+            if (ops[3].microOp != MicroOp::Add || ops[2].opBits != MicroOpBits::B64 || !ops[1].reg.isVirtualInt())
                 return false;
 
             for (uint32_t quotientSide = 0; quotientSide < 2; ++quotientSide)
@@ -1805,7 +1803,7 @@ namespace InstructionCombine
         bool trySelectLowBitProduct(Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ops)
         {
             const MicroOpBits bits = ops[2].opBits;
-            if (!ctx.ssa || ops[3].microOp != MicroOp::MultiplySigned || !ops[1].reg.isVirtualInt() ||
+            if (ops[3].microOp != MicroOp::MultiplySigned || !ops[1].reg.isVirtualInt() ||
                 (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
                 return false;
             for (uint32_t side = 0; side < 2; ++side)
@@ -1910,7 +1908,7 @@ namespace InstructionCombine
         {
             const MicroOp     outer = ops[3].microOp;
             const MicroOpBits bits  = ops[2].opBits;
-            if (!ctx.ssa || (outer != MicroOp::Add && outer != MicroOp::Subtract) || !ops[1].reg.isVirtualInt() ||
+            if ((outer != MicroOp::Add && outer != MicroOp::Subtract) || !ops[1].reg.isVirtualInt() ||
                 (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
                 return false;
             for (uint32_t side = 0; side < (outer == MicroOp::Add ? 2u : 1u); ++side)
@@ -1991,7 +1989,7 @@ namespace InstructionCombine
         {
             const MicroOp outer      = ops[3].microOp;
             const bool    arithmetic = outer == MicroOp::Add || outer == MicroOp::Subtract;
-            if (!ctx.ssa || (!arithmetic && outer != MicroOp::Xor && outer != MicroOp::Or && outer != MicroOp::And) || !ops[1].reg.isVirtualInt())
+            if ((!arithmetic && outer != MicroOp::Xor && outer != MicroOp::Or && outer != MicroOp::And) || !ops[1].reg.isVirtualInt())
                 return false;
             const MicroOp     inner = arithmetic ? MicroOp::MultiplySigned : outer == MicroOp::And ? MicroOp::Or
                                                                                                    : MicroOp::And;
@@ -2086,7 +2084,7 @@ namespace InstructionCombine
     // single-consumer shape.
     void runBalancedAffineChains(Context& ctx)
     {
-        if (!ctx.ssa || !ctx.ssa->isValid())
+        if (!ctx.ssa->isValid())
             return;
         const auto view  = ctx.storage->view();
         const auto begin = view.begin();
@@ -2103,14 +2101,10 @@ namespace InstructionCombine
 
     bool tryFuseInPlaceUpdate(Context& ctx, MicroInstrRef opRef, const MicroInstr& opInst)
     {
-        if (ctx.isClaimed(opRef) || !ctx.ssa)
-            return false;
         if (!isInPlaceBinaryOp(opInst.op))
             return false;
 
         const MicroInstrOperand* ops = opInst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         const MicroReg t = ops[0].reg;
         if (!t.isVirtualInt())
@@ -2232,10 +2226,8 @@ namespace InstructionCombine
     // signed value where both representations are the same bit pattern.
     bool tryFoldAbsoluteValueSignMask(Context& ctx, MicroInstrRef subRef, const MicroInstr& subInst)
     {
-        if (ctx.isClaimed(subRef) || !ctx.ssa || subInst.op != MicroInstrOpcode::OpBinaryRegReg)
-            return false;
         const MicroInstrOperand* subOps = subInst.ops(*ctx.operands);
-        if (!subOps || subOps[3].microOp != MicroOp::Subtract ||
+        if (subOps[3].microOp != MicroOp::Subtract ||
             (subOps[2].opBits != MicroOpBits::B32 && subOps[2].opBits != MicroOpBits::B64) ||
             !subOps[0].reg.isVirtualInt() || !subOps[1].reg.isVirtualInt() || subOps[0].reg == subOps[1].reg)
             return false;
@@ -2294,11 +2286,8 @@ namespace InstructionCombine
 
     bool tryOpBinaryRegReg(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt())
+        if (!ops[0].reg.isVirtualInt())
             return false;
         if (tryFoldPowerOfTwoBoolean(ctx, ref, ops))
             return true;
@@ -2317,7 +2306,7 @@ namespace InstructionCombine
             case MicroOp::Or:
                 // v op v == v. Rewriting to a self-copy buys nothing pre-RA,
                 // so only drop when the result is unused afterward.
-                if (ctx.ssa && !ctx.ssa->isRegUsedAfter(dst, ref))
+                if (!ctx.ssa->isRegUsedAfter(dst, ref))
                 {
                     if (!ctx.claimAll({ref}))
                         return false;
@@ -2346,12 +2335,7 @@ namespace InstructionCombine
     // stands where nothing reads them after the shift.
     bool tryThreeOperandShift(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref) || ctx.isRelocated(ref))
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         // ops: [0] dst (read and written), [1] count, [2] opBits, [3] microOp
         const MicroOp op = ops[3].microOp;
@@ -2545,10 +2529,8 @@ namespace InstructionCombine
     // puts there, and that source must still hold its value at the root.
     bool tryRecognizeByteSwap(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[3].microOp != MicroOp::Or || (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64))
+        if (ops[3].microOp != MicroOp::Or || (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64))
             return false;
         const MicroReg dst = ops[0].reg;
         if (!dst.isVirtualInt() || !ops[1].reg.isVirtualInt())
@@ -2704,10 +2686,8 @@ namespace InstructionCombine
     // origin, with consecutive displacements and no intervening memory write.
     bool tryPackAdjacentByteLoads(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[3].microOp != MicroOp::Or ||
+        if (ops[3].microOp != MicroOp::Or ||
             (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64) ||
             !ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt())
             return false;
@@ -2774,14 +2754,9 @@ namespace InstructionCombine
     // elimination forwards that read back to x.
     bool tryReadCopyInSelfOperation(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
-        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
-        const MicroReg    dst  = ops[0].reg;
-        const MicroReg    src  = ops[1].reg;
+        const MicroInstrOperand* ops  = inst.ops(*ctx.operands);
+        const MicroReg           dst  = ops[0].reg;
+        const MicroReg           src  = ops[1].reg;
         const MicroOpBits bits = ops[2].opBits;
         const MicroOp     op   = ops[3].microOp;
         if (!dst.isVirtualInt() || !src.isVirtualInt() || dst == src || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))

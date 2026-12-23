@@ -23,7 +23,7 @@ namespace PostRaPeephole
     bool tryFoldCanonicalMaskTest(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* test = inst.ops(*ctx.operands);
-        if (!test || ctx.isClaimed(ref) || !test[0].reg.isInt() || test[1].opBits != MicroOpBits::B32 || test[2].hasWideImmediateValue())
+        if (!test[0].reg.isInt() || test[1].opBits != MicroOpBits::B32 || test[2].hasWideImmediateValue())
             return false;
         const bool wordMask = inst.op == MicroInstrOpcode::TestRegImm && test[2].valueU64 == 0xAAAA;
         const bool fullMask = inst.op == MicroInstrOpcode::CmpRegImm && test[2].valueU64 == 0;
@@ -105,7 +105,7 @@ namespace PostRaPeephole
     bool tryFoldSignedAddOverflow(Context& ctx, const MicroInstrRef testRef, const MicroInstr& testInst)
     {
         const auto* test = testInst.ops(*ctx.operands);
-        if (!test || (test[2].opBits != MicroOpBits::B32 && test[2].opBits != MicroOpBits::B64))
+        if (test[2].opBits != MicroOpBits::B32 && test[2].opBits != MicroOpBits::B64)
             return false;
 
         const auto [branchRef, branch, jump] = ctx.nextView(testRef);
@@ -173,10 +173,8 @@ namespace PostRaPeephole
     //     cmovae R, S              cmovae R, S
     bool tryReuseAddFlagsForUnsignedWrap(Context& ctx, const MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef))
-            return false;
         const auto* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || (cmp[2].opBits != MicroOpBits::B8 && cmp[2].opBits != MicroOpBits::B16 && cmp[2].opBits != MicroOpBits::B32 && cmp[2].opBits != MicroOpBits::B64) ||
+        if ((cmp[2].opBits != MicroOpBits::B8 && cmp[2].opBits != MicroOpBits::B16 && cmp[2].opBits != MicroOpBits::B32 && cmp[2].opBits != MicroOpBits::B64) ||
             !cmp[0].reg.isInt() || !cmp[1].reg.isInt() || cmp[0].reg == cmp[1].reg)
             return false;
         const MicroReg    sum      = cmp[0].reg;
@@ -299,11 +297,9 @@ namespace PostRaPeephole
     // a second comparison of the same values is redundant.
     bool tryEraseRepeatedCompare(Context& ctx, const MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef))
-            return false;
         const auto* cmp        = cmpInst.ops(*ctx.operands);
         const bool  memoryLeft = cmpInst.op == MicroInstrOpcode::CmpMemReg;
-        if (!cmp || !cmp[0].reg.isAnyInt() || !cmp[1].reg.isAnyInt() ||
+        if (!cmp[0].reg.isAnyInt() || !cmp[1].reg.isAnyInt() ||
             (memoryLeft && cmp[0].reg.isInstructionPointer()))
             return false;
 
@@ -420,10 +416,8 @@ namespace PostRaPeephole
     // untouched, so the compare and byte write can both disappear.
     bool tryFoldConstantBooleanSet(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef))
-            return false;
         const auto* load = loadInst.ops(*ctx.operands);
-        if (!load || !load[0].reg.isInt() ||
+        if (!load[0].reg.isInt() ||
             (load[1].opBits != MicroOpBits::B32 && load[1].opBits != MicroOpBits::B64) ||
             load[2].hasWideImmediateValue() || load[2].valueU64 > 1)
             return false;
@@ -483,10 +477,8 @@ namespace PostRaPeephole
     // flags included, so nothing downstream sees a difference.
     bool tryFoldBorrowDifference(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[3].microOp != MicroOp::Subtract || ops[2].opBits != MicroOpBits::B8 || !ops[0].reg.isInt() ||
+        if (ops[3].microOp != MicroOp::Subtract || ops[2].opBits != MicroOpBits::B8 || !ops[0].reg.isInt() ||
             !ops[1].reg.isInt() || ops[0].reg == ops[1].reg)
             return false;
         const MicroReg minuend = ops[0].reg;
@@ -603,10 +595,8 @@ namespace PostRaPeephole
     //     A += M
     bool tryFoldUnsignedAverage(Context& ctx, MicroInstrRef addRef, const MicroInstr& addInst)
     {
-        if (ctx.isClaimed(addRef))
-            return false;
         const auto* add = addInst.ops(*ctx.operands);
-        if (!add || add[2].opBits != MicroOpBits::B32 || add[3].microOp != MicroOp::Add ||
+        if (add[2].opBits != MicroOpBits::B32 || add[3].microOp != MicroOp::Add ||
             !add[0].reg.isInt() || !add[1].reg.isInt() || add[0].reg == add[1].reg ||
             ctx.isPrivateFrameBase(add[0].reg) || ctx.isPrivateFrameBase(add[1].reg) ||
             !ctx.isRegDeadAfterCurrent(add[1].reg) ||
@@ -639,10 +629,10 @@ namespace PostRaPeephole
     // similarly becomes `(A + B + 1) >> 1`.
     bool tryFoldNarrowUnsignedAverage(Context& ctx, const MicroInstrRef extendRef, const MicroInstr& extendInst)
     {
-        if (ctx.isClaimed(extendRef) || !ctx.encoder || extendInst.op != MicroInstrOpcode::LoadZeroExtRegReg)
+        if (!ctx.encoder)
             return false;
         const auto* extend = extendInst.ops(*ctx.operands);
-        if (!extend || extend[2].opBits != MicroOpBits::B64 ||
+        if (extend[2].opBits != MicroOpBits::B64 ||
             (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16) ||
             !extend[0].reg.isInt() || !extend[1].reg.isInt() || extend[0].reg == extend[1].reg)
             return false;
@@ -710,11 +700,10 @@ namespace PostRaPeephole
     // nonzero as carry, SBB materializes the mask, and XOR applies it.
     bool tryFoldConditionalBitwiseNot(Context& ctx, const MicroInstrRef compareRef, const MicroInstr& compareInst)
     {
-        if (ctx.isClaimed(compareRef) || !ctx.encoder || !ctx.encoder->supportsCarryArithmetic() ||
-            compareInst.op != MicroInstrOpcode::CmpRegImm)
+        if (!ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
             return false;
         const auto* compared = compareInst.ops(*ctx.operands);
-        if (!compared || !compared[0].reg.isInt() || ctx.isPrivateFrameBase(compared[0].reg) ||
+        if (!compared[0].reg.isInt() || ctx.isPrivateFrameBase(compared[0].reg) ||
             (compared[1].opBits != MicroOpBits::B32 && compared[1].opBits != MicroOpBits::B64) ||
             compared[2].hasWideImmediateValue() || compared[2].valueU64 != 0)
             return false;
@@ -762,10 +751,10 @@ namespace PostRaPeephole
     // because the shorter sequence keeps their original values until then.
     bool tryFoldConditionalAddSubtract(Context& ctx, const MicroInstrRef maskRef, const MicroInstr& maskInst)
     {
-        if (ctx.isClaimed(maskRef) || !ctx.encoder || maskInst.op != MicroInstrOpcode::OpBinaryRegImm)
+        if (!ctx.encoder)
             return false;
         const auto* mask = maskInst.ops(*ctx.operands);
-        if (!mask || !mask[0].reg.isInt() || ctx.isPrivateFrameBase(mask[0].reg) ||
+        if (!mask[0].reg.isInt() || ctx.isPrivateFrameBase(mask[0].reg) ||
             (mask[1].opBits != MicroOpBits::B32 && mask[1].opBits != MicroOpBits::B64) ||
             mask[2].microOp != MicroOp::And || mask[3].hasWideImmediateValue() || mask[3].valueU64 != 1)
             return false;
@@ -1073,12 +1062,7 @@ namespace PostRaPeephole
 
     bool tryReuseFlagsForCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef))
-            return false;
-
         const MicroInstrOperand* cmpOps = cmpInst.ops(*ctx.operands);
-        if (!cmpOps)
-            return false;
         if (cmpOps[2].hasWideImmediateValue() || cmpOps[2].valueU64 != 0)
             return false;
         return reuseFlagsForZeroTest(ctx, cmpRef, cmpOps[0].reg, cmpOps[1].opBits);
@@ -1087,10 +1071,8 @@ namespace PostRaPeephole
     // `test r, r` sets the flags `cmp r, 0` does: ZF, SF and PF from r, CF and OF clear.
     bool tryReuseFlagsForSelfTest(Context& ctx, MicroInstrRef testRef, const MicroInstr& testInst)
     {
-        if (ctx.isClaimed(testRef))
-            return false;
         const MicroInstrOperand* testOps = testInst.ops(*ctx.operands);
-        if (!testOps || testOps[0].reg != testOps[1].reg)
+        if (testOps[0].reg != testOps[1].reg)
             return false;
         return reuseFlagsForZeroTest(ctx, testRef, testOps[0].reg, testOps[2].opBits);
     }
@@ -1140,11 +1122,9 @@ namespace PostRaPeephole
     {
         using MicroOptimizationLimits::PostRAPeepholeFlags::K_BOOLEAN_TEST_WINDOW;
 
-        if (ctx.isClaimed(testRef) || !ctx.builder)
+        if (!ctx.builder)
             return false;
         const MicroInstrOperand* testOps = testInst.ops(*ctx.operands);
-        if (!testOps)
-            return false;
 
         MicroReg boolReg;
         if (testInst.op == MicroInstrOpcode::CmpRegImm)
@@ -1329,11 +1309,9 @@ namespace PostRaPeephole
     //     jne  .L              jne  .L
     bool tryReuseMemoryFlagsForCompare(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef))
-            return false;
         // [base, opBits, offset, imm]
         const MicroInstrOperand* cmpOps = cmpInst.ops(*ctx.operands);
-        if (!cmpOps || cmpOps[3].hasWideImmediateValue() || cmpOps[3].valueU64 != 0 || !cmpOps[0].reg.isAnyInt())
+        if (cmpOps[3].hasWideImmediateValue() || cmpOps[3].valueU64 != 0 || !cmpOps[0].reg.isAnyInt())
             return false;
 
         MicroInstrRef            prevRef = MicroInstrRef::invalid();
@@ -1397,10 +1375,8 @@ namespace PostRaPeephole
     // dead after the original product.
     bool tryFoldZeroBooleanProduct(Context& ctx, MicroInstrRef multiplyRef, const MicroInstr& multiplyInst)
     {
-        if (ctx.isClaimed(multiplyRef) || multiplyInst.op != MicroInstrOpcode::OpBinaryRegReg)
-            return false;
         const auto* product = multiplyInst.ops(*ctx.operands);
-        if (!product || product[3].microOp != MicroOp::MultiplySigned)
+        if (product[3].microOp != MicroOp::MultiplySigned)
             return false;
 
         WidenedComparePair pair;
@@ -1536,7 +1512,7 @@ namespace PostRaPeephole
     bool tryFoldCarryMask(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[2].microOp != MicroOp::Negate ||
+        if (ops[2].microOp != MicroOp::Negate ||
             (ops[1].opBits != MicroOpBits::B32 && ops[1].opBits != MicroOpBits::B64))
             return false;
         CarryBoolean value;
@@ -1552,7 +1528,7 @@ namespace PostRaPeephole
     // CF while destroying a source only when that physical value is dead.
     bool tryFoldZeroComparisonMask(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
+        if (!ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
             return false;
         const auto* ops = inst.ops(*ctx.operands);
         if (!ops ||
@@ -1610,7 +1586,7 @@ namespace PostRaPeephole
     bool tryFoldCarryArithmetic(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || (ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract) || !ops[0].reg.isInt() || !ops[1].reg.isInt() ||
+        if ((ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract) || !ops[0].reg.isInt() || !ops[1].reg.isInt() ||
             ops[0].reg == ops[1].reg || ctx.isPrivateFrameBase(ops[0].reg) ||
             (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64))
             return false;
@@ -1652,10 +1628,10 @@ namespace PostRaPeephole
     // conditions add or subtract through sbb or adc of all ones.
     bool tryFoldWidenedCarryArithmetic(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
+        if (!ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
             return false;
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || (ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract) || !ops[0].reg.isInt() || !ops[1].reg.isInt() ||
+        if ((ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract) || !ops[0].reg.isInt() || !ops[1].reg.isInt() ||
             ops[0].reg == ops[1].reg || ctx.isPrivateFrameBase(ops[0].reg) ||
             (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64) ||
             !ctx.isRegDeadAfterCurrent(ops[1].reg))
@@ -1735,10 +1711,10 @@ namespace PostRaPeephole
     // of all ones. T dies at the select, so its load goes with it.
     bool tryFoldCarrySelectOfStep(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
+        if (!ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
             return false;
         const auto* select = inst.ops(*ctx.operands);
-        if (!select || !select[0].reg.isInt() || !select[1].reg.isInt() || select[0].reg == select[1].reg ||
+        if (!select[0].reg.isInt() || !select[1].reg.isInt() || select[0].reg == select[1].reg ||
             ctx.isPrivateFrameBase(select[0].reg) || (select[3].opBits != MicroOpBits::B32 && select[3].opBits != MicroOpBits::B64) ||
             !ctx.isRegDeadAfterCurrent(select[1].reg))
             return false;
@@ -1953,10 +1929,8 @@ namespace PostRaPeephole
     // register ends up holding the narrow result, so nothing may observe it.
     bool tryNarrowBitwiseZeroExtensions(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* binary = inst.ops(*ctx.operands);
-        if (!binary || (binary[3].microOp != MicroOp::And && binary[3].microOp != MicroOp::Or && binary[3].microOp != MicroOp::Xor) ||
+        if ((binary[3].microOp != MicroOp::And && binary[3].microOp != MicroOp::Or && binary[3].microOp != MicroOp::Xor) ||
             (binary[2].opBits != MicroOpBits::B32 && binary[2].opBits != MicroOpBits::B64))
             return false;
 
@@ -1989,8 +1963,6 @@ namespace PostRaPeephole
     bool tryFoldCarryOffset(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
         MicroOpBits bits;
         if (inst.op == MicroInstrOpcode::LoadAddrRegMem)
         {
@@ -2057,10 +2029,10 @@ namespace PostRaPeephole
     // SBB or ADC reads. The load of T goes once T dies at the select.
     bool tryFoldCarrySelectOfConstants(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
+        if (!ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
             return false;
         const auto* select = inst.ops(*ctx.operands);
-        if (!select || !select[0].reg.isInt() || !select[1].reg.isInt() || select[0].reg == select[1].reg ||
+        if (!select[0].reg.isInt() || !select[1].reg.isInt() || select[0].reg == select[1].reg ||
             ctx.isPrivateFrameBase(select[0].reg) || (select[3].opBits != MicroOpBits::B32 && select[3].opBits != MicroOpBits::B64))
             return false;
         const MicroCond cond = select[2].cpuCond;
@@ -2145,10 +2117,8 @@ namespace PostRaPeephole
     // zero-extended 64-bit result.
     bool tryNarrowShiftedBoolean(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* shift = inst.ops(*ctx.operands);
-        if (!shift || !shift[0].reg.isInt() || ctx.isPrivateFrameBase(shift[0].reg) ||
+        if (!shift[0].reg.isInt() || ctx.isPrivateFrameBase(shift[0].reg) ||
             shift[1].opBits != MicroOpBits::B64 || shift[2].microOp != MicroOp::ShiftLeft ||
             shift[3].hasWideImmediateValue() || shift[3].valueU64 == 0 || shift[3].valueU64 > 31 ||
             !ctx.areCpuFlagsDeadAfter(ref))
@@ -2180,7 +2150,7 @@ namespace PostRaPeephole
     bool tryShortenAddressUnitOffset(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isInt() || ops[0].reg != ops[1].reg ||
+        if (!ops[0].reg.isInt() || ops[0].reg != ops[1].reg ||
             (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64) ||
             (ops[3].valueU64 != 1 && ops[3].valueU64 != UINT64_MAX) || ctx.isPrivateFrameBase(ops[0].reg) ||
             !ctx.areCpuFlagsDeadAfter(ref) || !ctx.claimAll({ref}))
@@ -2196,7 +2166,7 @@ namespace PostRaPeephole
     bool tryShortenAddressAdd(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isInt() || !ops[1].reg.isInt() || !ops[2].reg.isInt() ||
+        if (!ops[0].reg.isInt() || !ops[1].reg.isInt() || !ops[2].reg.isInt() ||
             (ops[3].opBits != MicroOpBits::B32 && ops[3].opBits != MicroOpBits::B64) ||
             ops[4].opBits != MicroOpBits::B64 || ops[5].valueU64 != 1 || ops[6].valueU64 != 0 ||
             ctx.isPrivateFrameBase(ops[0].reg))
@@ -2224,11 +2194,9 @@ namespace PostRaPeephole
     // 64-bit result needs the combined displacement to fit in 32 signed bits.
     bool tryFoldOffsetIntoPriorSum(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         MicroReg    result;
         MicroOpBits bits;
@@ -2345,10 +2313,8 @@ namespace PostRaPeephole
     // either absolute-value result, including its wrapped negative form.
     bool tryReuseNegationForSignSelect(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* select = inst.ops(*ctx.operands);
-        if (!select || !select[0].reg.isInt() || !select[1].reg.isInt() ||
+        if (!select[0].reg.isInt() || !select[1].reg.isInt() ||
             select[0].reg == select[1].reg || ctx.isPrivateFrameBase(select[0].reg) ||
             (select[3].opBits != MicroOpBits::B32 && select[3].opBits != MicroOpBits::B64))
             return false;
@@ -2390,10 +2356,10 @@ namespace PostRaPeephole
     // The effective address uses the same wrapping width as the addition.
     bool tryFoldScaledOffsetAddressAdd(Context& ctx, const MicroInstrRef addressRef, const MicroInstr& addressInst)
     {
-        if (ctx.isClaimed(addressRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* address = addressInst.ops(*ctx.operands);
-        if (!address || !address[0].reg.isInt() || !address[2].reg.isInt() ||
+        if (!address[0].reg.isInt() || !address[2].reg.isInt() ||
             (address[3].opBits != MicroOpBits::B32 && address[3].opBits != MicroOpBits::B64) ||
             address[4].opBits != MicroOpBits::B64 || address[6].hasWideImmediateValue())
             return false;
@@ -2620,10 +2586,10 @@ namespace PostRaPeephole
     //     movzx R, byte [T + k]   ->   movzx R, byte [B + I*s + d + k]
     bool tryFoldIndexedAddressIntoLoads(Context& ctx, const MicroInstrRef addressRef, const MicroInstr& addressInst)
     {
-        if (ctx.isClaimed(addressRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* address = addressInst.ops(*ctx.operands);
-        if (!address || !address[0].reg.isInt() || !address[1].reg.isInt() || !address[2].reg.isInt() ||
+        if (!address[0].reg.isInt() || !address[1].reg.isInt() || !address[2].reg.isInt() ||
             address[3].opBits != MicroOpBits::B64 || address[4].opBits != MicroOpBits::B64 ||
             ctx.isPrivateFrameBase(address[0].reg) || ctx.isPrivateFrameBase(address[1].reg) ||
             ctx.isPrivateFrameBase(address[2].reg))
@@ -2641,10 +2607,10 @@ namespace PostRaPeephole
     // The load writes no flags, so the flags the add wrote must be unobserved.
     bool tryFoldPointerAddIntoNextLoad(Context& ctx, const MicroInstrRef addRef, const MicroInstr& addInst)
     {
-        if (ctx.isClaimed(addRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* add = addInst.ops(*ctx.operands);
-        if (!add || add[3].microOp != MicroOp::Add || add[2].opBits != MicroOpBits::B64 || !add[0].reg.isInt() ||
+        if (add[3].microOp != MicroOp::Add || add[2].opBits != MicroOpBits::B64 || !add[0].reg.isInt() ||
             !add[1].reg.isInt() || add[0].reg == add[1].reg || ctx.isPrivateFrameBase(add[0].reg) ||
             (ctx.isPrivateFrameBase(add[1].reg) && add[1].reg != ctx.stackPointer) ||
             !ctx.areCpuFlagsDeadAfter(addRef))
@@ -2671,10 +2637,10 @@ namespace PostRaPeephole
     // so the flags the add wrote must be unobserved.
     bool tryFoldAddIntoFieldAddress(Context& ctx, const MicroInstrRef addRef, const MicroInstr& addInst)
     {
-        if (ctx.isClaimed(addRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* add = addInst.ops(*ctx.operands);
-        if (!add || add[3].microOp != MicroOp::Add || add[2].opBits != MicroOpBits::B64 || !add[0].reg.isInt() ||
+        if (add[3].microOp != MicroOp::Add || add[2].opBits != MicroOpBits::B64 || !add[0].reg.isInt() ||
             !add[1].reg.isInt() || add[0].reg == add[1].reg || ctx.isPrivateFrameBase(add[0].reg))
             return false;
         const MicroReg address = add[0].reg;
@@ -2735,10 +2701,10 @@ namespace PostRaPeephole
     // final add wrote must be unobserved.
     bool tryFoldMaskedDoubleIntoAddress(Context& ctx, const MicroInstrRef doubleRef, const MicroInstr& doubleInst)
     {
-        if (ctx.isClaimed(doubleRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* doubled = doubleInst.ops(*ctx.operands);
-        if (!doubled || doubled[0].reg != doubled[1].reg || !doubled[0].reg.isInt() || doubled[2].opBits != MicroOpBits::B32 ||
+        if (doubled[0].reg != doubled[1].reg || !doubled[0].reg.isInt() || doubled[2].opBits != MicroOpBits::B32 ||
             doubled[3].microOp != MicroOp::Add || ctx.isPrivateFrameBase(doubled[0].reg))
             return false;
         const MicroReg value = doubled[0].reg;
@@ -2777,10 +2743,10 @@ namespace PostRaPeephole
     // flags, so the rewrite is valid only when no later instruction reads them.
     bool tryFoldScaledAdd(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* address = inst.ops(*ctx.operands);
-        if (!address || !address[0].reg.isInt() || !address[1].reg.isInt() || !address[2].reg.isInt() ||
+        if (!address[0].reg.isInt() || !address[1].reg.isInt() || !address[2].reg.isInt() ||
             (address[3].opBits != MicroOpBits::B32 && address[3].opBits != MicroOpBits::B64) ||
             address[4].opBits != MicroOpBits::B64 || address[5].valueU64 != 1 || address[6].valueU64 != 0)
             return false;
@@ -2833,10 +2799,10 @@ namespace PostRaPeephole
     // rewrite removes the canonical boolean value produced by OR.
     bool tryFoldBooleanOrSelect(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* select = inst.ops(*ctx.operands);
-        if (!select || select[2].cpuCond != MicroCond::NotEqual ||
+        if (select[2].cpuCond != MicroCond::NotEqual ||
             !select[0].reg.isInt() || !select[1].reg.isInt() || select[0].reg == select[1].reg ||
             (select[3].opBits != MicroOpBits::B32 && select[3].opBits != MicroOpBits::B64))
             return false;
@@ -2917,10 +2883,8 @@ namespace PostRaPeephole
     // no 64-bit shift. Keep flags out of the rewrite: SF/OF may differ.
     bool tryNarrowZeroExtendedShift(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isInt() || ops[1].opBits != MicroOpBits::B64 ||
+        if (!ops[0].reg.isInt() || ops[1].opBits != MicroOpBits::B64 ||
             ops[2].microOp != MicroOp::ShiftLeft || ops[3].hasWideImmediateValue() || ops[3].valueU64 >= 32)
             return false;
         const MicroInstrRef extRef = ctx.previousRef(ref);
@@ -2945,10 +2909,8 @@ namespace PostRaPeephole
     // the selected value or letting XOR replace the comparison flags.
     bool tryClearZeroBeforeSelect(Context& ctx, const MicroInstrRef zeroRef, const MicroInstr& zeroInst)
     {
-        if (ctx.isClaimed(zeroRef))
-            return false;
         const auto* zero = zeroInst.ops(*ctx.operands);
-        if (!zero || !zero[0].reg.isInt() || zero[2].hasWideImmediateValue() || zero[2].valueU64 != 0 ||
+        if (!zero[0].reg.isInt() || zero[2].hasWideImmediateValue() || zero[2].valueU64 != 0 ||
             (zero[1].opBits != MicroOpBits::B32 && zero[1].opBits != MicroOpBits::B64))
             return false;
 
@@ -2979,10 +2941,8 @@ namespace PostRaPeephole
     // their original final values, even when it overwrites the input.
     bool tryInvertZeroSelect(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* copy = inst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
+        if (!copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
             ctx.isPrivateFrameBase(copy[0].reg) || (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64))
             return false;
         MicroInstrRef     cmpRef       = ctx.nextRef(ref);
@@ -3094,8 +3054,6 @@ namespace PostRaPeephole
     // result with CMP and clear the boolean destination before that compare.
     bool tryFoldSubtractBoolean(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* result               = inst.ops(*ctx.operands);
         const auto [setRef, set, setOps] = matchWidenedSetCond(ctx, ref, result);
         if (!set)
@@ -3131,7 +3089,7 @@ namespace PostRaPeephole
     bool tryFoldBooleanRetest(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* finalSet = inst.ops(*ctx.operands);
-        if (!finalSet || !finalSet[0].reg.isInt() || ctx.isClaimed(ref))
+        if (!finalSet[0].reg.isInt())
             return false;
         const bool invert = finalSet[1].cpuCond == MicroCond::Equal || finalSet[1].cpuCond == MicroCond::Zero;
         if (!invert && finalSet[1].cpuCond != MicroCond::NotEqual && finalSet[1].cpuCond != MicroCond::NotZero)
@@ -3160,10 +3118,8 @@ namespace PostRaPeephole
     // already a canonical boolean. A following SETNE only reproduces it.
     bool tryEraseBooleanRecanonicalization(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* widened = inst.ops(*ctx.operands);
-        if (!widened || widened[0].reg != widened[1].reg || widened[3].opBits != MicroOpBits::B8 ||
+        if (widened[0].reg != widened[1].reg || widened[3].opBits != MicroOpBits::B8 ||
             (widened[2].opBits != MicroOpBits::B32 && widened[2].opBits != MicroOpBits::B64))
             return false;
 
@@ -3203,8 +3159,6 @@ namespace PostRaPeephole
     // survive narrowing when the immediate fits the source width.
     bool tryFoldZeroExtendedBooleanCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* result               = inst.ops(*ctx.operands);
         const auto [setRef, set, setOps] = matchWidenedSetCond(ctx, ref, result);
         if (!set)
@@ -3257,7 +3211,7 @@ namespace PostRaPeephole
     bool tryExtractHighByte(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* ext = inst.ops(*ctx.operands);
-        if (!ext || !ctx.encoder || ext[3].opBits != MicroOpBits::B8 ||
+        if (!ctx.encoder || ext[3].opBits != MicroOpBits::B8 ||
             (ext[2].opBits != MicroOpBits::B32 && ext[2].opBits != MicroOpBits::B64) ||
             ctx.isPrivateFrameBase(ext[0].reg) || ctx.isPrivateFrameBase(ext[1].reg) ||
             !ctx.encoder->supportsHighByteExtract(ext[0].reg, ext[1].reg))
@@ -3285,7 +3239,7 @@ namespace PostRaPeephole
     bool tryNarrowTruncatedRightShift(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* ext = inst.ops(*ctx.operands);
-        if (!ext || !ext[0].reg.isInt() || !ext[1].reg.isInt() ||
+        if (!ext[0].reg.isInt() || !ext[1].reg.isInt() ||
             (ext[2].opBits != MicroOpBits::B32 && ext[2].opBits != MicroOpBits::B64) ||
             (ext[3].opBits != MicroOpBits::B8 && ext[3].opBits != MicroOpBits::B16))
             return false;
@@ -3340,8 +3294,6 @@ namespace PostRaPeephole
     // SETcc's byte afterward. The producer must not read that result register.
     bool tryClearBeforeSetCondition(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* ext                  = inst.ops(*ctx.operands);
         const auto [setRef, set, setOps] = matchWidenedSetCond(ctx, ref, ext);
         if (!set)
@@ -3411,10 +3363,8 @@ namespace PostRaPeephole
 
     bool tryUseTestForDeadMask(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isInt() ||
+        if (!ops[0].reg.isInt() ||
             ctx.isPrivateFrameBase(ops[0].reg) || !ctx.isRegDeadAfterCurrent(ops[0].reg))
             return false;
 

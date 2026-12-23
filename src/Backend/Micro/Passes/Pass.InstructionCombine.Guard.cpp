@@ -156,9 +156,6 @@ namespace InstructionCombine
 
     bool tryDropRepeatedGuard(Context& ctx, MicroInstrRef cmpRef, const MicroInstr&)
     {
-        if (!ctx.ssa || !ctx.builder)
-            return false;
-
         const MicroInstrRef jumpRef = ctx.nextRef(cmpRef);
         const MicroInstr*   jump    = jumpRef.isValid() ? ctx.instruction(jumpRef) : nullptr;
         if (!jump || ctx.isClaimed(jumpRef))
@@ -395,11 +392,8 @@ namespace InstructionCombine
     // guard's jump over its report, so a proof that reads a guard's outcome stays a guard's.
     bool tryResolveDominatedOverflowGuard(Context& ctx, MicroInstrRef opRef, const MicroInstr& opInst)
     {
-        if (!ctx.ssa || !ctx.builder)
-            return false;
-
         const MicroInstrOperand* ops = opInst.ops(*ctx.operands);
-        if (!ops || opInst.op != MicroInstrOpcode::OpBinaryRegImm || !ops[0].reg.isVirtualInt() || ops[3].hasWideImmediateValue())
+        if (!ops[0].reg.isVirtualInt() || ops[3].hasWideImmediateValue())
             return false;
         const bool isAdd = ops[2].microOp == MicroOp::Add;
         if (!isAdd && ops[2].microOp != MicroOp::Subtract)
@@ -623,7 +617,7 @@ namespace InstructionCombine
     // later, so nothing of it is left behind.
     bool tryDropFrameWriteGuard(Context& ctx, MicroInstrRef callRef, const MicroInstr& callInst)
     {
-        if (!callInst.frameWriteGuard || !ctx.ssa)
+        if (!callInst.frameWriteGuard)
             return false;
 
         // Address, size, source location and the module's extent cache.
@@ -666,7 +660,7 @@ namespace InstructionCombine
     // nothing but pure functions, so a call to it observes no borrow either.
     void runDropUnobservedBorrows(Context& ctx, const FlatKeyMap<uint32_t>& borrowArgs)
     {
-        if (borrowArgs.empty() || !ctx.builder || !ctx.passContext || !ctx.passContext->taskContext || !ctx.passContext->taskContext->hasCompiler())
+        if (borrowArgs.empty() || !ctx.passContext->taskContext || !ctx.passContext->taskContext->hasCompiler())
             return;
 
         struct BorrowCall

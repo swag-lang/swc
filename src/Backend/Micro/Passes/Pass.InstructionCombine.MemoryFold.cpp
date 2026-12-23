@@ -150,12 +150,7 @@ namespace InstructionCombine
 
     bool tryMemoryFoldTriple(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         const MicroReg    vt       = loadOps[0].reg;
         const MicroReg    base     = loadOps[1].reg;
@@ -304,11 +299,7 @@ namespace InstructionCombine
     // proves that the single x64 read-modify-write touches the same bytes.
     bool tryMemoryFoldAmcTriple(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps || loadInst.op != MicroInstrOpcode::LoadAmcRegMem)
-            return false;
 
         const MicroReg value = loadOps[0].reg;
         const MicroReg base  = loadOps[1].reg;
@@ -545,10 +536,8 @@ namespace InstructionCombine
     // LEA preserves the original value in b, so the second read disappears.
     bool tryReuseAmcLoadForClearLowestBit(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa || loadInst.op != MicroInstrOpcode::LoadAmcRegMem)
-            return false;
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps || !loadOps[0].reg.isVirtualInt() ||
+        if (!loadOps[0].reg.isVirtualInt() ||
             (loadOps[3].opBits != MicroOpBits::B32 && loadOps[3].opBits != MicroOpBits::B64))
             return false;
 

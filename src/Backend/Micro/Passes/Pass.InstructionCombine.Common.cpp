@@ -246,7 +246,7 @@ namespace InstructionCombine
                     return false;
                 if (reg == ctx.stackPointer)
                     return true;
-                if (!reg.isVirtualInt() || !ctx.ssa)
+                if (!reg.isVirtualInt())
                     return false;
 
                 const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
@@ -289,7 +289,7 @@ namespace InstructionCombine
         {
             for (uint32_t depth = 0; depth < K_MAX_COPY_CHAIN; ++depth)
             {
-                if (!reg.isVirtualInt() || !ctx.ssa)
+                if (!reg.isVirtualInt())
                     return false;
 
                 const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);

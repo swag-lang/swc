@@ -172,6 +172,19 @@ namespace MicroPeephole
         std::span<const PATTERN_FN> patternsFor(MicroInstrOpcode op) const { return byOpcode[static_cast<size_t>(op)].span(); }
     };
 
+    // Offers an instruction to its patterns until one rewrites it. A pattern only ever sees an
+    // opcode it registered for, with the operands that opcode has, that no earlier rewrite claimed.
+    template<typename CTX, typename PATTERN_REGISTRY>
+    void tryPatterns(CTX& ctx, const PATTERN_REGISTRY& registry, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        for (const auto pattern : registry.patternsFor(inst.op))
+        {
+            SWC_ASSERT(inst.numOperands != 0 || inst.op == MicroInstrOpcode::Nop);
+            if (ctx.isClaimed(ref) || pattern(ctx, ref, inst))
+                return;
+        }
+    }
+
     template<typename CTX, typename PATTERN_REGISTRY, typename AFTER_INSTRUCTION>
     void runPerInstructionPatterns(CTX& ctx, const PATTERN_REGISTRY& registry, AFTER_INSTRUCTION afterInstruction)
     {
@@ -179,12 +192,7 @@ namespace MicroPeephole
         const auto endIt = view.end();
         for (auto it = view.begin(); it != endIt; ++it)
         {
-            for (const auto pattern : registry.patternsFor(it->op))
-            {
-                if (pattern(ctx, it.current, *it))
-                    break;
-            }
-
+            tryPatterns(ctx, registry, it.current, *it);
             afterInstruction();
         }
     }

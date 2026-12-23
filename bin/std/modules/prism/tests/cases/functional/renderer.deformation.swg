@@ -208,7 +208,8 @@ using Core, Core.Math
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     let gpuDevice: IDevice = ref device
-    let target = expect gpuDevice.createTarget({width: 16, height: 16})
+    let target             = expect gpuDevice.createTarget({width: 16, height: 16})
+    let influences         = gpu.influences.descriptor.index
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
     var named = 0_u32
@@ -217,7 +218,7 @@ using Core, Core.Math
         for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(DeformedConstants)
         {
             let uniforms = ref cast(*const DeformedConstants, ref submission.uniforms[command.dataOffset]).deform
-            Swag.require(uniforms.skin[0] == 1 and uniforms.buffers[3] == gpu.influences.descriptor.index)
+            Swag.require(uniforms.skin[0] == 1 and uniforms.buffers[3] == influences)
             named += 1
         }
     }

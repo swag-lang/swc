@@ -32,9 +32,9 @@ func encoderSolidFrame(width, height: s32, red, green, blue: u8)->Nv12Frame fail
 
 func encoderGrayPixel(x, y: s32)->Nv12Frame fail
 {
-    let colorAt = func|x = cast(u64, x), y = cast(u64, 15 - y)|(column, row: u64)->Color
+    let colorAt = func|x, y = 15 - y|(column, row: u64)->Color
     {
-        let value = row == y and column == x ? 102_u8 : 100_u8
+        let value = cast(s32, row) == y and cast(s32, column) == x ? 102_u8 : 100_u8
         return Color.fromRgb(value, value, value)
     }
 

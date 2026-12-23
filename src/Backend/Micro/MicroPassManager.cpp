@@ -174,7 +174,6 @@ namespace
     struct LoopPassSettings
     {
         uint32_t         maxIterations     = 0;
-        bool             buildSsa          = false;
         bool             pruneStableSuffix = false;
         std::string_view name;
     };
@@ -402,18 +401,6 @@ namespace
         }
 #endif
 
-        const bool useSharedSsa = settings.buildSsa && context.builder && context.instructions && context.operands;
-        // Pre-RA optimization passes can share one lazily-built SSA state across
-        // a sweep; runPass invalidates it as soon as any transform mutates IR.
-        if (useSharedSsa)
-        {
-            // Reuse analysis buffers across similar functions, but discard an
-            // outlier before a much smaller function's optimization starts.
-            thread_local MicroSsaState ssaState;
-            ssaState.clear(static_cast<uint32_t>(context.instructions->slotCount()));
-            context.ssaState = &ssaState;
-        }
-
         bool     reachedFixedPoint = false;
         size_t   passesToRun       = passes.size();
         uint32_t sweeps            = 0;
@@ -503,15 +490,40 @@ namespace
         if (context.optimizerStats)
             context.optimizerStats->observeBudget(settings.name, sweeps, sweepLimit, !reachedFixedPoint, !reachedFixedPoint && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
         if (!reachedFixedPoint)
-        {
-            context.ssaState = nullptr;
             return reportUnconvergedLoop(context, settings.name, sweeps);
-        }
 
-        context.ssaState               = nullptr;
         context.isFirstAllocationSweep = true;
         return Result::Continue;
     }
+
+    // Publishes one lazily-built SSA state to every pass that works on virtual registers, from
+    // the first optimization sweep to the scheduling that opens register allocation. runPass
+    // invalidates it as soon as a transform mutates the IR, so consecutive passes that change
+    // nothing read the same analysis.
+    class SharedSsaScope
+    {
+    public:
+        explicit SharedSsaScope(MicroPassContext& context) :
+            context_(&context)
+        {
+            if (!context.builder || !context.operands)
+                return;
+
+            // Reuse analysis buffers across similar functions, but discard an
+            // outlier before a much smaller function's optimization starts.
+            thread_local MicroSsaState ssaState;
+            ssaState.clear(static_cast<uint32_t>(context.instructions->slotCount()));
+            context.ssaState = &ssaState;
+        }
+
+        ~SharedSsaScope() { context_->ssaState = nullptr; }
+
+        SharedSsaScope(const SharedSsaScope&)            = delete;
+        SharedSsaScope& operator=(const SharedSsaScope&) = delete;
+
+    private:
+        MicroPassContext* context_;
+    };
 }
 
 MicroPassManager::MicroPassManager()
@@ -764,7 +776,8 @@ Result MicroPassManager::run(MicroPassContext& context) const
     // Pre-RA optimization loop - converges on the virtual-register IR.
     SWC_ASSERT(context.builder);
     const uint32_t         preRaMaxIterations = std::max<uint32_t>(loopIterationLimit(context, optimizationIterationLimit(context.builder->backendBuildCfg())), 1);
-    const LoopPassSettings preRaSettings{.maxIterations = preRaMaxIterations, .buildSsa = true, .pruneStableSuffix = true, .name = "pre-ra-optimization-loop"};
+    const LoopPassSettings preRaSettings{.maxIterations = preRaMaxIterations, .pruneStableSuffix = true, .name = "pre-ra-optimization-loop"};
+    std::optional<SharedSsaScope> sharedSsa(std::in_place, context);
     context.deferXorMemoryFoldForSlp = context.builder->backendBuildCfg().vectorize && !vectorizePasses_.empty();
     context.deferredXorMemoryFold    = false;
     SWC_RESULT(runLoopPasses(context, preRaLoopPasses_, preRaSettings, verifyCache));
@@ -787,17 +800,28 @@ Result MicroPassManager::run(MicroPassContext& context) const
         }
         if (vectorizeChanged || context.deferredXorMemoryFold)
         {
-            const LoopPassSettings cleanupSettings{.maxIterations = preRaMaxIterations, .buildSsa = true, .pruneStableSuffix = true, .name = "post-vectorize-cleanup-loop"};
+            const LoopPassSettings cleanupSettings{.maxIterations = preRaMaxIterations, .pruneStableSuffix = true, .name = "post-vectorize-cleanup-loop"};
             SWC_RESULT(runLoopPasses(context, preRaLoopPasses_, cleanupSettings, verifyCache));
         }
     }
 
-    SWC_RESULT(runLinearPasses(context, preRaFinalPasses_, verifyCache));
+    // The IR is now a fixed point of every pass of the loop. A final pass that belongs to the
+    // loop too has nothing to find until another final pass rewrites something.
+    bool convergedIrChanged = false;
+    for (MicroPass* pass : preRaFinalPasses_)
+    {
+        SWC_ASSERT(pass != nullptr);
+        if (!convergedIrChanged && std::ranges::find(preRaLoopPasses_, pass) != preRaLoopPasses_.end())
+            continue;
+        SWC_RESULT(runPass(context, *pass, verifyCache));
+        convergedIrChanged |= context.passChanged;
+    }
 
     // Register allocation loop - legalize + regalloc iterate until stable.
     const uint32_t         raMaxIterations = std::max<uint32_t>(loopIterationLimit(context, MicroOptimizationLimits::configured(context.optimizer().iterations.allocationSweeps, K_RA_ITERATION_ON)), 1);
     const LoopPassSettings raSettings{.maxIterations = raMaxIterations, .name = "ra-legalize-loop"};
     SWC_RESULT(runLoopPasses(context, raLoopPasses_, raSettings, verifyCache));
+    sharedSsa.reset();
 
     if (!postRaOptimPasses_.empty() && !postRaSetupPasses_.empty())
     {

@@ -665,13 +665,14 @@ Result MicroValueBorrowFastPathPass::run(MicroPassContext& context)
     if (calls.empty())
         return Result::Continue;
 
-    thread_local MicroSsaState guardSsa;
-    guardSsa.clear(static_cast<uint32_t>(context.instructions->slotCount()));
+    std::optional<MicroSsaState> localSsa;
+    MicroSsaState&               guardSsa   = context.ssaState ? *context.ssaState : localSsa.emplace();
     const uint32_t eliminated = eliminateRedundantChecks(context, calls, guardSsa);
     if (eliminated)
     {
         context.builder->pruneDeadRelocations();
         context.passChanged = true;
+        guardSsa.invalidate();
     }
 
     if (calls.empty())
@@ -684,7 +685,6 @@ Result MicroValueBorrowFastPathPass::run(MicroPassContext& context)
         if (relocation.instructionRef.isValid() && relocation.form == MicroRelocation::Form::Absolute64)
             argumentSources.getOrInsert(relocation.instructionRef.get()) = index;
     }
-    guardSsa.clear(static_cast<uint32_t>(context.instructions->slotCount()));
     const MicroSsaState& ssa = *MicroSsaState::ensureFor(context, guardSsa);
 
     uint32_t nextInt   = 0;

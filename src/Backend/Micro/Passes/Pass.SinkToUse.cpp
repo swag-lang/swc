@@ -512,12 +512,12 @@ namespace
         scratch.relocationRefs.clear();
         scratch.moves.clear();
         scratch.foldedConsumers.clear();
-        bool                       relocationsReady = false;
-        thread_local MicroSsaState addressSsa;
-        bool                       addressSsaReady = false;
-        const MicroReg             stackPointer    = CallConv::get(context.callConvKind).stackPointer;
-        MicroReg                   frameBase;
-        bool                       frameBaseReady = false;
+        bool                         relocationsReady = false;
+        std::optional<MicroSsaState> localAddressSsa;
+        const MicroSsaState*         addressSsa   = nullptr;
+        const MicroReg               stackPointer = CallConv::get(context.callConvKind).stackPointer;
+        MicroReg                     frameBase;
+        bool                         frameBaseReady = false;
 
         // The instruction a chain of single-use, single-definition values ends in: the first one
         // that is not itself a definition this pass may move. Every operand chain feeding one
@@ -631,15 +631,9 @@ namespace
                     continue;
                 // Address substitution can cross a branch without moving a load.
                 // Only build SSA when such a candidate needs an all-path proof.
-                if (!addressSsaReady)
-                {
-                    addressSsa.clear();
-                    addressSsa.build(*context.builder, storage, operands, context.encoder);
-                    if (context.optimizerStats && context.optimizerStats->activePass)
-                        ++context.optimizerStats->activePass->ssaBuilds;
-                    addressSsaReady = true;
-                }
-                if (!addressSsa.sameValueAt(ops[1].reg, instructionRefs[i], instructionRefs[useIdx]))
+                if (!addressSsa)
+                    addressSsa = MicroSsaState::ensureFor(context, context.ssaState ? *context.ssaState : localAddressSsa.emplace());
+                if (!addressSsa || !addressSsa->sameValueAt(ops[1].reg, instructionRefs[i], instructionRefs[useIdx]))
                     continue;
             }
 

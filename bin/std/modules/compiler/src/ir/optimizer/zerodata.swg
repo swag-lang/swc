@@ -146,15 +146,36 @@ private func writeDistances(module: *IrModule, targets: [..] const u64)
 
 private func isZero(module: *const IrModule, variable: IrVariable)->bool
 {
-    for byte in module.data.toSlice()[variable.offset until variable.offset + variable.size]
+    let bytes = module.data.storage()
+    let end   = variable.offset + variable.size
+    var at    = variable.offset
+    while end - at >= ZeroBlockSize and isZeroBlock(bytes + at)
     {
-        if byte
+        at += ZeroBlockSize
+    }
+
+    while at < end
+    {
+        if bytes[at]
         {
             return false
         }
+
+        at += 1
     }
 
     return true
+}
+
+// Number of bytes that [[Compiler.isZeroBlock]] reads.
+internal const ZeroBlockSize = 64_u64
+
+// Tells whether the 64 bytes at `bytes`, at any alignment, are all zero.
+#[Swag.Inline]
+internal func isZeroBlock(bytes: [*] const u8)->bool
+{
+    let all = Simd.load(bytes) | Simd.load(bytes + 16) | Simd.load(bytes + 32) | Simd.load(bytes + 48)
+    return Simd.allTrue(all == Simd.splat(0_u8))
 }
 
 // Returns the last variable that starts at `offset` or before it, or [[Compiler.NoValue]].

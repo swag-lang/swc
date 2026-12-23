@@ -79,6 +79,7 @@ private struct Deduction
     left:    Operand      // What it had
     right:   Operand      // What the argument asks for
     isWrong: bool         // There is a conflict
+    outer:   NodeId       // What stands before the dot of the type that a pattern names, or zero
 }
 
 // Tells what a constraint answers.
@@ -622,8 +623,8 @@ private func instantiate(body: *Body, index: u32, binding: *Binding, node: NodeI
     let decl    = deref ref program.generics[index]
     let place   = program.declare({kind: .Block, state: .Done, parent: decl.parent, unit: decl.unit})
     var inner   = Body.forConstants(program, decl.unit, place)
-    var key     = Format.toString("%", index)
-    var text: String
+    var key: String
+    appendWord(ref key, index)
     inner.receiver = decl.receiver
     for i in decl.paramCount
     {
@@ -669,8 +670,6 @@ private func instantiate(body: *Body, index: u32, binding: *Binding, node: NodeI
         }
 
         appendKey(program, ref key, value)
-        text.append(i != 0 ? ", " : "")
-        text.append(Format.toString("% = %", program.names.get(param.name), argumentText(program, value).toString()).toString())
         binding.values[i] = value
         discard program.declare({
             kind: param.isValue ? .Constant : .Alias,
@@ -697,6 +696,15 @@ private func instantiate(body: *Body, index: u32, binding: *Binding, node: NodeI
         return 0
     }
 
+    var text: String
+    for ref value, i in binding.values
+    {
+        text.append(i != 0 ? ", " : "")
+        text.append(program.names.get(program.genericParams[decl.firstParam + i].name))
+        text.append(" = ")
+        text.append(argumentText(program, value).toString())
+    }
+
     let first = cast(u32, program.genericArgs.count)
     program.genericArgs.add(binding.values.toSlice())
     program.instances.add({
@@ -718,24 +726,34 @@ private func instantiate(body: *Body, index: u32, binding: *Binding, node: NodeI
 // Appends to a key what makes a generic argument different from another one.
 private func appendKey(program: *const Program, key: *String, value: Operand)
 {
+    appendWord(key, cast(u64, cast(u8, value.kind)) << 32 | value.type)
     if value.kind != .Data or not TypeTable.isAggregate(program.types.storageKind(value.type))
     {
-        key.append(Format.toString(":%.%.%.%.%", cast(u8, value.kind), value.type, value.first, value.bits, value.count).toString())
+        appendWord(key, value.first)
+        appendWord(key, value.bits)
+        appendWord(key, value.count)
         return
     }
 
     // Two structs of the same content are at different places.
-    key.append(Format.toString(":%=", value.type).toString())
     for i in program.types.sizeOf(value.type)
     {
-        let offset     = value.bits + i
-        let relocation = i % 8 == 0 ? program.relocationAt(offset) : null
-        key.append(Format.toString("%,", program.module.data[offset]).toString())
-        if relocation != null
+        let offset = value.bits + i
+        key.append(program.module.data[offset])
+        if i % 8 == 0
         {
-            key.append(Format.toString("@%.%", relocation.isFunction, relocation.target).toString())
+            let relocation = program.relocationAt(offset)
+            appendWord(key, relocation == null ? 0 : relocation.isFunction ? 1 : 2)
+            appendWord(key, relocation == null ? 0 : relocation.target)
         }
     }
+}
+
+// Appends the bytes of a number to a key.
+private func appendWord(key: *String, word: u64)
+{
+    var bits = word
+    key.append(Swag.makeString(cast([*] const u8, ref bits), 8))
 }
 
 // Returns a generic argument as a message shows it.
@@ -1426,6 +1444,17 @@ private func deduce(program: *Program, deduction: *Deduction, pattern: NodeId, t
 
         return deduce(program, deduction, tree.child(pattern, Slot.ArrayType.Element), element)
 
+    case .MemberAccessExpr:
+        let name = tree.child(pattern, Slot.MemberAccessExpr.Name)
+        if tree.kindOf(name) != .GenericArgListExpr
+        {
+            return true
+        }
+
+        deduction.outer = tree.child(pattern, Slot.MemberAccessExpr.Left)
+        defer deduction.outer = 0
+        return deduce(program, deduction, name, type, isLoose)
+
     case .GenericArgListExpr:
         return kind == .Record
                ? deduceRecord(program, deduction, pattern, type)
@@ -1483,7 +1512,9 @@ private func deduceStruct(program: *Program, deduction: *Deduction, pattern: Nod
     }
 
     let instance = program.instances[number - 1]
-    if patternStruct(program, deduction, pattern) != program.generics[instance.generic].symbol
+    let named    = patternStruct(program, deduction, pattern)
+    deduction.outer = 0
+    if named != program.generics[instance.generic].symbol
     {
         return true
     }
@@ -1498,7 +1529,9 @@ private func patternStruct(program: *Program, deduction: *const Deduction, patte
 {
     var body  = Body.forConstants(program, deduction.unit, deduction.parent)
     let tried = beginAttempt(program)
-    let root  = evaluate(ref body, program.treeOf(deduction.unit).child(pattern, Slot.GenericArgListExpr.What))
+    let what  = program.treeOf(deduction.unit).child(pattern, Slot.GenericArgListExpr.What)
+    let place = deduction.outer != 0 ? evaluate(ref body, deduction.outer) : Operand{}
+    let root  = deduction.outer == 0 ? evaluate(ref body, what) : place.isError() ? place : memberOf(ref body, place, what)
     endAttempt(program, tried)
     return genericStructOf(program, root)
 }

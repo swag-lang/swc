@@ -150,6 +150,11 @@ private func findCompanions(paths: [..] const String, index: u64, file: *SourceF
 // Returns whether a line starts the declaration of `name` outside of any other one.
 private func declares(text: [..] const u8, name: string)->bool
 {
+    if not Utf8.contains(text, name)
+    {
+        return false
+    }
+
     var start = 0_u64
     while start < text.count
     {
@@ -310,11 +315,19 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         let isMet = expected.meet(ref file, list.items[first until next])
         if not isMet and list.items[first].severity == .Error
         {
+            let start = list.items[first].start
+            if expected.awaitsSanity(file.locationOf(start).line)
+            {
+                return {.Refused, placed(ref file, start, list.items[first].length, "a message of the sanity analysis did not come"), "a message that this compiler does not have", 0}
+            }
+
             return describe(.Rejected, ref file, list.items[first])
         }
 
         first = next
     }
+
+    let hasStops = expected.expectStops()
 
     // The passes that follow the values of a program are not written yet, nor the notes they add.
     var isPartial = false
@@ -324,7 +337,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
     }
 
     // The semantic layer leaves out a source whose `#global if` needs the program to be known.
-    for ref item in expected.items where not item.isMet and not unit.tokens.skipped
+    for ref item in expected.items where not item.isMet and not item.isLate and not unit.tokens.skipped
     {
         let text   = cast([..] const u8, item.text)
         let isLate = Utf8.contains(text, "sanity_") or (isPartial and Utf8.contains(text, "_note_"))
@@ -335,6 +348,11 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         }
 
         return {.Wrong, placed(ref file, item.start, item.length, cause), cause, 0}
+    }
+
+    if hasStops and options.stage == .All and unit.diagnostics.hasErrors()
+    {
+        return {.Refused, ": it has an error, so what stops it is not run", "a source with errors that also expects the program to stop", 0}
     }
 
     if unit.diagnostics.hasErrors() or
@@ -353,7 +371,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         }
     }
 
-    return runSource(options, sources.toSlice(), ref lowered, ref printed, index, starting)
+    return runSource(options, sources.toSlice(), ref lowered, ref printed, ref expected, index, starting)
 }
 
 // Returns whether a source is in a directory whose programs are checked, and never run.
@@ -408,29 +426,31 @@ private func isMissingId(text: string)->bool
     return true
 }
 
-private func runSource(options: *const Options, sources: [..] const LoweringSource, lowered: *LoweredProgram, printed: *Printed, index: u64, starting: *Swag.Mutex)->SuiteResult
+private func runSource(options: *const Options, sources: [..] const LoweringSource, lowered: *LoweredProgram, printed: *Printed, expected: *ExpectationList, index: u64, starting: *Swag.Mutex)->SuiteResult
 {
     var result:    SuiteResult
     var functions: Array!{u32}
-    var hasMain:   bool
-    for kind in [EntryKind.Run, EntryKind.Init, EntryKind.Test, EntryKind.Main, EntryKind.Drop]
+    var hasMain, hasContext: bool
+    for kind in [EntryKind.Need, EntryKind.Run, EntryKind.Init, EntryKind.Test, EntryKind.Main, EntryKind.Drop, EntryKind.Stop]
     {
         for entry in lowered.entries where entry.kind == kind
         {
             functions.add(entry.function)
             result.tests += kind == .Test ? 1 : 0
             hasMain      = hasMain or kind == .Main
+            hasContext   = hasContext or kind == .Stop
         }
     }
 
     let both:        [2] Engine = [.Interpreter, .Jit]
     let engines = options.engines.isEmpty() ? cast([..] const Engine, both) : options.engines.toSlice()
     var isOptimized: bool
+    var firstStop:   String
     for engine in engines
     {
         if engine == .Native
         {
-            let reason = runFile(options, sources, not hasMain or result.tests != 0, index, starting)
+            let reason = runFile(options, sources, not hasMain or result.tests != 0, firstStop, index, starting)
             if reason.length
             {
                 return {.Wrong, Format.toString(": native: %", reason), reason, 0}
@@ -453,16 +473,42 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
             return {.Wrong, Format.toString(": %: %", name, refusal), refusal, 0}
         }
 
+        expected.restartStops()
+        var isPassedOn: bool
         for function in functions
         {
-            let stop = runner.call(function)
+            let stop    = runner.call(function)
+            let isLimit = stop.isLimit or hasContext and engine == .Interpreter and stop.message.length != 0
+            if isLimit and options.engines.isEmpty()
+            {
+                // The context of an interpreter is not the one of the runtime: the other engine tells.
+                isPassedOn = true
+                break
+            }
+
             if stop.message.length
             {
                 let place = placeOfStop(sources, ref stop)
+                if place.source == ref sources[0]
+                {
+                    let location = (cast #unconst (*SourceFile, sources[0].file)).locationOf(place.start)
+                    if expected.meetStop(location.line, stop.id, stop.message)
+                    {
+                        firstStop = firstStop.length ? firstStop : Format.toString(":%:%: ", location.line, location.column)
+                        continue
+                    }
+                }
+
                 let cause = Format.toString("%: %", name, stop.message)
                 let file  = cast #unconst (*SourceFile, sources[0].file)
                 return {.Wrong, place.source ? placed(file, place.start, place.length, cause) : String.join(": ", cause), cause, 0}
             }
+        }
+
+        for ref item in expected.items where item.isLate and not item.isMet and not isPassedOn
+        {
+            let cause = Format.toString("%: expected '%' did not come", name, item.text)
+            return {.Wrong, placed(cast #unconst (*SourceFile, sources[0].file), item.start, item.length, cause), cause, 0}
         }
     }
 
@@ -471,9 +517,11 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 
 // Writes the program of a source, runs it as another process, and returns why it is wrong.
 //
+// It must end by itself, or stop where `stop` tells when the other engines did.
+//
 // `starting` keeps a new process from holding a file that another thread still writes, which the system
 // would then refuse to start.
-private func runFile(options: *const Options, sources: [..] const LoweringSource, isTest: bool, index: u64, starting: *Swag.Mutex)->String
+private func runFile(options: *const Options, sources: [..] const LoweringSource, isTest: bool, stop: string, index: u64, starting: *Swag.Mutex)->String
 {
     let choices = ProgramOptions{
         lowering: {safety: safetyOf(options.configuration, isTest)},
@@ -507,6 +555,12 @@ private func runFile(options: *const Options, sources: [..] const LoweringSource
     discard catch process.waitForExit()
     {
         return "the program cannot be watched"
+    }
+
+    if stop.count != 0
+    {
+        let isThere = process.exitCode() == 102 and Utf8.contains(cast([..] const u8, process.standardError()), stop)
+        return isThere ? {} : Format.toString("the program exited with code % instead of stopping at%", process.exitCode(), stop)
     }
 
     return process.exitCode() ? Format.toString("the program exited with code %", process.exitCode()) : {}

@@ -432,3 +432,53 @@ private func expectKept(code: string, caller = #callerlocation)
            #main { var r = R{3}; var w: W; w.style.refr = ref r; Swag.print(w.metrics(), deref w.met2(), w.metrics()) }"""
     expectOutput(source, "333")
 }
+
+// What `swc` forgets before a loop can be asserted again in it, although nothing there changes it.
+#test
+{
+    let source =
+        """struct S { w: s32 }
+           struct D { k: maybe *S; n: s32 }
+           struct P { d: maybe *D; n: s32 }
+           impl P
+           {
+               mtd run()->s32
+               {
+                   let d   = unwrap .d
+                   let w   = d.k!.w
+                   var sum = 0_s32
+                   while .n < w
+                   {
+                       .n  = .n + 1
+                       sum += d.k!.w
+                   }
+           
+                   return sum
+               }
+           }
+           #main { var s = S{3}; var d: D; d.k = ref s; var p: P; p.d = ref d; Swag.print(p.run()) }"""
+    expectOutput(source, "9")
+}
+
+// A side read first to give its type to the other one proves nothing.
+#test
+{
+    let source =
+        """struct S { w: s32 }
+           struct D { k: maybe *S; n: s32 }
+           struct P { d: maybe *D; n: s32 }
+           impl D { mtd test()->bool { return .n == .k!.w } }
+           #main { var s = S{3}; var d: D; d.k = ref s; d.n = 3; Swag.print(d.test()) }"""
+    expectOutput(source, "true")
+}
+
+// A loop that writes nothing keeps the proof, and the buffer of a collection is none.
+#test
+{
+    expectMessages("struct S { w: s32 }\nstruct D { k: maybe *S; n: s32 }\nstruct P { d: maybe *D; n: s32 }\nfunc f(d: *D) { if not d.k { return; }\n    for i in 3 { discard d.k!.w } }\n#main {}",
+                   "5:26 sema_err_notnull_already_proven: '!' asserts a value of type '*S' that cannot be null here; [help] remove '!'")
+    expectMessages("struct S { w: s32 }\nstruct D { k: maybe *S; n: s32 }\nstruct P { d: maybe *D; n: s32 }\nimpl P { mtd f(d: *D) { for i in 3 { .n = 1; discard d.k!.w; discard d.k!.w } } }\n#main {}",
+                   "4:70 sema_err_notnull_already_proven: '!' asserts a value of type '*S' that cannot be null here; [help] remove '!'")
+    expectMessages("struct D { b: maybe [*] const u8 }\nfunc f(d: *D, v: [..] const u8)\n{\n    d.b = v.buffer\n    discard d.b![0]\n    d.b = v.buffer\n    discard d.b[0]\n}\n#main {}",
+                   "7:13 sema_err_nullable_index: cannot index a 'maybe [*] const u8' value that can still be null; [help] test the indexed value against null before indexing. Use '!' only when null would break an invariant")
+}

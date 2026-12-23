@@ -572,15 +572,14 @@ func completeWaiting(program: *Program)->bool
 {
     let table = ref program.infos
     let count = program.functions.count + program.needed.count
-    var i     = 0_u64
     table.order.add(table.guessed.toSlice())
     table.guessed.clear()
-    while i < table.waiting.count
+    while not table.waiting.isEmpty()
     {
-        let key    = table.waiting[i]
+        // Completing one can complete others, which leave the list too.
+        let key    = table.waiting.popBack()
         let type   = cast #wrap (u32, key)
         let offset = table.offsets.find(key).value
-        i += 1
         program.writeData(offset + #offsetof(Swag.TypeInfo.sizeof), 4, program.types.sizeOf(type))
         if program.library.infoType != Native.Invalid
         {
@@ -588,7 +587,6 @@ func completeWaiting(program: *Program)->bool
         }
     }
 
-    table.waiting.clear()
     completeInfos(program)
     return program.functions.count + program.needed.count != count
 }
@@ -621,8 +619,7 @@ private func completeInfo(program: *Program, key: u64)
     var flags     = Swag.TypeInfoFlags.CanCopy
     let isPointer = record.kind == .Pointer or record.kind == .BlockPointer
     let isStrict  = record.strict != 0 and not (record.flags & .Attribute)
-    let isMade = record.kind == .Function and record.owner != 0 and isInstance(program, record.owner - 1) or
-                 record.kind == .Struct and isInstanceOf(program, type)
+    let isMade    = record.kind == .Function and record.owner != 0 and isInstance(program, record.owner - 1) or record.kind == .Struct and isInstanceOf(program, type)
     flags |= isMade or record.flags & .Generic != .Zero ? .Generic : .Zero
     flags |= record.flags & .Const and not isInfo ? .Const : .Zero
     flags |= record.flags & .Maybe ? .Nullable : .Zero
@@ -963,7 +960,7 @@ private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
     var i = symbol + 1
     while i < program.symbols.count
     {
-        let item = ref program.symbols[i]
+        let item     = ref program.symbols[i]
         let isMethod = item.parent == symbol and item.kind == .Function
         let isWhole  = isMethod and program.function(item.index).generic == 0
         if isWhole and not (item.attributes.flags & (AttributeFlags.Macro | .Mixin))
@@ -1081,8 +1078,8 @@ func lowerPreset(program: *Program, index: u32)
     initialize(ref body, Operand.place(info.receiver, target))
     body.builder.leave(NoValue)
     body.builder.finish()
-    program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState     = .Done
+    deref ref program.module.functions[info.target] = #move body.builder.target
+    program.function(index).bodyState = .Done
 }
 
 // ------------------------------------------------------------------------------------------------

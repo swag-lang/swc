@@ -68,7 +68,12 @@ private func lowerAlone(body: *Body, node: NodeId)
     case .UnreachableStmt:
         if not body.builder.isDead
         {
-            body.builder.trap(.Unreachable)
+            // Without its guard, the code goes on with what comes after.
+            body.isPast = body.isFollowed and not body.has(.Unreachable)
+            if not body.isPast
+            {
+                body.builder.trap(.Unreachable)
+            }
         }
 
     case .ReturnStmt:
@@ -189,6 +194,13 @@ private func lowerExpression(body: *Body, node: NodeId)
             return
         }
 
+        // `#run f()` is run for what it does.
+        let info = body.function != NoValue ? body.program.function(body.function) : null
+        if info != null and info.kind == .Run and tree.slot(info.node, 0) == node
+        {
+            return
+        }
+
         discard body.rejectCall(.SemaErrReturnValueMustBeUsed, node, {"sym", name})
     }
 }
@@ -223,10 +235,14 @@ func lowerList(body: *Body, children: [..] const u32)
             body.trailing = children[i + 1]
         }
 
+        body.isFollowed = i + 1 < children.count
+        body.isPast     = false
         lowerStatement(body, child)
         body.trailing = 0
         body.before   = child
-        if body.builder.isDead and not wasDead and i + 1 < children.count
+        let isPast = body.isPast or body.builder.isDead and not wasDead
+        body.isPast = false
+        if isPast and i + 1 < children.count
         {
             warnUnreachable(body, child, children[i + 1])
         }
@@ -1021,7 +1037,7 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false, isJoined
             }
             else if not item.isCancelled
             {
-                emitHook(body, .Drop, item.place)
+                endTemporary(body, ref item)
             }
 
             continue
@@ -1129,6 +1145,10 @@ private func lowerScope(body: *Body, node: NodeId)
     {
         restoreFacts(body, ref facts)
         forgetChanged(body, inner)
+    }
+    else
+    {
+        forgetNewProofs(body, ref facts)
     }
 
     beginAfter(ref body.builder, after)

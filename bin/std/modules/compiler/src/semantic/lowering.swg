@@ -19,14 +19,15 @@ struct SafetyOptions
 // Configures [[Compiler.lowerSources]].
 struct LoweringOptions
 {
-    public safety:    SafetyOptions           // Mistakes the code detects
-    public system:    Swag.TargetOs = #os     // Value of `#os`
-    public hasTests:  bool = true             // Check the `#test` functions; they are left out without it
-    public needsStart: bool                   // Without `#test` nor `#main`, leave out `#init` and `#drop`
-    public modules:   [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
-    public isDevmode: bool                    // The allocator of the program looks for its mistakes
-    public isRuntime: bool                    // The sources are those of the runtime, which declare all that others find in it
-    public context:   u64                     // First argument given to the host functions behind `Swag.print`
+    public safety:     SafetyOptions           // Mistakes the code detects
+    public system:     Swag.TargetOs = #os     // Value of `#os`
+    public hasTests:   bool = true             // Check the `#test` functions; they are left out without it
+    public needsStart: bool                    // Without `#test` nor `#main`, leave out `#init` and `#drop`
+    public modules:    [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
+    public isDevmode:  bool                    // The allocator of the program looks for its mistakes
+    public isFile:     bool                    // The program has a process of its own, or shares one that expects it
+    public isRuntime:  bool                    // The sources are those of the runtime, which declare all that others find in it
+    public context:    u64                     // First argument given to the host functions behind `Swag.print`
 }
 
 // Gives one parsed source to [[Compiler.lowerSources]].
@@ -54,6 +55,7 @@ enum EntryKind: u8
     Run      // `#run`, before the program starts
     Init     // `#init`, when the program starts, then `#premain`
     Drop     // `#drop`, when the program ends
+    Stop     // What follows them when the code of the program goes away before the process ends
     Need     // `#init` of a module that another one needs, before any `#run`
 }
 
@@ -62,6 +64,7 @@ struct LoweredEntry
 {
     public kind:     EntryKind     // When it runs
     public function: u32           // Index in [[Compiler.IrModule.functions]]
+    public position: u32           // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
 }
 
 // Holds the code of a program.
@@ -99,6 +102,7 @@ enum RuntimeCall: u8
 private const LimitsText = """
 namespace Swag
 {
+    var __isInterpreted: u64
     enum TargetOs { Windows, Linux }
     enum TargetArch { X86_64 }
     enum CompilerCommand { Test, Format, Build }
@@ -309,6 +313,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     program.context    = options.context
     program.system     = options.system
     program.hasTests   = options.hasTests
+    program.isFile     = options.isFile
     program.hasRuntime = options.isRuntime
     program.isDevmode  = options.isDevmode
 
@@ -334,20 +339,27 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
                                         sources.count != 0 and
                                         not options.isRuntime
     {
-        program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", unit.syntax.diagnostics.items[0].message})
+        let what  = ref unit.syntax.diagnostics.items[0]
+        let place = (cast #unconst (*SourceFile, unit.source)).locationOf(what.start)
+        program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", Format.toString("%:%: %", unit.source.path, place.line, what.message)})
+    }
+
+    if program.library.contextUnit != 0
+    {
+        result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(ref program, program.isFile ? "__startProgram" : "__startHosted")})
     }
 
     for ref info in program.functions
     {
         switch info.kind
         {
-        case .Test: result.entries.add(LoweredEntry{.Test, info.target})
+        case .Test: result.entries.add(LoweredEntry{.Test, info.target, Semantic.positionOf(program, info.unit, info.node)})
         case .Main: result.entries.add(LoweredEntry{.Main, info.target})
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
-        case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
-             .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
+        case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
+             .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
             break
         }
     }
@@ -373,10 +385,15 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     {
         // Nothing starts or ends in a module without test: only what runs at compile time does.
         let entries = #move result.entries
-        for entry in entries where entry.kind == .Run
+        for entry in entries where entry.kind == .Run or entry.kind == .Need
         {
             result.entries.add(entry)
         }
+    }
+
+    if program.library.contextUnit != 0
+    {
+        result.entries.add(LoweredEntry{.Stop, Semantic.runtimeEntry(ref program, program.isFile ? "__stopProgram" : "__stopHosted")})
     }
 
     for ref source in sources

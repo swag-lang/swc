@@ -26,6 +26,9 @@ struct FlowGraph
 
     private
     {
+        successors:       Array!{u32}     // Two for each block, `NoValue` standing for none
+        hasFrontiers:     bool
+        hasLoops:         bool
         predecessorStart: Array!{u32}
         predecessors:     Array!{u32}
         visited:          Array!{u32}     // Blocks in the order of a depth-first walk
@@ -103,11 +106,21 @@ impl FlowGraph
     }
 
     // Finds the predecessors, the order of the blocks and the dominator tree.
+    //
+    // They only depend on the successors of the blocks, so nothing has to be done when these are the
+    // ones of the previous call.
     mtd build(function: *IrFunction)
     {
+        if not .readSuccessors(function)
+        {
+            return
+        }
+
         let count = function.blocks.count
-        .findPredecessors(function)
-        .findOrder(function)
+        .hasFrontiers = false
+        .hasLoops     = false
+        .findPredecessors(count)
+        .findOrder(count)
         .findDominators()
 
         reset(ref .firstChild, count, NoValue)
@@ -127,6 +140,12 @@ impl FlowGraph
     // Finds the natural loops of a graph that is built.
     mtd findLoops()
     {
+        if .hasLoops
+        {
+            return
+        }
+
+        .hasLoops = true
         reset(ref .loopOf, .dominator.count, NoValue)
         .loops.clear()
 
@@ -177,6 +196,12 @@ impl FlowGraph
     // Finds the dominance frontiers, which `placeMerges` needs.
     mtd findFrontiers()
     {
+        if .hasFrontiers
+        {
+            return
+        }
+
+        .hasFrontiers = true
         reset(ref .frontierHead, .dominator.count, NoValue)
         .frontier.clear()
         for block in .order
@@ -208,6 +233,9 @@ impl FlowGraph
         }
     }
 
+    // Tells whether a definition can meet another one somewhere. The frontiers must be known.
+    mtd const hasMerges()->bool => .frontier.count != 0
+
     // Visits the frontier of `block`.
     #[Swag.Macro]
     mtd const visitFrontier(block: u32, stmt: #code(target: u32))
@@ -223,22 +251,37 @@ impl FlowGraph
 
 private impl FlowGraph
 {
-    mtd findPredecessors(function: *IrFunction)
+    // Lists the successors of every block, and tells whether they changed since the last call.
+    mtd readSuccessors(function: *IrFunction)->bool
     {
-        let count = function.blocks.count
-        reset(ref .predecessorStart, count + 1, 0)
+        let count   = function.blocks.count
+        var changed = .successors.count != count * 2
+        if changed
+        {
+            reset(ref .successors, count * 2, NoValue)
+        }
+
         for block in count
         {
-            let next = successorsOf(function.terminatorOf(cast(u32, block)))
-            if next.count > 0
+            let next  = successorsOf(function.terminatorOf(cast(u32, block)))
+            let known = .successors.storage() + block * 2
+            if known[0] != next.first or known[1] != (next.count > 1 ? next.second : NoValue)
             {
-                .predecessorStart[next.first] += 1
+                known[0] = next.first
+                known[1] = next.count > 1 ? next.second : NoValue
+                changed  = true
             }
+        }
 
-            if next.count > 1
-            {
-                .predecessorStart[next.second] += 1
-            }
+        return changed
+    }
+
+    mtd findPredecessors(count: u64)
+    {
+        reset(ref .predecessorStart, count + 1, 0)
+        for next in .successors where next != NoValue
+        {
+            .predecessorStart[next] += 1
         }
 
         var total = 0_u32
@@ -252,27 +295,27 @@ private impl FlowGraph
         reset(ref .predecessors, total, 0)
         for i in count
         {
-            let block = cast(u32, count - 1 - i)
-            let next  = successorsOf(function.terminatorOf(block))
-            if next.count > 0
+            let block  = cast(u32, count - 1 - i)
+            let first  = .successors[block * 2]
+            let second = .successors[block * 2 + 1]
+            if first != NoValue
             {
-                .predecessorStart[next.first] -= 1
-                .predecessors[.predecessorStart[next.first]] = block
+                .predecessorStart[first] -= 1
+                .predecessors[.predecessorStart[first]] = block
             }
 
-            if next.count > 1
+            if second != NoValue
             {
-                .predecessorStart[next.second] -= 1
-                .predecessors[.predecessorStart[next.second]] = block
+                .predecessorStart[second] -= 1
+                .predecessors[.predecessorStart[second]] = block
             }
         }
     }
 
-    mtd findOrder(function: *IrFunction)
+    mtd findOrder(count: u64)
     {
         const Finished = 0x8000_0000_u32
 
-        let count = function.blocks.count
         reset(ref .number, count, NoValue)
         reset(ref .parent, count, 0)
         .order.clear()
@@ -299,17 +342,18 @@ private impl FlowGraph
 
             // The first successor is walked last, so it follows its block in the final order. The
             // last block to add another one is the one that reaches it first.
-            let next = successorsOf(function.terminatorOf(top))
-            if next.count > 0 and .number[next.first] == NoValue
+            let first  = .successors[top * 2]
+            let second = .successors[top * 2 + 1]
+            if first != NoValue and .number[first] == NoValue
             {
-                .parent[next.first] = top
-                .stack.add(next.first)
+                .parent[first] = top
+                .stack.add(first)
             }
 
-            if next.count > 1 and .number[next.second] == NoValue
+            if second != NoValue and .number[second] == NoValue
             {
-                .parent[next.second] = top
-                .stack.add(next.second)
+                .parent[second] = top
+                .stack.add(second)
             }
         }
 
@@ -449,8 +493,9 @@ private impl FlowGraph
 #[Swag.Inline]
 func reset!{T}(array: *Array!{T}, count: u64, value: T)
 {
+    // The new elements need no default value: every one is written below.
     array.clear()
-    array.growResize(count)
+    discard array.emplaceAddress(cast(u32, count))
     array.fill(value)
 }
 

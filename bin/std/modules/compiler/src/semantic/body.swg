@@ -50,6 +50,13 @@ struct JumpScope
     isMerged:   bool              // `merged` is set
 }
 
+// Holds a test of a chain with `?.`, which gives null when the value is.
+struct Absence
+{
+    block:  u32     // Where the test goes then, a block without code yet
+    defers: u64     // Entries of `defers` that this path has built
+}
+
 // Holds a `defer` statement met in the body, or the end of a value.
 struct Deferred
 {
@@ -63,8 +70,18 @@ struct Deferred
     local:       u32           // Variable that ends plus one, or zero
     localCount:  u64           // Number of names the statement can see
     place:       Operand       // Value that ends
+    guard:       IrValue = NoValue     // Tells whether the path taken built the value, or `NoValue` when all do
     expansion:   u32           // Macro that holds the statement, or zero for the function itself
     view:        u32           // Names the statement can see
+}
+
+// Side of `and` or `or`, whose types are reported together.
+struct ConditionSide
+{
+    type:      TypeId               // Its type
+    isWanted:  bool                 // The next condition is such a side
+    isRefused: bool                 // It cannot be a `bool`
+    negation:  NodeId = NoValue     // The `not` whose operand is the next condition, or [[Compiler.NoValue]]
 }
 
 // Checks and lowers one function body, or evaluates a constant expression outside of any.
@@ -92,6 +109,7 @@ struct Body
     bareEnum:       TypeId                       // Enum whose members can be written without a dot, or `Invalid`
     looseFloat:     TypeId                       // Type of a choice between float literals, or `Invalid` for the usual one
     reproven:       Array!{u32}                  // Paths that the code of a macro or of a mixin proved
+    doubted:        Array!{u32}                  // Proven paths that `swc` does not know in the current loop
     isRefused:      bool                         // Something that decides where the code goes was refused
     startErrors:    u32                          // Errors of the program before this code
     isDiscardable:  bool                         // The last function called allows its result to be ignored
@@ -115,13 +133,15 @@ struct Body
     defers:         Array!{Deferred}             // Statements to run when their block is left
     addressed:      Array!{NameId}               // Names whose address is taken
     asksPlace:      bool                         // The next element is needed where it is rather than as a value
-    onAbsent:       u32                          // Block to go to when the value before `?.` is null
+    absences: Array!{Absence}     // Tests of the chains around the code, whose failure ends them
     boxed:          Array!{NameId}               // Names in registers that an `any` refers to, which need an address
     qualified:      Operand                      // Value before the `.Interface` just read, or nothing
     openEnums:      Array!{TypeId}               // Enums that a `switch` or a `with` is about, whose members need no dot
     subjects:       Array!{Operand}              // Values that a leading dot refers to, the innermost one last
     paths:          Array!{AccessPath}           // Places about which something was proven
+    variablePaths:  Array!{u32}                  // Path of each variable by its number, or zero
     caseTests:      Array!{CaseTest}             // What was told about tagged unions, in the order of the code
+    plain:          PlainCondition               // Left part of the last `and` or `or` lowered, when it proves nothing
     nullTested:     NodeId                       // Call whose result is only compared with `null`
     asserted:       AssertedMember               // Member of a tagged union that `!` or `unwrap` applies to
     checked:        Array!{u32}                  // Paths that are proven not to be null here
@@ -146,6 +166,11 @@ struct Body
     jumpStart:      u64                          // First statement the current code can leave
     isDeferring:    bool                         // The body of a `defer` is being lowered
     before:         NodeId                       // Node that precedes the current statement
+    wholeSwitches:  Array!{NodeId}               // Those over an enum that have a section for every value
+    lastElement:    ElementOrigin                // Element of an array the last index named, its address being its place
+    side:           ConditionSide                // Last side of `and` or `or` that was evaluated
+    isFollowed:     bool                         // Another statement comes after the current one in its block
+    isPast:         bool                         // The current statement goes on where nothing should, without its guard
 }
 
 impl Body
@@ -204,11 +229,9 @@ impl Body
     // Makes the next instructions refer to the source of `node`.
     mtd locate(node: NodeId)
     {
-        let token = .tree().node(node).token
-        if token != NoToken
+        if .tree().node(node).token != NoToken
         {
-            let unit = ref .program.units[.unit]
-            .builder.position = unit.base + unit.syntax.tokens.items[token].start
+            .builder.position = positionOf(.program, .unit, node)
         }
     }
 
@@ -334,7 +357,7 @@ impl Body
 
             // What an instance does not use can depend on its arguments.
             // An error can hide a use. The runtime leaves names unused in some configurations.
-            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0 or .program.hasRuntime
+            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0 or .program.units[.unit].isOwn
             {
                 continue
             }

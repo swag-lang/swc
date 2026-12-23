@@ -171,7 +171,7 @@ private func leaveFailed(body: *Body, state: IrValue)
     {
         let error = Operand.value(body.program.types.pointerTo(errorType(body.program)), state)
         discard callLibrary(body, "reportError", [error], 0)
-        builder.trap(.Assert)
+        builder.trap(.Uncaught)
         return
     }
 
@@ -259,6 +259,24 @@ func lowerFail(body: *Body, node: NodeId)
     leaveFailed(body, state)
 }
 
+// Leaves with a copy of the error that a record of the runtime holds, as its function does through the context.
+func failWithRecord(body: *Body, valueNode, node: NodeId)->Operand
+{
+    let program = body.program
+    let record  = evaluateValue(body, valueNode)
+    if record.isError() or not canPropagate(body)
+    {
+        return Operand.error()
+    }
+
+    body.failures += 1
+    let error = callLibrary(body, "__errorOfRecord", [Operand.value(record.type, body.scalar(record))], node)
+    let state = outerState(body)
+    discard callLibrary(body, "keepError", [Operand.value(program.types.pointerTo(errorType(program)), state), error], node)
+    leaveFailed(body, state)
+    return Operand.nothing()
+}
+
 // Returns which words of an error value of type `type` are the address of a string, one bit each.
 private func textsOf(program: *const Program, type: TypeId, offset: u64)->u64
 {
@@ -323,8 +341,8 @@ func lowerTexts(program: *Program, index: u32)
 
     builder.leave(builder.constant(.I64, 0))
     builder.finish()
-    program.module.functions[info.target] = #move builder.target
-    program.function(index).bodyState     = .Done
+    deref ref program.module.functions[info.target] = #move builder.target
+    program.function(index).bodyState = .Done
 }
 
 // Returns the type that holds an error in flight, which is `Swag.Error` without the sources of the runtime.
@@ -425,14 +443,25 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
         }
     }
 
-    // What the operand built only exists where it did not fail.
-    if isFallback or isDiscarded or not value.isValue()
+    // What the operand built only exists where it did not fail. The result of a fallback can refer to it.
+    var onSuccess: Array!{Deferred}
+    if isFallback and value.isValue()
+    {
+        onSuccess = takeTemporaries(body, started)
+    }
+    else if isFallback or isDiscarded or not value.isValue()
     {
         finishTemporaries(body, started)
     }
 
-    let built = setAside(body, started)
-    builder.jump(after)
+    if not body.isAggregate(value.type)
+    {
+        endStatements(body, started)
+    }
+
+    let built      = setAside(body, started)
+    let successEnd = isFallback ? builder.addBlock() : after
+    builder.jump(successEnd)
     let passed = saveFacts(body)
     restoreFacts(body, ref facts)
     forgetChanged(body, guard.operand)
@@ -440,13 +469,14 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     if guard.word != .KwdCatch
     {
         body.locate(node)
-        builder.trap(.Assert)
+        builder.trap(.Uncaught)
         restoreFacts(body, ref passed)
         builder.begin(after)
         body.defers.add(built.toSlice())
         return isWrong ? Operand.error() : value
     }
 
+    var onFailure: Array!{Deferred}
     let mark = openScope(body)
     bindError(body, guard.name, state)
     if isFallback
@@ -474,7 +504,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
             discard give(body, result, other, guard.handler)
         }
 
-        finishTemporaries(body, started)
+        onFailure = takeTemporaries(body, mark.defers)
     }
     else if guard.handler != 0
     {
@@ -492,9 +522,38 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     closeScope(body, mark)
+    if isFallback
+    {
+        joinTemporaries(body, ref onSuccess, ref onFailure, successEnd, builder.addBlock())
+    }
+
     joinPaths(body, after, passed)
     body.defers.add(built.toSlice())
     return isWrong ? Operand.error() : isFallback and value.isValue() ? own(body, result) : result
+}
+
+// Runs the `defer` statements of the mixins met since there were `count` entries to run, which end with the
+// statement that handles their failure. What the same mixins declare ends too.
+private func endStatements(body: *Body, count: u64)
+{
+    var hasStatement = false
+    for i in count until body.defers.count
+    {
+        hasStatement = hasStatement or body.defers[i].kind == .Statement
+    }
+
+    if not hasStatement
+    {
+        return
+    }
+
+    runDefers(body, count, true)
+    for i in count until body.defers.count where body.defers[i].local != 0
+    {
+        body.locals[body.defers[i].local - 1].name = 0
+    }
+
+    body.defers.resize(count)
 }
 
 private func evaluateTry(body: *Body, guard: Guard, node: NodeId, expected: TypeId)->Operand
@@ -567,7 +626,7 @@ func lowerGuarded(body: *Body, node: NodeId)
         // Nothing follows a failure, so the names of the block are those of the one around.
         lowerList(body, tree.childList(guard.operand, Slot.EmbeddedBlock.Children))
     }
-    else if body.acceptsFailure and guard.word == .KwdCatch
+    else if body.acceptsFailure and not isTry
     {
         // What a mixin defers runs with the statement.
         let scoped = openScope(body)
@@ -606,7 +665,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     if guard.word != .KwdCatch
     {
         body.locate(node)
-        builder.trap(.Assert)
+        builder.trap(.Uncaught)
         restoreFacts(body, ref passed)
         beginAfter(builder, after)
         return
@@ -848,7 +907,10 @@ func lowerView(program: *Program, index: u32)
         let isReadOnly = key >= ReadOnlyKey
         var offset     = 0_u64
 
-        if record.kind == .Interface and record.strict == 0
+        // As in `swc`, a strict alias hides what it stands for, except when it can be null.
+        let isSame   = types.withoutFlags(type, .Maybe) == types.withoutFlags(goal, .Maybe)
+        let isOpaque = record.strict != 0 and (isSame or not (record.flags & .Maybe))
+        if record.kind == .Interface and not isOpaque
         {
             if not info.isWritable or not (record.flags & .Const)
             {
@@ -861,7 +923,7 @@ func lowerView(program: *Program, index: u32)
         // Pointers stand for what they point at.
         var made: ViewTarget
         let isPointer = record.kind == .Pointer and record.strict == 0 and record.element != Native.Invalid
-        let isDirect  = isShape ? findShape(program, type, goal, ref made) : findInside(program, type, goal, ref offset)
+        let isDirect  = isShape ? record.strict == 0 and findShape(program, type, goal, ref made) : findInside(program, type, goal, ref offset)
         let isLink    = not isDirect and
                         isPointer and
                         (isShape ? findShape(program, record.element, goal, ref made) : findInside(program, record.element, goal, ref offset))
@@ -908,8 +970,8 @@ func lowerView(program: *Program, index: u32)
 
     builder.leave(builder.constant(.I64, 0))
     builder.finish()
-    program.module.functions[info.target] = #move builder.target
-    program.function(index).bodyState     = .Done
+    deref ref program.module.functions[info.target] = #move builder.target
+    program.function(index).bodyState = .Done
 }
 
 // Evaluates `value is Type`.
@@ -934,9 +996,9 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
         return testCase(body, node, value)
     }
 
-    let right = tree.child(node, Slot.IsTypeExpr.Type)
-    let goal  = targetInfo(body, right)
-    var type  = typeOfInfo(program, goal)
+    let right   = tree.child(node, Slot.IsTypeExpr.Type)
+    let goal    = targetInfo(body, right)
+    var type    = typeOfInfo(program, goal)
     let isPlain = body.kindOf(value.type) == .Pointer and program.types.kindOf(body.typeOf(value.type).element) != .Struct
     if goal.isValue() and (type == Native.Invalid or value.isValue() and isPlain)
     {
@@ -962,7 +1024,9 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     }
 
     body.locate(node)
-    if isInfoPointer(program, value.type) and not isInfoPointer(program, type) and (program.types.kindOf(type) != .Struct or not isInfoStruct(program, type))
+    if isInfoPointer(program, value.type) and
+       not isInfoPointer(program, type) and
+       (program.types.kindOf(type) != .Struct or not isInfoStruct(program, type))
     {
         let known = typeOfInfo(program, value)
         return known != Native.Invalid
@@ -1037,7 +1101,10 @@ private func fixedView(body: *Body, value: Operand, type: TypeId, node: NodeId)-
 {
     let program = body.program
     let record  = deref body.typeOf(value.type)
-    if record.kind != .Pointer or record.strict != 0 or program.types.kindOf(record.element) != .Struct or isInfoPointer(program, value.type)
+    if record.kind != .Pointer or
+       record.strict != 0 or
+       program.types.kindOf(record.element) != .Struct or
+       isInfoPointer(program, value.type)
     {
         return Operand.nothing()
     }
@@ -1121,7 +1188,7 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     }
 
     body.locate(node)
-    if body.kindOf(value.type) != .Any and not isDynamicCast(body.program, value.type, type)
+    if body.kindOf(value.type) != .Any and not isDynamicCast(body.program, value.type, type, value.isKnown())
     {
         // Only the presence is not known.
         let held = body.detach(value)
@@ -1152,8 +1219,11 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
         return Operand.value(type, address)
     }
 
-    let kind      = body.kindOf(value.type)
-    let isPart    = kind == .Pointer and record.kind == .Pointer and record.strict == 0 and not isInfoPointer(body.program, value.type)
+    let kind   = body.kindOf(value.type)
+    let isPart = kind == .Pointer and
+                 record.kind == .Pointer and
+                 record.strict == 0 and
+                 not isInfoPointer(body.program, value.type)
     let held      = kind == .Any ? value : kind == .Interface ? boxObject(body, value) : boxWhole(body, value, node)
     let source    = deref body.typeOf(held.type)
     let isView    = record.kind == .Pointer and record.strict == 0
@@ -1178,7 +1248,14 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
         return found
     }
 
-    let goal    = isView ? record.element : type
+    let goal = isView ? record.element : type
+    if body.isAssuming and not body.has(.Assume) and kind == .Any and not isView
+    {
+        // Without its guard, the value is taken for one of this type.
+        body.failures += 1
+        return body.detach(Operand.place(type, body.pair(held).first))
+    }
+
     let address = isPart ? ownerOf(body, value, goal, node) : viewOf(body, held, goal, isWritten)
     let zero    = builder.constant(.I64, 0)
     var isFound = builder.compare(.Ne, .I64, address, zero)
@@ -1228,7 +1305,9 @@ private func goesThrough(program: *Program, source, target: TypeId, path: *ViewP
 }
 
 // Returns whether a pointer to a part of a struct can only become another one by looking at the whole.
-func isDynamicCast(program: *Program, source, target: TypeId)->bool
+//
+// With `isKnown`, the whole is not another one than the type of the pointer tells.
+func isDynamicCast(program: *Program, source, target: TypeId, isKnown = false)->bool
 {
     var offset = 0_u64
     let from   = deref program.types.get(source)
@@ -1267,8 +1346,9 @@ func isDynamicCast(program: *Program, source, target: TypeId)->bool
 
     completeType(program, result.element)
     return from.element != result.element and
+           program.types.kindOf(result.element) == .Struct and
            not findBase(program, from.element, result.element, ref offset) and
-           findBase(program, result.element, from.element, ref offset)
+           (not isKnown or findBase(program, result.element, from.element, ref offset))
 }
 
 // Tells whether a dynamic value has no value, or holds a null pointer of type `type`.

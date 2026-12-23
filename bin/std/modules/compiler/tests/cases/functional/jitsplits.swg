@@ -327,7 +327,7 @@ impl CrowdWriter
         body.build(ref module, cast(u32, module.functions.count - 1))
         allocator.run(ref body, ref abi)
         regions += allocator.regions.count
-        exits   += allocator.exits.count
+        exits   += allocator.leavings.count
         for ref transfer in allocator.transfers
         {
             stores += transfer.isLoad ? 0 : 1

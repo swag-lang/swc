@@ -16,7 +16,8 @@ struct ValueNumbering
     {
         function:    maybe *IrFunction
         module:      maybe *const IrModule
-        definitions: Definitions
+        definitions: maybe *const Definitions
+        variables:   [..] const bool = []     // Tells which values are written more than once, as [[Compiler.Definitions]]
         placer:      MergePlacer
         walk:        TreeWalk
 
@@ -73,12 +74,14 @@ private const RecentLoadCount = 8
 
 impl ValueNumbering
 {
-    // Rewrites `function`, a function of `module`. `graph` must be built.
-    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph)
+    // Rewrites `function`, a function of `module`. `graph` and `definitions` must be built.
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions)
     {
-        .module   = module
-        .function = function
-        .prepare(function, graph)
+        .module      = module
+        .function    = function
+        .variables   = definitions.isVariable.toSlice()
+        .definitions = definitions
+        .prepare(function, graph, definitions.hasVariables)
         .walk.start()
         while .walk.next(graph)
         {
@@ -108,19 +111,18 @@ impl ValueNumbering
 
 private impl ValueNumbering
 {
-    mtd prepare(function: *IrFunction, graph: *FlowGraph)
+    mtd prepare(function: *IrFunction, graph: *FlowGraph, hasVariables: bool)
     {
-        .definitions.build(function, graph)
-
         // The content of the memory is a variable of its own, after the values.
         let memoryVariable = cast(u32, function.values.count)
         .placer.start(function.blocks.count, function.values.count + 1)
-        for ref block, i in function.blocks
+        graph.findFrontiers()
+        for ref block, i in function.blocks where graph.hasMerges()
         {
-            for at in block.first until block.first + block.count
+            for at in block.first until block.first + block.count where hasVariables
             {
                 let inst = ref function.code[at]
-                if writesValue(inst) and .definitions.isVariable[inst.dst]
+                if writesValue(inst) and .variables[inst.dst]
                 {
                     .placer.addDefinition(inst.dst, cast(u32, i))
                 }
@@ -136,7 +138,6 @@ private impl ValueNumbering
             }
         }
 
-        graph.findFrontiers()
         .placer.place(graph, onlyLive: false)
 
         var bucketCount = 64_u64
@@ -199,7 +200,7 @@ private impl ValueNumbering
         return number
     }
 
-    mtd isVariable(value: u32)->bool => value < .definitions.isVariable.count and .definitions.isVariable[value]
+    mtd isVariable(value: u32)->bool => value < .variables.count and .variables[value]
 
     // Makes `value` hold `number` from now on.
     mtd setCurrent(value, number: u32)
@@ -358,11 +359,11 @@ private impl ValueNumbering
         while merge != NoValue
         {
             let variable = .placer.merges[merge].value
-            if variable == .definitions.isVariable.count
+            if variable == .variables.count
             {
                 .changeMemory()
             }
-            else if .definitions.isConstant[variable]
+            else if .definitions!.isConstant[variable]
             {
                 // The same constant comes from every way.
                 let source = .function!.code[.definitions.at[variable]]
@@ -597,7 +598,12 @@ private impl ValueNumbering
     {
         if .current[value] == number and .isVariable(value)
         {
-            return
+            // A merge gives its constant to a variable that one of the ways may not have written, so only
+            // a variable that can be read here has no need of this definition.
+            if not .definitions!.isConstant[value] or .holderOf(number) == value
+            {
+                return
+            }
         }
 
         let holder = .materialize(number)
@@ -968,7 +974,9 @@ private impl ValueNumbering
             let first = fact.op == .And ? .constantOf(fact.a) : Folded{}
             let mask  = fact.op == .And and not first.isKnown ? .constantOf(fact.b) : first
             let wide  = mask.isKnown ? .facts[first.isKnown ? fact.b : fact.a] : Fact{}
-            if mask.isKnown and (wide.op == .ExtendU or wide.op == .ExtendS) and .facts[wide.a].result == inst.type
+            if mask.isKnown and
+               (wide.op == .ExtendU or wide.op == .ExtendS) and
+               .facts[wide.a].result == inst.type
             {
                 let narrow = .holderOf(wide.a)
                 if narrow != NoValue
@@ -1261,7 +1269,10 @@ private impl ValueNumbering
 
             // `(32 - x) & 31` is `-x & 31`.
             let from = inst.op == .And and fact.op == .Sub ? .constantOf(fact.a) : Folded{}
-            if from.isKnown and from.bits != 0 and (from.bits & bits) == 0 and isPowerOfTwo(bits + #wrap 1)
+            if from.isKnown and
+               from.bits != 0 and
+               (from.bits & bits) == 0 and
+               isPowerOfTwo(bits + #wrap 1)
             {
                 inst.a = .materialize(.compute(.Sub, type, .numberOfConstant(type, 0), fact.b))
                 return NoValue

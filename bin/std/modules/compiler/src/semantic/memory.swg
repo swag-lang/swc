@@ -173,6 +173,46 @@ func isMemory(body: *Body, value: Operand, isWritten: bool)->bool
            (not isWritten or not (record.flags & .Const))
 }
 
+// Stops the program when a range that starts at the address of an element does not fit in its array.
+// `size` counts parts of `unit` bytes. An address that comes from elsewhere is not checked.
+func checkElementRange(body: *Body, address: IrValue, size: Operand, unit: u64)
+{
+    let builder = ref body.builder
+    for ref origin in builder.origins where origin.address == address
+    {
+        if unit == 0 or origin.size == 0
+        {
+            return
+        }
+
+        // The address can be cast: the parts are not always the elements of the array.
+        let isSame = unit == origin.size
+        if origin.index != NoValue
+        {
+            let left  = builder.compute(.Sub, .I64, builder.constant(.I64, origin.count), origin.index)
+            let bytes = isSame ? left : builder.compute(.Mul, .I64, left, builder.constant(.I64, origin.size))
+            let rest  = isSame or unit == 1 ? bytes : builder.compute(.DivU, .I64, bytes, builder.constant(.I64, unit))
+            builder.trapWhen(builder.compare(.LeU, .I64, builder.constant(.I64, origin.count), origin.index), .Bounds)
+            builder.trapWhen(builder.compare(.LtU, .I64, rest, body.scalar(size)), .Bounds)
+            return
+        }
+
+        // Even an empty range must start at an element.
+        let isInside = origin.known < origin.count
+        let rest     = isInside ? (origin.count - origin.known) * origin.size / unit : 0_u64
+        if not isInside
+        {
+            builder.trapWhen(builder.constant(.I8, 1), .Bounds)
+        }
+        else if size.kind != .Constant or size.bits > rest
+        {
+            builder.trapWhen(builder.compare(.LtU, .I64, builder.constant(.I64, rest), body.scalar(size)), .Bounds)
+        }
+
+        return
+    }
+}
+
 // Copies, clears or compares a range of bytes.
 func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
 {
@@ -191,6 +231,15 @@ func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
 
     let first  = body.scalar(values[0])
     let second = kind == .MemSet ? NoValue : body.scalar(values[1])
+    if kind != .MemCmp
+    {
+        checkElementRange(body, first, size, 1)
+        if second != NoValue
+        {
+            checkElementRange(body, second, size, 1)
+        }
+    }
+
     if size.kind == .Constant and kind == .MemCpy
     {
         builder.copyMemory(first, 0, second, 0, size.bits)

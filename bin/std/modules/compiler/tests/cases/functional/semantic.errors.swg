@@ -33,7 +33,7 @@
     let source =
         """func f1() fail { fail Swag.BaseError{"hello"} }
            #main { try f1() }"""
-    expectTrap(source, .Assert, 2, 15)
+    expectTrap(source, .Uncaught, 2, 15)
 }
 
 #test
@@ -41,7 +41,7 @@
     let source =
         """func f1() fail { var buf: [3] u8 = [65, 66, 67]; fail Swag.makeString(ref buf[0], 3) }
            #main { try f1() }"""
-    expectTrap(source, .Assert, 2, 15)
+    expectTrap(source, .Uncaught, 2, 15)
 }
 
 #test
@@ -50,7 +50,7 @@
         """struct E2 { a: s32 }
            func f1() fail { fail E2{3} }
            #main { try f1() }"""
-    expectTrap(source, .Assert, 3, 15)
+    expectTrap(source, .Uncaught, 3, 15)
 }
 
 #test

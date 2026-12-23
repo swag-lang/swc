@@ -41,6 +41,26 @@ private struct BlockEvent
     block:  u32
     value:  u32     // Index among the values that cross blocks
     writes: bool
+    next:   u32 = NoValue     // Next event of the same group of values
+}
+
+// Names the blocks that a block goes to. One that ends the function goes past the last block.
+private struct BlockExit
+{
+    first:  u32
+    second: u32
+    table:  u32 = NoValue     // Jump table that gives other ones
+}
+
+// Holds 64 of the values that cross blocks, whose liveness is solved together.
+//
+// No value of the group is alive at the limit between two blocks outside of `first` to `last`.
+private struct LiveGroup
+{
+    events: u32 = NoValue     // First event of its values
+    first:  u32 = NoValue
+    last:   u32
+    base:   u32     // Place in the live sets of the one of `first`
 }
 
 // Names a predecessor of a block.
@@ -90,8 +110,8 @@ struct Allocator
     locals:     Array!{LocalPlace}
     transfers:  Array!{Transfer}
     transferOf: Array!{u32}     // First transfer of each block, or `NoValue`, when there are transfers
-    exits:      Array!{ExitStore}
-    exitOf:     Array!{u32}     // First of the exits of each block, the same way
+    leavings:   Array!{ExitStore}
+    leavingOf:  Array!{u32}     // First of them for each block, the same way
 
     private
     {
@@ -100,9 +120,13 @@ struct Allocator
         clobbers:  Array!{Clobber}
         events:    Array!{BlockEvent}
         crossing:  Array!{u32}     // Values that cross blocks
-        liveIn:    Array!{u64}
-        liveOut:   Array!{u64}
-        written:   Array!{u64}
+        groups:    Array!{LiveGroup}
+        exits:     Array!{BlockExit}
+        nearest:   Array!{u32}     // First block that goes to each block, or `NoValue`
+        farthest:  Array!{u32}     // Last block that goes to each block, or zero
+        liveIn:    Array!{u64}     // For the group being solved, values alive at the start of each block
+        written:   Array!{u64}     // The same for the values written before they are read
+        liveOut:   Array!{u64}     // For each group, values alive at the end of its blocks
         starts:    Array!{u32}     // First value that starts at each instruction
         slotEnds:  Array!{u32}
         previous:  Array!{u32}     // For each instruction, the one before that writes the same value, plus one
@@ -111,7 +135,6 @@ struct Allocator
         edges:     Array!{BlockEdge}     // Predecessors of the blocks, as linked lists
         edgeHead:  Array!{u32}
         heads:     [32] u32     // Values that hold each register
-        words:     u32          // Size of a live set
     }
 }
 
@@ -303,84 +326,154 @@ private impl Allocator
     func highClobbers(body: *const Body)->u32 => body.hasWide ? 0xFFFF_0000 : 0
 
     // Computes the values alive at the limits of each block.
+    //
+    // Most values are only alive in a few blocks that follow each other, so a group of them only looks
+    // at the blocks around its events.
     mtd solveLiveness(body: *const Body)
     {
-        let words = (.crossing.count + 63) / 64
-        let total = words * body.blocks.count
-        .words = cast(u32, words)
-        .liveIn.clear()
-        .liveIn.resize(total)
+        .groups.clear()
         .liveOut.clear()
-        .liveOut.resize(total)
-        .written.clear()
-        .written.resize(total)
-        if not words
+        .groups.resize((.crossing.count + 63) / 64)
+        if .groups.isEmpty()
         {
             return
         }
 
-        for event in .events
+        for ref event, i in .events
         {
-            let word = event.block * words + event.value / 64
-            let bit  = 1_u64 << (event.value & 63)
-            if event.writes
-            {
-                .written[word] |= bit
-            }
-            else
-            {
-                .liveIn[word] |= bit
-            }
+            let group = ref .groups[event.value / 64]
+            event.next   = group.events
+            group.events = cast(u32, i)
+            group.first  = Math.min(group.first, event.block)
+            group.last   = Math.max(group.last, event.block)
         }
 
+        .findExits(body)
+        .liveIn.clear()
+        .liveIn.resize(body.blocks.count + 1)
+        .written.clear()
+        .written.resize(body.blocks.count + 1)
+        for ref group in .groups
+        {
+            group.base = cast(u32, .liveOut.count)
+            if .solveGroup(body, group)
+            {
+                continue
+            }
+
+            // A parameter, or a variable that a path does not write, is alive before its first event.
+            .liveOut.resize(group.base)
+            group.first = 0
+            discard .solveGroup(body, group)
+        }
+    }
+
+    // Finds where each block goes, and how far the blocks that go to each one are.
+    mtd findExits(body: *const Body)
+    {
+        let count = cast(u32, body.blocks.count)
+        .exits.clear()
+        .exits.reserve(count)
+        .nearest.clear()
+        .nearest.resize(count + 1)
+        .nearest.fill(NoValue)
+        .farthest.clear()
+        .farthest.resize(count + 1)
+        for block, index in body.blocks
+        {
+            let k      = cast(u32, index)
+            let last   = ref body.insts[block.end - 1]
+            let isJump = last.op == .Jump or last.op == .Branch
+            var exit   = BlockExit{first: isJump ? last.a : count, second: last.op == .Branch ? last.b : isJump ? last.a : count}
+            .noteExit(k, exit.first)
+            .noteExit(k, exit.second)
+            if isJump and last.form == .Table
+            {
+                exit.table = last.b
+                let table = body.tables[last.b]
+                for i in table.entryCount
+                {
+                    .noteExit(k, body.tableEntries[table.firstEntry + i])
+                }
+            }
+
+            .exits.add(exit)
+        }
+    }
+
+    #[Swag.Inline]
+    mtd noteExit(from, target: u32)
+    {
+        .nearest[target]  = Math.min(.nearest[target], from)
+        .farthest[target] = Math.max(.farthest[target], from)
+    }
+
+    // Finds where the values of `group` are alive, from its first block on.
+    //
+    // Returns false when one of them is alive in a block before that one.
+    mtd solveGroup(body: *const Body, group: *LiveGroup)->bool
+    {
+        // What a loop reads stays alive up to its end.
+        let first = group.first
+        var last  = group.last
+        var block = first
+        while block <= last
+        {
+            last  = Math.max(last, .farthest[block])
+            block += 1
+        }
+
+        group.last = last
         let ins     = .liveIn.storage()
-        let outs    = .liveOut.storage()
         let written = .written.storage()
+        var item    = group.events
+        while item != NoValue
+        {
+            let event = ref .events[item]
+            (event.writes ? written : ins)[event.block] |= 1_u64 << (event.value & 63)
+            item = event.next
+        }
+
+        .liveOut.resize(group.base + last - first + 1)
+        let outs    = .liveOut.storage() + group.base
         var changed = true
         while changed
         {
             changed = false
-            var k = body.blocks.count
-            while k
+            var k = last + 1
+            while k > first
             {
                 k -= 1
-                let last   = ref body.insts[body.blocks[k].end - 1]
-                let base   = k * words
-                let isJump = last.op == .Jump or last.op == .Branch
-                if not isJump
+                let exit = .exits[k]
+                var out  = ins[exit.first] | ins[exit.second]
+                if exit.table != NoValue
                 {
-                    continue
+                    let table = body.tables[exit.table]
+                    for i in table.entryCount
+                    {
+                        out |= ins[body.tableEntries[table.firstEntry + i]]
+                    }
                 }
 
-                let first  = last.a * words
-                let second = (last.op == .Branch ? last.b : last.a) * words
-                for w in words
+                outs[k - first] = out
+                let live = ins[k] | (out & ~written[k])
+                if live != ins[k]
                 {
-                    var out = ins[first + w] | ins[second + w]
-                    if last.form == .Table
-                    {
-                        let table = body.tables[last.b]
-                        for i in table.entryCount
-                        {
-                            out |= ins[body.tableEntries[table.firstEntry + i] * words + w]
-                        }
-                    }
-
-                    if out == outs[base + w]
-                    {
-                        continue
-                    }
-
-                    outs[base + w] = out
-                    let live = ins[base + w] | (out & ~written[base + w])
-                    if live != ins[base + w]
-                    {
-                        ins[base + w] = live
-                        changed       = true
-                    }
+                    ins[k]  = live
+                    changed = true
                 }
             }
         }
+
+        var isWhole = true
+        for k in first to last
+        {
+            isWhole    = isWhole and (first == 0 or not ins[k] or .nearest[k] >= first)
+            ins[k]     = 0
+            written[k] = 0
+        }
+
+        return isWhole
     }
 
     // Makes `value` live from `from` to `end`. Ranges are given from the last one to the first one.
@@ -433,9 +526,9 @@ private impl Allocator
             let block = body.blocks[k]
             let from  = block.first * 4
             let cost  = loopCost(block.depth)
-            for w in .words
+            for group, w in .groups where k >= group.first and k <= group.last
             {
-                var live = .liveOut[k * .words + w]
+                var live = .liveOut[group.base + k - group.first]
                 while live
                 {
                     .addRange(.crossing[w * 64 + Math.trailingZeros(live)], from, block.end * 4)

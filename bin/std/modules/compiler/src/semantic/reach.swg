@@ -13,13 +13,6 @@ struct DataMap
     search:    u32             // Number of the last search
 }
 
-// Holds the data that some functions can reach.
-struct ReachedData
-{
-    parts:     Array!{IrVariable}       // Values
-    addresses: Array!{IrRelocation}     // Addresses that they hold
-}
-
 impl DataMap
 {
     // Forgets every value.
@@ -40,6 +33,25 @@ impl DataMap
     {
         mark(ref .addresses, offset / 8)
         mark(ref .distances, offset / 4)
+    }
+
+    // Returns the first multiple of 8 from `offset` on where an address or a distance can start in the 8 bytes,
+    // or `U64.Max`.
+    mtd const nextWord(offset: u64)->u64
+    {
+        var word = offset / 8
+        while word / 64 < .addresses.count
+        {
+            let rest = .addresses[word / 64] >> cast(u32, word % 64)
+            if rest != 0
+            {
+                return (word + Swag.trailingZeros(rest)) * 8
+            }
+
+            word = (word / 64 + 1) * 64
+        }
+
+        return Swag.U64.Max
     }
 
     // Returns the index of the value that holds byte `offset`.
@@ -74,15 +86,34 @@ impl DataMap
     }
 }
 
+impl Program
+{
+    // Returns where the first address of the module data starts from `offset` on, or `end` without one before it.
+    mtd const nextAddress(offset, end: u64)->u64
+    {
+        var word = .dataMap.nextWord(offset)
+        while word < end
+        {
+            for place in Math.max(word, offset) until Math.min(word + 8, end) where .relocationAt(place) != null
+            {
+                return place
+            }
+
+            word = .dataMap.nextWord(word + 8)
+        }
+
+        return end
+    }
+}
+
 // Finds the values of the module data that some functions refer to, those that these refer to, and so on.
 //
 // `sources` gives the function of the program that each one comes from, or `NoValue`. What is after `limit` is
-// not a value of the program.
-func reachData(program: *Program, reached: *ReachedData, functions: [..] const IrFunction, sources: [..] const u32, limit: u64)
+// not a value of the program. It gives the addresses that these values hold.
+func reachData(program: *Program, reached: *Array!{IrRelocation}, functions: [..] const IrFunction, sources: [..] const u32, limit: u64)
 {
     let map = ref program.dataMap
-    reached.parts.clear()
-    reached.addresses.clear()
+    reached.clear()
     map.marks.resize(map.starts.count)
     map.search += 1
 
@@ -111,7 +142,6 @@ func reachData(program: *Program, reached: *ReachedData, functions: [..] const I
         let index = waiting.popBack()
         let start = map.starts[index]
         let end   = index + 1 < map.starts.count ? map.starts[index + 1] : program.module.data.count
-        reached.parts.add(IrVariable{start, end - start})
         readAddresses(program, reached, ref waiting, start, end)
     }
 }
@@ -128,26 +158,18 @@ private func reach(program: *Program, waiting: *Array!{u32}, offset: u64)
     }
 }
 
-private func readAddresses(program: *Program, reached: *ReachedData, waiting: *Array!{u32}, start, end: u64)
+private func readAddresses(program: *Program, reached: *Array!{IrRelocation}, waiting: *Array!{u32}, start, end: u64)
 {
     let map  = ref program.dataMap
-    var word = start / 8
-    while word * 8 < end and word / 64 < map.addresses.count
+    var word = map.nextWord(start)
+    while word < end
     {
-        let rest = map.addresses[word / 64] >> cast(u32, word % 64)
-        if rest == 0
-        {
-            word = (word / 64 + 1) * 64
-            continue
-        }
-
-        word += Swag.trailingZeros(rest)
-        for offset in word * 8 until word * 8 + 8 where offset >= start and offset < end
+        for offset in Math.max(word, start) until Math.min(word + 8, end)
         {
             let known = program.relocationAt(offset)
             if known != null
             {
-                reached.addresses.add(deref known)
+                reached.add(deref known)
                 if not known.isFunction
                 {
                     reach(program, waiting, known.target)
@@ -166,6 +188,6 @@ private func readAddresses(program: *Program, reached: *ReachedData, waiting: *A
             }
         }
 
-        word += 1
+        word = map.nextWord(word + 8)
     }
 }

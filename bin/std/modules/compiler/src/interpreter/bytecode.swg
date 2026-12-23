@@ -51,6 +51,12 @@ enum ByteOp: u8
     ShrS32
     ShrS32I
 
+    // Sums of what a loop computes, where `extra` is a register
+    AddShifted     // d = a + (b << `size`), with 64 bits
+    AddAdd         // d = a + b + extra
+    AddLtU         // d = extra + (a < b)
+    OrLtU          // d = extra | (a < b)
+
     // Divisions: `size` is the number of unused high bits
     DivS
     RemS
@@ -135,6 +141,24 @@ enum ByteOp: u8
     Store32
     Store64
 
+    // d = memory at a + b + `extra`, an offset, or at a + b times the size of what it loads
+    LoadAt8
+    LoadAt16
+    LoadAt32
+    LoadAt64
+    LoadScaled16
+    LoadScaled32
+    LoadScaled64
+
+    // The same with the index in d: memory at a + d + `extra` = b
+    StoreAt8
+    StoreAt16
+    StoreAt32
+    StoreAt64
+    StoreScaled16
+    StoreScaled32
+    StoreScaled64
+
     // d = the frame at offset b
     LoadSlot8
     LoadSlot16
@@ -146,6 +170,9 @@ enum ByteOp: u8
     StoreSlot16
     StoreSlot32
     StoreSlot64
+
+    ZeroSlot       // Clears the frame at offset d; `a` and `b` hold the size, as `Const` does
+    ZeroSlot64     // Clears 8 bytes of the frame at offset d
 
     SlotAddress     // d = address of the frame + b
 
@@ -161,6 +188,11 @@ enum ByteOp: u8
     // `a` of the next word, whose `d` is the rest of what the instruction tells
     Vector
 
+    // d = the low half of the product of two of the arguments at b plus two others, and the high half goes
+    // to the address in the last one
+    MulWide
+
+    // Calls: `extra` is the number of arguments
     Call             // d = function a, arguments at b
     CallHost         // d = host function a, arguments at b
     CallIndirect     // d = the function at address a, signature then arguments at b
@@ -188,11 +220,19 @@ enum ByteOp: u8
     JumpLeS32
     JumpGeS32I
 
-    Return     // Returns a
-    ReturnVoid
+    // a += `extra`, on 32 or on 64 bits, then jumps when a < b
+    StepJumpLtUI32
+    StepJumpLtUI64
+    StepJumpLtU32
+    StepJumpLtU64
+
+    Return     // Returns a, or nothing when `size` is 0
 
     Trap     // a is the index of the trap
     Stop     // Ends a call that is refused something
+
+    Next     // The additional word of the instruction before it, which never runs
+    Nop      // Removed before the code runs
 }
 
 // Holds one decoded instruction, or the additional word of the one before it.

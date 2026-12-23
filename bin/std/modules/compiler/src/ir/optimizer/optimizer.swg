@@ -377,7 +377,7 @@ internal impl Optimizer
     {
         .graph.build(function)
         .webs.run(function, ref .graph)
-        .numbers.run(module, function, ref .graph)
+        .numbers.run(module, function, ref .graph, ref .webs.definitions)
         .deadCode.run(function)
     }
 

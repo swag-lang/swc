@@ -3,16 +3,15 @@
 
 using Core
 
-// What `swc` writes itself where a program asks for its context or for what the compiler knows, over the
-// functions of the runtime.
+// What `swc` writes itself where a program asks for the context of its thread or for what the compiler knows,
+// over the functions of the runtime.
 //
 // The compiler writes the function that ends the global variables, so that the runtime has none to end.
-private const GlueText = """
+const LinkText = """
 namespace Swag
 {
     var __contextSlot:   u64     // Key of the system that holds the context of each thread plus one
     var __contextOffset: u64
-    var __process:       ProcessInfo
 
     #[Swag.NoInline]
     func __openContextSlot()->u64
@@ -31,6 +30,13 @@ namespace Swag
         return cast(*Context, unwrap __tlsGetPtr(slot - 1, ref __contextOffset))
     }
 
+    func __closeContextSlot()
+    {
+        let known = Swag.atomicExchange(ref __contextSlot, 0)
+        if known != 0 { __hostTlsFree(known - 1) }
+        __contextOffset = 0
+    }
+
     func __useContext(context: *const Context)
     {
         let known = Swag.atomicLoad(ref __contextSlot)
@@ -40,9 +46,19 @@ namespace Swag
         discard __tlsSetValue(slot - 1, used)
     }
 
-    func __processOf()->*ProcessInfo => ref __process
+    func __errorOfRecord(record: *ErrorRecord)->any => unwrap record.value
+
     func __modulesOf()->maybe [..] const Module => null
     func __globalsOf()->maybe [..] const GlobalToDrop => null
+}
+"""
+
+// What only the runtime needs when it is alone.
+private const SelfText = """
+namespace Swag
+{
+    var __process: ProcessInfo
+    func __processOf()->*ProcessInfo => ref __process
 
     var __compilerConfig: Build.Config
     struct __Compiler { unused: u8 }
@@ -63,7 +79,8 @@ func glueText()->String
     result.replace("*Error", "*__Failure")
     result.replace(" Error\n", " __Failure\n")
     result.append(InfoText)
-    result.append(GlueText)
+    result.append(LinkText)
+    result.append(SelfText)
     return result
 }
 
@@ -71,18 +88,14 @@ func glueText()->String
 // writes the operation itself.
 func runtimeFunction(program: *Program, kind: IntrinsicKind, name: string)->SymbolId
 {
-    if not program.hasRuntime
-    {
-        return 0
-    }
-
     switch kind
     {
-    case .Args, .Jit, .RtFlags, .Panic, .SafetyPanic, .CompilerError, .CompilerWarning, .StringCmp:
-        let id = program.find(RootSymbol, program.names.intern(name))
-        return id != 0 and program.symbols[id].kind == .Function ? id : 0_u32
-
-    default:
-        return 0
+    case .SafetyPanic: break
+    case .CompilerError, .CompilerWarning, .StringCmp, .Args, .Jit, .RtFlags, .Panic where program.hasRuntime: break
+    default: return 0
     }
+
+    discard loadContext(program)
+    let id = program.find(runtimeScope(program), program.names.intern(name))
+    return id != 0 and program.symbols[id].kind == .Function ? id : 0_u32
 }

@@ -60,7 +60,7 @@ impl Allocator
         .regions.clear()
         .locals.clear()
         .transfers.clear()
-        .exits.clear()
+        .leavings.clear()
         if .spilled.isEmpty() or body.tables.count
         {
             return
@@ -89,9 +89,9 @@ impl Allocator
         .transferOf.clear()
         .transferOf.resize(body.blocks.count)
         .transferOf.fill(NoValue)
-        .exitOf.clear()
-        .exitOf.resize(body.blocks.count)
-        .exitOf.fill(NoValue)
+        .leavingOf.clear()
+        .leavingOf.resize(body.blocks.count)
+        .leavingOf.fill(NoValue)
         for block, i in body.blocks
         {
             let last = ref body.insts[block.end - 1]
@@ -391,19 +391,19 @@ impl Allocator
     private mtd addExit(block, target, value: u32, reg: Reg)
     {
         // A jump lists its target twice.
-        var at = .exitOf[block]
+        var at = .leavingOf[block]
         while at != NoValue
         {
-            if .exits[at].value == value
+            if .leavings[at].value == value
             {
                 return
             }
 
-            at = .exits[at].next
+            at = .leavings[at].next
         }
 
-        .exits.add(ExitStore{value, reg, target, .exitOf[block]})
-        .exitOf[block] = cast(u32, .exits.count - 1)
+        .leavings.add(ExitStore{value, reg, target, .leavingOf[block]})
+        .leavingOf[block] = cast(u32, .leavings.count - 1)
     }
 
     private mtd addTransfer(block, value: u32, reg: Reg, isLoad: bool)

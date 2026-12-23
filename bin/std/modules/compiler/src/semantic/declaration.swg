@@ -310,14 +310,60 @@ private func isCondition(program: *Program, item: Postponed)->bool
     return kind == .CompilerIf or kind == .CompilerSwitch or kind == .File
 }
 
-// Applies the implementation blocks postponed from the place `first`, which only a library adds.
+// Applies the statements postponed from the place `first`, which only a library adds.
+//
+// A condition can declare what an implementation block uses, so it goes first. What is only checked goes last.
+// A condition whose outcome depends on one that is being applied waits for the statements around.
 func collectBlocks(program: *Program, first: u64)
 {
-    while program.postponed.count > first
+    var tried: Array!{u64}
+    for
     {
-        let item = program.postponed.popBack()
-        Swag.assert(isBlock(program, item))
-        collectImpl(program, item)
+        var chosen = Swag.U64.Max
+        var rank   = 3
+        for i in first until program.postponed.count
+        {
+            let item = program.postponed[i]
+            let next = isCondition(program, item) ? 0 : isBlock(program, item) ? 1 : 2
+            if next < rank and item.state == .Waiting and (next != 0 or not tried.contains(i))
+            {
+                chosen = i
+                rank   = next
+            }
+        }
+
+        if chosen == Swag.U64.Max
+        {
+            break
+        }
+
+        if rank == 1
+        {
+            let item = program.postponed[chosen]
+            program.postponed[chosen].state = .Done
+            collectImpl(program, item)
+            continue
+        }
+
+        if rank == 0
+        {
+            tried.add(chosen)
+        }
+
+        applyPostponed(program, chosen)
+    }
+
+    for i in reversed(program.postponed.count)
+    {
+        if i < first
+        {
+            break
+        }
+
+        if program.postponed[i].state == .Done
+        {
+            program.postponed.removeAt(i)
+        }
     }
 }
 
@@ -331,7 +377,13 @@ private func openNamespaces(program: *Program, unit: u32, parent: SymbolId, name
     var result = parent
     for token in names
     {
-        let name  = program.nameOf(unit, token)
+        let name = program.nameOf(unit, token)
+        if program.units[unit].isOwn and result != RootSymbol and program.symbols[result].name == name
+        {
+            // The sources of the runtime are read inside its namespace, which they open again.
+            continue
+        }
+
         let known = program.find(result, name)
         if known != 0 and program.symbols[known].kind == .Namespace
         {
@@ -386,14 +438,10 @@ func collectAll(program: *Program, unit: u32, parent: SymbolId, children: [..] c
 private func collect(program: *Program, unit: u32, parent: SymbolId, node, before: NodeId, traits: Traits)
 {
     let tree = program.treeOf(unit)
-    if program.library.isMerging and (tree.kindOf(node) == .EnumDecl or tree.kindOf(node) == .Impl)
+    if program.library.isMerging and tree.kindOf(node) == .Impl or program.units[unit].isOwn and tree.kindOf(node) == .EnumDecl and program.find(parent, program.nameOf(unit, tree.child(node, Slot.EnumDecl.Name))) != 0
     {
         // Every program has the types that the code of the compiler uses.
-        let token = tree.kindOf(node) == .EnumDecl ? tree.child(node, Slot.EnumDecl.Name) : NoToken
-        if token == NoToken or program.find(parent, program.nameOf(unit, token)) != 0
-        {
-            return
-        }
+        return
     }
 
     var item = Symbol{parent: parent, unit: unit, node: node, isPrivate: traits.isPrivate, isPublic: traits.isPublic, attributes: traits.attributes}
@@ -804,7 +852,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     {
         // Its code only exists where it is called.
         info.isLazy = true
-        program.mixins.add({added.name, cast(u32, program.functions.count)})
+        addMixin(program, added.name, cast(u32, program.functions.count))
     }
 
     if tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
@@ -938,6 +986,12 @@ private func collectImpl(program: *Program, item: Postponed)
     }
 
     let owner = kind == .Struct ? program.types.structOf(type).symbol : program.types.enumOf(type).symbol
+    if program.symbols[owner].unit == 0 and program.units[item.unit].isOwn and item.unit != 0
+    {
+        // Every program has its own form of the types that the code of the compiler uses.
+        return
+    }
+
     addImplementation(program, owner, item.unit)
     let place = last != 0 ? addInterfaceImpl(program, owner, item) : owner
     if place == 0

@@ -41,6 +41,20 @@ using Core
     }
 }
 
+// A test keeps its name when a function that stops is copied in it.
+#test
+{
+    var work: DriverWorkspace
+    work.add("t.swg", "func check(isMet: bool) { Swag.assert(isMet) }\n\n#test\n{\n    var i = 4; i += 1\n    check(i == 4)\n}\n")
+    for configuration in ["devmode", "release"]
+    {
+        let actual = work.run(Format.toString("test -f t.swg -bc %", configuration))
+        let bytes  = cast([..] const u8, actual)
+        Swag.require(Utf8.contains(bytes, "t.swg:1:32-38: error["), actual.toString())
+        Swag.require(Utf8.contains(bytes, "event=fail executed=1 failed=1 name=t.swg:3\n"), actual.toString())
+    }
+}
+
 // The test command expects the messages that the source states, and reports those that did not come.
 #test
 {
@@ -88,6 +102,21 @@ using Core
             Swag.require(actual == expected, actual.toString())
         }
     }
+}
+
+// A source of the suite can expect the program to stop. It is wrong when nothing stops it.
+#test
+{
+    var work: DriverWorkspace
+    let mark = String.join("// swc-expected", "-error@+1 {", "{safety_err_runtime}}\n")
+    work.add("stops.swg", Format.toString("var n: u32\n#test {\n    let list = [1, 2]\n    n = 5\n    %    Swag.assert(list[n] == 1)\n}\n", mark))
+    work.add("goes.swg", Format.toString("var n: u32\n#test {\n    let list = [1, 2]\n    n = 1\n    %    Swag.assert(list[n] == 2)\n}\n", mark))
+
+    let actual = work.run("suite -d . -e interpreter -e jit")
+    let bytes  = cast([..] const u8, actual)
+    Swag.require(Utf8.contains(bytes, "source passed: stops.swg\n"), actual.toString())
+    Swag.require(Utf8.contains(bytes, "source wrong: goes.swg:5:"), actual.toString())
+    Swag.require(Utf8.contains(bytes, "expected 'safety_err_runtime' did not come\n"), actual.toString())
 }
 
 // The suite gives one line to each source, then counts the causes.

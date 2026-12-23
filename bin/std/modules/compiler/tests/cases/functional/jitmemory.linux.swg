@@ -16,6 +16,8 @@ private enum Access
 {
     Fields           // into[i] = (from[i].x * 77 + from[i].y * 150 + from[i].z * 29) >> 8, on bytes
     ReversedPair     // into[i] = from[i].y * 2 + from[i].x, on bytes
+    First            // into[i] = from[i].x, on 32 bits, where `from` starts with the field
+    Second           // into[i] = from[i].x ^ from[i].y, on 32 bits
     GuardedLoad      // if i < limit { total += from[i] }
     GuardedStore     // if from[i] < 0 { into[i] = from[i] }
 }
@@ -52,6 +54,18 @@ private func buildAccess(module: *IrModule, access: Access)
 
         let bits = isPair ? sum : b.op(.ShrU, .I32, sum, b.integer(.I32, 8))
         b.store(.I8, b.op(.Add, .I64, 1, index), b.op(.Truncate, .I8, bits))
+        b.jump(latch)
+        b.begin(yes)
+
+    case .First, .Second:
+        let from  = b.op(.Add, .I64, 0, b.op(.Mul, .I64, index, b.integer(.I64, 8)))
+        var value = b.op(.Load, .I32, from)
+        if access == .Second
+        {
+            value = b.op(.Xor, .I32, value, b.op(.Load, .I32, from, imm: 4))
+        }
+
+        b.store(.I32, b.op(.Add, .I64, 1, b.op(.Mul, .I64, index, b.integer(.I64, 4))), value)
         b.jump(latch)
         b.begin(yes)
 
@@ -145,6 +159,27 @@ private func compile(access: Access)->JitProgram
 
         var none: u64
         Swag.require(cast(Loop, load.address(0))(from, ref none, 100, limit) == wanted)
+    }
+
+    // One element in two ends where the page does, or starts with it.
+    for access in [Access.First, .Second]
+    {
+        let program = compile(access)
+        let isBoth  = access == .Second
+        for count in 1_u64 until 100
+        {
+            let reach = count * 2 - (isBoth ? 0_u64 : 1)
+            for from in [numbers + PageBytes / 4 - reach, numbers]
+            {
+                var into: [100] s32
+                discard cast(Loop, program.address(0))(from, ref into, count, 0)
+                for i in count
+                {
+                    let wanted = from[i * 2] ^ (isBoth ? from[i * 2 + 1] : 0)
+                    Swag.require(into[i] == wanted, Format.toString("access % count % element %", access, count, i).toString())
+                }
+            }
+        }
     }
 
     // No number is negative: nothing may be written.

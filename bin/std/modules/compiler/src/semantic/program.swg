@@ -41,6 +41,7 @@ struct Using
     unit:      u32          // Source that has the declaration
     from:      SymbolId     // Namespace, struct or enum that has them
     isPrivate: bool         // Only this source can use them there
+    next:      u32          // Next one of the same scope plus one, or zero
 }
 
 // Holds a `using` declaration whose targets are not known yet.
@@ -76,6 +77,7 @@ struct Program
     waitingUsings:   Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
     modules:         Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
     library:         Library                            // Sources of the runtime that something needed
+    isFile:          bool                               // The program does not run inside the compiler
     hasTests:        bool                               // `#test` functions are checked and written
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
     hasRuntime:      bool                               // Its sources include those of the runtime
@@ -113,6 +115,7 @@ struct Program
     foreignHosts:    Array!{ForeignHost}                // Places of these functions in the hosts, one for each way they are called
     generics:        Array!{GenericDecl}                // Generic declarations
     mixins:          Array!{MixinName}                  // Macros and mixins
+    firstMixins:     HashTable!{NameId, u32}            // Place of the first one of each name
     captures:        Array!{Capture}                    // Names around the functions declared in others
     lambdas:         Array!{Lambda}                     // Functions made from the function values
     closureCaptures: Array!{ClosureCapture}             // Values that the closures capture
@@ -137,6 +140,8 @@ struct Program
 
     private
     {
+        tokenNames:  Array!{Array!{NameId}}        // For each source, the name that each token spells once it was asked for, or zero
+        nameScopes:  Array!{u64}                   // For each name, one bit for the scopes that declare it, by the end of their number
         lookup:      HashTable!{u64, SymbolId}     // First declaration of a scope and a name
         relocated:   HashTable!{u64, u32}          // Relocation of each patched data offset, plus one
         literals:    NameTable                     // Texts of the string constants
@@ -175,6 +180,8 @@ impl Program
         .postponed.clear()
         .usings.clear()
         .waitingUsings.clear()
+        .tokenNames.clear()
+        .nameScopes.clear()
         .lookup.clear()
         .relocated.clear()
         .equalities.clear()
@@ -193,6 +200,7 @@ impl Program
         .foreignHosts.clear()
         .generics.clear()
         .mixins.clear()
+        .firstMixins.clear()
         .captures.clear()
         .lambdas.clear()
         .lambdaPlaces.clear()
@@ -222,9 +230,10 @@ impl Program
         .library.hasReversed = false
         .library.infoUnit    = 0
         .library.infoType    = Native.Invalid
+        .library.processUnit = 0
         .library.contextUnit = 0
-        .library.thread      = {}
-        .library.count       = 0
+        .library.names.clear()
+        .library.count = 0
         .literals.clear()
         .literalData.clear()
         .owners.clear()
@@ -282,13 +291,30 @@ impl Program
             return 0
         }
 
+        if .tokenNames.count <= unit
+        {
+            .tokenNames.resize(.units.count)
+        }
+
+        let known = ref .tokenNames[unit]
+        if token < known.count and known[token] != 0
+        {
+            return known[token]
+        }
+
         let text = .tokenText(unit, token)
         if text.count != 0 and text[0] == '#' and .tokenKind(unit, token).isCompilerUniq()
         {
             return .names.intern(Format.toString("%:%", text, .expansion))
         }
 
-        return .names.intern(text)
+        if known.isEmpty()
+        {
+            known.resize(.units[unit].syntax.tokens.items.count)
+        }
+
+        known[token] = .names.intern(text)
+        return known[token]
     }
 
     // Returns the name of a type as the source would write it.
@@ -548,23 +574,32 @@ impl Program
         let entry = .lookup.tryFind(key)
         if entry == null
         {
+            if .nameScopes.count <= symbol.name
+            {
+                .nameScopes.resize(cast(u64, symbol.name) + 1)
+            }
+
+            .nameScopes[symbol.name] |= 1_u64 << (symbol.parent & 63)
+            .symbols[id].last        = id
             .lookup.add(key, id)
             return id
         }
 
-        var last = entry.value
-        while .symbols[last].next != 0
-        {
-            last = .symbols[last].next
-        }
-
-        .symbols[last].next = id
+        let first = ref .symbols[entry.value]
+        .symbols[first.last].next = id
+        first.last = id
         return id
     }
 
     // Returns the first declaration of `name` in `parent`, or zero.
     mtd const find(parent: SymbolId, name: NameId)->SymbolId
     {
+        // Most scopes around the code do not have the name.
+        if name >= .nameScopes.count or (.nameScopes[name] >> (parent & 63)) & 1 == 0
+        {
+            return 0
+        }
+
         let entry = .lookup.tryFind((cast(u64, parent) << 32) | name)
         return entry == null ? 0 : entry.value
     }
@@ -584,15 +619,21 @@ impl Program
     // Returns the full name of a symbol, such as `Shapes.Circle.area`.
     mtd const fullName(symbol: SymbolId)->String
     {
-        let item   = ref .symbols[symbol]
-        let parent = ref .symbols[item.parent]
-        let name   = .names.get(item.name)
-        if parent.name == 0
+        var result: String
+        .appendFullName(ref result, symbol)
+        return result
+    }
+
+    private mtd const appendFullName(result: *String, symbol: SymbolId)
+    {
+        let item = ref .symbols[symbol]
+        if .symbols[item.parent].name != 0
         {
-            return name
+            .appendFullName(result, item.parent)
+            result.append(".")
         }
 
-        return Format.toString("%.%", .fullName(item.parent).toString(), name)
+        result.append(.names.get(item.name))
     }
 
     // --------------------------------------------------------------------------------------------
@@ -808,4 +849,11 @@ private func isConsequence(id: DiagnosticId)->bool
 
     default: return false
     }
+}
+
+// Returns the position of a node in the sources, as in [[Compiler.IrInst.position]].
+func positionOf(program: *const Program, unit: u32, node: NodeId)->u32
+{
+    let source = ref program.units[unit]
+    return source.base + source.syntax.tokens.items[source.syntax.tree.node(node).token].start
 }

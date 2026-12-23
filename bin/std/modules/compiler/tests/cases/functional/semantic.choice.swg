@@ -506,3 +506,25 @@
             add([M.Off, .Fast]) }"""
     expectOutput(source, "2")
 }
+
+// The arms of a choice keep their type under a cast, whose modifiers then apply to the chosen value.
+#test
+{
+    let source =
+        """#[Swag.NoInline]
+           func pick(b: bool, x: s16, y: u8, z: s16)
+           {
+               let wrapped = cast #wrap(u64, b ? x : y)
+               let nested = cast #wrap(u64, b ? (b ? x : 3) : z)
+               let least = cast #wrap(u64, Swag.min(b ? x : 3, z))
+               let signed = cast #wrap(u64, -(b ? x : 4)) + #wrap cast #wrap(u64, ~(b ? x : 4))
+               let literal = cast(f64, b ? 1.5 : 2) + cast(f64, cast(u64, b ? 1 : 4000000000))
+               Swag.print(wrapped, " ", nested, " ", least, " ", signed, " ", literal, "\\n")
+           }
+           #main {
+               pick(true, -3, 5, -9)
+               pick(false, -3, 5, -9)
+           }"""
+    expectOutput(source,
+                 "18446744073709551613 18446744073709551613 18446744073709551607 5 2.50000000\n5 18446744073709551607 18446744073709551607 18446744073709551607 4000000002.0\n")
+}

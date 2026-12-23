@@ -118,6 +118,7 @@ enum IrTrap: u8
     Domain           // A mathematical function does not accept its argument
     WrongCase        // A tagged union does not hold the case that was read
     Breakpoint       // A `Swag.breakpoint` was reached, where no debugger looks
+    Uncaught         // Nothing handled an error
 }
 
 // Refers to a value of a function, a register that can be written several times.

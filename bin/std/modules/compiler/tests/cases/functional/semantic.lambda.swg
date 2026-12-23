@@ -122,7 +122,7 @@
     expectMessages("#main { let f: func(s32)->s32 = func(_) => \"a\"\n discard f }",
                    "1:44 sema_err_cannot_cast: return value has type 'string', but function 'func' returns 's32'")
     expectMessages("#main { let f: func(s32)->s32 = func(_) { }\n discard f }",
-                   "1:41 sema_err_missing_return: function 'func' can reach its end without returning a 's32'; [help] return a 's32' value on the path shown")
+                   "1:41 sema_err_missing_return: the function can reach its end without returning a 's32'; [help] return a 's32' value on the path shown\n1:41 sema_note_function_continues: the function can reach its end from here")
     expectMessages("#main { let f: func(s32) = func(x) => x\n f(1) }",
                    "1:39 sema_err_return_value_in_void: cannot return a value from void function 'func'; [help] remove the value, or give the function a return type\n1:28 sema_note_function_declared_here: function 'func' is declared here")
     expectMessages("#main { let f = func(x: s32) { }\n f(1) }",

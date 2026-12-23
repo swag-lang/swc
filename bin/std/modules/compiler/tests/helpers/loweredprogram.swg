@@ -49,16 +49,13 @@ func expectCompiledOutput(source, expected: string, caller = #callerlocation)
 }
 
 // Checks that the `#main` of a program stops at a position for a reason, in every mode.
-//
-// The optimizer moves what it inlines to the position of the call, so its position is not checked.
 func expectTrap(source: string, trap: IrTrap, line, column: u32, options: LoweringOptions = {}, caller = #callerlocation)
 {
     for mode in RunMode
     {
         let report  = runProgram(source, mode, options, caller)
-        let isMoved = mode == .InterpretedOptimized or mode == .CompiledOptimized
         let isThere = report.location.line == line and report.location.column == column
-        if report.isEnded or report.trap != trap or not isMoved and not isThere
+        if report.isEnded or report.trap != trap or not isThere
         {
             Swag.panic(Format.toString("%: trap % at %:%, printed `%`", mode, report.trap, report.location.line, report.location.column, report.output), caller)
         }
@@ -134,10 +131,16 @@ private func runProgram(source: string, mode: RunMode, options: LoweringOptions,
     }
 
     var report = RunReport{isEnded: true}
-    for entry in program.entries where entry.kind == .Main
+    var functions: Array!{u32}
+    for kind in [EntryKind.Need, EntryKind.Main, EntryKind.Stop]
     {
-        runFunction(ref program.module, entry.function, mode, ref report, ref output, ref file, caller)
+        for entry in program.entries where entry.kind == kind
+        {
+            functions.add(entry.function)
+        }
     }
+
+    runFunctions(ref program.module, functions.toSlice(), mode, ref report, ref output, ref file, caller)
 
     report.output = output.text.toString()
     return report
@@ -152,7 +155,8 @@ private func requireValid(module: *const IrModule, caller: Swag.SourceCodeLocati
     }
 }
 
-private func runFunction(module: *const IrModule, function: u32, mode: RunMode, report: *RunReport, output: *RunOutput, file: *SourceFile, caller: Swag.SourceCodeLocation)
+// Runs functions in order, until one of them does not return.
+private func runFunctions(module: *const IrModule, functions: [..] const u32, mode: RunMode, report: *RunReport, output: *RunOutput, file: *SourceFile, caller: Swag.SourceCodeLocation)
 {
     if mode == .Interpreted or mode == .InterpretedOptimized
     {
@@ -176,29 +180,49 @@ private func runFunction(module: *const IrModule, function: u32, mode: RunMode, 
             })
         }
 
-        let result = interpreter.call(function, [])
-        if result.status != .Finished and result.status != .HostStopped
+        for function in functions
         {
-            Swag.require(result.status == .Trapped, "the interpreter stopped the program", caller)
-            report.isEnded  = false
-            report.trap     = result.trap
-            report.location = file.locationOf(result.position)
+            let result = interpreter.call(function, [])
+            if result.status == .Finished
+            {
+                continue
+            }
+
+            if result.status != .HostStopped
+            {
+                Swag.require(result.status == .Trapped, "the interpreter stopped the program", caller)
+                report.isEnded  = false
+                report.trap     = result.trap
+                report.location = file.locationOf(result.position)
+            }
+
+            return
         }
 
         return
     }
 
     let program = expect JitProgram.compile(module)
-    let run     = cast(func(), program.address(function))
     output.running = cast(u64, ref program)
-    run()
-    let trap = program.trap()
-    if trap.reason != .None and trap.reason != .Host
+    for function in functions
     {
-        Swag.require(trap.reason == .Trap, "the machine code stopped", caller)
-        report.isEnded  = false
-        report.trap     = trap.code
-        report.location = file.locationOf(trap.position)
+        let run = cast(func(), program.address(function))
+        run()
+        let trap = program.trap()
+        if trap.reason == .None
+        {
+            continue
+        }
+
+        if trap.reason != .Host
+        {
+            Swag.require(trap.reason == .Trap, "the machine code stopped", caller)
+            report.isEnded  = false
+            report.trap     = trap.code
+            report.location = file.locationOf(trap.position)
+        }
+
+        return
     }
 }
 

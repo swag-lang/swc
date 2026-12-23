@@ -490,8 +490,9 @@ private impl FlowGraph
 #[Swag.Inline]
 func reset!{T}(array: *Array!{T}, count: u64, value: T)
 {
+    // The new elements need no default value: every one is written below.
     array.clear()
-    array.growResize(count)
+    discard array.emplaceAddress(cast(u32, count))
     array.fill(value)
 }
 

@@ -211,3 +211,47 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
         }
     }
 }
+
+// The constants of a call in a loop make a longer function worth a copy, when they shorten it enough.
+#test
+{
+    for isConstant in [false, true]
+    {
+        for isLarge in [false, true]
+        {
+            var module: IrModule
+            var b    = IrWriter.start(ref module, "work", .I64, [.I64, .I64])
+            var size = 1_u32
+            while size < 20
+            {
+                size = b.op(.Add, .I64, b.op(.Xor, .I64, size, 1), b.integer(.I64, size + 3))
+            }
+
+            var value = 0_u32
+            while b.function().code.count < (isLarge ? 110 : 64)
+            {
+                value = b.op(b.function().code.count % 2 ? .DivS : .Xor, .I64, value, 0)
+            }
+
+            b.ret(b.op(.Add, .I64, value, size))
+            var main = IrWriter.start(ref module, "main", .I64, [.I64, .I64])
+            let loop = main.addBlock()
+            let end  = main.addBlock()
+            let sum  = main.value(.I64)
+            main.copy(sum, 0)
+            main.jump(loop)
+            main.begin(loop)
+            for i in 2_u64
+            {
+                main.copy(sum, main.call(.Call, .I64, 0, [sum, isConstant ? main.integer(.I64, i + 5) : 1_u32]))
+            }
+
+            main.copy(0, main.op(.ShrU, .I64, 0, main.integer(.I64, 1)))
+            main.branch(main.op(.Ne, .I64, 0, main.integer(.I64, 0)), loop, end)
+            main.begin(end)
+            main.ret(sum)
+            optimizeModule(ref module)
+            Swag.require((countOf(ref module, 1, .Call) == 0) == (isConstant and not isLarge))
+        }
+    }
+}

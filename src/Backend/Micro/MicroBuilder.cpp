@@ -2,6 +2,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/ABI/ABITypeNormalize.h"
 #include "Backend/Micro/MicroGuardReport.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassManager.h"
@@ -108,6 +109,14 @@ std::pair<MicroInstrRef, MicroInstr&> MicroBuilder::addInstructionWithRef(MicroI
         sourceWarningPolicies_->insert_or_assign(instRef, currentSourceWarningPolicy_);
     }
     return {instRef, *(inst)};
+}
+
+template<typename... OPERANDS>
+MicroInstrRef MicroBuilder::emit(MicroInstrOpcode op, const OPERANDS&... operands)
+{
+    auto [instRef, inst] = addInstructionWithRef(op, sizeof...(operands));
+    MicroOperands::assign(inst.ops(operands_), operands...);
+    return instRef;
 }
 
 MicroInstr& MicroBuilder::addInstruction(MicroInstrOpcode op, uint8_t numOperands)
@@ -450,16 +459,12 @@ bool MicroBuilder::mayHaveLoop() const
 
 void MicroBuilder::emitPush(MicroReg reg)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::Push, 1);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
+    emit(MicroInstrOpcode::Push, reg);
 }
 
 void MicroBuilder::emitPop(MicroReg reg)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::Pop, 1);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
+    emit(MicroInstrOpcode::Pop, reg);
 }
 
 void MicroBuilder::emitNop()
@@ -489,12 +494,7 @@ void MicroBuilder::emitXGetBv()
 
 void MicroBuilder::emitVecClmulXorQuadRun(MicroReg state, MicroReg input, MicroReg groups, bool shuffle)
 {
-    const auto& inst = addInstruction(MicroInstrOpcode::VecClmulXorQuadRun, 4);
-    auto*       ops  = inst.ops(operands_);
-    ops[0].reg       = state;
-    ops[1].reg       = input;
-    ops[2].reg       = groups;
-    ops[3].valueU64  = shuffle ? 1 : 0;
+    emit(MicroInstrOpcode::VecClmulXorQuadRun, state, input, groups, shuffle ? 1u : 0u);
 }
 
 void MicroBuilder::emitVecWeightedByteSums(MicroReg result, MicroReg input, MicroReg weights, MicroReg groups)
@@ -503,33 +503,19 @@ void MicroBuilder::emitVecWeightedByteSums(MicroReg result, MicroReg input, Micr
     constexpr MicroReg weightsReg = MicroReg::intReg(8);
     if (weights != weightsReg)
         emitLoadRegReg(weightsReg, weights, MicroOpBits::B64);
-    const auto& inst = addInstruction(MicroInstrOpcode::VecWeightedByteSums, 3);
-    auto*       ops  = inst.ops(operands_);
-    ops[0].reg       = result;
-    ops[1].reg       = input;
-    ops[2].reg       = groups;
+    emit(MicroInstrOpcode::VecWeightedByteSums, result, input, groups);
 }
 
 void MicroBuilder::emitVecCarrylessProductSum16(MicroReg result, MicroReg input, MicroReg factors, MicroReg shuffle)
 {
     // XMM6 carries the shuffle as a fixed input to the encoder operation.
     emitLoadRegReg(MicroReg::floatReg(6), shuffle, MicroOpBits::B128);
-    const auto& inst = addInstruction(MicroInstrOpcode::VecCarrylessProductSum16, 3);
-    auto*       ops  = inst.ops(operands_);
-    ops[0].reg       = result;
-    ops[1].reg       = input;
-    ops[2].reg       = factors;
+    emit(MicroInstrOpcode::VecCarrylessProductSum16, result, input, factors);
 }
 
 void MicroBuilder::emitVecClmulXor(MicroReg value, MicroReg factor, MicroReg addend, uint8_t first, uint8_t second, bool quad)
 {
-    const auto& inst = addInstruction(quad ? MicroInstrOpcode::VecClmulXorQuad : MicroInstrOpcode::VecClmulXorPair, 5);
-    auto*       ops  = inst.ops(operands_);
-    ops[0].reg       = value;
-    ops[1].reg       = factor;
-    ops[2].reg       = addend;
-    ops[3].valueU64  = first;
-    ops[4].valueU64  = second;
+    emit(quad ? MicroInstrOpcode::VecClmulXorQuad : MicroInstrOpcode::VecClmulXorPair, value, factor, addend, first, second);
 }
 
 void MicroBuilder::emitPrefetch(MicroReg addrReg)
@@ -540,27 +526,17 @@ void MicroBuilder::emitPrefetch(MicroReg addrReg)
 
 void MicroBuilder::emitSanityInvalidate(MicroReg addrReg, uint64_t sizeInBytes)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::SanityInvalidate, 2);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = addrReg;
-    ops[1].valueU64         = sizeInBytes;
+    emit(MicroInstrOpcode::SanityInvalidate, addrReg, sizeInBytes);
 }
 
 void MicroBuilder::emitSanityRelease(MicroReg addrReg, uint64_t offset)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::SanityRelease, 2);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = addrReg;
-    ops[1].valueU64         = offset;
+    emit(MicroInstrOpcode::SanityRelease, addrReg, offset);
 }
 
 void MicroBuilder::emitSanityIntDivision(MicroReg dividend, MicroReg divisor, MicroOpBits bits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::SanityIntDivision, 3);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = dividend;
-    ops[1].reg              = divisor;
-    ops[2].opBits           = bits;
+    emit(MicroInstrOpcode::SanityIntDivision, dividend, divisor, bits);
 }
 
 MicroLabelRef MicroBuilder::createLabel()
@@ -575,9 +551,7 @@ void MicroBuilder::placeLabel(MicroLabelRef labelRef)
     SWC_ASSERT(labelRef.get() < labels_.size());
     SWC_ASSERT(labels_[labelRef.get()].isInvalid());
 
-    auto [instRef, inst]    = addInstructionWithRef(MicroInstrOpcode::Label, 1);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].valueU64         = labelRef.get();
+    const MicroInstrRef instRef = emit(MicroInstrOpcode::Label, labelRef.get());
     labels_[labelRef.get()] = instRef;
 }
 
@@ -664,11 +638,7 @@ void MicroBuilder::emitAlignedCallReg(const MicroReg reg, const CallConvKind cal
 
 void MicroBuilder::emitJumpToLabel(MicroCond cpuCond, MicroOpBits opBits, MicroLabelRef labelRef)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::JumpCond, 3);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].cpuCond          = cpuCond;
-    ops[1].opBits           = opBits;
-    ops[2].valueU64         = labelRef.get();
+    emit(MicroInstrOpcode::JumpCond, cpuCond, opBits, labelRef.get());
 }
 
 void MicroBuilder::emitJumpReg(MicroReg reg, std::span<const MicroLabelRef> targetLabels)
@@ -683,10 +653,7 @@ void MicroBuilder::emitJumpReg(MicroReg reg, std::span<const MicroLabelRef> targ
 
 void MicroBuilder::emitLoadLabelAddress(MicroReg reg, MicroLabelRef labelRef)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadLabelAddress, 2);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].valueU64         = labelRef.get();
+    emit(MicroInstrOpcode::LoadLabelAddress, reg, labelRef.get());
 }
 
 void MicroBuilder::emitJumpTableData(std::span<const MicroLabelRef> targetLabels)
@@ -701,165 +668,82 @@ void MicroBuilder::emitJumpTableData(std::span<const MicroLabelRef> targetLabels
 
 void MicroBuilder::emitLoadRegMem(MicroReg reg, MicroReg memReg, uint64_t memOffset, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadRegMem, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].reg              = memReg;
-    ops[2].opBits           = opBits;
-    ops[3].valueU64         = memOffset;
+    emit(MicroInstrOpcode::LoadRegMem, reg, memReg, opBits, memOffset);
 }
 
 void MicroBuilder::emitLoadVolatileRegMem(MicroReg reg, MicroReg memReg, uint64_t memOffset, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadVolatileRegMem, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].reg              = memReg;
-    ops[2].opBits           = opBits;
-    ops[3].valueU64         = memOffset;
+    emit(MicroInstrOpcode::LoadVolatileRegMem, reg, memReg, opBits, memOffset);
 }
 
 void MicroBuilder::emitStoreVolatileMemReg(MicroReg memReg, uint64_t memOffset, MicroReg reg, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::StoreVolatileMemReg, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = memReg;
-    ops[1].reg              = reg;
-    ops[2].opBits           = opBits;
-    ops[3].valueU64         = memOffset;
+    emit(MicroInstrOpcode::StoreVolatileMemReg, memReg, reg, opBits, memOffset);
 }
 
 void MicroBuilder::emitLoadVecRegMem(MicroReg regDst, MicroReg memReg, uint64_t memOffset, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadVecRegMem, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = memReg;
-    ops[2].opBits           = opBits;
-    ops[3].valueU64         = memOffset;
+    emit(MicroInstrOpcode::LoadVecRegMem, regDst, memReg, opBits, memOffset);
 }
 
 void MicroBuilder::emitStoreVecMemReg(MicroReg memReg, uint64_t memOffset, MicroReg regSrc, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::StoreVecMemReg, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = memReg;
-    ops[1].reg              = regSrc;
-    ops[2].opBits           = opBits;
-    ops[3].valueU64         = memOffset;
+    emit(MicroInstrOpcode::StoreVecMemReg, memReg, regSrc, opBits, memOffset);
 }
 
 void MicroBuilder::emitVecShuffleRegRegImm(MicroReg regDst, MicroReg regSrc, uint8_t control, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::VecShuffleRegRegImm, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regSrc;
-    ops[2].opBits           = opBits;
-    ops[3].valueU64         = control;
+    emit(MicroInstrOpcode::VecShuffleRegRegImm, regDst, regSrc, opBits, control);
 }
 
 void MicroBuilder::emitVecGatherS32(MicroReg regDst, MicroReg baseReg, MicroReg indicesReg)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::VecGatherS32, 3);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = baseReg;
-    ops[2].reg              = indicesReg;
+    emit(MicroInstrOpcode::VecGatherS32, regDst, baseReg, indicesReg);
 }
 
 void MicroBuilder::emitVecUnaryRegMem(MicroReg regDst, MicroReg memReg, uint64_t memOffset, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::VecUnaryRegMem, 5);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = memReg;
-    ops[2].opBits           = opBits;
-    ops[3].valueU64         = memOffset;
-    ops[4].microOp          = op;
+    emit(MicroInstrOpcode::VecUnaryRegMem, regDst, memReg, opBits, memOffset, op);
 }
 
 void MicroBuilder::emitVecInsertHigh64Amc(MicroReg regDst, MicroReg regBase, MicroReg regMul, uint64_t mulValue, uint64_t addValue, MicroOpBits opBitsBaseMul)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::VecInsertHigh64Amc, 7);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regBase;
-    ops[2].reg              = regMul;
-    ops[3].opBits           = MicroOpBits::B64;
-    ops[4].opBits           = opBitsBaseMul;
-    ops[5].valueU64         = mulValue;
-    ops[6].valueU64         = addValue;
+    emit(MicroInstrOpcode::VecInsertHigh64Amc, regDst, regBase, regMul, MicroOpBits::B64, opBitsBaseMul, mulValue, addValue);
 }
 
 void MicroBuilder::emitVecUnaryAmcRegMem(MicroReg regDst, MicroReg regBase, MicroReg regMul, uint64_t mulValue, uint64_t addValue, MicroOpBits opBitsBaseMul, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::VecUnaryAmcRegMem, 8);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regBase;
-    ops[2].reg              = regMul;
-    ops[3].opBits           = opBits;
-    ops[4].opBits           = opBitsBaseMul;
-    ops[5].valueU64         = mulValue;
-    ops[6].valueU64         = addValue;
-    ops[7].microOp          = op;
+    emit(MicroInstrOpcode::VecUnaryAmcRegMem, regDst, regBase, regMul, opBits, opBitsBaseMul, mulValue, addValue, op);
 }
 
 void MicroBuilder::emitVecUnaryRegReg(MicroReg regDst, MicroReg regSrc, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::VecUnaryRegReg, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regSrc;
-    ops[2].opBits           = opBits;
-    ops[3].microOp          = op;
+    emit(MicroInstrOpcode::VecUnaryRegReg, regDst, regSrc, opBits, op);
 }
 
 void MicroBuilder::emitOpTernaryRegRegRegImm(MicroReg regDst, MicroReg regSrc1, MicroReg regSrc2, uint8_t value, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpTernaryRegRegRegImm, 6);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regSrc1;
-    ops[2].reg              = regSrc2;
-    ops[3].opBits           = opBits;
-    ops[4].microOp          = op;
-    ops[5].valueU64         = value;
+    emit(MicroInstrOpcode::OpTernaryRegRegRegImm, regDst, regSrc1, regSrc2, opBits, op, value);
 }
 
 void MicroBuilder::emitLoadRegImm(MicroReg reg, const ApInt& value, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadRegImm, 3);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].opBits           = opBits;
-    ops[2].setImmediateValue(value);
+    emit(MicroInstrOpcode::LoadRegImm, reg, opBits, value);
 }
 
 void MicroBuilder::emitLoadRegPtrImm(MicroReg reg, uint64_t value)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadRegPtrImm, 3);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].opBits           = MicroOpBits::B64;
-    ops[2].valueU64         = value;
+    emit(MicroInstrOpcode::LoadRegPtrImm, reg, MicroOpBits::B64, value);
 }
 
 void MicroBuilder::emitLoadRegTlsSlot(MicroReg dstReg, MicroReg indexReg)
 {
-    auto [instRef, inst]   = addInstructionWithRef(MicroInstrOpcode::LoadRegTlsSlot, 2);
-    MicroInstrOperand* ops = inst.ops(operands_);
-    ops[0].reg             = dstReg;
-    ops[1].reg             = indexReg;
+    emit(MicroInstrOpcode::LoadRegTlsSlot, dstReg, indexReg);
 }
 
 void MicroBuilder::emitLoadRegThreadMem(MicroReg dstReg, MicroReg offsetReg)
 {
-    auto [instRef, inst]   = addInstructionWithRef(MicroInstrOpcode::LoadRegThreadMem, 2);
-    MicroInstrOperand* ops = inst.ops(operands_);
-    ops[0].reg             = dstReg;
-    ops[1].reg             = offsetReg;
+    emit(MicroInstrOpcode::LoadRegThreadMem, dstReg, offsetReg);
 }
 
 void MicroBuilder::emitLoadRegPtrReloc(MicroReg reg, uint64_t value, ConstantRef constantRef, const Symbol* targetSymbol)
@@ -879,11 +763,7 @@ void MicroBuilder::emitLoadRegPtrReloc(MicroReg reg, uint64_t value, ConstantRef
         relocationTargetSymbol               = const_cast<Symbol*>(targetSymbol);
     }
 
-    auto [instRef, inst]   = addInstructionWithRef(MicroInstrOpcode::LoadRegPtrReloc, 3);
-    MicroInstrOperand* ops = inst.ops(operands_);
-    ops[0].reg             = reg;
-    ops[1].opBits          = MicroOpBits::B64;
-    ops[2].valueU64        = value;
+    const MicroInstrRef instRef = emit(MicroInstrOpcode::LoadRegPtrReloc, reg, MicroOpBits::B64, value);
 
     uint32_t constantShard  = INVALID_REF;
     uint32_t constantOffset = INVALID_REF;
@@ -904,11 +784,7 @@ void MicroBuilder::emitLoadRegDataSegmentReloc(MicroReg reg, const DataSegmentKi
 {
     SWC_ASSERT(kind == DataSegmentKind::Compiler || kind == DataSegmentKind::GlobalZero || kind == DataSegmentKind::GlobalInit);
 
-    auto [instRef, inst]   = addInstructionWithRef(MicroInstrOpcode::LoadRegPtrReloc, 3);
-    MicroInstrOperand* ops = inst.ops(operands_);
-    ops[0].reg             = reg;
-    ops[1].opBits          = MicroOpBits::B64;
-    ops[2].valueU64        = offset;
+    const MicroInstrRef instRef = emit(MicroInstrOpcode::LoadRegPtrReloc, reg, MicroOpBits::B64, offset);
 
     // Compiler-segment addresses are resolved from the compiler instance's data segment
     // and offset. A source symbol describes runtime globals/functions only.
@@ -927,226 +803,112 @@ void MicroBuilder::emitLoadRegDataSegmentReloc(MicroReg reg, const DataSegmentKi
 
 void MicroBuilder::emitLoadRegReg(MicroReg regDst, MicroReg regSrc, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadRegReg, 3);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regSrc;
-    ops[2].opBits           = opBits;
+    emit(MicroInstrOpcode::LoadRegReg, regDst, regSrc, opBits);
 }
 
 void MicroBuilder::emitLoadSignedExtendRegMem(MicroReg reg, MicroReg memReg, uint64_t memOffset, MicroOpBits numBitsDst, MicroOpBits numBitsSrc)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadSignedExtRegMem, 5);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].reg              = memReg;
-    ops[2].opBits           = numBitsDst;
-    ops[3].opBits           = numBitsSrc;
-    ops[4].valueU64         = memOffset;
+    emit(MicroInstrOpcode::LoadSignedExtRegMem, reg, memReg, numBitsDst, numBitsSrc, memOffset);
 }
 
 void MicroBuilder::emitLoadSignedExtendRegReg(MicroReg regDst, MicroReg regSrc, MicroOpBits numBitsDst, MicroOpBits numBitsSrc)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadSignedExtRegReg, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regSrc;
-    ops[2].opBits           = numBitsDst;
-    ops[3].opBits           = numBitsSrc;
+    emit(MicroInstrOpcode::LoadSignedExtRegReg, regDst, regSrc, numBitsDst, numBitsSrc);
 }
 
 void MicroBuilder::emitLoadZeroExtendRegMem(MicroReg reg, MicroReg memReg, uint64_t memOffset, MicroOpBits numBitsDst, MicroOpBits numBitsSrc)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadZeroExtRegMem, 5);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].reg              = memReg;
-    ops[2].opBits           = numBitsDst;
-    ops[3].opBits           = numBitsSrc;
-    ops[4].valueU64         = memOffset;
+    emit(MicroInstrOpcode::LoadZeroExtRegMem, reg, memReg, numBitsDst, numBitsSrc, memOffset);
 }
 
 void MicroBuilder::emitLoadZeroExtendRegReg(MicroReg regDst, MicroReg regSrc, MicroOpBits numBitsDst, MicroOpBits numBitsSrc)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadZeroExtRegReg, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regSrc;
-    ops[2].opBits           = numBitsDst;
-    ops[3].opBits           = numBitsSrc;
+    emit(MicroInstrOpcode::LoadZeroExtRegReg, regDst, regSrc, numBitsDst, numBitsSrc);
 }
 
 void MicroBuilder::emitLoadAddressRegMem(MicroReg reg, MicroReg memReg, uint64_t memOffset, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadAddrRegMem, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].reg              = memReg;
-    ops[2].opBits           = opBits;
-    ops[3].valueU64         = memOffset;
+    emit(MicroInstrOpcode::LoadAddrRegMem, reg, memReg, opBits, memOffset);
 }
 
 void MicroBuilder::emitLoadAmcRegMem(MicroReg regDst, MicroOpBits opBitsDst, MicroReg regBase, MicroReg regMul, uint64_t mulValue, uint64_t addValue, MicroOpBits opBitsSrc)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadAmcRegMem, 8);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regBase;
-    ops[2].reg              = regMul;
-    ops[3].opBits           = opBitsDst;
-    ops[4].opBits           = opBitsSrc;
-    ops[5].valueU64         = mulValue;
-    ops[6].valueU64         = addValue;
+    emit(MicroInstrOpcode::LoadAmcRegMem, regDst, regBase, regMul, opBitsDst, opBitsSrc, mulValue, addValue, MicroOperands::Unused{});
 }
 
 void MicroBuilder::emitLoadAmcMemReg(MicroReg regBase, MicroReg regMul, uint64_t mulValue, uint64_t addValue, MicroOpBits opBitsBaseMul, MicroReg regSrc, MicroOpBits opBitsSrc)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadAmcMemReg, 8);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regBase;
-    ops[1].reg              = regMul;
-    ops[2].reg              = regSrc;
-    ops[3].opBits           = opBitsBaseMul;
-    ops[4].opBits           = opBitsSrc;
-    ops[5].valueU64         = mulValue;
-    ops[6].valueU64         = addValue;
+    emit(MicroInstrOpcode::LoadAmcMemReg, regBase, regMul, regSrc, opBitsBaseMul, opBitsSrc, mulValue, addValue, MicroOperands::Unused{});
 }
 
 void MicroBuilder::emitLoadAmcMemImm(MicroReg regBase, MicroReg regMul, uint64_t mulValue, uint64_t addValue, MicroOpBits opBitsBaseMul, const ApInt& value, MicroOpBits opBitsValue)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadAmcMemImm, 8);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regBase;
-    ops[1].reg              = regMul;
-    ops[3].opBits           = opBitsBaseMul;
-    ops[4].opBits           = opBitsValue;
-    ops[5].valueU64         = mulValue;
-    ops[6].valueU64         = addValue;
-    ops[7].setImmediateValue(value);
+    emit(MicroInstrOpcode::LoadAmcMemImm, regBase, regMul, MicroOperands::Unused{}, opBitsBaseMul, opBitsValue, mulValue, addValue, value);
 }
 
 void MicroBuilder::emitLoadAddressAmcRegMem(MicroReg regDst, MicroOpBits opBitsDst, MicroReg regBase, MicroReg regMul, uint64_t mulValue, uint64_t addValue, MicroOpBits opBitsValue)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadAddrAmcRegMem, 8);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regBase;
-    ops[2].reg              = regMul;
-    ops[3].opBits           = opBitsDst;
-    ops[4].opBits           = opBitsValue;
-    ops[5].valueU64         = mulValue;
-    ops[6].valueU64         = addValue;
+    emit(MicroInstrOpcode::LoadAddrAmcRegMem, regDst, regBase, regMul, opBitsDst, opBitsValue, mulValue, addValue, MicroOperands::Unused{});
 }
 
 void MicroBuilder::emitLoadMemReg(MicroReg memReg, uint64_t memOffset, MicroReg reg, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadMemReg, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = memReg;
-    ops[1].reg              = reg;
-    ops[2].opBits           = opBits;
-    ops[3].valueU64         = memOffset;
+    emit(MicroInstrOpcode::LoadMemReg, memReg, reg, opBits, memOffset);
 }
 
 void MicroBuilder::emitLoadMemImm(MicroReg memReg, uint64_t memOffset, const ApInt& value, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadMemImm, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = memReg;
-    ops[1].opBits           = opBits;
-    ops[2].valueU64         = memOffset;
-    ops[3].setImmediateValue(value);
+    emit(MicroInstrOpcode::LoadMemImm, memReg, opBits, memOffset, value);
 }
 
 void MicroBuilder::emitVecTestReg(MicroReg reg)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::VecTestReg, 2);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].opBits           = MicroOpBits::B128;
+    emit(MicroInstrOpcode::VecTestReg, reg, MicroOpBits::B128);
 }
 
 void MicroBuilder::emitCmpRegReg(MicroReg reg0, MicroReg reg1, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::CmpRegReg, 3);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg0;
-    ops[1].reg              = reg1;
-    ops[2].opBits           = opBits;
+    emit(MicroInstrOpcode::CmpRegReg, reg0, reg1, opBits);
 }
 
 void MicroBuilder::emitCmpMemReg(MicroReg memReg, uint64_t memOffset, MicroReg reg, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::CmpMemReg, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = memReg;
-    ops[1].reg              = reg;
-    ops[2].opBits           = opBits;
-    ops[3].valueU64         = memOffset;
+    emit(MicroInstrOpcode::CmpMemReg, memReg, reg, opBits, memOffset);
 }
 
 void MicroBuilder::emitCmpMemImm(MicroReg memReg, uint64_t memOffset, const ApInt& value, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::CmpMemImm, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = memReg;
-    ops[1].opBits           = opBits;
-    ops[2].valueU64         = memOffset;
-    ops[3].setImmediateValue(value);
+    emit(MicroInstrOpcode::CmpMemImm, memReg, opBits, memOffset, value);
 }
 
 void MicroBuilder::emitCmpRegImm(MicroReg reg, const ApInt& value, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::CmpRegImm, 3);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].opBits           = opBits;
-    ops[2].setImmediateValue(value);
+    emit(MicroInstrOpcode::CmpRegImm, reg, opBits, value);
 }
 
 void MicroBuilder::emitSetCondReg(MicroReg reg, MicroCond cpuCond)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::SetCondReg, 2);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].cpuCond          = cpuCond;
+    emit(MicroInstrOpcode::SetCondReg, reg, cpuCond);
 }
 
 void MicroBuilder::emitLoadCondRegReg(MicroReg regDst, MicroReg regSrc, MicroCond setType, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::LoadCondRegReg, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regSrc;
-    ops[2].cpuCond          = setType;
-    ops[3].opBits           = opBits;
+    emit(MicroInstrOpcode::LoadCondRegReg, regDst, regSrc, setType, opBits);
 }
 
 void MicroBuilder::emitClearReg(MicroReg reg, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::ClearReg, 2);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].opBits           = opBits;
+    emit(MicroInstrOpcode::ClearReg, reg, opBits);
 }
 
 void MicroBuilder::emitOpUnaryMem(MicroReg memReg, uint64_t memOffset, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpUnaryMem, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = memReg;
-    ops[1].opBits           = opBits;
-    ops[2].microOp          = op;
-    ops[3].valueU64         = memOffset;
+    emit(MicroInstrOpcode::OpUnaryMem, memReg, opBits, op, memOffset);
 }
 
 void MicroBuilder::emitOpUnaryReg(MicroReg reg, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpUnaryReg, 3);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].opBits           = opBits;
-    ops[2].microOp          = op;
+    emit(MicroInstrOpcode::OpUnaryReg, reg, opBits, op);
 }
 
 void MicroBuilder::emitConvertIntToFloat(MicroReg regDst, MicroReg regSrc, MicroOpBits dstBits, MicroOpBits srcBits)
@@ -1164,160 +926,72 @@ void MicroBuilder::emitConvertIntToFloat(MicroReg regDst, MicroReg regSrc, Micro
 
 void MicroBuilder::emitOpBinaryRegReg(MicroReg regDst, MicroReg regSrc, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpBinaryRegReg, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regSrc;
-    ops[2].opBits           = opBits;
-    ops[3].microOp          = op;
+    emit(MicroInstrOpcode::OpBinaryRegReg, regDst, regSrc, opBits, op);
 }
 
 void MicroBuilder::emitOpBinaryRegRegMem(MicroReg regDst, MicroReg regLeft, MicroReg memBase, uint64_t memOffset, MicroOp op, MicroOpBits opBits)
 {
-    const auto& inst = addInstruction(MicroInstrOpcode::OpBinaryRegRegMem, 6);
-    auto*       ops  = inst.ops(operands_);
-    ops[0].reg       = regDst;
-    ops[1].reg       = regLeft;
-    ops[2].reg       = memBase;
-    ops[3].opBits    = opBits;
-    ops[4].microOp   = op;
-    ops[5].valueU64  = memOffset;
+    emit(MicroInstrOpcode::OpBinaryRegRegMem, regDst, regLeft, memBase, opBits, op, memOffset);
 }
 
 void MicroBuilder::emitOpBinaryRegRegAmcMem(MicroReg regDst, MicroReg regLeft, MicroReg memBase, MicroReg memIndex, uint64_t scale, uint64_t offset, MicroOp op, MicroOpBits opBits)
 {
-    const auto& inst = addInstruction(MicroInstrOpcode::OpBinaryRegRegAmcMem, 8);
-    auto*       ops  = inst.ops(operands_);
-    ops[0].reg       = regDst;
-    ops[1].reg       = regLeft;
-    ops[2].reg       = memBase;
-    ops[3].reg       = memIndex;
-    ops[4].opBits    = opBits;
-    ops[5].microOp   = op;
-    ops[6].valueU64  = scale;
-    ops[7].valueU64  = offset;
+    emit(MicroInstrOpcode::OpBinaryRegRegAmcMem, regDst, regLeft, memBase, memIndex, opBits, op, scale, offset);
 }
 
 void MicroBuilder::emitOpTernaryRegRegMem(MicroReg regDst, MicroReg regLeft, MicroReg memBase, uint64_t memOffset, MicroOp op, MicroOpBits opBits)
 {
-    const auto& inst = addInstruction(MicroInstrOpcode::OpTernaryRegRegMem, 6);
-    auto*       ops  = inst.ops(operands_);
-    ops[0].reg       = regDst;
-    ops[1].reg       = regLeft;
-    ops[2].reg       = memBase;
-    ops[3].opBits    = opBits;
-    ops[4].microOp   = op;
-    ops[5].valueU64  = memOffset;
+    emit(MicroInstrOpcode::OpTernaryRegRegMem, regDst, regLeft, memBase, opBits, op, memOffset);
 }
 
 void MicroBuilder::emitOpBinaryRegMem(MicroReg regDst, MicroReg memReg, uint64_t memOffset, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpBinaryRegMem, 5);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = memReg;
-    ops[2].opBits           = opBits;
-    ops[3].microOp          = op;
-    ops[4].valueU64         = memOffset;
+    emit(MicroInstrOpcode::OpBinaryRegMem, regDst, memReg, opBits, op, memOffset);
 }
 
 void MicroBuilder::emitOpBinaryRegAmcMem(MicroReg regDst, MicroReg regBase, MicroReg regMul, uint64_t mulValue, uint64_t addValue, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpBinaryRegAmcMem, 8);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regBase;
-    ops[2].reg              = regMul;
-    ops[3].opBits           = opBits;
-    ops[4].opBits           = MicroOpBits::B64;
-    ops[5].valueU64         = mulValue;
-    ops[6].valueU64         = addValue;
-    ops[7].microOp          = op;
+    emit(MicroInstrOpcode::OpBinaryRegAmcMem, regDst, regBase, regMul, opBits, MicroOpBits::B64, mulValue, addValue, op);
 }
 
 void MicroBuilder::emitOpBinaryMemReg(MicroReg memReg, uint64_t memOffset, MicroReg reg, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpBinaryMemReg, 5);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = memReg;
-    ops[1].reg              = reg;
-    ops[2].opBits           = opBits;
-    ops[3].microOp          = op;
-    ops[4].valueU64         = memOffset;
+    emit(MicroInstrOpcode::OpBinaryMemReg, memReg, reg, opBits, op, memOffset);
 }
 
 void MicroBuilder::emitAddCarryRegImm(MicroReg reg, uint64_t value, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::AddCarryRegImm, 3);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].opBits           = opBits;
-    ops[2].valueU64         = value;
+    emit(MicroInstrOpcode::AddCarryRegImm, reg, opBits, value);
 }
 
 void MicroBuilder::emitOpBinaryRegImm(MicroReg reg, const ApInt& value, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpBinaryRegImm, 4);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg;
-    ops[1].opBits           = opBits;
-    ops[2].microOp          = op;
-    ops[3].setImmediateValue(value);
+    emit(MicroInstrOpcode::OpBinaryRegImm, reg, opBits, op, value);
 }
 
 void MicroBuilder::emitOpBinaryMemImm(MicroReg memReg, uint64_t memOffset, const ApInt& value, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpBinaryMemImm, 5);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = memReg;
-    ops[1].opBits           = opBits;
-    ops[2].microOp          = op;
-    ops[3].valueU64         = memOffset;
-    ops[4].setImmediateValue(value);
+    emit(MicroInstrOpcode::OpBinaryMemImm, memReg, opBits, op, memOffset, value);
 }
 
 void MicroBuilder::emitOpTernaryRegRegReg(MicroReg reg0, MicroReg reg1, MicroReg reg2, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpTernaryRegRegReg, 5);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg0;
-    ops[1].reg              = reg1;
-    ops[2].reg              = reg2;
-    ops[3].opBits           = opBits;
-    ops[4].microOp          = op;
+    emit(MicroInstrOpcode::OpTernaryRegRegReg, reg0, reg1, reg2, opBits, op);
 }
 
 void MicroBuilder::emitCompareExchangeRegMemReg(MicroReg reg0, MicroReg memReg, uint64_t memOffset, MicroReg reg2, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::CompareExchangeRegMemReg, 5);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = reg0;
-    ops[1].reg              = memReg;
-    ops[2].reg              = reg2;
-    ops[3].opBits           = opBits;
-    ops[4].valueU64         = memOffset;
+    emit(MicroInstrOpcode::CompareExchangeRegMemReg, reg0, memReg, reg2, opBits, memOffset);
 }
 
 void MicroBuilder::emitOpBinaryRegRegReg(MicroReg regDst, MicroReg regSrc1, MicroReg regSrc2, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpBinaryRegRegReg, 5);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regSrc1;
-    ops[2].reg              = regSrc2;
-    ops[3].opBits           = opBits;
-    ops[4].microOp          = op;
+    emit(MicroInstrOpcode::OpBinaryRegRegReg, regDst, regSrc1, regSrc2, opBits, op);
 }
 
 void MicroBuilder::emitOpBinaryRegRegImm(MicroReg regDst, MicroReg regSrc, const ApInt& value, MicroOp op, MicroOpBits opBits)
 {
-    const auto&        inst = addInstruction(MicroInstrOpcode::OpBinaryRegRegImm, 5);
-    MicroInstrOperand* ops  = inst.ops(operands_);
-    ops[0].reg              = regDst;
-    ops[1].reg              = regSrc;
-    ops[2].opBits           = opBits;
-    ops[3].microOp          = op;
-    ops[4].setImmediateValue(value);
+    emit(MicroInstrOpcode::OpBinaryRegRegImm, regDst, regSrc, opBits, op, value);
 }
 
 const Runtime::BuildCfgBackendOptimizer& MicroPassContext::optimizer() const

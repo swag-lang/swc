@@ -146,10 +146,9 @@ MicroReg CodeGenVectorHelpers::loadVectorConstant(CodeGen& codeGen, TypeRef type
     const ConstantRef cstRef = CodeGenConstantHelpers::materializeStaticPayloadConstant(codeGen, typeRef, bytes);
     SWC_ASSERT(cstRef.isValid());
 
-    MicroBuilder&        builder = codeGen.builder();
-    const ConstantValue& cst     = codeGen.cstMgr().get(cstRef);
-    const MicroReg       addrReg = codeGen.nextVirtualIntRegister();
-    builder.emitLoadRegPtrReloc(addrReg, reinterpret_cast<uint64_t>(cst.getArray().data()), cstRef);
+    MicroBuilder&  builder = codeGen.builder();
+    const MicroReg addrReg = codeGen.nextVirtualIntRegister();
+    CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, addrReg, cstRef);
 
     const MicroReg resultReg = codeGen.nextVirtualFloatRegister();
     builder.emitLoadVecRegMem(resultReg, addrReg, 0, microOpBitsFromChunkSize(static_cast<uint32_t>(bytes.size())));

@@ -1,6 +1,7 @@
 #pragma once
 #include "Backend/Micro/MicroBuilder.h"
 #include "Compiler/CodeGen/Core/CodeGen.h"
+#include "Compiler/CodeGen/Core/CodeGenMemoryHelpers.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
 #include "Support/Math/ApInt.h"
 
@@ -28,9 +29,7 @@ namespace CodeGenArrayTraversal
         SWC_RESULT(emitElement(elementType, elementReg));
 
         builder.emitOpBinaryRegImm(elementReg, ApInt(elementSize, 64), MicroOp::Add, MicroOpBits::B64);
-        builder.emitOpBinaryRegImm(countReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-        builder.emitCmpRegImm(countReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loop);
+        CodeGenMemoryHelpers::emitCountdownJump(builder, countReg, loop);
 
         return Result::Continue;
     }

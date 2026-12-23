@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -464,8 +465,9 @@ namespace
                 const MicroInstr* reader     = storage.ptr(instrRefs[access.instIndex]);
                 const auto*       readerOps  = reader ? reader->ops(operands) : nullptr;
                 const bool        isLaneRead = !access.isWrite && access.size == 8 &&
-                                        (access.offset == chunk.offset || access.offset == chunk.offset + 8) &&
-                                        reader && reader->op == MicroInstrOpcode::LoadRegMem && readerOps && readerOps[0].reg.isVirtualFloat();
+                                               (access.offset == chunk.offset || access.offset == chunk.offset + 8) &&
+                                               MicroMatch::isInstruction(reader, readerOps, MicroInstrOpcode::LoadRegMem) &&
+                                               readerOps[0].reg.isVirtualFloat();
                 if (!isChunkAccess && !isLaneRead)
                 {
                     clean = false;
@@ -664,7 +666,7 @@ Result MicroVecLoopPromotePass::run(MicroPassContext& context)
         if (fn.firstCallIndex == K_INVALID && MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
             fn.firstCallIndex = i;
 
-        const auto recordDef = [&](const MicroReg reg) {
+        MicroPassHelpers::visitRegDefs(*inst, operands, context.encoder, [&](const MicroReg reg) {
             if (reg == stackPointer)
                 fn.stackPointerDefs.push_back(i);
             if (!reg.isVirtual())
@@ -673,24 +675,7 @@ Result MicroVecLoopPromotePass::run(MicroPassContext& context)
             info.defCount++;
             info.defRef   = instrRefs[i];
             info.defIndex = i;
-        };
-        const MicroInstrDef& info = MicroInstr::info(inst->op);
-        if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-            (context.encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef)))
-        {
-            const MicroInstrUseDef useDef = inst->collectUseDef(operands, context.encoder);
-            for (const MicroReg reg : useDef.defs)
-                recordDef(reg);
-        }
-        else if (const MicroInstrOperand* ops = inst->ops(operands))
-        {
-            const auto modes = info.resolvedRegModes(ops);
-            for (size_t operandIndex = 0; operandIndex < modes.size(); ++operandIndex)
-            {
-                if (modes[operandIndex] == MicroInstrRegMode::Def || modes[operandIndex] == MicroInstrRegMode::UseDef)
-                    recordDef(ops[operandIndex].reg);
-            }
-        }
+        });
     }
 
     // One loop per run, innermost first: the enclosing optimization loop

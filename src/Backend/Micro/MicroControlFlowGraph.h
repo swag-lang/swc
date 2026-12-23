@@ -36,6 +36,7 @@ public:
     bool hasLabels() const { return !labelToInstructionIndex_.empty(); }
     // Targets whose address is materialized anywhere in the instruction stream.
     std::span<const uint32_t> addressTakenLabelIndices() const { return addressTakenLabelIndices_.span(); }
+    bool                      isAddressTaken(uint32_t instructionIndex) const { return std::ranges::contains(addressTakenLabelIndices_, instructionIndex); }
     bool                      hasUnsupportedControlFlowForCfgLiveness() const { return hasUnsupportedControlFlowForCfgLiveness_; }
     bool                      supportsDeadCodeLiveness() const { return supportsDeadCodeLiveness_; }
     // Every successor of every instruction is known, as a liveness question over the graph needs.

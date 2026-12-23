@@ -394,10 +394,7 @@ namespace
             return;
         }
 
-        SmallVector<AstNodeRef> childRefs;
-        node.collectChildrenFromAst(childRefs, *walk.ast);
-
-        for (const AstNodeRef childRef : childRefs)
+        for (const AstNodeRef childRef : walk.ast->childrenOf(node))
             walkSourceDeclaration(walk, childRef);
     }
 

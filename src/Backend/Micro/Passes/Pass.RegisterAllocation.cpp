@@ -114,14 +114,10 @@ namespace
                 continue;
 
             const MicroInstrOperand* ops = inst.ops(operands);
-            if (ops)
+            for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
             {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t index = 0; index < modes.size(); ++index)
-                {
-                    if (modes[index] != MicroInstrRegMode::None && ops[index].reg.isVirtual())
-                        return true;
-                }
+                if (operand.reg.isVirtual())
+                    return true;
             }
 
             // Call ABI uses and clobbers are concrete registers; the call's
@@ -644,11 +640,10 @@ bool MicroRegisterAllocationPass::computeIntoCopyDestination() const
             MicroInstrOperand* ops = inst->ops(*operands_);
             if (!ops)
                 continue;
-            const auto modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
-            for (size_t opIndex = 0; opIndex < modes.size(); ++opIndex)
+            for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
             {
-                if (modes[opIndex] != MicroInstrRegMode::None && ops[opIndex].reg == srcReg)
-                    ops[opIndex].reg = dstReg;
+                if (operand.reg == srcReg)
+                    operand.reg = dstReg;
             }
 
             // The temporary started as a copy of the old destination. A 32-bit
@@ -1175,8 +1170,8 @@ void MicroRegisterAllocationPass::computeGuardedCallPositions()
                     // unsupported fast-path index, then an absent cached value).
                     // A back edge, indirect entry or unconditional predecessor
                     // does not establish that same guarded-entry shape.
-                    regionIsGuard = !controlFlowGraph_->hasUnsupportedControlFlowForCfgLiveness() &&
-                                    std::ranges::find(controlFlowGraph_->addressTakenLabelIndices(), inner) == controlFlowGraph_->addressTakenLabelIndices().end();
+                    regionIsGuard            = !controlFlowGraph_->hasUnsupportedControlFlowForCfgLiveness() &&
+                                               !controlFlowGraph_->isAddressTaken(inner);
                     const auto& predecessors = controlFlowGraph_->predecessors(inner);
                     for (size_t predIndex = 0; regionIsGuard && predIndex < predecessors.size(); ++predIndex)
                     {
@@ -2436,36 +2431,14 @@ bool MicroRegisterAllocationPass::canEraseCoalescedCopy(const MicroInstrRef copy
     ++walker;
     for (; walker.current.isValid(); ++walker)
     {
-        const MicroInstr&    inst    = *walker;
-        const MicroInstrDef& info    = MicroInstr::info(inst.op);
-        bool                 defined = false;
-        if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-            (context_->encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef)))
-        {
-            const MicroInstrUseDef useDef = inst.collectUseDef(*operands_, context_->encoder);
-            if (microRegSpanContains(useDef.uses, dstReg))
-                return false;
-            defined = microRegSpanContains(useDef.defs, dstReg);
-        }
-        else if (hasExplicitRegisterOperands(info))
-        {
-            if (const MicroInstrOperand* ops = inst.ops(*operands_))
-            {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
-                {
-                    if (modes[i] == MicroInstrRegMode::None || ops[i].reg != dstReg)
-                        continue;
-                    if (modes[i] == MicroInstrRegMode::Use || modes[i] == MicroInstrRegMode::UseDef)
-                        return false;
-                    defined |= modes[i] == MicroInstrRegMode::Def;
-                }
-            }
-        }
-        if (defined)
+        const MicroInstr&                inst  = *walker;
+        const MicroPassHelpers::RegTouch touch = MicroPassHelpers::regTouch(inst, *operands_, dstReg, context_->encoder);
+        if (touch.use)
+            return false;
+        if (touch.def)
             return true;
         if (inst.op != MicroInstrOpcode::Label &&
-            !info.flags.has(MicroInstrFlagsE::IsCallInstruction) &&
+            !MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::IsCallInstruction) &&
             !MicroInstrInfo::isTerminatorInstruction(inst))
             continue;
 
@@ -5155,32 +5128,31 @@ namespace
             if (!ops)
                 return false;
             const MicroInstrDef& info         = MicroInstr::info(inst->op);
-            const auto           modes        = info.resolvedRegModes(ops);
             size_t               explicitUses = 0;
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
             {
-                if (modes[i] == MicroInstrRegMode::None || ops[i].reg != base)
+                if (operand.reg != base)
                     continue;
-                if (modes[i] != MicroInstrRegMode::Use)
+                if (operand.mode != MicroInstrRegMode::Use)
                     return false;
 
-                BaseUse use{.ref = it.current, .regIdx = static_cast<uint8_t>(i)};
+                BaseUse use{.ref = it.current, .regIdx = static_cast<uint8_t>(operand.index)};
                 if (distance)
                 {
                     MicroPassHelpers::AmcLayout layout;
-                    if (MicroPassHelpers::amcLayoutFor(layout, inst->op) && i == layout.baseIdx)
+                    if (MicroPassHelpers::amcLayoutFor(layout, inst->op) && operand.index == layout.baseIdx)
                     {
                         use.address   = true;
                         use.offsetIdx = layout.addIdx;
                     }
-                    else if (info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && i == info.memBaseOperandIndex)
+                    else if (info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && operand.index == info.memBaseOperandIndex)
                     {
                         use.address   = true;
                         use.offsetIdx = info.memOffsetOperandIndex;
                     }
                     // A copy becomes the address computation itself, which only an
                     // integer register can receive.
-                    else if (inst->op == MicroInstrOpcode::LoadRegReg && i == 1 && ops[2].opBits == MicroOpBits::B64 && ops[0].reg.isAnyInt())
+                    else if (inst->op == MicroInstrOpcode::LoadRegReg && operand.index == 1 && ops[2].opBits == MicroOpBits::B64 && ops[0].reg.isAnyInt())
                         use.copy = true;
                     else
                         return false;

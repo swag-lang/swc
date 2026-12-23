@@ -109,6 +109,11 @@ public:
     bool hasNode(AstNodeRef nodeRef) const;
     bool hasSpan(SpanRef spanRef) const;
     void appendNodes(SmallVector<AstNodeRef>& out, SpanRef spanRef) const;
+
+    // The children of a node, in source order.
+    SmallVector<AstNodeRef> childrenOf(const AstNode& node) const;
+    SmallVector<AstNodeRef> childrenOf(AstNodeRef nodeRef) const { return childrenOf(node(nodeRef)); }
+
     // Non-owning chunks let a sequential walk decode each span header only once.
     PagedStore::SpanView nodeSpan(SpanRef spanRef) const
     {

@@ -601,7 +601,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the GPU cut gives the same clusters as today on the existing cluster tests, its work
   is bounded by the refined nodes rather than the total clusters, and no CPU code runs per streamed
   draw in a GPU-cut frame, shadow views included.
-- Related: std.prism.geometry.001, std.prism.094, std.prism.shadows.005
+- Related: std.prism.geometry.001, std.prism.shadows.005
 
 ### std.prism.geometry.007 — Cull instances and cluster groups hierarchically
 
@@ -657,7 +657,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: an occluded hierarchy visits only its root groups in every camera view, and a grid of
   instances in any slot order costs the work of its visible nodes, with the pixels of today's cut.
   Newly uncovered groups keep coverage in that first frame when the gated cut cannot fit.
-- Related: std.prism.094, std.prism.geometry.006
+- Related: std.prism.geometry.006
 
 ### std.prism.geometry.008 — Give the visibility buffer room for every visible triangle
 
@@ -687,7 +687,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   decode give the float position bit for bit, or record the tie as the order of the draws.
 - Done when: the closer camera draws the paged frame and its synchronous upload pixel for pixel,
   or the remaining difference is explained.
-- Related: std.prism.137
 
 ### std.prism.geometry.010 — Build cluster normal cones from decoded positions
 
@@ -1055,7 +1054,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   select a segmented or classic path before preparing it.
 - Done when: no path issues a descriptor beyond the device's
   supported range and the affected casters keep their coverage.
-- Related: std.prism.geometry.001, std.prism.geometry.055
+- Related: std.prism.geometry.001
 
 ### std.prism.geometry.081 — Keep cluster bounds conservative at large world coordinates
 

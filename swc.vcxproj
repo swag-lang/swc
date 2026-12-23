@@ -657,6 +657,7 @@
         <ClInclude Include="src\Support\Report\ScopedTimedLog.h"/>
         <ClInclude Include="src\Backend\Micro\MicroInstrInfo.h"/>
         <ClInclude Include="src\Backend\Micro\MicroLabelHelpers.h"/>
+        <ClInclude Include="src\Backend\Micro\MicroMatch.h"/>
         <ClInclude Include="src\Backend\Micro\MicroOperands.h"/>
         <ClInclude Include="src\Backend\Micro\MicroOptimizationLimits.h"/>
         <ClInclude Include="src\Backend\Micro\MicroPassHelpers.h"/>
@@ -787,7 +788,7 @@
         <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenArrayTraversal.h"/>
         <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenLoopFrame.h"/>
         <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenGlobalVariablePayload.h"/>
-        <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenIntegerConversion.h"/>
+        <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenScalarConversion.h"/>
         <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenBinaryValueCall.h"/>
         <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenStoredExprPayload.h"/>
         <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenInterfaceHelpers.h"/>

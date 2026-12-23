@@ -469,8 +469,7 @@ Result Cast::castPointerToPointer(Sema& sema, CastRequest& castRequest, TypeRef 
 
     // Preserve const unless explicitly removed, then fold any constant source.
     const auto acceptCast = [&]() -> Result {
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         if (castRequest.isConstantFolding())
         {
@@ -543,9 +542,7 @@ Result Cast::castToPointer(Sema& sema, CastRequest& castRequest, TypeRef srcType
 
         if (receiverMatches)
         {
-            const bool sourceIsConst = srcType.isConst() || castRequest.flags.has(CastFlagsE::ConstSource);
-            if (sourceIsConst && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+            SWC_RESULT(castRequest.checkConstKept(castRequest.readsConstStorage(srcType), dstType, srcTypeRef, dstTypeRef));
 
             return Result::Continue;
         }
@@ -565,8 +562,7 @@ Result Cast::castToPointer(Sema& sema, CastRequest& castRequest, TypeRef srcType
         const TypeRef baseTypeRef = srcType.payloadSymInterface().baseTypeRef();
         if (baseTypeRef.isValid() && typeMgr.unwrapNonStrictAlias(dstType.payloadTypeRef()) == baseTypeRef)
         {
-            if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+            SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
             return Result::Continue;
         }
     }
@@ -583,8 +579,7 @@ Result Cast::castToPointer(Sema& sema, CastRequest& castRequest, TypeRef srcType
 
                 if (dstPointeeType.payloadSymStruct().implementsInterfaceOrUsingFields(sema, srcType.payloadSymInterface()))
                 {
-                    if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                        return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+                    SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
                     return castRequest.fail(DiagnosticId::sema_err_dynamic_cast_modifier, srcTypeRef, dstTypeRef);
                 }
@@ -594,8 +589,7 @@ Result Cast::castToPointer(Sema& sema, CastRequest& castRequest, TypeRef srcType
 
     if (srcType.isReference())
     {
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         const TypeRef dstPointeeTypeRef = dstType.payloadTypeRef();
         if (srcType.payloadTypeRef() == dstPointeeTypeRef || dstPointeeTypeRef == typeMgr.typeVoid())
@@ -612,8 +606,7 @@ Result Cast::castToPointer(Sema& sema, CastRequest& castRequest, TypeRef srcType
         const TypeInfo& srcPointeeType = typeMgr.get(srcType.payloadTypeRef());
         if (srcPointeeType.isArray() && srcPointeeType.payloadArrayElemTypeRef() == dstType.payloadTypeRef())
         {
-            if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+            SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
             return Result::Continue;
         }
@@ -622,8 +615,7 @@ Result Cast::castToPointer(Sema& sema, CastRequest& castRequest, TypeRef srcType
         {
             if (pointerKindsCompatible(srcType, dstType, castRequest.kind))
             {
-                if ((srcType.isConst() || srcPointeeType.isConst()) && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                    return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+                SWC_RESULT(castRequest.checkConstKept(srcType.isConst() || srcPointeeType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
                 return Result::Continue;
             }
@@ -690,9 +682,7 @@ Result Cast::castToPointer(Sema& sema, CastRequest& castRequest, TypeRef srcType
             srcElemTypeRef == dstElemTypeRef ||
             dstElemTypeRef == sema.typeMgr().typeVoid())
         {
-            const bool sourceIsConst = srcType.isConst() || castRequest.flags.has(CastFlagsE::ConstSource);
-            if (sourceIsConst && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+            SWC_RESULT(castRequest.checkConstKept(castRequest.readsConstStorage(srcType), dstType, srcTypeRef, dstTypeRef));
 
             if (castRequest.isConstantFolding())
             {
@@ -713,9 +703,7 @@ Result Cast::castToPointer(Sema& sema, CastRequest& castRequest, TypeRef srcType
         const auto dstElemTypeRef = dstType.payloadTypeRef();
         if (allowsLegacyStructByValuePointerCast(typeMgr, srcTypeRef, dstElemTypeRef))
         {
-            const bool sourceIsConst = srcType.isConst() || castRequest.flags.has(CastFlagsE::ConstSource);
-            if (sourceIsConst && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+            SWC_RESULT(castRequest.checkConstKept(castRequest.readsConstStorage(srcType), dstType, srcTypeRef, dstTypeRef));
 
             if (castRequest.isConstantFolding())
             {
@@ -766,9 +754,7 @@ Result Cast::castToSlice(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRe
 
         if (castRequest.kind == CastKind::Explicit || srcElemTypeRef == dstElemTypeRef || isImplicitArrayToSliceElementQualificationCast(srcElemType, dstElemType))
         {
-            const bool sourceIsConst = srcType.isConst() || castRequest.flags.has(CastFlagsE::ConstSource);
-            if (sourceIsConst && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+            SWC_RESULT(castRequest.checkConstKept(castRequest.readsConstStorage(srcType), dstType, srcTypeRef, dstTypeRef));
 
             if (srcElemTypeRef != dstElemTypeRef)
             {
@@ -797,8 +783,7 @@ Result Cast::castToSlice(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRe
     {
         if (castRequest.kind == CastKind::Explicit && dstType.payloadTypeRef() == typeMgr.typeU8())
         {
-            if (!dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+            SWC_RESULT(castRequest.checkConstKept(true, dstType, srcTypeRef, dstTypeRef));
 
             if (castRequest.isConstantFolding())
             {
@@ -815,8 +800,7 @@ Result Cast::castToSlice(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRe
     if (srcType.isAggregateArray())
     {
         const auto dstElemTypeRef = dstType.payloadTypeRef();
-        if ((srcType.isConst() || castRequest.flags.has(CastFlagsE::ConstSource)) && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(castRequest.readsConstStorage(srcType), dstType, srcTypeRef, dstTypeRef));
 
         const auto& srcElemTypes             = srcType.payloadAggregate().types;
         bool        anyElemNeedsRuntimeValue = false;
@@ -905,8 +889,7 @@ Result Cast::castToSlice(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRe
     {
         if (castRequest.kind == CastKind::Explicit)
         {
-            if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+            SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
             return Result::Continue;
         }
@@ -914,8 +897,7 @@ Result Cast::castToSlice(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRe
 
     if (srcType.isSlice())
     {
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         if (castRequest.kind == CastKind::Explicit || srcType.payloadTypeRef() == dstType.payloadTypeRef())
             return Result::Continue;
@@ -1116,8 +1098,7 @@ Result Cast::castToCString(Sema& sema, CastRequest& castRequest, TypeRef srcType
     {
         if (srcType.payloadTypeRef() == sema.typeMgr().typeU8())
         {
-            if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+            SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
             if (castRequest.isConstantFolding())
             {
@@ -1133,8 +1114,7 @@ Result Cast::castToCString(Sema& sema, CastRequest& castRequest, TypeRef srcType
     {
         if (srcType.payloadArrayElemTypeRef() == typeMgr.typeU8() && srcType.payloadArrayDims().size() == 1)
         {
-            if ((srcType.isConst() || castRequest.flags.has(CastFlagsE::ConstSource)) && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+            SWC_RESULT(castRequest.checkConstKept(castRequest.readsConstStorage(srcType), dstType, srcTypeRef, dstTypeRef));
 
             if (castRequest.isConstantFolding())
             {
@@ -1296,8 +1276,7 @@ Result Cast::castToInterface(Sema& sema, CastRequest& castRequest, TypeRef srcTy
     {
         if (&srcType.payloadSymInterface() != &dstType.payloadSymInterface())
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast_to_interface, srcTypeRef, dstTypeRef);
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         return Result::Continue;
     }
@@ -1322,8 +1301,7 @@ Result Cast::castToInterface(Sema& sema, CastRequest& castRequest, TypeRef srcTy
 
             const bool constObject = srcType.isConst() || objectStructType.isConst() ||
                                      (!srcType.isAnyPointer() && castRequest.flags.has(CastFlagsE::ConstSource));
-            if (constObject && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-                return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+            SWC_RESULT(castRequest.checkConstKept(constObject, dstType, srcTypeRef, dstTypeRef));
 
             castRequest.selectedInterfaceImpl = impl;
             if (castRequest.isConstantFolding())
@@ -1346,11 +1324,8 @@ Result Cast::castFromAny(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRe
     if (!castRequest.flags.has(CastFlagsE::Assume))
         return castRequest.fail(DiagnosticId::sema_err_dynamic_cast_modifier, srcTypeRef, dstTypeRef);
 
-    if (srcType.isConst() &&
-        (dstType.isPointerOrReference() || dstType.isSlice() || dstType.isCString() || dstType.isInterface()) &&
-        !dstType.isConst() &&
-        !castRequest.flags.has(CastFlagsE::UnConst))
-        return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+    if (dstType.isPointerOrReference() || dstType.isSlice() || dstType.isCString() || dstType.isInterface())
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
     if (!castRequest.isConstantFolding())
         return Result::Continue;

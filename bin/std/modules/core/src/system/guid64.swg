@@ -38,22 +38,35 @@ internal func nextTimestampedGuidKey(nowMilliseconds: u64, lastMilliseconds: *u6
     return (deref lastMilliseconds << 12) | cast(u64, deref counter)
 }
 
-// Seeds the generator of the calling thread on first use, from the clocks, the MAC address, and
+// Seeds an identifier generator from the operating system random source, the monotonic clock, and
 // the process and thread identities.
 //
-// The identities are what keeps threads apart: workers started together seed within the same
-// microsecond, and from the clocks alone they drew the same identifiers.
+// The clock and the identities keep generators apart when the system source fails: workers started
+// together seed within the same microsecond, and from the clock alone they drew the same identifiers.
+internal func seedGuidGenerator(generator: *Random.MersenneTwister64)
+{
+    var entropy: [4] u64
+    catch Crypto.randomBytes(Swag.makeSlice(cast([*] u8, ref entropy), #sizeof(entropy)))
+
+    var seed: [7] u64
+    for word, index in entropy
+    {
+        seed[index] = word
+    }
+
+    seed[4] = Time.monotonicMicroseconds()
+    seed[5] = Env.Process.currentProcessId()
+    seed[6] = Env.Process.currentThreadId()
+    generator.seedU64(seed)
+}
+
+// Seeds the generator of the calling thread on first use.
 #[Swag.Inline]
 private func initRng()
 {
     if not g_RngInit
     {
-        var seed: [4] u64
-        seed[0] = Time.monotonicMilliseconds()
-        seed[1] = Time.monotonicMicroseconds()
-        seed[2] = Hardware.macAddress()
-        seed[3] = (cast(u64, Env.Process.currentProcessId()) << 32) ^ cast(u64, Env.Process.currentThreadId())
-        g_Rng.seedU64(seed)
+        seedGuidGenerator(ref g_Rng)
         g_RngInit = true
     }
 }

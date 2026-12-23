@@ -257,7 +257,7 @@ namespace
                 }
                 for (uint32_t label = first; label <= last; ++label)
                 {
-                    if (std::ranges::find(cfg.addressTakenLabelIndices(), label) != cfg.addressTakenLabelIndices().end())
+                    if (cfg.isAddressTaken(label))
                         shape = false;
                     for (const uint32_t pred : cfg.predecessors(label))
                         if ((pred <= i || pred >= exitIndex) && !(label > first && pred == label - 1))

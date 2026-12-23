@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Compiler/Sema/Cast/CastRequest.h"
+#include "Compiler/Sema/Type/TypeInfo.h"
 
 SWC_BEGIN_NAMESPACE();
 
@@ -15,6 +16,18 @@ Result CastRequest::fail(DiagnosticId d, TypeRef srcRef, TypeRef dstRef, std::st
         failure.codeRef = errorCodeRef;
 
     return Result::Error;
+}
+
+Result CastRequest::checkConstKept(bool sourceIsConst, const TypeInfo& dstType, TypeRef srcRef, TypeRef dstRef)
+{
+    if (sourceIsConst && !dstType.isConst() && !flags.has(CastFlagsE::UnConst))
+        return fail(DiagnosticId::sema_err_cannot_cast_const, srcRef, dstRef);
+    return Result::Continue;
+}
+
+bool CastRequest::readsConstStorage(const TypeInfo& srcType) const
+{
+    return srcType.isConst() || flags.has(CastFlagsE::ConstSource);
 }
 
 void CastRequest::setConstantFoldingSrc(ConstantRef v)

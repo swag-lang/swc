@@ -698,23 +698,7 @@ namespace
     // Every register the instruction defines becomes an opaque value.
     void setDefsOpaque(const SlpFunctionContext& fn, BlockScan& scan, const MicroInstr& inst)
     {
-        const MicroInstrDef& info = MicroInstr::info(inst.op);
-        if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::EncoderRegUseDef))
-        {
-            const MicroInstrUseDef useDef = inst.collectUseDef(*fn.operands, fn.encoder);
-            for (const MicroReg reg : useDef.defs)
-                setOpaque(scan, reg);
-        }
-        else if (const MicroInstrOperand* ops = inst.ops(*fn.operands))
-        {
-            const auto modes = info.resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
-            {
-                if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) &&
-                    ops[i].reg.isValid() && !ops[i].reg.isNoBase())
-                    setOpaque(scan, ops[i].reg);
-            }
-        }
+        MicroPassHelpers::visitRegDefs(inst, *fn.operands, fn.encoder, [&](const MicroReg reg) { setOpaque(scan, reg); });
     }
 
     void killLocationRange(BlockScan& scan, uint32_t rootKey, uint64_t offset, uint32_t size, MicroInstrRef storeRef)
@@ -1377,18 +1361,8 @@ namespace
                     }
 
                     const uint32_t dstReg = allocReg();
-                    if (nonDestructive_)
-                    {
-                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = dstReg, .src = lhsReg, .src2 = rhsReg, .op = vecOp}))
-                            return K_INVALID_ID;
-                    }
-                    else
-                    {
-                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = lhsReg}))
-                            return K_INVALID_ID;
-                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = rhsReg, .op = vecOp}))
-                            return K_INVALID_ID;
-                    }
+                    if (!emitBinary(dstReg, lhsReg, rhsReg, vecOp))
+                        return K_INVALID_ID;
                     plan_->arithmeticOps++;
                     remember(tuple, tupleHash, sorted, sortedHash, dstReg);
                     return dstReg;
@@ -1432,18 +1406,8 @@ namespace
                                 return K_INVALID_ID;
 
                             const uint32_t dstReg = allocReg();
-                            if (nonDestructive_)
-                            {
-                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = dstReg, .src = lhsReg, .src2 = splatReg, .op = vecOp}))
-                                    return K_INVALID_ID;
-                            }
-                            else
-                            {
-                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = lhsReg}))
-                                    return K_INVALID_ID;
-                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = splatReg, .op = vecOp}))
-                                    return K_INVALID_ID;
-                            }
+                            if (!emitBinary(dstReg, lhsReg, splatReg, vecOp))
+                                return K_INVALID_ID;
                             plan_->arithmeticOps++;
                             remember(tuple, tupleHash, sorted, sortedHash, dstReg);
                             return dstReg;
@@ -1619,6 +1583,15 @@ namespace
                 return false;
             instructions.push_back(instruction);
             return true;
+        }
+
+        // An operation between two registers, in whichever form the target offers.
+        bool emitBinary(uint32_t dstReg, uint32_t lhsReg, uint32_t rhsReg, MicroOp op)
+        {
+            if (nonDestructive_)
+                return append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = dstReg, .src = lhsReg, .src2 = rhsReg, .op = op});
+            return append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = lhsReg}) &&
+                   append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = rhsReg, .op = op});
         }
 
         // A shift by an immediate, in whichever form the target offers.
@@ -3055,30 +3028,14 @@ namespace
             if (out.firstCallPos == K_INVALID_ID && MicroInstr::info(it->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
                 out.firstCallPos = position;
 
-            const auto recordDef = [&](const MicroReg reg) {
+            MicroPassHelpers::visitRegDefs(*it, operands, encoder, [&](const MicroReg reg) {
                 if (!reg.isVirtual())
                     return;
                 RegDefInfo& info = out.regDefs.getOrInsert(reg.packed);
                 info.defCount++;
                 info.defRef = it.current;
                 info.defPos = position;
-            };
-            const MicroInstrDef& info = MicroInstr::info(it->op);
-            if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::EncoderRegUseDef))
-            {
-                const MicroInstrUseDef useDef = it->collectUseDef(operands, encoder);
-                for (const MicroReg reg : useDef.defs)
-                    recordDef(reg);
-            }
-            else if (const MicroInstrOperand* ops = it->ops(operands))
-            {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
-                {
-                    if (modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef)
-                        recordDef(ops[i].reg);
-                }
-            }
+            });
         }
 
         out.valid = true;

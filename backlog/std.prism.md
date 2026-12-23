@@ -1196,9 +1196,11 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 ### std.prism.194 — Import the USD features a scene still loses
 
 - Evidence: `Prism.Usd.Importer` leaves these out, and names most of them in
-  `Scene.ignoredExtensions`: animated instancers and dome lights, the trims of NURBS patches and
-  curves, and volumes. The animation of the tangents of a Hermite curve whose points stay, and of the
-  widths of points and curves, is lost without a name. Animated shader
+  `Scene.ignoredExtensions`: the animation of dome lights, the trims of NURBS patches and curves, and
+  volumes. The environment of a scene is one still panorama. The size of a solid, the faces of a mesh,
+  its normals when its points stay, and the display colors and texture coordinates keep the values they
+  start with. An instancer that moves becomes one node per instance, up to 16384; one whose instances
+  change number, prototype or identifier stays still, as does one inside a prototype. Animated shader
   inputs that would change the texels of an image, turn texture coordinates, move them to other
   tiles or set a constant occlusion are left out by name, and the size of a light keeps the scale
   its node has at the start. A variant set that changes more than material bindings stays with its

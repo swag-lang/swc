@@ -575,7 +575,7 @@ ALAC references are also equal to the PCM that was encoded.
 
 ## Matroska sound
 
-Packets of the fixtures above, copied by FFmpeg 6.1.1 (`-c copy -bitexact -fflags +bitexact`) into
+Packets of other fixtures, copied by FFmpeg 6.1.1 (`-c copy -bitexact -fflags +bitexact`) into
 Matroska files without a picture track.
 
 | Fixture | Packets of | SHA-256 |
@@ -583,5 +583,28 @@ Matroska files without a picture track.
 | `flac-stereo-44100.mka` | `flac-stereo-44100.flac` | `2cde454d1f8d79ba8d747b9f2561ff6be6e93efe3b8d60a15b1daac1b266f8e7` |
 | `opus-stereo-48000.mka` | `opus-stereo-48000.opus` | `bec80d8c6fbb1e11cf59e75000ed7a4047d697a341cf1d57148df02240f90eaa` |
 | `mp3-and-default-dts.mka` | `mp3-stereo-44100.mp3`, then `dts-stereo-44100.dts` as the default track | `55b7bc740fc29960769d65cbb4aa08e0f4ea64d882a678178200b0d0955ac268` |
+| `wavpack-quad.mka` | `fate-hybrid-4.0-32bit.wv` | `5c900babf5566e607c26c493e4339c2b432d1eb24c8ee0c73594e818cf7d612b` |
 
 - License: that of the copied fixtures.
+
+## WavPack
+
+FFmpeg 6.1.1 (`-c:a wavpack -bitexact -fflags +bitexact`) wrote the `wavpack-` files from synthetic sums of
+two sines for each channel with a low noise. The `fate-` files are the first blocks of samples of the
+FFmpeg FATE suite, <https://fate-suite.ffmpeg.org/wavpack/>, which WavPack's own encoder wrote: the hybrid
+ones are lossy without their correction file. The checksums in
+`wavpack.swg` are CRC-32 values of FFmpeg's decode, reduced to PCM16 by dropping the low bits.
+
+| Fixture | Source | SHA-256 |
+| --- | --- | --- |
+| `wavpack-stereo-44100.wv` | 16 bits, `-frame_size 3000 -compression_level 2` | `c333224082079e9565ca92251681fa097579925b791097dd4e47adb4a854a813` |
+| `wavpack-mono8-22050.wv` | 8 bits, `-frame_size 2500` | `249372f56252817b589b568efceff4e73d3929a6f31eee24ab9d1244f924f8be` |
+| `wavpack-stereo24-96000.wv` | 24 bits in 32, `-frame_size 3000 -compression_level 1` | `164c03dac75782a089b86d71a124147ef73452fec186f48b06bde9a62e8460f0` |
+| `wavpack-float-48000.wv` | 32-bit float with a silent span, `-frame_size 3000` | `1a6e0e8040efeed64ad29a8875aec7d42ccc45ef0e80fb238fb434004c929c4d` |
+| `wavpack-false-stereo-48000.wv` | 16 bits, both channels the same, `-frame_size 3000` | `802213b1b304b505bd8ff712a4a895a3cf6c2ac5b67161c0d27f2a3940e9fa23` |
+| `fate-false-stereo.wv` | first block of `special/false_stereo.wv` | `d97bec76dfc441d2a77526c4049d28e4e5350ed327f7c1bf03cc3f8e6baaa4fb` |
+| `fate-hybrid-clipping.wv` | first block of `special/clipping.wv` | `eb7ebeb80cde9455e4bcf4ab57a70add0ffc674709820f8578c7218a53fb45b8` |
+| `fate-hybrid-float.wv` | first block of `lossy/2.0_32-bit_float.wv` | `e30d8f02a7340d2920c47e68fc86916cf535e12e342c199827e08f7d27f9301a` |
+| `fate-hybrid-4.0-32bit.wv` | first three blocks, one packet, of `lossy/4.0_32-bit_int.wv` | `f2577992edf2f18f0414555d433955711659b2420939f358a9e5b480ff2472e0` |
+
+- License: the `wavpack-` files have that of this repository; the others are FATE samples, kept as short excerpts for tests.

@@ -46,7 +46,8 @@ func requirePrefix(cut, whole: *const SoundFile, frames: u64, name: string)
         {name: "dts-stereo-44100.dts",           lost: 512},
         {name: "vorbis-quad-48000.ogg",          lost: 16_003 - 13_248},
         {name: "vorbis-6.1-continued-48000.ogg", lost: 16_003 - 15_296},
-        {name: "opus-mono-celt-48000.opus",      lost: 312}]
+        {name: "opus-mono-celt-48000.opus",      lost: 312},
+        {name: "wavpack-stereo-44100.wv",        lost: 3000}]
 
     for sound in sounds
     {

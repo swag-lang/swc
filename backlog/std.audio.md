@@ -315,9 +315,9 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   TTA, TAK, Shorten, MPEG-4 ALS, MLP and TrueHD, Musepack, Windows Media Audio, QOA and Wave64 (`.w64`).
   TrueHD also occurs in the transport streams of std.video.048.
 - Decision: the module reads WavPack, Monkey's Audio and Matroska audio (`.mka`), and leaves the other
-  formats out. `.mka` files are read.
-- Next: read WavPack, then Monkey's Audio.
-- Done when: WavPack and Monkey's Audio files play.
+  formats out. `.mka` and WavPack files are read.
+- Next: read Monkey's Audio.
+- Done when: Monkey's Audio files play.
 - Related: std.audio.025, std.video.048
 
 ### std.audio.035 — Recognize AC-3 and DTS carried in a PCM WAVE file

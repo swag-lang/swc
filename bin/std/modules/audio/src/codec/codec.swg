@@ -61,8 +61,8 @@ public func isPacketEncoding(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2,
-         .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Alac, .Vorbis, .Opus, .PcmDvd:
+    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2, .AdpcmMs,
+         .AdpcmIma, .AdpcmImaQt, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack:
         return true
 
     default: return false
@@ -280,6 +280,9 @@ public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)
     case .Alac:
         fail UnsupportedFormatError{"ALAC packet duration needs the stream configuration"}
 
+    case .WavPack:
+        return WavPack.packetFrameCount(0, packet)
+
     case .Vorbis:
         fail UnsupportedFormatError{"Vorbis packet duration needs the preceding packet and stream configuration"}
 
@@ -301,6 +304,7 @@ public struct PacketDurationProbe
 {
     encoding: SoundFileEncoding
     vorbis:   maybe *void     // The Vorbis stream state, which the module keeps to itself.
+    wavPack:  u32             // Version of the blocks, which a container without it leaves in the packets.
     alac:     Alac.StreamConfig
 }
 
@@ -330,6 +334,8 @@ public impl PacketDurationProbe
             .alac = try Alac.readConfig(config)
         }
 
+        .wavPack = WavPack.configVersion(config)
+
         if encoding != .Vorbis
         {
             return
@@ -354,6 +360,9 @@ public impl PacketDurationProbe
 
         case .Alac:
             return try Alac.packetFrameCount(.alac, packet)
+
+        case .WavPack:
+            return try WavPack.packetFrameCount(.wavPack, packet)
 
         case .Opus:
             let count = Opus.packetFrames(packet)

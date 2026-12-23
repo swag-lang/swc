@@ -19,6 +19,7 @@ struct SceneView
     path:            String
     document:        maybe *ViewerWindow
     reading:         ViewerReadingState
+    linkHistory:     Viewer.History!{LinkVisit}
     readState:       bool
     explorerState:   ExplorerFolderState
     explorerHistory: NavigationHistory
@@ -667,6 +668,7 @@ impl ViewerWorkspace
         else if not view.path.isEmpty()
         {
             document.queueFile(view.path, remember, preserveReading: view.readState, viewerVisit: viewerVisit)
+            document.linkHistory = view.linkHistory
         }
         else
         {
@@ -1017,7 +1019,8 @@ impl ViewerWorkspace
             return
         }
 
-        view.playMode = document.playMode
+        view.playMode    = document.playMode
+        view.linkHistory = document.linkHistory
         view.exploredFolder.clear()
         view.openFolders.clear()
         view.location = document.isLocationViewer() ? document.locationRequest : LocationViewRequest{}

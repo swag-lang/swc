@@ -80,6 +80,7 @@ struct DocumentOutline
     headings:     Array!{DocumentHeading}
     sigSelected:  SigArray!{func||(*Wnd, u64)}
     sigPublished: SigArray!{func||(*DocumentOutline)}     // Emitted after the headings listed changed.
+    sigRead:      SigArray!{func||(*DocumentOutline)}     // Emitted once the headings of a file were read, even when it has none.
 }
 
 impl DocumentOutline
@@ -669,6 +670,7 @@ impl IWnd for DocumentOutline
         .failure = .load.finish(ref headings)
         .loaded  = true
         .publish(headings.toSlice())
+        .sigRead.call(me)
     }
 
     mtd impl onNotifyEvent(evt: *NotifyEvent)

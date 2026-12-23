@@ -347,7 +347,12 @@ the reader is:
   navigation order. An inline row is for one exclusive choice, not unrelated action shortcuts.
 - A section label is always `Gui.SectionLabel` — small spaced semibold capitals in the faint ink —
   whether a component, an application header or a painted list draws it; nobody shapes its own.
-- After `>`, the lens is also the console. A first word that spells a command's canonical name
+- Without a prefix, a command row speaks to the reader: its title and what it is for, never its
+  canonical name. A command the application already lists is not listed again by the document in hand.
+- `>` opens the console, where the real command counts: a row is headed by its canonical name in mono
+  type, then its arguments, and says what it is for. Choices drawn as one control spread over rows,
+  one command to a row. The title still finds the command. The footer names this prefix `console`.
+- In the console, a first word that spells a command's canonical name
   turns the query into a command line: the words that follow are its argument tokens, read by
   `Core.CommandLine.tokenize`. The lens then shows the command, its argument help as a faint note
   under the label, and the window's examples as mono lines. A line that cannot run stays listed

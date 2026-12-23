@@ -127,8 +127,8 @@ private impl Panel
                     func|viewer = me|() { viewer.view.setReaderMode(not viewer.view.isReaderMode()) },
                     checked: .view.isReaderMode(),
                     bindId: "scope.html.readerView")
-        entries.add(texts().ui_Back, .ChevronLeft, func|viewer = me|() { viewer.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.html.back")
-        entries.add(texts().ui_Forward, .ChevronRight, func|viewer = me|() { viewer.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.html.forward")
+        entries.add(texts().ui_Back, .ChevronLeft, func|viewer = me|() { viewer.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.html.back", listed: false)
+        entries.add(texts().ui_Forward, .ChevronRight, func|viewer = me|() { viewer.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.html.forward", listed: false)
         entries.addZoom(.In, .zoomPercent, func|viewer = me, percent = Viewer.zoomTarget(.In, me.zoomPercent)|() { viewer.setZoom(percent) })
         entries.addZoom(.Out, .zoomPercent, func|viewer = me, percent = Viewer.zoomTarget(.Out, me.zoomPercent)|() { viewer.setZoom(percent) })
         entries.addZoom(.Reset, .zoomPercent, func|viewer = me, percent = Viewer.zoomTarget(.Reset, me.zoomPercent)|() { viewer.setZoom(percent) })
@@ -320,6 +320,16 @@ func createViewer(host: Viewer.Host)
     host.setLensSource(func|result|(entries) { result.describeLens(entries) })
 
     host.setLifecycle({isLoading: func|result|()->bool => result.view.isLoading()})
+    if not host.isThumbnail()
+    {
+        var arrival = takeLinkArrival(result.fileName)
+        result.history = #move arrival.htmlHistory
+        if not arrival.section.isEmpty()
+        {
+            discard result.view.navigateToFragment(Format.toString("#%", arrival.section))
+        }
+    }
+
     result.view.sigLinkActivated += func|result|(_, url)
     {
         result.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])

@@ -1125,17 +1125,15 @@ private impl Panel
 
     mtd handleHistoryKey(evt: *const KeyEvent)->bool
     {
+        // Without a place of its own left, the key returns to the document a link came from.
         let direction = Viewer.historyKeyDirection(evt)
-        if direction < 0
+        if not direction or not .history.canGo(direction)
         {
-            .sendCommandEvent("scope.pdf.back")
-        }
-        else if direction > 0
-        {
-            .sendCommandEvent("scope.pdf.forward")
+            return false
         }
 
-        return direction != 0
+        .sendCommandEvent(direction < 0 ? "scope.pdf.back" : "scope.pdf.forward")
+        return true
     }
 
     // Gives the lens the pages and the zoom of the document.
@@ -1222,8 +1220,8 @@ private impl Panel
                                    func|view = me|(args) { view.runExtract(true, args) },
                                    disabled: not .pdfView.pageCount(),
                                    argumentHelp: "Use --path with the destination folder; the JPEG and JPEG 2000 images of the current page are saved there as stored.")
-        entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.pdf.back")
-        entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.pdf.forward")
+        entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.pdf.back", listed: false)
+        entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.pdf.forward", listed: false)
 
         // The page view zooms by factors, far past the shared bounds, so only actual size, the
         // 100 % of the readout, is the shared row; it reads as chosen while the pages show at it.

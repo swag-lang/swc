@@ -2305,6 +2305,12 @@ impl View
         return .findTextOccurrence(text, occurrence)
     }
 
+    // Returns the file or folder a link of this document names, whether it exists or not.
+    //
+    // The result is empty for a fragment of the document itself, for a web address, and for
+    // in-memory content. Resolve a fragment with [[Gui.Markdown.headingOffset]].
+    mtd const localLinkFile(url: string)->String => htmlLocalLinkPath(Path.directoryName(.fileName.toString()) orelse "", url)
+
     // Brings the heading at a source byte offset to the top reading inset without a search mark.
     //
     // Use offsets from [[Gui.Markdown.parseHeadings]]. A distant file-backed heading starts its

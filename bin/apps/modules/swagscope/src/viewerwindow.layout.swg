@@ -662,6 +662,9 @@ impl ViewerWindow
             case KeyEvent as key where window.routeSearchNavigationKey(key):
                 return true
 
+            case MouseEvent as mouse where window.routeHistoryButton(mouse):
+                return true
+
             case MouseEvent as mouse where mouse.kind == .Move or mouse.kind == .Enter:
                 window.notePointer(mouse.surfacePos)
 

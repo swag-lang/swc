@@ -157,6 +157,35 @@ internal func htmlLocalResourceFile(basePath, source: string, resourceRoot: stri
     return Utf8.isValid(path.toSlice()) ? htmlLocalResourcePath(basePath, path.toString(), resourceRoot) : {}
 }
 
+// Returns the normalized path a document link names, whether it exists or not.
+//
+// The result is empty for a fragment of the document itself, for a web address, for a document
+// without a folder, and for a path outside the resource root.
+internal func htmlLocalLinkPath(basePath, url: string, resourceRoot: string = "")->String
+{
+    if not basePath.count or
+       Utf8.contains(url, "://") or
+       Utf8.startsWith(url, "//") or
+       Utf8.startsWith(url, "data:")
+    {
+        return {}
+    }
+
+    let path = url[0 until Math.min(url.count, Utf8.indexOf(url, '#'_rune))]
+    if not path.count
+    {
+        return {}
+    }
+
+    var fileName = htmlLocalResourceFile(basePath, path, resourceRoot)
+    if not fileName.isEmpty()
+    {
+        Path.normalize(ref fileName)
+    }
+
+    return fileName
+}
+
 // Points every relative `url()` of a linked sheet's declaration at the sheet's own folder.
 internal func htmlResolveCssUrls(value: string, origin: HtmlStyleSource)->String
 {

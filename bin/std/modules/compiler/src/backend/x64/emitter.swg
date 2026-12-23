@@ -601,15 +601,17 @@ private impl Emitter
         {
             var cursor: ArgumentCursor
             .hasCalls = true
-            for i in cast(u32, inst.imm)
+            let isWindows = .isWindowsCall(inst)
+            let abi       = isWindows ? abiOf(.Windows) : .abi
+            for i in cast(u32, inst.imm) - (isWindows ? 1 : 0)
             {
-                discard cursor.next(ref .abi, .typeOf(.body.arguments[inst.b + i]))
+                discard cursor.next(ref abi, .typeOf(.body.arguments[inst.b + i]))
             }
 
-            stack = Math.max(stack, cursor.stack)
+            stack = Math.max(stack, abi.shadow / 8 + cursor.stack)
         }
 
-        var size = .hasCalls ? cast(s32, .abi.shadow + stack * 8) : 0
+        var size = .hasCalls ? cast(s32, stack * 8) : 0
         .spillBase = size
         size       += cast(s32, .allocator.spillCount) * 8
 
@@ -1540,6 +1542,16 @@ private impl Emitter
 
         case .Prefetch:
             .asm.rm(0, 0x118, 0, 1, Mem{base: .registerOf(inst.a, R11)})
+
+        case .Breakpoint:
+            if .isNative
+            {
+                .asm.byte(0xCC)
+                break
+            }
+
+            // The debugger of the program would be that of the compiler.
+            .emitStop(.addSite(.Trap, cast(u8, IrTrap.Breakpoint), inst.position))
 
         case .AtomicLoad:
             let target = .intTarget(inst.dst)
@@ -3568,7 +3580,20 @@ private impl Emitter
             .load(R11, inst.a)
         }
 
-        let floats = .passArguments(inst, count)
+        if .isWindowsCall(inst)
+        {
+            // The address of the function goes after the arguments. The call keeps the registers that this
+            // convention keeps, and more.
+            .load(R11, .body.arguments[inst.b + count - 1])
+            let abi = abiOf(.Windows)
+            discard .passArguments(inst, count - 1, ref abi)
+            asm.callOperand(regOperand(R11))
+            .checkPending()
+            .storeResult(inst)
+            return
+        }
+
+        let floats = .passArguments(inst, count, ref .abi)
         if inst.op != .Call and .abi.kind == .SystemV
         {
             // A C function with a variable number of arguments reads the number of float registers there.
@@ -3610,6 +3635,14 @@ private impl Emitter
             .checkPending()
         }
 
+        .storeResult(inst)
+    }
+
+    // Returns whether a call follows the convention of Windows in a program for another system.
+    mtd const isWindowsCall(inst: *const Inst)->bool => inst.op == .CallHost and .module.hosts[inst.a].isWindows
+
+    mtd storeResult(inst: *const Inst)
+    {
         if inst.dst != NoValue
         {
             .storePlace(inst.dst, isFloat(.typeOf(inst.dst)) ? Xmm0 : Rax)
@@ -3669,8 +3702,8 @@ private impl Emitter
         .asm.jumpTo(.NotEqual, .Label, cast(u8, Routine.Unwind))
     }
 
-    // Puts each argument in its place, and returns how many are in float registers.
-    mtd passArguments(inst: *const Inst, count: u32)->u32
+    // Puts each argument in the place that `abi` gives it, and returns how many are in float registers.
+    mtd passArguments(inst: *const Inst, count: u32, abi: *const Abi)->u32
     {
         // The arguments on the stack come first, while every register still holds its value.
         var cursor: ArgumentCursor
@@ -3679,7 +3712,7 @@ private impl Emitter
         {
             let value = .body.arguments[inst.b + i]
             let type  = .typeOf(value)
-            let reg   = cursor.next(ref .abi, type)
+            let reg   = cursor.next(abi, type)
             if reg != NoReg
             {
                 let source = .body.values[value].remat ? NoReg : .regOf(value)
@@ -3691,7 +3724,7 @@ private impl Emitter
                 continue
             }
 
-            let mem = Mem{base: Rsp, disp: cast(s32, .abi.shadow + (cursor.stack - 1) * 8)}
+            let mem = Mem{base: Rsp, disp: cast(s32, abi.shadow + (cursor.stack - 1) * 8)}
             if isFloat(type)
             {
                 .load(.abi.floatScratch, value)
@@ -3712,7 +3745,7 @@ private impl Emitter
         {
             let value   = .body.arguments[inst.b + i]
             let type    = .typeOf(value)
-            let reg     = cursor.next(ref .abi, type)
+            let reg     = cursor.next(abi, type)
             let isRemat = .body.values[value].remat
             if reg == NoReg
             {
@@ -3736,7 +3769,7 @@ private impl Emitter
             }
         }
 
-        return Math.min(cursor.floats, .abi.floatArgCount)
+        return Math.min(cursor.floats, abi.floatArgCount)
     }
 }
 

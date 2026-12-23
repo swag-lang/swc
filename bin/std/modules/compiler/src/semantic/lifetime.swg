@@ -158,7 +158,8 @@ func rejectCopy(body: *Body, type: TypeId, node: NodeId)->Operand
     let culprit = copyDenial(program, type)
     let owner   = program.types.structOf(culprit).symbol
     let isAsked = cast(bool, program.symbols[owner].attributes.flags & .NoCopy)
-    let id      = isAsked ? DiagnosticId.SemaErrCannotCopyNocopy : DiagnosticId.SemaErrCannotCopyOwning
+    let isLent  = cast(bool, program.symbols[owner].attributes.flags & .Signal)
+    let id      = isLent ? DiagnosticId.SemaErrCannotCopySignal : isAsked ? .SemaErrCannotCopyNocopy : .SemaErrCannotCopyOwning
     let name    = program.typeName(type)
     return culprit == type
            ? body.reject(id, node, {"type", name})
@@ -847,7 +848,9 @@ func leavingLocal(body: *Body, value: Operand)->u32
 
     for ref item in body.defers
     {
-        if item.kind == .Statement and item.modifiers != NodeModifier.Fail and mentions(body, item.before + 1, item.body, local.name)
+        if item.kind == .Statement and
+           item.modifiers != NodeModifier.Fail and
+           mentions(body, item.before + 1, item.body, local.name)
         {
             return 0
         }

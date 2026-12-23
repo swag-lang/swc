@@ -136,6 +136,7 @@ private struct Host
     returnType: IrType
     words:      [2] IrType
     isIndirect: bool
+    isWindows:  bool
     firstParam: u32
     paramCount: u32
     signature:  u32
@@ -251,6 +252,7 @@ impl Interpreter
             copy.returnType = host.returnType
             copy.words      = host.words
             copy.isIndirect = host.isIndirect
+            copy.isWindows  = host.isWindows
             copy.firstParam = cast(u32, .paramTypes.count)
             copy.paramCount = cast(u32, host.params.count)
             copy.signature  = decoder.signatureOf(host.returnType, host.params.toSlice())
@@ -526,7 +528,8 @@ private impl Interpreter
             return call.stops ? .HostStopped : .Finished
         }
 
-        let address = host.isIndirect ? cast(*const void, arguments[count - 2]) : host.address
+        let place   = host.isWindows ? count - 1 : count - 2
+        let address = host.isIndirect or host.isWindows ? cast(*const void, arguments[place]) : host.address
         if not address
         {
             return .HostMissing
@@ -537,6 +540,13 @@ private impl Interpreter
         for i in count where params[i] == .I64 and .functionAt(arguments[i]) != NoValue
         {
             return .BadCall
+        }
+
+        if host.isWindows
+        {
+            let isDone = callWindows(address, host.returnType, params[until count - 1], arguments, result)
+            deref result &= maskOf(host.returnType)
+            return isDone ? .Finished : .HostMissing
         }
 
         return callNative(address, host.returnType, host.words, params, arguments, result) ? .Finished : .HostMissing

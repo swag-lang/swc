@@ -1393,3 +1393,19 @@
            }"""
     expectOutput(source, "14\n")
 }
+
+// The value of `opIndexSet` takes the type of its parameter.
+#test
+{
+    let source =
+        """struct Arr!{T} { b: [4] T }
+           impl Arr { mtd opIndex(i: u64)->T => .b[i]
+            mtd opIndexSet(i: u64, v: T) { .b[i] = v }
+            mtd opIndexPtr(i: u64)->*T => ref .b[i] }
+           struct D { a: Arr!{u8}; n: u32 }
+           #main { var d: D; let b = d.n == 0; let i = 1_u64; let j = -1_s32
+            d.a[i] = b ? 7 : 0
+            d.a[0] = j >= 0 and not b ? 1 : 2
+            Swag.print(d.a[0], d.a[1], d.a[2]) }"""
+    expectOutput(source, "270")
+}

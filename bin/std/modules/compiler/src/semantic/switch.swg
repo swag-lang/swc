@@ -58,6 +58,15 @@ func lowerSwitch(body: *Body, node: NodeId)
         }
     }
 
+    // Its sections name the members of an enum without a dot.
+    let opened = body.openEnums.count
+    defer body.openEnums.resize(opened)
+    if body.kindOf(state.value.type) == .Enum
+    {
+        completeType(program, state.value.type)
+        body.openEnums.add(state.value.type)
+    }
+
     state.after = builder.addBlock()
     state.facts = saveFacts(body)
     for i in cases.count
@@ -95,8 +104,8 @@ func lowerSwitch(body: *Body, node: NodeId)
         }
 
         // The tests of the sections follow each other, and jump over the statements.
-        let next = builder.addBlock()
-        let mark = openScope(body)
+        let next      = builder.addBlock()
+        let mark      = openScope(body)
         let isEntered = i != 0 and fallsThrough(body, cases[i - 1])
         let isTested  = state.tests[i] != NoValue
         if isTested
@@ -177,7 +186,9 @@ private func isSwitchable(body: *Body, type: TypeId)->bool
 {
     let kind = body.kindOf(type)
     return TypeTable.isNumeric(kind) or
-           kind == .Enum and not body.isAggregate(type) and body.program.types.storageKind(type) != .Slice or
+           kind == .Enum and
+           not body.isAggregate(type) and
+           body.program.types.storageKind(type) != .Slice or
            kind == .String or
            TypeTable.isDynamic(kind) or
            kind == .Bool or
@@ -254,7 +265,9 @@ private func declaresName(body: *Body, node: NodeId)->bool
 {
     let tree   = body.tree()
     let values = tree.childList(node, Slot.SwitchCaseStmt.Values)
-    return values.count == 1 and tree.kindOf(values[0]) == .SingleVarDecl and tree.child(values[0], Slot.SingleVarDecl.Init) != 0
+    return values.count == 1 and
+           tree.kindOf(values[0]) == .SingleVarDecl and
+           tree.child(values[0], Slot.SingleVarDecl.Init) != 0
 }
 
 // Goes to `entry` when a section matches, or to `next`.
@@ -304,7 +317,9 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
     for label in values
     {
         let other  = builder.addBlock()
-        let isLink = state.value.isValue() and isDynamicPointer(body.program, state.value.type) and namesType(body, state, label)
+        let isLink = state.value.isValue() and
+                     isDynamicPointer(body.program, state.value.type) and
+                     namesType(body, state, label)
         if state.value.isValue() and (isLink or body.kindOf(state.value.type) == .Any)
         {
             matchType(body, state, label, matched, other, constraint != 0, values.count == 1 and not isEntered)
@@ -417,9 +432,9 @@ private func matchType(body: *Body, state: *SwitchState, label: NodeId, matched,
     }
 
     body.locate(label)
-    let isLink  = isDynamicPointer(body.program, state.value.type)
-    let isInfo  = isLink and isDynamicPointer(body.program, found.type)
-    var place   = isLink ? nearPart(body, state.value, found.type, label) : Operand.nothing()
+    let isLink = isDynamicPointer(body.program, state.value.type)
+    let isInfo = isLink and isDynamicPointer(body.program, found.type)
+    var place  = isLink ? nearPart(body, state.value, found.type, label) : Operand.nothing()
     if place.kind == .Nothing
     {
         let held = isLink ? boxWhole(body, state.value, label) : state.value

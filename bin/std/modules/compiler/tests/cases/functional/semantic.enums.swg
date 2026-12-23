@@ -378,3 +378,35 @@
             for ref m in t.methods where m.name == "ping" { Swag.print(cast(F, unwrap m.value)(ref pr)) } }"""
     expectOutput(source, "ping 1 mtd(me: *P)->s32 true true false; pong 2 mtd(me: *const P, a: s32)->s32 true false false; ii 1 mtd(me: *P) true true true; st 0 func() true true; pp 1 mtd(me: *P) true true true; opDrop 1 mtd(me: *P) true true true; 5")
 }
+
+// Inside a `switch` or a `with` on an enum, its members need no dot. The innermost enum comes first.
+#test
+{
+    let source =
+        """enum PF { A, B }
+           enum Q { B, C }
+           func number(value: Q)->s32 => cast(s32, value)
+           #main
+           {
+               let p = PF.B
+               var q = Q.B
+               switch p
+               {
+               case .B:
+                   switch q
+                   {
+                   case .B:
+                       let z = A
+                       Swag.print(number(C), z == .A, number(B))
+                   case .C:
+                       break
+                   }
+
+               case .A:
+                   break
+               }
+
+               with q { Swag.print(number(C)) }
+           }"""
+    expectOutput(source, "1true01")
+}

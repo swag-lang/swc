@@ -119,18 +119,6 @@
 #test
 {
     let source =
-        """#main
-           {
-               Swag.breakpoint()
-           }"""
-    let expected =
-        """3:10 sema_err_not_supported: this intrinsic is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
         """#[Swag.Align(16)]
            struct S { x: s32 }
            #main { Swag.print(#sizeof(S), #alignof(S)) }"""
@@ -167,15 +155,6 @@
            using N
            #main { Swag.print(A) }"""
     expectOutput(source, "3")
-}
-
-#test
-{
-    let source =
-        """#main { Swag.breakpoint() }"""
-    let expected =
-        """1:14 sema_err_not_supported: this intrinsic is not supported yet by this compiler"""
-    expectMessages(source, expected)
 }
 
 #test

@@ -33,7 +33,7 @@ private func traitsOf(op: IrOp)->OpTrait
     case .FuncAddress, .HostAddress:           return .Pure | .Address
     case .Store, .MemCopy, .MemZero:           return .Writes
     case .Call, .CallHost, .CallIndirect:      return .Writes
-    case .Prefetch, .AtomicLoad:               return .Writes
+    case .Prefetch, .Breakpoint, .AtomicLoad:  return .Writes
     case .AtomicStore, .AtomicAdd, .AtomicAnd: return .Writes | .TwoOperands
     case .AtomicOr, .AtomicXor:                return .Writes | .TwoOperands
     case .AtomicExchange, .AtomicCompare:      return .Writes | .TwoOperands
@@ -319,7 +319,7 @@ impl Body
         switch inst.op
         {
         case .Nop, .Const, .GlobalAddress, .FuncAddress,
-             .HostAddress, .Trap, .Call, .CallHost:
+             .HostAddress, .Trap, .Breakpoint, .Call, .CallHost:
             return
 
         case .Jump:
@@ -728,7 +728,7 @@ private impl Body
                 .values[.arguments[inst.b + i]].uses += 1
             }
 
-        case .Trap:
+        case .Trap, .Breakpoint:
             copy.dst = NoValue
 
         case .Const:
@@ -1013,7 +1013,8 @@ private impl Body
     {
         switch inst.op
         {
-        case .Nop, .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress, .Jump, .Trap:
+        case .Nop, .Const, .SlotAddress, .GlobalAddress,
+             .FuncAddress, .HostAddress, .Jump, .Trap, .Breakpoint:
             return
 
         case .Branch:
@@ -2284,20 +2285,11 @@ private impl Body
     {
         switch inst.op
         {
-        case .Select, .Branch:
-            return inst.form == .SameFlags
-
-        case .Copy, .ExtendU, .ExtendS, .Truncate:
-            return true
-
-        case .Load, .Store:
-            return fits32(.addresses[inst.c].disp)
-
-        case .Nop:
-            return not (inst.flags & .Vector)
-
-        default:
-            return (inst.flags & .Fused) == .Fused
+        case .Select, .Branch: return inst.form == .SameFlags
+        case .Copy, .ExtendU, .ExtendS, .Truncate: return true
+        case .Load, .Store:    return fits32(.addresses[inst.c].disp)
+        case .Nop:             return not (inst.flags & .Vector)
+        default:               return (inst.flags & .Fused) == .Fused
         }
     }
 
@@ -2392,12 +2384,12 @@ private impl Body
 
         .values[compare.a].uses = 0
         .values[compare.a].defs = 0
-        compare.a     = mask.a
-        compare.b     = mask.b
-        compare.imm   = mask.imm
-        compare.form  = .Mask
-        compare.flags = (compare.flags & ~InstFlags.ImmB) | (mask.flags & .ImmB)
-        deref mask    = Inst{op: .Nop, dst: NoValue}
+        compare.a               = mask.a
+        compare.b               = mask.b
+        compare.imm             = mask.imm
+        compare.form            = .Mask
+        compare.flags           = (compare.flags & ~InstFlags.ImmB) | (mask.flags & .ImmB)
+        deref mask              = Inst{op: .Nop, dst: NoValue}
         if user != index and .followsShift(compare, user, first)
         {
             .release(compare.a)
@@ -2481,10 +2473,10 @@ private impl Body
 
         .values[compare.a].uses = 0
         .values[compare.a].defs = 0
-        compare.a     = NoValue
-        compare.c     = load.c
-        compare.flags |= .MemA
-        deref load    = Inst{op: .Nop, dst: NoValue}
+        compare.a               = NoValue
+        compare.c               = load.c
+        compare.flags           |= .MemA
+        deref load              = Inst{op: .Nop, dst: NoValue}
     }
 
     mtd removeUnused()

@@ -648,6 +648,15 @@ func lowerAssignment(body: *Body, node: NodeId)
         return
     }
 
+    let kind     = tree.kindOf(insideParens(tree, right))
+    let isLambda = kind == .FunctionExpr or kind == .ClosureExpr
+    if isLambda and
+       modifiers == 0 and
+       setSpecial(body, target, Operand.nothing(), plainOperator(operator), node, right)
+    {
+        return
+    }
+
     let value = evaluateValue(body, right, target.type)
     body.locate(node)
     lowerCompound(body, plainOperator(operator), modifiers, target, value, node, left, right)

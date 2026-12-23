@@ -299,11 +299,11 @@ private impl ValueNumbering
     {
         switch op
         {
-        case .Const:          return imm <= 1
-        case .And:            return .facts[a].isBool or .facts[b].isBool
-        case .Or, .Xor:       return .facts[a].isBool and .facts[b].isBool
-        case .ExtendU:        return .facts[a].isBool
-        default:              return traitsOf(op) & .Compares != .Zero
+        case .Const:    return imm <= 1
+        case .And:      return .facts[a].isBool or .facts[b].isBool
+        case .Or, .Xor: return .facts[a].isBool and .facts[b].isBool
+        case .ExtendU:  return .facts[a].isBool
+        default:        return traitsOf(op) & .Compares != .Zero
         }
     }
 
@@ -471,7 +471,7 @@ private impl ValueNumbering
             // Another thread can change the memory: what follows reads it again.
             .visitCall(inst)
 
-        case .Jump, .Return, .Trap, .Prefetch:
+        case .Jump, .Return, .Trap, .Prefetch, .Breakpoint:
             .emit(deref inst)
 
         default:

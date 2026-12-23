@@ -18,16 +18,16 @@ private const ResultLimit = 64_u64 * 1024 * 1024
 // Holds the part of the program that one evaluation runs.
 private struct Image
 {
-    module:   IrModule        // Functions it needs, and the addresses in the data that they reach
-    sources:  Array!{u32}     // Function of the program each one comes from
-    versions: Array!{u64}     // Version of each one when it was copied
+    module:   IrModule                 // Functions it needs, and the addresses in the data that they reach
+    sources:  Array!{u32}              // Function of the program each one comes from
+    versions: Array!{u64}              // Version of each one when it was copied
     places:   HashTable!{u32, u32}     // Place of each function of the program
-    reached:  ReachedData     // Data that the functions reach
-    place:    u64             // Where the first function writes the result
-    size:     u64             // Bytes of its data, with the result
-    dataSize: u64             // Bytes of the module data that belong to the program
-    isPlain:  bool            // The result holds no address of a function
-    stopped:  Array!{bool}     // Tells the functions only the data refers to, which need one that is being written
+    reached:  ReachedData              // Data that the functions reach
+    place:    u64                      // Where the first function writes the result
+    size:     u64                      // Bytes of its data, with the result
+    dataSize: u64                      // Bytes of the module data that belong to the program
+    isPlain:  bool                     // The result holds no address of a function
+    stopped:  Array!{bool}             // Tells the functions only the data refers to, which need one that is being written
 }
 
 private impl Image
@@ -128,6 +128,7 @@ func openConstant(outer: *Body)->Body
         body.locals.add(copy)
     }
 
+    body.openEnums  = outer.openEnums
     body.outerCount = body.locals.count
     body.scopeStart = body.outerCount
     return body
@@ -669,6 +670,7 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->O
         case .InvalidCast:  reason = "a dynamic cast does not match the concrete type"
         case .Domain:       reason = "an argument is outside the domain of a mathematical function"
         case .WrongCase:    reason = "it reads a tagged union as another case than the active one"
+        case .Breakpoint:   reason = "it reaches a breakpoint"
         }
 
     case .OutOfBudget:

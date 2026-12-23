@@ -34,6 +34,16 @@ impl ConditionWriter
     {
         const Ops: [6] IrOp = [.Eq, .Ne, .LtS, .LeS, .LtU, .LeU]
         const Floats: [4] IrOp = [.EqF, .NeF, .LtF, .LeF]
+        if .next(4) == 0
+        {
+            // Tests bits, or one bit against itself.
+            let bits  = .next(2) ? .b.constant(.type, 1_u64 << .next(9)) : .operand()
+            let part  = .b.binary(.And, .type, .operand(), bits)
+            let other = .next(3) ? .b.constant(.type, 0) : bits
+            .truths.add(.b.compare(.next(2) ? .Eq : .Ne, .type, part, other))
+            return
+        }
+
         if .next(6)
         {
             .truths.add(.b.compare(Ops[.next(6)], .type, .operand(), .operand()))
@@ -54,7 +64,18 @@ impl ConditionWriter
         case 0:  .compare()
         case 1:  .b.copy(.variable(), .b.binary(.Add, .type, .variable(), .variable()))
         case 2:  .b.store(.type, .memory, .variable(), cast(u64, .next(3)) * 8)
-        case 3:  .b.copy(.variable(), .variable())
+        case 3:
+            if .next(2)
+            {
+                .b.copy(.variable(), .variable())
+                return
+            }
+
+            // The machine cuts the count by itself, for the widths it has.
+            const Shifts: [3] IrOp = [.Shl, .ShrS, .ShrU]
+            let limit = .b.constant(.type, .type == .I64 ? 63 : .type == .I32 ? 31 : 7)
+            .b.copy(.variable(), .b.binary(Shifts[.next(3)], .type, .operand(), .b.binary(.And, .type, .variable(), limit)))
+
         case 4:
             if .type != .I8 and .next(2)
             {
@@ -98,7 +119,7 @@ impl ConditionWriter
         }
 
         .compare()
-        for 24
+        for 30
         {
             .statement()
         }

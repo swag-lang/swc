@@ -253,12 +253,6 @@ private impl Allocator
                 return (1_u32 << Rax) | (1_u32 << Rdx)
             }
 
-        case .Shl, .ShrS, .ShrU:
-            if not (inst.flags & .ImmB)
-            {
-                return 1_u32 << Rcx
-            }
-
         case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:
             return inst.dst == NoValue ? 0 : 1_u32 << Rax
 
@@ -535,10 +529,6 @@ private impl Allocator
 
         case .Shl, .ShrS, .ShrU:
             .intervals[inst.dst].hintValue = inst.a
-            if not (inst.flags & .ImmB)
-            {
-                .intervals[inst.b].hintReg = Rcx
-            }
 
         default:
             break

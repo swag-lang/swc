@@ -109,6 +109,7 @@ enum InstForm: u8
     MulAdd        // `a * c + b`, rounded once; with flag `MemB`, `c` is an address
     MulSub        // `a * c - b`
     NegMulAdd     // `b - a * c`
+    Mask          // `Eq` and `Ne`: compares `a & b` with zero
     SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
 }
 
@@ -1210,6 +1211,11 @@ private impl Body
 
         if not .foldImmediate(inst)
         {
+            if inst.op == .Shl or inst.op == .ShrS or inst.op == .ShrU
+            {
+                .dropCountMask(inst)
+            }
+
             if inst.op == .Add and inst.type == .I64
             {
                 .foldSum(inst)
@@ -1276,6 +1282,27 @@ private impl Body
         {
             inst.flags = .Zero
         }
+    }
+
+    // Takes the count of a shift before it was cut to the bits that the machine reads.
+    mtd dropCountMask(inst: *Inst)
+    {
+        let def   = .onlyDef(inst.b)
+        let count = inst.type == .I64 ? 63_u64 : 31
+        if not def or
+           def.op != .And or
+           not (def.flags & .ImmB) or
+           (def.imm & count) != count or
+           (inst.type != .I32 and inst.type != .I64) or
+           not .isStable(def.a, .values[inst.b].lastDef)
+        {
+            return
+        }
+
+        let source = def.a
+        .values[source].uses += 1
+        .release(inst.b)
+        inst.b = source
     }
 
     // Computes an operation on two constants.
@@ -1988,11 +2015,16 @@ private impl Body
                     if (inst.flags & .Fused) and inst.form == .None
                     {
                         .foldFirstLoad(inst.c, i, block.first)
+                        .foldMask(inst.c, i, block.first)
                     }
                 }
                 else if (traits(inst.op) & .Compare) and not (inst.flags & .Fused)
                 {
                     .shareCompare(i, block.end)
+                    if not (inst.flags & .Fused)
+                    {
+                        .foldMask(i, i, block.first)
+                    }
                 }
             }
         }
@@ -2105,7 +2137,7 @@ private impl Body
     }
 
     // Returns whether the code of `inst` leaves the flags of the machine alone.
-    mtd const keepsFlags(inst: *const Inst)->bool
+    internal mtd const keepsFlags(inst: *const Inst)->bool
     {
         switch inst.op
         {
@@ -2150,6 +2182,73 @@ private impl Body
         }
 
         return false
+    }
+
+    // Makes a comparison of `x & y` with zero test the bits itself.
+    //
+    // The instruction at `user` holds the comparison `index`, in the block that starts at `first`.
+    mtd foldMask(index, user, first: u32)
+    {
+        const MaxDistance = 32_u32
+
+        let compare = ref .insts[index]
+        if (compare.op != .Eq and compare.op != .Ne) or
+           (compare.flags & (.ImmB | .MemA | .MemB)) != .ImmB or
+           compare.form != .None
+        {
+            return
+        }
+
+        let mask = .onlyDef(compare.a)
+        if compare.imm
+        {
+            // `x & 4 == 4` is `x & 4 != 0`.
+            if not mask or
+               mask.op != .And or
+               not (mask.flags & .ImmB) or
+               mask.imm != compare.imm or
+               not Math.isPowerOf2(zeroExtend(compare.type, compare.imm))
+            {
+                return
+            }
+
+            compare.op  = compare.op == .Eq ? .Ne : .Eq
+            compare.imm = 0
+        }
+
+        if .values[compare.a].uses != 1
+        {
+            return
+        }
+
+        let at   = .values[compare.a].lastDef - 1
+        if not mask or
+           mask.op != .And or
+           mask.type != compare.type or
+           mask.flags & .MemB or
+           at < first or
+           at > user or
+           user - at > MaxDistance
+        {
+            return
+        }
+
+        for i in at + 1 until user
+        {
+            if .changesOperand(ref .insts[i], mask)
+            {
+                return
+            }
+        }
+
+        .values[compare.a].uses = 0
+        .values[compare.a].defs = 0
+        compare.a     = mask.a
+        compare.b     = mask.b
+        compare.imm   = mask.imm
+        compare.form  = .Mask
+        compare.flags = (compare.flags & ~InstFlags.ImmB) | (mask.flags & .ImmB)
+        deref mask    = Inst{op: .Nop, dst: NoValue}
     }
 
     // Reads the first operand of a comparison of integers from memory.
@@ -2236,6 +2335,13 @@ private impl Body
             {
                 .pending.add(cast(u32, i))
             }
+            else if inst.op == .And or inst.op == .Or or inst.op == .Xor
+            {
+                if inst.type != .I32 and inst.type != .I64
+                {
+                    .pending.add(cast(u32, i))
+                }
+            }
             else if .leavesDirt(inst)
             {
                 .values[inst.dst].dirty = true
@@ -2249,12 +2355,27 @@ private impl Body
             for at in .pending
             {
                 let inst = ref .insts[at]
-                if .values[inst.a].dirty and not .values[inst.dst].dirty
+                if not .values[inst.dst].dirty and .keepsDirt(inst)
                 {
                     .values[inst.dst].dirty = true
                     changed = true
                 }
             }
+        }
+    }
+
+    // Returns whether a copy or an operation bit by bit gives what its operands have above the type.
+    mtd const keepsDirt(inst: *const Inst)->bool
+    {
+        let isFirst  = .values[inst.a].dirty
+        let isSecond = inst.flags & .ImmB ? cast #bit(s64, inst.imm) < 0
+                       : inst.flags & .MemB ? true
+                       : inst.b != NoValue and .values[inst.b].dirty
+        switch inst.op
+        {
+        case .Copy: return isFirst
+        case .And:  return isFirst and isSecond
+        default:    return isFirst or isSecond
         }
     }
 

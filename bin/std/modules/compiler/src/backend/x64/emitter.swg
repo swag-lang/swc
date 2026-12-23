@@ -128,6 +128,9 @@ struct Emitter
         spillBase: s32
         incoming:  s32     // Offset of the first stack argument of the function
         flags:     FlagTest     // What the last comparison written left in the flags
+        zeroReg:   Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
+        zeroEnd:   u32
+        zeroSize:  u8
     }
 }
 
@@ -410,6 +413,7 @@ private impl Emitter
             }
 
             .labels[i] = .asm.size()
+            .zeroEnd   = 0
             for k in block.first until block.end
             {
                 .noteLine(.body.insts[k].position)
@@ -1057,7 +1061,47 @@ private impl Emitter
 // Instructions.
 private impl Emitter
 {
+    // Writes `inst`, and keeps track of what the zero flag tells.
     mtd emitInst(inst: *const Inst, at: u32)
+    {
+        let isKnown = .zeroEnd == .asm.size()
+        .writeInst(inst, at)
+        if isKnown and .zeroEnd != .asm.size() and (.body.keepsFlags(inst) or .isLea(inst))
+        {
+            let isLost = inst.dst != NoValue and .allocator.places[inst.dst] == .zeroReg
+            .zeroEnd = isLost ? 0_u32 : .asm.size()
+        }
+    }
+
+    // Returns whether [[emitAlu]] writes the sum `inst` as an address, which leaves the flags alone.
+    mtd const isLea(inst: *const Inst)->bool
+    {
+        if inst.op != .Add or not (inst.flags & .ImmB)
+        {
+            return false
+        }
+
+        let dst  = .regOf(inst.dst)
+        let left = .regOf(inst.a)
+        return dst != NoReg and left != NoReg and dst != left
+    }
+
+    // States that the instruction just written, over 32 or 64 bits, set the zero flag as `reg` is.
+    mtd noteZeroFlag(reg: Reg, wide: bool)
+    {
+        .zeroReg  = reg
+        .zeroSize = wide ? 3 : 2
+        .zeroEnd  = .asm.size()
+    }
+
+    // Returns whether the zero flag tells whether `value`, which `reg` holds, is zero.
+    mtd const hasZeroFlag(value: u32, reg: Reg)->bool
+    {
+        let size = sizeLog2(.typeOf(value))
+        return .zeroEnd == .asm.size() and .zeroReg == reg and (size == .zeroSize or (size < 2 and .zeroSize == 2 and not .body.values[value].dirty))
+    }
+
+    mtd writeInst(inst: *const Inst, at: u32)
     {
         if inst.op == .Nop
         {
@@ -1421,6 +1465,7 @@ private impl Emitter
             if same
             {
                 .asm.aluImm(what, wide, .placeOperand(place), imm)
+                .noteZeroFlag(dst, wide)
                 return
             }
 
@@ -1439,6 +1484,7 @@ private impl Emitter
             {
                 .load(target, inst.a)
                 .asm.aluImm(what, wide, regOperand(target), imm)
+                .noteZeroFlag(target, wide)
             }
 
             .storePlace(inst.dst, target)
@@ -1455,6 +1501,7 @@ private impl Emitter
         if dst != NoReg and right.reg == dst and what != .Sub and not same
         {
             .asm.alu(what, wide, dst, .source(inst.a, R11))
+            .noteZeroFlag(dst, wide)
             return
         }
 
@@ -1467,6 +1514,7 @@ private impl Emitter
         let target = dst != NoReg and (same or not reads(right, dst)) ? dst : R10
         .load(target, inst.a)
         .asm.alu(what, wide, target, right)
+        .noteZeroFlag(target, wide)
         .storePlace(inst.dst, target)
     }
 
@@ -1546,16 +1594,18 @@ private impl Emitter
             return
         }
 
-        // The count goes in cl once nothing else is to be read there.
-        let count  = .body.values[inst.b].remat ? NoReg : .regOf(inst.b)
-        let target = dst == NoReg or dst == Rcx or dst == count ? R10 : dst
-        .loadShifted(target, inst, what)
-        if count != Rcx
+        let count  = .registerOf(inst.b, R11)
+        let target = .intTarget(inst.dst)
+        if what != .Shl and (inst.type == .I8 or inst.type == .I16)
         {
-            .load(Rcx, inst.b)
+            .loadShifted(R10, inst, what)
+            .asm.shiftBy(what, wide, target, regOperand(R10), count)
+        }
+        else
+        {
+            .asm.shiftBy(what, wide, target, .source(inst.a, R10), count)
         }
 
-        .asm.shiftCl(what, wide, regOperand(target))
         .storePlace(inst.dst, target)
     }
 
@@ -1956,14 +2006,26 @@ private impl Emitter
         if inst.flags & .ImmB
         {
             let imm = cast(s32, cast #bit(s64, inst.imm))
-            if not imm and left.reg != NoReg
+            if inst.form == .Mask
             {
-                .asm.testSelf(size, left.reg)
+                .asm.testImm(size, .registerOf(inst.a, R10), imm)
+            }
+            else if not imm and left.reg != NoReg
+            {
+                let isEquality = inst.op == .Eq or inst.op == .Ne
+                if not isEquality or not .hasZeroFlag(inst.a, left.reg)
+                {
+                    .asm.testSelf(size, left.reg)
+                }
             }
             else
             {
                 .asm.compareImm(size, left, imm)
             }
+        }
+        else if inst.form == .Mask
+        {
+            .asm.testBoth(size, .registerOf(inst.a, R10), .registerOf(inst.b, R11))
         }
         else if inst.flags & .MemA
         {
@@ -2067,7 +2129,10 @@ private impl Emitter
             let value = .source(inst.c, R10)
             if value.reg != NoReg
             {
-                .asm.testSelf(0, value.reg)
+                if not .hasZeroFlag(inst.c, value.reg)
+                {
+                    .asm.testSelf(0, value.reg)
+                }
             }
             else
             {

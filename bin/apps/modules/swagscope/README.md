@@ -423,6 +423,8 @@ are also available.
   actions and external links never execute or fetch resources.
   Read Speaker Notes in the lens opens the slide's text notes separately, retaining emphasis
   in a theme-aware reading flow. Notes-page counters, thumbnails, dates and footers stay out.
+  Shared search covers the whole deck, as in `Presentation`; the series and
+  values of a chart are found in the text mode.
 - `OpenDocument Drawing` opens `.odg` packages and `.fodg` flat XML pages in the fitted canvas.
   Positioned text frames, rectangles, whole and partial ellipses, lines, straight, curved and
   multi-segment connectors, polygons, open and curved paths, custom shapes with a saved path and
@@ -455,7 +457,10 @@ are also available.
   Read Speaker Notes in the lens opens the current slide's text notes
   with emphasis and the normal slide navigation; empty notes are stated explicitly. Notes are
   capped at 1 MiB per slide and share the deck's text budget. Notes-page thumbnails, counters,
-  dates and footers stay out. Animation, unsupported chart families, advanced drawings, embedded
+  dates and footers stay out. Shared search covers the text of every slide, tables and chart
+  labels included, in the current reading mode, so speaker notes are found while they are the text
+  being read. A match opens its slide and is marked there. Words inside a picture and its
+  description are not searched. Animation, unsupported chart families, advanced drawings, embedded
   media and exact font reproduction remain unsupported; actions and external relationships never
   run.
 - `Table` reads CSV, TSV, and tabular `.tab` files into a virtual multi-column list. It detects

@@ -20,15 +20,21 @@ enum UnitRole
 // What the index needs to know about one picture, in terms every codec shares.
 struct PictureHeader
 {
-    order:          s64      // Display order within its group.
-    startsGroup:    bool     // The order of this picture and the next ones starts over.
-    isSync:         bool     // It decodes without any other picture, and so does what follows it on screen.
-    isClosed:       bool     // No picture after this sync picture refers to one before it.
-    startsSequence: bool     // What precedes this sync picture belongs to another sequence.
-    crossesSync:    bool     // Its references can precede the last sync picture when it is shown before it.
-    isHidden:       bool     // It is decoded and never shown.
-    isWhole:        bool     // The unit that described it holds its first block.
-    needsField:     bool     // One of its two fields has not been read.
+    order:           s64      // Display order within its group.
+    startsGroup:     bool     // The order of this picture and the next ones starts over.
+    isSync:          bool     // It decodes without any other picture, and so does what follows it on screen.
+    isClosed:        bool     // No picture after this sync picture refers to one before it.
+    startsSequence:  bool     // What precedes this sync picture belongs to another sequence.
+    changesSequence: bool     // It has other parameters than the pictures of the index.
+    isReference:     bool     // Other H.264 pictures can predict from it.
+    crossesSync:     bool     // Its references can precede the last sync picture when it is shown before it.
+    isHidden:        bool     // It is decoded and never shown.
+    isWhole:         bool     // The unit that described it holds its first block.
+    needsField:      bool     // One of its two fields has not been read.
+    startsRefresh:   bool     // A gradual refresh starts here: a decode can too, and shows what follows its end.
+    isExact:         bool     // That refresh gives what a decode from the start would.
+    isDelayed:       bool     // It is shown just before the next picture with this mark, and `order` is its rank in the file.
+    endsRefresh:     bool     // The refresh started by an earlier picture ends here.
 }
 
 // Recognizes the pictures of one codec in its coded units.
@@ -38,8 +44,11 @@ interface IPictureParser
     // it returns `UnitRole.Picture`. `sample` is the index the next picture will get.
     mtd readUnit(unit: *const CodedUnit, sample: u32, current, next: *PictureHeader)->UnitRole fail
 
-    // Records that the picture described by `picture` enters the index.
-    mtd acceptPicture(picture: *const PictureHeader) fail
+    // Adds the closed captions that a unit holds to `captions`.
+    mtd readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+
+    // Records that the picture described last enters the index.
+    mtd acceptPicture()
 
     // Forgets the pictures read so far: the next one does not continue them.
     mtd restart()
@@ -53,6 +62,9 @@ interface IPictureParser
     // Configures the decoder with the indexed pictures.
     mtd openStream(stream: *PictureStream, frames: #move Array!{SampleEntry}) fail
 }
+
+// Added to the order of a delayed picture until the next one gives it a place, past any other order.
+private const DelayedOrder = 1_s64 << 40
 
 // The presentation time stated by the PES packet that starts at an elementary stream offset.
 struct UnitTime
@@ -90,6 +102,20 @@ struct PictureIndex
     lastSync:  PictureHeader
     group:     u32
     dropped:   u64     // Pictures left out because they could not be decoded.
+    captions:  maybe *Subtitle.CaptionData     // Takes the closed captions of the pictures, when they are wanted.
+    leftOut:   u32     // Reference pictures among them since the last one of the index, after its sync picture.
+
+    delayed: u64 = Swag.U64.Max     // The last picture whose place on screen depends on one to come.
+    stored:  s64     // Rank in the file of the last picture, for the codecs that have some.
+
+    // The gradual refreshes a decode can start from. The last one can still be in progress, and the
+    // stream has nothing right to show before its end when a decode has to start there.
+    refreshes:    Array!{H264.RefreshPoint}
+    isRefreshing: bool
+    opensRefresh: bool
+    hidesEarly:   bool     // Pictures shown before this one of the group are hidden.
+    firstShown:   s64
+    firstGroup:   u32
 }
 
 impl PictureIndex
@@ -102,6 +128,21 @@ impl PictureIndex
         while .splitter.next(ref input, ref unit)
         {
             try .readUnit(ref unit)
+        }
+    }
+
+    // Takes the next elementary stream bytes, which `source` holds at `offset`.
+    mtd acceptStored(source: *ByteSource, offset, size: u64) fail
+    {
+        try source.seek(offset)
+        var left = size
+        while left
+        {
+            let bytes = try source.peek(1)
+            let count = Math.min(left, bytes.count)
+            try .accept(bytes[until count])
+            try source.skip(count)
+            left -= count
         }
     }
 
@@ -130,9 +171,11 @@ impl PictureIndex
             }
         }
 
+        .placeDelayed(.stored)
         .hasUnits   = false
         .hasPicture = false
         .needsSync  = true
+        .dropRefresh()
         discard .takeTimes(.splitter.position)
         .parser!.restart()
     }
@@ -152,6 +195,12 @@ impl PictureIndex
             .hasUnits = true
             .start    = unit.start
             .code     = unit.code()
+        }
+
+        if let captions = .captions
+        {
+            captions.picture = cast(u32, .frames.count)
+            .parser.readCaptions(unit, captions)
         }
 
         if unit.payload + unit.size - .start > MaxAnnexAccessUnit
@@ -202,12 +251,31 @@ impl PictureIndex
     {
         let size    = end - .start
         let timing  = .takeTimes(.code)
-        let picture = .header
+        var picture = .header
         let start   = .start
         .hasPicture = false
         .hasUnits   = false
 
-        if .needsSync and not (picture.isSync and picture.isWhole)
+        // The captions of a picture that is left out go with it.
+        defer
+        {
+            if let captions = .captions
+            {
+                captions.keepPictures(.frames.count)
+            }
+        }
+
+        // A picture shown at once takes the place before its own in the file.
+        .stored = picture.isDelayed ? picture.order : picture.order + 1
+
+        // Nothing indexed so far is a reference for it.
+        if picture.changesSequence and not .needsSync
+        {
+            .needsSync = true
+            .dropRefresh()
+        }
+
+        if .needsSync and not ((picture.isSync or picture.startsRefresh) and picture.isWhole)
         {
             .dropped += 1
             return
@@ -226,7 +294,14 @@ impl PictureIndex
             fail UnsupportedFormatError{"video stream exceeds 1048576 pictures"}
         }
 
+        if picture.isDelayed
+        {
+            .placeDelayed(picture.order - 1)
+            picture.order += DelayedOrder
+        }
+
         let startsSequence = .needsSync or picture.startsSequence
+        let opensRefresh   = .needsSync and not picture.isSync
         if picture.startsGroup or (.needsSync and .frames.count)
         {
             .group += 1
@@ -238,11 +313,18 @@ impl PictureIndex
             .lastSync = picture
             .lastSync.startsSequence = startsSequence
         }
+        else if opensRefresh
+        {
+            // What precedes its end is hidden, so nothing shown can cross it.
+            .lastSync = picture
+            .lastSync.isClosed = true
+        }
         else if picture.crossesSync and not .lastSync.isClosed and picture.order < .lastSync.order
         {
             // Its references went with whatever preceded the sync picture.
             if .lastSync.startsSequence
             {
+                .leftOut += picture.isReference ? 1 : 0
                 .dropped += 1
                 return
             }
@@ -250,16 +332,145 @@ impl PictureIndex
             crosses = true
         }
 
-        try .parser!.acceptPicture(ref picture)
+        if picture.isDelayed
+        {
+            .delayed = .timings.count
+        }
+
+        .parser!.acceptPicture()
+        .followRefresh(ref picture, opensRefresh)
         .needsSync = false
         .frames.add({
             offset: start,
             size: size,
             presentationTime: timing.time.ticks,
-            isSync: picture.isSync,
-            startsSequence: picture.isSync and startsSequence and .frames.count != 0,
-            needsBeforeSync: crosses})
-        .timings.add({picture.order, .group, timing.time.epoch, timing.isStated, picture.isHidden})
+            isSync: picture.isSync or (opensRefresh and .frames.isEmpty()),
+            startsSequence: (picture.isSync or opensRefresh) and startsSequence and .frames.count != 0,
+            needsBeforeSync: crosses,
+            leftOutBefore: picture.isSync or opensRefresh ? 0 : .leftOut})
+        .leftOut = 0
+        .timings.add({picture.order, .group, timing.time.epoch, timing.isStated, picture.isHidden or .isHiddenEarly(ref picture)})
+    }
+
+    // Gives the last delayed picture its place on screen.
+    private mtd placeDelayed(order: s64)
+    {
+        if .delayed == Swag.U64.Max
+        {
+            return
+        }
+
+        let timing = ref .timings[.delayed]
+        if .lastSync.order == timing.order
+        {
+            .lastSync.order = order
+        }
+
+        timing.order = order
+        .delayed     = Swag.U64.Max
+    }
+
+    // Follows the gradual refreshes up to `picture`, the next one of the index. `opensRefresh` says
+    // that a decode has to start at it.
+    private mtd followRefresh(picture: *const PictureHeader, opensRefresh: bool)
+    {
+        let sample = cast(u32, .frames.count)
+        if .isRefreshing and (picture.isSync or picture.endsRefresh or opensRefresh)
+        {
+            .completeRefresh(sample, picture.order, isShown: not opensRefresh)
+        }
+
+        if picture.isSync or not picture.startsRefresh or .isRefreshing
+        {
+            return
+        }
+
+        // A refresh that only comes close to the original is no use to a seek, which has better
+        // places to start from.
+        if opensRefresh or picture.isExact
+        {
+            .refreshes.add({sample: sample, ready: sample})
+            .isRefreshing = true
+            .opensRefresh = opensRefresh
+        }
+    }
+
+    // Ends the refresh in progress with picture `sample`, and hides what is shown before when it was
+    // the place where a decode had to start. `isShown` tells that this picture is right itself.
+    private mtd completeRefresh(sample: u32, order: s64, isShown: bool)
+    {
+        let refresh = ref .refreshes[.refreshes.count - 1]
+        refresh.ready = sample
+        .isRefreshing = false
+        if not .opensRefresh
+        {
+            return
+        }
+
+        .opensRefresh = false
+        for index in refresh.sample until sample where .timings[index].group != .group or .timings[index].order < order or not isShown
+        {
+            .timings[index].isHidden = true
+        }
+
+        .hidesEarly = isShown
+        .firstShown = order
+        .firstGroup = .group
+    }
+
+    private mtd const isHiddenEarly(picture: *const PictureHeader)->bool => .hidesEarly and .group == .firstGroup and picture.order < .firstShown
+
+    // Forgets the refresh that lost bytes interrupt. The pictures of one that a decode had to start
+    // with stay hidden up to the next place it can start from.
+    private mtd dropRefresh()
+    {
+        if .isRefreshing and not .opensRefresh
+        {
+            discard .refreshes.popBack()
+            .isRefreshing = false
+        }
+    }
+
+    // Ends the index: the last refresh can lack its end. Returns false when no picture is left.
+    mtd finish()->bool
+    {
+        .placeDelayed(.stored)
+        if .isRefreshing
+        {
+            let refresh = .refreshes.popBack()
+            .isRefreshing = false
+            if .opensRefresh
+            {
+                .dropped += .frames.count - refresh.sample
+                .frames.resize(refresh.sample)
+                .timings.resize(refresh.sample)
+            }
+        }
+
+        return not .frames.isEmpty()
+    }
+
+    // Configures the decoder with the pictures of the index.
+    mtd openStream(stream: *PictureStream) fail
+    {
+        stream.avc.refreshes = #move .refreshes
+        try .parser!.openStream(stream, #move .frames)
+    }
+
+    // Ends the index of a part of a stream, whose last picture can be cut.
+    mtd leaveOutLast()
+    {
+        if not .finish()
+        {
+            return
+        }
+
+        discard .frames.popBack()
+        discard .timings.popBack()
+        while not .refreshes.isEmpty() and .refreshes.back().ready >= .frames.count
+        {
+            discard .refreshes.popBack()
+        }
     }
 
     // Leaves out the last group of a stream that goes on, whose pictures are not all there.
@@ -278,9 +489,38 @@ impl PictureIndex
             }
         }
 
+        // A stream refreshed little by little can have no other sync picture.
+        if not .refreshes.isEmpty() and .isCut(.refreshes.back().ready)
+        {
+            count = Math.max(count, cast(u64, .refreshes.back().ready))
+        }
+
         .frames.resize(count)
         .timings.resize(count)
+        while not .refreshes.isEmpty() and .refreshes.back().ready >= count
+        {
+            discard .refreshes.popBack()
+        }
+
         return count != 0
+    }
+
+    // Reports whether every picture stored before `sample` is shown before the ones stored after it.
+    private mtd const isCut(sample: u32)->bool
+    {
+        let group = .timings[sample].group
+        var last  = Swag.S64.Min
+        for ref timing in .timings[until sample] where timing.group == group
+        {
+            last = Math.max(last, timing.order)
+        }
+
+        for ref timing in .timings[sample until .timings.count] where timing.group == group and timing.order < last
+        {
+            return false
+        }
+
+        return true
     }
 
     // Completes the times on their own clocks and tells the program clock what they cover.
@@ -326,13 +566,46 @@ impl PictureIndex
         return rate.isValid() ? cast(s64, ClockRate) * rate.denominator() / rate.numerator() : cast(s64, ClockRate) / 25
     }
 
-    // Moves every picture to the timeline all tracks share.
-    mtd resolveTimes(clock: *const ProgramClock)
+    // Returns when each picture is shown, in seconds, or a negative time for one that is not. The
+    // pictures must have their final times.
+    mtd const displaySeconds()->Array!{f64}
     {
+        var result: #returntype
+        result.reserve(.frames.count)
+        for ref frame in .frames
+        {
+            result.add(frame.presentationTime == NoDisplaySampleTime ? -1 : cast(f64, frame.presentationTime) / cast(f64, ClockRate))
+        }
+
+        return result
+    }
+
+    // Moves every picture to the timeline all tracks share.
+    //
+    // `marks` receives the clock of one picture out of `interval`, and of the first one of each clock.
+    mtd resolveTimes(clock: *const ProgramClock, marks: *Array!{ClockMark}, interval: u64)
+    {
+        var count = interval
+        var epoch = 0_u32
         for ref frame, index in .frames
         {
             let timing = .timings[index]
-            frame.presentationTime = timing.isHidden ? NoDisplaySampleTime : clock.resolve({timing.epoch, frame.presentationTime})
+            if timing.isHidden
+            {
+                frame.presentationTime = NoDisplaySampleTime
+                continue
+            }
+
+            let time = clock.resolve({timing.epoch, frame.presentationTime})
+            if count >= interval or timing.epoch != epoch
+            {
+                marks.add({frame.offset, time, time - frame.presentationTime})
+                count = 0
+                epoch = timing.epoch
+            }
+
+            count += 1
+            frame.presentationTime = time
         }
 
         .timings.free()

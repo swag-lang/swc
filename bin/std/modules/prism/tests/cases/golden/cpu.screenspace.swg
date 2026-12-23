@@ -34,7 +34,7 @@ using Core, Core.Math
     // Reflection hits: the share of each lobe of the forge mirrors that the screen covers.
     var hits = expect renderGi(gpu, "forge-mirror.glb", size, screenSpaceSettings(.ReflectionHits), frames)
     Swag.check(meanLevel(ref hits) > 1, "the reflections hit nothing")
-    Pixel.Testing.assertImageGolden(ref hits, windowsGoldenName("cpu/screenspace/forge-hits"))
+    Pixel.Testing.assertImageGolden(ref hits, "cpu/screenspace/forge-hits")
 
     // Indirect diffuse light: the red wall of the well lights what stands in front of it.
     var diffuse = expect renderGi(gpu, "light-well-oculus.glb", size, screenSpaceSettings(.IndirectDiffuse), frames)

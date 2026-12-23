@@ -280,4 +280,21 @@ func movedBy(keys: string, time: f32)->Vector3
     {
         Swag.require(material.texture(.BaseColor).isPresent() == (material.name == "One"))
     }
+
+    // A second list gives its texture to what the first one leaves bare, and is named when it covers
+    // the texture of the first one.
+    Swag.require(partial.ignoredExtensions.isEmpty())
+    const Above = "TextureId: -1,1\n}\nLayerElementTexture: 1 {\nTextureId: %"
+    objects.replace("TextureId: -1,1", Format.toString(Above, "0,-1"))
+    let filled = expect decode(objects, links)
+    Swag.require(filled.ignoredExtensions.isEmpty())
+    for material in filled.materials
+    {
+        let red = filled.images[filled.imageOf(material.texture(.BaseColor))].pixelColor(0, 0).r
+        Swag.require(red == (material.name == "One" ? 101 : 100))
+    }
+
+    objects.replace("TextureId: 0,-1", "TextureId: 0,0")
+    let hidden = expect decode(objects, links)
+    Swag.require(hidden.ignoredExtensions.count == 1 and hidden.ignoredExtensions[0] == "FBX texture layers")
 }

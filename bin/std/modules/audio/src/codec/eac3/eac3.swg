@@ -1,7 +1,7 @@
 //! Format: Dolby Digital Plus (E-AC-3) packet decoder component.
-//! Supported: Independent E-AC-3 substreams through 5.1 channels, with coupling, the adaptive hybrid transform, and spectral extension.
-//! Not supported: Dependent substreams and enhanced coupling. Mixing metadata and transient pre-noise data are skipped.
-//! Role: This file owns E-AC-3 frame syntax, audio blocks, coupling, and packet dispatch.
+//! Supported: Independent and dependent E-AC-3 substreams through 5.1 channels, with coupling, the adaptive hybrid transform, and spectral extension.
+//! Not supported: Enhanced coupling. Mixing metadata and transient pre-noise data are skipped.
+//! Role: This file owns E-AC-3 frame syntax, audio blocks, and coupling.
 //
 #global namespace Dolby
 
@@ -18,8 +18,10 @@ private const Eac3FrameExponentStrategies: [32, 6] u32 = [
     3, 3, 1, 0, 0, 0, 3, 3, 2, 0, 0, 3, 3, 3, 2, 0, 2, 0, 3, 3, 2, 0, 3, 3,
     3, 3, 3, 2, 0, 0, 3, 3, 3, 2, 0, 3, 3, 3, 3, 3, 2, 0, 3, 3, 3, 3, 3, 3]
 
-// The type of an independent substream that was converted from AC-3.
-private const ConvertedStream = 2_u32
+// The types of a substream. A converted one is an independent one that was made from AC-3.
+private const IndependentStream = 0_u32
+private const DependentStream   = 1_u32
+private const ConvertedStream   = 2_u32
 
 private const EnhancedCouplingMessage     = "E-AC-3 enhanced coupling is not supported"
 private const MaxEac3ChannelBandwidthCode = 60_u32
@@ -36,6 +38,7 @@ private struct Eac3Bsi
     acmod:        u32
     nfchans:      u32
     lfeon:        bool
+    channelMap:   u32     // Positions that a dependent substream states for its channels, or zero.
 }
 
 private struct Eac3Frame
@@ -60,11 +63,9 @@ private struct Eac3Frame
     attenuation: [MaxFullBandwidthChannels] s32     // Notch codes of the spectral extension, or -1.
 }
 
-#[Swag.ReflectPublic]
-private struct Eac3Codec
+// Decodes the frames of one substream, independent or not.
+internal struct Eac3Decoder
 {
-    using base: Codec
-
     sampleRate:      u32
     channels:        u32
     block:           Ac3Block
@@ -92,9 +93,9 @@ private func parseEac3Bsi(reader: *BitReader)->Eac3Bsi fail
 
     var result: #returntype
     result.streamType = reader.read(2)
-    if result.streamType != 0 and result.streamType != ConvertedStream
+    if result.streamType > ConvertedStream
     {
-        fail UnsupportedFormatError{"E-AC-3 decoder does not support dependent substreams"}
+        fail InvalidFormatError{"E-AC-3 packet has a reserved substream type"}
     }
 
     discard reader.read(3)
@@ -143,6 +144,11 @@ private func parseEac3Bsi(reader: *BitReader)->Eac3Bsi fail
         }
     }
 
+    if result.streamType == DependentStream and reader.readBit()
+    {
+        result.channelMap = reader.read(16)
+    }
+
     skipMixingMetadata(reader, result)
     if reader.readBit()
     {
@@ -180,7 +186,7 @@ private func parseEac3Bsi(reader: *BitReader)->Eac3Bsi fail
             reader.skip(6)     // frmsizecod
         }
     }
-    else if result.blocks != 6
+    else if result.streamType == IndependentStream and result.blocks != 6
     {
         reader.skip(1)     // convsync
     }
@@ -224,6 +230,12 @@ private func skipMixingMetadata(reader: *BitReader, bsi: Eac3Bsi)
     if bsi.lfeon and reader.readBit()
     {
         reader.skip(5)     // lfemixlevcod
+    }
+
+    // The rest places a programme among others.
+    if bsi.streamType != IndependentStream
+    {
+        return
     }
 
     // pgmscl, pgmscl2, extpgmscl
@@ -362,7 +374,7 @@ private func parseEac3Frame(reader: *BitReader, bsi: *const Eac3Bsi)->Eac3Frame 
         }
     }
 
-    if bsi.streamType == 0
+    if bsi.streamType == IndependentStream
     {
         let converterStrategies = bsi.blocks == 6 or reader.readBit() != 0
         if converterStrategies
@@ -462,8 +474,27 @@ private func isDefaultEac3CouplingJoin(absoluteSubband: u32)->bool => absoluteSu
                                                                       absoluteSubband == 13 or
                                                                       absoluteSubband >= 14
 
-private impl Eac3Codec
+internal impl Eac3Decoder
 {
+    // Prepares the decoder for frames of this shape, and keeps its state when nothing changes.
+    mtd configure(sampleRate, channels: u32)
+    {
+        if .sampleRate != sampleRate or .channels != channels
+        {
+            .sampleRate = sampleRate
+            .channels   = channels
+            .resetState()
+        }
+    }
+
+    // Decodes one frame. `destination` holds the frames that its header states, in WAVE channel order.
+    mtd decode(packet: [..] const u8, destination: [*] s16) fail
+    {
+        var header = BitReader.create(packet.buffer, packet.count)
+        let bsi    = try parseEac3Bsi(ref header)
+        try .decodeFrame(header, bsi, destination)
+    }
+
     mtd resetState()
     {
         Memory.set(ref .block, 0, #sizeof(.block))
@@ -774,7 +805,7 @@ private impl Eac3Codec
             }
         }
 
-        if bsi.streamType == 0 and reader.readBit()
+        if bsi.streamType == IndependentStream and reader.readBit()
         {
             reader.skip(10)
         }
@@ -1002,7 +1033,6 @@ private impl Eac3Codec
     {
         var reader = parsed
 
-        // A container packet can hold dependent substreams after the independent one, which plays alone.
         if bsi.frameSize > reader.size
         {
             fail InvalidFormatError{"E-AC-3 packet size does not match its sync-frame header"}
@@ -1178,44 +1208,6 @@ private impl Eac3Codec
     }
 }
 
-impl IPacketCodec for Eac3Codec
-{
-    mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Eac3
-
-    mtd impl initialize(_: [..] const u8, sampleRateHz, channels: u32) fail
-    {
-        if not sampleRateHz or not channels or channels > MaxChannels
-        {
-            fail BadParameterError{"E-AC-3 audio needs one to six channels and a non-zero sample rate"}
-        }
-
-        .sampleRate = sampleRateHz
-        .channels   = channels
-        .resetState()
-    }
-
-    mtd impl reset() => .resetState()
-
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
-    {
-        if packet.count < 6
-        {
-            fail InvalidFormatError{"E-AC-3 packet is truncated"}
-        }
-
-        var header   = BitReader.create(packet.buffer, packet.count)
-        let bsi      = try parseEac3Bsi(ref header)
-        let required = cast(u64, bsi.blocks) * SamplesPerBlock * .channels * #sizeof(s16)
-        if destinationSize < required
-        {
-            fail BadParameterError{"E-AC-3 destination buffer is too small"}
-        }
-
-        try .decodeFrame(header, bsi, cast([*] s16, destination))
-        return required
-    }
-}
-
 // Fails with the name of the coding tool that keeps the decoder from playing an independent frame.
 //
 // Only the headers up to the coupling strategy of the first block are read. What is damaged there
@@ -1242,6 +1234,13 @@ internal func checkEac3Tools(packet: [..] const u8) fail
     {
         fail UnsupportedFormatError{EnhancedCouplingMessage}
     }
+}
+
+// Returns the channel map of a dependent frame, or zero when it states none.
+internal func eac3ChannelMap(packet: [..] const u8)->u32 fail
+{
+    var reader = BitReader.create(packet.buffer, packet.count)
+    return (try parseEac3Bsi(ref reader)).channelMap
 }
 
 // Reads the shape of one E-AC-3 sync frame without decoding it, clause E.1.3.1.
@@ -1293,10 +1292,10 @@ internal func eac3FrameInfo(packet: [..] const u8)->FrameInfo fail
     return result
 }
 
-// Returns the number of sample frames one E-AC-3 sync frame decodes to.
+// Returns the number of sample frames an E-AC-3 packet decodes to.
 //
-// Unlike AC-3, an E-AC-3 frame may carry one, two, three, or six blocks of 256 samples, and
-// which it carries is stated in the frame header.
+// Unlike AC-3, an E-AC-3 frame may carry one, two, three, or six blocks of 256 samples. A packet that is there in
+// full can hold several frames. The header alone tells the duration of the first one.
 internal func eac3PacketFrameCount(packet: [..] const u8)->u32 fail
 {
     if packet.count < 5
@@ -1309,15 +1308,25 @@ internal func eac3PacketFrameCount(packet: [..] const u8)->u32 fail
         fail InvalidFormatError{"E-AC-3 packet has no sync word"}
     }
 
-    // A reduced sampling rate always uses six blocks; otherwise the block count is coded.
-    let fscod = cast(u32, (packet[4] >> 6)) & 3
-    if fscod == 3
+    var unit   = catch AccessUnit.read(packet) { return eac3FirstFrameCount(packet) }
+    var result = unit.frames
+    while unit.next(packet)
+    {
+        result += unit.frames
+    }
+
+    return result
+}
+
+private func eac3FirstFrameCount(header: [..] const u8)->u32
+{
+    // A frame of AC-3, and a reduced sampling rate, always have six blocks; otherwise the block count is coded.
+    let fscod = cast(u32, (header[4] >> 6)) & 3
+    if fscod == 3 or (header.count > 5 and header[5] >> 3 <= 10)
     {
         return 1536
     }
 
     const Blocks: [4] u32 = [1, 2, 3, 6]
-    return Blocks[(packet[4] >> 4) & 3] * 256
+    return Blocks[(header[4] >> 4) & 3] * 256
 }
-
-internal func eac3PacketCodec()->PacketCodecDesc => describePacketCodec!{Eac3Codec}()

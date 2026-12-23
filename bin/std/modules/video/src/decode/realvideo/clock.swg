@@ -10,22 +10,23 @@ struct Clock
     anchorTime:  s64
     anchorClock: s32
     hasAnchor:   bool
+    pastTime:    s64     // Container time of the reference before that one.
+    hasPast:     bool
 }
 
 impl Clock
 {
+    // Returns when the picture of a packet is shown. A damaged packet keeps the time of its container.
     mtd presentationTime(data, prefix: [..] const u8, containerTime: s64)->s64 fail
     {
         let length = data.count + prefix.count
-        if not length
-        {
-            fail InvalidFormatError{"RealVideo packet is empty"}
-        }
-
-        let header = 1 + (cast(u64, packetByte(data, prefix, 0)) + 1) * 8
+        let header = length ? 1 + (cast(u64, packetByte(data, prefix, 0)) + 1) * 8 : 0
         if length < header + 4
         {
-            fail InvalidFormatError{"RealVideo packet has no picture clock"}
+            // It may have been the reference that the next pictures count from.
+            .hasAnchor = false
+            .hasPast   = false
+            return containerTime
         }
 
         var value = 0_u32
@@ -38,6 +39,8 @@ impl Clock
         let clock = cast(s32, ((value >> 6) & 8191))
         if kind != 3
         {
+            .pastTime    = .anchorTime
+            .hasPast     = .hasAnchor
             .anchorTime  = containerTime
             .anchorClock = clock
             .hasAnchor   = true
@@ -56,7 +59,9 @@ impl Clock
             fail InvalidFormatError{"RealVideo picture timestamp is outside the supported range"}
         }
 
-        return .anchorTime - correction
+        // A B picture is shown between its references, unless one of the clocks is damaged.
+        let time = .anchorTime - correction
+        return .hasPast and time <= .pastTime ? containerTime : time
     }
 }
 

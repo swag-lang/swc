@@ -1,0 +1,28 @@
+; An atomic addition on a 16-bit integer of a buffer.
+               OpCapability Shader
+               OpCapability Int16
+               OpCapability StorageBuffer16BitAccess
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %buf
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %Block Block
+               OpMemberDecorate %Block 0 Offset 0
+               OpDecorate %buf DescriptorSet 0
+               OpDecorate %buf Binding 0
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %ushort = OpTypeInt 16 0
+         %u0 = OpConstant %uint 0
+         %u1 = OpConstant %uint 1
+         %s1 = OpConstant %ushort 1
+      %Block = OpTypeStruct %ushort
+     %ptrBlk = OpTypePointer StorageBuffer %Block
+        %ptr = OpTypePointer StorageBuffer %ushort
+        %buf = OpVariable %ptrBlk StorageBuffer
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+          %p = OpAccessChain %ptr %buf %u0
+          %r = OpAtomicIAdd %ushort %p %u1 %u0 %s1
+               OpReturn
+               OpFunctionEnd

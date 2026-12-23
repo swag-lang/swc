@@ -93,8 +93,8 @@ private struct LoadedLibrary
     handle: NativeLibrary
 }
 
-// Commands run on the main thread, whose stack has 8 MB on Linux.
-func engineOptions(workers: u32)->JitOptions => {stackSize: 4 * 1024 * 1024, guardsMemory: true, workers: workers}
+// Commands run on the main thread, whose stack has 8 MB.
+func engineOptions(workers: u32)->JitOptions => {stackSize: 7 * 1024 * 1024, guardsMemory: true, workers: workers}
 
 // Runs the functions of a program in the process of the driver.
 //

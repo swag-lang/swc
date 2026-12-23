@@ -667,7 +667,9 @@ private impl IrLoopWriter
             }
             else
             {
-                .values.add(b.op(.dice.chance(50) ? .Neg : .Not, .type, x))
+                let isWord = .type == .I32 or .type == .I64
+                let bits   = .dice.pick([IrOp.CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes])
+                .values.add(b.op(isWord and .dice.chance(60) ? bits : .dice.chance(50) ? .Neg : .Not, .type, x))
             }
 
         case 3:

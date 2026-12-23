@@ -94,3 +94,37 @@ using Core, Pixel, Gui, Viewers
     rendered = host.render(view)
     Swag.require(rendered.isValid() and view.imageView.rotationQuarterTurns == 0)
 }
+
+// A picture above the decoder's usual pixel limit opens whole, and its thumbnail reads a fraction of it.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Width  = 16_000
+    const Height = 9000
+    let color = Color.fromArgb(0xFF505050)
+    for extension in [".png", ".jpg", ".bmp"]
+    {
+        let file = Testing.tempFilePath("scope-huge-image-", extension)
+        defer discard catch File.delete(file)
+        scope
+        {
+            var source = Image.create(Width, Height, extension == ".png" ? .Gray8 : .BGR8)
+            source.fill(color)
+            expect source.save(file)
+        }
+
+        var host: Testing.HeadlessHost
+        host.setup(820, 520)
+        var session = openTestViewer(Picture.viewerPlugin(), ref host.root, file, commandParent: ref host.root, actionParent: ref host.root)
+        let view    = assume cast(*Picture.Panel, unwrap session.view)
+        completeViewerBackgroundLoad(ref host, ref view.load)
+        Swag.require(view.failure.kind == .None and view.imageView.hasPicture())
+        let overview = view.imageView.presentationTexture()
+        Swag.require(overview.isValid() and overview.width <= 1640)
+        let pixel = view.imageView.pictureColor(Width - 1, Height - 1)
+        Swag.require(pixel.found and Math.abs(cast(s32, pixel.color.r) - 0x50) <= 1)
+
+        let thumbnail = expect Picture.loadThumbnail(file, 128)
+        Swag.require(thumbnail.width == 128 and thumbnail.height == 72)
+    }
+}

@@ -50,6 +50,28 @@ internal struct StreamConfig
     sampleRate:     u32
 }
 
+// Returns the configuration inside a record that QuickTime can put in `frma` and `alac` atoms.
+internal func findConfig(record: [..] const u8)->[..] const u8 fail
+{
+    var start = 0_u64
+    if record.count >= 12 and record[4 until 8] == cast([..] const u8, "frma")
+    {
+        start = 12
+    }
+
+    if record.count >= start + 12 and record[start + 4 until start + 8] == cast([..] const u8, "alac")
+    {
+        start += 12
+    }
+
+    if record.count - start < ConfigSize
+    {
+        fail InvalidFormatError{"ALAC configuration is truncated"}
+    }
+
+    return record[start until start + ConfigSize]
+}
+
 internal func readConfig(config: [..] const u8)->StreamConfig fail
 {
     if config.count < ConfigSize

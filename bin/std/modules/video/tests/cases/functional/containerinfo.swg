@@ -49,13 +49,14 @@ const NestedChapters = [
     ExpectedChapter{21, 0, 1, 0.0, 0.4, "Scene one", false},
     ExpectedChapter{22, 0, 1, 0.4, 1.0, "Scene two", true},
     ExpectedChapter{3, 0, 0, 1.0, 2.0, "Middle", false},
+    ExpectedChapter{4, 0, 0, 2.0, 2.0, "Elsewhere", false},
     ExpectedChapter{5, 0, 0, 2.0, 3.0, "Last", false},
     ExpectedChapter{51, 0, 1, 2.5, 3.0, "Credits", false},
     ExpectedChapter{900, 1, 0, 0.0, 3.0, "Other cut", false}]
 
 // A Matroska file keeps its lists behind the media, one of them named by a second seek table. The
 // default edition comes first, chapters without an end get one, and a chapter that belongs to
-// another file is left out.
+// another file is listed without a duration.
 #test
 {
     let path   = videoFixturePath("h264-chapters-attachments.mkv")
@@ -66,7 +67,8 @@ const NestedChapters = [
     {
         assertChapters(reader, NestedChapters)
         Swag.require(reader.chapter(0)!.language == "fre")
-        Swag.require(reader.chapter(3)!.isEnabled and not reader.chapter(4)!.isEnabled)
+        Swag.require(reader.chapter(3)!.isEnabled and not reader.chapter(5)!.isEnabled)
+        Swag.require(reader.chapter(4)!.isElsewhere and not reader.chapter(3)!.isElsewhere)
 
         Swag.require(reader.trackCount() == 3 and reader.track(3) == null)
         let picture = unwrap reader.track(0)
@@ -107,6 +109,57 @@ const NestedChapters = [
 
     var pictures = expect Reader.open(path, pictureOnly: true)
     Swag.require(pictures.trackCount() == 0 and pictures.chapterCount() == 0)
+}
+
+// Without a seek table, nothing announces the lists behind the media. The index of the whole file finds
+// them, and the reader lists them from then on.
+#test
+{
+    const SeekHead = [0x11_u8, 0x4D, 0x9B, 0x74]
+    let path  = videoFixturePath("h264-chapters-attachments.mkv")
+    var bytes = expect File.readAllBytes(path.toString())
+    hideTag(ref bytes, SeekHead)
+    let copy = videoTempPath("late-lists", "mkv")
+    expect File.writeAllBytes(copy, bytes.toSlice())
+    defer discard catch File.delete(copy)
+
+    scope
+    {
+        var file   = expect Reader.open(copy)
+        var memory = expect Reader.openMemory("clip.mkv", bytes.toSlice())
+        for 10_000 where not file.chapterCount()
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+
+        for reader in [ref file, ref memory]
+        {
+            assertChapters(reader, NestedChapters)
+            Swag.require(reader.trackCount() == 3 and reader.attachmentCount() == 2)
+            var buffer: [300] u8
+            Swag.require((expect reader.readAttachment(0, 0, buffer)) == 300 and buffer[299] == 43)
+        }
+    }
+}
+
+// The chapters of an ordered edition say so.
+#test
+{
+    const DefaultFlag = [0x45_u8, 0xDB, 0x10, 0x00, 0x00, 0x01, 1]
+    var bytes = expect File.readAllBytes(videoFixturePath("h264-chapters-attachments.mkv").toString())
+    let flag  = Utf8.indexOf(bytes.toSlice(), cast(string, DefaultFlag), 0)
+    Swag.require(flag != Swag.U64.Max)
+    bytes[flag + 1] = 0xDD
+    var reader  = expect Reader.openMemory("clip.mkv", bytes.toSlice())
+    var ordered = 0_u32
+    for index in reader.chapterCount()
+    {
+        let chapter = unwrap reader.chapter(index)
+        Swag.require(chapter.isOrdered == (chapter.id != 900))
+        ordered += cast(u32, chapter.isOrdered)
+    }
+
+    Swag.require(ordered == NestedChapters.count - 1)
 }
 
 // A damaged list is left out alone: the other one, the tracks and the pictures remain.

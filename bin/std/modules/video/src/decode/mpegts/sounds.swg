@@ -1,6 +1,6 @@
 //! Format: Sound frames of an elementary stream inside an MPEG-2 transport stream.
 //! Supported: ADTS and LATM AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III frames, with silence where the stream has gaps.
-//! Not supported: MPEG Layer I, HE-AAC, lossless extensions, and streams that change their sample rate or channel layout, whose other frames become silence.
+//! Not supported: MPEG Layer I, lossless extensions, and streams that change their sample rate or channel layout, whose other frames become silence.
 //! Role: This file builds the packet table of one sound track while the stream is read once.
 //
 #global namespace MpegTs
@@ -113,9 +113,9 @@ impl SoundIndex
                 break
             }
 
-            if not .isLocked and not .startsLikeFrame(rest)
+            if not .isLocked and not startsLikeElementaryFrame(.encoding, rest)
             {
-                offset += 1 + .findFrameStart(rest[1 until rest.count])
+                offset += 1 + findElementaryFrameStart(.encoding, rest[1 until rest.count])
                 continue
             }
 
@@ -154,7 +154,7 @@ impl SoundIndex
                     break
                 }
 
-                if next.count and not .confirms(next, frame)
+                if next.count and not continuesElementaryStream(.encoding, frame, next)
                 {
                     offset += 1
                     continue
@@ -168,36 +168,21 @@ impl SoundIndex
                 try .describe(frame, rest, clock)
                 try .placeFrame(frame, .heldAt + offset, clock)
             }
+            else if frame.isExtension and .packets.count
+            {
+                // It belongs to the packet that ends where it starts.
+                let packet = .packets.backPtr()
+                if packet.sourceOffset + packet.byteSize == .heldAt + offset
+                {
+                    packet.byteSize += frame.byteSize
+                }
+            }
 
             offset += frame.byteSize
         }
 
         .held.remove(0, Math.min(offset, .held.count))
         .heldAt += offset
-    }
-
-    private mtd const syncBytes()->{ first, second, mask: u8 }
-    {
-        switch .encoding
-        {
-        case .AacLc:     return {0xFF, 0xF0, 0xF6}
-        case .AacLatm:   return {0x56, 0xE0, 0xE0}
-        case .Mp3, .Mp2: return {0xFF, 0xE0, 0xE0}
-        case .Dts:       return {0x7F, 0xFE, 0xFF}
-        default:         return {0x0B, 0x77, 0xFF}
-        }
-    }
-
-    private mtd const startsLikeFrame(bytes: [..] const u8)->bool
-    {
-        let sync = .syncBytes()
-        return bytes[0] == sync.first and (bytes.count < 2 or (bytes[1] & sync.mask) == sync.second)
-    }
-
-    private mtd const findFrameStart(bytes: [..] const u8)->u64
-    {
-        let found = Slice.findLinear(bytes, .syncBytes().first)
-        return found == Swag.U64.Max ? bytes.count : found
     }
 
     // Takes what `frame` states about the sound. The decoder is configured once, from the first
@@ -247,26 +232,6 @@ impl SoundIndex
         }
 
         .undescribed.add({frame, position})
-    }
-
-    private mtd const confirms(bytes: [..] const u8, frame: ElementaryFrame)->bool
-    {
-        // A lossless extension sits between two core frames of DTS-HD.
-        const DtsExtensionSync = 0x6458_2025_u32
-        if .encoding == .Dts and
-           bytes.count >= 4 and
-           Math.make32(bytes[0], bytes[1], bytes[2], bytes[3]) == DtsExtensionSync
-        {
-            return true
-        }
-
-        let next = catch elementaryFrame(.encoding, bytes) orelse {}
-        return next.byteSize != 0 and
-               (not next.sampleFrames or
-                not frame.sampleFrames or
-                not next.sampleRate or
-                not frame.sampleRate or
-                (next.sampleRate == frame.sampleRate and next.channels == frame.channels))
     }
 
     // Puts a frame of the described sound at its time.

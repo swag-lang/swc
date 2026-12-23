@@ -69,7 +69,7 @@ impl SourceSet
             return
         }
 
-        .files[index] = #move file
+        deref ref .files[index] = #move file
         parseUnit(ref .units[index], ref .files[index], options, isLexed)
     }
 }

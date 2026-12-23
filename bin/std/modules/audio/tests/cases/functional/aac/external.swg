@@ -44,3 +44,32 @@ private func aacCheckExternalReference(name: string, channels: u32, frames: u64)
 {
     aacCheckExternalReference("aac-lc-stereo-44100-intensity", 2, 27_648)
 }
+
+// Bands that hold noise keep the level that FFmpeg 6.1.1 gives them. Their samples have no reference, since
+// every decoder draws its own noise.
+#test
+{
+    const Levels: [2] f64 = [1348.1, 678.3]
+    let sound   = expect SoundFile.load(audioGetTestFixturePath("aac-lc-stereo-48000-noise.aac"))
+    let samples = expect audioDecodeSoundPcm16(ref sound)
+    for level, channel in Levels
+    {
+        // Differences of neighbors leave the tones out.
+        var energy = 0_f64
+        let frames = samples.count / 2
+        for index in 1 until frames
+        {
+            let step = cast(f64, samples[index * 2 + channel]) - samples[index * 2 - 2 + channel]
+            energy += step * step
+        }
+
+        Swag.require(Math.abs(Math.sqrt(energy / frames) / level - 1) < 0.04)
+    }
+
+    // The noise of a packet is the same wherever reading starts.
+    const From = 10_000_u64
+    var part: Array!{s16}
+    part.resize(samples.count - 2 * From)
+    expect sound.decodePcm16(From, part.toSlice())
+    Swag.require(Slice.equals(part.toSlice(), samples.toSlice()[2 * From until]))
+}

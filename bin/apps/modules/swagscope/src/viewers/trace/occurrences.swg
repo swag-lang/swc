@@ -86,8 +86,7 @@ impl OccurrencePane
             .margin.z   = TraceSpacing
             .sigChanged += func|pane|(_)
             {
-                pane.sendCommandEvent(TraceCommands.OccurrenceFilters, [pane.selectedTracks.isChecked() ?
-                                                                        "--selected-tracks=true" : "--selected-tracks=false"])
+                pane.sendCommand!{OccurrenceFilters}(TraceCommands.OccurrenceFilters, {selectedTracks: pane.selectedTracks.isChecked()})
             }
         }
 
@@ -97,8 +96,7 @@ impl OccurrencePane
             .margin.z   = TraceSpacing
             .sigChanged += func|pane|(_)
             {
-                pane.sendCommandEvent(TraceCommands.OccurrenceFilters, [pane.measuredRange.isChecked() ?
-                                                                        "--measured-range=true" : "--measured-range=false"])
+                pane.sendCommand!{OccurrenceFilters}(TraceCommands.OccurrenceFilters, {measuredRange: pane.measuredRange.isChecked()})
             }
         }
 
@@ -106,7 +104,8 @@ impl OccurrencePane
         {
             .dockStyle = .Center
             .setPlaceholder(words.ui_OccurrenceFilters)
-            .toolTip     = words.args_OccurrencePredicates
+            .setToolTip(words.args_OccurrencePredicates)
+            .addToolTipHint(Input.formatKeyShortcut(.None, .Return), words.hint_Apply)
             .hookOnEvent = func|pane|(_, event)
             {
                 switch event
@@ -151,8 +150,7 @@ impl OccurrencePane
             .header.sigColumnClicked += func|pane|(_, column)
             {
                 let reverse = pane.sortColumn == column ? not pane.descending : column == 3
-                let arg     = Format.toString("--column=%", column)
-                pane.sendCommandEvent(TraceCommands.SortOccurrences, [arg.toString(), reverse ? "--descending=true" : "--descending=false"])
+                pane.sendCommand!{SortRangeRequest}(TraceCommands.SortOccurrences, {column: column, descending: reverse})
             }
 
             .sigSelectionChanged += func|pane|(_)
@@ -199,7 +197,7 @@ impl OccurrencePane
         {
             var tokens = try CommandLine.tokenize(.filtersEdit.text())
             var args: Array!{string}
-            args.add("--replace-predicates=true")
+            args.add("replacePredicates: true")
             for ref token in tokens
             {
                 args.add(token.toString())
@@ -299,7 +297,8 @@ impl OccurrencePane
         .selectedTracks.invalidateLayout()
         .measuredRange.invalidateLayout()
         .filtersEdit.setPlaceholder(words.ui_OccurrenceFilters)
-        .filtersEdit.toolTip = words.args_OccurrencePredicates
+        .filtersEdit.setToolTip(words.args_OccurrencePredicates)
+        .filtersEdit.addToolTipHint(Input.formatKeyShortcut(.None, .Return), words.hint_Apply)
         for title, index in [words.ui_AnalysisEvent, words.ui_AnalysisTrack, words.ui_OccurrenceStart, words.ui_OccurrenceDuration]
         {
             .list.header.itemForColumn(cast(u32, index)).name = title

@@ -20,6 +20,7 @@ enum ByteOp: u8
     Sub64
     Sub32
     Mul64
+    MulHigh
     Mul64I
     Mul32
     Mul32I
@@ -31,6 +32,13 @@ enum ByteOp: u8
     XorI
     Neg64
     Neg32
+    CountOnes
+    LeadingZeros64
+    LeadingZeros32
+    TrailingZeros64
+    TrailingZeros32
+    SwapBytes64
+    SwapBytes32
     Shl64
     Shl64I
     Shl32
@@ -223,6 +231,7 @@ enum ByteOp: u8
 
     Trap     // a is the index of the trap
     Stop     // Ends a call that is refused something
+    Decode   // Stands for the code of a function that was not called yet
 
     Next     // The additional word of the instruction before it, which never runs
     Nop      // Removed before the code runs
@@ -264,5 +273,5 @@ struct ByteFunction
     registers: u32     // Number of registers
     frame:     u32     // Bytes of its stack variables, a multiple of 16
     params:    u32     // Number of parameters
-    signature: u32     // Index in the signatures
+    signature: u32     // Index in the signatures, or `NoValue` when no call needs it
 }

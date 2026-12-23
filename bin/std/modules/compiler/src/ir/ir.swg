@@ -3,6 +3,9 @@
 using Core
 
 // Names the machine types an IR value can have. A pointer is an `I64` and a `bool` an `I8`.
+//
+// A vector is only what the optimizer makes of the operations on vectors in memory: no parameter, result
+// nor argument of a call is one.
 enum IrType: u8
 {
     Void     // No value
@@ -12,6 +15,8 @@ enum IrType: u8
     I64      // 64-bit integer or address
     F32      // 32-bit float
     F64      // 64-bit float
+    V128     // 16 bytes, whose lanes each operation chooses; a `Const` repeats its 64 bits
+    V256     // 32 bytes, in the same way
 }
 
 // Names every IR operation.
@@ -66,15 +71,20 @@ enum IrOp: u8
     FloatToIntU        // d: T = float a toward zero, unsigned
     FloatToFloat       // d: T = float a of the other width
     BitCast            // d: T = the bits of a, of the same width
+    CountOnes          // d = number of bits of a that are one; `T` is `I32` or `I64` here and in the next ones
+    LeadingZeros       // d = number of bits above the highest one of a, or the width when a is zero
+    TrailingZeros      // d = number of bits below the lowest one of a, or the width when a is zero
+    SwapBytes          // d = the bytes of a in the other order
+    MulHigh            // d = the high half of the 128 bits of a * b, unsigned; `T` is `I64`
     Prefetch           // brings the memory at a closer, whatever the address; changes nothing
     Breakpoint         // stops in the debugger, or ends the program when there is none
     Load               // d: T = memory at a + imm (signed offset)
     Store              // memory at a + imm = b, of type T
     SlotAddress        // d = address of stack slot a, plus imm
-    GlobalAddress      // d = address of byte imm of the module data
+    GlobalAddress      // d = address of byte imm of the module data; `detail` is one when they never change, which can be left out
     FuncAddress        // d = address of function a of the module
     HostAddress        // d = address of host function a of the module
-    MemCopy            // copies imm bytes from b to a; the ranges do not overlap
+    MemCopy            // copies imm bytes from b to a; the ranges do not overlap, and `detail` is one when they hold a vector
     MemZero            // clears imm bytes at a
     MemEqual           // d: I8 = the value `imm`: I64 bytes at a and b are the same; it can read all of them
     AtomicLoad         // d: T = integer at a, in one access, as for the next ones; no other access moves across it
@@ -86,6 +96,7 @@ enum IrOp: u8
     AtomicExchange     // d: T = integer at a, which becomes b
     AtomicCompare      // d: T = integer at a, which becomes b when it was value `imm`
     Vector             // the operation of `detail` on vectors of `T` in memory: writes a from b and value `imm`; see [[Compiler.IrVector]]
+    Packed             // d: T = the operation of `detail` on vector values a, b and value `imm`; see [[Compiler.packedDetail]]
     Call               // d = function a of the module (args at b, imm of them)
     CallHost           // d = host function a of the module (args at b, imm of them), C convention
     CallIndirect       // d = the function whose address is value a (args at b, imm of them), C convention
@@ -128,7 +139,7 @@ struct IrInst
     public b:        u32        // Second operand
     public position: u32        // Byte offset in the source it comes from
     public imm:      u64        // Constant operand
-    public detail:   u32        // What a `Vector` does, from [[Compiler.vectorDetail]]
+    public detail:   u32        // What a `Vector` or a `Packed` does, from [[Compiler.vectorDetail]] or [[Compiler.packedDetail]]
 }
 
 // Holds a run of instructions entered at its first one and left by its last one.
@@ -161,6 +172,7 @@ struct IrFunction
     public arguments:     Array!{IrValue}     // Arguments of the calls
     public isKept:        bool                // The optimizer does not copy the code in its callers
     public isInlined:     bool                // The optimizer copies the code in its callers, unless it is really large
+    public isOpening:     bool                // It only writes memory that the program could not address before
     public isLocal:       bool                // Only the direct calls of the module run it; [[Compiler.removeUnusedFunctions]] finds it out
     public hasNewResult:  bool                // The first parameter is the address of a result that no other parameter is an address in
     public isStrictFloat: bool                // Floats round after each operation, whatever the options of the backend allow

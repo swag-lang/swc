@@ -35,6 +35,12 @@ func checkBatch(batch: *ElfBatch, isPositionIndependent: bool)
         batch.addFuzz(seed, seed & 1 ? .Full : .None)
     }
 
+    // Few programs trap, and these ones do.
+    for seed in [114_u64, 151, 170]
+    {
+        batch.addFuzz(seed, seed & 1 ? .Full : .None)
+    }
+
     Swag.require(batch.cases.count > 100 and batch.traps.count > 0)
     checkBatch(ref batch, false)
 }

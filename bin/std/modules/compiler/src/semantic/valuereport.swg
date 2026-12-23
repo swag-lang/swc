@@ -3,61 +3,57 @@
 
 using Core
 
+// Functions that a thread takes at once.
+private const JudgedTogether = 32_u64
+
 // Reports the mistakes that the values of the whole program prove.
 //
-// Most functions have none. `workers` threads leave them out first, and the others are analyzed again in order, so
-// that the messages do not depend on the threads.
-func reportValues(program: *Program, workers: u32)
+// At most `workers` threads take part, or one per processor when it is zero. The result does not depend on
+// their number.
+func reportValues(program: *Program, workers = 0_u32)
 {
-    if workers != 1 and program.quiet == 0
+    // Threads take longer to start than a small program to judge.
+    const MinParallelSize = 20_000_u64
+    var waiting: Array!{u32}
+    var size = 0_u64
+    for i in program.functions.count where startJudging(program, cast(u32, i))
     {
-        leaveOutSound(program, workers)
+        let target = program.function(cast(u32, i)).target
+        waiting.add(target)
+        size += program.module.functions[target].code.count
     }
 
-    var analyzer: ValueAnalyzer
-    for i in program.functions.count
+    let list = waiting.toSlice()
+    var found: Array!{Array!{ValueFinding}}
+    var next:  Swag.AtomicValue!{u64}
+    found.resize(list.count)
+    let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
+    Driver.forEachIndex(count, count, func|program, list, ref found, ref next|(_: u64)
     {
-        discard reportFunctionValues(program, cast(u32, i), ref analyzer)
-    }
-}
-
-// Marks the functions without mistake as analyzed.
-private func leaveOutSound(program: *Program, workers: u32)
-{
-    let threads = cast(u64, workers != 0 ? workers : Hardware.processorCount())
-    var next: Swag.AtomicValue!{u64}
-    Driver.forEachIndex(threads, cast(u32, threads), func|ref next, program|(_: u64)
-    {
-        // Functions differ much in size, and most are small.
-        const Step = 32_u64
         var analyzer: ValueAnalyzer
         for
         {
-            let first = next.add(Step)
-            if first >= program.functions.count
+            let first = next.add(JudgedTogether)
+            if first >= list.count
             {
                 break
             }
 
-            for i in first until Math.min(first + Step, program.functions.count) where awaitsAnalysis(program, cast(u32, i))
+            for i in first until Math.min(first + JudgedTogether, list.count)
             {
-                let target = program.function(cast(u32, i)).target
-                let marks  = ref program.marks[target]
-                analyzer.analyze(ref program.module.functions[target], marks)
-                marks.isAnalyzed = analyzer.findings.isEmpty()
+                analyzer.analyze(ref program.module.functions[list[i]], ref program.marks[list[i]])
+                if not analyzer.findings.isEmpty()
+                {
+                    found[i] = analyzer.findings
+                }
             }
         }
     })
-}
 
-// Returns whether a function is complete and not analyzed yet.
-private func awaitsAnalysis(program: *Program, index: u32)->bool
-{
-    let info = program.function(index)
-    return info.target != NoValue and
-           info.target < program.marks.count and
-           info.bodyState == .Done and
-           not program.marks[info.target].isAnalyzed
+    for ref findings, i in found
+    {
+        reportFindings(program, findings, list[i])
+    }
 }
 
 // Shows where a variable takes part in the mistake just reported, unless what the source names has no name.
@@ -71,20 +67,43 @@ private func noteAt(program: *Program, id: DiagnosticId, position: u32, name: st
 }
 
 // Reports the mistakes of one function, the first time that it is asked for. Returns whether it has some.
-//
-// The code of a function with an error is not complete, so nothing can be said of it.
 func reportFunctionValues(program: *Program, index: u32, analyzer: *ValueAnalyzer)->bool
 {
-    if program.quiet != 0 or not awaitsAnalysis(program, index)
+    if not startJudging(program, index)
     {
         return false
     }
 
     let target = program.function(index).target
-    let marks  = ref program.marks[target]
-    marks.isAnalyzed = true
-    analyzer.analyze(ref program.module.functions[target], marks)
-    for ref finding in analyzer.findings
+    analyzer.analyze(ref program.module.functions[target], ref program.marks[target])
+    reportFindings(program, ref analyzer.findings, target)
+    return not analyzer.findings.isEmpty()
+}
+
+// Returns whether a function must be judged, only once.
+//
+// The code of a function with an error is not complete, so nothing can be said of it.
+private func startJudging(program: *Program, index: u32)->bool
+{
+    let target = program.function(index).target
+    if target == NoValue or
+       target >= program.marks.count or
+       program.function(index).bodyState != .Done or
+       program.marks[target].isAnalyzed or
+       program.quiet != 0
+    {
+        return false
+    }
+
+    program.marks[target].isAnalyzed = true
+    return true
+}
+
+// Reports the mistakes found in the function that has these marks.
+private func reportFindings(program: *Program, findings: *const Array!{ValueFinding}, target: u32)
+{
+    let marks = ref program.marks[target]
+    for ref finding in deref findings
     {
         // Several instructions, and several instances of a generic function, come from one operation.
         let key = cast(u64, finding.position) << 16 | cast(u16, finding.id)
@@ -109,6 +128,4 @@ func reportFunctionValues(program: *Program, index: u32, analyzer: *ValueAnalyze
             }
         }
     }
-
-    return not analyzer.findings.isEmpty()
 }

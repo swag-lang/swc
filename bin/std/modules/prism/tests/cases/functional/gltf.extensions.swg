@@ -404,3 +404,18 @@ func texCoordPrimitive(primitive: string)->Primitive
     Swag.require(decodeFailure(document(json, #raw """{"mesh": 0, "extensions": {"EXT_mesh_gpu_instancing": {"attributes": {"TRANSLATION": 0}}}}"""), {maxInstances: 2}) ==
                  "glTF scene exceeds the limit of 2 instances")
 }
+
+// A material keeps what the scene can hold, and the scene names the two extensions left out of it.
+#test
+{
+    const json = #raw """{"asset": {"version": "2.0"},
+"extensionsUsed": ["KHR_materials_scatter", "KHR_materials_retroreflection"],
+"materials": [{"pbrMetallicRoughness": {"roughnessFactor": 0.25}, "extensions": {
+  "KHR_materials_scatter": {"multiscatterColor": [1, 0.5, 0.25]},
+  "KHR_materials_retroreflection": {"retroreflectionFactor": 1}}}]}"""
+    let scene = expect Scene.decode(json, "")
+    Swag.require(scene.materials[0].roughness == 0.25)
+    Swag.require(scene.ignoredExtensions.count == 2)
+    Swag.require(scene.ignoredExtensions.contains("KHR_materials_scatter"))
+    Swag.require(scene.ignoredExtensions.contains("KHR_materials_retroreflection"))
+}

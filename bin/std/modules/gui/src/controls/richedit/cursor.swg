@@ -101,7 +101,7 @@ impl RichEditCtrl
         let info       = .computeTextDrawInfo(styleIdx)
         let drawFont   = info.drawFont.resolveRune(line.chars[i], searchSystemFallback)
         let glyphIndex = drawFont.glyphIndex(line.chars[i])
-        let desc       = drawFont.getGlyphDescByIndex(glyphIndex)
+        let desc       = drawFont.getGlyphMetrics(glyphIndex)
         if not searchSystemFallback and not glyphIndex
         {
             line.provisionalWrap = true
@@ -220,7 +220,7 @@ impl RichEditCtrl
             deref provisional = true
         }
 
-        let space      = spaceFont.getGlyphDescByIndex(spaceIndex)
+        let space      = spaceFont.getGlyphMetrics(spaceIndex)
         let advance    = space.advanceX * font.scale()
         let spaceWidth = advance > 0 ? advance : Math.max(cast(f32, font.size) * 0.25, 1)
         let sx         = Math.max(cast(s32, (spaceWidth * .effectiveTabSize())), 1)

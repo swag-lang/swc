@@ -6,7 +6,10 @@ ui_TrackId TID %
 ui_QueueId File %
 ui_Overview Vue d’ensemble
 ui_Elapsed Temps écoulé
-ui_NavigationHint Maintenir % · tourner la molette pour zoomer · glisser pour déplacer la vue
+hint_Hold maintenir
+hint_Zoom tourner la molette pour zoomer
+hint_Pan glisser pour déplacer la vue
+hint_Apply appliquer
 ui_TrackCount % pistes
 ui_VisibleTracks % pistes sur %
 ui_Tracks Pistes
@@ -63,8 +66,8 @@ desc_Inspect Donne la plage visible, la mesure, le nombre de pistes et l’évé
 desc_Range Affiche un intervalle mesuré depuis le début de la capture.
 desc_Measure Affiche le temps écoulé entre deux points de la règle.
 desc_ClearMeasurement Efface l’intervalle mesuré dans la chronologie.
-args_Select --track <indice de piste à partir de zéro> --event <indice d’événement à partir de zéro> [--reveal=true|false] [--frame=true|false]
-args_Range --start-us <microsecondes écoulées> --end-us <microsecondes écoulées>
+args_Select track: <indice de piste à partir de zéro> event: <indice d’événement à partir de zéro> [reveal: true|false] [frame: true|false]
+args_Range startUs: <microsecondes écoulées> endUs: <microsecondes écoulées>
 err_Range Le début et la fin doivent définir une plage de durée positive dans la trace.
 err_Invalid Swag Scope ne parvient pas à lire cette trace de performances.
 err_TooLarge Cette trace dépasse les ressources que le viewer peut lui allouer.
@@ -91,7 +94,7 @@ desc_Analyze Compte les événements et cumule leurs durées dans la plage mesur
 desc_CloseAnalysis Ferme l’analyse de la plage mesurée.
 desc_InspectAnalysis Donne les bornes, les pistes incluses et les totaux par événement et par piste.
 desc_SortAnalysis Trie les résultats de l’analyse selon une colonne.
-args_AnalysisSort --column <0 événement, 1 piste, 2 occurrences, 3 inclusif, 4 propre> [--descending=true|false]
+args_AnalysisSort column: <0 événement, 1 piste, 2 occurrences, 3 inclusif, 4 propre> [descending: true|false]
 err_AnalysisSort La colonne de tri doit être comprise entre 0 et 4.
 ui_OccurrenceSelected Pistes sélectionnées
 ui_OccurrenceMeasured Plage mesurée
@@ -116,9 +119,9 @@ cmd_PreviousSlice Événement précédent sur la piste
 desc_PreviousSlice Inspecte l’événement précédent de cette piste au zoom actuel.
 cmd_NextSlice Événement suivant sur la piste
 desc_NextSlice Inspecte l’événement suivant de cette piste au zoom actuel.
-args_OccurrencePredicates Appuyez sur Entrée pour appliquer. Exemple avec --min-duration-us=500 --argument-key=asset --argument-value=bois. Utilisez --max-duration-us pour définir une limite haute.
-args_OccurrenceFilters [--selected-tracks=true/false] [--measured-range=true/false] [--min-duration-us <microsecondes>] [--max-duration-us <microsecondes>] [--argument-key <clé exacte>] [--argument-value <texte contenu>] [--replace-predicates=true/false]
-args_OccurrenceSort --column <0 événement, 1 piste, 2 début, 3 durée> [--descending=true/false]
+args_OccurrencePredicates Exemple avec minDurationUs: 500 argumentKey: asset argumentValue: bois. Utilisez maxDurationUs: pour définir une limite haute.
+args_OccurrenceFilters [selectedTracks: true/false] [measuredRange: true/false] [minDurationUs: <microsecondes>] [maxDurationUs: <microsecondes>] [argumentKey: <clé exacte>] [argumentValue: <texte contenu>] [replacePredicates: true/false]
+args_OccurrenceSort column: <0 événement, 1 piste, 2 début, 3 durée> [descending: true/false]
 err_OccurrenceSort La colonne de tri doit être comprise entre 0 et 3.
 err_OccurrenceFilters Utilisez des durées positives ou nulles et indiquez la clé de l’argument pour rechercher une valeur.
 ui_FindTracks Filtrer par piste, processus ou identifiant
@@ -141,13 +144,13 @@ cmd_NextTrack Piste visible suivante
 desc_NextTrack Sélectionne la piste suivante dans l’ordre d’affichage.
 cmd_InspectTrackLayout Lire la disposition des pistes
 desc_InspectTrackLayout Donne les pistes visibles, leurs groupes et leur état d’épinglage ou de repli.
-args_SetGroupCollapsed --group <indice du groupe à partir de zéro> --collapsed <true ou false>
-args_FilterTracks --query <partie du nom, processus ou identifiant, vide pour effacer>
-args_SelectTrack --track <indice d’une piste visible à partir de zéro dans la trace>
+args_SetGroupCollapsed group: <indice du groupe à partir de zéro> collapsed: <true ou false>
+args_FilterTracks query: <partie du nom, processus ou identifiant, vide pour effacer>
+args_SelectTrack track: <indice d’une piste visible à partir de zéro dans la trace>
 err_SetGroupCollapsed Indiquez un groupe possédant un en-tête et son état de repli.
 ui_OverBudget Dépassements seuls
 ui_BudgetUnit Budget (ms)
-ui_FrameBudget Saisissez un budget par image en millisecondes et validez avec Entrée.
+ui_FrameBudget Saisissez un budget par image en millisecondes.
 ui_BudgetCount % périodes sur % hors budget
 ui_FrameNumber Image
 ui_FrameStart Début
@@ -175,7 +178,7 @@ cmd_SetFrameBudget Régler le budget par image
 desc_SetFrameBudget Fixe un seuil en millisecondes et permet de limiter la liste aux images qui le dépassent.
 cmd_InspectFrameAnalysis Lire l’analyse des images
 desc_InspectFrameAnalysis Donne les périodes, les durées des images, les temps GPU disponibles et le bilan des dépassements.
-args_SetFrameBudget [--budget-ms <millisecondes positives>] [--over-budget=true/false]
+args_SetFrameBudget [budgetMs: <millisecondes positives>] [overBudget: true/false]
 err_FrameBudget Le budget d’une image doit être un nombre positif de millisecondes.
 ui_GpuClockUnknown Inconnue
 ui_GpuUnmeasured Non mesurée
@@ -188,7 +191,7 @@ cmd_ListCounters Lister les séries de compteurs
 desc_ListCounters Donne les pistes de compteurs, les champs, les unités et l’interpolation.
 cmd_InspectCounter Lire une plage de compteur
 desc_InspectCounter Compte les échantillons d’un compteur et donne leurs valeurs minimale et maximale sur un intervalle.
-args_InspectCounter --track <indice de piste de compteur à partir de zéro> [--start-us <microsecondes écoulées> --end-us <microsecondes écoulées>] Utilise par défaut la plage mesurée ou visible.
+args_InspectCounter track: <indice de piste de compteur à partir de zéro> [startUs: <microsecondes écoulées> endUs: <microsecondes écoulées>] Utilise par défaut la plage mesurée ou visible.
 err_CounterTrack Indiquez l’indice d’une piste de compteur.
 ui_FlowIncoming Événements en amont
 ui_FlowOutgoing Événements en aval
@@ -198,5 +201,5 @@ cmd_InspectFlows Dépendances de trace
 desc_InspectFlows Liste les liens enregistrés depuis et vers l’événement sélectionné.
 cmd_FollowFlow Suivre une dépendance de trace
 desc_FollowFlow Va à un événement lié en conservant le zoom.
-args_FollowFlow --link <indice de lien renvoyé par scope.trace.getDependencies>
+args_FollowFlow link: <indice de lien renvoyé par scope.trace.getDependencies>
 err_FollowFlow Indiquez un lien de l’événement sélectionné dont l’extrémité figure dans la capture.

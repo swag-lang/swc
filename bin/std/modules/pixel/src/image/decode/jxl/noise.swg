@@ -3,6 +3,7 @@
 
 #global namespace Jxl
 #global private
+#global #[Swag.Safety(.NaN, false)]
 
 using Core.Math.Simd
 using Swag, Core

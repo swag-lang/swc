@@ -20,7 +20,7 @@ func makeTexture2D(format: Image.Format, width, height: u32, levels: u32 = 1)->T
 }
 
 // Returns the float bits of a value, to compare floats exactly.
-func bitsOf(value: f32)->u32 => cast #bit (u32, value)
+func bits(value: f32)->u32 => cast #bit (u32, value)
 
 // Creates a float texture whose texel `(x, y)` of level zero holds `x + 10 * y` in every channel
 // but alpha, and a constant `100 * (level + 1)` in the deeper levels.
@@ -100,7 +100,7 @@ func requireBlocks(format: Image.Format, blockBytes: u32, cases: [..] const u8)
             {
                 let byte     = cast(u32, cases[offset + cast(u64, c)])
                 let expected = (srgb and c < 3) ? srgbToLinear(byte) : cast(f32, byte) / 255
-                if bitsOf(channel[c]) != bitsOf(expected)
+                if bits(channel[c]) != bits(expected)
                 {
                     bad = true
                 }
@@ -148,7 +148,7 @@ func requireHalfBlocks(format: Image.Format, cases: [..] const u8)
                 let low      = cast(u32, cases[offset + cast(u64, c) * 2])
                 let high     = cast(u32, cases[offset + cast(u64, c) * 2 + 1])
                 let expected = halfToFloat(low | (high << 8))
-                if bitsOf(channel[c]) != bitsOf(expected)
+                if bits(channel[c]) != bits(expected)
                 {
                     Console.printf("block % texel % channel % got % expected %\n", index, texel, c, channel[c], expected)
                     wrong += 1
@@ -180,10 +180,10 @@ func requireAstcSrgb(cases: [..] const u8)
             let alpha   = linear.fetchFloat(cast(s32, texel & 3), cast(s32, texel >> 2), 0, 0, 0, 0).w
             let offset  = start + 16 + cast(u64, texel) * 3
             let channel = [value.x, value.y, value.z]
-            var bad     = bitsOf(value.w) != bitsOf(alpha)
+            var bad     = bits(value.w) != bits(alpha)
             for c in 3
             {
-                if bitsOf(channel[c]) != bitsOf(srgbToLinear(cast(u32, cases[offset + cast(u64, c)])))
+                if bits(channel[c]) != bits(srgbToLinear(cast(u32, cases[offset + cast(u64, c)])))
                 {
                     bad = true
                 }

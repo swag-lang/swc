@@ -1046,3 +1046,45 @@
              Swag.print(q) } }"""
     expectOutput(source, "048")
 }
+
+// A negative number that has a type gives its bits to a cast without a sign.
+#test
+{
+    let source =
+        """#main
+           {
+               const N = -3_s32
+               Swag.print(cast(u16, -120_s16), " ", cast(u64, -1_s32), " ", cast(u32, N + 1), "\\n")
+           }"""
+    expectOutput(source, "65416 18446744073709551615 4294967294\n")
+}
+
+// A bound of a range without a type takes that of the other one.
+#test
+{
+    let source =
+        """#main
+           {
+               const Last = 7
+               for x in 1_u8 to 7 { Swag.print(#nameof(#typeof(x)), " "); break }
+               for x in 1 to 7_u8 { Swag.print(#nameof(#typeof(x)), " "); break }
+               for x in 1_u8 to Last { Swag.print(#nameof(#typeof(x)), " "); break }
+               for x in 1_u8 to 7_u16 { Swag.print(#nameof(#typeof(x)), " "); break }
+               for x in 1_u8 to 7_s32 { Swag.print(#nameof(#typeof(x)), "\\n"); break }
+           }"""
+    expectOutput(source, "u8 u8 u8 u16 s32\n")
+}
+
+// The numbers of a literal array take the type of those before them.
+#test
+{
+    let source =
+        """#main
+           {
+               let first  = [[1_u32, 0xF000_0000], [0xF000_0000, 2]]
+               let second = [[1_u8, 2], [3, 4]]
+               let third  = [[1_u8, 2], [3, 400]]
+               Swag.print(#nameof(#typeof(first[0][0])), " ", #nameof(#typeof(second[0][0])), " ", #nameof(#typeof(third[0][0])), "\\n")
+           }"""
+    expectOutput(source, "u32 u8 s32\n")
+}

@@ -2,8 +2,6 @@
 
 using Core, Core.Math
 
-func failed(error: Swag.Error)->bool => error.value() != null
-
 // A pass clears a target, and readTarget returns the clear color, bottom row first.
 #test
 {

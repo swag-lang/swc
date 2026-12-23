@@ -60,14 +60,7 @@ using Core, Pixel
     view.resize(1660, 1324)
     view.applyLayout()
     view.rebuild()
-    var steps: u64
-    while view.isLoading() and steps < 4_000
-    {
-        view.streamStep()
-        steps += 1
-    }
-
-    Swag.require(not view.isLoading())
+    completeHtmlDocument(ref host, view)
 
     var image = host.render(view)
     Pixel.Testing.assertImageGolden(ref image, "htmlview.pixel-api")
@@ -109,14 +102,7 @@ using Core, Pixel
     view.applyLayout()
     view.rebuild()
 
-    var steps: u64
-    while view.isLoading() and steps < 4_000
-    {
-        view.streamStep()
-        steps += 1
-    }
-
-    Swag.require(not view.isLoading())
+    completeHtmlDocument(ref host, view)
     var image = host.renderSettled(view)
     Pixel.Testing.assertImageGolden(ref image, "htmlview.tables")
 }
@@ -134,14 +120,7 @@ using Core, Pixel
     view.applyLayout()
     view.rebuild()
 
-    var steps: u64
-    while view.isLoading() and steps < 4_000
-    {
-        view.streamStep()
-        steps += 1
-    }
-
-    Swag.require(not view.isLoading())
+    completeHtmlDocument(ref host, view)
     var image = host.renderSettled(view)
     Pixel.Testing.assertImageGolden(ref image, "htmlview.flex-grid")
 }

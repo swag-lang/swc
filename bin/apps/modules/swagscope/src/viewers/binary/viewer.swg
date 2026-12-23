@@ -711,7 +711,7 @@ impl Panel
         return .revealOffset(target)
     }
 
-    // Extracts the attachments of the opened mail message into the folder named by `--folder`, or
+    // Extracts the attachments of the opened mail message into the folder named by `folder:`, or
     // into the folder a dialog asks for when there is no argument, and says how it went.
     mtd extractAttachmentsCommand(arguments: [..] const string)
     {
@@ -724,7 +724,7 @@ impl Panel
         if arguments.count
         {
             var request: MailExtractRequest
-            let parsed = catch CommandLine.parse(ref request, arguments) as error
+            let parsed = catch Commands.parse(ref request, arguments) as error
             {
                 .showAttachmentNotice(texts().ui_AttachmentsFailed, Errors.message(error), .Failure)
                 return
@@ -1378,7 +1378,7 @@ impl Panel
                                    .SaveAs,
                                    func|view = me|(args) { view.extractAttachmentsCommand(args) },
                                    disabled: .doc.report.attachments.isEmpty(),
-                                   argumentHelp: "Use --folder to choose where the attachments are written.",
+                                   argumentHelp: "Use folder: to choose where the attachments are written.",
                                    argumentType: MailExtractRequest)
     }
 

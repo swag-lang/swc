@@ -102,12 +102,8 @@ struct Interpreter
     {
         options: InterpreterOptions
 
-        code:         Array!{ByteInst}
-        positions:    Array!{u32}
-        lists:        Array!{u32}
-        functions:    Array!{ByteFunction}
+        decoder:      Decoder            // Holds the code
         paramTypes:   Array!{IrType}     // Types of the parameters of the hosts
-        shorter:      Array!{u32}        // Signature without the last address of each one, or `NoValue`
         hosts:        Array!{Host}
         foreignHosts: u32     // First of the ones that `addForeignHosts` made
         ranges:       Array!{MemoryRange}
@@ -208,12 +204,8 @@ impl Interpreter
         .memorySize  = 0
         .registers   = null
         .registerTop = 0
-        .code.clear()
-        .positions.clear()
-        .lists.clear()
-        .functions.clear()
+        .decoder.clear()
         .paramTypes.clear()
-        .shorter.clear()
         .hosts.clear()
         .fill = null
         .filled.clear()
@@ -226,50 +218,41 @@ impl Interpreter
     // run, and is then empty.
     mtd load(module: *const IrModule, options: InterpreterOptions = {})->IrVerification
     {
-        return .loadWith(module, module.data.count, null, options)
+        let check = verifyModule(module)
+        return check.isValid() ? .loadWith(module, module.data.count, null, options) : check
     }
 
-    // Loads a module whose `dataSize` bytes of data come from `fill`, when the program uses them. Without it,
+    // Loads a valid module whose `dataSize` bytes of data come from `fill`, when the program uses them. Without it,
     // the module has them.
-    internal mtd loadWith(module: *const IrModule, dataSize: u64, fill: maybe InterpreterFill, options: InterpreterOptions = {})->IrVerification
+    //
+    // With it, a function is only decoded when it is first called: `module` must stay as it is, and a host cannot
+    // call the interpreter back. `sources` gives the functions that run instead of those of the module, or is empty.
+    // `places` then tells the index of each function that their code names.
+    internal mtd loadWith(module: *const IrModule, dataSize: u64, fill: maybe InterpreterFill, options: InterpreterOptions = {}, sources: [..] *const IrFunction = [], places: maybe *const HashTable!{u32, u32} = null)->IrVerification
     {
         .release()
-        var check = verifyParts(module, dataSize)
-        if not check.isValid()
-        {
-            return check
-        }
-
+        var check: IrVerification
         .options = options
         .allocate(module, dataSize, fill)
 
-        var count = 2_u64
-        for ref function in module.functions
+        let decoder = ref .decoder
+        decoder.module       = module
+        decoder.dataAddress  = .addressAt(.dataStart)
+        decoder.tokenAddress = .addressAt(0)
+        decoder.wideMultiply = options.wideMultiply
+        decoder.fuses        = options.runsLong
+        decoder.places       = places
+        decoder.sources.add(sources)
+        if sources.count == 0
         {
-            count += function.code.count + 1
+            for ref function in module.functions
+            {
+                decoder.sources.add(function)
+            }
         }
 
-        .code.reserve(count)
-        .positions.reserve(count)
-        .functions.reserve(module.functions.count)
-
-        // A call that is refused something goes on after the first instruction, which ends it.
-        .code.add(ByteInst{op: .Move})
-        .code.add(ByteInst{op: .Stop})
-        .positions.add([0_u32, 0])
-
-        var decoder = Decoder{
-            module,
-            dataAddress: .addressAt(.dataStart),
-            tokenAddress: .addressAt(0),
-            code: ref .code,
-            positions: ref .positions,
-            lists: ref .lists,
-            functions: ref .functions,
-            shorter: ref .shorter,
-            wideMultiply: options.wideMultiply,
-            fuses: options.runsLong}
-
+        decoder.functions.reserve(decoder.sources.count)
+        decoder.start()
         for ref host in module.hosts
         {
             var copy: Host
@@ -285,20 +268,38 @@ impl Interpreter
             .hosts.add(#move copy)
         }
 
-        for i in module.functions.count
+        for function, i in decoder.sources
         {
-            if not decoder.decodeFunction(cast(u32, i))
+            if not decoder.addFunction(cast(u32, i))
             {
                 check.function = cast(u32, i)
-                check.message  = Format.toString("function % `%`: stack variables are too large", i, module.functions[i].name)
+                check.message  = Format.toString("function % `%`: stack variables are too large", i, function.name)
                 .release()
                 return check
             }
         }
 
+        if fill == null
+        {
+            var count = decoder.code.count
+            for ref function in module.functions
+            {
+                count += function.code.count + 1
+            }
+
+            decoder.code.reserve(count)
+            decoder.positions.reserve(count)
+            for i in module.functions.count
+            {
+                decoder.decodeFunction(cast(u32, i))
+            }
+        }
+
         if options.trustsAddresses
         {
-            .addForeignHosts(ref decoder)
+            // Every signature must be known.
+            decoder.addSignatures()
+            .addForeignHosts(decoder)
         }
 
         .relocate(module)
@@ -398,7 +399,7 @@ impl Interpreter
     // Returns the address that stands for function `index` in the program. It is not executable.
     mtd const functionAddress(index: u32)->u64
     {
-        Swag.assert(index < .functions.count)
+        Swag.assert(index < .decoder.functions.count)
         return .addressAt(cast(u64, index) * FunctionTokenSize)
     }
 
@@ -409,7 +410,7 @@ impl Interpreter
     {
         let offset = address - #wrap .addressAt(0)
         let index  = offset / FunctionTokenSize
-        return offset % FunctionTokenSize == 0 and index < .functions.count ? cast(u32, index) : NoValue
+        return offset % FunctionTokenSize == 0 and index < .decoder.functions.count ? cast(u32, index) : NoValue
     }
 
     // Runs function `index` with the bits of its arguments, and returns when it ends.
@@ -418,12 +419,12 @@ impl Interpreter
     // data as it was at that time, and the next call can be made as usual.
     mtd call(index: u32, arguments: [..] const u64)->InterpreterResult
     {
-        if index >= .functions.count or arguments.count != .functions[index].params
+        if index >= .decoder.functions.count or arguments.count != .decoder.functions[index].params
         {
             return {status: .BadArguments}
         }
 
-        let function = ref .functions[index]
+        let function = ref .decoder.functions[index]
         if not .hasRoom(.registerTop, function, .stackTop)
         {
             return {status: .StackOverflow, function: index}
@@ -591,11 +592,11 @@ private impl Interpreter
         if index != NoValue
         {
             // A function ignores the last addresses that a call gives when it does not take them.
-            let known = .functions[index].signature
+            let known = .decoder.functions[index].signature
             var given = signature
             while given != known and given != NoValue
             {
-                given = .shorter[given]
+                given = .decoder.shorter[given]
             }
 
             return {given == known ? index : NoValue, NoValue}
@@ -661,15 +662,17 @@ private impl Interpreter
     // The state of the running function lives in locals and its callers wait in `frames`.
     mtd run(entry: u32, firstRegisters: [*] u64)->InterpreterResult
     {
-        let code: [*] const ByteInst = .code.storage()
-        let functions     = .functions.storage()
-        let lists         = .lists.storage()
+        let functions     = .decoder.functions.storage()
         let frames        = unwrap .frames
         let firstDepth    = .depth
         let memoryStart   = .addressAt(0)
         let stackEnd      = .addressAt(.memorySize)
         let registerStart = unwrap .registers
         let registerEnd   = registerStart + .options.registerCount
+
+        // Decoding a function can move them.
+        var code: [*] const ByteInst = .decoder.code.storage()
+        var lists = .decoder.lists.storage()
 
         var function  = entry
         var inst      = code + functions[entry].code
@@ -875,6 +878,11 @@ private impl Interpreter
             case .Mul64:
                 registers[inst.d] = registers[inst.a] * #wrap registers[inst.b]
 
+            case .MulHigh:
+                var high: u64
+                discard Swag.mulWide(registers[inst.a], registers[inst.b], ref high)
+                registers[inst.d] = high
+
             case .Mul64I:
                 registers[inst.d] = registers[inst.a] * #wrap inst.immediate()
 
@@ -907,6 +915,27 @@ private impl Interpreter
 
             case .Neg32:
                 registers[inst.d] = 0_u32 - #wrap low32(registers[inst.a])
+
+            case .CountOnes:
+                registers[inst.d] = Swag.countOnes(registers[inst.a])
+
+            case .LeadingZeros64:
+                registers[inst.d] = Swag.leadingZeros(registers[inst.a])
+
+            case .LeadingZeros32:
+                registers[inst.d] = Swag.leadingZeros(low32(registers[inst.a]))
+
+            case .TrailingZeros64:
+                registers[inst.d] = Swag.trailingZeros(registers[inst.a])
+
+            case .TrailingZeros32:
+                registers[inst.d] = Swag.trailingZeros(low32(registers[inst.a]))
+
+            case .SwapBytes64:
+                registers[inst.d] = Swag.byteSwap(registers[inst.a])
+
+            case .SwapBytes32:
+                registers[inst.d] = Swag.byteSwap(registers[inst.a]) >> 32
 
             case .Shl64:
                 registers[inst.d] = registers[inst.a] << (registers[inst.b] & 63)
@@ -1498,6 +1527,23 @@ private impl Interpreter
 
                 return .stop(reason, stoppedAt, function)
 
+            case .Decode:
+                let before = cast(u64, code)
+                .decoder.decodeFunction(function)
+                code = .decoder.code.storage()
+                for i in firstDepth until depth
+                {
+                    frames[i].code = code + (cast(u64, frames[i].code) - before) / #sizeof(ByteInst)
+                }
+
+                lists  = .decoder.lists.storage()
+                inst   = code + functions[function].code - 1
+                budget -= functions[function].count
+                if budget < 0
+                {
+                    refuse(.OutOfBudget)
+                }
+
             case .Next, .Nop:
                 unreachable
             }
@@ -1508,7 +1554,7 @@ private impl Interpreter
     #[Swag.NoInline]
     mtd stop(status: InterpreterStatus, at: [*] const ByteInst, function: u32, trap: IrTrap = .Unreachable)->InterpreterResult
     {
-        let position = .positions[cast(u64, at - .code.storage())]
+        let position = .decoder.positions[cast(u64, at - .decoder.code.storage())]
         return {status: status, trap: trap, function: function, position: position}
     }
 

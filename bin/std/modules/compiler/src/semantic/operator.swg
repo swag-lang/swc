@@ -1162,9 +1162,10 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
         return compareValues(body, body.operatorOf(node), left, evaluate(body, rightNode, left.type), node, leftNode, rightNode)
     }
 
-    if tree.kindOf(rightNode) == .NullLiteral or tree.kindOf(leftNode) == .NullLiteral
+    let isEquality = body.operatorOf(node) == .SymEqualEqual or body.operatorOf(node) == .SymBangEqual
+    if isEquality
     {
-        body.nullTested = insideParens(tree, tree.kindOf(rightNode) == .NullLiteral ? leftNode : rightNode)
+        body.nullTested = insideParens(tree, leftNode)
     }
 
     // Whether a `late` value was given can be asked without reading it.
@@ -1175,10 +1176,17 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
         return left
     }
 
+    // Comparing writes nothing, so a literal can be seen as a slice that is only read.
+    let peer = not left.isValue() ? 0_u32 : body.kindOf(left.type) == .Slice ? body.program.types.withFlags(left.type, .Const) : left.type
+    if isEquality
+    {
+        body.nullTested = insideParens(tree, rightNode)
+    }
+
     body.compared = tree.kindOf(rightNode) == .UnaryExpr ? tree.slot(rightNode, 0) : 0_u32
     let right = tree.kindOf(leftNode) == .NullLiteral
                 ? evaluateSlot(body, rightNode, false)
-                : evaluate(body, rightNode, left.isValue() ? left.type : 0)
+                : evaluate(body, rightNode, peer)
     return compareValues(body, body.operatorOf(node), left, right, node, leftNode, rightNode)
 }
 
@@ -1391,6 +1399,19 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
         let kind   = body.builder.compare(.Eq, .I64, first.second, second.second)
         let result = Operand.value(Native.Bool, body.builder.compute(.And, .I8, place, kind))
         return isSame ? result : invert(body, result)
+    }
+
+    if leftKind == .Slice and rightKind == .Array or leftKind == .Array and rightKind == .Slice
+    {
+        // An array is compared with a slice as a view of it.
+        let isFirst = leftKind == .Array
+        let view    = program.types.withFlags(isFirst ? right.type : left.type, .Const)
+        let array   = isFirst ? left : right
+        if body.typeOf(array.type).element == body.typeOf(view).element and accepts(program, array, view, {})
+        {
+            let seen = convert(body, array, view, isFirst ? leftNode : rightNode)
+            return compareValues(body, operator, isFirst ? seen : left, isFirst ? right : seen, node, leftNode, rightNode)
+        }
     }
 
     let isAlike = left.type == right.type or canCompareContent(body, left.type, right.type)

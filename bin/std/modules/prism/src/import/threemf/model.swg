@@ -38,9 +38,11 @@ struct Look
 {
     material:     u32 = NoMaterial
     firstLayer:   u32     // First layer of a multiproperties group that shows.
+    lastLayer:    u32     // Layer from which the colors that cover it are other surfaces.
     textureLayer: u32 = NoProperty     // Layer of a multiproperties group read as its texture.
     hasColors:    bool
     hasTexCoords: bool
+    isOverlay:    bool     // Whether it covers another surface through its alpha.
     isPainted:    bool     // Whether something shows over the first layer of a multiproperties group.
     isResolved:   bool
 }
@@ -61,6 +63,7 @@ struct PropertyGroup
     multiplies: Array!{bool}        // Whether each layer multiplies those below instead of covering them.
     indices:    Array!{u32}         // Property of each layer, for every member of a multiproperties group.
     look:       Look
+    overlays:   Array!{Look}     // Surfaces drawn over `look`, lowest first, once it is resolved.
 }
 
 impl PropertyGroup
@@ -569,26 +572,24 @@ private impl ModelReader
 
         // An official sample spells the mode `clipping`.
         let clipping = .xml.attribute("clippingmode") orelse .xml.attribute("clipping") orelse "none"
-        if clipping != "none"
+        switch clipping
         {
-            ignoreFeature(.ignored, Format.toString("%/clippingmesh", BeamLatticeNamespace))
+        case "none":    lattice.clipMode = .None
+        case "inside":  lattice.clipMode = .Inside
+        case "outside": lattice.clipMode = .Outside
+        default:        fail invalidError("3MF model \"%\" has the unknown clipping mode \"%\"", .model.path, clipping)
+        }
+
+        if lattice.clipMode != .None
+        {
+            lattice.clipMesh = try .readU32("clippingmesh")
+            try .keepMesh(object, lattice.clipMesh, "clips")
         }
 
         if .xml.attribute("representationmesh")
         {
             lattice.representation = try .readU32("representationmesh")
-            let shown = ref .model.objects[try .model.objectIndex(lattice.representation)]
-            if shown.isComposite or
-               not shown.lattice.beams.isEmpty() or
-               shown.lattice.representation != NoResource
-            {
-                fail invalidError("3MF object % of model \"%\" shows its beam lattice with the object %, which is not a plain mesh",
-                                  object.id,
-                                  .model.path,
-                                  lattice.representation)
-            }
-
-            shown.isKept = true
+            try .keepMesh(object, lattice.representation, "shows")
         }
 
         let depth = .xml.depth()
@@ -605,6 +606,24 @@ private impl ModelReader
         }
 
         object.lattice = #move lattice
+    }
+
+    // Keeps the mesh of the object `id` for the lattice of `object`, which only a plain mesh `serves`.
+    mtd keepMesh(object: *const Object, id: u32, serves: string) fail
+    {
+        let mesh = ref .model.objects[try .model.objectIndex(id)]
+        if mesh.isComposite or
+           not mesh.lattice.beams.isEmpty() or
+           mesh.lattice.representation != NoResource
+        {
+            fail invalidError("3MF object % of model \"%\" % its beam lattice with the object %, which is not a plain mesh",
+                              object.id,
+                              .model.path,
+                              serves,
+                              id)
+        }
+
+        mesh.isKept = true
     }
 
     mtd readBeams(lattice: *BeamLattice) fail

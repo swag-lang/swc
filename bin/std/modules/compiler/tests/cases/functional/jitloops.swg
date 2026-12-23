@@ -223,3 +223,65 @@ private func isVectorized(module: *const IrModule, contractFloats = false)->bool
         Swag.require(into[i] == from[i])
     }
 }
+
+// Counts of bits and exchanges of bytes, which work on the lanes with simpler operations.
+#test
+{
+    const Count = 45
+
+    func write(b: *IrWriter, offset: u32, op: IrOp, type: IrType)
+    {
+        b.store(type, b.op(.Add, .I64, 0, offset), b.op(op, type, b.op(.Load, type, b.op(.Add, .I64, 1, offset))))
+    }
+
+    for k in 8_u32
+    {
+        var module: IrModule
+        switch k
+        {
+        case 0:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .CountOnes, .I32) })
+        case 1:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .LeadingZeros, .I32) })
+        case 2:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .TrailingZeros, .I32) })
+        case 3:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .SwapBytes, .I32) })
+        case 4:  buildLoop(ref module, 8, func(b, offset) { write(b, offset, .CountOnes, .I64) })
+        case 5:  buildLoop(ref module, 8, func(b, offset) { write(b, offset, .LeadingZeros, .I64) })
+        case 6:  buildLoop(ref module, 8, func(b, offset) { write(b, offset, .TrailingZeros, .I64) })
+        default: buildLoop(ref module, 8, func(b, offset) { write(b, offset, .SwapBytes, .I64) })
+        }
+
+        Swag.require(isVectorized(ref module))
+        let program = expect JitProgram.compile(ref module)
+        if k < 4
+        {
+            var from, into: [Count] u32
+            for i in Count
+            {
+                from[i] = i < 33 ? cast(u32, 0x8000_0000_u64 >> i) : 0x0102_0304_u32 * #wrap cast(u32, i)
+            }
+
+            cast(Loop, program.address(0))(ref into, ref from, ref from, Count)
+            for i in Count
+            {
+                let value  = from[i]
+                let wanted = k == 0 ? Swag.countOnes(value) : k == 1 ? Swag.leadingZeros(value) : k == 2 ? Swag.trailingZeros(value) : Swag.byteSwap(value)
+                Swag.require(into[i] == wanted)
+            }
+        }
+        else
+        {
+            var from, into: [Count] u64
+            for i in Count
+            {
+                from[i] = i == 0 ? 0 : i < 33 ? 0x8000_0000_0000_0000_u64 >> (i * 2 - 1) : 0x0102_0304_0506_0708_u64 * #wrap cast(u64, i)
+            }
+
+            cast(Loop, program.address(0))(ref into, ref from, ref from, Count)
+            for i in Count
+            {
+                let value  = from[i]
+                let wanted = k == 4 ? Swag.countOnes(value) : k == 5 ? Swag.leadingZeros(value) : k == 6 ? Swag.trailingZeros(value) : Swag.byteSwap(value)
+                Swag.require(into[i] == wanted)
+            }
+        }
+    }
+}

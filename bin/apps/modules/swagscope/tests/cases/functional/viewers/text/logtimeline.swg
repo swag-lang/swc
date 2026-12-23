@@ -135,27 +135,27 @@ func runTimeCommand(window: *ViewerWindow, id: string, argument: string = "")
     Swag.require(histogram.selected == histogram.timeline.rangeOf(15) and events.list.focusIndex == 30)
 
     // The next occupied period skips the empty hour, and an empty one says so.
-    runTimeCommand(window, "scope.text.log.goToTime", "--time=2024-05-01 10:58:00")
+    runTimeCommand(window, "scope.text.log.goToTime", "time: 2024-05-01 10:58:00")
     histogram.setFocus()
     host.keyPress(.Right)
     host.pumpPostedEvents()
     completeTextReads(ref host, view)
     Swag.require(view.editor.selectedText() == "2024-05-01 12:00:00 INFO last")
     let count = view.lensHistory.count
-    runTimeCommand(window, "scope.text.log.goToTime", "--time=2024-05-01 11:30:00")
+    runTimeCommand(window, "scope.text.log.goToTime", "time: 2024-05-01 11:30:00")
     Swag.require(view.lensHistory.count == count and log.notice)
-    runTimeCommand(window, "scope.text.log.goToTime", "--time=2025-01-01 00:00:00")
+    runTimeCommand(window, "scope.text.log.goToTime", "time: 2025-01-01 00:00:00")
     Swag.require(view.lensHistory.count == count)
-    runTimeCommand(window, "scope.text.log.goToTime", "--time=noon")
+    runTimeCommand(window, "scope.text.log.goToTime", "time: noon")
     Swag.require(view.lensHistory.count == count)
 
-    runTimeCommand(window, "scope.text.log.goToTime", "--time=2024-05-01 10:30:00")
+    runTimeCommand(window, "scope.text.log.goToTime", "time: 2024-05-01 10:30:00")
     runTimeCommand(window, "scope.text.log.zoomTime")
     Swag.require(events.rows.count == 4 and events.counts == [4_u64, 1, 1, 2, 0, 0])
     Swag.require(histogram.timeline.width == 2000 and
                  histogram.timeline.buckets.count == 60 and
                  events.allTimes.isLocallyVisible())
-    runTimeCommand(window, "scope.text.log.show", "--severity=Errors")
+    runTimeCommand(window, "scope.text.log.show", "severity: Errors")
     Swag.require(events.rows.count == 1 and
                  histogram.timeline.buckets[5].errors == 1 and
                  histogram.timeline.maximum == 1)
@@ -163,7 +163,7 @@ func runTimeCommand(window: *ViewerWindow, id: string, argument: string = "")
     Swag.require(events.range.isEmpty() and events.rows.count == 1 and not events.allTimes.isLocallyVisible())
 
     // A double press narrows the list to its bar, down to periods nothing can divide.
-    runTimeCommand(window, "scope.text.log.show", "--severity=All")
+    runTimeCommand(window, "scope.text.log.show", "severity: All")
     discard host.render(ref host.surfaceWnd)
     let again   = histogram.barRect(histogram.plotRect(), 15)
     let pressed = histogram.localToSurface(Math.Point{again.horzCenter(), again.vertCenter()})
@@ -175,7 +175,7 @@ func runTimeCommand(window: *ViewerWindow, id: string, argument: string = "")
     for 8 where events.canZoom() or histogram.selected.isEmpty()
     {
         let start = PlainText.logTimeText(events.view.logNavigation.index.events[events.rows[0]].time)
-        let time  = Format.toString("--time=%", start)
+        let time  = Format.toString("time: %", start)
         runTimeCommand(window, "scope.text.log.goToTime", time)
         runTimeCommand(window, "scope.text.log.zoomTime")
     }

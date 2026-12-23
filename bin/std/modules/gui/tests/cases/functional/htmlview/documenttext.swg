@@ -82,6 +82,25 @@ using Core, Pixel
     Swag.require(view.surfaceRect().contains(bounds.center()))
 }
 
+// A run covers what follows the bytes of its node: a paragraph needs one, not one for each word, and
+// only what the text leaves out or collapses starts another.
+#test
+{
+    var paragraph: String
+    for index in 1000
+    {
+        paragraph += Format.toString("word% ", index)
+    }
+
+    let content = HtmlDocumentText.parse(Format.toString("<p>%</p><p>one  two&nbsp;three</p>", paragraph))
+    let whole   = content.locate(content.text.indexOf("word500"), 7)
+    Swag.require(content.runs.count < 8)
+    Swag.require(whole.first.node == whole.last.node and whole.first.offset == paragraph.indexOf("word500"))
+    Swag.require(whole.last.offset == whole.first.offset + 7)
+    let words = content.locate(content.text.indexOf("two three"), 9)
+    Swag.require(words.first.offset == 5)
+}
+
 // Hostile nesting and stray ends neither recurse nor lose the text around them.
 #test
 {
@@ -130,20 +149,14 @@ using Core, Pixel
     Swag.require(not view.followLink("absent.html") and Path.equals(view.sourceFileName(), first))
 
     Swag.require(view.followLink("%C3%A9t%C3%A9%201.html#caf%C3%A9"))
-    for 1000 where view.isLoading()
-    {
-        view.streamStep()
-    }
+    completeHtmlDocument(ref host, view)
 
     Swag.require(Path.equals(view.sourceFileName(), named) and view.scroll.scrollPosition().y > 1000)
     let place  = view.readingPosition()
     let scroll = view.scroll.scrollPosition().y
     Swag.require(view.followLink("guide/") and Path.equals(view.sourceFileName(), index))
     view.openFile(named, place)
-    for 1000 where view.isLoading()
-    {
-        view.streamStep()
-    }
+    completeHtmlDocument(ref host, view)
 
     Swag.require(Math.abs(view.scroll.scrollPosition().y - scroll) < 1)
 }

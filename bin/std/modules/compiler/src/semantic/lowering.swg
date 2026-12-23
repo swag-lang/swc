@@ -24,15 +24,17 @@ struct LoweringOptions
     public hasTests:      bool                      = true          // Check the `#test` functions; they are left out without it
     public needsStart:    bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`
     public modules:       [..] const LoweringModule = []            // Modules of the sources, or nothing for sources without a name
+    public testFiles:     [..] const String         = []            // Texts of which the path of the tests to keep holds one, or nothing for all
     public testTags:      [..] const String         = []            // Tags of the tests to keep, or of those to leave out after `!`
-    public workers:       u32                       = 1             // Number of threads, or zero for one per processor
     public hasNoSandbox:  bool                                      // The arguments of the program do not ask to isolate it
     public isDevmode:     bool                                      // The allocator of the program looks for its mistakes
     public configuration: string                    = "devmode"     // Value of `#cfg`
     public skipsValues:   bool                                      // Leave out the analysis of the values, which only finds more mistakes
+    public workers:       u32                                       // Largest number of threads, or zero for one per processor
     public isFile:        bool                                      // The program has a process of its own, or shares one that expects it
     public isRuntime:     bool                                      // The sources are those of the runtime, which declare all that others find in it
     public tellsAdded:    bool                                      // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
+    public canStop:       bool                                      // Give up when the task of the caller is cancelled: the result then has an error and no code
     public context:       u64                                       // First argument given to the host functions behind `Swag.print`
 }
 
@@ -43,6 +45,16 @@ struct LoweringSource
     public syntax: *SyntaxUnit           // Its syntax, without errors; receives the messages
     public isHost: bool                  // Its functions have no body: the host provides them
     public module: u32                   // Its module in [[Compiler.LoweringOptions.modules]], which can be empty
+
+    // Receives the messages instead of the syntax, which several programs then share. The lines of the
+    // text must be known, by a call to [[Compiler.SourceFile.locationOf]].
+    public messages: maybe *DiagnosticList
+}
+
+impl LoweringSource
+{
+    // Returns the list that receives the messages.
+    mtd const diagnostics()->*DiagnosticList => .messages orelse ref .syntax.diagnostics
 }
 
 // Describes one module of a program that is made of several.
@@ -212,16 +224,16 @@ namespace Swag
         return count
     }
     func equalTexts(left, right: maybe string)->bool => (left orelse "") == (right orelse "")
+    #[Swag.Inline]
     func multiplyWide(left, right, first, second: u64, high: *u64)->u64
     {
-        const Mask = 0xFFFF_FFFF_u64
-        let low    = (left & Mask) * (right & Mask)
-        let middle = (left >> 32) * (right & Mask) + (low >> 32)
-        let other  = (left & Mask) * (right >> 32) + (middle & Mask)
-        let sum    = ((other << 32) | (low & Mask)) + #wrap first
-        let total  = sum + #wrap second
-        let top    = (left >> 32) * (right >> 32) + (middle >> 32) + (other >> 32)
-        deref high = top + (sum < first ? 1 : 0) + (total < second ? 1 : 0)
+        var top: u64
+        let low = Swag.mulWide(left, right, ref top)
+        let sum = low + #wrap first
+        top += sum < first ? 1 : 0
+        let total = sum + #wrap second
+        top += total < second ? 1 : 0
+        deref high = top
         return total
     }
     func keepError(target: *Error, error: any)
@@ -365,8 +377,10 @@ internal impl Lowering
         program.context    = options.context
         program.system     = options.system
         program.hasTests   = options.hasTests
+        program.testFiles.add(options.testFiles)
         program.testTags.add(options.testTags)
         program.isFile        = options.isFile
+        program.canStop       = options.canStop
         program.hasRuntime    = options.isRuntime
         program.hasNoSandbox  = options.hasNoSandbox
         program.isDevmode     = options.isDevmode
@@ -380,7 +394,7 @@ internal impl Lowering
         {
             let hasModule = source.module < options.modules.count
             let isLazy    = hasModule and options.modules[source.module].isImported
-            program.units.add({source.file, source.syntax, base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule})
+            program.units.add({source.file, source.syntax, base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule, messages: source.messages})
             base += cast(u32, source.file.count()) + 1
         }
 
@@ -480,6 +494,12 @@ internal impl Lowering
         let sources = .sources
         let options = ref .options
         var result: LoweredProgram
+        if options.canStop and Swag.isCancelled()
+        {
+            result.errorCount = 1
+            return result
+        }
+
         if not options.skipsValues
         {
             Semantic.reportValues(program, options.workers)
@@ -492,11 +512,11 @@ internal impl Lowering
 
         // What the compiler declares is not seen by the caller, but must not fail in silence.
         for ref unit in program.units where unit.isOwn and
-                                            unit.syntax.diagnostics.hasErrors() and
+                                            unit.diagnostics().hasErrors() and
                                             sources.count != 0 and
                                             not options.isRuntime
         {
-            let what  = ref unit.syntax.diagnostics.items[0]
+            let what  = ref unit.diagnostics().items[0]
             let place = (cast #unconst (*SourceFile, unit.source)).locationOf(what.start)
             let text  = Format.toString("%:%:%: %", unit.source.path, place.line, place.column, what.message)
             if options.tellsAdded and result.addedError.isEmpty()
@@ -518,7 +538,7 @@ internal impl Lowering
         {
             switch info.kind
             {
-            case .Test where not Semantic.isSelected(program, info.attributes.uses):
+            case .Test where not Semantic.isSelected(program, info):
 
                 // Its code is checked all the same.
                 break
@@ -576,7 +596,7 @@ internal impl Lowering
         result.errorCount = result.addedError.isEmpty() ? 0 : 1
         for ref source in sources
         {
-            result.errorCount += source.syntax.diagnostics.errorCount
+            result.errorCount += source.diagnostics().errorCount
         }
 
         for _, id in program.withheld

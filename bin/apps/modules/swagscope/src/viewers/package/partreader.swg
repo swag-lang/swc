@@ -30,13 +30,22 @@ struct PartReader
     opcNames:        bool
 }
 
+// Returns how large the main markup of a document may be: a share of the memory that is free now.
+//
+// Expanding one member is the cost that this bounds, so a long document opens wherever it fits.
+func documentMarkupLimit()->u64
+{
+    let memory = Swag.availablePhysicalMemory()
+    return memory.valid ? Math.clamp(memory.bytes / 4, 64 * 1024 * 1024_u64, 2 * 1024 * 1024 * 1024_u64) : 256 * 1024 * 1024_u64
+}
+
 // Checks the structure of one XML document without resolving external identifiers.
 func validatePartXml(source, invalid, tooLarge: string, allowDocumentType = false) fail
 {
     var scan = Scanner.create(source)
     scan.allowDocumentType = allowDocumentType
     var token:    Token
-    var elements: Array!{String}
+    var elements: Array!{string}
     var roots = 0_u32
     while scan.next(ref token)
     {
@@ -93,6 +102,18 @@ impl PartReader
 
     mtd const text(path: string, required = true, limit = 16 * 1024 * 1024_u64, allowDocumentType = false)->String fail
     {
+        let source = try .rawText(path, required, limit)
+        if source.count or required
+        {
+            try validatePartXml(source, .invalidMessage, .tooLargeMessage, allowDocumentType)
+        }
+
+        return source
+    }
+
+    // Reads one part without checking its structure. The caller validates it before trusting it.
+    mtd const rawText(path: string, required: bool, limit: u64)->String fail
+    {
         let entry = .tryFindEntry(path)
         if not entry
         {
@@ -116,7 +137,6 @@ impl PartReader
             source = source[3 to]
         }
 
-        try validatePartXml(source, .invalidMessage, .tooLargeMessage, allowDocumentType)
         return source
     }
 

@@ -52,12 +52,13 @@ The catalog owns names and paths, but not file contents. A selected [[Pixel.Font
 borrowed until the next catalog mutation; loading it uses the exact file/index pair and Pixel's
 usual typeface cache. Selection does not synthesize bold or italic. The catalog groups by
 typographic family names when available, bringing light and semibold variants into the same
-family. If a query matches no typographic family, legacy family names are searched instead;
+family. If a query matches no typographic family, legacy family names are searched, then the names of other languages;
 asking for a separately named light family still selects that family's faces.
 
-On Linux, `Pixel.FontCatalog.loadSystem` scans conventional system and user font directories
-into a fresh snapshot. It includes the XDG user data directory and legacy `$HOME/.fonts`,
-ignores unavailable directories and invalid fonts, and does not consult Fontconfig aliases.
+`Pixel.FontCatalog.loadSystem` reads the installed fonts into a fresh snapshot. Windows supplies
+the files its registry declares for the machine and for the user. Linux scans conventional system
+and user font directories, including the XDG user data directory and legacy `$HOME/.fonts`, and
+does not consult Fontconfig aliases. Unavailable directories and invalid fonts are ignored.
 
 ## Load an installed family
 
@@ -74,11 +75,11 @@ if let face = try Pixel.FontFamily.createTypeFace("Example Sans", .BoldItalic)
 }
 ```
 
-For a selector that retains native face descriptions, use
+For a selector that retains face descriptions, use
 [[Pixel.FontFamily.enumerateSystemFonts]] or [[Pixel.FontFamily.findSystemFont]] and pass the
-returned [[Pixel.SystemFontFamilyInfo]] to [[Pixel.FontFamily.createTypeFace]]. Linux descriptors
-own file paths, collection indices, and metadata; Windows descriptors contain GDI face data.
-Linux selects the closest installed face for every style slot from the shared process snapshot.
+returned [[Pixel.SystemFontFamilyInfo]] to [[Pixel.FontFamily.createTypeFace]]. Descriptors
+own file paths, collection indices, and metadata. Each style slot holds the closest installed face.
+On Windows, a name the system substitutes, such as `MS Shell Dlg`, finds the family it stands for.
 A descriptor remains usable independently of the array that returned it, but its backing font
 file must still exist when first loaded.
 
@@ -97,8 +98,9 @@ cache.setFallbackTypeFaces([symbols], false)
 ```
 
 Passing `false` limits lookup to the supplied faces. System discovery and rune lookups are
-cached; Linux shares one installed-font snapshot across family enumeration, selected-family
-loading, and missing-character lookup. The first such request initializes the snapshot.
+cached: family enumeration, selected-family loading, and missing-character lookup share one list
+of installed files, made by the first such request. A font installed later is seen by the next
+process.
 
 ## Keep tests off the installed fonts
 

@@ -200,14 +200,14 @@ private impl AnalysisView
 
     mtd describeAlgorithms(page: *OptionSheet.Page)
     {
-        page.addToggle(texts().ui_AnalysisCrc32, .algorithms.crc32, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--crc32=true" : "--crc32=false"]) })
-        page.addToggle(texts().ui_AnalysisCrc64, .algorithms.crc64, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--crc64=true" : "--crc64=false"]) })
-        page.addToggle(texts().ui_AnalysisMd5, .algorithms.md5, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--md5=true" : "--md5=false"]) })
-        page.addToggle(texts().ui_AnalysisSha1, .algorithms.sha1, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--sha1=true" : "--sha1=false"]) })
-        page.addToggle(texts().ui_AnalysisSha256, .algorithms.sha256, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--sha256=true" : "--sha256=false"]) })
-        page.addToggle(texts().ui_AnalysisSha512, .algorithms.sha512, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--sha512=true" : "--sha512=false"]) })
-        page.addToggle(texts().ui_AnalysisBlake2s, .algorithms.blake2s, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--blake2s=true" : "--blake2s=false"]) })
-        page.addToggle(texts().ui_AnalysisBlake2b, .algorithms.blake2b, func|view = me|(on) { view.commandTarget.sendCommandEvent(ConfigureAnalysis, [on ? "--blake2b=true" : "--blake2b=false"]) })
+        page.addToggle(texts().ui_AnalysisCrc32, .algorithms.crc32, func|view = me|(on) { view.commandTarget.sendCommand!{AnalysisAlgorithms}(ConfigureAnalysis, {crc32: on}) })
+        page.addToggle(texts().ui_AnalysisCrc64, .algorithms.crc64, func|view = me|(on) { view.commandTarget.sendCommand!{AnalysisAlgorithms}(ConfigureAnalysis, {crc64: on}) })
+        page.addToggle(texts().ui_AnalysisMd5, .algorithms.md5, func|view = me|(on) { view.commandTarget.sendCommand!{AnalysisAlgorithms}(ConfigureAnalysis, {md5: on}) })
+        page.addToggle(texts().ui_AnalysisSha1, .algorithms.sha1, func|view = me|(on) { view.commandTarget.sendCommand!{AnalysisAlgorithms}(ConfigureAnalysis, {sha1: on}) })
+        page.addToggle(texts().ui_AnalysisSha256, .algorithms.sha256, func|view = me|(on) { view.commandTarget.sendCommand!{AnalysisAlgorithms}(ConfigureAnalysis, {sha256: on}) })
+        page.addToggle(texts().ui_AnalysisSha512, .algorithms.sha512, func|view = me|(on) { view.commandTarget.sendCommand!{AnalysisAlgorithms}(ConfigureAnalysis, {sha512: on}) })
+        page.addToggle(texts().ui_AnalysisBlake2s, .algorithms.blake2s, func|view = me|(on) { view.commandTarget.sendCommand!{AnalysisAlgorithms}(ConfigureAnalysis, {blake2s: on}) })
+        page.addToggle(texts().ui_AnalysisBlake2b, .algorithms.blake2b, func|view = me|(on) { view.commandTarget.sendCommand!{AnalysisAlgorithms}(ConfigureAnalysis, {blake2b: on}) })
     }
 
     internal mtd showAlgorithmOptions()
@@ -264,9 +264,7 @@ private impl AnalysisView
 
     mtd revealResult(offset, length: u64)
     {
-        let start = Format.toString("--offset=%", offset)
-        let size  = Format.toString("--length=%", length)
-        .commandTarget.sendCommandEvent(Action.GoTo, [start.toString(), size.toString()])
+        .commandTarget.sendCommand!{OffsetCommandOptions}(Action.GoTo, {offset: offset, length: length})
     }
 
     mtd navigateFinding(list: *ListCtrl)

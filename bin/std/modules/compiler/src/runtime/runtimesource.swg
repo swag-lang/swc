@@ -88,7 +88,7 @@ namespace Host
     // Pages that can be read and written.
     func __ReserveMemory(_: u64, size: u64)->u64 => Kernel.VirtualAlloc(0, size, 0x3000, 4)
 
-    func __ReleaseMemory(_: u64, address, size: u64) { discard Kernel.VirtualFree(address, 0, 0x8000) }
+    func __ReleaseMemory(_: u64, address, _: u64) { discard Kernel.VirtualFree(address, 0, 0x8000) }
 
     // The bytes of the arguments, of which only the first ones are kept.
     struct ArgumentText

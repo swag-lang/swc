@@ -1,5 +1,5 @@
 // Shared drawing of the floating components of the charter: the ground they stand on and the
-// keycaps that teach a key. Their section labels are [[Gui.SectionLabel.paint]].
+// lines of text. The keys they teach are drawn by [[Gui.paintKeyCaps]]. Their section labels are [[Gui.SectionLabel.paint]].
 
 using Core, Pixel
 
@@ -49,38 +49,6 @@ internal func paintFloatingGround(wnd: *Wnd, painter: *Painter, body: Math.Recta
     painter.setParams(.Antialiased)
     painter.fillRoundRect(body, radius, radius, colors.surface)
     painter.drawRoundRect(body, radius, radius, colors.line, metrics.separator_HairlineSize)
-}
-
-// Returns the face a keycap names its key in.
-internal func keycapFont(wnd: *Wnd)->*Font => wnd.theme().createDefaultFont(wnd.themeMetrics().keycap_FontSize)
-
-// Returns the width of a keycap naming `key`.
-internal func keycapWidth(wnd: *Wnd, key: string)->f32
-{
-    let metrics = wnd.themeMetrics()
-    let width   = Painter.measureString(key, keycapFont(wnd)).width + 2 * metrics.keycap_Padding
-    return Math.ceil(Math.max(width, metrics.keycap_Height))
-}
-
-// Draws a keycap naming `key` from `x`, centred on `centerY`, and returns its width.
-//
-// A keycap is a key written in a chip: the soft ink inside a hairline ring on the chip corner,
-// with no ground of its own, so it reads as part of the line it sits in.
-internal func paintKeycap(wnd: *Wnd, painter: *Painter, x, centerY: f32, key: string)->f32
-{
-    let metrics = wnd.themeMetrics()
-    let colors  = wnd.themeColors()
-    let font    = keycapFont(wnd)
-    let width   = keycapWidth(wnd, key)
-    let top     = Math.round(centerY - metrics.keycap_Height * 0.5)
-    let cap     = Math.Rectangle{x + 0.5, top + 0.5, width - 1, metrics.keycap_Height - 1}
-
-    painter.setParams(.Antialiased)
-    painter.drawRoundRect(cap, metrics.corner_Chip, metrics.corner_Chip, colors.strongLine, metrics.separator_HairlineSize)
-
-    let textWidth = Painter.measureString(key, font).width
-    painter.drawString(Math.round(x + (width - textWidth) * 0.5), font.opticalLineTop(centerY), key, font, colors.softText)
-    return width
 }
 
 // Draws one line of `text` from `x`, its capitals centred on `centerY`, and returns its width.

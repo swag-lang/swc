@@ -253,3 +253,20 @@ const Fold = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n"
                  marks.colors[3].y == 0)
     Swag.require(isFailure!{Errors.OverflowError}(Triangle, {maxVertices: 11}))
 }
+
+// Documents and libraries written in UTF-16 or UTF-32 are read as UTF-8 ones, with or without a mark.
+#test
+{
+    const Body = "o Pi\u00E8ce\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+    for encoding in [Text.Encoding.Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be, .Utf8]
+    {
+        let marked = expect Scene.decode((expect Text.encode(#stringof("\uFEFF", Body), encoding)).toSlice(), "model.obj")
+        Swag.require(marked.triangleCount() == 1 and marked.nodes[0].name == "Pi\u00E8ce", Format.toString("%", encoding))
+    }
+
+    for encoding in [Text.Encoding.Utf16Le, .Utf16Be]
+    {
+        let bare = expect Scene.decode((expect Text.encode(Body, encoding)).toSlice(), "model.obj")
+        Swag.require(bare.triangleCount() == 1, Format.toString("%", encoding))
+    }
+}

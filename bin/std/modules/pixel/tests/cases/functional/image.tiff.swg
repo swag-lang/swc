@@ -1427,7 +1427,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     var src = Image.create(2, 2, .RGB8)
     src.clear()
 
-    let cb = expect src.encode("memory.tiff")
+    var cb = expect src.encode("memory.tiff")
     cb.makeLinear()
     let bytes = nnBytes(cb.toSlice())
     Swag.require(bytes.buffer[0] == 0x49_u8)
@@ -1620,7 +1620,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     var options: Tiff.EncodeOptions
     options.compression = .Lzw
 
-    let cb = expect src.encode("memory.tiff", options)
+    var cb = expect src.encode("memory.tiff", options)
     cb.makeLinear()
 
     let img = expect decodeTiff(nnBytes(cb.toSlice()))

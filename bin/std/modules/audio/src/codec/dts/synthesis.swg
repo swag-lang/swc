@@ -216,7 +216,7 @@ private func buildLfeCoefficients!{Factor: u32, Taps: u32}(coefficients: [256] c
     return result
 }
 
-func synthesisLfe!{Factor: u32, Taps: u32}(destination: [*] s16, stride: u32, history: [*] const f64, sampleCount: u32)
+func synthesisLfe!{Factor: u32, Taps: u32, T}(destination: [*] T, stride: u32, history: [*] const f64, sampleCount: u32)
 {
     #static if Factor == 64
     {
@@ -261,8 +261,16 @@ func synthesisLfe!{Factor: u32, Taps: u32}(destination: [*] s16, stride: u32, hi
                 sum += input7 * Simd.load(row + 7 * Factor)
             }
 
-            output[pair * 2 * stride]       = pcm16(sum[0])
-            output[(pair * 2 + 1) * stride] = pcm16(sum[1])
+            #static if #typeof(T) == s32
+            {
+                output[pair * 2 * stride]       = cast(s32, Math.round(sum[0]))
+                output[(pair * 2 + 1) * stride] = cast(s32, Math.round(sum[1]))
+            }
+            else
+            {
+                output[pair * 2 * stride]       = pcm16(sum[0])
+                output[(pair * 2 + 1) * stride] = pcm16(sum[1])
+            }
         }
     }
 }

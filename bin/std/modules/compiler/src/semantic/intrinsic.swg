@@ -213,6 +213,20 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
         return Operand.error()
     }
 
+    // Without anything to add, the two halves are operations of their own.
+    if arguments.count == 2
+    {
+        body.locate(node)
+        let builder = ref body.builder
+        let left    = body.scalar(arguments[0])
+        let right   = body.scalar(arguments[1])
+        let address = body.scalar(high)
+        let top     = builder.compute(.MulHigh, .I64, left, right)
+        let low     = builder.compute(.Mul, .I64, left, right)
+        builder.store(.I64, address, 0, top)
+        return Operand.value(Native.U64, low)
+    }
+
     while arguments.count < 4
     {
         arguments.add(Operand.constant(Native.U64, 0))
@@ -882,64 +896,40 @@ private func lowerBits(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return Operand.value(value.type, builder.compute(.Or, type, left, right))
     }
 
-    let wide = resize(body, bits, family, .I64)
+    // The machine counts in 32 bits at least.
+    let machine = type == .I64 ? IrType.I64 : .I32
+    let extra   = width < 32 ? 32 - width : 0
+    var wide    = resize(body, bits, family, machine)
+    var op      = IrOp.CountOnes
     switch kind
     {
     case .CountOnes:
-        let count = countOnes(body, wide)
-        return Operand.value(value.type, type == .I64 ? count : builder.compute(.Truncate, type, count))
+        break
 
     case .TrailingZeros:
 
-        // The bits below the lowest one: `~x & (x - 1)`.
-        let below = builder.compute(.And, .I64, builder.compute(.Not, .I64, wide), builder.compute(.Sub, .I64, wide, builder.constant(.I64, 1)))
-        let mask  = builder.constant(.I64, Swag.U64.Max >> (64 - width))
-        let count = countOnes(body, builder.compute(.And, .I64, below, mask))
-        return Operand.value(value.type, type == .I64 ? count : builder.compute(.Truncate, type, count))
+        // The bit after the last one stops the count.
+        op   = .TrailingZeros
+        wide = extra ? builder.compute(.Or, .I32, wide, builder.constant(.I32, 1_u64 << width)) : wide
 
     case .LeadingZeros:
-
-        // Every bit below the highest one is set, then the others are counted.
-        var filled = wide
-        for step in [1_u64, 2, 4, 8, 16, 32]
-        {
-            filled = builder.compute(.Or, .I64, filled, builder.compute(.ShrU, .I64, filled, builder.constant(.I64, step)))
-        }
-
-        let count = builder.compute(.Sub, .I64, builder.constant(.I64, width), countOnes(body, filled))
-        return Operand.value(value.type, type == .I64 ? count : builder.compute(.Truncate, type, count))
+        op = .LeadingZeros
 
     default:
-        var result = builder.constant(.I64, 0)
-        for i in width / 8
-        {
-            let byte  = builder.compute(.And, .I64, builder.compute(.ShrU, .I64, wide, builder.constant(.I64, i * 8)), builder.constant(.I64, 0xFF))
-            let moved = builder.compute(.Shl, .I64, byte, builder.constant(.I64, width - 8 - i * 8))
-            result = builder.compute(.Or, .I64, result, moved)
-        }
-
-        return Operand.value(value.type, type == .I64 ? result : builder.compute(.Truncate, type, result))
+        op = .SwapBytes
     }
-}
 
-// Counts the bits set in a 64-bit number, by groups of two, four, then eight.
-private func countOnes(body: *Body, value: IrValue)->IrValue
-{
-    let builder = ref body.builder
-    let pairs   = builder.constant(.I64, 0x5555_5555_5555_5555)
-    let nibbles = builder.constant(.I64, 0x3333_3333_3333_3333)
-    let bytes   = builder.constant(.I64, 0x0F0F_0F0F_0F0F_0F0F)
-    let ones    = builder.constant(.I64, 0x0101_0101_0101_0101)
-    let one     = builder.constant(.I64, 1)
-    let two     = builder.constant(.I64, 2)
-    let four    = builder.constant(.I64, 4)
-    let half    = builder.compute(.And, .I64, builder.compute(.ShrU, .I64, value, one), pairs)
-    let first   = builder.compute(.Sub, .I64, value, half)
-    let low     = builder.compute(.And, .I64, first, nibbles)
-    let high    = builder.compute(.And, .I64, builder.compute(.ShrU, .I64, first, two), nibbles)
-    let second  = builder.compute(.Add, .I64, low, high)
-    let third   = builder.compute(.And, .I64, builder.compute(.Add, .I64, second, builder.compute(.ShrU, .I64, second, four)), bytes)
-    return builder.compute(.ShrU, .I64, builder.compute(.Mul, .I64, third, ones), builder.constant(.I64, 56))
+    var result = builder.compute(op, machine, wide)
+    if extra and op == .LeadingZeros
+    {
+        result = builder.compute(.Sub, .I32, result, builder.constant(.I32, extra))
+    }
+    else if extra and op == .SwapBytes
+    {
+        result = builder.compute(.ShrU, .I32, result, builder.constant(.I32, extra))
+    }
+
+    return Operand.value(value.type, type == machine ? result : builder.compute(.Truncate, type, result))
 }
 
 // ------------------------------------------------------------------------------------------------

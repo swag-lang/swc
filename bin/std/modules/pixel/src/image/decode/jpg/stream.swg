@@ -874,7 +874,11 @@ impl Decoder
             }
 
             let bytesRead = size
-            Memory.copy(start + .inBufLeft, unwrap .stream + .streamSeek, cast(u64, size))
+            if size
+            {
+                Memory.copy(start + .inBufLeft, unwrap .stream + .streamSeek, cast(u64, size))
+            }
+
             .streamSeek += size
             .inBufLeft  += bytesRead
             if .inBufLeft >= InBufSize or .eofReached

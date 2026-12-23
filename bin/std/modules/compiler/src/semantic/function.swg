@@ -43,6 +43,11 @@ func lowerNeeded(program: *Program)
           checkAttributes(program) or
           dropGlobals(program)
     {
+        if program.canStop and Swag.isCancelled()
+        {
+            return
+        }
+
         if program.lowered < program.functions.count
         {
             let index = cast(u32, program.lowered)
@@ -329,17 +334,18 @@ func lowerFunction(program: *Program, index: u32)
     body.builder.finish()
     let target = targetOf(program, index)
     body.builder.target.isKept    = info.attributes.flags & .NoInline != .Zero
+    body.builder.target.isOpening = body.builder.target.name == "Swag.__openContext"
     body.builder.target.isInlined = info.attributes.flags & .Inline != .Zero
     if info.attributes.flags & .StrictFloat
     {
         body.builder.target.isStrictFloat = true
     }
 
-    program.module.functions[target] = #move body.builder.target
+    deref ref program.module.functions[target] = #move body.builder.target
     keepMarks(program, target, ref body.builder.marks)
 
-    // One that only uses what was refused elsewhere has no code and no error of its own.
-    let isWhole = program.errors == hadErrors and not program.module.functions[target].code.isEmpty()
+    // One that only uses what was refused elsewhere has no error of its own, and lacks some of its code.
+    let isWhole = program.errors == hadErrors and isComplete(ref program.module.functions[target])
     program.function(index).bodyState = isWhole ? .Done : .Failed
 }
 
@@ -351,7 +357,7 @@ private func keepMarks(program: *Program, target: u32, marks: *FunctionMarks)
         program.marks.resize(program.module.functions.count)
     }
 
-    program.marks[target] = #move deref marks
+    deref ref program.marks[target] = #move deref marks
 }
 
 // Writes the code of a function, which can be done again with other variables in memory.
@@ -628,4 +634,19 @@ private func addAddressed(body: *Body, before, last: NodeId, seen: *Array!{u32})
             add(body, tree.slot(i, 0))
         }
     }
+}
+
+// Tells whether every block that the code goes to was written.
+private func isComplete(function: *const IrFunction)->bool
+{
+    for ref block in function.blocks where block.count != 0
+    {
+        let next = successorsOf(ref function.code[block.first + block.count - 1])
+        if next.count > 0 and function.blocks[next.first].count == 0 or next.count > 1 and function.blocks[next.second].count == 0
+        {
+            return false
+        }
+    }
+
+    return not function.code.isEmpty()
 }

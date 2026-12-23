@@ -135,8 +135,7 @@ impl Panel
                 }
                 else if cast(u64, line.userData0) - 1 != panel.selected
                 {
-                    let option = Format.toString("--index=%", cast(u64, line.userData0))
-                    panel.sendCommandEvent(StructureCommand, [option.toString()])
+                    panel.sendCommand!{StructureOptions}(StructureCommand, {index: cast(u64, line.userData0)})
                 }
             }
         }
@@ -169,7 +168,7 @@ impl Panel
                                    func|panel = me|(arguments)
                                    {
                                        var options: StructureOptions
-                                       let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+                                       let parsed = catch Commands.parse(ref options, arguments) { return; }
                                        let index  = parsed.isSet(ref options.index) ? (options.index ? options.index - 1 : Swag.U64.Max) :
                                    panel.selected == Swag.U64.Max ? 0 : panel.selected
                                        if index < panel.rows.count
@@ -179,7 +178,7 @@ impl Panel
                                        }
                                    },
                                    disabled: .rows.isEmpty(),
-                                   argumentHelp: "Use --index with the one-based number of the row to select. Without it the selected row is used.",
+                                   argumentHelp: "Use index: with the one-based number of the row to select. Without it the selected row is used.",
                                    argumentType: StructureOptions)
 
         let hasSelection = .selected < .document.nodes.count

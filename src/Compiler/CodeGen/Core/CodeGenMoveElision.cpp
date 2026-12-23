@@ -358,6 +358,8 @@ namespace
     {
         const SymbolVariable*    symVar        = nullptr;
         const SemaInlinePayload* returnContext = nullptr;
+        AstNodeRef               declRef       = AstNodeRef::invalid();
+        bool                     declared      = false; // its declaration, initializer included, is behind
         bool                     returned      = false;
         bool                     rejected      = false;
         bool                     addressTaken  = false;
@@ -453,7 +455,7 @@ namespace
 
             walk.indexOf.getOrInsert(reinterpret_cast<uintptr_t>(symVar)) = static_cast<uint32_t>(walk.candidates.size());
             walk.inScope.push_back(static_cast<uint32_t>(walk.candidates.size()));
-            walk.candidates.push_back({.symVar = symVar, .returnContext = walk.returnContext()});
+            walk.candidates.push_back({.symVar = symVar, .returnContext = walk.returnContext(), .declRef = declRef});
         };
 
         const SemaNodeView view = codeGen.sema().viewStored(declRef, SemaNodeViewPartE::Symbol);
@@ -555,6 +557,15 @@ namespace
             const bool              usedByDefer = std::ranges::find(walk.deferUses, index) != walk.deferUses.end();
             if (candidate.returnContext != context)
                 continue;
+
+            // The handler of the initializer can return before the local holds a value: there is
+            // nothing to release, so the local keeps its own storage.
+            if (!candidate.declared)
+            {
+                candidate.rejected = true;
+                continue;
+            }
+
             if (candidate.symVar == returned)
             {
                 candidate.returned = true;
@@ -720,6 +731,15 @@ void CodeGenMoveElision::selectReturnStorageLocals(CodeGen& codeGen)
     walker.setPostNodeVisitor([&codeGen, &walker, &walk](const AstNode& node) {
         if (node.is(AstNodeId::ReturnStmt) && !walk.functionDepth)
             recordReturn(codeGen, walk, walker.currentNodeRef(), node.cast<AstReturnStmt>());
+
+        if (node.is(AstNodeId::SingleVarDecl) || node.is(AstNodeId::MultiVarDecl))
+        {
+            for (ReturnStorageCandidate& candidate : walk.candidates)
+            {
+                if (candidate.declRef == walker.currentNodeRef())
+                    candidate.declared = true;
+            }
+        }
 
         // A defer outside any other defer body runs at the exits of its block. One that only
         // runs on failure never follows a return.

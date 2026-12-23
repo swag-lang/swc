@@ -1,6 +1,6 @@
 //! Format: H.264/AVC access units inside an MPEG-2 transport stream.
-//! Supported: Frames and field pairs of any number of slices, with or without access unit delimiters, and random access at IDR pictures and at intra pictures with a recovery point.
-//! Not supported: Frames with a single field, which are left out as damaged, and gradual decoder refresh as a random access point.
+//! Supported: Frames and field pairs of any number of slices, with or without access unit delimiters, and random access at IDR pictures, at intra pictures with a recovery point and at gradual refreshes of frames.
+//! Not supported: Frames with a single field, which are left out as damaged, and gradual refreshes of field pictures as random access points.
 //! Role: This file tells the picture index where H.264 pictures start and how they relate.
 //
 #global namespace MpegTs
@@ -15,8 +15,6 @@ private const AvcNalSei              = 6_u32
 private const AvcNalSequence         = 7_u32
 private const AvcNalPicture          = 8_u32
 
-private const RecoveryPointMessage = 6_u32
-
 #[Swag.NoCopy]
 struct AvcParser
 {
@@ -27,9 +25,12 @@ struct AvcParser
     isStarted:   bool     // `slice` describes a picture.
     awaitsField: bool     // That picture is the first field of a frame.
     fieldResets: bool     // That field restarts the picture order and the frame numbers.
-    recovers:    bool     // A recovery point precedes the next picture.
-    isBroken:    bool     // Pictures around that point come from different sequences.
+    recovery:    H264.RecoveryPoint     // The one that precedes the next picture.
     sequence:    u32
+
+    isRefreshing: bool     // The pictures in progress belong to a gradual refresh.
+    refreshStart: u32      // Frame number of the picture that started it.
+    refreshDelay: u32
 }
 
 impl AvcParser
@@ -67,34 +68,49 @@ impl AvcParser
         }
     }
 
-    // Looks for a recovery point the decoder reaches at once, clause D.2.8.
+    // Looks for a recovery point, clause D.2.8.
     private mtd readSei(unit: *const CodedUnit)
     {
         var rbsp: Array!{u8}
         unescapeRbsp(ref rbsp, unit.head[1 until unit.head.count])
-        let bytes  = rbsp.toSlice()
-        var offset = 0_u64
-        while offset + 2 < bytes.count
+        let point = H264.RecoveryPoint.find(rbsp.toSlice())
+        if point.isFound
         {
-            let kind = readSeiNumber(bytes, ref offset)
-            let size = readSeiNumber(bytes, ref offset)
-            if size > bytes.count - offset
-            {
-                return
-            }
+            .recovery = point
+        }
+    }
 
-            if kind == RecoveryPointMessage
+    // Follows the gradual refreshes up to the picture `slice` starts, and tells `picture` its part
+    // in them. The pictures of a refresh predict from the parts already refreshed.
+    private mtd followRefresh(slice: *const H264.SliceHeader, isReference, resetsOrder: bool, recovery: H264.RecoveryPoint, picture: *PictureHeader)
+    {
+        let sps = unwrap .probe.sps
+        if .isRefreshing
+        {
+            let span     = 1_u32 << sps.log2MaxFrameNum
+            let distance = (slice.frameNum - #wrap .refreshStart) & (span - 1)
+            if slice.isIdr or resetsOrder or (isReference and distance >= .refreshDelay)
             {
-                var reader: BitReader
-                reader.init(bytes[offset until offset + size])
-                let delay = reader.ue()
-                discard reader.bit()
-                .isBroken = reader.bit() != 0
-                .recovers = not reader.overran and not delay
-                return
+                .isRefreshing       = false
+                picture.endsRefresh = true
             }
+        }
 
-            offset += size
+        // It takes a reference picture, whose refreshed blocks others predict from, and some time. The
+        // message in front of any other picture belongs to one that was lost.
+        let isGradual = recovery.isFound and
+                        recovery.delay != 0 and
+                        isReference and
+                        not slice.isIdr and
+                        sps.frameMbsOnly and
+                        not sps.separateColourPlanes
+        if isGradual and not .isRefreshing
+        {
+            picture.startsRefresh = true
+            picture.isExact       = recovery.isExact
+            .isRefreshing         = true
+            .refreshStart         = slice.frameNum
+            .refreshDelay         = recovery.delay
         }
     }
 
@@ -132,7 +148,9 @@ impl AvcParser
         let isIntra = slice.header.type == H264.SliceTypeI
         if .isStarted and H264.samePicture(.slice, slice.header, .isReference, isReference)
         {
-            current.isSync = current.isSync and isIntra
+            // The second field may predict from the first one.
+            let isInFirstField = .awaitsField or slice.header.structure == H264.StructureFrame
+            current.isSync = current.isSync and (isIntra or not isInFirstField)
             return .Part
         }
 
@@ -155,10 +173,8 @@ impl AvcParser
         .isStarted   = true
         .awaitsField = slice.header.structure != H264.StructureFrame and not isSecondField
         .fieldResets = resetsOrder
-        let recovers = .recovers
-        let isBroken = .isBroken
-        .recovers = false
-        .isBroken = false
+        let recovery = .recovery
+        .recovery = {}
         if isSecondField
         {
             // A frame displays from the earlier of its two fields.
@@ -171,32 +187,17 @@ impl AvcParser
         deref next = {
             order: order,
             startsGroup: isIdr or resetsOrder,
-            isSync: isIdr or (recovers and isIntra),
+            changesSequence: .sets.changesSequence(.sequence),
+            isReference: isReference,
+            isSync: isIdr or (recovery.isFound and not recovery.delay and isIntra),
             isClosed: isIdr,
-            startsSequence: recovers and isBroken,
+            startsSequence: recovery.isFound and not recovery.delay and recovery.isBroken,
             crossesSync: true,
             isWhole: slice.header.firstMb == 0,
             needsField: .awaitsField}
+        .followRefresh(ref slice.header, isReference, resetsOrder, recovery, next)
         return .Picture
     }
-}
-
-// Reads a type or a size of a supplemental message, which a run of 255 extends.
-func readSeiNumber(bytes: [..] const u8, offset: *u64)->u32
-{
-    var result = 0_u32
-    while deref offset < bytes.count
-    {
-        let value = bytes[deref offset]
-        deref offset += 1
-        result       += value
-        if value != 255
-        {
-            break
-        }
-    }
-
-    return result
 }
 
 impl IPictureParser for AvcParser
@@ -234,14 +235,24 @@ impl IPictureParser for AvcParser
         }
     }
 
-    mtd impl acceptPicture(picture: *const PictureHeader) fail => try .sets.accept(.sequence, picture.isSync)
+    mtd impl readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+    {
+        if unit.head.count > 1 and (unit.head[0] & 31) == AvcNalSei
+        {
+            var rbsp: Array!{u8}
+            unescapeRbsp(ref rbsp, unit.head[1 until unit.head.count])
+            captions.addMessages(rbsp.toSlice())
+        }
+    }
+
+    mtd impl acceptPicture() { .sets.accept(.sequence); }
 
     mtd impl restart()
     {
-        .isStarted   = false
-        .awaitsField = false
-        .recovers    = false
-        .isBroken    = false
+        .isStarted    = false
+        .awaitsField  = false
+        .recovery     = {}
+        .isRefreshing = false
     }
 
     mtd const impl frameRate()->FrameRate => .sets.isInUse ? .probe.spsSet[.sets.sequence].frameRate : {}
@@ -251,12 +262,16 @@ impl IPictureParser for AvcParser
 
     mtd impl openStream(stream: *PictureStream, frames: #move Array!{SampleEntry}) fail
     {
-        let sequence = unwrap .sets.find(.Sequence, .sets.sequence)
-        var pictures: Array!{u8}
-        var count    = 0_u8
-        for ref entry in .sets.sets where entry.kind == .Picture and entry.sequence == .sets.sequence
+        var sequence, pictures: Array!{u8}
+        var count = 0_u8
+        for ref entry in .sets.opening where entry.kind == .Sequence and entry.id == .sets.openingSequence
         {
-            appendSized(ref pictures, entry.openingBytes())
+            sequence.add(entry.bytes.toSlice())
+        }
+
+        for ref entry in .sets.opening where entry.kind == .Picture and entry.sequence == .sets.openingSequence
+        {
+            appendSized(ref pictures, entry.bytes.toSlice())
             count += 1
             if count == Swag.U8.Max
             {
@@ -266,12 +281,11 @@ impl IPictureParser for AvcParser
 
         // An AVCDecoderConfigurationRecord with 4-byte lengths, ISO/IEC 14496-15 clause 5.3.3.
         var config: Array!{u8}
-        let bytes = sequence.bytes.toSlice()
-        config.add([1, bytes[1], bytes[2], bytes[3], 0xFF, 0xE1])
-        appendSized(ref config, bytes)
+        config.add([1, sequence[1], sequence[2], sequence[3], 0xFF, 0xE1])
+        appendSized(ref config, sequence.toSlice())
         config.add(count)
         config.add(pictures.toSlice())
-        try stream.openAnnexB(PictureKind.Avc, config.toSlice(), #move frames, .sets.changes.toSlice())
+        try stream.openAnnexB(PictureKind.Avc, config.toSlice(), #move frames, .sets.changes())
     }
 }
 

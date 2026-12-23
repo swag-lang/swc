@@ -31,7 +31,7 @@ func buildSample()->IrModule
 {
     let module  = buildSample()
     let exports = [NativeExport{0, "swag_scale"}]
-    let bytes   = expect buildNative(ref module, {exports: exports})
+    let bytes   = expect buildNative(ref module, {format: .Elf, exports: exports})
     let elf     = ElfReader.open(bytes.toSlice(), 1)
     Swag.require(elf.segments.isEmpty())
     Swag.require(elf.find(".text") == Text and elf.section(".text").flags == 6)
@@ -92,22 +92,22 @@ func buildSample()->IrModule
     b.retVoid()
 
     module.data.resize(48)
-    var bytes = expect buildNative(ref module, {})
+    var bytes = expect buildNative(ref module, {format: .Elf})
     let zeros = ElfReader.open(bytes.toSlice(), 1)
     Swag.require(zeros.section(".bss").type == 8 and zeros.section(".bss").size == 48)
 
     module.data[0] = 1
-    bytes = expect buildNative(ref module, {constantSize: 48})
+    bytes = expect buildNative(ref module, {format: .Elf, constantSize: 48})
     let constants = ElfReader.open(bytes.toSlice(), 1)
     Swag.require(constants.section(".rodata.data").flags == 2)
 
     // A part cannot be protected alone.
-    bytes = expect buildNative(ref module, {constantSize: 16})
+    bytes = expect buildNative(ref module, {format: .Elf, constantSize: 16})
     let mixed = ElfReader.open(bytes.toSlice(), 1)
     Swag.require(mixed.section(".data").size == 48)
 
     module.relocations.add(IrRelocation{8, true, 0})
-    bytes = expect buildNative(ref module, {constantSize: 48})
+    bytes = expect buildNative(ref module, {format: .Elf, constantSize: 48})
     let addresses = ElfReader.open(bytes.toSlice(), 1)
     Swag.require(addresses.section(".data.rel.ro").flags == 3)
 }
@@ -116,7 +116,7 @@ func buildSample()->IrModule
 #test
 {
     let module  = buildSample()
-    let bytes   = expect buildNative(ref module, {entry: 1, hasSymbols: false})
+    let bytes   = expect buildNative(ref module, {format: .Elf, entry: 1, hasSymbols: false})
     let elf     = ElfReader.open(bytes.toSlice(), 1)
     let symbols = elf.symbols(".symtab")
     Swag.require(symbols[findSymbol(ref symbols, "_start")].info == 0x12)

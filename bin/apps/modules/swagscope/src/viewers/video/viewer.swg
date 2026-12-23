@@ -96,6 +96,9 @@ private
     internal const PrefetchMax = 12_u64
     internal const PrefetchMin = 2_u64
 
+    // How many damaged ranges in a row a film can start with before the viewer gives up on it.
+    internal const MaxDamagedStart = 8_u32
+
     // Names the absence of a queue slot.
     internal const NoSlot = Swag.U32.Max
 
@@ -143,9 +146,11 @@ func soundSample(sound: *const SoundFile, seconds: f64)->u64
 // are half the bytes of the packed picture they would have become.
 struct Slot
 {
-    planes: PlanarFrame
-    image:  Image     // Used only by a stream whose codec does not reconstruct planes.
-    index:  u64
+    planes:   PlanarFrame
+    image:    Image     // Used only by a stream whose codec does not reconstruct planes.
+    index:    u64
+    shown:    {width, height: s32}     // Size the picture is shown at.
+    position: FramePosition            // Where a picture past the indexed part stands, provisional then.
 }
 
 // Plays a movie with its sound and subtitle tracks, decoding pictures ahead of the clock on a worker thread.
@@ -192,6 +197,9 @@ struct Panel
     previewSeekWait: Time.Stopwatch
 
     subtitleLoad:        Viewer.BackgroundLoad!{LoadedSubtitle}
+    pictureLoad:         Viewer.BackgroundLoad!{Subtitle.Picture}
+    pictureTrack:        maybe *const Subtitle.PictureTrack     // Track of the subtitle picture shown or being read.
+    pictureCue:          u64 = Swag.U64.Max     // Its cue, or none.
     pendingSubtitle:     String
     subtitleDelay:       f64
     manualSubtitleIndex: u32 = Swag.U32.Max
@@ -239,6 +247,7 @@ struct Panel
     transportInset:      f32
     subtitleInsetMotion: AnimationHandle
     subtitleTrackIndex:  u32 = NoSubtitle
+    subtitleTextCount:   u32     // Text tracks the film had when that index was right.
     subtitleReady:       bool
     subtitleLastSeconds: f64 = -1
     subtitleNextChange:  f64
@@ -282,6 +291,14 @@ struct Panel
     generation:  u32     // Bumped by every reposition, so a stale result is dropped.
     failureText: String
     hasFailure:  bool
+    damaged:     FrameRange     // Frames the producer last went past because the film has no picture for them.
+    damagedRuns: u32            // Damaged ranges met since the last picture that decoded.
+    hasDecoded:  bool           // A picture of this film decoded.
+    awaitsIndex: bool           // A provisional picture was decoded: nothing follows before it has its rank.
+
+    // The provisional picture on screen, while the index of the film does not reach it. The clock and
+    // the sound wait there.
+    provisional: FramePosition
 
     // Last position read from the sound. Playback re-anchors on it only when it moves, so a
     // stalled output device cannot stop the picture.
@@ -421,12 +438,14 @@ private impl Panel
         }
 
         let subtitlesRetired = .subtitleLoad.retire()
+        let picturesRetired  = .pictureLoad.retire()
         .frameExport.cancel()
         .previewLoad.cancel()
         if .decode.isPending() or
            .frameExport.isPending() or
            .previewLoad.isPending() or
-           not subtitlesRetired
+           not subtitlesRetired or
+           not picturesRetired
         {
             return false
         }
@@ -1204,7 +1223,7 @@ private impl IWnd for Panel
 
         case .Left, .Right where shift:
             let rate = Viewer.playbackRateStep(.playbackRate, evt.key == .Right ? 1 : -1)
-            .sendCommandEvent(FilmCommands.Speed, [Format.toString("--rate=%{f2}", rate).toString()])
+            .sendCommand!{SpeedOptions}(FilmCommands.Speed, {rate: Format.toString("%{f2}", rate).toString()})
 
         case .Space, .MediaPlayPause where plain:
             .sendCommandEvent("scope.video.playPause")
@@ -1219,13 +1238,13 @@ private impl IWnd for Panel
             .sendCommandEvent("scope.video.mute")
 
         case .Up where plain:
-            .sendCommandEvent(FilmCommands.Volume, ["--step=1"])
+            .sendCommand!{VolumeOptions}(FilmCommands.Volume, {step: 1})
 
         case .Down where plain:
-            .sendCommandEvent(FilmCommands.Volume, ["--step=-1"])
+            .sendCommand!{VolumeOptions}(FilmCommands.Volume, {step: -1})
 
         case .Home where plain:
-            .sendCommandEvent("scope.video.goToTime", ["--position=0"])
+            .sendCommand!{Viewer.PositionOptions}("scope.video.goToTime", {position: 0})
 
         case .PageUp, .PageDown where plain and .chapters.list().count:
             .sendCommandEvent(evt.key == .PageDown ? FilmCommands.NextChapter : FilmCommands.PreviousChapter)
@@ -1258,7 +1277,7 @@ private impl Panel
 
         let frames    = .video.frameCount()
         let audio     = .video.audioTrackCount()
-        let subtitles = .video.subtitleTrackCount()
+        let subtitles = .embeddedSubtitleCount()
         if .informationReady and
            frames == .informationFrames and
            audio == .informationAudio and
@@ -1359,11 +1378,11 @@ private impl Panel
 
         // The tracks the film carries come first, then the files attached beside it, numbered on
         // as the track menu lists them; an attached file says where it comes from.
-        func addSubtitle(data: *MediaInfoData, number: u64, track: *const Subtitle.Track, origin: string)
+        func addSubtitle(data: *MediaInfoData, number: u64, title, languageTag, format, origin: string)
         {
             var measures: Array!{String}
-            let language = knownLanguage(track.language)
-            var name     = String.from(track.name)
+            let language = knownLanguage(languageTag)
+            var name     = String.from(title)
             if name.isEmpty()
             {
                 name = language.isEmpty() ? trackText(number) : language
@@ -1373,7 +1392,7 @@ private impl Panel
                 measures.add(language)
             }
 
-            measures.add(String.from(subtitleFormatText(track.format)))
+            measures.add(String.from(format))
             measures.add(String.from(origin))
             data.addTrack(number, name, joinMeasures(measures.toSlice()))
         }
@@ -1386,18 +1405,19 @@ private impl Panel
 
         for index in subtitles
         {
-            let track = .video.subtitleTrack(index)
-            if not track
+            if let track = .video.subtitleTrack(index)
             {
-                continue
+                addSubtitle(ref data, index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), "")
             }
-
-            addSubtitle(ref data, index + 1, track, "")
+            else if let pictures = .video.pictureSubtitleTrack(index - .video.subtitleTrackCount())
+            {
+                addSubtitle(ref data, index + 1, pictures.displayName(), pictures.languageTag(), subtitleFormatText(pictures.sourceFormat()), "")
+            }
         }
 
         for track, index in .subtitleOverlay.sidecars
         {
-            addSubtitle(ref data, subtitles + index + 1, track, texts().ui_SubtitleSidecar)
+            addSubtitle(ref data, subtitles + index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), texts().ui_SubtitleSidecar)
         }
 
         .information = #move data
@@ -1558,7 +1578,7 @@ private impl Panel
             return
         }
 
-        let subtitleCount = .video.subtitleTrackCount()
+        let subtitleCount = .embeddedSubtitleCount()
         if not subtitleCount and .subtitleOverlay.sidecars.isEmpty()
         {
             return
@@ -1567,6 +1587,7 @@ private impl Panel
         .subtitleReady       = true
         .subtitleSource      = .subtitleOverlay.sidecars.isEmpty() ? .Embedded : .Sidecar
         .subtitleTrackIndex  = 0
+        .subtitleTextCount   = .video.subtitleTrackCount()
         .subtitleLastSeconds = -1
         .refreshControls()
         .refreshInformation()
@@ -1726,7 +1747,7 @@ private impl Panel
         .bottomVeil = BottomVeil.create(.commands,
                                         func|view = me|() { view.sendCommandEvent("scope.video.mute") },
                                         func|view = me|(volume) { view.setVolume(volume) },
-                                        func|view = me|(step) { view.sendCommandEvent(FilmCommands.Volume, [step > 0 ? "--step=1" : "--step=-1"]) })
+                                        func|view = me|(step) { view.sendCommand!{VolumeOptions}(FilmCommands.Volume, {step: step > 0 ? 1 : -1}) })
         .bottomVeil.dockStyle = .Center
 
         .timeline      = .bottomVeil.timeline
@@ -1736,7 +1757,7 @@ private impl Panel
         .volumeControl = .bottomVeil.volumeControl
 
         let strings = texts()
-        .playButton.toolTip = strings.ui_TipPlay
+        .playButton.setToolTip(strings.ui_TipPlay, Input.formatKeyShortcut(.None, .Space))
         .playButton.enable(false)
         .playButton.sigPressed += func|view = me|(_)
         {
@@ -1749,7 +1770,7 @@ private impl Panel
             view.showPreview()
         }
 
-        .bottomVeil.timeButton.toolTip    = strings.ui_TipTime
+        .bottomVeil.timeButton.setToolTip(strings.ui_TipTime, Input.formatKeyShortcut(.Control, .G))
         .bottomVeil.timeButton.sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.video.goToTime") }
 
         .tracksButton.toolTip = strings.ui_TipTracks
@@ -1926,8 +1947,9 @@ private impl Panel
         result.imageView.dockStyle = .Center
         result.style.setStyleSheetColors(BackdropColors)
         result.imageView.style.setStyleSheetColors(BackdropColors)
-        result.subtitleOverlay = SubtitleOverlay.create(result)
-        result.commands        = host.createCommandGroup(720)
+        result.subtitleOverlay      = SubtitleOverlay.create(result)
+        result.subtitleOverlay.film = result.imageView
+        result.commands             = host.createCommandGroup(720)
         result.commands.resize(720, BottomHeight)
         result.createVeils()
 

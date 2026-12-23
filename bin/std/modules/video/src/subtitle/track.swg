@@ -13,6 +13,9 @@ enum Format
     MicroDvd            // MicroDVD `.sub` frame ranges.
     MatroskaText        // Text carried by a Matroska subtitle track.
     TimedText           // 3GPP timed text (`tx3g`) carried by an MP4 subtitle track.
+    Ttml                // Timed Text Markup Language documents carried by an MP4 subtitle track.
+    ClosedCaption       // CEA-608 or CEA-708 captions carried inside coded pictures.
+    Teletext            // Subtitle page of the teletext in a transport stream.
 }
 
 // One subtitle cue on the media timeline.
@@ -93,6 +96,9 @@ struct Track
     }
 }
 
+private func compareCues(a, b: Cue)->s32 => a.startSeconds != b.startSeconds ? a.startSeconds <=> b.startSeconds : a.endSeconds <=> b.endSeconds
+
+// Reads one component of a timestamp, whose decimal separator can be a comma.
 private func timestampNumber(text: string)->f64 fail
 {
     let trimmed = Latin1.trim(text)
@@ -101,23 +107,67 @@ private func timestampNumber(text: string)->f64 fail
         fail InvalidFormatError{"subtitle timestamp has an empty component"}
     }
 
-    return try StrConv.toF64(trimmed)
+    // Nearly every component is a few digits, with at most a few decimals. Both integers are then
+    // exact, and their quotient is the closest number to what is written.
+    var value   = 0_u64
+    var scale   = 1_u64
+    var decimal = false
+    var plain   = trimmed.count <= 15 and Latin1.isDigit(trimmed[0]) and Latin1.isDigit(trimmed[trimmed.count - 1])
+    for c in trimmed where plain
+    {
+        if Latin1.isDigit(c)
+        {
+            value = value * 10 + (c - '0'_u8)
+            scale = decimal ? scale * 10 : 1
+        }
+        else
+        {
+            plain   = not decimal and (c == '.' or c == ',')
+            decimal = true
+        }
+    }
+
+    if plain
+    {
+        return cast(f64, value) / cast(f64, scale)
+    }
+
+    var normalized = String.from(trimmed)
+    normalized.replace(','_rune, ".")
+    return try StrConv.toF64(normalized.toString())
 }
 
 // Reads `h:mm:ss.mmm`, `mm:ss.mmm`, and the comma-decimal forms used by SubRip.
 private func parseTimestamp(text: string)->f64 fail
 {
-    var normalized = String.from(Latin1.trim(text))
-    normalized.replace(','_rune, ".")
-    let parts = Tokenize.split(normalized.toString(), ':'_u8)
-    if parts.count < 2 or parts.count > 3
+    // An empty component does not count, so `:01:02.5` has no hour.
+    let trimmed = Latin1.trim(text)
+    var parts: [3] string = ["", "", ""]
+    var count: u64
+    var start: u64
+    for index in trimmed.count + 1 where index == trimmed.count or trimmed[index] == ':'
+    {
+        if index != start
+        {
+            if count < parts.count
+            {
+                parts[count] = trimmed[start until index]
+            }
+
+            count += 1
+        }
+
+        start = index + 1
+    }
+
+    if count < 2 or count > 3
     {
         fail InvalidFormatError{"subtitle timestamp needs minutes, seconds, and an optional hour"}
     }
 
-    let seconds = try timestampNumber(parts[parts.count - 1])
-    let minutes = try timestampNumber(parts[parts.count - 2])
-    let hours   = parts.count == 3 ? try timestampNumber(parts[0]) : 0
+    let seconds = try timestampNumber(parts[count - 1])
+    let minutes = try timestampNumber(parts[count - 2])
+    let hours   = count == 3 ? try timestampNumber(parts[0]) : 0
     if not Math.isFinite(hours) or
        not Math.isFinite(minutes) or
        not Math.isFinite(seconds) or
@@ -188,6 +238,9 @@ private func webVttVoiceAnnotation(tag: string)->String
     return result
 }
 
+// Whether a byte outside markup stands for itself.
+private func isPlainText(value: u8)->bool => value < 0x80 and value != '<' and value != '{' and value != '\\'
+
 private func stripSubtitleMarkup(result: *String, text: string, voices: maybe *Array!{String} = null)
 {
     result.clear()
@@ -246,6 +299,18 @@ private func stripSubtitleMarkup(result: *String, text: string, voices: maybe *A
             continue
         }
 
+        let first = index
+        while index < text.count and isPlainText(text[index])
+        {
+            index += 1
+        }
+
+        if index != first
+        {
+            deref result += text[first until index]
+            continue
+        }
+
         if text[index] == '\\' and index + 1 < text.count
         {
             let escaped = text[index + 1]
@@ -274,10 +339,14 @@ private func stripSubtitleMarkup(result: *String, text: string, voices: maybe *A
         index += eat
     }
 
-    result.replace("&nbsp;", " ")
-    result.replace("&amp;", "&")
-    result.replace("&lt;", "<")
-    result.replace("&gt;", ">")
+    if Utf8.indexOf(result.toString(), '&'_rune) != Swag.U64.Max
+    {
+        result.replace("&nbsp;", " ")
+        result.replace("&amp;", "&")
+        result.replace("&lt;", "<")
+        result.replace("&gt;", ">")
+    }
+
     result.trim()
 }
 
@@ -355,6 +424,12 @@ private func cueTimeLine(line: string)->{startSeconds, endSeconds: f64, settings
 
 private func joinCueLines(result: *String, lines: [..] const string, first, last: u64, voices: maybe *Array!{String} = null)
 {
+    if last == first + 1
+    {
+        stripSubtitleMarkup(result, lines[first], voices)
+        return
+    }
+
     result.clear()
     var joined: String
     for index in first until last
@@ -374,6 +449,7 @@ private func decodeSubRip(track: *Track, source: string) fail
 {
     let lines = Tokenize.splitLines(source)
     var index = 0_u64
+    var text: String
     while index < lines.count
     {
         while index < lines.count and not (Latin1.trim(lines[index])).count
@@ -412,7 +488,6 @@ private func decodeSubRip(track: *Track, source: string) fail
             continue
         }
 
-        var text: String
         joinCueLines(ref text, lines.toSlice(), timeAt + 1, blockEnd)
         if text.length
         {
@@ -1050,7 +1125,7 @@ impl Track
         case .MicroDvd:
             try decodeMicroDvd(result, source)
 
-        case .MatroskaText, .TimedText:
+        case .MatroskaText, .TimedText, .Ttml, .ClosedCaption, .Teletext:
             scope {}
         }
 
@@ -1141,6 +1216,27 @@ impl Track
         .appendCue(startSeconds, endSeconds, text, noVoices.toSlice())
     }
 
+    // Appends what a screen showed, or extends the last cue when it goes on with the same text.
+    internal mtd addShownCue(startSeconds, endSeconds: f64, text: string)
+    {
+        if not .cues.isEmpty() and
+           .cues.back().endSeconds == startSeconds and
+           .cueContent(.cues.count - 1) == text
+        {
+            .cues.backPtr().endSeconds = endSeconds
+            return
+        }
+
+        .addCue(startSeconds, endSeconds, text)
+    }
+
+    // Names the track and its syntax once it is known to hold something.
+    internal mtd describe(name: string, format: Format)
+    {
+        .name   = name
+        .format = format
+    }
+
     private mtd appendCue(startSeconds, endSeconds: f64, text: string, voices: [..] const String, identifier: string = "", timingSettings: string = "", sourceBlock: string = "", sourceLine = 0_u64)
     {
         if not text.count or
@@ -1206,15 +1302,15 @@ impl Track
     // Orders cues by start time and then by end time.
     mtd sortCues()
     {
-        .cues.sort(func(a, b)
+        // Most tracks are written in order.
+        for index in .cues.count
         {
-            if a.startSeconds != b.startSeconds
+            if index and compareCues(.cues[index - 1], .cues[index]) > 0
             {
-                return a.startSeconds <=> b.startSeconds
+                .cues.sort(ref compareCues)
+                return
             }
-
-            return a.endSeconds <=> b.endSeconds
-        })
+        }
     }
 
     // Returns the visible text and the next point at which it can change.

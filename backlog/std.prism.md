@@ -16,6 +16,13 @@ model, asset import, the renderer, and the GPU abstraction under them.
 | [Streaming and cooking](std.prism.streaming.md) | Mesh and texture residency, demand, virtual texturing, texture cooking, and background asset delivery. |
 | [Validation and benchmarks](std.prism.validation.md) | Reference images, benchmark scenes, software oracles, and renderer test coverage. |
 
+## Model formats
+
+Prism imports glTF, USD, OBJ, FBX, 3MF, STL and PLY, then COLLADA and 3D Studio. These formats are
+left out on purpose, so no entry tracks them: Blender (`.blend`), Alembic, STEP, IGES, X3D and VRML, LightWave,
+AutoCAD DXF, AMF, OFF, MagicaVoxel and MikuMikuDance. An application can still add one with
+`Scene.registerImporter`.
+
 ## Renderer architecture
 
 The module is split in two by one rule. The **device layer** (`src/device/<api>/`) is the only
@@ -94,15 +101,18 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   skins, morph targets and up to four `JOINTS_n`/`WEIGHTS_n` sets import (std.prism.025);
   `KHR_animation_pointer` channels import when the scene model has their property, and the extension is
   listed as ignored otherwise.
-- Evidence: all 353 documents of the Khronos Sample Assets import, except the two forms of
-  SpecGlossVsMetalRough, which requires `KHR_materials_pbrSpecularGlossiness`. Over that set the importer
+- Evidence: all 353 documents of the Khronos Sample Assets import. Over that set the importer
   ignores `KHR_materials_scatter`, `KHR_materials_retroreflection`, `EXT_lights_image_based` and the
   metadata of `KHR_xmp_json_ld`. Triangle counts agree with trimesh on every document it could
   compare, hidden nodes and strips aside.
-- Next: convert specular-glossiness materials to metallic-roughness, which older Sketchfab and Substance
-  exports need, then decide whether scattering and retroreflection belong in the material model.
-- Done when: every scene of the benchmark ladder whose extensions have decoders imports, and
-  SpecGlossVsMetalRough shows two matching bottles.
+- Evidence: specular-glossiness materials convert to a metallic-roughness material without metal, whose
+  specular color is their reflectance (`gltf.images.swg`). The two bottles of SpecGlossVsMetalRough match in a
+  CPU render, highlights and reflections aside.
+- Evidence: scattering and retroreflection stay out of the material model for now, by choice, because
+  files rarely use them. `KHR_materials_scatter` and `KHR_materials_retroreflection` are listed as
+  ignored (`gltf.extensions.swg`).
+- Next: import the scenes of the benchmark ladder that are not Khronos samples.
+- Done when: every scene of the benchmark ladder whose extensions have decoders imports.
 - Related: std.prism.013, std.prism.streaming.001, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
 
 ### std.prism.008 — Prove the deterministic CPU render on Windows
@@ -302,7 +312,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   `prepareComputePipeline` cook the stages and build the native pipeline as jobs of the shared
   task pool, and `createPipeline` or `createComputePipeline` of the same stages and state takes
   the built pipeline, or waits for its job instead of compiling twice. `Vulkan.Shader.Compiler`
-  keeps one shaderc compiler per concurrent compilation, so the jobs compile in parallel. On
+  runs one compilation per calling thread, so the jobs compile in parallel. On
   lavapipe, the cold Sponza first frame compiled 24 fixed stages and created their native
   pipelines on the render thread (one probe trace pipeline alone took 279 ms); with the
   preparation it compiles none (`blockingCompiles`), waits for 4 to 7 jobs still running
@@ -462,9 +472,10 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: a view follows an animated camera without the render world holding it: the pose gives its
   node and its optics, and `OrbitCamera.lookThrough` looks from there, perspective or orthographic
   (`cpu.orthographic.swg`). `Renderer.setVariant` shows the material variants (`cpu.variants.swg`).
-- Lead: an off-center projection (`FilmOffsetX` of FBX, the aperture offsets of USD) needs a center in
-  the rays that about fifteen shaders rebuild from depth, in the light grid and in the shadow cascades,
-  which all assume one on the axis.
+- Lead: the shift of a lens (`Camera.xShift` and `yShift`, from the film offset of FBX and the aperture
+  offsets of USD) is in the projection of the camera, but a view that looks through it stays centered.
+  It needs a center in the rays that about fifteen shaders rebuild from depth, in the light grid and in
+  the shadow cascades, which all assume one on the axis.
 - Next: give Prism reflection probes placed by nodes, which no imported format describes, as a new
   `NodeItem` kind; measure the Animator on an idle machine and against the frame budget, then
   cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
@@ -623,7 +634,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   the built-in geometry, mesh edges, instance records, eight parallel writers, the draws and
   their arguments through the renderer, and the replacement of the shape buffer. A stress test
   writes a million shapes with 8 writers in 10 ms on 4 cores. Every debug shader now compiles to
-  SPIR-V for Vulkan 1.2 with `glslangValidator`, and each vertex and fragment pair links.
+  SPIR-V for Vulkan 1.2, and each vertex and fragment pair links.
 - Decision: static debug geometry is a retained batch. The caller writes a `DebugDraw.Frame` of
   its own with any number of writers, and `Overlay.addBatch` copies its blocks, laid out as an
   upload is. The device thread uploads a batch once to a storage buffer of its own (records then
@@ -693,8 +704,8 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   follow, MoltenVK for macOS). `Prism.Vulkan` (`src/device/vulkan/api/`) holds bindings generated by `tools/std/vulkan/generate-bindings.py`
   from the Khronos `vk.xml` pinned by tag `v1.4.309` and SHA-256; `Vulkan.Loader` builds global,
   instance and device dispatch tables, and `Vulkan.PipelineLayout` turns a merged `Vulkan.Shader.Layout`
-  into descriptor set layouts. `Vulkan.Shader` compiles GLSL to SPIR-V through shaderc loaded at run
-  time, reflects bindings (with image dimensions), push constants and interface variables,
+  into descriptor set layouts. `Vulkan.Shader` compiles GLSL to SPIR-V with a compiler written in
+  Swag, reflects bindings (with image dimensions), push constants and interface variables,
   renumbers bindings and locations by name (`Vulkan.Shader.Remap`), and caches binaries on disk.
   `Prism.VulkanDevice` (`src/device/vulkan/`, mapped in its `README.md`) implements the whole
   contract on lavapipe: dynamic rendering, synchronization2, timeline semaphores per queue,
@@ -706,18 +717,17 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   API and the Prism device consume that namespace.
 - Decision: Prism GLSL follows `Vulkan.Shader.Dialect.Implicit`: blocks, samplers and varyings may omit
   bindings and locations, each stage compiles on its own with names kept, and the device remaps
-  them by name. glslang's relaxed rules for OpenGL GLSL are not used: they turn the combination
+  them by name. Relaxed rules for OpenGL GLSL are not used: they turn the combination
   of a table texture and a table sampler into a new combined sampler, which breaks the tables.
 - Decision: a shader is an asset of the assets cook cache (std.assets.001, std.prism.streaming.001 Stage 4b),
   keyed by its text with line endings normalized, its includes, stage, dialect, defines, target
   environment, compiler identity and device features. This replaced the earlier SHA-256 key
   (`swag.shader.key.1`) and its precompiled directory, whose key left the compiler out.
-- Decision on shipping: shaderc is a development dependency. A device opens without it and runs
-  from its cook tiers, among them the baked set (`VulkanDeviceOptions.bakedShaders`,
+- Decision on shipping: the shader compiler is part of Prism, so every program can compile what its
+  tiers miss. A device with `compileShaders` off runs from its cook tiers, among them the baked set (`VulkanDeviceOptions.bakedShaders`,
   `SWAG_PRISM_SHADERS`, or `prism-shaders` beside the executable) that
   `tools/std/prism/shaders/bake-shaders.swgs` produces; a material permutation the set lacks
-  draws with the neutral permutation of its pass. This replaced the offline route through
-  `SWAG_PRISM_SHADER_SOURCES`, glslangValidator and `tools/shaders.py`, removed with it.
+  draws with the neutral permutation of its pass.
 - Decision: every device of a process resolves its tables through `Vulkan.Loader.process`, the one
   loader of the process.
 - Next: package the baked set with Swag Scope. It needs, first, a name that fits the publication
@@ -729,11 +739,11 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   set baked on one device misses the stages of a device with other features; the bake must run
   once per feature combination, or the prelude must stop varying the key. Third, a publication
   step: bake on each host from the committed sources, and list the set's files with their sizes
-  and SHA-256 in `bin/published/release-manifest.json`. Then: encode the lists of one submission as
+  and SHA-256 beside them. Then: encode the lists of one submission as
   parallel jobs; reversed depth; HLSL or Slang input and DXIL output for Direct3D 12; MoltenVK
   through the portability enumeration extension already generated.
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
-  validation messages, and a shipped Swag Scope draws them with no shaderc installed.
+  validation messages, and a shipped Swag Scope draws them from its baked set.
 - Related: std.prism.010, std.prism.021
 
 ### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
@@ -1065,16 +1075,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   visible change, and moving the camera brings the full rates back the next frame.
 - Related: std.prism.gi.035, std.prism.gi.040
 
-### std.prism.146 — Keep Vulkan shader compiler types behind the device layer
-
-- Evidence: `View.open` and `View.start` publicly expose `Vulkan.Shader.ICompiler` in
-  `view/view.swg`. `tests/cases/functional/boundary.swg` now exempts that file as backend
-  orchestration, while the module contract still places graphics API names under `src/device/`.
-- Next: trace the view's device-selection path and decide whether `View` belongs to backend
-  orchestration; then align its public compiler option, the boundary test and the device-layer rule.
-- Done when: the public view signatures and the boundary test enforce one documented backend
-  boundary while an application can still provide its shader compiler.
-
 ### std.prism.147 — Reuse per-view pass storage
 
 - Outcome: `Renderer.resetViewPasses` clears the recorder, pane, blend, shadow and filter arrays
@@ -1147,73 +1147,55 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   visible interaction lag.
 - Related: std.prism.027, std.prism.058
 
-### std.prism.191 — Finish the 3MF materials and beam lattices
-
-- Evidence: texture layers mixed through their transparency are left out and recorded, as is the
-  clipping mesh of a beam lattice, which the official sample `variable_voronoi` uses.
-- Evidence: the official MUSTPASS samples `Chapter3.4.2` and `Chapter3.4.3a` are refused on purpose:
-  their multiproperties list names a `texture2d`, which the materials specification does not allow
-  and lib3mf rejects, and they name base materials that do not exist.
-- Next: render a textured package and check its orientation, tiling and mirrored faces. Then blend
-  transparent texture layers, and clip beams.
-- Done when: a layered transparent texture and a clipped lattice draw as their file describes.
-- Related: std.prism.006, app.scope.model.005
-
-### std.prism.192 — Run the functional Prism pass on Linux with a shader compiler
-
-- Evidence: every functional file passes natively in Release on Linux except `cpudevice.draw`,
-  `cpudevice.render`, `cpudevice.targets`, `cpudevice.threads` and `virtualshadows.pages`, which
-  stop because the host has no shader compiler and no cooked shader.
-- Next: run those five files on a Linux host with the shaderc adapter.
-- Done when: the functional Prism pass is green on Linux.
-- Related: std.prism.streaming.001
-
 ### std.prism.193 — Finish FBX import
 
-- Evidence: `Prism.Fbx.Importer` leaves out NURBS surfaces, patches, area and volume lights,
-  shininess and reflection maps, and the 6.x texture layers after the first. A texture turned by
-  other than quarter turns and scaled unevenly loses its turn.
+- Evidence: `Prism.Fbx.Importer` leaves out patches, volume lights, reflection maps and the texture
+  layers over the first one, and names them in `Scene.ignoredExtensions`. The scene has no light in a
+  volume, no reflection image of its own and one texture per slot.
+- Evidence: the face of an area light, or the diameter of its sphere, is one unit of the file times
+  the scale of its model, by choice, since no FBX file states a size. Its luminance is its intensity
+  over its area, so it lights a far surface like a point light (`fbx.lights.swg`).
+- Evidence: NURBS surfaces become polygons (`src/import/nurbssurface.swg`). Their trims, and the skins and
+  blend shapes that move their control points, are left out.
 - Evidence: the curves of visibility, materials, lights and cameras animate the converted values
-  (`tests/cases/functional/fbx.animation.swg`), checked on built documents only. The offset of the film
-  (`FilmOffsetX`, `FilmOffsetY`, see std.prism.025) and animated texture placements are not read.
-- Evidence: 6.x reading was checked on version 6100 samples only, and file tangents on built data only.
-- Next: tessellate NURBS surfaces. Render one textured and one animated character, and confirm the light
+  (`tests/cases/functional/fbx.animation.swg`), checked on built documents only. Animated texture
+  placements are not read, and a view does not show the offset of the film (std.prism.025).
+- Evidence: 6.x reading was checked on version 6100 samples only. File tangents, area lights,
+  shininess maps and texture layers were checked on built data only: no sample has them.
+- Next: render one textured and one animated character, and confirm the light
   intensity scale and the Stingray property names on real files.
-- Done when: NURBS surfaces import, and those characters look as in an independent viewer.
+- Done when: those characters look as in an independent viewer.
 - Related: std.prism.025, app.scope.model.007
 
 ### std.prism.194 — Import the USD features a scene still loses
 
 - Evidence: `Prism.Usd.Importer` leaves these out, and names most of them in
-  `Scene.ignoredExtensions`: animated curves, point clouds, instancers and dome lights, Hermite
-  curves, NURBS patches and trimmed NURBS curves, tetrahedral meshes and volumes. Animated shader
+  `Scene.ignoredExtensions`: the animation of dome lights, the trims of NURBS patches and curves, and
+  volumes. The environment of a scene is one still panorama. The size of a solid, the faces of a mesh,
+  its normals when its points stay, and the display colors and texture coordinates keep the values they
+  start with. An instancer that moves becomes one node per instance, up to 16384; one whose instances
+  change number, prototype or identifier stays still, as does one inside a prototype. Animated shader
   inputs that would change the texels of an image, turn texture coordinates, move them to other
   tiles or set a constant occlusion are left out by name, and the size of a light keeps the scale
   its node has at the start. A variant set that changes more than material bindings stays with its
   selection. The shear of a moving instanced node is lost. Loop subdivision takes triangles only.
   `interpolateMissingClipValues` is not applied, nor array edits over an attribute that has value
   clips; both are listed. The samples of an edited array are held.
-- Evidence: composition differs from OpenUSD on 16 of about 830 random scenes without reference
-  cycles, and on 39 with cycles. Ten of the 16 follow OpenUSD behaviors left out on purpose:
-  instance proxies that depend on which instance became the prototype, and opinions brought by
-  arcs that are refused. Six have no explanation: the strength order around `specializes`
-  (`/L/C` before the class that leads to it), one doubled class under a reference, and one
-  reference added under an inherited class that a variant already reaches.
-- Next: reduce one of the six to a minimal scene for `usd.arcorder.swg`, and read how `Pcp` skips
-  a class already reached.
+- Evidence: on 3000 random scenes with sparse arcs, composition differs from OpenUSD 26.11 on 72 of the
+  2913 that both can compose. It was 102 before the specialized sites were ordered as OpenUSD does, by where
+  their arcs are. One cause is that OpenUSD follows the specialized sites of a prim last, and skips an arc
+  to a site already reached, while `Indexer` follows them inside of the prims that bring them. The share of the
+  72 that it explains is not measured.
+  Reduced scenes, where every prim named exists and is a `def`:
+  - `A` inherits `/B/Y` and specializes `/B`; `B` and `/B/Y` specialize `F`: OpenUSD has no `/A/Y`.
+  - `A` inherits `D` and references `/B/X`, which specializes `D`: `D` is stronger than `/B/X` there, weaker here.
+  - `A` references `/D/X` and has a child `Y` that inherits `/C/Y` and has a variant; `C` references `/D/X`:
+    the variant is stronger than `/D/X/Y` there, weaker here. No arc specializes.
+- Evidence: holding the specialized sites of a nested index until the outer one is done was tried: it removes
+  the first case and adds others, for 70 differences, so it is not worth its state alone.
+- Next: resolve one of the three with the order of the arcs of `Pcp`, and measure all scenes again.
 - Done when: a stage using each feature renders like `usdview`, or names what it lost.
 - Related: std.prism.006
-
-### std.prism.195 — Keep more of a scene in a USD export
-
-- Evidence: `Prism.Usd.encode` writes every channel of a clip, or refuses the clip and names the
-  channel. It refuses two: the range of a light, which has no USD attribute, and the coordinates of
-  a texture in the `Opacity` slot. That texture is left out of a scene at rest too, without a
-  message. The instances of a skinned mesh are read back as separate nodes. A normal scale other
-  than one is reported by the `UsdValidation` rule `NonCompliantScaleValues`.
-- Next: multiply the opacity texture in the OpenPBR network, or into the alpha of the base color.
-- Done when: a scene with an opacity texture keeps it, still or animated, through a round trip.
-- Related: std.prism.194
 
 ### std.prism.196 — Share one mechanism that collects changed objects for batch work
 
@@ -1249,44 +1231,24 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   of several million points. Then add normals and textures if real files need them.
 - Done when: an uncolored scan shows its relief as points, and every remaining gap is either read or
   stated in the documentation as a choice.
-- Related: std.prism.006, std.prism.193, std.prism.194, std.prism.195
+- Related: std.prism.006, std.prism.193, std.prism.194
 
-### std.prism.199 — Explain the AgX punchy pixel that differs on Linux
+### std.prism.202 — Import COLLADA scenes
 
-- Evidence: `cpu.materials.swg` fails on a four-core Linux container, compiler in Release: pixel
-  (69, 64) of `cpu/materials/tonemap-agxpunchy` is one level away from the golden in one channel. It failed
-  before the points and lines of std.prism.198, and in every run since. The other goldens match.
-- Next: compare the values before quantization on the host that recorded the golden and on this one,
-  to find the operation that rounds differently.
-- Done when: the golden passes on both hosts, or the case has a reference or tolerance with a stated reason.
-- Related: std.prism.008
+- Evidence: older model libraries and the asset pipelines of the 2000s hold COLLADA files (`.dae`). They
+  describe the same scene model as glTF, with polygons, common materials and animation curves.
+- Next: a built-in importer written from the Khronos 1.4.1 and 1.5 specifications.
+- Done when: geometry, materials and textures, the node tree, cameras, lights, the up axis and the unit,
+  skins, morph targets and animation import; damaged files are refused; and Scope opens `.dae` files.
+- Related: app.scope.model.005
 
-### std.prism.200 — Open the model files that other importers accept
+### std.prism.203 — Import 3D Studio scenes
 
-- Evidence: in a sweep of the assimp, OpenUSD and Khronos test sets, 745 files import and 43 are refused,
-  most of them invalid on purpose. These remain:
-  - glTF 1.0 documents fail with "glTF JSON is malformed: JSON number is missing its integer part",
-    because their arrays became objects in 2.0. Only a version 1 GLB names its version.
-  - `issue623.ply` stores a list of floats, which the reader refuses even in a property it does not use.
-  - `box_UTF16BE.obj` is UTF-16 text and reads as an empty document.
-  - `pointsTypes.usda` declares the points of a mesh with an integer type, and the whole stage fails for
-    that mesh.
-  - `.vrm` avatars are GLB files, and no importer claims the extension.
-- Next: read `asset.version` before the rest of a glTF document and name the version in the refusal. Then
-  claim `.vrm`.
-- Done when: the PLY, OBJ, USD and VRM files open, and a glTF 1.0 file is refused by its version.
-- Related: std.prism.006, std.prism.194
-
-### std.prism.201 — Choose which remaining model formats to import
-
-- Evidence: Prism imports glTF, OBJ, FBX, USD, 3MF, STL and PLY. The assimp test set also has COLLADA
-  (`.dae`), 3D Studio (`.3ds`), Blender (`.blend`), X3D and VRML, LightWave, AutoCAD DXF, AMF, OFF, MagicaVoxel
-  and MikuMikuDance files. Alembic and the CAD formats STEP and IGES are absent as well.
-- Decision: which ones to import. COLLADA and 3DS are the common formats of older model libraries, and both
-  map onto the scene model without a new feature. STEP needs a tessellator for exact surfaces.
-- Next: decide the list, then give each chosen format its own entry with a published fixture.
-- Done when: every format above has an entry, an importer, or a recorded choice to leave it out.
-- Related: std.prism.200, app.scope.model.005
+- Evidence: 3D Studio files (`.3ds`) are the other common format of older model libraries.
+- Next: a built-in importer for the meshes, smoothing groups, materials and maps, the object hierarchy
+  with its pivots, the keyframes, cameras and lights.
+- Done when: those import; damaged files are refused; and Scope opens `.3ds` files.
+- Related: app.scope.model.005
 
 ## Previous entry identifiers
 
@@ -1347,7 +1309,6 @@ Moved entries have file-scoped identifiers. Use this index to find references th
 | <a name="stdprism079--preserve-small-emitter-shadows-on-the-floor-of-the-sculpture-hall"></a>`std.prism.079` | [std.prism.shadows.003](std.prism.shadows.md#stdprismshadows003--preserve-small-emitter-shadows-on-the-floor-of-the-sculpture-hall) Preserve small emitter shadows on the floor of the sculpture hall |
 | <a name="stdprism080--recover-soft-light-on-the-foreground-pedestals-under-spot-lights"></a>`std.prism.080` | [std.prism.shadows.004](std.prism.shadows.md#stdprismshadows004--recover-soft-light-on-the-foreground-pedestals-under-spot-lights) Recover soft light on the foreground pedestals under spot lights |
 | <a name="stdprism081--show-the-lit-diffuser-on-enclosed-area-lights"></a>`std.prism.081` | [std.prism.gi.019](std.prism.gi.md#stdprismgi019--show-the-lit-diffuser-on-enclosed-area-lights) Show the lit diffuser on enclosed area lights |
-| <a name="stdprism083--cook-the-cpu-device-shaders-so-a-golden-needs-no-shaderc"></a>`std.prism.083` | [std.prism.validation.003](std.prism.validation.md#stdprismvalidation003--cook-the-cpu-device-shaders-so-a-golden-needs-no-shaderc) Cook the CPU-device shaders so a golden needs no shaderc |
 | <a name="stdprism084--fit-the-prism-cpu-goldens-to-the-repository-golden-layout"></a>`std.prism.084` | [std.prism.validation.004](std.prism.validation.md#stdprismvalidation004--fit-the-prism-cpu-goldens-to-the-repository-golden-layout) Fit the Prism CPU goldens to the repository golden layout |
 | <a name="stdprism085--keep-the-cpu-device-functional-tests-valid-and-cheap-in-devmode"></a>`std.prism.085` | [std.prism.validation.005](std.prism.validation.md#stdprismvalidation005--keep-the-cpu-device-functional-tests-valid-and-cheap-in-devmode) Keep the CPU-device functional tests valid and cheap in DevMode |
 | <a name="stdprism086--take-the-cpu-versus-vulkan-oracle-out-of-the-default-passes"></a>`std.prism.086` | [std.prism.validation.006](std.prism.validation.md#stdprismvalidation006--take-the-cpu-versus-vulkan-oracle-out-of-the-default-passes) Take the CPU-versus-Vulkan oracle out of the default passes |

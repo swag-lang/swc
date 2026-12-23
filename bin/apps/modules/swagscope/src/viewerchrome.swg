@@ -209,9 +209,9 @@ func placeViewCloseButton(button: *IconButton, lane: Math.Rectangle)
     button.setPosition({lane.right() - width, Math.round(lane.vertCenter() - size * 0.5), width, size}, computeLayout: false)
 }
 
-func viewCloseHint(name, action, shortcut: string)->String
+func setViewCloseHint(button: *Wnd, name, action, shortcut: string)
 {
-    return shortcut.count ? Format.toString("% · % (%)", name, action, shortcut) : Format.toString("% · %", name, action)
+    button.setToolTip(Format.toString("% · %", name, action), shortcut)
 }
 
 // The faint line of readings at the foot of the document.

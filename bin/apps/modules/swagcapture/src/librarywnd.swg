@@ -814,7 +814,7 @@ impl LibraryWnd
         let index = .folderTabs.selectedIndex
         if index < .tabFolders.count
         {
-            .sendCommandEvent(ActionLibFolder.Open, ["--path", .tabFolders[index].toString()])
+            .sendCommand!{LibraryFolderOptions}(ActionLibFolder.Open, {path: .tabFolders[index].toString()})
         }
     }
 
@@ -855,7 +855,7 @@ impl LibraryWnd
                 .sigPressed += func|libWnd = me, name|(_)
                 {
                     let chosen = Utf8.compare(libWnd.tagFilter.toSlice(), name, .Latin1NoCase) == 0
-                    libWnd.sendCommandEvent(ActionLibFilter.Tag, [Format.toString("--name=%", chosen ? "" : name).toString()])
+                    libWnd.sendCommand!{NamedFilterOptions}(ActionLibFilter.Tag, {name: chosen ? "" : name})
                 }
             }
         }
@@ -1814,8 +1814,7 @@ impl LibraryWnd
                 .target   = me
                 if state.updatedFields.has(.Shortcut)
                 {
-                    .detail     = state.shortcut
-                    .monoDetail = true
+                    .shortcut = state.shortcut
                 }
 
                 .checked   = state.updatedFields.has(.Checked) and state.checked
@@ -1884,8 +1883,7 @@ impl LibraryWnd
             }
 
             let id = RatingCommandIds[stars]
-            .detail     = me.keyShortcutName(id)
-            .monoDetail = true
+            .shortcut   = me.keyShortcutName(id)
             .id         = id
             .target     = me
         }
@@ -1939,7 +1937,7 @@ impl LibraryWnd
                 .glyph  = me.theme().icon(.Folder)
                 .id     = ActionLibFolder.Open
                 .target = me
-                .arguments.add(Format.toString("--path=%", folder))
+                .arguments.add(Format.toString("path: %", folder))
 
                 if folder == me.currentFolder()
                 {
@@ -1981,7 +1979,7 @@ impl LibraryWnd
                 .lead   = Format.toString("%", filter.count)
                 .id     = ActionLibFilter.Date
                 .target = me
-                .arguments.add(Format.toString("--date=%", libraryDateArgument(filter)))
+                .arguments.add(Format.toString("date: %", libraryDateArgument(filter)))
                 if filter.year == me.view.filterYear and
                    filter.month == me.view.filterMonth and
                    filter.day == me.view.filterDay
@@ -2008,7 +2006,7 @@ impl LibraryWnd
                 .lead   = Format.toString("%", value.count)
                 .id     = application ? ActionLibFilter.Application : ActionLibFilter.Tag
                 .target = me
-                .arguments.add(Format.toString("--name=%", value.name))
+                .arguments.add(Format.toString("name: %", value.name))
 
                 let active = application ? me.applicationFilter.toString() : me.tagFilter.toString()
                 if Utf8.compare(value.name.toSlice(), active, .Latin1NoCase) == 0
@@ -2077,7 +2075,7 @@ impl LibraryWnd
                          for one, index in libWnd.applicationChoices
                          {
                              let on = Utf8.compare(one.toSlice(), libWnd.applicationFilter, .Latin1NoCase) == 0
-                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.sendCommandEvent(ActionLibFilter.Application, [Format.toString("--name=%", libWnd.applicationChoices[index]).toString()]) })
+                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.sendCommand!{NamedFilterOptions}(ActionLibFilter.Application, {name: libWnd.applicationChoices[index]}) })
                          }
                      },
                      icon: .theme().icon(.OpenExternal))
@@ -2092,7 +2090,7 @@ impl LibraryWnd
                          for one, index in libWnd.tagChoices
                          {
                              let on = Utf8.compare(one.toSlice(), libWnd.tagFilter, .Latin1NoCase) == 0
-                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.sendCommandEvent(ActionLibFilter.Tag, [Format.toString("--name=%", libWnd.tagChoices[index]).toString()]) })
+                             choices.addChoice(one.toString(), on, func|libWnd, index|() { libWnd.sendCommand!{NamedFilterOptions}(ActionLibFilter.Tag, {name: libWnd.tagChoices[index]}) })
                          }
                      },
                      icon: .theme().icon(.Edit))

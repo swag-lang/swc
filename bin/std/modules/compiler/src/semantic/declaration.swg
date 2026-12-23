@@ -756,8 +756,14 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
         program.owners.add(cast(u32, program.functions.count))
     }
 
+    let index = cast(u32, program.functions.count)
+    if added.hasConstraints
+    {
+        program.constrained.add(index)
+    }
+
     program.functions.add(added)
-    return cast(u32, program.functions.count - 1)
+    return index
 }
 
 private func collectFunction(program: *Program, item: Symbol, before: NodeId, traits: Traits)
@@ -797,7 +803,9 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
 
     // A method declared in a function belongs to the type around it.
     var holder = item.parent
-    while flags & NodeFlag.FuncMethod and program.symbols[holder].kind == .Block and program.symbols[holder].parent != 0
+    while flags & NodeFlag.FuncMethod and
+          program.symbols[holder].kind == .Block and
+          program.symbols[holder].parent != 0
     {
         holder = program.symbols[holder].parent
     }
@@ -1413,6 +1421,10 @@ private func layoutStruct(program: *Program, index: u32)
         .isDynamic  = symbol.attributes.flags & .DynCast != .Zero
         .tag        = tag
         .firstCase  = cast(u32, program.types.cases.count)
+        for ref field in fields
+        {
+            .isLending = .isLending or field.isUsing
+        }
     }
 
     program.types.fields.add(fields.toSlice())
@@ -2331,7 +2343,7 @@ private func describeHost(program: *Program, index: u32)
         }
     }
 
-    program.module.hosts[info.target] = #move host
+    deref ref program.module.hosts[info.target] = #move host
 }
 
 // Returns whether a function was made by giving values to the parameters of a generic one.

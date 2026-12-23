@@ -197,3 +197,20 @@ func requireSky(scene: *Scene, x, y, z: Vector3, scale = Vector3.One, tolerance 
     var read  = expect Scene.decode(bytes.toSlice(), ".usdz")
     requireSky(ref read, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, tolerance: 1e-5)
 }
+
+// The environment is still: a dome that changes, turns or goes out is named, whichever prim turns it.
+#test
+{
+    const Bodies = ["def DomeLight \"S\" { float inputs:intensity.timeSamples = { 0: 1, 24: 2 } }",
+                    "def DomeLight \"S\" { token visibility.timeSamples = { 0: \"inherited\", 24: \"invisible\" } }",
+                    "def Xform \"Rig\" { float xformOp:rotateY.timeSamples = { 0: 0, 24: 90 }\nuniform token[] xformOpOrder = [\"xformOp:rotateY\"]\ndef DomeLight \"S\" {} }"]
+    for body in Bodies
+    {
+        let scene = expect skyScene(body)
+        Swag.require(scene.environment.isValid(), body)
+        Swag.require(scene.ignoredExtensions.count == 1 and scene.ignoredExtensions[0] == "UsdLuxDomeLight.timeSamples", body)
+    }
+
+    let still = expect skyScene("def DomeLight \"S\" { float inputs:intensity.timeSamples = { 0: 1, 24: 1 } }")
+    Swag.require(still.ignoredExtensions.isEmpty())
+}

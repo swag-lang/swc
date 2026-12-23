@@ -2,8 +2,7 @@
 
 using Core, Gui, Audio, Viewers
 
-// MPEG-4 audio opens in the sound viewer, which reads it through the video demuxer and plays
-// the first audio track.
+// MPEG-4 and Matroska sound opens in the sound viewer.
 #test
 {
     let registry = createViewerPluginRegistry()

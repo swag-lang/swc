@@ -1,5 +1,5 @@
 //! Format: Audio Video Interleave (AVI/RIFF) decoder component.
-//! Supported: Motion JPEG, MPEG-4 Part 2, start-code-delimited H.264, H.265, MPEG-1 and MPEG-2, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
+//! Supported: Motion JPEG, MPEG-4 Part 2, start-code-delimited H.264, H.265, MPEG-1 and MPEG-2, VP8, VP9, AV1, VC-1, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
 //! 16-bit RGB565 under BI_BITFIELDS. Also reads 24-/32-bit RGB video, integer PCM, and MPEG Layer II and III
 //! audio with complete frames in each AVI chunk, plus classic idx1 and OpenDML indexes across RIFF AVIX continuations.
 //! Not supported: RGB BI_BITFIELDS masks other than RGB555 and RGB565, or other video codecs.
@@ -37,11 +37,6 @@ const OpenDmlIndexId  = fourCc('i'_u32, 'n'_u32, 'd'_u32, 'x'_u32)
 const IndexOfIndexes  = 0_u8
 const IndexOfChunks   = 1_u8
 private const OpenDmlNonKeyFlag = 0x8000_0000_u32
-
-// WAVE format tag used by uncompressed integer PCM streams.
-private const PcmFormatTag = 1_u16
-private const Mp3FormatTag = 0x55_u16
-private const Mp2FormatTag = 0x50_u16
 
 // Identifier of the list an OpenDML file groups its frames into.
 private const RecordListId = fourCc('r'_u32, 'e'_u32, 'c'_u32, ' '_u32)
@@ -248,6 +243,7 @@ private struct Layout
     indexSize:         u64                    // Length of the `idx1` payload, in bytes.
     streamIndex:       u32                    // Ordinal of the video stream among the streams of the file.
     audioTracks:       Array!{AudioTrack}     // Playable sound streams, in declaration order.
+    setup:             Array!{u8}             // What follows that bitmap header, for VC-1.
     hasMain:           bool
     hasStream:         bool
 }
@@ -539,6 +535,14 @@ private impl Layout
                     .isRgb565 = isRgb565
                 }
 
+                // What follows the header configures the decoder of VC-1.
+                const MaxSetupBytes = 64 * 1024_u64
+                if Video.isVc1FourCc(format.biCompression) and chunk.size > #sizeof(Bmp.Header)
+                {
+                    .setup.resize(Math.min(chunk.size - #sizeof(Bmp.Header), MaxSetupBytes))
+                    try source.readExact(.setup.toSlice())
+                }
+
                 .format      = format
                 .stream      = header
                 .streamIndex = index
@@ -590,7 +594,11 @@ private impl Layout
 private impl AudioFormat
 {
     // Reports whether chunks hold MPEG audio frames, whose headers state the layer.
-    mtd const isMpeg()->bool => .formatTag == Mp3FormatTag or .formatTag == Mp2FormatTag
+    mtd const isMpeg()->bool
+    {
+        let encoding = .encoding()
+        return encoding == .Mp2 or encoding == .Mp3
+    }
 
     // Reports whether std/audio can stream this interleaved AVI format without conversion.
     mtd const isPlayable()->bool
@@ -605,36 +613,18 @@ private impl AudioFormat
             return .channels <= 2
         }
 
-        if .formatTag != PcmFormatTag
+        switch .encoding()
         {
-            return false
-        }
-
-        if .bitsPerSample != 8 and
-           .bitsPerSample != 16 and
-           .bitsPerSample != 24 and
-           .bitsPerSample != 32
-        {
-            return false
+        case .Pcm8, .Pcm16, .Pcm24, .Pcm32: break
+        default: return false
         }
 
         let bytesPerFrame = cast(u32, .channels) * cast(u32, (.bitsPerSample / 8))
         return bytesPerFrame <= Swag.U16.Max and .blockAlign == bytesPerFrame
     }
 
-    // Returns the std/audio encoding matching this validated PCM format.
-    mtd const encoding()->SoundFileEncoding
-    {
-        switch .bitsPerSample
-        {
-        case 8:  return .Pcm8
-        case 16: return .Pcm16
-        case 24: return .Pcm24
-        case 32: return .Pcm32
-        }
-
-        return .Unknown
-    }
+    // Returns the encoding std/audio reads this format as. MPEG audio frames state their own layer.
+    mtd const encoding()->SoundFileEncoding => Wav.formatEncoding(.formatTag, .bitsPerSample)
 }
 
 // Reads AVI files one frame at a time.
@@ -666,7 +656,7 @@ struct Decoder
         isJpeg:          bool                   // Whether frames are complete JPEG images.
         isCoded:         bool                   // Whether frames are planes of an MPEG-4 Part 2 stream.
         isElementary:    bool                   // Whether `track` holds the pictures.
-        track:           ElementaryTrack        // Pictures of the codecs that mark their units with start codes.
+        track:           ElementaryTrack        // Pictures of the codecs that tell where they start.
         slotRate:        FrameRate              // Rate of the slots, some of which can lack a picture.
         pictureOnly:     bool                   // Whether the reader opens without sound tracks.
         isRgb565:        bool                   // Whether uncompressed rows use explicit RGB565 masks.
@@ -718,7 +708,8 @@ impl IDecoder for Decoder
         }
         else if .isElementary
         {
-            try .track.open(source, .frames.toSlice())
+            .track.setup.add(layout.setup.toSlice())
+            try .track.open(source, .frames.toSlice(), .info.width, .info.height)
             .frames.free()
             try .describeElementaryPictures()
         }
@@ -1050,7 +1041,7 @@ private impl Decoder
                 return
             }
 
-            if format.formatTag == PcmFormatTag
+            if not format.isMpeg()
             {
                 if chunk.size % format.blockAlign
                 {
@@ -1689,6 +1680,10 @@ private impl Decoder
         {
         case .Avc:  .info.codecName = "H.264 / AVC"
         case .Hevc: .info.codecName = "H.265 / HEVC"
+        case .Vp8:  .info.codecName = "VP8"
+        case .Vp9:  .info.codecName = "VP9"
+        case .Av1:  .info.codecName = "AV1"
+        case .Vc1:  .info.codecName = video.vc1.decoder.codecName()
         default:    .info.codecName = Mpeg2.codecName(video.mpeg2.decoder.sequence.isMpeg1)
         }
 

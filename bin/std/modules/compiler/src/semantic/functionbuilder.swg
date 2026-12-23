@@ -373,6 +373,14 @@ impl FunctionBuilder
         return result
     }
 
+    // Returns the address of byte `offset` of the module data, where nothing ever changes.
+    mtd constantAddress(offset: u64)->IrValue
+    {
+        let result = .newValue(.I64)
+        .emit({op: .GlobalAddress, type: .I64, dst: result, a: NoValue, b: NoValue, imm: offset, detail: 1})
+        return result
+    }
+
     // Compares two values of type `type`.
     mtd compare(op: IrOp, type: IrType, a, b: IrValue)->IrValue
     {
@@ -481,6 +489,14 @@ impl FunctionBuilder
             let sourceAddress = .addressAt(source, sourceOffset)
             .emit({op: .MemCopy, dst: NoValue, a: targetAddress, b: sourceAddress, imm: size})
         }
+    }
+
+    // Copies a vector of `size` bytes.
+    mtd copyVector(target: IrValue, targetOffset: u64, source: IrValue, sourceOffset, size: u64)
+    {
+        let targetAddress = .addressAt(target, targetOffset)
+        let sourceAddress = .addressAt(source, sourceOffset)
+        .emit({op: .MemCopy, dst: NoValue, a: targetAddress, b: sourceAddress, imm: size, detail: 1})
     }
 
     // Clears `size` bytes.

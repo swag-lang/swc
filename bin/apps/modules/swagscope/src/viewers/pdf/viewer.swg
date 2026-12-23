@@ -1200,19 +1200,21 @@ private impl Panel
                                    .SaveAs,
                                    func|view = me|(args) { view.runExport(false, args) },
                                    disabled: pageExportUnavailable,
-                                   argumentHelp: "Use --path with the PNG destination, optional one-based --page, and optional --dpi (36 to 1200).")
+                                   argumentHelp: "Use path: with the PNG destination. Optional page: is a one-based page number, and optional dpi: goes from 36 to 1200.",
+                                   argumentType: ExportOptions)
         entries.addArgumentCommand(ExportRangeCommand,
                                    strings.ui_ExportRange,
                                    .Export,
                                    func|view = me|(args) { view.runExport(true, args) },
                                    disabled: pageExportUnavailable,
-                                   argumentHelp: "Use --path with the destination folder, --range such as 1-3, and optional --dpi (36 to 1200).")
+                                   argumentHelp: "Use path: with the destination folder, and range: such as 1-3. Optional dpi: goes from 36 to 1200.",
+                                   argumentType: ExportOptions)
         entries.addArgumentCommand(ExportMetadataCommand,
                                    strings.ui_ExportXmpPacket,
                                    .Export,
                                    func|view = me|(args) { view.runExportMetadata(args) },
                                    disabled: .xmpPacket.isEmpty(),
-                                   argumentHelp: "Use --path with the destination XMP file.",
+                                   argumentHelp: "Use path: with the destination XMP file.",
                                    argumentType: ExportMetadataOptions)
 
         // The inventory is read when the sheet first asks, so the command stays offered until then.
@@ -1222,14 +1224,14 @@ private impl Panel
                                    .Export,
                                    func|view = me|(args) { view.runExtract(false, args) },
                                    disabled: noAttachments,
-                                   argumentHelp: "Use --path with the destination folder; every embedded file is saved there under its own name.",
+                                   argumentHelp: "Use path: with the destination folder; every embedded file is saved there under its own name.",
                                    argumentType: ExtractOptions)
         entries.addArgumentCommand(ExtractImagesCommand,
                                    strings.ui_ExtractImages,
                                    .Export,
                                    func|view = me|(args) { view.runExtract(true, args) },
                                    disabled: not .pdfView.pageCount(),
-                                   argumentHelp: "Use --path with the destination folder; the JPEG and JPEG 2000 images of the current page are saved there as stored.",
+                                   argumentHelp: "Use path: with the destination folder; the JPEG and JPEG 2000 images of the current page are saved there as stored.",
                                    argumentType: ExtractOptions)
         entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.pdf.back", listed: false)
         entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.pdf.forward", listed: false)
@@ -1310,7 +1312,7 @@ private impl Panel
         }
 
         var options: ExportOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if options.path.isEmpty() or options.dpi < 36 or options.dpi > 1200
         {
             return
@@ -1346,7 +1348,7 @@ private impl Panel
         }
 
         var options: ExportMetadataOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if not options.path.isEmpty()
         {
             var failure: Swag.Error
@@ -1387,9 +1389,7 @@ private impl Panel
         let dialog = FileDlg.create(surface, options)
         if dialog.doModal() == Dialog.BtnOk
         {
-            let page       = Format.toString("--page=%", pageIndex + 1)
-            let resolution = Format.toString("--dpi=%", dpi)
-            .sendCommandEvent(ExportPageCommand, ["--path", dialog.selectedPath(), page.toString(), resolution.toString()])
+            .sendCommand!{ExportOptions}(ExportPageCommand, {path: dialog.selectedPath(), page: pageIndex + 1, dpi: dpi})
         }
     }
 
@@ -1435,9 +1435,8 @@ private impl Panel
             return
         }
 
-        let selected   = Format.toString("--range=%-%", range.first + 1, range.last + 1)
-        let resolution = Format.toString("--dpi=%", dpi)
-        .sendCommandEvent(ExportRangeCommand, ["--path", folderDialog.selectedPath(), selected.toString(), resolution.toString()])
+        let selected = Format.toString("range: %-%", range.first + 1, range.last + 1)
+        .sendCommand!{ExportOptions}(ExportRangeCommand, {path: folderDialog.selectedPath(), range: selected, dpi: dpi})
     }
 
     internal mtd runExtract(images: bool, arguments: [..] const string)
@@ -1454,7 +1453,7 @@ private impl Panel
         }
 
         var options: ExtractOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if options.path.isEmpty()
         {
             return
@@ -1503,7 +1502,7 @@ private impl Panel
         let folderDialog = FileDlg.create(surface, folderOptions)
         if folderDialog.doModal() == Dialog.BtnOk
         {
-            .sendCommandEvent(images ? ExtractImagesCommand : ExtractAttachmentsCommand, ["--path", folderDialog.selectedPath()])
+            .sendCommand!{ExtractOptions}(images ? ExtractImagesCommand : ExtractAttachmentsCommand, {path: folderDialog.selectedPath()})
         }
     }
 
@@ -1529,7 +1528,7 @@ private impl Panel
         let dialog = FileDlg.create(surface, options)
         if dialog.doModal() == Dialog.BtnOk
         {
-            .sendCommandEvent(ExportMetadataCommand, ["--path", dialog.selectedPath()])
+            .sendCommand!{ExportMetadataOptions}(ExportMetadataCommand, {path: dialog.selectedPath()})
         }
     }
 
@@ -1701,12 +1700,12 @@ private impl Panel
         menu.addItem(texts().ui_Fit,
                      "scope.pdf.fit",
                      .theme().icon(.FitView, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.pdf.fit", "F"),
+                     shortcut: .keyShortcutName("scope.pdf.fit", "F"),
                      checked: .pdfView.zoomMode == .FitPage)
         menu.addItem(texts().ui_FitWidth,
                      "scope.pdf.fitWidth",
                      .theme().icon(.FitWidth, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.pdf.fitWidth", "W"),
+                     shortcut: .keyShortcutName("scope.pdf.fitWidth", "W"),
                      checked: .pdfView.zoomMode == .FitWidth)
         menu.addSeparator()
         menu.addItem(texts().ui_Continuous, "scope.pdf.layoutContinuous", .theme().icon(.Outline, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .Continuous)
@@ -1718,11 +1717,11 @@ private impl Panel
         menu.addItem(texts().ui_RotateClockwise,
                      "scope.pdf.rotateClockwise",
                      .theme().icon(.Redo, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.pdf.rotateClockwise", "R"))
+                     shortcut: .keyShortcutName("scope.pdf.rotateClockwise", "R"))
         menu.addItem(texts().ui_RotateCounterClockwise,
                      "scope.pdf.rotateCounterClockwise",
                      .theme().icon(.Undo, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.pdf.rotateCounterClockwise", "Shift+R"))
+                     shortcut: .keyShortcutName("scope.pdf.rotateCounterClockwise", "Shift R"))
         discard menu.doModal(.zoomLabel, autoDestroy: true)
     }
 

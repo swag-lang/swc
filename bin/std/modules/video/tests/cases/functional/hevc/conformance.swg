@@ -368,6 +368,12 @@ func checkConformance(name: string, pictures: u32)
     checkConformance("hevc-qmatrix-a-rext-sony-1.bit", 20)
 }
 
+// Luma of ten bits beside chroma of nine.
+#test
+{
+    checkConformance("hevc-tsuneqbd-a-main10-technicolor-2.bit", 8)
+}
+
 // Extension data and flags a decoder has to skip.
 #test
 {

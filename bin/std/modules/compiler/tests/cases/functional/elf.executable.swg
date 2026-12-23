@@ -26,7 +26,7 @@ func buildSample()->IrModule
 #test
 {
     let module = buildSample()
-    let bytes  = expect buildNative(ref module, {output: .Executable, entry: 0, imports: Libc, constantSize: 32})
+    let bytes  = expect buildNative(ref module, {output: .Executable, format: .Elf, entry: 0, imports: Libc, constantSize: 32})
     let elf    = ElfReader.open(bytes.toSlice(), 2)
     elf.requireSegments()
 
@@ -77,7 +77,7 @@ func buildSample()->IrModule
 #test
 {
     let module  = buildSample()
-    let bytes   = expect buildNative(ref module, {output: .Executable, entry: 0, imports: Libc, loader: "/lib/loader"})
+    let bytes   = expect buildNative(ref module, {output: .Executable, format: .Elf, entry: 0, imports: Libc, loader: "/lib/loader"})
     let elf     = ElfReader.open(bytes.toSlice(), 2)
     let table   = elf.section(".dynamic")
     let strings = elf.section(".dynstr")
@@ -135,7 +135,7 @@ func buildSample()->IrModule
     var module: IrModule
     let b = IrWriter.start(ref module, "main", .Void)
     b.retVoid()
-    let bytes = expect buildNative(ref module, {output: .Executable, entry: 0, hasSymbols: false, hasUnwind: false})
+    let bytes = expect buildNative(ref module, {output: .Executable, format: .Elf, entry: 0, hasSymbols: false, hasUnwind: false})
     let elf   = ElfReader.open(bytes.toSlice(), 2)
     elf.requireSegments()
     Swag.require(elf.segments.count == 3)
@@ -151,7 +151,7 @@ func buildSample()->IrModule
     let module = buildSample()
     for output in [NativeOutput.Object, NativeOutput.Executable]
     {
-        let options = NativeOptions{output: output, entry: 0, imports: Libc}
+        let options = NativeOptions{output: output, format: .Elf, entry: 0, imports: Libc}
         let first   = expect buildNative(ref module, options)
         var other: IrModule
         discard addFib(ref other)

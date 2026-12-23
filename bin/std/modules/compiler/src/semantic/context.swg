@@ -99,7 +99,8 @@ namespace Swag
 //
 // This allocator cuts pages of 64 KB in blocks of one size, which it keeps in a list once they are free.
 // The start of the page tells the size, so that `free` needs nothing but an address. A block that is too
-// large for a page has a region of its own, given back to the host at once.
+// large for a page has a region of its own. The last few ones freed wait for a block of about their size,
+// as the system takes long to give memory and to clear it again, and the other ones go back to it.
 private const ContextText = """
 namespace Swag
 {
@@ -117,6 +118,9 @@ namespace Swag
         blocks: [52] u64
         next:  [52] u64
         last:  [52] u64
+        regions:     [8] u64     // Pages of the free regions, the oldest one first
+        regionCount: u64
+        regionBytes: u64
     }
 
     impl __Heap
@@ -193,9 +197,32 @@ namespace Swag
         mtd newRegion(size, alignment: u64)->u64
         {
             if alignment > 0x8000 or size > 0x7FFF_FFFF_FFFF { return 0 }
-            let region = (size + 0x20FFF) & ~0xFFF_u64
-            let base   = __ReserveMemory(.host, region)
-            if base == 0 { return 0 }
+            var region = (size + 0x20FFF) & ~0xFFF_u64
+            var base   = 0_u64
+            var best: u64 = .regions.count
+            var least  = region * 2
+            for i in .regionCount
+            {
+                let free = cast(*const __HeapPage, .regions[i]).region
+                if free >= region and free < least
+                {
+                    best  = i
+                    least = free
+                }
+            }
+
+            if best != .regions.count
+            {
+                base   = cast(*const __HeapPage, .regions[best]).base
+                region = least
+                .dropRegion(best)
+            }
+            else
+            {
+                base = __ReserveMemory(.host, region)
+                if base == 0 { return 0 }
+            }
+
             let page   = (base + 0xFFFF) & ~0xFFFF_u64
             let header = cast(*__HeapPage, page)
             let first  = alignment > 64 ? alignment : 64
@@ -205,13 +232,44 @@ namespace Swag
             return page + first
         }
 
+        mtd dropRegion(index: u64)
+        {
+            .regionBytes -= cast(*const __HeapPage, .regions[index]).region
+            .regionCount -= 1
+            for i in index until .regionCount { .regions[i] = .regions[i + 1] }
+        }
+
+        mtd freeRegion(page: u64)
+        {
+            const MaxBytes = 0x400_0000_u64
+            let region = cast(*const __HeapPage, page).region
+            if region > MaxBytes / 2
+            {
+                __ReleaseMemory(.host, cast(*const __HeapPage, page).base, region)
+                return
+            }
+
+            while .regionCount == .regions.count or .regionBytes + region > MaxBytes
+            {
+                let oldest = cast(*const __HeapPage, .regions[0])
+                let base   = oldest.base
+                let size   = oldest.region
+                .dropRegion(0)
+                __ReleaseMemory(.host, base, size)
+            }
+
+            .regions[.regionCount] = page
+            .regionCount += 1
+            .regionBytes += region
+        }
+
         mtd freeBlock(address: u64)
         {
             let header = cast(*const __HeapPage, address & ~0xFFFF_u64)
             let size   = header.size
             if size > 0x4000
             {
-                __ReleaseMemory(.host, header.base, header.region)
+                .freeRegion(address & ~0xFFFF_u64)
                 return
             }
 

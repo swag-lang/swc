@@ -720,9 +720,13 @@ private impl ValueNumbering
             return .numberOfConstant(inst.type, inst.imm)
 
         case .SlotAddress, .FuncAddress, .HostAddress, .GlobalAddress:
-            let index = inst.op == .GlobalAddress ? 0_u32 : inst.a
+            let index = inst.op == .GlobalAddress ? inst.detail : inst.a
             let imm   = inst.op == .SlotAddress or inst.op == .GlobalAddress ? inst.imm : 0
             return .numberOfExpression(inst.op, .I64, .I64, index, 0, imm)
+
+        case .Packed:
+            let third = .numberOf(cast(u32, inst.imm))
+            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), third | cast(u64, inst.detail) << 32)
 
         case .Select, .MulAddF:
             return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), .numberOf(cast(u32, inst.imm)))
@@ -814,7 +818,17 @@ private impl ValueNumbering
     {
         .simplifyAddress(inst)
         let address = .splitAddress(inst.a, inst.imm)
-        let number  = .numberInMemory(inst.type, address.base, address.offset)
+        let base    = ref .facts[address.base]
+        if isVector(inst.type) and base.op == .GlobalAddress and base.a == 1 and inst.imm == 0
+        {
+            // What a constant holds does not depend on the memory.
+            var constant = constantVector(ref .module!.data, inst.a, address.offset, inst.type)
+            constant.dst = inst.dst
+            .visitComputation(ref constant)
+            return
+        }
+
+        let number = .numberInMemory(inst.type, address.base, address.offset)
         let known   = .contentOf(number)
         if .canMaterialize(known)
         {
@@ -942,6 +956,11 @@ private impl ValueNumbering
             return .simplifyMulAdd(inst)
         }
 
+        if inst.op == .Packed
+        {
+            return .simplifyPacked(inst)
+        }
+
         if traits & .ReadsB
         {
             return .simplifyBinary(inst)
@@ -993,6 +1012,123 @@ private impl ValueNumbering
         return NoValue
     }
 
+    // Simplifies an operation on the integer lanes of a vector, where every 8 bytes of a constant are the same.
+    mtd simplifyPacked(inst: *IrInst)->u32
+    {
+        let op    = vectorOpOf(inst.detail)
+        let lane  = packedLane(inst.detail)
+        let isInt = lane >= .I8 and lane <= .I64
+        if not isInt or op == .Extract or op == .Insert or op == .Constant or op == .Splat
+        {
+            return NoValue
+        }
+
+        let a     = .numberOf(inst.a)
+        let b     = .numberOf(inst.b)
+        let left  = .constantOf(a)
+        let right = .constantOf(b)
+        switch op
+        {
+        case .And:
+            if left.isKnown and left.bits == 0 or right.isKnown and right.bits == Swag.U64.Max
+            {
+                return a
+            }
+
+            if right.isKnown and right.bits == 0 or left.isKnown and left.bits == Swag.U64.Max or a == b
+            {
+                return b
+            }
+
+        case .Or, .Xor, .Add:
+            if left.isKnown and left.bits == 0
+            {
+                return b
+            }
+
+            if right.isKnown and right.bits == 0
+            {
+                return a
+            }
+
+        case .Shl, .ShrU:
+            let width = cast(u64, sizeOf(lane)) * 8
+            if right.isKnown and right.bits == 0
+            {
+                return a
+            }
+
+            // No bit that can be one stays.
+            if lane == .I64 and right.isKnown and (right.bits >= width or op == .ShrU and .bitsOf(a) >> right.bits == 0)
+            {
+                return .numberOfConstant(inst.type, 0)
+            }
+
+        case .MulWideU:
+            if .bitsOf(a) & 0xFFFF_FFFF == 0 or .bitsOf(b) & 0xFFFF_FFFF == 0
+            {
+                return .numberOfConstant(inst.type, 0)
+            }
+
+            // Only the low half of each lane is read.
+            .dropLowMask(ref inst.a)
+            .dropLowMask(ref inst.b)
+            inst.imm = inst.a
+
+        default:
+            break
+        }
+
+        return NoValue
+    }
+
+    // Returns the bits of the 64-bit lanes of a vector that can be one.
+    mtd bitsOf(number: u32)->u64
+    {
+        let known = .constantOf(number)
+        if known.isKnown
+        {
+            return known.bits
+        }
+
+        let fact = .facts[number]
+        if fact.op != .Packed
+        {
+            return Swag.U64.Max
+        }
+
+        let detail = cast(u32, fact.imm >> 32)
+        let right  = .constantOf(fact.b)
+        if not right.isKnown
+        {
+            return Swag.U64.Max
+        }
+
+        switch vectorOpOf(detail)
+        {
+        case .And:  return right.bits
+        case .ShrU: return packedLane(detail) != .I64 ? Swag.U64.Max : right.bits < 64 ? Swag.U64.Max >> right.bits : 0
+        default:    return Swag.U64.Max
+        }
+    }
+
+    // Reads a vector before the mask that keeps the low half of its 64-bit lanes at least.
+    mtd dropLowMask(value: *u32)
+    {
+        let fact = .facts[.numberOf(deref value)]
+        if fact.op != .Packed or vectorOpOf(cast(u32, fact.imm >> 32)) != .And
+        {
+            return
+        }
+
+        let mask = .constantOf(fact.b)
+        if mask.isKnown and mask.bits & 0xFFFF_FFFF == 0xFFFF_FFFF
+        {
+            let source = .holderOf(fact.a)
+            deref value = source == NoValue ? deref value : source
+        }
+    }
+
     mtd simplifyMulAdd(inst: *IrInst)->u32
     {
         let a = .constantOf(.numberOf(inst.a))
@@ -1028,7 +1164,7 @@ private impl ValueNumbering
         let source = traitsOf(fact.op) & .ReadsA ? .holderOf(fact.a) : NoValue
         switch inst.op
         {
-        case .Neg, .Not, .NegF:
+        case .Neg, .Not, .NegF, .SwapBytes:
             if fact.op == inst.op
             {
                 return fact.a
@@ -1110,7 +1246,7 @@ private impl ValueNumbering
     {
         switch fact.op
         {
-        case .ExtendU:
+        case .ExtendU, .CountOnes, .LeadingZeros, .TrailingZeros:
             return true
 
         case .And, .ShrU:
@@ -1144,6 +1280,21 @@ private impl ValueNumbering
                 return NoValue
             }
 
+            if left.isKnown != right.isKnown and traitsOf(inst.op) & .Compares and .facts[left.isKnown ? b : a].op == .Sub
+            {
+                let previous = inst.a
+                let order    = .simplifyOrder(inst, left.isKnown ? b : a, left.isKnown ? left.bits : right.bits, left.isKnown)
+                if order != NoValue
+                {
+                    return order
+                }
+
+                if inst.a != previous
+                {
+                    continue
+                }
+            }
+
             // A constant goes last, where the rules below and the backends expect it.
             if left.isKnown and traitsOf(inst.op) & .Commutes
             {
@@ -1169,6 +1320,69 @@ private impl ValueNumbering
         }
 
         return NoValue
+    }
+
+    // Compares two values in place of their order, `(y < x) - (x < y)`, and a constant.
+    //
+    // `order` is minus one, zero or one, so that three answers tell what the comparison asks.
+    mtd simplifyOrder(inst: *IrInst, order: u32, bits: u64, isLeft: bool)->u32
+    {
+        let sum   = .facts[order]
+        let above = .conditionOf(sum.a)
+        let below = .conditionOf(sum.b)
+        if above == NoValue or below == NoValue
+        {
+            return NoValue
+        }
+
+        let first  = .facts[above]
+        let second = .facts[below]
+        if first.op != second.op or first.type != second.type or first.a != second.b or first.b != second.a
+        {
+            return NoValue
+        }
+
+        var answers = 0_u32
+        for i in 3_u32
+        {
+            let value  = cast #bit (u64, cast(s64, i) - 1) & maskOf(inst.type)
+            let answer = foldBinary(inst.op, inst.type, isLeft ? bits : value, isLeft ? value : bits)
+            answers |= cast(u32, answer.bits) << i
+        }
+
+        if answers == 0 or answers == 7
+        {
+            return .numberOfConstant(.I8, answers & 1)
+        }
+
+        if answers == 1 or answers == 4
+        {
+            return answers == 1 ? below : above
+        }
+
+        // With a float that is not a number, none of the other comparisons is the same.
+        let x = .holderOf(second.a)
+        let y = .holderOf(second.b)
+        if isFloat(first.type) or x == NoValue or y == NoValue
+        {
+            return NoValue
+        }
+
+        let isSigned = first.op == .LtS
+        inst.op   = answers == 2 ? .Eq : answers == 5 ? .Ne : isSigned ? .LeS : .LeU
+        inst.type = first.type
+        inst.a    = answers == 6 ? y : x
+        inst.b    = answers == 6 ? x : y
+        return NoValue
+    }
+
+    // Returns the number of the strict comparison whose truth value `number` is, or `NoValue`.
+    mtd conditionOf(number: u32)->u32
+    {
+        let fact      = .facts[number]
+        let condition = fact.op == .ExtendU ? fact.a : number
+        let op        = .facts[condition].op
+        return op == .LtS or op == .LtU or op == .LtF ? condition : NoValue
     }
 
     // Rewrites a product or a quotient as a cheaper operation that rounds in the same way.

@@ -792,6 +792,38 @@ internal func readChannelMapping(head: [..] const u8)->ChannelMapping fail
     return result
 }
 
+// The signature of a configuration that this module makes for packets whose streams are all mono, each after
+// its size in two bytes. Apple's encoder writes them for channels without a place.
+private const SizedStreams = "OpusSize"
+
+// Returns the configuration of packets that hold one sized mono stream for each of `channels`.
+internal func sizedStreamsConfig(channels: u32)->Array!{u8}
+{
+    var result: #returntype
+    result.add(cast([..] const u8, SizedStreams))
+    result.add(cast(u8, channels))
+    return result
+}
+
+// Returns whether a packet holds exactly one sized mono stream for each of `channels`.
+internal func isSizedStreams(packet: [..] const u8, channels: u32)->bool
+{
+    const StereoFlag = 0x04_u8
+    var rest = packet
+    for channels
+    {
+        let size = rest.count > 2 ? cast(u64, Math.readBigEndian!{u16}(rest, 0)) : 0
+        if not size or size > rest.count - 2 or rest[2] & StereoFlag
+        {
+            return false
+        }
+
+        rest = rest[2 + size until]
+    }
+
+    return not rest.count
+}
+
 // Decodes Opus packets, one run of Ogg pages or one raw packet per call.
 //
 // A packet of a multichannel sound holds one packet of every elementary stream, the stereo pairs
@@ -811,6 +843,7 @@ private struct Decoder
     coupled:    u32                       // Number of leading streams that decode to a stereo pair.
     sources:    [MaxChannels] u32         // Decoded stream channel each output channel plays.
     direct:     bool                      // The only stream already holds the channels in output order.
+    isSized:    bool                      // The size of each stream comes before it.
     mixed:      Array!{s16}               // Interleaved output of a multichannel packet.
     mixedCount: u64                       // Samples written in the current packet.
     packet:     Array!{u8}                // Packet being assembled across pages.
@@ -842,6 +875,28 @@ private impl Decoder
     // Matroska track carries.
     mtd readConfig(config: [..] const u8) fail
     {
+        .isSized = config.count == SizedStreams.count + 1 and cast(string, config[until SizedStreams.count]) == SizedStreams
+        if .isSized
+        {
+            .channels = cast(u32, config[config.count - 1])
+            if not .channels or .channels > MaxChannels
+            {
+                fail UnsupportedFormatError{"Opus stream needs one to eight channels"}
+            }
+
+            .coupled = 0
+            .gainQ8  = 0
+            .direct  = false
+            .streams.clear()
+            .streams.resize(.channels)
+            for channel in .channels
+            {
+                .sources[channel] = channel
+            }
+
+            return
+        }
+
         var head: Array!{u8}
         if config.count >= 4 and
            config[0] == 'O' and
@@ -971,8 +1026,27 @@ private impl Decoder
         var frames = 0_u64
         for ref stream, index in .streams
         {
-            let selfDelimited = index + 1 < .streams.count
+            let selfDelimited = not .isSized and index + 1 < .streams.count
             stream.outputCount = 0
+            if .isSized
+            {
+                let size = rest.count > 2 ? cast(u64, Math.readBigEndian!{u16}(rest, 0)) : 0
+                if not size or size > rest.count - 2
+                {
+                    fail InvalidFormatError{"Opus packet has an invalid stream size"}
+                }
+
+                let produced = try stream.decodePacketFrames(rest[2 until 2 + size], false)
+                if index and produced != frames
+                {
+                    fail InvalidFormatError{"Opus packet mixes streams of different durations"}
+                }
+
+                frames = produced
+                rest   = rest[2 + size until]
+                continue
+            }
+
             let used     = try packetLayout(rest, selfDelimited)
             let produced = try stream.decodePacketFrames(rest, selfDelimited)
             if index and produced != frames

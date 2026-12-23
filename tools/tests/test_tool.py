@@ -39,24 +39,24 @@ class ToolTests(unittest.TestCase):
              patch.dict(os.environ, environment or {}, clear=True), patch.object(tool, 'execute', execute):
             return tool.main(arguments)
 
-    def test_published_compiler_bootstraps_a_checkout_on_both_hosts(self):
-        for windows, platform, name in ((True, 'windows', 'swc.exe'), (False, 'linux', 'swc')):
-            with self.subTest(platform=platform):
+    def test_checkout_compiler_is_the_default_on_both_hosts(self):
+        for windows, name in ((True, 'swc.exe'), (False, 'swc')):
+            with self.subTest(name=name):
                 local = self.root / 'bin' / name
-                published = self.root / 'bin/published' / platform / name
-                published.parent.mkdir(parents=True)
-                published.touch()
+                other = self.root / 'other' / name
+                other.parent.mkdir(exist_ok=True)
+                other.touch()
 
                 self.invoke(['std', 'build', 'core'], windows=windows)
                 self.assertEqual(self.stages[0].command[0], str(local))
 
-                self.invoke(['std', 'build', 'core'], windows=windows, environment={'SWC_COMPILER': str(published)})
-                self.assertEqual(self.stages[0].command[0], str(published))
+                self.invoke(['std', 'build', 'core'], windows=windows, environment={'SWC_COMPILER': str(other)})
+                self.assertEqual(self.stages[0].command[0], str(other))
+                self.assertIn(str(self.root / 'bin/std'), self.stages[0].command)
 
                 local.unlink()
-                self.invoke(['std', 'build', 'core'], windows=windows)
-                self.assertEqual(self.stages[0].command[0], str(published))
-                self.assertIn(str(self.root / 'bin/std'), self.stages[0].command)
+                with self.assertRaisesRegex(ValueError, 'compiler not found'):
+                    self.invoke(['std', 'build', 'core'], windows=windows)
 
     def test_golden_accept_needs_no_compiler_and_preserves_unrelated_files(self):
         folder = self.root / 'bin/std/modules/fixture/tests/goldens'

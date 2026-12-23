@@ -140,7 +140,7 @@ private func anchoredShapeSource(scan: *Package.Scanner, first: u64)->string
 }
 
 // Decodes a package-local bitmap within the drawing budget, or returns an invalid image.
-func decodeWorksheetImage(parts: *const Package.PartReader, path: string, budget: *u64)->Image
+func decodeWorksheetImage(parts: *const Package.PartReader, path: string, budget: *u64, simplified: maybe *bool = null)->Image
 {
     const MaxEncodedBytes = 8 * 1024 * 1024_u64
     let entry = parts.tryFindEntry(path)
@@ -149,7 +149,30 @@ func decodeWorksheetImage(parts: *const Package.PartReader, path: string, budget
         return {}
     }
 
-    let bytes   = catch Archive.Zip.loadEntry(parts.fileName, entry) { return {} }
+    let bytes = catch Archive.Zip.loadEntry(parts.fileName, entry) { return {} }
+    if Package.Metafile.isNamed(path)
+    {
+        var picture = Package.Metafile.draw(bytes.toSlice())
+        if not picture.image.isValid() or picture.image.byteCount > deref budget
+        {
+            return {}
+        }
+
+        // A caller that cannot raise a notice only gets a complete drawing.
+        if picture.approximate
+        {
+            if not simplified
+            {
+                return {}
+            }
+
+            deref simplified = true
+        }
+
+        deref budget -= picture.image.byteCount
+        return #move picture.image
+    }
+
     let options = DecodeOptions{maxInputBytes: MaxEncodedBytes, maxPixels: 4 * 1024 * 1024,
                                 maxDecodedBytes: Math.min(deref budget, 16 * 1024 * 1024)}
     var image = catch Image.decode(path, bytes.toSlice(), options) orelse Image{}
@@ -288,7 +311,7 @@ private impl DrawingReader
 
         for ref link in .links where link.id == imageId and Utf8.endsWith(link.kind, "/image")
         {
-            return WorksheetPicture{image: decodeWorksheetImage(.parts, link.path, .budget)}
+            return WorksheetPicture{image: decodeWorksheetImage(.parts, link.path, .budget, ref .result.simplified)}
         }
 
         return {}

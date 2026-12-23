@@ -1440,6 +1440,7 @@ private impl ValueNumbering
             {
                 inst.op = .Neg
                 inst.a  = inst.b
+                inst.b  = NoValue
                 return .simplifyUnary(inst)
             }
 
@@ -1624,6 +1625,7 @@ private impl ValueNumbering
             if bits == ones
             {
                 inst.op = .Not
+                inst.b  = NoValue
                 return .simplifyUnary(inst)
             }
 
@@ -1643,6 +1645,7 @@ private impl ValueNumbering
             if bits == ones
             {
                 inst.op = .Neg
+                inst.b  = NoValue
                 return .simplifyUnary(inst)
             }
 

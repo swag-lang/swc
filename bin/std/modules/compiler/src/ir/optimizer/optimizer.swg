@@ -241,6 +241,7 @@ internal impl Optimizer
         .graph.build(function)
         if level == .Full and hasMemZero(function) and .zeros.run(function, ref .graph)
         {
+            .graph.forgetValues()
             .graph.build(function)
         }
 

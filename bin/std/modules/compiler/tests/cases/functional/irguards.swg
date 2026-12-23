@@ -414,3 +414,36 @@ private func runAlone(module: *IrModule, stmt: #code(optimizer: *Optimizer, func
         optimizer.numberValues(ref module, function)
     }
 }
+
+// An operation that becomes one of a single operand forgets the other one, which can be the number of a value
+// that is gone.
+#test
+{
+    for way in 3
+    {
+        var module: IrModule
+        var b     = start(ref module)
+        let ones  = b.integer(.I64, -1)
+        let value = way == 0 ? b.op(.Sub, .I64, b.integer(.I64, 0), 0) : b.op(way == 1 ? .Xor : .Mul, .I64, 0, ones)
+        b.ret(value)
+        optimizeModule(ref module, .Full)
+        let inst = module.functions[0].code[0]
+        Swag.require(inst.op == (way == 1 ? .Not : .Neg) and inst.b == NoValue)
+    }
+}
+
+// The divisor ends with more zeros than the dividend has bits.
+#test
+{
+    for zeros in 7 to 12
+    {
+        for op in [IrOp.DivU, .RemU]
+        {
+            var module: IrModule
+            var b    = start(ref module)
+            let small = b.op(.ExtendU, .I32, b.op(.Truncate, .I8, 0))
+            b.ret(b.op(.ExtendU, .I64, b.op(op, .I32, small, b.integer(.I32, 3 << zeros))))
+            Swag.require(isKept(module) and checkModule(ref module))
+        }
+    }
+}

@@ -82,7 +82,7 @@ private func planUnsigned(divisor: u64, dividendBits: u32)->DividePlan
 
         // Without its low bits, the dividend leaves room for a longer factor.
         plan.preShift = cast(u8, zeros)
-        if zeros and planShort(divisor >> zeros, bits - zeros, ref plan)
+        if zeros and zeros < bits and planShort(divisor >> zeros, bits - zeros, ref plan)
         {
             return plan
         }

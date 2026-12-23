@@ -33,12 +33,7 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full)
     }
 
     var optimizer: Optimizer
-    optimizer.calls.build(module)
-    optimizer.evaluator.start(module)
-    for function in optimizer.calls.order
-    {
-        optimizer.optimizeFunction(module, function, level)
-    }
+    optimizer.optimize(module, level)
 }
 
 // Runs the passes on one function after the other, and keeps their memory in between.
@@ -66,6 +61,17 @@ internal struct Optimizer
 
 internal impl Optimizer
 {
+    // Improves every function of `module`, whatever was optimized before.
+    mtd optimize(module: *IrModule, level: OptimizationLevel)
+    {
+        .calls.build(module)
+        .evaluator.start(module)
+        for function in .calls.order
+        {
+            .optimizeFunction(module, function, level)
+        }
+    }
+
     mtd optimizeFunction(module: *IrModule, index: u32, level: OptimizationLevel)
     {
         let function = ref module.functions[index]
@@ -87,6 +93,7 @@ internal impl Optimizer
 
         if level == .Full and .evaluator.run(module, function)
         {
+            discard .cfg.run(function)
             .numberValues(module, function)
         }
 

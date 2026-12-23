@@ -556,10 +556,13 @@ impl Track
         let first    = .audioPackets[0]
         let packet   = try .restoreSound(bytes[first.sourceOffset until first.sourceOffset + first.byteSize])
         let header   = packet.toSlice()[until Math.min(packet.count, ElementaryFrameHeaderBytes)]
+
+        // The first frame of a layered packet can have fewer speakers than the track has channels.
+        let speakers = packetSpeakerMask(encoding, header)
         with var options: PacketStreamOptions
         {
             .leadingTrimFrames    = leadingTrim
-            .speakerMask          = packetSpeakerMask(encoding, header)
+            .speakerMask          = Swag.countOnes(speakers) == me.channels ? speakers : 0
             .timelineStartSeconds = timelineStart
             .displayName          = me.name.toString()
             .language             = me.language.toString()

@@ -160,6 +160,10 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.052 — Choose a consistent half-open convention for collection APIs
 
+- Evidence: `opSlice` of `Array` and `String` receives an included upper endpoint, so `items[until 0]` and
+  `items[items.count to]` have no valid form. Release returns an empty slice and devmode panics. Seen
+  in the selected text of an edit box, in the worksheet reader of Swag Scope and twice in its sound markers
+  (`paintMarks`, `loopLine`).
 - Next: classify collection slices and index loops in `bin/` by whether their upper endpoint
   is a bound/count or an included index. Prefer `until` for the first and migrate coherent
   API families and examples. Pass an exclusive end to custom `opSlice` so empty slices can be

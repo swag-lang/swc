@@ -7,7 +7,7 @@ The Ogg reader plays Vorbis, Opus, and FLAC. The Core Audio one plays PCM, AAC, 
 MPEG Layers II and III. A Matroska sound file plays its default track. An MP4 one
 plays its first enabled AAC, ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS or MPEG track, from tables or fragments.
 [[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
-Container readers can expose indexed AAC-LC, HE-AAC, AC-3, E-AC-3, DTS Core, FLAC, ALAC, MPEG Layers II and III, WavPack,
+Container readers can expose indexed AAC-LC, HE-AAC, AC-3, E-AC-3, DTS, FLAC, ALAC, MPEG Layers II and III, WavPack,
 QuickTime IMA ADPCM, DVD linear PCM, Vorbis, and Opus access units without copying their media payload,
 or scattered chunks of any fixed-width encoding: integer and floating-point PCM in both byte orders, and G.711. Opening a packet
 format walks its frame headers and the audio stays on disk. The compressed decoders are
@@ -16,9 +16,8 @@ implemented in Swag and add no platform codec dependency.
 HE-AAC sound decodes with its band replication and parametric stereo, at the rate and the channels that
 these produce. [[Audio.aacFormat]] tells both from a decoder configuration and the first packets.
 
-DTS-HD access units play through their backward-compatible Core prefix, with the center surround channel
-that its XCh extension can add. The decoder does not
-reconstruct the lossless extension substream.
+DTS-HD Master Audio plays the lossless sound of its extension substreams, with or without a Core. A Core alone plays
+with the center surround channel that its XCh extension can add.
 
 The high-level API revolves around three objects: [[Audio.SoundFile]] describes
 decoded or streamable source data, [[Audio.Voice]] controls one playback

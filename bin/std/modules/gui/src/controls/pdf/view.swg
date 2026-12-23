@@ -2837,22 +2837,7 @@ impl PdfView
     }
 
     // Puts the selected text on the clipboard, and reports whether there was one.
-    mtd copySelection()->bool
-    {
-        if not .hasSelection()
-        {
-            return false
-        }
-
-        let text = .selectedText()
-        if text.isEmpty()
-        {
-            return false
-        }
-
-        Clipboard.setString(text.toString())
-        return true
-    }
+    mtd copySelection()->bool => Clipboard.copyText(.selectedText().toString())
 
     // Finds and reveals the next occurrence of `text`, wrapping once around the document, and reports whether one exists.
     //

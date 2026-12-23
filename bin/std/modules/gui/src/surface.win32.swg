@@ -1577,24 +1577,6 @@ impl Surface
         catch SetWindowPos(.hWnd, null, cast(s32, clampPos.x), cast(s32, clampPos.y), cast(s32, clampPos.width), cast(s32, clampPos.height), flags)
     }
 
-    // Enables or disables placement above all non-topmost windows.
-    mtd setTopMost(enabled = true)
-    {
-        if enabled
-        {
-            .flags.add(.TopMost)
-        }
-        else
-        {
-            .flags.remove(.TopMost)
-        }
-
-        .applyNativeSurfaceFlags()
-    }
-
-    // Returns whether the surface belongs to the topmost Z-order group.
-    mtd const isTopMost()->bool => .topMost
-
     // Brings the surface to the front of its current Z-order group.
     mtd bringToFront()
     {

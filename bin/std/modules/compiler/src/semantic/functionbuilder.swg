@@ -3,6 +3,9 @@
 
 using Core
 
+// Number of values and of instructions that a function has room for at first.
+private const FirstCapacity = 16_u64
+
 // Remembers how far a function was built, to forget what a probe added.
 struct BuilderMark
 {
@@ -184,6 +187,17 @@ impl FunctionBuilder
 
     private mtd sortBlocks()
     {
+        var isSorted = true
+        for i in 1 until .target.blocks.count
+        {
+            isSorted = isSorted and .target.blocks[i - 1].first <= .target.blocks[i].first
+        }
+
+        if isSorted
+        {
+            return
+        }
+
         // Each key holds the start of a block, then its number.
         let count = .target.blocks.count
         var order:  Array!{u64}
@@ -275,7 +289,15 @@ impl FunctionBuilder
     }
 
     // Adds a value of type `type`.
-    mtd newValue(type: IrType)->IrValue => .target.addValue(type)
+    mtd newValue(type: IrType)->IrValue
+    {
+        if .target.values.count == 0
+        {
+            .target.values.reserve(FirstCapacity)
+        }
+
+        return .target.addValue(type)
+    }
 
     // Adds an instruction as it is, unless it cannot run.
     mtd emit(inst: IrInst)
@@ -283,6 +305,11 @@ impl FunctionBuilder
         if .isDead
         {
             return
+        }
+
+        if .target.code.count == 0
+        {
+            .target.code.reserve(FirstCapacity)
         }
 
         var located = inst

@@ -433,6 +433,21 @@ private func processorOf(leaf: u32)->{ registers: [4] u32, saved: u32 }
     return result
 }
 
+// Runs an operation whose lanes do not matter. The target can be an operand.
+private func runBitwise(op: IrVector, target: [*] u64, first, second: [*] const u64, count: u64)
+{
+    var words: [4] u64
+    for i in count
+    {
+        words[i] = computeInteger(op, .I64, first[i], second[i])
+    }
+
+    for i in count
+    {
+        target[i] = words[i]
+    }
+}
+
 // Runs an operation of [[Compiler.IrOp.Vector]] on addresses that the program can access.
 func runVector(detail: u32, type: IrType, target, first, second: u64)
 {
@@ -454,6 +469,12 @@ func runVector(detail: u32, type: IrType, target, first, second: u64)
             registers[i] = found.registers[i]
         }
 
+        return
+    }
+
+    if op >= .And and op <= .AndNot
+    {
+        runBitwise(op, cast([*] u64, target), cast([*] const u64, first), cast([*] const u64, second), bytes / 8)
         return
     }
 

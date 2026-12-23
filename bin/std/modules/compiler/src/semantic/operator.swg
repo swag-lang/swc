@@ -185,7 +185,6 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     let type = value.type
     let kind = program.types.storageKind(type)
-    let name = program.typeName(type)
     let word = program.tokenText(body.unit, body.tree().node(node).token)
     switch operator
     {
@@ -193,12 +192,12 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
         let record = body.typeOf(type)
         if record.kind != .Pointer and record.kind != .BlockPointer or record.element == Native.Void
         {
-            return body.reject(.SemaErrDerefOperandType, node, {"type", name})
+            return body.reject(.SemaErrDerefOperandType, node, {"type", program.typeName(type)})
         }
 
         if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
         {
-            return body.reject(.SemaErrNullableDeref, operand, {"type", name})
+            return body.reject(.SemaErrNullableDeref, operand, {"type", program.typeName(type)})
         }
 
         completeType(program, record.element)
@@ -207,12 +206,12 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .SymPlus:
         return TypeTable.isNumeric(kind)
                ? value
-               : body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+               : body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", program.typeName(type)})
 
     case .SymMinus:
         if program.types.kindOf(type) == .Enum or not TypeTable.isNumeric(kind) or kind == .Rune
         {
-            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", program.typeName(type)})
         }
 
         if TypeTable.isFloat(kind) or kind == .FloatLiteral
@@ -232,7 +231,7 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
         let isFlags = body.kindOf(type) == .Enum and program.types.enumOf(type).isFlags
         if not isFlags and not TypeTable.isInteger(kind) and kind != .IntegerLiteral and kind != .Rune
         {
-            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", program.typeName(type)})
         }
 
         if value.kind == .Constant
@@ -477,6 +476,23 @@ private func reachesChoice(body: *const Body, node: NodeId)->bool
     let tree  = body.tree()
     let inner = insideParens(tree, node)
     return tree.kindOf(inner) == .BinaryExpr or isLooseChoice(body, inner)
+}
+
+// Returns whether the operand of a cast to a number has a type of its own, which the cast converts from.
+// The arms of `?:` would otherwise be converted one by one, without the modifiers of the cast.
+func keepsItsType(body: *const Body, node: NodeId, type: TypeId)->bool
+{
+    let tree  = body.tree()
+    var inner = insideParens(tree, node)
+    while tree.kindOf(inner) == .UnaryExpr
+    {
+        inner = insideParens(tree, tree.slot(inner, 0))
+    }
+
+    let kind = tree.kindOf(inner)
+    return TypeTable.isNumeric(body.kindOf(type)) and
+           (kind == .ConditionalExpr or kind == .IntrinsicCallExpr) and
+           not isLooseChoice(body, inner)
 }
 
 // Returns whether an expression chooses between literals, which have no type of their own.
@@ -1630,8 +1646,8 @@ func lowerEquality(program: *Program, index: u32)
     body.builder.target.paramCount = 2
     body.builder.leave(equalValues(ref body, Operand.place(info.receiver, left), Operand.place(info.receiver, right)))
     body.builder.finish()
-    program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState     = .Done
+    deref ref program.module.functions[info.target] = #move body.builder.target
+    program.function(index).bodyState = .Done
 }
 
 // Compares two constants kept in the module data, or gives an error when one holds an address.
@@ -2006,13 +2022,20 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let isAnd    = body.operatorOf(node) == .KwdAnd
         let leftNode = tree.child(node, Slot.LogicalExpr.Left)
         let next     = builder.addBlock()
+        body.plain   = {}
         let left     = isAnd
                        ? lowerSide(body, leftNode, next, no)
                        : lowerSide(body, leftNode, yes, next)
         let first = body.side
         let facts = saveFacts(body)
         builder.begin(next)
-        applyFacts(body, leftNode, isAnd)
+
+        // The left part of a long chain is itself one, which was looked at for its own right part.
+        var plain    = body.plain
+        let wasPlain = hasNoFact(body)
+        let count    = body.reproven.count
+        applyFacts(body, leftNode, isAnd, plain)
+        plain = wasPlain and hasNoFact(body) and body.reproven.count == count ? PlainCondition{leftNode, isAnd} : {}
 
         // The other side has no effect once the first one decides.
         let wasConstant = body.isConstant
@@ -2021,6 +2044,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let second = body.side
         body.side       = {type: Native.Bool}
         body.isConstant = wasConstant
+        body.plain      = plain
         if (first.isRefused or second.isRefused) and
            first.type != Native.Invalid and
            second.type != Native.Invalid

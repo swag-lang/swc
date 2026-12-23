@@ -182,6 +182,6 @@ func lowerFields(program: *Program, index: u32)
 
     body.builder.leave(isEquality ? body.builder.constant(.I8, 1) : body.builder.constant(.I32, 0))
     body.builder.finish()
-    program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState     = .Done
+    deref ref program.module.functions[info.target] = #move body.builder.target
+    program.function(index).bodyState = .Done
 }

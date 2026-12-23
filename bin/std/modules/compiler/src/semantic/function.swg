@@ -269,7 +269,7 @@ func lowerFunction(program: *Program, index: u32)
         body.locals.clear()
         body.builder.trap(.Unreachable)
         body.builder.finish()
-        program.module.functions[targetOf(program, index)] = #move body.builder.target
+        deref ref program.module.functions[targetOf(program, index)] = #move body.builder.target
         program.function(index).bodyState = .Done
         return
     }
@@ -543,7 +543,7 @@ private func addAddressed(body: *Body, before, last: NodeId, seen: *Array!{u32})
     for i in before + 1 until last
     {
         let node = tree.node(i)
-        var next = nextMixin(body, i, 0)
+        var next = node.kind == .CallExpr ? nextMixin(body, i, 0) : Swag.U64.Max
         while next != Swag.U64.Max
         {
             // A mixin takes the address of the variables of its caller.

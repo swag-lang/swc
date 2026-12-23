@@ -51,12 +51,14 @@ impl IfConverter
     mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
     {
         reset(ref .kinds, function.blocks.count, Conversion.None)
-        var found = false
+        var found     = false
+        var isCounted = false
         for block in cast(u32, function.blocks.count) where function.terminatorOf(block).op == .Branch
         {
-            if not found
+            if not isCounted
             {
                 .countDefinitions(function)
+                isCounted = true
             }
 
             .kinds[block] = .conversionOf(function, graph, block)
@@ -471,10 +473,10 @@ private impl IfConverter
         .code.add(rangeOf(ref function.code, it.first, it.count - 1))
 
         // `inner` runs when one condition holds, and goes on to its own side when the other one does.
-        let far     = last.a == other ? last.b : last.a
-        let left    = isFirst ? first.dst : .opposite(function, first.dst, first.position)
-        let right   = last.a == far ? last.dst : .opposite(function, last.dst, first.position)
-        let both    = function.addValue(.I8)
+        let far   = last.a == other ? last.b : last.a
+        let left  = isFirst ? first.dst : .opposite(function, first.dst, first.position)
+        let right = last.a == far ? last.dst : .opposite(function, last.dst, first.position)
+        let both  = function.addValue(.I8)
         .code.add(IrInst{.And, .I8, both, left, right, first.position, 0})
         .code.add(IrInst{.Branch, first.type, both, far, other, first.position, 0})
     }

@@ -93,6 +93,28 @@ struct MixinName
 {
     name:     NameId
     function: u32
+    next:     u64 = Swag.U64.Max     // Place of the next one with this name, or `U64.Max`
+}
+
+// Adds a macro or a mixin after the others of its name.
+func addMixin(program: *Program, name: NameId, function: u32)
+{
+    let place = program.mixins.count
+    program.mixins.add({name, function})
+    let first = program.firstMixins.tryFind(name)
+    if first == null
+    {
+        program.firstMixins.add(name, cast(u32, place))
+        return
+    }
+
+    var last = cast(u64, first.value)
+    while program.mixins[last].next != Swag.U64.Max
+    {
+        last = program.mixins[last].next
+    }
+
+    program.mixins[last].next = place
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -962,16 +984,15 @@ func nextMixin(body: *Body, node: NodeId, start: u64)->u64
     default: break
     }
 
-    let name = tree.kindOf(callee) == .Identifier ? body.nameOf(callee) : 0_u32
-    for i in start until program.mixins.count
+    let name  = tree.kindOf(callee) == .Identifier ? body.nameOf(callee) : 0_u32
+    let known = name == 0 ? null : program.firstMixins.tryFind(name)
+    var index = known == null ? Swag.U64.Max : cast(u64, known.value)
+    while index != Swag.U64.Max and index < start
     {
-        if name != 0 and program.mixins[i].name == name
-        {
-            return i
-        }
+        index = program.mixins[index].next
     }
 
-    return Swag.U64.Max
+    return index
 }
 
 // ------------------------------------------------------------------------------------------------

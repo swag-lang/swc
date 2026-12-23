@@ -140,7 +140,9 @@ struct Body
     openEnums:      Array!{TypeId}               // Enums that a `switch` or a `with` is about, whose members need no dot
     subjects:       Array!{Operand}              // Values that a leading dot refers to, the innermost one last
     paths:          Array!{AccessPath}           // Places about which something was proven
+    variablePaths:  Array!{u32}                  // Path of each variable by its number, or zero
     caseTests:      Array!{CaseTest}             // What was told about tagged unions, in the order of the code
+    plain:          PlainCondition               // Left part of the last `and` or `or` lowered, when it proves nothing
     nullTested:     NodeId                       // Call whose result is only compared with `null`
     asserted:       AssertedMember               // Member of a tagged union that `!` or `unwrap` applies to
     checked:        Array!{u32}                  // Paths that are proven not to be null here

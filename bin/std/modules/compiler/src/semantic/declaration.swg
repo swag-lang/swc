@@ -853,7 +853,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     {
         // Its code only exists where it is called.
         info.isLazy = true
-        program.mixins.add({added.name, cast(u32, program.functions.count)})
+        addMixin(program, added.name, cast(u32, program.functions.count))
     }
 
     if tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0

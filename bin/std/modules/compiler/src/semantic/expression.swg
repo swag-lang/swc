@@ -1875,7 +1875,7 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
     completeType(body.program, type)
 
     // The bits of a number say nothing about the type that they are read as.
-    let value = evaluateItem(body, operand, modifiers & NodeModifier.Bit != 0 ? 0 : type)
+    let value = evaluateItem(body, operand, modifiers & NodeModifier.Bit != 0 or keepsItsType(body, operand, type) ? 0 : type)
     if value.isError() or type == Native.Invalid
     {
         return Operand.error()

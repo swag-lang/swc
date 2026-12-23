@@ -266,7 +266,7 @@ impl Panel
     mtd playNamedLoop(arguments: [..] const string)
     {
         var options: PlayLoopOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if options.loop
         {
             .playLoop(options.loop - 1)
@@ -405,7 +405,7 @@ impl Panel
                                    func|view = me|(arguments) { view.playNamedLoop(arguments) },
                                    disabled: not ready or loops.isEmpty(),
                                    defaultKey: {modifiers: .None, key: .L},
-                                   argumentHelp: "Use --loop with a one-based loop number of the file. Without it, the loop at the playhead starts, or the looped passage stops.",
+                                   argumentHelp: "Use loop: with a one-based loop number of the file. Without it, the loop at the playhead starts, or the looped passage stops.",
                                    argumentType: PlayLoopOptions)
         if entries.requestedId.count
         {
@@ -695,7 +695,7 @@ impl WaveformView
     {
         for label in .labels where label.area.contains(position)
         {
-            .sendCommandEvent(SoundCommands.GoToLandmark, Format.toString("--position=%", label.landmark + 1))
+            .sendCommand!{Viewer.PositionOptions}(SoundCommands.GoToLandmark, {position: label.landmark + 1})
             return true
         }
 
@@ -711,7 +711,7 @@ impl WaveformView
         }
         else
         {
-            .sendCommandEvent(SoundCommands.PlayLoop, Format.toString("--loop=%", loop + 1))
+            .sendCommand!{PlayLoopOptions}(SoundCommands.PlayLoop, {loop: loop + 1})
         }
 
         return true

@@ -58,7 +58,7 @@ using Core, Pixel, Gui, Audio, Viewers
     let view   = assume cast(*Sound.Panel, window.currentView)
     waitForSoundOpen(ref host, view)
     finishWaveform(view)
-    view.sendCommandEvent(Sound.SoundCommands.PlayLoop, "--loop=1")
+    view.sendCommandEvent(Sound.SoundCommands.PlayLoop, "loop: 1")
     view.togglePlayback()
     Swag.require(view.goToSampleFrame(10_000))
     host.settleAnimations(window, 4)

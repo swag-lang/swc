@@ -177,7 +177,7 @@ func hasMarkRows(sound: *Sound.Panel)->bool
     }
 
     // A tool names a marker by the number that the lens uses.
-    sound.sendCommandEvent(Sound.SoundCommands.GoToLandmark, "--position=3")
+    sound.sendCommandEvent(Sound.SoundCommands.GoToLandmark, "position: 3")
     Swag.require(sound.playbackFrame() == Frames[2])
     window.lens.open("Verse")
     window.lens.runChosen()
@@ -241,12 +241,12 @@ func hasMarkRows(sound: *Sound.Panel)->bool
     Swag.require(voice.loopRange().end == 9_000 and voice.playbackSampleFrame() == 8_500)
 
     // A loop up to the last frame is no end of the recording.
-    sound.sendCommandEvent(Sound.SoundCommands.PlayLoop, "--loop=2")
+    sound.sendCommandEvent(Sound.SoundCommands.PlayLoop, "loop: 2")
     Swag.require(sound.activeLoop() == 1 and
                  voice.loopRange().end == 32_000 and
                  voice.playbackSampleFrame() == 16_000)
     Swag.require(sound.repeats())
-    sound.sendCommandEvent(Sound.SoundCommands.PlayLoop, "--loop=2")     // A tool can ask twice.
+    sound.sendCommandEvent(Sound.SoundCommands.PlayLoop, "loop: 2")     // A tool can ask twice.
     Swag.require(sound.activeLoop() == 1 and sound.playing)
 
     window.lens.open("Loop 1")
@@ -266,7 +266,7 @@ func hasMarkRows(sound: *Sound.Panel)->bool
     clickWave(ref host, wave, at)
     Swag.require(sound.activeLoop() == Sound.NoMark and not voice.loopRange().end)
 
-    sound.sendCommandEvent(Sound.SoundCommands.PlayLoop, "--loop=1")
+    sound.sendCommandEvent(Sound.SoundCommands.PlayLoop, "loop: 1")
     let report = readMarkers(sound)
     Swag.require(report.loops.count == 3 and report.loopStart == 8_001 and report.loopEnd == 9_000)
     Swag.require(report.loops[0].isActive and

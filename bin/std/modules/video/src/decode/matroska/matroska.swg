@@ -1,6 +1,6 @@
 //! Format: Matroska/EBML container decoder component.
 //! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3, VP9 and AV1 picture tracks, the last three with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, HE-AAC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; UTF-8 or ASS/SSA subtitle tracks, and PGS, VobSub, or DVB subtitle pictures, with cues, codec delay, and discard padding.
-//! Not supported: Other picture codecs, laced video without declared timing, WebVTT and DVB teletext subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
+//! Not supported: Other picture codecs, laced video without declared timing, DVB teletext subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
 #global namespace Matroska
@@ -35,6 +35,12 @@ private const Utf8SubtitleCodecId = "S_TEXT/UTF8"
 private const AssSubtitleCodecId  = "S_TEXT/ASS"
 private const SsaSubtitleCodecId  = "S_TEXT/SSA"
 
+// WebVTT as Matroska specifies it, with the settings and the name of a cue beside its text, and as WebM
+// does, with both in front of the text.
+private const WebVttSubtitleCodecId     = "S_TEXT/WEBVTT"
+private const WebmWebVttSubtitleCodecId = "D_WEBVTT/SUBTITLES"
+private const WebmWebVttCaptionCodecId  = "D_WEBVTT/CAPTIONS"
+
 private const PgsSubtitleCodecId    = "S_HDMV/PGS"
 private const VobSubSubtitleCodecId = "S_VOBSUB"
 private const DvbSubtitleCodecId    = "S_DVBSUB"
@@ -62,6 +68,8 @@ private struct SubtitleSample
     size:         u64
     startSeconds: f64
     endSeconds:   f64
+    extraOffset:  u64     // Settings and name of a WebVTT cue, stored beside its text.
+    extraSize:    u64
 }
 
 // The one compression a stored frame can carry that this reader undoes, clause 12.3 of the
@@ -430,7 +438,11 @@ private impl Track
                                             .kind == SubtitleTrackType and
                                             (.codecId == Utf8SubtitleCodecId or
                                              .codecId == AssSubtitleCodecId or
-                                             .codecId == SsaSubtitleCodecId)
+                                             .codecId == SsaSubtitleCodecId or
+                                             .isWebVtt())
+
+    mtd const isWebVtt()->bool     => .codecId == WebVttSubtitleCodecId or .isWebmWebVtt()
+    mtd const isWebmWebVtt()->bool => .codecId == WebmWebVttSubtitleCodecId or .codecId == WebmWebVttCaptionCodecId
 
     mtd const isPictureSubtitle()->bool => .isEnabled and
                                            (not .hasEncodings or .isZlib) and
@@ -450,7 +462,15 @@ private impl Track
         return .codecId == PgsSubtitleCodecId ? .Pgs : (.codecId == VobSubSubtitleCodecId ? .VobSub : .Dvb)
     }
 
-    mtd const subtitleFormat()->Subtitle.Format => .codecId == AssSubtitleCodecId or .codecId == SsaSubtitleCodecId ? .SubStationAlpha : .MatroskaText
+    mtd const subtitleFormat()->Subtitle.Format
+    {
+        if .isWebVtt()
+        {
+            return .WebVtt
+        }
+
+        return .codecId == AssSubtitleCodecId or .codecId == SsaSubtitleCodecId ? .SubStationAlpha : .MatroskaText
+    }
 
     // Whether a Video for Windows header names a codec this decoder reads.
     mtd const isVfwMpeg4()->bool
@@ -719,8 +739,10 @@ internal struct Layout
     tracks:                  Array!{Track}
     clusters:                Array!{Element}
     clusterOffsets:          Array!{u64}
-    isCut:                   bool     // The stream can end inside an element.
-    clusterScanPosition:     u64      // End of the verified Segment-level element walk.
+    isCut:                   bool        // The stream can end inside an element.
+    lateChapters:            Element     // The first lists the walk over the clusters met, if any.
+    lateAttachments:         Element
+    clusterScanPosition:     u64     // End of the verified Segment-level element walk.
     audioTracks:             Array!{u64}
     subtitleTracks:          Array!{u64}
     pictureSubtitleTracks:   Array!{u64}
@@ -945,6 +967,16 @@ private impl Layout
         .releasedThrough = end
     }
 
+    // Keeps a list met behind the first cluster, which a file without a seek table announces nowhere.
+    mtd noteList(element: Element)
+    {
+        switch element.id
+        {
+        case ChaptersId where not .lateChapters.id:       .lateChapters = element
+        case AttachmentsId where not .lateAttachments.id: .lateAttachments = element
+        }
+    }
+
     // Extends the block index by complete clusters until `sampleCount` pictures are available.
     mtd indexUntil(bytes: [..] const u8, sampleCount: u64, cancelled: maybe *u32 = null, paused: maybe *u32 = null)->bool fail
     {
@@ -973,6 +1005,7 @@ private impl Layout
             }
 
             let element = try .readSegmentElement(ref cursor, .segment)
+            .noteList(element)
             if element.id == ClusterId and not (try .parseCluster(ref cursor, element, cancelled, paused))
             {
                 return false
@@ -1077,6 +1110,7 @@ private impl Layout
             }
 
             let element = try .readSegmentElement(ref cursor, .segment)
+            .noteList(element)
             if element.id == ClusterId and not (try .parseCluster(ref cursor, element, cancelled, paused))
             {
                 return false
@@ -2212,10 +2246,11 @@ private impl Layout
 
     mtd parseBlockGroup(cursor: *Cursor, group: Element, clusterTimestamp: u64) fail
     {
-        var block: Element
+        var block:      Element
         var blockDuration  = 0_u64
         var discardPadding = 0_s64
         var hasBlock, hasReference: bool
+        var additional: Element
         try cursor.seek(group.data)
         while cursor.position < group.end
         {
@@ -2234,6 +2269,9 @@ private impl Layout
 
             case DiscardPaddingId:
                 discardPadding = try cursor.readSigned(element)
+
+            case BlockAdditionsId:
+                additional = try readAdditional(cursor, element)
             }
 
             try cursor.seek(element.end)
@@ -2241,8 +2279,48 @@ private impl Layout
 
         if hasBlock
         {
-            try .indexBlock(cursor, block, clusterTimestamp, not hasReference, blockDuration, discardPadding)
+            try .indexBlock(cursor, block, clusterTimestamp, not hasReference, blockDuration, discardPadding, additional)
         }
+    }
+
+    // Returns the data beside a block whose meaning its codec defines, or an empty element.
+    func readAdditional(cursor: *Cursor, additions: Element)->Element fail
+    {
+        const CodecDefined = 1_u64
+        try cursor.seek(additions.data)
+        while cursor.position < additions.end
+        {
+            let more = try cursor.readElement(additions.end)
+            if more.id == BlockMoreId
+            {
+                var result: Element
+                var kind = CodecDefined
+                try cursor.seek(more.data)
+                while cursor.position < more.end
+                {
+                    let element = try cursor.readElement(more.end)
+                    if element.id == BlockAdditionalId
+                    {
+                        result = element
+                    }
+                    else if element.id == BlockAddIdId
+                    {
+                        kind = try cursor.readUnsigned(element)
+                    }
+
+                    try cursor.seek(element.end)
+                }
+
+                if kind == CodecDefined
+                {
+                    return result
+                }
+            }
+
+            try cursor.seek(more.end)
+        }
+
+        return {}
     }
 
     // Converts a cluster-relative timestamp to signed nanoseconds with overflow checks.
@@ -2423,7 +2501,7 @@ private impl Layout
     }
 
     // Indexes one block belonging to the selected picture, sound, or subtitle tracks.
-    mtd indexBlock(cursor: *Cursor, block: Element, clusterTimestamp: u64, keyFromContainer: bool, blockDurationTicks: u64, discardPadding: s64 = 0) fail
+    mtd indexBlock(cursor: *Cursor, block: Element, clusterTimestamp: u64, keyFromContainer: bool, blockDurationTicks: u64, discardPadding: s64 = 0, additional: Element = {}) fail
     {
         try cursor.seek(block.data)
         let trackNumber = try cursor.readVintValue(block.end).value
@@ -2649,7 +2727,7 @@ private impl Layout
             for size, index in .laceSizes
             {
                 let start = cast(f64, timestamp) / 1_000_000_000.0 + cast(f64, index) * part
-                track.subtitleSamples.add(SubtitleSample{offset, size, start, start + part})
+                track.subtitleSamples.add(SubtitleSample{offset, size, start, start + part, additional.data, additional.end - additional.data})
                 offset += size
             }
 
@@ -2797,6 +2875,8 @@ internal struct FileIndex
     originKnown:      bool     // A cold key preview read the first displayed timestamp.
     originLock:       Swag.Mutex
     hasPictureOrigin: bool
+    lateContainer:    ContainerInfo     // The description with the lists found behind the clusters.
+    hasLateLists:     u32     // It is complete, and does not change any more.
     pictureOrigin:    s64     // Segment time of the first picture, where the timeline of the reader starts.
 }
 
@@ -2973,13 +3053,52 @@ private func buildSubtitleTracks(bytes: [..] const u8, layout: *Layout, origin: 
             let payload = catch Subtitle.restorePacket(stored, source.headerStrip.toSlice(), source.isZlib) orelse {}
             if sample.endSeconds > originSeconds
             {
-                track.addEncodedCue(Math.max(sample.startSeconds - originSeconds, 0), sample.endSeconds - originSeconds, cast(string, payload.toSlice()))
+                let start = Math.max(sample.startSeconds - originSeconds, 0)
+                let end   = sample.endSeconds - originSeconds
+                let text  = cast(string, payload.toSlice())
+                if source.isWebVtt()
+                {
+                    addWebVttCue(ref track, start, end, text, cast(string, bytes[sample.extraOffset until sample.extraOffset + sample.extraSize]), source.isWebmWebVtt())
+                }
+                else
+                {
+                    track.addEncodedCue(start, end, text)
+                }
             }
         }
 
         track.sortCues()
         result.add(#move track)
     }
+}
+
+// Adds a WebVTT cue. WebM puts its name and its settings on two lines before the text, and Matroska
+// puts the settings, then the name, in `extra`.
+private func addWebVttCue(track: *Subtitle.Track, start, end: f64, payload, extra: string, isWebm: bool)
+{
+    let {line: first, rest: afterFirst} = splitLine(isWebm ? payload : extra)
+    let {line: second, rest} = splitLine(afterFirst)
+    if isWebm
+    {
+        track.addWebVttCue(start, end, rest, first, second)
+    }
+    else
+    {
+        track.addWebVttCue(start, end, payload, second, first)
+    }
+}
+
+// Returns the first line of `text`, without its end, and what follows it.
+private func splitLine(text: string)->{ line, rest: string }
+{
+    let length = text.count
+    for index in length where text[index] == '\n'
+    {
+        let isWide = index and text[index - 1] == '\r'
+        return {text[until isWide ? index - 1 : index], text[index + 1 until length]}
+    }
+
+    return {text, ""}
 }
 
 // Lists the cues of the subtitle tracks that hold pictures. `path` is empty for a stream in memory,
@@ -3083,6 +3202,13 @@ private func buildSoundIndex(index: *FileIndex) fail
     var pictures: Array!{Subtitle.PictureTrack}
     try buildPictureSubtitles(index.path.toString(), bytes, ref layout, origin, ref pictures)
     publishFullSound(index, ref tracks, ref subtitles, ref pictures)
+
+    if layout.lateChapters.id or layout.lateAttachments.id
+    {
+        index.lateContainer = layout.describeContainer(bytes)
+        index.lateContainer.shiftChapters(cast(f64, origin) / 1_000_000_000.0)
+        Atomic.exchange(ref index.hasLateLists, 1)
+    }
 }
 
 // Reads Matroska files carrying supported picture tracks and AAC, AC-3, E-AC-3, DTS Core,

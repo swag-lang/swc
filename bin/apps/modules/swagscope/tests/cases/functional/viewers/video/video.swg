@@ -174,7 +174,7 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     Swag.require(Utf8.contains(info, "Aspect ratio\n15:32"), info)
     Swag.require(Utf8.contains(info, "Pixel aspect ratio\n16:15"), info)
 
-    let exported = expect Film.decodeShownFrame(path, 1, view.video.displayWidth(), view.video.displayHeight())
+    let exported = expect Film.decodeShownFrame(path, 1)
     Swag.require(exported.width == 16 and exported.height == 34)
     Swag.require(exported.pixelColor(8, 3).r < 80 and exported.pixelColor(8, 28).r > 180)
 
@@ -562,7 +562,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     expect host.app.setLanguage(ReferenceLanguage)
     host.notify(.LanguageChanged)
     view.selectSubtitle(.Sidecar, 0)
-    let trackName    = Film.subtitleTrackName(0, view.subtitleOverlay.sidecars[0])
+    let trackName    = Film.subtitleTrackName(0, view.subtitleOverlay.sidecars[0].displayName(), view.subtitleOverlay.sidecars[0].languageTag())
     let languageText = Format.toString(Film.texts().ui_SubtitleTrackLang, "fr")
     Swag.require(languageText == "(fr)")
     Swag.require(view.subtitleText() == trackName)
@@ -2169,4 +2169,125 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     }
 
     Swag.require(view.frameIndex >= 15 and not view.hasFailure)
+}
+
+// Shows the subtitle picture of the current position, which a worker reads from the film.
+func refreshPictureSubtitle(view: *Film.Panel)
+{
+    view.refreshSubtitle()
+    if view.pictureLoad.started
+    {
+        view.pictureLoad.task.wait()
+        view.refreshSubtitle()
+    }
+}
+
+// Subtitles stored as pictures follow a seek, and are painted where the film puts them.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 400)
+    var result = openTestViewer(Film.viewerPlugin(), ref host.root, scopeTestFixturePath("mkv/generated-pgs.mkv"))
+    let view   = assume cast(*Film.Panel, result.view)
+    waitForVideoFrame(view)
+    view.playing = false
+    view.elapsed = 0
+    for 10_000 where not view.embeddedSubtitleCount()
+    {
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(view.video.subtitleTrackCount() == 0 and view.embeddedSubtitleCount() == 1)
+    view.finishSubtitles()
+    Swag.require(view.subtitleSource == .Embedded and view.subtitleTrackIndex == 0)
+    let information = videoInformationText(view, ref host.root)
+    Swag.require(Utf8.contains(information, "PGS"), information)
+
+    let track   = unwrap view.video.pictureSubtitleTrack(0)
+    let overlay = view.subtitleOverlay
+    for entry in [{seconds: 1.3, cue: 3_u64}, {seconds: 0.5, cue: 1}, {seconds: 0.1, cue: 0}]
+    {
+        view.seekSeconds(entry.seconds)
+        waitForVideoFrame(view)
+        refreshPictureSubtitle(view)
+        let expected = expect track.decode(entry.cue)
+        Swag.require(overlay.picture.canvasWidth == 320 and overlay.picture.canvasHeight == 200)
+        Swag.require(overlay.picture.parts.count == expected.parts.count)
+        for ref part, index in expected.parts
+        {
+            let shown = ref overlay.picture.parts[index]
+            Swag.require(shown.x == part.x and shown.y == part.y)
+            Swag.require(shown.image.pixels.toSlice() == part.image.pixels.toSlice())
+        }
+    }
+
+    // What the subtitle changes on screen lies in its place on the film.
+    let film          = view.imageView.contentRect()
+    let origin        = view.imageView.surfaceRect()
+    let scale         = film.width / 320
+    var left, top     = Swag.F32.Max
+    var right, bottom = 0_f32
+    for ref part in overlay.picture.parts
+    {
+        left   = Math.min(left, origin.x + film.x + part.x * scale)
+        top    = Math.min(top, origin.y + film.y + part.y * scale)
+        right  = Math.max(right, origin.x + film.x + (part.x + part.image.width) * scale)
+        bottom = Math.max(bottom, origin.y + film.y + (part.y + part.image.height) * scale)
+    }
+
+    let shown = host.render(ref host.root)
+    view.selectSubtitle(.Off)
+    Swag.require(overlay.picture.parts.isEmpty())
+    let bare    = host.render(ref host.root)
+    var changed = 0_u32
+    for y in shown.height
+    {
+        for x in shown.width where shown.pixelColor(x, y) != bare.pixelColor(x, y)
+        {
+            changed += 1
+            Swag.require(x >= left - 2 and x <= right + 2 and y >= top - 2 and y <= bottom + 2)
+        }
+    }
+
+    Swag.require(changed > 100)
+
+    // Nothing is shown between two cues.
+    view.selectSubtitle(.Embedded, 0)
+    view.seekSeconds(1)
+    waitForVideoFrame(view)
+    refreshPictureSubtitle(view)
+    Swag.require(overlay.picture.parts.isEmpty())
+}
+
+// Pictures that change shape along the film keep their own, inside the frame of the first ones.
+#test
+{
+    let path = scopeTestFixturePath("h264/ffmpeg-h264-annexb-resized.h264")
+    var host: Testing.HeadlessHost
+    host.setup(640, 360)
+    var result = openTestViewer(Film.viewerPlugin(), ref host.root, path)
+    let view   = assume cast(*Film.Panel, result.view)
+    view.autoPlayPending = false
+    waitForVideoFrame(view)
+    Swag.require(view.video.width() == 96 and view.video.height() == 64)
+
+    // The stream stores pictures of 96x64, 64x80, 66x50, and 96x64 again.
+    for entry in [{index: 0_u64, width: 96_s32, height: 64_s32},
+                  {index: 9, width: 51, height: 64},
+                  {index: 17, width: 84, height: 64},
+                  {index: 21, width: 96, height: 64}]
+    {
+        view.seekFrame(entry.index)
+        waitForVideoFrame(view)
+        Swag.require(view.frameIndex == entry.index)
+        let shape = view.imageView.contentRect()
+        Swag.require(Math.isEqualEpsilon(shape.width / shape.height, cast(f32, entry.width) / cast(f32, entry.height), 0.001))
+
+        let exported = expect Film.decodeShownFrame(path, entry.index)
+        Swag.require(exported.width == entry.width and exported.height == entry.height)
+    }
+
+    // A codec that scales its pictures rounds their sides, and they still fill the frame.
+    let scaled = Film.shownPictureSize(ref view.video, 58, 38)
+    Swag.require(scaled.width == 96 and scaled.height == 64)
 }

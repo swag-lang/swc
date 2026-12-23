@@ -149,6 +149,7 @@ struct Slot
     planes: PlanarFrame
     image:  Image     // Used only by a stream whose codec does not reconstruct planes.
     index:  u64
+    shown:  {width, height: s32}     // Size the picture is shown at.
 }
 
 // Plays a movie with its sound and subtitle tracks, decoding pictures ahead of the clock on a worker thread.
@@ -195,6 +196,9 @@ struct Panel
     previewSeekWait: Time.Stopwatch
 
     subtitleLoad:        Viewer.BackgroundLoad!{LoadedSubtitle}
+    pictureLoad:         Viewer.BackgroundLoad!{Subtitle.Picture}
+    pictureTrack:        maybe *const Subtitle.PictureTrack     // Track of the subtitle picture shown or being read.
+    pictureCue:          u64 = Swag.U64.Max     // Its cue, or none.
     pendingSubtitle:     String
     subtitleDelay:       f64
     manualSubtitleIndex: u32 = Swag.U32.Max
@@ -427,12 +431,14 @@ private impl Panel
         }
 
         let subtitlesRetired = .subtitleLoad.retire()
+        let picturesRetired  = .pictureLoad.retire()
         .frameExport.cancel()
         .previewLoad.cancel()
         if .decode.isPending() or
            .frameExport.isPending() or
            .previewLoad.isPending() or
-           not subtitlesRetired
+           not subtitlesRetired or
+           not picturesRetired
         {
             return false
         }
@@ -1264,7 +1270,7 @@ private impl Panel
 
         let frames    = .video.frameCount()
         let audio     = .video.audioTrackCount()
-        let subtitles = .video.subtitleTrackCount()
+        let subtitles = .embeddedSubtitleCount()
         if .informationReady and
            frames == .informationFrames and
            audio == .informationAudio and
@@ -1365,11 +1371,11 @@ private impl Panel
 
         // The tracks the film carries come first, then the files attached beside it, numbered on
         // as the track menu lists them; an attached file says where it comes from.
-        func addSubtitle(data: *MediaInfoData, number: u64, track: *const Subtitle.Track, origin: string)
+        func addSubtitle(data: *MediaInfoData, number: u64, title, languageTag, format, origin: string)
         {
             var measures: Array!{String}
-            let language = knownLanguage(track.language)
-            var name     = String.from(track.name)
+            let language = knownLanguage(languageTag)
+            var name     = String.from(title)
             if name.isEmpty()
             {
                 name = language.isEmpty() ? trackText(number) : language
@@ -1379,7 +1385,7 @@ private impl Panel
                 measures.add(language)
             }
 
-            measures.add(String.from(subtitleFormatText(track.format)))
+            measures.add(String.from(format))
             measures.add(String.from(origin))
             data.addTrack(number, name, joinMeasures(measures.toSlice()))
         }
@@ -1392,18 +1398,19 @@ private impl Panel
 
         for index in subtitles
         {
-            let track = .video.subtitleTrack(index)
-            if not track
+            if let track = .video.subtitleTrack(index)
             {
-                continue
+                addSubtitle(ref data, index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), "")
             }
-
-            addSubtitle(ref data, index + 1, track, "")
+            else if let pictures = .video.pictureSubtitleTrack(index - .video.subtitleTrackCount())
+            {
+                addSubtitle(ref data, index + 1, pictures.displayName(), pictures.languageTag(), subtitleFormatText(pictures.sourceFormat()), "")
+            }
         }
 
         for track, index in .subtitleOverlay.sidecars
         {
-            addSubtitle(ref data, subtitles + index + 1, track, texts().ui_SubtitleSidecar)
+            addSubtitle(ref data, subtitles + index + 1, track.displayName(), track.languageTag(), subtitleFormatText(track.sourceFormat()), texts().ui_SubtitleSidecar)
         }
 
         .information = #move data
@@ -1564,7 +1571,7 @@ private impl Panel
             return
         }
 
-        let subtitleCount = .video.subtitleTrackCount()
+        let subtitleCount = .embeddedSubtitleCount()
         if not subtitleCount and .subtitleOverlay.sidecars.isEmpty()
         {
             return
@@ -1932,8 +1939,9 @@ private impl Panel
         result.imageView.dockStyle = .Center
         result.style.setStyleSheetColors(BackdropColors)
         result.imageView.style.setStyleSheetColors(BackdropColors)
-        result.subtitleOverlay = SubtitleOverlay.create(result)
-        result.commands        = host.createCommandGroup(720)
+        result.subtitleOverlay      = SubtitleOverlay.create(result)
+        result.subtitleOverlay.film = result.imageView
+        result.commands             = host.createCommandGroup(720)
         result.commands.resize(720, BottomHeight)
         result.createVeils()
 

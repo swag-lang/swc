@@ -97,7 +97,8 @@ private func drawStringKeyline(painter: *Painter, x, y: f32, text: string, font:
     }
 }
 
-// Timed text painted over the picture without taking part in input or layout.
+// Timed text, or a subtitle stored as a picture, painted over the film without taking part in input
+// or layout.
 struct SubtitleOverlay
 {
     using wnd: Wnd
@@ -105,6 +106,10 @@ struct SubtitleOverlay
     text:     String
     sidecars: Array!{*Subtitle.Track}
     bottomObstruction: f32
+
+    film:     maybe *ImageView     // Where the film is shown, whose place a subtitle picture shares.
+    picture:  Subtitle.Picture
+    textures: Array!{Texture}     // One for each part of the picture, once painted.
 }
 
 private impl IWnd for SubtitleOverlay
@@ -117,10 +122,12 @@ private impl IWnd for SubtitleOverlay
         }
 
         .sidecars.clear()
+        .releaseTextures()
     }
 
     mtd impl onPaint(evt: *PaintEvent)
     {
+        .paintPicture(evt.paintContext)
         if .text.isEmpty()
         {
             return
@@ -185,6 +192,71 @@ private impl IWnd for SubtitleOverlay
 
 impl SubtitleOverlay
 {
+    // Paints the subtitle picture where the author put it on the film, or higher when the transport
+    // would cover it.
+    private mtd paintPicture(context: *PaintContext)
+    {
+        if not .film or
+           .picture.parts.isEmpty() or
+           .picture.canvasWidth <= 0 or
+           .picture.canvasHeight <= 0
+        {
+            return
+        }
+
+        if .textures.isEmpty()
+        {
+            for ref part in .picture.parts
+            {
+                .textures.add(context.renderer.addImage(part.image))
+            }
+        }
+
+        let place  = .film.contentRect()
+        let scaleX = place.width / .picture.canvasWidth
+        let scaleY = place.height / .picture.canvasHeight
+        var bottom = 0_f32
+        for ref part in .picture.parts
+        {
+            bottom = Math.max(bottom, place.y + (part.y + part.image.height) * scaleY)
+        }
+
+        let limit = .clientRect().height - .bottomObstruction
+        let lift  = .bottomObstruction > 0 ? Math.clamp(bottom - limit, 0, .bottomObstruction) : 0
+        context.painter.setInterpolationMode(.Linear)
+        for ref part, index in .picture.parts
+        {
+            context.painter.drawTexture(place.x + part.x * scaleX,
+                                        place.y + part.y * scaleY - lift,
+                                        part.image.width * scaleX,
+                                        part.image.height * scaleY,
+                                        .textures[index])
+        }
+    }
+
+    private mtd releaseTextures()
+    {
+        for index in .textures.count
+        {
+            .app().renderer.removeTexture(ref .textures[index])
+        }
+
+        .textures.clear()
+    }
+
+    // Shows a subtitle picture in place of the last one, or nothing when it has no part.
+    mtd setPicture(picture: #move Subtitle.Picture)
+    {
+        if .picture.parts.isEmpty() and picture.parts.isEmpty()
+        {
+            return
+        }
+
+        .releaseTextures()
+        .picture = #move picture
+        .invalidate()
+    }
+
     func create(parent: *Wnd)->*SubtitleOverlay
     {
         with let result = Wnd.create!{SubtitleOverlay}(parent, "scope.video.subtitle")

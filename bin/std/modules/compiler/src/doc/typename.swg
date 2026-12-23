@@ -79,7 +79,14 @@ impl TypeWriter
         case .QualifiedType:
             let flags = tree.node(node).flags
             .result.append(flags & NodeFlag.TypeMaybe ? "maybe " : "")
+            let first = .result.length
             .write(tree.slot(node, 0), init, isConst or flags & NodeFlag.TypeConst != 0)
+
+            // An alias can already say it.
+            if flags & NodeFlag.TypeMaybe and hasAt(deref .result, first, "maybe ")
+            {
+                .result.remove(first, 6)
+            }
 
         case .ParenExpr:
             .write(tree.slot(node, 0), init, isConst)
@@ -153,7 +160,7 @@ impl TypeWriter
         if decl.kind != .Alias or decl.isStrict
         {
             .writeConst(isConst)
-            .result.append(table.scopedNameOf(found))
+            .result.append(table.nameOf(found))
             return
         }
 
@@ -454,7 +461,7 @@ impl TypeWriter
         let decl = ref table.decls[found]
         if decl.kind == .EnumValue
         {
-            .result.append(table.scopedNameOf(decl.parent))
+            .result.append(table.nameOf(decl.parent))
         }
         else if decl.kind == .Constant and decl.node != 0
         {

@@ -148,40 +148,28 @@ private func plainText(html: string)->String
         }
     }
 
-    const Entities = ["&amp;", "&lt;", "&gt;", "&quot;", "&#39;"]
-    const Bytes    = ["&", "<", ">", "\"", "'"]
-    for entity, i in Entities
-    {
-        result = replaceOutsideQuotes(result, entity, Bytes[i])
-    }
-
-    return result
+    return withoutEntities(result)
 }
 
-// Replaces a text where neither an apostrophe nor a double quote is open.
-//
-// The C++ compiler decodes the headings this way, so `Don't use <` keeps its entity in the index.
-private func replaceOutsideQuotes(text, what, by: string)->String
+private func withoutEntities(text: string)->String
 {
+    const Entities = ["&amp;", "&lt;", "&gt;", "&quot;", "&#39;"]
+    const Bytes    = ["&", "<", ">", "\"", "'"]
+
     var result: #returntype
-    var quote = 0_u8
-    var at    = 0_u64
+    var at = 0_u64
     while at < text.count
     {
-        let c = text[at]
-        if (c == '\'' or c == '"') and (quote == 0 or quote == c)
+        var length = 1_u64
+        var bytes  = cut(text, at, at + 1)
+        for entity, i in Entities where hasAt(text, at, entity)
         {
-            quote = quote == 0 ? c : 0
-        }
-        else if quote == 0 and hasAt(text, at, what)
-        {
-            result.append(by)
-            at += what.count
-            continue
+            length = entity.count
+            bytes  = Bytes[i]
         }
 
-        result.append(c)
-        at += 1
+        result.append(bytes)
+        at += length
     }
 
     return result

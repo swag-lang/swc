@@ -3,11 +3,11 @@
 
 using Core
 
-// Holds the modules of a command, each one after those that it imports from the same workspace.
+// Holds the modules of a command, with those that they import.
 struct ModuleSet
 {
     modules: Array!{ModuleSetup}
-    order:   Array!{u32}     // Indices of the modules to compile
+    order:   Array!{u32}     // Indices of the modules to compile, each one after those that it imports
 }
 
 impl ModuleSet
@@ -25,8 +25,13 @@ impl ModuleSet
                 return false
             }
 
-            .modules.add(ModuleSetup{})
-            discard .modules[0].load(path, options, writer)
+            .addModule(path, false)
+            var states: Array!{ModuleState}
+            if not .visit(0, ref states, options, writer)
+            {
+                return false
+            }
+
             .order.add(0)
             return writer.errorCount == errors
         }
@@ -40,16 +45,12 @@ impl ModuleSet
             return false
         }
 
-        let paths = modulePaths(directory)
-        .modules.resize(paths.count)
-        for i in paths.count
+        for path in modulePaths(directory)
         {
-            let path = paths[i].toString()
-            .modules[i].name      = Path.fileName(path)
-            .modules[i].directory = path
-            if not File.exists(Path.combine(path, "module.swg"))
+            .addModule(path.toString(), false)
+            if not File.exists(Path.combine(path.toString(), "module.swg"))
             {
-                writer.error("cmd_err_workspace_module_file_missing", Format.toString("workspace module '%' is missing 'module.swg'", displayPath(options.directory, path)))
+                writer.error("cmd_err_workspace_module_file_missing", Format.toString("workspace module '%' is missing 'module.swg'", displayPath(options.directory, path.toString())))
             }
         }
 
@@ -61,19 +62,49 @@ impl ModuleSet
         return .select(options, writer) and writer.errorCount == errors
     }
 
+    // Returns the modules that a module needs, itself left out, each one after those that it needs.
+    mtd const closureOf(index: u32)->Array!{u32}
+    {
+        var result: #returntype
+        .appendClosure(ref result, index)
+        result.removeBack()
+        return result
+    }
+
+    private mtd const appendClosure(result: *Array!{u32}, index: u32)
+    {
+        for other in .modules[index].dependencies where Slice.findLinear(result.toSlice(), other) == Swag.U64.Max
+        {
+            .appendClosure(result, other)
+        }
+
+        result.add(index)
+    }
+
+    private mtd addModule(directory: string, isExternal: bool)
+    {
+        .modules.add(ModuleSetup{name: Path.fileName(directory), directory: directory, isExternal: isExternal})
+    }
+
     // Reads the wanted modules and those that they import, and puts them in order.
     private mtd select(options: *const Options, writer: *RecordWriter)->bool
     {
-        var states: Array!{ModuleState}
-        states.resize(.modules.count)
+        var states:  Array!{ModuleState}
+        let count = cast(u32, .modules.count)
         var isFound: bool
-        for ref module, i in .modules
+        for i in count
         {
-            if not options.workspaceModule.length or module.name == options.workspaceModule
+            if not options.workspaceModule.length or .modules[i].name == options.workspaceModule
             {
                 isFound = true
-                if not .visit(cast(u32, i), ref states, options, writer)
+                if not .visit(i, ref states, options, writer)
                 {
+                    return false
+                }
+
+                if options.workspaceModule.length and .modules[i].isIgnored
+                {
+                    writer.error("cmd_err_workspace_requested_module_ignored", Format.toString("requested workspace module '%' is marked 'ignoreInWorkspace'", .modules[i].name))
                     return false
                 }
             }
@@ -84,14 +115,56 @@ impl ModuleSet
             writer.error("cmd_err_workspace_requested_module_missing", Format.toString("workspace '%' does not contain module '%'", options.workspace, options.workspaceModule))
         }
 
+        // The first module that is ready comes next, in the order of the names.
+        states.resize(.modules.count)
+        while true
+        {
+            var next = count
+            for i in count where states[i] == .Done and next == count
+            {
+                if .isReady(i, ref states)
+                {
+                    next = i
+                }
+            }
+
+            if next == count
+            {
+                break
+            }
+
+            states[next] = .Ordered
+            if .modules[next].isIgnored
+            {
+                continue
+            }
+
+            .order.add(next)
+            for other in .modules[next].dependencies where .modules[other].isIgnored and not .modules[other].isExternal
+            {
+                writer.error("cmd_err_workspace_ignored_dependency", Format.toString("workspace module '%' depends on ignored module '%'", .modules[next].name, .modules[other].name))
+            }
+        }
+
         return isFound
+    }
+
+    private mtd const isReady(index: u32, states: *const Array!{ModuleState})->bool
+    {
+        for other in .modules[index].dependencies where not .modules[other].isExternal and states[other] != .Ordered
+        {
+            return false
+        }
+
+        return true
     }
 
     private mtd visit(index: u32, states: *Array!{ModuleState}, options: *const Options, writer: *RecordWriter)->bool
     {
+        states.resize(Math.max(states.count, .modules.count))
         switch states[index]
         {
-        case .Done:
+        case .Done, .Ordered:
             return true
 
         case .Open:
@@ -103,33 +176,105 @@ impl ModuleSet
         }
 
         states[index] = .Open
-        let path = .modules[index].directory
+        let path = String.from(.modules[index].directory)
         discard .modules[index].load(path, options, writer)
         for i in .modules[index].imports.count
         {
-            let name = .modules[index].imports[i].name
-            for ref other, at in .modules where .modules[index].imports[i].location.isEmpty() and other.name == name
+            let other = .find(index, i, options, writer)
+            if other == NoModule
             {
-                if not .visit(cast(u32, at), states, options, writer)
-                {
-                    return false
-                }
+                continue
+            }
 
-                break
+            .modules[index].dependencies.add(other)
+            if not .visit(other, states, options, writer)
+            {
+                return false
             }
         }
 
         states[index] = .Done
-        .order.add(index)
         return true
     }
+
+    // Returns the module that an import names, which is added when it is met for the first time.
+    //
+    // An import without a location names a neighbor of the module, `swag@std` a module of the standard library, and
+    // any other one the directory of a workspace or the one that holds the module.
+    private mtd find(index: u32, at: u64, options: *const Options, writer: *RecordWriter)->u32
+    {
+        let name     = String.from(.modules[index].imports[at].name)
+        let location = String.from(.modules[index].imports[at].location)
+        let isStd    = location == "swag@std"
+
+        // A command that looks for no meaning stays in the workspace.
+        if location.length and isReadOnly(options.command)
+        {
+            return NoModule
+        }
+
+        var places: Array!{String}
+        if isStd
+        {
+            if options.root.length
+            {
+                places.add(Path.combine(options.root, "std", "modules"))
+            }
+        }
+        else if location.length
+        {
+            let place = absolutePath(.modules[index].directory, location)
+            places.add(Path.combine(place, "modules"))
+            places.add(place)
+            if Path.fileName(place) == ".output"
+            {
+                places.add(Path.combine(Path.directoryName(place) orelse "", "modules"))
+            }
+        }
+        else
+        {
+            places.add(Path.directoryName(.modules[index].directory) orelse "")
+        }
+
+        for ref place in places
+        {
+            let directory = Path.combine(place.toString(), name)
+            for ref known, i in .modules where Path.equals(known.directory, directory)
+            {
+                return cast(u32, i)
+            }
+
+            if File.exists(Path.combine(directory, "module.swg"))
+            {
+                .addModule(directory, true)
+                return cast(u32, .modules.count - 1)
+            }
+        }
+
+        if isReadOnly(options.command)
+        {
+            return NoModule
+        }
+
+        var text: String
+        let setup   = ref .modules[index]
+        let because = isStd and not options.root.length ? "the directory of the standard library is not known" : "no 'module.swg' was found for it"
+        appendError(ref text, options.directory, ref setup.file, setup.imports[at].start, setup.imports[at].length, "cmd_err_module_import_missing", Format.toString("cannot import module '%': %", name, because))
+        writer.errorCount += 1
+        writer.write(text)
+        return NoModule
+    }
 }
+
+// Stands for no module.
+private const NoModule = Swag.U32.Max
 
 private enum ModuleState: u8
 {
     Unread
-    Open     // Its imports are being read
-    Done
+    Open        // Its imports are being read
+    Done        // Its imports are read
+    Ordered     // It has its place in the order
 }
 
 // Lists the directories of the modules of a workspace, in the order of their names.
@@ -151,4 +296,35 @@ private func modulePaths(directory: string)->Array!{String}
 
     result.sort(func(a, b) => Utf8.compare(a, b))
     return result
+}
+
+// Returns the directory that holds the runtime and the standard library, from the ones where a program and its user are.
+//
+// It is one of those directories, one above them, or the `bin` of one of these. It is empty when there is none.
+public func findRoot(program, current: string)->String
+{
+    for start in [program, current]
+    {
+        var place = absolutePath(current, start)
+        while place.length
+        {
+            for candidate in [String.from(place.toString()), Path.combine(place, "bin")]
+            {
+                if Directory.exists(Path.combine(candidate.toString(), "runtime")) and Directory.exists(Path.combine(candidate.toString(), "std", "modules"))
+                {
+                    return deref candidate
+                }
+            }
+
+            let above = String.from(Path.directoryName(place) orelse "")
+            if above.length == place.length
+            {
+                break
+            }
+
+            place = above
+        }
+    }
+
+    return ""
 }

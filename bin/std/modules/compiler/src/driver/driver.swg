@@ -37,12 +37,15 @@ func run(options: *const Options, writer: *RecordWriter)->s32
     let exit    = session.run()
     if exit != ExitCode.CommandLine
     {
-        let outcome      = exit != ExitCode.Success ? Outcome.Error : writer.warningCount ? Outcome.Warning : Outcome.Ok
-        let name         = commandName(options.command)
-        let title        = Format.toString("% %", name, scopeName(options))
-        let errors       = writer.errorCount ? countText(writer.errorCount, "error") : String{}
-        let warnings     = writer.warningCount ? countText(writer.warningCount, "warning") : String{}
-        let hasCode      = options.command != .Syntax and options.command != .Sema and options.command != .Format
+        let outcome  = exit != ExitCode.Success ? Outcome.Error : writer.warningCount ? Outcome.Warning : Outcome.Ok
+        let name     = commandName(options.command)
+        let title    = Format.toString("% %", name, scopeName(options))
+        let errors   = writer.errorCount ? countText(writer.errorCount, "error") : String{}
+        let warnings = writer.warningCount ? countText(writer.warningCount, "warning") : String{}
+        let hasCode  = options.command != .Syntax and
+                       options.command != .Sema and
+                       options.command != .Format and
+                       options.command != .Doc
         let shownOptions = hasCode ? configurationName(options.configuration) : ""
         writer.stage("command", outcome, [title.toString(), shownOptions, errors.toString(), warnings.toString()], watch.elapsedMicroseconds())
     }
@@ -90,6 +93,12 @@ private impl Session
         if .options.module.length or .options.workspace.length
         {
             return .runModules()
+        }
+
+        if .options.command == .Doc
+        {
+            .writer.error("cmd_err_invalid_cmd_arg", "command 'doc' needs the option '--module' or '--workspace'")
+            return ExitCode.CommandLine
         }
 
         let paths = collectPaths(.options, .writer)
@@ -144,21 +153,36 @@ private impl Session
         var set: ModuleSet
         if not set.load(.options, .writer)
         {
-            return ExitCode.CommandLine
+            if not .options.workspace.length
+            {
+                return ExitCode.CommandLine
+            }
+
+            .writer.stage("workspace", .Error, [scopeName(.options).toString()], watch.elapsedMicroseconds())
+            return ExitCode.CompileError
         }
 
         var passed = 0_u32
-        for index in set.order
+        var done   = 0_u64
+        if .options.command == .Doc
         {
+            done = DocumentationWriter{.options, .writer, ref set}.run()
+        }
+
+        for index in set.order where .options.command != .Doc
+        {
+            let errors = .writer.errorCount
             passed += .runModule(ref set.modules[index])
+            done   += .writer.errorCount == errors ? 1 : 0
         }
 
         if .options.workspace.length
         {
             let title   = scopeName(.options)
             let modules = countText(set.order.count, "module")
+            let shown   = done == set.order.count ? modules : Format.toString("%/%", done, modules)
             let tests   = passed ? Format.toString("% passed", passed) : String{}
-            .writer.stage("workspace", .writer.errorCount ? .Error : .Ok, [title.toString(), modules.toString(), tests.toString()], watch.elapsedMicroseconds())
+            .writer.stage("workspace", .writer.errorCount ? .Error : .Ok, [title.toString(), shown.toString(), tests.toString()], watch.elapsedMicroseconds())
         }
 
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success

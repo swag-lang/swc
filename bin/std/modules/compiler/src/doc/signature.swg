@@ -11,6 +11,9 @@ struct DeclReader
     tree:  *const SyntaxTree
     unit:  *const SyntaxUnit
     text:  string
+
+    // Generic parameters of the declaration that is read, which hide the declarations of the same name.
+    generics: [..] const string = []
 }
 
 // Locates a name of a signature in the source.
@@ -25,7 +28,7 @@ impl DeclReader
     func of(table: *const ScopeTable, file: u32)->DeclReader
     {
         let item = ref table.files[file]
-        return {table, file, ref item.unit.tree, item.unit, item.source.text()}
+        return {table, file, ref item.unit.tree, item.unit, item.source.text(), []}
     }
 
     // A damaged source has nodes without token, which are read as if they were at its end.
@@ -137,12 +140,7 @@ impl DeclReader
             return ""
         }
 
-        // The declarations of a generic type are only read when it gets its arguments.
-        if not .table.isInGeneric(decl.parent)
-        {
-            .collectReferences(ref names, decl, decl.root, 0, .bodyOf(decl.node), false)
-        }
-
+        .collectReferences(ref names, decl, decl.root, 0, .bodyOf(decl.node))
         names.sort(func(left, right)->s32 => left.offset < right.offset ? -1 : left.offset > right.offset ? 1 : 0)
 
         var writer = SignatureWriter{indent: .indentAt(.startOf(first))}
@@ -333,40 +331,37 @@ impl DeclReader
         return cut(.text, start, stop)
     }
 
-    // Finds the names of `node` whose declaration is known. `expected` is the type of the value it writes, or zero, and
-    // `isWhole` says that this value stands alone, as an initial value does.
-    private mtd const collectReferences(names: *Array!{SourceReference}, decl: *const Decl, node: NodeId, expected: DeclId, body: NodeId, isWhole: bool)
+    // Finds the names of `node` whose declaration is known. `expected` is the type of the value it writes, or zero.
+    private mtd const collectReferences(names: *Array!{SourceReference}, decl: *const Decl, node: NodeId, expected: DeclId, body: NodeId)
     {
         if node == body
         {
             return
         }
 
-        // What follows the attributes of a generic declaration waits for its arguments too.
         let kind = .tree.kindOf(node)
-        if kind == .CodeType or (node == decl.node and decl.isGeneric)
-        {
-            return
-        }
-
         var type = expected
         if kind == .Identifier
         {
             // The values of an enum need no mark where one is expected.
             let value = expected ? .table.findIn(expected, .table.textOf(.file, .tree.node(node).token)) : 0_u32
-            let found = value and .table.decls[value].kind == .EnumValue ? value : .table.resolve(.file, decl.parent, node)
-            .addReference(names, node, node, isWhole and .table.isFolded(found) ? 0 : found)
+            let found = value and .table.decls[value].kind == .EnumValue ? value : .resolve(decl.parent, node)
+            .addReference(names, node, node, found)
         }
         else if kind == .MemberAccessExpr
         {
-            let name = Semantic.child(.tree, node, Slot.MemberAccessExpr.Name)
-            .addReference(names, node, name, .table.resolve(.file, decl.parent, node))
-            if .tree.kindOf(name) != .Identifier
+            let name       = Semantic.child(.tree, node, Slot.MemberAccessExpr.Name)
+            let isInstance = .tree.kindOf(name) == .GenericArgListExpr
+            .addReference(names, node, isInstance ? .tree.slot(name, 0) : name, .resolve(decl.parent, node))
+            if isInstance
             {
-                .collectReferences(names, decl, name, 0, body, false)
+                for argument in Semantic.childList(.tree, name, Slot.GenericArgListExpr.Arguments)
+                {
+                    .collectReferences(names, decl, argument, 0, body)
+                }
             }
 
-            .collectReferences(names, decl, Semantic.child(.tree, node, Slot.MemberAccessExpr.Left), 0, body, false)
+            .collectReferences(names, decl, Semantic.child(.tree, node, Slot.MemberAccessExpr.Left), 0, body)
             return
         }
         else if kind == .AutoMemberAccessExpr
@@ -387,18 +382,11 @@ impl DeclReader
             return
         }
 
-        // The C++ compiler keeps no name for a type given as a value.
-        if kind == .NamedArgument and .table.isType(.table.resolve(.file, decl.parent, .tree.slot(node, 0)))
-        {
-            return
-        }
-
-        let isAlone = kind == .SingleVarDecl or kind == .MultiVarDecl or kind == .ConditionalExpr
         var children: Array!{NodeId}
         .tree.children(node, ref children)
         for child in children
         {
-            .collectReferences(names, decl, child, type, body, isAlone)
+            .collectReferences(names, decl, child, type, body)
         }
     }
 
@@ -407,16 +395,16 @@ impl DeclReader
     {
         if .tree.kindOf(node) != .CallExpr
         {
-            .collectReferences(names, decl, node, 0, body, false)
+            .collectReferences(names, decl, node, 0, body)
             return
         }
 
         let callee = Semantic.child(.tree, node, Slot.CallExpr.Callee)
         let found  = .table.resolve(.file, decl.parent, callee)
-        .collectReferences(names, decl, callee, 0, body, false)
+        .collectReferences(names, decl, callee, 0, body)
         for argument, i in Semantic.childList(.tree, node, Slot.CallExpr.Arguments)
         {
-            .collectReferences(names, decl, argument, .enumOfParameter(found, i), body, false)
+            .collectReferences(names, decl, argument, .enumOfParameter(found, i), body)
         }
     }
 
@@ -465,11 +453,30 @@ impl DeclReader
         return 0
     }
 
+    // Returns the declaration that `node` stands for, or zero.
+    private mtd const resolve(place: DeclId, node: NodeId)->DeclId
+    {
+        var first = node
+        while .tree.kindOf(first) == .MemberAccessExpr
+        {
+            first = Semantic.child(.tree, first, Slot.MemberAccessExpr.Left)
+        }
+
+        first = .tree.kindOf(first) == .GenericArgListExpr ? .tree.slot(first, 0) : first
+        for name in .generics where name == .table.textOf(.file, .tree.node(first).token)
+        {
+            return 0
+        }
+
+        return .table.resolve(.file, place, node)
+    }
+
     // Adds the declaration that `node` stands for, whose name is written at `name`.
     private mtd const addReference(names: *Array!{SourceReference}, node, name: NodeId, found: DeclId)
     {
-        let kind = .tree.kindOf(name)
-        if kind != .Identifier and kind != .GenericArgListExpr
+        // `Swag` has its own color, and what follows it has the link.
+        let isRuntime = found and .table.decls[found].parent == 0 and .table.nameOf(found) == "Swag"
+        if .tree.kindOf(name) != .Identifier or isRuntime
         {
             return
         }

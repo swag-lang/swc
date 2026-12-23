@@ -33,7 +33,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     let actual = work.run("sema -mf m")
     let bytes  = cast([..] const u8, actual)
     Swag.require(Utf8.contains(bytes, #os == Swag.TargetOs.Windows ? "cannot import module 'win'" : "cannot import module 'lin'"), actual.toString())
-    Swag.require(Utf8.contains(bytes, "command error: sema m, 1 error\nexit 5\n"), actual.toString())
+    Swag.require(Utf8.contains(bytes, "exit 1\n"), actual.toString())
 }
 
 // The modules of a workspace come after those that they import, whatever their names.
@@ -45,7 +45,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("w/modules/b/module.swg", Setup)
     work.add("w/modules/b/src/b.swg", "#main {}\n")
     work.require("syntax -w w -m a", "syntax ok: 2 files\nmodule ok: b, 2 files\nsyntax ok: 2 files\nmodule ok: a, 2 files\nworkspace ok: w [a], 2 modules\ncommand ok: syntax w [a]\nexit 0\n")
-    work.require("sema -w w -m d", "error[cmd_err_workspace_requested_module_missing]: workspace 'w' does not contain module 'd'\nexit 1\n")
+    work.require("sema -w w -m d", "error[cmd_err_workspace_requested_module_missing]: workspace 'w' does not contain module 'd'\nworkspace error: w [d]\ncommand error: sema w [d], 1 error\nexit 5\n")
     work.add("w/modules/b/module.swg", "#import(\"a\")\n")
-    work.require("sema -w w", "error[cmd_err_workspace_dependency_cycle]: workspace dependency cycle detected involving module 'a'\nexit 1\n")
+    work.require("sema -w w", "error[cmd_err_workspace_dependency_cycle]: workspace dependency cycle detected involving module 'a'\nworkspace error: w\ncommand error: sema w, 1 error\nexit 5\n")
 }

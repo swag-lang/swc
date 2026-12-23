@@ -129,7 +129,7 @@ private impl ApiWriter
     // Gives their names to the declarations of the page and to those of the imported modules.
     mtd readLinks(outputName: string)
     {
-        for ref item in .model.items
+        for ref item in .model.items where item.kind != .Namespace
         {
             .local.addNames({name: item.name}, item.owner.count ? .Owned : .TopLevel)
         }
@@ -165,7 +165,8 @@ private impl ApiWriter
             .pages.add(import.name, page)
         }
 
-        let table = ref .model.table
+        let table  = ref .model.table
+        let shared = table.findPublic()
         for i in 1 until cast(u32, table.decls.count)
         {
             let decl   = ref table.decls[i]
@@ -173,9 +174,9 @@ private impl ApiWriter
             if (module == 0 and not .input.isRuntime) or
                isGenerated(table, i) or
                not isShown(table, i) or
-               not table.isReached(i) or
                decl.kind == .EnumValue or
-               decl.access == .Private
+               table.isPrivate(i) or
+               (module and module != table.runtime and not shared[i])
             {
                 continue
             }

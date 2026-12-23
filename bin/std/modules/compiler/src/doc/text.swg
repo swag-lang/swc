@@ -44,19 +44,6 @@ func hasAt(text: string, at: u64, what: string)->bool
     return true
 }
 
-func isAscii(text: string)->bool
-{
-    for c in text
-    {
-        if c >= 0x80
-        {
-            return false
-        }
-    }
-
-    return true
-}
-
 // Returns the position of `what` in `text` from `from`, or [[Swag.U64.Max]].
 func find(text, what: string, from: u64 = 0)->u64
 {

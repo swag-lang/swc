@@ -443,3 +443,109 @@ impl Doc.ISemantics for KnownNames
     sample.add("loop.swg", "#global public\nalias A = B\nalias B = A\nconst C = D\nconst D = C\nstruct S { public using a: S, b: A }\nstruct T { public x: A, y: typeof(T.x) }\n#static if C { func f() {} }")
     requirePart(sample.makePage(), "</html>")
 }
+
+// Returns the page of a source and of a runtime.
+private func pageOf(source, runtime: string, isRuntime = false)->String
+{
+    var sample: DocSample
+    sample.add("a.swg", source)
+    sample.input.space     = isRuntime ? "" : "M"
+    sample.input.isRuntime = isRuntime
+    if runtime.count
+    {
+        sample.addRuntime(runtime)
+    }
+
+    return sample.makePage()
+}
+
+// A type written in an `impl` has a complete name, a place in the table of its owner, and a link from other modules.
+#test
+{
+    const Text = "public struct Box {}\nimpl Box\n{\n    // The kind.\n    public enum Kind { Small }\n    public struct Part { public size: u32 }\n}\n"
+    let page = pageOf(Text, "")
+    requirePart(page, "<span id=\"M_Box_Kind\"")
+    requirePart(page, "id=\"M_Box_Kind_Small\"")
+    requirePart(page, "id=\"M_Box_Part_size\"")
+    requirePart(partBetween(page, "<h3 id=\"M_Box_enumerations\">", "</table>"), "<a href=\"#M_Box_Kind\">Kind</a>")
+    requireNoPart(page, "id=\"Box_")
+
+    var user:  DocSample
+    var other: DocSample
+    other.add("b.swg", Text)
+    user.add("a.swg", "using M\npublic func open(kind: Box.Kind) {}\n")
+    user.input.space   = "N"
+    user.input.imports = [{name: "M", space: "M", sources: other.own.toSlice()}]
+    requirePart(user.makePage(), "#M_Box_Kind\">Kind</a>")
+}
+
+// The page of the runtime has the types and the constants of an `impl`, without the private ones.
+#test
+{
+    const Text = "#global public\n#global namespace Swag\nstruct Heap {}\nimpl Heap\n{\n    const Mark = 1\n    enum Mode { Slow }\n    private const Secret = 2\n}\n"
+    let page = pageOf(Text, "", isRuntime: true)
+    requirePart(page, "<span id=\"Swag_Heap_Mark\"")
+    requirePart(page, "id=\"Swag_Heap_Mode_Slow\"")
+    requireNoPart(page, "Secret")
+}
+
+// The comment before a case documents its member.
+#test
+{
+    let page = pageOf("public union Shape: Kind\n{\n    public\n    {\n        // The round one.\n        case Round: round: u32\n    }\n}\npublic enum Kind { Round }\n", "")
+    requirePart(partBetween(page, "id=\"M_Shape_round\"", "</tr>"), "The round one.")
+}
+
+// A member of a generic type links to its types, but for the names of the generic parameters.
+#test
+{
+    let page = pageOf("public struct T {}\npublic struct Item {}\npublic struct List!{T} {}\nimpl List\n{\n    public mtd add(value: T, item: Item) {}\n}\npublic func pick!{T}(value: T, item: Item) {}\n", "")
+    requirePart(page, "add</span>(value: <span class=\"SCst\">T</span>, item: <span class=\"SCst\"><a href=\"#M_Item\">Item</a></span>)")
+    requirePart(page, "pick!{<span class=\"SCst\">T</span>}(value: <span class=\"SCst\">T</span>, item: <span class=\"SCst\"><a href=\"#M_Item\">Item</a></span>)")
+}
+
+// A constant and a type given as values are links.
+#test
+{
+    let page = pageOf("public const First = 1\npublic const Second = First\npublic struct Item {}\npublic const Third = true ? First : Second\npublic attr Mark(type: typeinfo)\n#[Mark(Item)]\npublic func act(value = First) {}\n", "")
+    requirePart(page, "Second</span> = <span class=\"SCst\"><a href=\"#M_First\">First</a>")
+    requirePart(page, "? <span class=\"SCst\"><a href=\"#M_First\">First</a></span> : <span class=\"SCst\"><a href=\"#M_Second\">Second</a>")
+    requirePart(page, "(<a href=\"#M_Item\">Item</a>)")
+    requirePart(page, "value = <span class=\"SCst\"><a href=\"#M_First\">First</a>")
+}
+
+// The link of a generic type behind a namespace is on its name.
+#test
+{
+    let page = pageOf("namespace Sub\n{\n    public struct List!{T} {}\n    public struct Item {}\n}\npublic func act(value: Sub.List!{Sub.Item}) {}\n", "")
+    requirePart(page, "<a href=\"#M_Sub_List\">List</a></span>!{")
+    requirePart(page, "<a href=\"#M_Sub_Item\">Item</a>")
+    requireNoPart(page, ">!</a>")
+}
+
+// The page of the runtime links to its own namespaces.
+#test
+{
+    let page = pageOf("#global public\n#global namespace Swag\nnamespace U32 { const Max = 1 }\nconst Top = Swag.U32.Max\n", "", isRuntime: true)
+    requirePart(page, "<span class=\"SNsp\">Swag</span>.<span class=\"SCst\"><a href=\"#namespace_Swag_U32\">U32</a></span>.<span class=\"SCst\"><a href=\"#Swag_U32_Max\">Max</a>")
+}
+
+// An alias that can be null gives the word once.
+#test
+{
+    let page = pageOf("alias Text = maybe [*] u16\npublic struct Item { public name: maybe Text }\n", "")
+    requirePart(page, ">maybe [*] u16<")
+}
+
+// The public API of a module does not lead to what only its own sources can name.
+#test
+{
+    var user, other: DocSample
+    other.add("b.swg", "struct Hidden {}\npublic struct Shown {}\n")
+    user.add("a.swg", "// See [[M.Hidden]], [[Hidden]] and [[Shown]].\npublic func act() {}\n")
+    user.input.space   = "N"
+    user.input.imports = [{name: "M", space: "M", sources: other.own.toSlice()}]
+    let page = user.makePage()
+    requirePart(page, "#M_Shown\">Shown</a>")
+    requireNoPart(page, "\">Hidden</a>")
+}

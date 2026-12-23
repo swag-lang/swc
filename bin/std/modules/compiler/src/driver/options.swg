@@ -13,6 +13,7 @@ enum Command: u8
     Build      // Write a file
     Format     // Compare the layout of the sources with the canonical one
     Suite      // Compile and run each source alone, and tell what became of it
+    Doc        // Write the documentation pages
 }
 
 // Selects what executes a program.
@@ -74,6 +75,11 @@ struct Options
         stage:           Stage            = .All         // Last layer of `test` and `suite`
         workers:         u32                             // Largest number of threads, or zero for one per processor
         formatStyle:     Formatting.Style = .Swag        // Layout of `format` before the `.swc-format` files change it
+        root:            String                          // Absolute directory that holds `runtime` and `std`, or nothing
+        os:              Swag.TargetOs    = #os          // System that `doc` reads the sources for
+        pageDirectory:   String                          // Directory of the documentation, or nothing for `.output/doc`
+        styleSheet:      String                          // Path of the style sheet there, or nothing for the choice of each module
+        hasPages:        bool             = true         // Write the documentation, and not only check that it can be made
         isDryRun:        bool                            // Do everything but write the sources, for `format`
         isSilent:        bool                            // Leave out the lines of the stages
         hasDurations:    bool             = true         // End these lines with a duration
@@ -105,6 +111,11 @@ private enum OptionKind: u8
     NumCores
     Engine
     FormatStyle
+    TargetOs
+    PageDir
+    StyleSheet
+    PageOutput
+    NoPageOutput
     DryRun
     Silent
     LexOnly
@@ -112,9 +123,9 @@ private enum OptionKind: u8
     SemaOnly
 }
 
-private const CommandNames = ["syntax", "sema", "run", "test", "build", "format", "suite"]
+private const CommandNames = ["syntax", "sema", "run", "test", "build", "format", "suite", "doc"]
 
-private const Commands: [7] Command = [.Syntax, .Sema, .Run, .Test, .Build, .Format, .Suite]
+private const Commands: [8] Command = [.Syntax, .Sema, .Run, .Test, .Build, .Format, .Suite, .Doc]
 
 private const CommandHelps = [
     "Check source syntax without checking its meaning",
@@ -123,9 +134,10 @@ private const CommandHelps = [
     "Run the '#test' functions of the sources, or check their expected diagnostics",
     "Write an executable, a shared library, an object or a test executable",
     "Write the canonical layout of the sources back to their files",
-    "Compile and run each source alone, and report it as passed, refused, rejected or wrong"]
+    "Compile and run each source alone, and report it as passed, refused, rejected or wrong",
+    "Write the documentation pages that the modules ask for, and the page of the runtime"]
 
-private const Specs: [18] OptionSpec = [
+private const Specs: [23] OptionSpec = [
     {"--directory",        "-d",  .Directory,       "",                                         "",                        "Take every source of a directory and of the directories inside; repeat the option to add more"},
     {"--file",             "-f",  .File,            "",                                         "",                        "Take one source; repeat the option to add more"},
     {"--file-filter",      "-ff", .FileFilter,      "",                                         "",                        "Keep the sources of the directories whose path contains this text"},
@@ -139,6 +151,11 @@ private const Specs: [18] OptionSpec = [
     {"--num-cores",        "-j",  .NumCores,        "",                                         "",                        "Set the largest number of threads; use 0 for one per processor"},
     {"--engine",           "-e",  .Engine,          "jit, interpreter, native",                 "run, test, suite",        "Execute the program with this engine; repeat the option to use several"},
     {"--style",            "",    .FormatStyle,     "preserve, swag",                           "format",                  "Set the layout that the .swc-format files change; preserve rewrites nothing"},
+    {"--os",               "",    .TargetOs,        "windows, linux",                           "doc",                     "Set the system that the sources are read for"},
+    {"--doc-output-dir",   "",    .PageDir,         "",                                         "doc",                     "Write the documentation to this directory"},
+    {"--css",              "",    .StyleSheet,      "",                                         "doc",                     "Set the path of the style sheet in the directory of the documentation"},
+    {"--output-doc",       "",    .PageOutput,      "",                                         "doc",                     "Write the documentation, which is the default"},
+    {"--no-output-doc",    "",    .NoPageOutput,    "",                                         "doc",                     "Make the documentation without writing it"},
     {"--dry-run",          "-dr", .DryRun,          "",                                         "format",                  "Count the sources to rewrite without writing them"},
     {"--silent",           "-s",  .Silent,          "",                                         "",                        "Leave out the lines of the stages"},
     {"--lex-only",         "",    .LexOnly,         "",                                         "test, suite",             "Stop after the lexer"},
@@ -237,7 +254,7 @@ private impl ArgumentReader
 
         switch spec.kind
         {
-        case .DryRun, .Silent, .LexOnly, .SyntaxOnly, .SemaOnly:
+        case .PageOutput, .NoPageOutput, .DryRun, .Silent, .LexOnly, .SyntaxOnly, .SemaOnly:
             if value
             {
                 return .refuse("cmd_err_unexpected_value", "argument '%' does not accept a value", argument)
@@ -268,6 +285,7 @@ private impl ArgumentReader
     {
         switch kind
         {
+        case .PageOutput, .NoPageOutput: .options.hasPages = kind == .PageOutput
         case .DryRun:     .options.isDryRun = true
         case .Silent:     .options.isSilent = true
         case .LexOnly:    .options.stage = .Lex
@@ -303,6 +321,12 @@ private impl ArgumentReader
         case .ArtifactName:
             options.artifactName = value
 
+        case .PageDir:
+            options.pageDirectory = value
+
+        case .StyleSheet:
+            options.styleSheet = value
+
         case .OutDir:
             options.outputDirectory = value
 
@@ -321,7 +345,7 @@ private impl ArgumentReader
 
             options.workers = cast(u32, count)
 
-        case .ArtifactKind, .BuildCfg, .Engine, .FormatStyle:
+        case .ArtifactKind, .BuildCfg, .Engine, .FormatStyle, .TargetOs:
             let choices = Tokenize.split(spec.choices, ','_u8)
             var index   = choices.count
             for choice, i in choices where Latin1.trim(choice) == value
@@ -344,6 +368,7 @@ private impl ArgumentReader
             {
             case .ArtifactKind: options.artifact = Artifacts[index]
             case .BuildCfg:     options.configuration = Configurations[index]
+            case .TargetOs:     options.os = index ? .Linux : .Windows
             case .FormatStyle:  options.formatStyle = index ? .Swag : .Preserve
             default:            options.engines.add(Engines[index])
             }

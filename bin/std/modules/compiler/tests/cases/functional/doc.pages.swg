@@ -46,3 +46,18 @@ using Core
 
     requireNoPart(style, "scroll-behavior: smooth")
 }
+
+// The search index has the characters of a heading, not their entities, after a quote too.
+#test
+{
+    var text = String.from("# Page\n## Don't use < or &lt;\n")
+    for i in 10     // A small page has no index.
+    {
+        text.appendFormat("## Part %\n", i)
+    }
+
+    let source  = SourceFile.fromText("m.md", text)
+    let options = Doc.Options{}
+    let page    = Doc.makeSourcePage(ref source, ref options)
+    requirePart(page.html, "\"h|Don't use \\u003C or &lt;|")
+}

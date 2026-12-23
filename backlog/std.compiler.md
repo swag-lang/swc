@@ -151,12 +151,12 @@ in the `compiler.*` files.
 
 ### std.compiler.015 — Move the documentation to the new tree
 
-- Evidence: `src/doc` writes the pages of a public API, of texts and of the language reference. Eleven of
-  the twelve API pages of `bin/std` are those of `swc doc`; `std.prism` differs by one line, which needs
-  the type of a local variable.
-- Next: add the `doc` command to the driver, with the options and the files of `swc doc`.
-- Done when: `python tools/tool.py docs` run with this module writes the same `bin/help` as the C++
-  compiler.
+- Evidence: `swcs doc` writes the 23 files of `swc doc` for `bin/std` and `bin/reference`. They were the
+  same, one link aside, before the defects listed in `docs/design/compiler/README.md` were corrected.
+  `bin/help` still comes from `swc doc`. Nothing implements `ISemantics`, so a type that only a
+  compilation knows gives no link.
+- Next: implement `ISemantics` over the semantic layer, then run `python tools/tool.py docs` with `swcs`.
+- Done when: `bin/help` is written by this module.
 - Related: std.compiler.004, compiler.command.doc.010
 
 ### std.compiler.016 — Bound the recursion that a source can ask for

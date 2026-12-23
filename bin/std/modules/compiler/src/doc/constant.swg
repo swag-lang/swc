@@ -126,12 +126,12 @@ private impl ConstantReader
 
         case .CompilerCall:
 
-            // No option defines a tag here, so it has the value that the source gives instead.
+            // Only the presence of a tag is known, so it has the value that the source gives instead.
             let values = Semantic.childList(tree, node, Slot.CompilerCall.Children)
             return .table.textOf(file, token) == "#gettag" and values.count == 3 ? .read(file, place, values[2]) : {}
 
         case .CompilerCallOne:
-            return .table.textOf(file, token) == "#hastag" ? {.Bool} : {}
+            return .table.textOf(file, token) == "#hastag" ? .readTag(file, tree.slot(node, 0)) : {}
 
         case .CompilerLiteral:
             return .readTarget(.table.textOf(file, token))
@@ -139,6 +139,23 @@ private impl ConstantReader
         default:
             return {}
         }
+    }
+
+    // Returns whether the compilation defines the tag that a literal names.
+    mtd const readTag(file: u32, node: NodeId)->Constant
+    {
+        let tree = .table.tree(file)
+        var name = node
+        while tree.kindOf(name) == .CompilerExpression or
+              tree.kindOf(name) == .ParenExpr or
+              tree.kindOf(name) == .InitializerExpr
+        {
+            name = tree.slot(name, 0)
+        }
+
+        let text  = .table.textOf(file, tree.node(name).token)
+        let isSet = text.count > 1 and Slice.findLinear(.table.tags, text[1 until text.count - 1]) != Swag.U64.Max
+        return {.Bool, isSet ? 1 : 0}
     }
 
     mtd readName(file: u32, place: DeclId, node: NodeId)->Constant

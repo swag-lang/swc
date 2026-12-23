@@ -28,6 +28,9 @@ There are no fixture files.
   programs compared with the interpreter. Only Linux runs them.
 - `cases/functional/format.*.swg`: one file for each family of options of the formatter, from the tests
   of the C++ one. An expected text must also stay as it is when it is formatted again.
+- `cases/functional/doc.*.swg`: the pages of an API, of Markdown and of examples, from the tests of the C++
+  generator, with one test for each defect of it that this one corrects. `helpers/doc.swg` makes a page
+  from a few lines of source.
 - `cases/functional/driver*.swg`: the commands on sources and modules in memory or in a temporary
   directory, with their records.
 - `cases/functional/sourcefile.swg`, `diagnostics.swg`: text ownership, locations, message templates.

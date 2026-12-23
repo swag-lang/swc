@@ -142,6 +142,7 @@ struct Input
         isRuntime: bool     // The sources are those of the runtime, where everything but the private is shown
         os:        Swag.TargetOs     = #os       // Target of the conditions of the sources
         arch:      Swag.TargetArch   = #arch     // Target of the conditions of the sources
+        tags:      [..] const string = ["Swag.AllocatorSafety", "Swag.AllocatorDiagnostics"]     // Tags that the conditions of the sources can ask for
     }
 }
 
@@ -157,6 +158,7 @@ func makeModel(input: *const Input)->Model
     table.semantics = input.semantics
     table.os        = input.os
     table.arch      = input.arch
+    table.tags      = input.tags
     table.runtime   = input.isRuntime ? 0 : Swag.U32.Max
     for ref import, i in input.imports where import.name == "Swag"
     {
@@ -236,7 +238,7 @@ private impl Model
 
                 let owner = .table.ownerOf(i)
                 var item  = Item{kind: kind, name: name}
-                item.owner    = owner ? .table.scopedNameOf(owner) : ""
+                item.owner    = owner ? .table.nameOf(owner) : ""
                 item.space    = .table.spaceNameOf(i)
                 item.category = input.isRuntime ? "" : categoryOf(input.directory, .table.files[decl.file].source.path)
                 .items.add(#move item)
@@ -268,11 +270,6 @@ private impl Model
         var result: #returntype
         result.source = decl.file
         result.decl   = id
-        if decl.kind != .Namespace
-        {
-            result.signature = reader.signatureOf(decl, ref result.references)
-        }
-
         reader.appendComment(ref result.comment, decl)
 
         var scan = id
@@ -280,6 +277,13 @@ private impl Model
         {
             appendGenerics(ref result.generics, ref .table, scan)
             scan = .table.decls[scan].parent
+        }
+
+        if decl.kind != .Namespace
+        {
+            var own = deref reader
+            own.generics     = result.generics.toSlice()
+            result.signature = own.signatureOf(decl, ref result.references)
         }
 
         return result
@@ -428,25 +432,7 @@ private func isDocumented(table: *const ScopeTable, id: DeclId, isRuntime: bool)
 
     let isNested = not decl.isInBlock and table.ownerOf(id) != 0
     var owner    = table.ownerOf(id)
-    if isRuntime
-    {
-        if not table.isReached(id)
-        {
-            return false
-        }
-
-        var scan = id
-        while scan
-        {
-            if table.decls[scan].access == .Private
-            {
-                return false
-            }
-
-            scan = table.ownerOf(scan)
-        }
-    }
-    else if decl.access != .Public
+    if isRuntime ? table.isPrivate(id) : decl.access != .Public
     {
         return false
     }

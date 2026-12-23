@@ -377,7 +377,11 @@ private impl Markdown
             .html.append(tag)
             .html.append(Classes[cast(u64, align)])
             .html.append(">")
-            if column < cells.count
+            if column < cells.count and find(cells[column], "\\|") != Swag.U64.Max
+            {
+                .writeInline(withoutBarEscapes(cells[column]))
+            }
+            else if column < cells.count
             {
                 .writeInline(cells[column])
             }
@@ -642,21 +646,37 @@ private func withoutIndent(line: string, indent: u64)->string
 // Removes one level of indentation: four spaces, or a tab.
 private func withoutIndent(line: string)->string => cut(line, hasAt(line, 0, "    ") ? 4 : hasAt(line, 0, "\t") ? 1 : 0)
 
+// Appends the texts between the bars of a line. A backslash makes a bar a part of the text.
 private func appendCells(cells: *Array!{string}, line: string)
 {
-    var row = trim(line)
-    row = cut(row, row.count and row[0] == '|' ? 1 : 0)
-    row = cut(row, 0, row.count and row[row.count - 1] == '|' ? row.count - 1 : row.count)
-
-    var start = 0_u64
-    for c, i in row
+    let row   = trim(line)
+    var start = row.count and row[0] == '|' ? 1_u64 : 0_u64
+    var at    = start
+    while at < row.count
     {
-        if c == '|'
+        if row[at] == '|'
         {
-            cells.add(trim(cut(row, start, i)))
-            start = i + 1
+            cells.add(trim(cut(row, start, at)))
+            start = at + 1
         }
+
+        at += hasAt(row, at, "\\|") ? 2 : 1
     }
 
-    cells.add(trim(cut(row, start)))
+    // The last bar closes the line.
+    if start < row.count or start < 2
+    {
+        cells.add(trim(cut(row, start)))
+    }
+}
+
+private func withoutBarEscapes(cell: string)->String
+{
+    var result: #returntype
+    for c, i in cell where not hasAt(cell, i, "\\|")
+    {
+        result.append(c)
+    }
+
+    return result
 }

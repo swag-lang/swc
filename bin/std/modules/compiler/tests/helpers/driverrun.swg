@@ -7,6 +7,7 @@ using Core
 struct DriverWorkspace
 {
     directory: String
+    root:      String     // Directory of `runtime` and `std` in this one, or nothing
 }
 
 impl DriverWorkspace
@@ -40,6 +41,9 @@ impl DriverWorkspace
     // Returns the text of a source.
     mtd text(name: string)->String => expect File.readAllText(Path.combine(.directory, name))
 
+    // Returns whether a file is there.
+    mtd has(name: string)->bool => File.exists(Path.combine(.directory, name))
+
     // Runs a command line, whose arguments hold no space, and returns its records and then its exit code.
     mtd run(command: string)->String
     {
@@ -51,6 +55,11 @@ impl DriverWorkspace
         let arguments = Tokenize.split(command, ' '_u8)
         let isReady   = Driver.parseArguments(arguments.toSlice(), ref options, ref writer)
         options.hasDurations = false
+        if .root.length
+        {
+            options.root = Path.combine(.directory, .root)
+        }
+
         if isReady
         {
             let code = Driver.run(ref options, ref writer)

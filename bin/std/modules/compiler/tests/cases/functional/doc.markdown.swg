@@ -214,3 +214,44 @@ using Core
         requirePart(page.html, "</html>")
     }
 }
+
+// The colors keep the encoding of the text, in a comment as in a string.
+#test
+{
+    let html = Doc.markdownToHtml("```swag\nlet é = \"é→\" // 我\n```\n")
+    requirePart(html, "let</span> é = <span class=\"SStr\">\"é→\"</span> <span class=\"SCmt\">// 我</span>")
+}
+
+// A byte that is not a character does not hide the rest of the code.
+#test
+{
+    var text = String.from("```swag\nlet a = ")
+    text.append(0xFF_u8)
+    text.append(0_u8)
+    text.append(" + 1\n```\n")
+    let html = Doc.markdownToHtml(text)
+    requirePart(html, " + <span class=\"SNum\">1</span>")
+}
+
+// A character literal has the color of a string, also when it holds a quote, and an apostrophe has none.
+#test
+{
+    let html = Doc.markdownToHtml("```swag\nlet a = '\"' + '\\'' + '\\u00E9' + '我'_u32\nit's one's\n```\n")
+    requirePart(html, "= <span class=\"SStr\">'\"'</span> + <span class=\"SStr\">'\\''</span> + <span class=\"SStr\">'\\u00E9'</span> + <span class=\"SStr\">'我'</span>_u32\n")
+    requirePart(html, "it's one's")
+}
+
+// A number ends before the dots of a range.
+#test
+{
+    let html = Doc.markdownToHtml("```swag\n1..2 1.5 1.\n```\n")
+    requirePart(html, "<span class=\"SNum\">1</span>..<span class=\"SNum\">2</span> <span class=\"SNum\">1.5</span> <span class=\"SNum\">1.</span>")
+}
+
+// A backslash makes a bar a part of a cell, in its code too.
+#test
+{
+    let html = Doc.markdownToHtml("| a \\| b | `c \\| d` |\n|---|---|\n| e | f \\|\n| | g |\n")
+    requirePart(html, "<th>a | b</th><th><span class=\"code-inline\">c | d</span></th>")
+    requirePart(html, "<td>e</td><td>f |</td></tr>\n<tr><td></td><td>g</td>")
+}

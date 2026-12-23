@@ -34,7 +34,7 @@ private func appendColored(html: *String, code: string, links: *const LinkScope,
     let range = filledLines(code)
     if range.first < range.last
     {
-        var painter = CodePainter{html, cut(code, 0, range.last), links, references, range.first, asksNames, false}
+        var painter = CodePainter{html, cut(code, 0, range.last), links, references, range.first, asksNames}
         painter.run()
     }
 }
@@ -133,7 +133,6 @@ private struct CodePainter
     references: [..] const CodeReference     // Those that are not written yet
     at:         u64      // First byte that is not written yet
     asksNames:  bool     // No reference is known: ask for the names
-    isColored:  bool     // The text goes in a span of its own color
 }
 
 private impl CodePainter
@@ -162,8 +161,6 @@ private impl CodePainter
     }
 
     // Writes the text and returns whether a part of it has no color of its own.
-    //
-    // It stops at the first byte that is not a character, as the C++ compiler does.
     mtd paint()->bool
     {
         var hasPlainText = false
@@ -192,6 +189,10 @@ private impl CodePainter
             {
                 .paintUntil("SStr", .endOfString(start + 1))
             }
+            else if c == '\'' and .endOfCharacter(start)
+            {
+                .paintUntil("SStr", .endOfCharacter(start))
+            }
             else if isDigit(c)
             {
                 .paintUntil("SNum", .endOfNumber(start))
@@ -202,14 +203,8 @@ private impl CodePainter
             }
             else
             {
-                let length = c < 0x80 ? cast(u64, c != 0) : sequenceLength(.code, start)
-                if length == 0
-                {
-                    break
-                }
-
                 hasPlainText = true
-                .writeUntil(start + length)
+                .writeUntil(start + Math.max(sequenceLength(.code, start), 1))
             }
         }
 
@@ -225,7 +220,7 @@ private impl CodePainter
             let first     = cast(u64, reference.offset)
             if first >= .at and first + reference.length <= .code.count
             {
-                .appendText(first)
+                appendEscaped(.html, cut(.code, .at, first))
                 .at = first + reference.length
                 .links.appendNamedLink(.html, reference.name, cut(.code, first, .at))
             }
@@ -235,27 +230,8 @@ private impl CodePainter
 
         if .at < stop
         {
-            .appendText(stop)
+            appendEscaped(.html, cut(.code, .at, stop))
             .at = stop
-        }
-    }
-
-    // Writes the text up to `stop`, which has no link.
-    //
-    // The C++ compiler encodes each byte of a colored text as a character, so a comment or a string that is not in
-    // ASCII comes out unreadable. The pages have to be the same as long as both compilers write them.
-    mtd appendText(stop: u64)
-    {
-        let first = .html.length
-        appendEscaped(.html, cut(.code, .at, stop))
-        if .isColored and not isAscii(cut(deref .html, first))
-        {
-            let text = String.from(cut(deref .html, first))
-            .html.removeBack(text.length)
-            for c in text
-            {
-                .html.append(cast(rune, c))
-            }
         }
     }
 
@@ -264,13 +240,11 @@ private impl CodePainter
         .html.append("<span class=\"")
         .html.append(color)
         .html.append("\">")
-        .isColored = true
     }
 
     mtd close()
     {
         .html.append("</span>")
-        .isColored = false
     }
 
     mtd paintUntil(color: string, stop: u64)
@@ -299,7 +273,7 @@ private impl CodePainter
 
         if color.count == 0
         {
-            color = word == "Swag" and next == '.' ? "SNsp" : next == '(' or next == '\'' ? "SFct" : isUpper(word[0]) ? "SCst" : ""
+            color = word == "Swag" and next == '.' ? "SNsp" : next == '(' ? "SFct" : isUpper(word[0]) ? "SCst" : ""
         }
 
         if color.count == 0
@@ -412,6 +386,29 @@ private impl CodePainter
         return Math.min(at + 1, .code.count)
     }
 
+    // Returns the end of the character literal at `from`, or zero when the quote opens none.
+    //
+    // A type can follow a quote after a word, and a sample can hold an apostrophe.
+    mtd const endOfCharacter(from: u64)->u64
+    {
+        let code = .code
+        let at   = from + 1
+        if at >= code.count or (from and isWordPart(code[from - 1])) or code[at] == '\''
+        {
+            return 0
+        }
+
+        if code[at] != '\\'
+        {
+            let stop = at + Math.max(sequenceLength(code, at), 1)
+            return hasAt(code, stop, "'") ? stop + 1 : 0
+        }
+
+        // The longest escape is `\U` with its eight digits.
+        let stop = find(code, "'", at + 2)
+        return stop != Swag.U64.Max and stop <= at + 10 ? stop + 1 : 0
+    }
+
     mtd const endOfNumber(from: u64)->u64
     {
         func isHexDigit(c: u8)->bool => isDigit(c) or ((c | 0x20) - #wrap 'a') <= 5
@@ -431,7 +428,7 @@ private impl CodePainter
         }
 
         at = .endOfDigits(from)
-        if at < code.count and code[at] == '.'
+        if at < code.count and code[at] == '.' and not hasAt(code, at, "..")
         {
             at = .endOfDigits(at + 1)
         }

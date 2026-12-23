@@ -123,7 +123,10 @@ func flushPostponed(program: *Program)
         if block < program.postponed.count
         {
             block += 1
-            collectImpl(program, program.postponed[block - 1])
+
+            // The statement can postpone others, which moves the list.
+            let item = program.postponed[block - 1]
+            collectImpl(program, item)
             continue
         }
 
@@ -135,7 +138,8 @@ func flushPostponed(program: *Program)
         if condition < program.postponed.count
         {
             condition += 1
-            applyStatement(program, program.postponed[condition - 1])
+            let item = program.postponed[condition - 1]
+            applyStatement(program, item)
             continue
         }
 
@@ -158,7 +162,8 @@ func flushPostponed(program: *Program)
         }
 
         checked += 1
-        applyStatement(program, program.postponed[checked - 1])
+        let item = program.postponed[checked - 1]
+        applyStatement(program, item)
     }
 
     program.postponed.clear()
@@ -490,8 +495,8 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     let flags = tree.node(item.node).flags
 
     // These would run by themselves or give a meaning to an operator, and nothing calls them yet.
-    let name  = program.tokenText(item.unit, tree.slot(item.node, 0))
-    let place = program.symbols[item.parent].kind
+    let name      = program.tokenText(item.unit, tree.slot(item.node, 0))
+    let place     = program.symbols[item.parent].kind
     let isSpecial = name.count > 2 and name[0 to 1] == "op" and name[2] >= 'A' and name[2] <= 'Z'
     if isSpecial and (place == .Namespace or place == .Block)
     {
@@ -1458,8 +1463,8 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             }
 
             param.isForward = isForwarded(body, typeNode)
-            param.init     = tree.slot(child, 2)
-            param.typeNode = typeNode
+            param.init      = tree.slot(child, 2)
+            param.typeNode  = typeNode
             if body.isPattern
             {
                 // The type depends on the arguments.
@@ -1545,7 +1550,10 @@ private func reportSameSignature(program: *Program, index: u32)
         var isSame    = isVisible and left.count == right.count
         for i in Math.min(left.count, right.count)
         {
-            isSame = isSame and left[i].type == right[i].type and left[i].isMove == right[i].isMove and left[i].type != Native.Invalid
+            isSame = isSame and
+                     left[i].type == right[i].type and
+                     left[i].isMove == right[i].isMove and
+                     left[i].type != Native.Invalid
         }
 
         if isSame

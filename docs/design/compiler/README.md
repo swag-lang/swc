@@ -40,6 +40,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Native | `src/backend/native/` | ELF object, executable or shared library, from an `IrModule` | Exists for Linux on x86-64 |
 | Driver | `src/driver/` | The commands of `swc` as a library: options in, records out | Exists for sources and simple modules |
 | Formatter | `src/format/` | The formatted text of a source | Exists |
+| Documentation | `src/doc/` | `Model`: the public API of a module. Then the pages, as names and bytes | Exists |
 | Runtime | `src/runtime/` | What a program needs without a host: printing and the report of a trap | Exists for Linux |
 
 The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
@@ -125,6 +126,21 @@ it, so discuss the contract before the code.
   from the missing part are then left out.
 - What the IR has no operation for, such as printing, is a host function named by `RuntimeCall`.
 
+### Documentation
+
+- `makeModel` reads the public API of a module from its trees, with the trees of the modules it imports
+  and of the runtime. `makeApiPage` writes the page of a model. A tool that needs the API and no page
+  stops at the model.
+- The trees are enough: no body is checked, no code is generated, and an import is read from its sources
+  instead of the interface that a build publishes.
+- `ISemantics` answers what a tree cannot say: the type of an inferred variable, the declaration behind a
+  name, a condition. A host that has compiled the module gives one, and `Unknown` falls back to the tree.
+  Nothing implements it yet. `Model.unread` and `Model.inexact` count what was left without an answer;
+  both are zero for the modules of `bin/std`.
+- The page of a declaration has its complete name as its anchor. A link is written only to an anchor that
+  exists.
+- Nothing in `src/doc` reads or writes a file. The `doc` command of the driver does.
+
 ## Differences with the C++ compiler
 
 They concern structure, except where the table says otherwise.
@@ -146,6 +162,26 @@ The lexer also differs in its results, where the C++ lexer has a defect:
 
 The formatter counts a tab as one level of indentation. With tabs and a `tab-width` other than
 `indent-width`, the C++ formatter indents a little more at each level.
+
+The pages of the documentation were first made identical to those of `swc doc`, then corrected where
+the C++ generator has a defect:
+
+- Colored code keeps its encoding, goes on after a byte that is not a character, gives a color to character
+  literals, and leaves the dots of `1..2` out of the number.
+- `\|` is a bar inside a cell of a table.
+- The search index holds the characters of a heading, never their entities.
+- A type written in an `impl` has its complete name and anchor, a place in the table of its owner, and
+  links from other modules. The runtime page shows the types and the constants of its `impl` blocks.
+- The comment before a `case` of a tagged union documents its member.
+- The members of a generic type, a constant given as a value and a type given as a value have their links.
+  The link of `Core.Array!{T}` is on `Array`, and the runtime page links to its own namespaces.
+- `maybe` is written once when an alias already says it, and a type that another module cannot name has no
+  link.
+- One link is missing: `settings.setQuality(.High)`, in the block that computes a constant of `prism`,
+  needs the type of a local variable.
+
+The `doc` command has a `syntax` record where `swc` has a `sema` one, and counts the sources of the
+imported modules where `swc` counts their published interfaces.
 
 The semantic layer differs on purpose in these cases:
 
@@ -207,8 +243,8 @@ trusting the previous one: the corpus is `bin/`, and the C++ compiler is the ora
 | --- | --- |
 | 1. Tokens | Same tokens as the C++ lexer on every `.swg` of the repository. Reached during development; the comparison is not yet a repository command. |
 | 2. Tree | Same tree as the C++ parser on every source of the repository. Reached during development; the comparison is not yet a repository command. Every parser and lexer error test must also report its identifier at its place. |
-| 3. Formatter | `swc format` written on the tree leaves `bin/` as the C++ formatter leaves it. Reached during development, on clean and on damaged sources with several configurations. |
-| 4. Semantic | `bin/unittests/sema` passes, errors included. The public API pages of `bin/help` come out identical. |
+| 3. Tools | The public API pages of `bin/help` come out identical, the differences listed above aside. Reached during development. `swc format` written on the tree leaves `bin/` as the C++ formatter leaves it. Reached during development, on clean and on damaged sources with several configurations. |
+| 4. Semantic | `bin/unittests/sema` passes, errors included. |
 | 5. Execution | `bin/unittests/jit` passes in the interpreter and in the JIT, compile-time code included. |
 | 6. Native | `bin/unittests/native`, `safety` and `workspace` pass with executables emitted by this module, on Linux and Windows. |
 | 7. Bootstrap | The compiler builds itself (A), A builds B, B builds C, and B and C are identical files. |

@@ -25,7 +25,14 @@ struct ModuleSetup
     unit:      SyntaxUnit     // Tokens and syntax of `module.swg`
     imports:   Array!{ModuleImport}
     artifact:  Artifact = .Default     // Kind of file that the module asks for
-    output:    String     // Name of that file, or nothing for the name of the module
+    output:    String                  // Name of that file, or nothing for the name of the module
+    space:     String                  // Namespace that holds the declarations of the module
+    address:   String                  // Address of the directory of the module on the web, or nothing
+    pages:     Swag.Build.GenDoc       // Documentation to make, whose texts are views of `file`
+
+    isIgnored:    bool            // The commands on the workspace leave the module out
+    isExternal:   bool            // Only read because another module needs it
+    dependencies: Array!{u32}     // Modules of its imports in the [[Compiler.Driver.ModuleSet]]
 }
 
 impl ModuleSetup
@@ -35,6 +42,12 @@ impl ModuleSetup
     {
         .directory = directory
         .name      = Path.fileName(directory)
+        .space     = .name
+        if .space.length and .space[0] >= 'a' and .space[0] <= 'z'
+        {
+            .space[0] = .space[0] - ('a' - 'A')
+        }
+
         let path = Path.combine(directory, "module.swg")
         .file = catch SourceFile.fromFile(path)
         {
@@ -61,7 +74,7 @@ impl ModuleSetup
         }
 
         // The commands that only read the sources need no meaning.
-        var reader = SetupReader{setup: me}
+        var reader = SetupReader{setup: me, os: options.os}
         if not reader.read() and not isReadOnly(options.command)
         {
             const Id = "cmd_err_module_setup_not_supported"
@@ -137,6 +150,7 @@ func isReadOnly(command: Command)->bool => command == .Syntax or command == .For
 private struct SetupReader
 {
     setup: *ModuleSetup
+    os:    Swag.TargetOs     // System that the conditions ask about
     index: u32     // Token to read, and the one that is refused when the reading stops
 }
 
@@ -160,21 +174,30 @@ private impl SetupReader
         var isRead: bool
         switch .kind()
         {
-        case TokenKind.CompilerImport: isRead = .readImport()
-        case TokenKind.CompilerRun:    isRead = .readRun()
-        case TokenKind.CompilerStatic: isRead = .readCondition()
-        default: break
+        case TokenKind.CompilerImport:
+            isRead = .readImport()
+
+        case TokenKind.CompilerRun:
+            isRead = .readRun()
+
+        case TokenKind.CompilerStatic:
+            .index += 1
+            isRead = .kind() == .KwdIf and .readCondition(null, null)
+
+        default:
+            break
         }
 
         discard .accept(.SymSemiColon)
         return isRead
     }
 
-    // Reads `#static if #os == Swag.TargetOs.Name { ... } else { ... }`, and only the block of this system.
-    mtd readCondition()->bool
+    // Reads `if #os == Swag.TargetOs.Name { ... } else { ... }`, and only the block of the system.
+    //
+    // The names are those of the variables of a `#run`, or nothing outside of one.
+    mtd readCondition(compiler, config: maybe *String)->bool
     {
         let first = .index
-        .index += 1
         if not .accept(.KwdIf) or
            not .accept(.CompilerOs) or
            not .accept(.SymEqualEqual) or
@@ -187,18 +210,18 @@ private impl SetupReader
             return false
         }
 
-        let isTaken = .text() == (#os == Swag.TargetOs.Windows ? "Windows" : "Linux")
+        let isTaken = .text() == (.os == .Windows ? "Windows" : "Linux")
         .index += 1
-        if not .readBlock(isTaken)
+        if not .readBlock(isTaken, compiler, config)
         {
             return false
         }
 
-        return .accept(.KwdElse) ? .readBlock(not isTaken) : true
+        return .accept(.KwdElse) ? .readBlock(not isTaken, compiler, config) : true
     }
 
     // Reads a block, or skips it unless `isTaken` is set.
-    mtd readBlock(isTaken: bool)->bool
+    mtd readBlock(isTaken: bool, compiler, config: maybe *String)->bool
     {
         if not .accept(.SymLeftCurly)
         {
@@ -210,12 +233,18 @@ private impl SetupReader
         {
             if isTaken and .kind() != .SymRightCurly
             {
-                if not .readItem()
+                let isRead = compiler and config ? .readStatement(compiler, config) : .readItem()
+                if not isRead
                 {
                     return false
                 }
 
                 continue
+            }
+
+            if .kind() == .EndOfFile
+            {
+                return false
             }
 
             depth  += .kind() == .SymLeftCurly ? 1 : 0
@@ -283,22 +312,34 @@ private impl SetupReader
 
         while not .accept(.SymRightCurly)
         {
-            if .accept(.KwdLet)
-            {
-                if not .readVariable(ref compiler, ref config)
-                {
-                    return false
-                }
-            }
-            else if not config.length or .text() != config.toString() or not .readSetting()
+            if not .readStatement(ref compiler, ref config)
             {
                 return false
             }
-
-            discard .accept(.SymSemiColon)
         }
 
         return true
+    }
+
+    // Reads one statement of a `#run`.
+    mtd readStatement(compiler, config: *String)->bool
+    {
+        var isRead: bool
+        if .accept(.KwdLet)
+        {
+            isRead = .readVariable(compiler, config)
+        }
+        else if .kind() == .KwdIf
+        {
+            isRead = .readCondition(compiler, config)
+        }
+        else if config.length and .text() == config.toString()
+        {
+            isRead = .readSetting()
+        }
+
+        discard .accept(.SymSemiColon)
+        return isRead
     }
 
     // Reads the rest of `let itf = Swag.compiler()` or of `let cfg = unwrap itf.getBuildCfg()`.
@@ -338,7 +379,7 @@ private impl SetupReader
     mtd readSetting()->bool
     {
         // These fields describe the module, or how to link the modules it imports.
-        const Descriptions = ["moduleNamespace", "moduleVersion", "moduleRevision", "moduleBuildNum", "repoPath", "publishDependencies", "embeddedImports", "genDoc"]
+        const Descriptions = ["moduleVersion", "moduleRevision", "moduleBuildNum", "publishDependencies", "embeddedImports"]
         .index += 1
         let first = .index + 1
         if not .accept(.SymDot)
@@ -348,9 +389,16 @@ private impl SetupReader
 
         let field = .text()
         .index += 1
-        if field == "genDoc" and (not .accept(.SymDot) or not .accept(.Identifier))
+        var page = ""
+        if field == "genDoc"
         {
-            return false
+            if not .accept(.SymDot)
+            {
+                return false
+            }
+
+            page   = .text()
+            .index += 1
         }
 
         if not .accept(.SymEqual)
@@ -358,9 +406,13 @@ private impl SetupReader
             return false
         }
 
-        if field == "name"
+        switch field
         {
-            return .readText(ref .setup.output)
+        case "name":            return .readText(ref .setup.output)
+        case "moduleNamespace": return .readText(ref .setup.space)
+        case "repoPath":        return .readText(ref .setup.address)
+        case "genDoc":          return .readPageSetting(page)
+        default:                break
         }
 
         if field == "backendKind"
@@ -370,7 +422,8 @@ private impl SetupReader
 
         if field == "ignoreInWorkspace"
         {
-            return .accept(.KwdFalse)
+            .setup.isIgnored = .kind() == .KwdTrue
+            return .accept(.KwdTrue) or .accept(.KwdFalse)
         }
 
         for known in Descriptions where known == field
@@ -380,6 +433,131 @@ private impl SetupReader
 
         .index = first
         return false
+    }
+
+    // Reads the value of a field of the documentation.
+    mtd readPageSetting(field: string)->bool
+    {
+        let pages = ref .setup.pages
+        switch field
+        {
+        case "kind":                return .readPageKind()
+        case "theme":               return .readPageTheme()
+        case "outputName":          return .readView(ref pages.outputName)
+        case "titleToc":            return .readView(ref pages.titleToc)
+        case "titleContent":        return .readView(ref pages.titleContent)
+        case "css":                 return .readView(ref pages.css)
+        case "icon":                return .readView(ref pages.icon)
+        case "morePages":           return .readView(ref pages.morePages)
+        case "quoteIconNote":       return .readView(ref pages.quoteIconNote)
+        case "quoteIconTip":        return .readView(ref pages.quoteIconTip)
+        case "quoteIconWarning":    return .readView(ref pages.quoteIconWarning)
+        case "quoteIconAttention":  return .readView(ref pages.quoteIconAttention)
+        case "quoteIconExample":    return .readView(ref pages.quoteIconExample)
+        case "quoteTitleNote":      return .readView(ref pages.quoteTitleNote)
+        case "quoteTitleTip":       return .readView(ref pages.quoteTitleTip)
+        case "quoteTitleWarning":   return .readView(ref pages.quoteTitleWarning)
+        case "quoteTitleAttention": return .readView(ref pages.quoteTitleAttention)
+        case "quoteTitleExample":   return .readView(ref pages.quoteTitleExample)
+        case "brandName":           return .readView(ref pages.brandName)
+        case "brandUrl":            return .readView(ref pages.brandUrl)
+        case "navLinks":            return .readView(ref pages.navLinks)
+        case "footer":              return .readView(ref pages.footer)
+        case "banner":              return .readView(ref pages.banner)
+        case "hasSwagWatermark":    return .readFlag(ref pages.hasSwagWatermark)
+        case "hasSymbolIndex":      return .readFlag(ref pages.hasSymbolIndex)
+        case "hasSearch":           return .readFlag(ref pages.hasSearch)
+        case "syntaxDefaultColor":  return .readColor(ref pages.syntaxDefaultColor)
+        case "accentColor":         return .readColor(ref pages.accentColor)
+        case "syntaxColorLum":      return .readValue()
+        default:                    return false
+        }
+    }
+
+    mtd readPageKind()->bool
+    {
+        if not .accept(.SymDot)
+        {
+            return false
+        }
+
+        switch .text()
+        {
+        case "None":     .setup.pages.kind = .None
+        case "Api":      .setup.pages.kind = .Api
+        case "Examples": .setup.pages.kind = .Examples
+        case "Pages":    .setup.pages.kind = .Pages
+        default:         return false
+        }
+
+        .index += 1
+        return true
+    }
+
+    mtd readPageTheme()->bool
+    {
+        if not .accept(.SymDot)
+        {
+            return false
+        }
+
+        switch .text()
+        {
+        case "Auto":  .setup.pages.theme = .Auto
+        case "Light": .setup.pages.theme = .Light
+        case "Dark":  .setup.pages.theme = .Dark
+        default:      return false
+        }
+
+        .index += 1
+        return true
+    }
+
+    mtd readView(value: *(maybe string))->bool
+    {
+        let text = .text()
+        if .kind() != .StringLine or text[0] != '"' or Utf8.contains(cast([..] const u8, text), "\\")
+        {
+            return false
+        }
+
+        deref value = text[1 until text.count - 1]
+        .index      += 1
+        return true
+    }
+
+    mtd readFlag(value: *bool)->bool
+    {
+        deref value = .kind() == .KwdTrue
+        return .accept(.KwdTrue) or .accept(.KwdFalse)
+    }
+
+    // Reads a color in hexadecimal.
+    mtd readColor(value: *u32)->bool
+    {
+        let text = .text()
+        if .kind() != .NumberHex
+        {
+            return false
+        }
+
+        var color = 0_u32
+        for c in text[2 until text.count]
+        {
+            let digit = c >= '0' and c <= '9' ? c - '0' : c >= 'a' and c <= 'f' ? c - 'a' + 10 : c >= 'A' and c <= 'F' ? c - 'A' + 10 : 16_u8
+            if digit < 16
+            {
+                color = (color << 4) | digit
+            }
+            else if c != '_'
+            {
+                return false
+            }
+        }
+
+        deref value = color
+        .index      += 1
+        return true
     }
 
     mtd readArtifact()->bool

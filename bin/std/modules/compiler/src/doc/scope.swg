@@ -80,14 +80,15 @@ struct ScopeTable
     private ids:    HashTable!{string, NameId}
     private lookup: HashTable!{u64, DeclId}     // First declaration of a name in a scope
     private lent:   Array!{Lender}
-    private loans:  HashTable!{u64, u32}      // First lender of each scope
-    private texts:  Array!{u8}                // Complete names, one after the other
-    private starts: Array!{u32}               // Start of the complete name of each declaration, then the end of the last one
-    private wait:   Array!{Waiting}           // Statements that need the names of the whole module
-    semantics:      maybe ISemantics          // What a compilation knows of the first module
-    runtime:        u32 = Swag.U32.Max        // Module that is the runtime
-    os:             Swag.TargetOs   = #os     // What the conditions of the sources see
-    arch:           Swag.TargetArch = #arch
+    private loans:  HashTable!{u64, u32}        // First lender of each scope
+    private texts:  Array!{u8}                  // Complete names, one after the other
+    private starts: Array!{u32}                 // Start of the complete name of each declaration, then the end of the last one
+    private wait:   Array!{Waiting}             // Statements that need the names of the whole module
+    semantics:      maybe ISemantics            // What a compilation knows of the first module
+    tags:           [..] const string = []      // Tags that the compilation defines
+    runtime:        u32 = Swag.U32.Max          // Module that is the runtime
+    os:             Swag.TargetOs     = #os     // What the conditions of the sources see
+    arch:           Swag.TargetArch   = #arch
 }
 
 // Describes what surrounds a declaration.
@@ -403,32 +404,19 @@ impl ScopeTable
         return result
     }
 
-    // Returns the name of a declaration in the pages, once [[complete]] has read them all. The table keeps it.
-    //
-    // It is the complete name, but for what a declaration written in an `impl` holds.
+    // Returns the complete name of a declaration, once [[complete]] has read them all. The table keeps it.
     mtd const nameOf(id: DeclId)->string
     {
-        let owner = .ownerOf(id)
-        return owner ? .nameFrom(id, .startOf(owner)) : .nameFrom(id, .startOf(id))
+        let start = .starts[id]
+        return Swag.makeString(.texts.storage() + start, cast(u64, .starts[id + 1] - start))
     }
 
-    // Returns the name that a type has in the text of another one.
-    //
-    // It starts at the innermost `impl`, whose name is the last part of the name of its type.
-    mtd const scopedNameOf(id: DeclId)->string => .nameFrom(id, .startOf(id))
-
-    // Returns the name of the namespace of a declaration, empty when an `impl` holds its owner.
+    // Returns the name of the namespace of a declaration, or nothing outside of any.
     mtd const spaceNameOf(id: DeclId)->string
     {
-        let owner = .ownerOf(id)
-        var scan  = owner ? owner : id
+        var scan = id
         while scan and not .isIntrinsic(scan)
         {
-            if .decls[scan].isInBlock
-            {
-                return ""
-            }
-
             scan = .decls[scan].parent
             if .decls[scan].kind == .Namespace
             {
@@ -455,55 +443,46 @@ impl ScopeTable
         return .decls[parent].kind == .Namespace ? 0 : parent
     }
 
-    // Returns whether a walk through namespaces and bodies of types meets a declaration.
-    //
-    // The C++ compiler finds the declarations of the runtime and of the imported modules this way, and so
-    // misses what an `impl` holds, but for the functions of a struct.
-    mtd const isReached(id: DeclId)->bool
+    // Returns whether only the source of a declaration, or of one of its owners, can name it.
+    mtd const isPrivate(id: DeclId)->bool
     {
-        let decl  = ref .decls[id]
-        let isMtd = decl.kind == .Function and .decls[decl.parent].kind == .Struct
-        var scan  = isMtd ? decl.parent : id
-        while scan
+        var scan = id
+        while scan and .decls[scan].access != .Private
         {
-            if .decls[scan].isInBlock or .decls[scan].access == .Private
-            {
-                return false
-            }
-
             scan = .decls[scan].parent
         }
 
-        return true
+        return scan != 0
+    }
+
+    // Finds the declarations that the other modules can name, and the namespaces that hold some.
+    mtd const findPublic()->Array!{bool}
+    {
+        var result: #returntype
+        result.resize(.decls.count)
+        for i in 1 until cast(u32, .decls.count) where .decls[i].kind != .Namespace
+        {
+            var scan = i
+            while scan and (.decls[scan].kind == .Namespace ? .decls[scan].access != .Private : .decls[scan].access == .Public)
+            {
+                scan = .decls[scan].parent
+            }
+
+            scan = scan ? 0 : i
+            while scan and not result[scan]
+            {
+                result[scan] = true
+                scan         = .decls[scan].parent
+            }
+        }
+
+        return result
     }
 
     mtd const isType(id: DeclId)->bool
     {
         let kind = .decls[id].kind
         return id != 0 and (kind == .Struct or kind == .Interface or kind == .Enum or kind == .Alias)
-    }
-
-    // Returns whether a constant leaves only its value where it is named alone.
-    //
-    // The C++ compiler keeps the name of a constant only when another module could not read it.
-    mtd const isFolded(id: DeclId)->bool
-    {
-        if .decls[id].kind != .Constant or .decls[id].access != .Public
-        {
-            return false
-        }
-
-        var scan = id
-        while scan and not .decls[scan].isInBlock
-        {
-            scan = .decls[scan].parent
-            if scan and .decls[scan].kind != .Namespace
-            {
-                return false
-            }
-        }
-
-        return true
     }
 
     // Returns whether a scope is a generic type, or is in one.
@@ -551,25 +530,6 @@ private const GlobalModes: [16] GlobalMode = #run buildGlobalModes()
 
 private impl ScopeTable
 {
-    // Returns where the name of a declaration starts in its complete name.
-    mtd const startOf(id: DeclId)->u32
-    {
-        var scan = id
-        while scan and not .decls[scan].isInBlock
-        {
-            scan = .decls[scan].parent
-        }
-
-        let owner = .decls[scan].parent
-        return scan and owner ? .starts[owner + 1] - .starts[owner] - cast(u32, .names[.decls[owner].name].count) : 0
-    }
-
-    mtd const nameFrom(id: DeclId, first: u32)->string
-    {
-        let start = .starts[id] + first
-        return Swag.makeString(.texts.storage() + start, cast(u64, .starts[id + 1] - start))
-    }
-
     mtd intern(name: string)->NameId
     {
         if name.count == 0
@@ -898,9 +858,6 @@ private impl ScopeTable
             .collectType(node, ref inner, .Enum, Semantic.child(tree, node, Slot.EnumDecl.Name), false, Semantic.child(tree, node, Slot.EnumDecl.Body))
 
         case .TaggedUnionCase:
-
-            // The C++ compiler does not look for a comment before the case.
-            inner.root = 0
             .collect(Semantic.child(tree, node, Slot.TaggedUnionCase.Member), ref inner)
 
         case .AliasDecl:

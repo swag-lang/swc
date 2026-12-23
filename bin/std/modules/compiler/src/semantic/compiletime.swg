@@ -9,11 +9,17 @@ private const StepLimit = 500_000_000_s64
 // Instructions that it runs before the optimizer works on its code.
 private const ShortSteps = 2_000_000_s64
 
+// Bytes for the variables of an evaluation that needs more than the usual.
+private const LongStack = 64_u64 * 1024 * 1024
+
 // Instructions that all of those of a program can run.
 const TotalSteps = 4_000_000_000_s64
 
 // Bytes that the result of an evaluation can add to the module data.
 private const ResultLimit = 64_u64 * 1024 * 1024
+
+// Addresses that lead to the data given first to an evaluation that needs little of it.
+private const ShortDepth = 2_u32
 
 // Holds the part of the program that one evaluation runs.
 private struct Image
@@ -27,6 +33,7 @@ private struct Image
     size:     u64                      // Bytes of its data, with the result
     dataSize: u64                      // Bytes of the module data that belong to the program
     isPlain:  bool                     // The result holds no address of a function
+    isShort:  bool                     // It calls nothing by its address, and no host
     stopped:  Array!{bool}             // Tells the functions only the data refers to, which need one that is being written
 }
 
@@ -246,7 +253,12 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     image.module.functions.add(#move body.builder.target)
     body.builder.start("", .Void)
     let kind = program.types.storageKind(value.type)
-    image.isPlain = TypeTable.isNumeric(kind) or kind == .Bool or kind == .Rune or kind == .String or kind == .Enum
+    image.isPlain = TypeTable.isNumeric(kind) or
+                    kind == .Bool or
+                    kind == .Rune or
+                    kind == .String or
+                    kind == .Enum or
+                    isInfoPointer(program, value.type)
     if not gather(body, ref image, node)
     {
         return Operand.error()
@@ -261,14 +273,20 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
 
     image.place = moved
     image.size  = moved + record.size
-    takeModuleData(program, ref image)
+    takeModuleData(program, ref image, image.isShort ? ShortDepth : Swag.U32.Max)
     var interpreter: Interpreter
-    let data  = InterpreterData{program.module.data.toSlice(), image.size, image.reached.parts.toSlice()}
+    var data  = InterpreterData{program.module.data.toSlice(), image.size, image.reached.parts.toSlice()}
     let check = interpreter.loadParts(ref image.module, data)
     if not check.isValid()
     {
         // The code that uses a declaration already reported is not complete.
         return program.errors != 0 ? Operand.error() : body.unsupported(node, "this compile-time evaluation")
+    }
+
+    // Nothing can access what is left out.
+    for ref address in image.reached.far
+    {
+        deref cast(*u64, interpreter.dataAddress(address.offset)) = cast(u64, interpreter.dataAddress()) + address.target + FarAway
     }
 
     var memory: CompilerMemory
@@ -279,6 +297,34 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     interpreter.budget = Math.min(limit, ShortSteps)
     var result = interpreter.call(0, [])
     var used   = Math.min(limit, ShortSteps) - interpreter.budget
+    if image.isShort and (not result.isFinished() or kind == .String and isFar(ref interpreter, ref image))
+    {
+        // It can need what was left out.
+        takeModuleData(program, ref image, Swag.U32.Max)
+        data.parts = image.reached.parts.toSlice()
+        discard interpreter.loadParts(ref image.module, data)
+        memory.release()
+        interpreter.forbidMemory()
+        bindHosts(program, ref interpreter)
+        bindContext(program, ref interpreter, ref memory)
+        interpreter.budget = Math.min(limit, ShortSteps)
+        result = interpreter.call(0, [])
+        used   = Math.min(limit, ShortSteps) - interpreter.budget
+    }
+
+    if result.status == .StackOverflow
+    {
+        // A variable can be larger than what most evaluations need.
+        discard interpreter.loadParts(ref image.module, data, {stackSize: LongStack})
+        memory.release()
+        interpreter.forbidMemory()
+        bindHosts(program, ref interpreter)
+        bindContext(program, ref interpreter, ref memory)
+        interpreter.budget = Math.min(limit, ShortSteps)
+        result = interpreter.call(0, [])
+        used   += Math.min(limit, ShortSteps) - interpreter.budget
+    }
+
     if result.status == .OutOfBudget and limit > ShortSteps
     {
         // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again.
@@ -320,6 +366,12 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     return body.loadData(value.type, offset)
 }
 
+// Returns whether the address that starts the result is the one of something left out.
+private func isFar(interpreter: *Interpreter, image: *const Image)->bool
+{
+    return deref cast(*const u64, interpreter.dataAddress(image.place)) >= FarAway
+}
+
 // Gives the interpreter the functions of the host that compute at compile time.
 private func bindHosts(program: *const Program, interpreter: *Interpreter)
 {
@@ -340,6 +392,7 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
     var i       = 0_u64
     var needed  = Swag.U64.Max
     var isPlain = image.isPlain
+    var isShort = true
     var named: Array!{{function: u64, position: u64}}
     var known   = 0_u64
     while i < image.module.functions.count
@@ -348,6 +401,7 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
         {
             let inst = image.module.functions[i].code[j]
             isPlain = isPlain and inst.op != .CallIndirect
+            isShort = isShort and inst.op != .CallHost
             if i >= needed and inst.op == .GlobalAddress and usesTableInProgress(program, inst.imm)
             {
                 disable(ref image.module.functions[i])
@@ -428,6 +482,7 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
         }
     }
 
+    image.isShort = isShort and isPlain
     stopCallers(image)
     return true
 }
@@ -603,12 +658,15 @@ private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
 }
 
 // Gives an image the data that its functions reach, with the addresses that it holds.
-private func takeModuleData(program: *Program, image: *Image)
+//
+// It leaves out what is behind more than `depth` addresses.
+private func takeModuleData(program: *Program, image: *Image, depth: u32)
 {
+    image.module.relocations.clear()
     image.module.hosts       = program.module.hosts
     image.module.interpreted = program.module.interpreted
     image.dataSize           = program.module.data.count
-    reachData(program, ref image.reached, image.module.functions.toSlice(), image.sources.toSlice(), image.place)
+    reachData(program, ref image.reached, image.module.functions.toSlice(), image.sources.toSlice(), image.place, depth)
     image.reached.parts.add(IrVariable{image.place, image.size - image.place})
     for ref relocation in image.reached.addresses
     {
@@ -874,8 +932,9 @@ impl ResultReader
                 return true
             }
 
-            let offset = address - #wrap .start
-            if offset < .image.dataSize
+            let distance = address - #wrap .start
+            let offset   = distance & (FarAway - 1)
+            if offset < .image.dataSize and (distance == offset or .image.isShort and distance == offset + FarAway)
             {
                 .program.relocate(target, offset)
                 return true
@@ -907,11 +966,15 @@ impl ResultReader
             var place  = 0_u64
             if count != 0
             {
+                if size == 0 or count > .room / size
+                {
+                    return false
+                }
+
+                // The memory that the evaluation allocated goes away with it: what it holds is copied too.
                 let limit = .image.size
-                if size == 0 or
-                   offset > limit or
-                   count > (limit - offset) / size or
-                   count * size > .room
+                let isOwn = offset <= limit and count * size <= limit - offset
+                if not isOwn and not .run.isAllowed(address, count * size)
                 {
                     return false
                 }

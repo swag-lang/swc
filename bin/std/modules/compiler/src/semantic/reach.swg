@@ -18,7 +18,11 @@ struct ReachedData
 {
     parts:     Array!{IrVariable}       // Values
     addresses: Array!{IrRelocation}     // Addresses that they hold
+    far:       Array!{IrRelocation}     // Addresses that they hold of what is left out
 }
+
+// Added to the address of what is too far to be given to an evaluation, so that nothing can access it there.
+const FarAway = 1_u64 << 60
 
 impl DataMap
 {
@@ -77,19 +81,23 @@ impl DataMap
 // Finds the values of the module data that some functions refer to, those that these refer to, and so on.
 //
 // `sources` gives the function of the program that each one comes from, or `NoValue`. What is after `limit` is
-// not a value of the program.
-func reachData(program: *Program, reached: *ReachedData, functions: [..] const IrFunction, sources: [..] const u32, limit: u64)
+// not a value of the program. Past `depth` addresses, what they refer to is left out.
+func reachData(program: *Program, reached: *ReachedData, functions: [..] const IrFunction, sources: [..] const u32, limit: u64, depth = Swag.U32.Max)
 {
     let map = ref program.dataMap
     reached.parts.clear()
     reached.addresses.clear()
+    reached.far.clear()
     map.marks.resize(map.starts.count)
     map.search += 1
 
-    var waiting: Array!{u32}
+    var waiting, next: Array!{u32}
+    var rest = depth
     for ref function, i in functions
     {
+        // What compares the types that it knows needs all of them.
         let isSearch = sources[i] != NoValue and looksForTypes(program, program.owners[sources[i]])
+        rest = isSearch ? Swag.U32.Max : rest
         for ref inst in function.code where inst.op == .GlobalAddress and (inst.imm < limit or sources[i] != NoValue)
         {
             if not isSearch or not program.infos.types.contains(inst.imm)
@@ -106,13 +114,38 @@ func reachData(program: *Program, reached: *ReachedData, functions: [..] const I
         reach(program, ref waiting, place)
     }
 
-    while not waiting.isEmpty()
+    while not waiting.isEmpty() or not next.isEmpty()
     {
+        if waiting.isEmpty()
+        {
+            waiting = #move next
+            rest    -= 1
+        }
+
         let index = waiting.popBack()
         let start = map.starts[index]
         let end   = index + 1 < map.starts.count ? map.starts[index + 1] : program.module.data.count
         reached.parts.add(IrVariable{start, end - start})
-        readAddresses(program, reached, ref waiting, start, end)
+        readAddresses(program, reached, ref waiting, rest == Swag.U32.Max ? ref waiting : rest != 0 ? ref next : null, start, end)
+    }
+
+    if depth != Swag.U32.Max
+    {
+        var kept = 0_u64
+        for address in reached.addresses
+        {
+            if address.isFunction or map.marks[map.indexOf(address.target)] == map.search
+            {
+                reached.addresses[kept] = address
+                kept += 1
+            }
+            else
+            {
+                reached.far.add(address)
+            }
+        }
+
+        reached.addresses.resize(kept)
     }
 }
 
@@ -128,7 +161,8 @@ private func reach(program: *Program, waiting: *Array!{u32}, offset: u64)
     }
 }
 
-private func readAddresses(program: *Program, reached: *ReachedData, waiting: *Array!{u32}, start, end: u64)
+// Adds one value, then what its distances refer to to `waiting`, and what its addresses refer to to `next`.
+private func readAddresses(program: *Program, reached: *ReachedData, waiting: *Array!{u32}, next: maybe *Array!{u32}, start, end: u64)
 {
     let map  = ref program.dataMap
     var word = start / 8
@@ -148,9 +182,9 @@ private func readAddresses(program: *Program, reached: *ReachedData, waiting: *A
             if known != null
             {
                 reached.addresses.add(deref known)
-                if not known.isFunction
+                if next and not known.isFunction
                 {
-                    reach(program, waiting, known.target)
+                    reach(program, next, known.target)
                 }
 
                 break

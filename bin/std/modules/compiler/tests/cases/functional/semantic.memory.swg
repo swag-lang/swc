@@ -207,3 +207,49 @@
         """11:11 sema_err_cannot_cast_const: cannot cast from '[2] s32' to '[..] s32', because it would remove the 'const' qualifier"""
     expectMessages(source, expected)
 }
+
+// `with` opens no way to write what a struct received by value shows.
+#test
+{
+    let source =
+        """struct Item
+           {
+               v: s32
+           }
+           struct Group
+           {
+               y: [..] s32
+               p: *Item
+           }
+           func write(group: Group)
+           {
+               with group
+               {
+                   .y[0] = 5
+               }
+
+               with group.p
+               {
+                   .v = 5
+               }
+           }
+           func allowed(group: *Group)
+           {
+               with group.p
+               {
+                   .v = 5
+               }
+           }
+           #main
+           {
+               var a: [1] s32
+               var item: Item
+               var group = Group{a, ref item}
+               write(group)
+               allowed(ref group)
+           }"""
+    let expected =
+        """14:9 sema_err_assign_to_const: cannot modify read-only parameter 'group' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value
+           19:9 sema_err_assign_to_const: cannot modify read-only parameter 'group' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value"""
+    expectMessages(source, expected)
+}

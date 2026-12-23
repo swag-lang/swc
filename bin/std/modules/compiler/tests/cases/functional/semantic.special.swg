@@ -1409,3 +1409,32 @@
             Swag.print(d.a[0], d.a[1], d.a[2]) }"""
     expectOutput(source, "270")
 }
+
+// A literal with a suffix of its own waits for the overload that takes it.
+#test
+{
+    let source =
+        """struct Angle
+           {
+               radians: f32
+           }
+           impl Angle
+           {
+               #[Swag.ConstExpr, Swag.Implicit, Swag.Inline]
+               mtd opSetLiteral!{suffix: string}(value: f32)
+               {
+                   #static if suffix == "half"
+                   {
+                       .radians = value / 2
+                   }
+                   else
+                   {
+                       #error("unknown unit")
+                   }
+               }
+           }
+           func sweep(size: s32, first, last: Angle, rest = 1)->f32 => (first.radians + last.radians) * cast(f32, size * rest)
+           func sweep(size: s32, rest = 1)->f32 => sweep(size, -1.0_half, 5.0_half, rest)
+           #main { Swag.print(sweep(3), "\\n") }"""
+    expectOutput(source, "6.0\n")
+}

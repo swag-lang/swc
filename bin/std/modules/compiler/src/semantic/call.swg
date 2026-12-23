@@ -870,6 +870,9 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
         case .ConditionalExpr where choosesMembers(body, argument.node):
             break
 
+        case .SuffixLiteral, .UnaryExpr where ownSuffixOf(body, argument.node) != 0:
+            break
+
         case .ConditionalExpr where isLooseChoice(body, insideParens(body.tree(), argument.node)):
 
             // What it is given to decides the type of the literals.

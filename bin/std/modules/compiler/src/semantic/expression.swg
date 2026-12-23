@@ -728,7 +728,7 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
     let inner   = body.tree().slot(chain, 0)
     let tests   = body.absences.count
     body.destination = {}
-    var value = body.detach(settle(body, evaluate(body, inner, expected), inner))
+    var value   = body.detach(settle(body, evaluate(body, inner, expected), inner))
     var isWrong = value.isError()
     if not isWrong and value.kind != .Nothing and not value.isValue()
     {

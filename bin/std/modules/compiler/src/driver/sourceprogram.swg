@@ -508,7 +508,7 @@ impl SourceProgram
         }
 
         let choices = ProgramOptions{
-            lowering: {safety: .safety(artifact == .Test), hasTests: artifact == .Test, isDevmode: .options.configuration != .Release, modules: .modules.toSlice()},
+            lowering: {safety: .safety(artifact == .Test), hasTests: artifact == .Test, isDevmode: .options.configuration != .Release, configuration: configurationName(.options.configuration), modules: .modules.toSlice()},
             level: levelOf(.options.configuration),
             exports: exports.toSlice(),
             hasDebugInfo: .options.configuration == .DevMode,

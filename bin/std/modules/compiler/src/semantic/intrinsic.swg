@@ -67,8 +67,42 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .MakeSlice, .MakeString:   return lowerView(body, kind, node, list, ref values)
     case .MemCpy, .MemSet, .MemCmp: return lowerMemory(body, kind, node, list, ref values)
     case .Rol, .Ror, .CountOnes, .TrailingZeros, .LeadingZeros, .ByteSwap: return lowerBits(body, kind, node, list, ref values)
-    default: return body.unsupported(node, "this intrinsic")
+    case .MulWide:                  return lowerMulWide(body, node, list, ref values)
+    default:                        return body.unsupported(node, "this intrinsic")
     }
+}
+
+// Multiplies two 64-bit integers and adds up to two others, and gives the 128 bits of the result.
+private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+{
+    if body.isConstant
+    {
+        return body.reject(.SemaErrExprNotConst, node)
+    }
+
+    var arguments: Array!{Operand}
+    var isWrong = false
+    let last    = values.count - 1
+    for i in last
+    {
+        arguments.add(convert(body, values[i], Native.U64, list[i]))
+        isWrong = isWrong or arguments.back().isError()
+    }
+
+    let target = body.program.types.pointerTo(Native.U64)
+    let high   = convert(body, values[last], target, list[last])
+    if isWrong or high.isError()
+    {
+        return Operand.error()
+    }
+
+    while arguments.count < 4
+    {
+        arguments.add(Operand.constant(Native.U64, 0))
+    }
+
+    arguments.add(high)
+    return callLibrary(body, "multiplyWide", arguments.toSlice(), node)
 }
 
 private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequired: bool)->Operand
@@ -297,30 +331,73 @@ private func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: 
     var result: f64
     switch kind
     {
-    case .Sqrt:   result = isShort ? cast(f64, Swag.sqrt(cast(f32, x))) : Swag.sqrt(x)
-    case .MulAdd: result = isShort
-                           ? cast(f64, cast(f32, x) * cast(f32, y) + cast(f32, z))
-                           : x * y + z
-    case .Floor:  result = Swag.floor(x)
-    case .Ceil:   result = Swag.ceil(x)
-    case .Round:  result = Swag.round(x)
-    case .Trunc:  result = Swag.trunc(x)
-    case .Pow:    result = Swag.pow(x, y)
-    case .Sin:    result = Swag.sin(x)
-    case .Cos:    result = Swag.cos(x)
-    case .Tan:    result = Swag.tan(x)
-    case .ASin:   result = Swag.asin(x)
-    case .ACos:   result = Swag.acos(x)
-    case .ATan:   result = Swag.atan(x)
-    case .ATan2:  result = Swag.atan2(x, y)
-    case .Sinh:   result = Swag.sinh(x)
-    case .Cosh:   result = Swag.cosh(x)
-    case .Tanh:   result = Swag.tanh(x)
-    case .Exp:    result = Swag.exp(x)
-    case .Exp2:   result = Swag.exp2(x)
-    case .Log:    result = Swag.log(x)
-    case .Log2:   result = Swag.log2(x)
-    default:      result = Swag.log10(x)
+    case .Sqrt:
+        result = isShort ? cast(f64, Swag.sqrt(cast(f32, x))) : Swag.sqrt(x)
+
+    case .MulAdd:
+        result = isShort
+                 ? cast(f64, cast(f32, x) * cast(f32, y) + cast(f32, z))
+                 : x * y + z
+
+    case .Floor:
+        result = Swag.floor(x)
+
+    case .Ceil:
+        result = Swag.ceil(x)
+
+    case .Round:
+        result = Swag.round(x)
+
+    case .Trunc:
+        result = Swag.trunc(x)
+
+    case .Pow:
+        result = Swag.pow(x, y)
+
+    case .Sin:
+        result = Swag.sin(x)
+
+    case .Cos:
+        result = Swag.cos(x)
+
+    case .Tan:
+        result = Swag.tan(x)
+
+    case .ASin:
+        result = Swag.asin(x)
+
+    case .ACos:
+        result = Swag.acos(x)
+
+    case .ATan:
+        result = Swag.atan(x)
+
+    case .ATan2:
+        result = Swag.atan2(x, y)
+
+    case .Sinh:
+        result = Swag.sinh(x)
+
+    case .Cosh:
+        result = Swag.cosh(x)
+
+    case .Tanh:
+        result = Swag.tanh(x)
+
+    case .Exp:
+        result = Swag.exp(x)
+
+    case .Exp2:
+        result = Swag.exp2(x)
+
+    case .Log:
+        result = Swag.log(x)
+
+    case .Log2:
+        result = Swag.log2(x)
+
+    default:
+        result = Swag.log10(x)
     }
 
     return isShort ? cast(f64, cast(f32, result)) : result

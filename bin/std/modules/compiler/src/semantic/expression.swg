@@ -120,6 +120,9 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     case .FunctionExpr:
         return evaluateLambda(body, node, expected)
 
+    case .IsTypeExpr:
+        return evaluateIs(body, node)
+
     case .BuiltinType, .NamedType, .QualifiedType, .ValuePointerType, .BlockPointerType,
          .SliceType, .ArrayType, .TupleType, .LambdaType, .CompilerTypeExpr, .AnonymousStructDecl:
         let type = resolveType(body, node)
@@ -331,7 +334,9 @@ private func evaluateMember(body: *Body, node: NodeId)->Operand
     let subject = tree.child(node, Slot.MemberAccessExpr.Left)
     let name    = tree.child(node, Slot.MemberAccessExpr.Name)
     let local   = tree.kindOf(subject) == .Identifier ? body.findLocal(body.nameOf(subject)) : 0_u32
-    if local != 0 and body.locals[local - 1].isUnset and TypeTable.isAggregate(body.kindOf(body.locals[local - 1].value.type))
+    if local != 0 and
+       body.locals[local - 1].isUnset and
+       TypeTable.isAggregate(body.kindOf(body.locals[local - 1].value.type))
     {
         let value = memberOf(body, useLocal(body, local), name, node)
         return requireAssigned(body, local, body.nameOf(name), node) ? value : Operand.error()
@@ -1119,6 +1124,20 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
         return Operand.error()
     }
 
+    let types      = ref body.program.types
+    let isDynamic  = body.kindOf(value.type) == .Any and body.kindOf(type) != .Any
+    let isPresence = types.allowsNull(value.type) and
+                     value.isValue() and
+                     value.kind != .Constant and
+                     not (value.flags & .Checked) and
+                     body.kindOf(type) == body.kindOf(value.type) and
+                     not types.allowsNull(type) and
+                     (body.acceptsFailure or body.propagates)
+    if modifiers == 0 and (isDynamic or isPresence)
+    {
+        return castDynamic(body, value, type, node)
+    }
+
     body.locate(node)
     var result = convert(body, value, type, node, {
         role: .Explicit,
@@ -1139,7 +1158,7 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
     let operator = body.operatorOf(node)
     if operator != .SymBang and operator != .KwdUnwrap
     {
-        return body.unsupported(node, "error handling")
+        return evaluateGuarded(body, node, expected)
     }
 
     let value = evaluateValue(body, tree.child(node, Slot.ErrorManagementExpr.Value), expected)
@@ -1204,10 +1223,11 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
 
     if value.kind == .Constant
     {
-        let type = types.withoutFlags(value.type, .Maybe)
-        let other = evaluateValue(body, right, type)
+        let type      = types.withoutFlags(value.type, .Maybe)
+        let other     = evaluateValue(body, right, type)
         let isMissing = other.type == Native.Null or
-                        types.allowsNull(other.type) and not (other.flags & .Checked)
+                        types.allowsNull(other.type) and
+                        not (other.flags & .Checked)
         return convert(body, other, isMissing ? value.type : type, right)
     }
 
@@ -1234,8 +1254,11 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
     let facts = saveFacts(body)
     let other = evaluateValue(body, right, plain)
     mergeFacts(body, ref facts)
-    let isNullable = types.allowsNull(value.type) and not other.isError() and types.allowsNull(other.type) and not (other.flags & .Checked)
-    let type       = isNullable ? value.type : plain
+    let isNullable = types.allowsNull(value.type) and
+                     not other.isError() and
+                     types.allowsNull(other.type) and
+                     not (other.flags & .Checked)
+    let type = isNullable ? value.type : plain
     body.store(result, convert(body, other, type, right))
     builder.begin(after)
     var output = result
@@ -1495,7 +1518,8 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     case .CompilerOffsetOf:
         return offsetOf(body, argument)
 
-    default: return body.unsupported(node, "this compiler instruction")
+    default:
+        return body.unsupported(node, "this compiler instruction")
     }
 
     if word == .CompilerNameOf

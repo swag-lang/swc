@@ -193,6 +193,10 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
                       TypeTable.isNumeric(types.kindOf(result.element))
         return source.element == result.element ? plan(.Retype) : isWider ? plan(.Elements) : refuse()
 
+    case .Any:
+        let isKept = source.kind == .Any and (result.flags & .Const or not (source.flags & .Const))
+        return isKept ? plan(.Retype) : refuse()
+
     default:
         return refuse()
     }
@@ -211,7 +215,9 @@ private func planToFields(program: *const Program, value: Operand, target: TypeI
         // A pointer is never taken for a value here: it would hide a missing `deref`.
         let layout = types.structOf(target)
         if layout.fieldCount != 1 or
-           context.role == .Argument or TypeTable.isAddress(source.kind) and source.element == target
+           context.role == .Argument or
+           TypeTable.isAddress(source.kind) and
+           source.element == target
         {
             return refuse()
         }
@@ -457,7 +463,9 @@ private func planToPointer(program: *const Program, value: Operand, target: Type
             }
         }
 
-        return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
+        // The elements of an array tell by themselves that they are read-only.
+        let isArray = program.types.get(result.element).flags & .Const
+        return source.flags & .Const and isWritable and not isArray ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
     }
 
     if source.kind == .Array
@@ -511,7 +519,7 @@ private func pointsAlike(program: *const Program, source, target: TypeId)->bool
 }
 
 // Finds where a struct holds a `base` lent with `using`, directly or through another one.
-private func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth = 0)->bool
+func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth = 0)->bool
 {
     if program.types.kindOf(type) != .Struct or program.types.kindOf(base) != .Struct or depth > 16
     {
@@ -602,7 +610,7 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         return value
     }
 
-    let source  = body.typeOf(value.type)
+    let source = body.typeOf(value.type)
     if TypeTable.isAddress(source.kind)
     {
         // A pointer to a struct can be used as a pointer to what the struct lends.
@@ -1029,12 +1037,12 @@ private func wrapValue(body: *Body, value: Operand, target: TypeId, node: NodeId
 // Makes a struct from the fields of another one that have the same names.
 private func convertFields(body: *Body, value: Operand, target: TypeId, node: NodeId)->Operand
 {
-    let program = body.program
-    let source  = deref program.types.structOf(value.type)
-    let layout  = deref program.types.structOf(target)
-    let isKnown = value.kind == .Data
-    let record  = deref body.typeOf(target)
-    let offset  = isKnown ? program.addData(record.size, record.align) : 0_u64
+    let program        = body.program
+    let source         = deref program.types.structOf(value.type)
+    let layout         = deref program.types.structOf(target)
+    let isKnown        = value.kind == .Data
+    let record         = deref body.typeOf(target)
+    let offset         = isKnown ? program.addData(record.size, record.align) : 0_u64
     var place: Operand = isKnown ? Operand.data(target, offset) : body.addStorage(target)
     for i in layout.fieldCount
     {
@@ -1068,18 +1076,18 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
 // Copies an array with every element in a wider type.
 private func convertElements(body: *Body, value: Operand, target: TypeId)->Operand
 {
-    let source  = deref body.typeOf(value.type)
-    let result  = deref body.typeOf(target)
-    let size    = body.sizeOf(source.element)
-    let newSize = body.sizeOf(result.element)
-    let isKnown = value.kind == .Data
-    let offset  = isKnown ? body.program.addData(result.size, result.align) : 0_u64
+    let source         = deref body.typeOf(value.type)
+    let result         = deref body.typeOf(target)
+    let size           = body.sizeOf(source.element)
+    let newSize        = body.sizeOf(result.element)
+    let isKnown        = value.kind == .Data
+    let offset         = isKnown ? body.program.addData(result.size, result.align) : 0_u64
     var place: Operand = isKnown ? Operand.data(target, offset) : body.addStorage(target)
     for i in source.count
     {
-        let item  = isKnown
-                    ? body.loadData(source.element, value.bits + i * size)
-                    : Operand.place(source.element, value.first, value.bits + i * size)
+        let item = isKnown
+                   ? body.loadData(source.element, value.bits + i * size)
+                   : Operand.place(source.element, value.first, value.bits + i * size)
         let wider = convert(body, item, result.element, 0, {role: .Explicit})
         if isKnown
         {

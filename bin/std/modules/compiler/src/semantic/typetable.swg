@@ -28,6 +28,7 @@ enum TypeKind: u8
     FloatLiteral         // A float constant that still adapts to its context
     String               // `string`, an address and a byte count
     Null                 // The type of `null`
+    Any                  // `any`, the address of a value and a word that tells its type
     Pointer              // `*T`
     BlockPointer         // `[*] T`
     Slice                // `[..] T`, an address and a count
@@ -60,7 +61,8 @@ namespace Native
     const FloatLiteral     = 16_u32
     const String           = 17_u32
     const Null             = 18_u32
-    const MaybeString      = 19_u32
+    const Any              = 19_u32
+    const MaybeString      = 20_u32
 }
 
 // States what is particular to a type.
@@ -79,15 +81,15 @@ enum TypeFlags: u8
 // Holds one type.
 struct TypeRecord
 {
-    kind:    TypeKind      // Family
-    flags:   TypeFlags     // Particularities
-    align:   u16           // Alignment in bytes
-    element: TypeId        // Pointed type, element type, underlying type or return type
-    index:   u32           // Place of the struct or of the enum in its table, of the parameters, or enum that indexes an array
-    size:    u64           // Size in bytes
-    count:   u64           // Number of elements, of parameters or of record fields
-    strict:  u32           // Declaration of the strict alias that makes the type distinct, or zero
-    strictName: NameId     // Its name
+    kind:       TypeKind      // Family
+    flags:      TypeFlags     // Particularities
+    align:      u16           // Alignment in bytes
+    element:    TypeId        // Pointed type, element type, underlying type or return type
+    index:      u32           // Place of the struct or of the enum in its table, of the parameters, or enum that indexes an array
+    size:       u64           // Size in bytes
+    count:      u64           // Number of elements, of parameters or of record fields
+    strict:     u32           // Declaration of the strict alias that makes the type distinct, or zero
+    strictName: NameId        // Its name
 }
 
 // Holds one field of a struct.
@@ -173,7 +175,7 @@ private struct NativeType
 // Number of elements of an array type written `[?]`, until its initial value tells it.
 const OpenCount = Swag.U64.Max
 
-private const NativeTypes: [19] NativeType =
+private const NativeTypes: [20] NativeType =
     [
         {.Invalid,          0,  1},
         {.Void,             0,  1},
@@ -193,12 +195,13 @@ private const NativeTypes: [19] NativeType =
         {.IntegerLiteral,   8,  8},
         {.FloatLiteral,     8,  8},
         {.String,           16, 8},
-        {.Null,             8,  8}]
+        {.Null,             8,  8},
+        {.Any,              16, 8}]
 
-private const NativeNames: [19] string =
+private const NativeNames: [20] string =
     [
         "<error>", "void", "bool", "rune", "s8", "s16", "s32", "s64", "u8", "u16", "u32", "u64", "f32",
-        "f64", "rune", "integer", "float", "string", "null"]
+        "f64", "rune", "integer", "float", "string", "null", "any"]
 
 impl TypeTable
 {
@@ -446,11 +449,20 @@ impl TypeTable
         record.strictName = 0
         switch record.kind
         {
-        case .Struct: return .structs[record.index].type
-        case .Enum:   return .enums[record.index].type
-        case .String: return record.flags & .Maybe ? Native.MaybeString : Native.String
+        case .Struct:
+            return .structs[record.index].type
+
+        case .Enum:
+            return .enums[record.index].type
+
+        case .String:
+            return record.flags & .Maybe ? Native.MaybeString : Native.String
+
+        case .Any:
+            return record.flags == .Zero ? Native.Any : .search(ref record)
 
         case .Pointer, .BlockPointer, .Slice, .Array, .Record, .Function:
+
             // It was made with the strict one.
             return .search(ref record)
 
@@ -480,6 +492,11 @@ impl TypeTable
             return record.flags & .Maybe ? Native.MaybeString : Native.String
         }
 
+        if record.kind == .Any and record.flags == .Zero
+        {
+            return Native.Any
+        }
+
         return .intern(record)
     }
 
@@ -501,7 +518,7 @@ impl TypeTable
         func isNumeric(kind: TypeKind)->bool => kind >= .Rune and kind <= .FloatLiteral
 
         // Returns whether a kind is stored as an address and a count.
-        func isPair(kind: TypeKind)->bool => kind == .String or kind == .Slice
+        func isPair(kind: TypeKind)->bool => kind == .String or kind == .Slice or kind == .Any
 
         // Returns whether a kind lives in memory rather than in values.
         func isAggregate(kind: TypeKind)->bool => kind >= .Array and kind <= .Record
@@ -588,6 +605,10 @@ impl TypeTable
 
         case .Function:
             .appendFunction(text, type, names)
+            return
+
+        case .Any:
+            text.append(record.flags & .Const ? "const any" : "any")
             return
 
         default:
@@ -749,7 +770,10 @@ impl TypeTable
 
     private mtd const isSame(left, right: *const TypeRecord)->bool
     {
-        if left.strict != right.strict or left.kind != right.kind or left.flags != right.flags or left.count != right.count
+        if left.strict != right.strict or
+           left.kind != right.kind or
+           left.flags != right.flags or
+           left.count != right.count
         {
             return false
         }

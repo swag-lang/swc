@@ -23,20 +23,20 @@ enum SymbolKind: u8
 // Holds one declaration that can be referred to by name.
 struct Symbol
 {
-    kind:      SymbolKind       // What it is
-    state:     ResolveState     // Whether `type` and `value` are known
+    kind:       SymbolKind       // What it is
+    state:      ResolveState     // Whether `type` and `value` are known
     isPrivate:  bool             // Visible from its own source only
     hasUsing:   bool             // Another scope lends it its names
     attributes: Attributes       // What its attributes change
-    name:      NameId           // Name
-    parent:    SymbolId         // Scope that holds it
-    next:      SymbolId         // Next declaration of the same name in the same scope
-    unit:      u32              // Source that declares it
-    node:      NodeId           // Declaration, or zero
-    token:     TokenId          // Name in the source
-    type:      TypeId           // Type it names, or type of its value
-    index:     u32              // Function record of a function
-    value:     Operand          // Value of a constant, or place of a global in the module data
+    name:       NameId           // Name
+    parent:     SymbolId         // Scope that holds it
+    next:       SymbolId         // Next declaration of the same name in the same scope
+    unit:       u32              // Source that declares it
+    node:       NodeId           // Declaration, or zero
+    token:      TokenId          // Name in the source
+    type:       TypeId           // Type it names, or type of its value
+    index:      u32              // Function record of a function
+    value:      Operand          // Value of a constant, or place of a global in the module data
 }
 
 // Names the roles a function can have.
@@ -49,19 +49,20 @@ enum FunctionKind: u8
     Run        // `#run`
     Init       // `#init`
     Drop       // `#drop`
+    View       // Written by the compiler: finds a value of the type `receiver` in an `any`
     Equal      // Written by the compiler: tells whether two values of the type `receiver` are equal
 }
 
 // Holds one parameter.
 struct Parameter
 {
-    name:    NameId      // Name, or zero when it is unnamed
-    token:   TokenId     // Name in the source
-    type:    TypeId      // Type
-    init:    NodeId      // Default value, or zero
-    isMe:    bool        // The receiver of a method
-    isVariadic: bool     // Holds every remaining argument
-    isConst: bool        // The receiver cannot be written
+    name:       NameId      // Name, or zero when it is unnamed
+    token:      TokenId     // Name in the source
+    type:       TypeId      // Type
+    init:       NodeId      // Default value, or zero
+    isMe:       bool        // The receiver of a method
+    isVariadic: bool        // Holds every remaining argument
+    isConst:    bool        // The receiver cannot be written
 }
 
 // Holds one function, with a body or provided by the host.
@@ -72,6 +73,7 @@ struct FunctionInfo
     bodyState:      ResolveState     // Whether the body was lowered
     isMethod:       bool             // Has a receiver
     isInferred:     bool             // Its return type is the type of its body
+    isFallible:     bool             // Declared with `fail`
     symbol:         SymbolId         // Name, or zero
     container:      SymbolId         // Scope its body looks names up in
     unit:           u32              // Source that holds it

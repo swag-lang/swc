@@ -40,12 +40,11 @@ in the `compiler.*` files.
 
 ### std.compiler.004 — Measure semantic coverage against the language suite
 
-- Evidence: a throwaway program lowered each of the 2015 sources of `bin/unittests/sema`, `jit` and
-  `native` alone, then ran it in the interpreter and as optimized machine code. 365 passed with the
-  612 tests they hold, none gave a wrong result, and 1650 were refused. The first causes are attributes, `using`,
-  generics, interfaces, functions that can fail and ownership hooks. About 130 were refused with an
-  ordinary error, most often because `ref` of an array does not become a `[*]` pointer. The sources of
-  `bin/unittests/errors` were not measured.
+- Evidence: a throwaway program lowered each source of `bin/unittests/sema`, `jit` and `native` that
+  expects no diagnostic alone, then ran it in the interpreter and as optimized machine code. Of 1976
+  sources, 776 passed with the 1599 tests they hold, none gave a wrong result, and 1200 were refused.
+  The first causes are generics, compile-time execution, type information, interfaces, ownership hooks
+  and macros. The sources of `bin/unittests/errors` were not measured.
 - Next: write the tool that runs the pass on each of these sources and prints one line per file:
   passed, refused with the first unsupported construct, or wrong. Commit no list of exceptions; the
   output is the measure.

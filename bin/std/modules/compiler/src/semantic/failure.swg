@@ -1,0 +1,764 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Bytes that a kept error has for its value. A larger one is refused.
+private const ErrorCapacity = 240_u64
+
+// Offset of the value in `Swag.Error`, after the word that tells its type.
+private const ErrorContent = 16_u64
+
+// Holds where a failure goes while an expression or a block that handles it is lowered.
+struct ErrorTarget
+{
+    state:     IrValue     // Address of the `Swag.Error` that receives the error
+    onFail:    u32         // Block that handles it
+    defers:    u64         // Number of `defer` statements active outside
+    isAssumed: bool        // The failure is impossible, and never tested
+}
+
+// Holds the parts of an expression or a statement that handles errors.
+private struct Guard
+{
+    word:    TokenKind     // `try`, `catch`, `expect` or `assume`
+    operand: NodeId        // What can fail
+    capture: NodeId        // Variable that keeps the error, or zero
+    handler: NodeId        // What runs on failure, or zero
+    name:    TokenId       // Name given to the error, or `NoToken`
+}
+
+// ------------------------------------------------------------------------------------------------
+// Where a failure goes
+
+// Returns whether an error can leave the current position.
+private func canPropagate(body: *Body)->bool
+{
+    if body.errors.count != 0
+    {
+        return true
+    }
+
+    return body.function != NoValue and (body.errorAddress != NoValue or isProgramEntry(body))
+}
+
+// Returns whether an error that leaves the function ends the program.
+private func isProgramEntry(body: *Body)->bool
+{
+    let kind = body.program.function(body.function).kind
+    return kind == .Main or kind == .Init or kind == .Drop
+}
+
+private func rejectOutside(body: *Body, id: DiagnosticId, node: NodeId)->Operand
+{
+    let program = body.program
+    let info    = deref program.function(body.function)
+    if info.kind != .Normal
+    {
+        let what = program.tokenText(info.unit, program.treeOf(info.unit).node(info.node).token)
+        body.report(id, node, {"what", what})
+        program.reportToken(info.unit, .SemaNoteFunctionDeclaredHere, program.treeOf(info.unit).node(info.node).token, {"what", what})
+        return Operand.error()
+    }
+
+    body.report(id, node)
+    noteFunction(body, info)
+    return Operand.error()
+}
+
+private func noteFunction(body: *Body, info: FunctionInfo)
+{
+    let symbol = deref ref body.program.symbols[info.symbol]
+    if symbol.unit == body.unit
+    {
+        body.program.reportToken(symbol.unit, .SemaNoteFunctionDeclaredHere, symbol.token, {"sym", body.program.names.get(symbol.name)})
+    }
+}
+
+// Reports a call that can fail and says nothing about it.
+func requireHandler(body: *Body, info: FunctionInfo, node: NodeId)->bool
+{
+    if body.acceptsFailure or body.propagates
+    {
+        return true
+    }
+
+    body.report(.SemaErrFallibleCallRequiresHandler, node, {"sym", body.program.names.get(body.program.symbols[info.symbol].name)})
+    noteFunction(body, info)
+    return false
+}
+
+// Returns the address where a call that can fail writes its error.
+func errorState(body: *Body)->IrValue
+{
+    // A `defer` can run because of an error, which only one of its own replaces.
+    let isInside = body.isDeferring and body.errors.count == body.errorStart
+    return isInside ? newErrorState(body) : outerState(body)
+}
+
+// Returns the address of the error that leaves the current position.
+private func outerState(body: *Body)->IrValue
+{
+    if body.errors.count != 0
+    {
+        return body.errors.back().state
+    }
+
+    // Nothing handles the error of an entry point, whose program stops.
+    return body.errorAddress != NoValue ? body.errorAddress : newErrorState(body)
+}
+
+private func newErrorState(body: *Body)->IrValue
+{
+    let state = body.builder.addSlot(ErrorContent + ErrorCapacity, 16)
+    body.builder.store(.I64, state, 0, body.builder.constant(.I64, 0))
+    return state
+}
+
+// Leaves to what handles errors when the call that just ended has failed.
+func propagateFailure(body: *Body, state: IrValue)
+{
+    body.failures += 1
+    let isInside = body.errors.count != 0
+    if isInside and body.errors.back().isAssumed
+    {
+        return
+    }
+
+    let builder = ref body.builder
+    let failed  = builder.addBlock()
+    let passed  = builder.addBlock()
+    let kind    = builder.load(.I64, state)
+    builder.branch(builder.compare(.Ne, .I64, kind, builder.constant(.I64, 0)), failed, passed)
+    builder.begin(failed)
+    if body.isDeferring and body.errors.count == body.errorStart
+    {
+        builder.copyMemory(outerState(body), 0, state, 0, ErrorContent + ErrorCapacity)
+    }
+
+    leaveFailed(body)
+    builder.begin(passed)
+}
+
+// Goes to what handles the error already written in the current state.
+private func leaveFailed(body: *Body)
+{
+    let builder = ref body.builder
+    if body.errors.count != 0
+    {
+        let target = body.errors.back()
+        runDefers(body, target.defers, false, true)
+        builder.jump(target.onFail)
+        return
+    }
+
+    runDefers(body, 0, false, true)
+    if builder.isDead
+    {
+        return
+    }
+
+    if body.errorAddress == NoValue
+    {
+        builder.trap(.Assert)
+        return
+    }
+
+    // The caller never reads the result of a call that failed.
+    let type = builder.target.returnType
+    builder.leave(type == .Void ? NoValue : builder.constant(type, 0))
+}
+
+// ------------------------------------------------------------------------------------------------
+// Raising
+
+// Leaves the function, or the block that handles errors, with an error.
+func lowerFail(body: *Body, node: NodeId)
+{
+    let program   = body.program
+    let valueNode = body.tree().child(node, Slot.FailExpr.Value)
+    let value     = settle(body, evaluateValue(body, valueNode), valueNode)
+    if value.isError()
+    {
+        body.failures       += 1
+        body.builder.isDead = true
+        return
+    }
+
+    if not canPropagate(body)
+    {
+        discard rejectOutside(body, .SemaErrFailOutsideFallibleContext, node)
+        body.builder.isDead = true
+        return
+    }
+
+    body.failures += 1
+    body.locate(node)
+    let state = outerState(body)
+    if body.kindOf(value.type) == .Any
+    {
+        let place = Operand.value(program.types.pointerTo(errorType(program)), state)
+        discard callLibrary(body, "keepError", [place, value], node)
+    }
+    else
+    {
+        let record = body.typeOf(value.type)
+        if record.size > ErrorCapacity or record.align > ErrorContent
+        {
+            discard body.unsupported(valueNode, "an error value of this size")
+            return
+        }
+
+        if value.type == Native.Null
+        {
+            discard body.unsupported(valueNode, "this error value")
+            return
+        }
+
+        body.store(Operand.place(value.type, state, ErrorContent), value)
+        body.builder.store(.I64, state, 0, body.builder.constant(.I64, typeWord(program, value.type)))
+    }
+
+    leaveFailed(body)
+}
+
+// Returns the type `Swag.Error`.
+private func errorType(program: *Program)->TypeId => libraryType(program, "Error")
+
+// Returns a type the compiler declares in the `Swag` namespace.
+private func libraryType(program: *Program, name: string)->TypeId
+{
+    let space = program.find(RootSymbol, program.names.intern("Swag"))
+    let id    = program.find(space, program.names.intern(name))
+    resolveSymbol(program, id)
+    completeType(program, program.symbols[id].type)
+    return program.symbols[id].type
+}
+
+// Calls a function the compiler declares in the `Swag` namespace.
+func callLibrary(body: *Body, name: string, values: [..] const Operand, node: NodeId)->Operand
+{
+    let program = body.program
+    let space   = program.find(RootSymbol, program.names.intern("Swag"))
+    let index   = program.symbols[program.find(space, program.names.intern(name))].index
+    resolveSignature(program, index)
+    return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
+}
+
+// ------------------------------------------------------------------------------------------------
+// Handling
+
+// Evaluates `try`, `catch`, `expect` or `assume` applied to an expression.
+func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
+{
+    let tree        = body.tree()
+    let isDiscarded = body.isDiscarding
+    body.isDiscarding = false
+    let guard = Guard{
+        word: body.operatorOf(node),
+        operand: tree.child(node, Slot.ErrorManagementExpr.Value),
+        capture: tree.child(node, Slot.ErrorManagementExpr.Capture),
+        handler: tree.child(node, Slot.ErrorManagementExpr.Handler),
+        name: tree.child(node, Slot.ErrorManagementExpr.ErrorName)}
+    if guard.word == .KwdTry
+    {
+        return evaluateTry(body, guard, node, expected)
+    }
+
+    let builder  = ref body.builder
+    let facts    = saveFacts(body)
+    let failures = body.failures
+    let onFail   = builder.addBlock()
+    let after    = builder.addBlock()
+    let state    = enterGuard(body, guard, onFail)
+    let accepted = body.acceptsFailure
+    let assumed  = body.isAssuming
+    body.acceptsFailure = true
+    body.isAssuming     = guard.word == .KwdAssume
+    var value = evaluate(body, guard.operand, expected)
+    if value.isValue()
+    {
+        value = body.detach(settle(body, value, guard.operand))
+    }
+    else if value.kind != .Nothing and not value.isError()
+    {
+        value = rejectNonValue(body, value, guard.operand)
+    }
+
+    body.acceptsFailure = accepted
+    body.isAssuming     = assumed
+    body.errors.removeBack()
+    let hasFailure = body.failures != failures
+    body.failures = failures
+    var isWrong = value.isError()
+    if not isWrong and not hasFailure
+    {
+        body.report(.SemaErrErrorMgmtOperandNotFallible, node, {"tok", body.program.tokenText(body.unit, tree.node(node).token)})
+        isWrong = true
+    }
+
+    let isFallback = guard.handler != 0 and tree.kindOf(guard.handler) != .EmbeddedBlock
+    var result     = value
+    if isFallback and value.isValue()
+    {
+        result = body.isAggregate(value.type) ? body.addStorage(value.type) : newRegister(body, value.type)
+        body.store(result, value)
+    }
+
+    let slot = cast(u32, builder.target.slots.count)
+    builder.jump(after)
+    let passed = saveFacts(body)
+    restoreFacts(body, ref facts)
+    forgetChanged(body, guard.operand)
+    builder.begin(onFail)
+    if guard.word != .KwdCatch
+    {
+        body.locate(node)
+        builder.trap(.Assert)
+        restoreFacts(body, ref passed)
+        builder.begin(after)
+        return isWrong ? Operand.error() : value
+    }
+
+    let mark = openScope(body)
+    bindError(body, guard.name, state)
+    if isFallback
+    {
+        if value.kind == .Nothing and not isWrong
+        {
+            body.report(.SemaErrCatchFallbackWithoutResult, guard.handler)
+            isWrong = true
+        }
+
+        if result.kind == .Place and not isWrong
+        {
+            // This path does not run the instruction that computed the address in the other one.
+            builder.emit({op: .SlotAddress, type: .I64, dst: result.first, a: slot - 1, b: NoValue})
+        }
+
+        var other = evaluateValue(body, guard.handler, value.isValue() ? value.type : 0)
+        other   = isWrong ? other : convert(body, other, value.type, guard.handler)
+        isWrong = isWrong or other.isError()
+        if not isWrong
+        {
+            body.store(result, other)
+        }
+    }
+    else if guard.handler != 0
+    {
+        lowerStatement(body, guard.handler)
+        if value.isValue() and not builder.isDead and not isDiscarded and not isWrong
+        {
+            body.report(.SemaErrCatchHandlerNeedsExit, guard.handler)
+            isWrong = true
+        }
+    }
+    else if value.isValue() and not isDiscarded and not isWrong
+    {
+        discard body.rejectToken(.SemaErrCatchValueNeedsFallback, node, {"type", body.program.typeName(value.type)})
+        isWrong = true
+    }
+
+    closeScope(body, mark)
+    joinPaths(body, after, passed)
+    return isWrong ? Operand.error() : result
+}
+
+private func evaluateTry(body: *Body, guard: Guard, node: NodeId, expected: TypeId)->Operand
+{
+    let failures = body.failures
+    let accepted = body.acceptsFailure
+    let assumed  = body.isAssuming
+    body.acceptsFailure = true
+    body.isAssuming     = false
+    let value = evaluate(body, guard.operand, expected)
+    body.acceptsFailure = accepted
+    body.isAssuming     = assumed
+    return checkTry(body, value.isError(), failures, node) ? value : Operand.error()
+}
+
+// Checks that something fails in a `try`, and that the error can go further.
+private func checkTry(body: *Body, isWrong: bool, failures: u64, node: NodeId)->bool
+{
+    if isWrong
+    {
+        return false
+    }
+
+    if not canPropagate(body)
+    {
+        discard rejectOutside(body, .SemaErrTryOutsideFallibleContext, node)
+        return false
+    }
+
+    if body.failures == failures
+    {
+        body.report(.SemaErrErrorMgmtOperandNotFallible, node, {"tok", "try"})
+        return false
+    }
+
+    return true
+}
+
+// Lowers `try`, `catch`, `expect` or `assume` applied to a block or to a call as a statement.
+func lowerGuarded(body: *Body, node: NodeId)
+{
+    let tree  = body.tree()
+    let guard = Guard{
+        word: body.operatorOf(node),
+        operand: tree.child(node, Slot.ErrorManagementStmt.Body),
+        capture: tree.child(node, Slot.ErrorManagementStmt.Capture),
+        handler: tree.child(node, Slot.ErrorManagementStmt.Handler),
+        name: tree.child(node, Slot.ErrorManagementStmt.ErrorName)}
+    let program   = body.program
+    let builder   = ref body.builder
+    let isTry     = guard.word == .KwdTry
+    let failures  = body.failures
+    let hadErrors = program.errors
+    let accepted  = body.acceptsFailure
+    let assumed   = body.isAssuming
+    let facts     = saveFacts(body)
+    let onFail    = isTry ? 0_u32 : builder.addBlock()
+    let after     = isTry ? 0_u32 : builder.addBlock()
+    let state     = isTry ? NoValue : enterGuard(body, guard, onFail)
+
+    // Each call of a block tells by itself that it can fail.
+    body.acceptsFailure = tree.kindOf(guard.operand) != .EmbeddedBlock
+    body.isAssuming     = body.acceptsFailure and guard.word == .KwdAssume
+    if guard.word == .KwdExpect and not body.acceptsFailure
+    {
+        // Nothing follows a failure, so the names of the block are those of the one around.
+        for child in tree.childList(guard.operand, Slot.EmbeddedBlock.Children)
+        {
+            lowerStatement(body, child)
+            body.before = child
+        }
+    }
+    else
+    {
+        lowerStatement(body, guard.operand)
+    }
+
+    body.acceptsFailure = accepted
+    body.isAssuming     = assumed
+    if isTry
+    {
+        discard checkTry(body, program.errors != hadErrors, failures, node)
+        return
+    }
+
+    body.errors.removeBack()
+    if body.failures == failures and program.errors == hadErrors
+    {
+        body.report(.SemaErrErrorMgmtOperandNotFallible, node, {"tok", program.tokenText(body.unit, tree.node(node).token)})
+    }
+
+    body.failures = failures
+    let isDead = builder.isDead
+    builder.jump(after)
+    let passed = saveFacts(body)
+    restoreFacts(body, ref facts)
+    forgetChanged(body, guard.operand)
+    builder.begin(onFail)
+    if guard.word != .KwdCatch
+    {
+        body.locate(node)
+        builder.trap(.Assert)
+        restoreFacts(body, ref passed)
+        beginAfter(builder, after)
+        return
+    }
+
+    let mark = openScope(body)
+    bindError(body, guard.name, state)
+    lowerStatement(body, guard.handler)
+    closeScope(body, mark)
+    if isDead
+    {
+        beginAfter(builder, after)
+        return
+    }
+
+    joinPaths(body, after, passed)
+}
+
+// Goes on after a handler, with what is known on both paths.
+private func joinPaths(body: *Body, after: u32, passed: Array!{u32})
+{
+    if body.builder.isDead
+    {
+        restoreFacts(body, ref passed)
+    }
+    else
+    {
+        mergeFacts(body, ref passed)
+    }
+
+    beginAfter(ref body.builder, after)
+}
+
+// Makes the next failures go to `onFail`, and returns the address of their error.
+private func enterGuard(body: *Body, guard: Guard, onFail: u32)->IrValue
+{
+    let program = body.program
+    var state   = NoValue
+    if guard.name != NoToken
+    {
+        checkNewName(body, guard.name)
+    }
+
+    if guard.capture != 0
+    {
+        let owner = evaluateValue(body, guard.capture)
+        if owner.kind == .Place and
+           owner.flags & .Mutable and
+           program.types.plainOf(owner.type) == errorType(program)
+        {
+            state = body.addressOf(owner)
+            body.builder.store(.I64, state, 0, body.builder.constant(.I64, 0))
+        }
+        else if not owner.isError()
+        {
+            body.report(.SemaErrCatchOwnerNotErrorVariable, guard.capture, {"type", program.typeName(owner.type)})
+        }
+    }
+
+    state = state == NoValue ? newErrorState(body) : state
+    body.errors.add({
+        state: state,
+        onFail: onFail,
+        defers: body.defers.count,
+        isAssumed: guard.word == .KwdAssume and not body.has(.Assume)})
+    return state
+}
+
+// Reports `as name` when `name` is a variable, which was probably meant to keep the error.
+private func checkNewName(body: *Body, token: TokenId)
+{
+    let program = body.program
+    let name    = program.nameOf(body.unit, token)
+    let local   = body.findLocal(name)
+    let symbol  = local != 0 ? 0_u32 : findSymbol(body, name)
+    if local == 0 and (symbol == 0 or program.symbols[symbol].kind != .Global)
+    {
+        return
+    }
+
+    program.reportToken(body.unit, .SemaErrCatchAsNamesVariable, token, {"tok", program.names.get(name)})
+    let unit = local != 0 ? body.unit : program.symbols[symbol].unit
+    if unit == body.unit
+    {
+        let other = local != 0 ? body.locals[local - 1].token : program.symbols[symbol].token
+        program.reportToken(unit, .SemaNoteOtherDefinition, other, {"tok", program.names.get(name)})
+    }
+}
+
+// Declares the name a handler gives to its error.
+private func bindError(body: *Body, token: TokenId, state: IrValue)
+{
+    if token == NoToken
+    {
+        return
+    }
+
+    let builder = ref body.builder
+    let address = builder.addressAt(state, ErrorContent)
+    var value   = Operand.value(Native.Any, address, builder.load(.I64, state))
+    value.flags = .Let
+
+    // One that names a variable was already reported.
+    let name    = body.program.nameOf(body.unit, token)
+    let isKnown = body.findLocal(name) != 0
+    body.declareLocal(name, token, value).isUsed = isKnown
+}
+
+// ------------------------------------------------------------------------------------------------
+// Values whose type is known at run time
+
+// Returns the second word of an `any`: the number of its type, and above it the size of its value.
+func typeWord(program: *const Program, type: TypeId)->u64
+{
+    return program.types.sizeOf(type) << 32 | type
+}
+
+// Finds where a dynamic value holds a value of type `type`: the address is null when it has none.
+private func viewOf(body: *Body, value: Operand, type: TypeId)->IrValue
+{
+    let program = body.program
+    var index: u32
+    let known   = program.views.tryFind(type)
+    if known != null
+    {
+        index = known.value
+    }
+    else
+    {
+        index = addFunction(program, {kind: .View, signatureState: .Done, container: RootSymbol, receiver: type})
+        program.views.add(type, index)
+    }
+
+    let parts = body.pair(value)
+    return body.builder.call(.Call, .I64, program.function(index).target, [parts.first, parts.second])
+}
+
+// Writes the function that finds a value of a type in a dynamic one, once every type is known.
+func lowerView(program: *Program, index: u32)
+{
+    let info    = deref program.function(index)
+    let goal    = info.receiver
+    var body    = Body.forConstants(program, info.unit, info.container)
+    let name    = Format.toString("%.is", program.typeName(goal).toString())
+    let builder = ref body.builder
+    builder.start(name.toString(), .I64)
+    let address = builder.newValue(.I64)
+    let kind    = builder.newValue(.I64)
+    builder.target.paramCount = 2
+    for i in program.types.records.count
+    {
+        // Pointers stand for what they point at.
+        let type   = cast(u32, i)
+        let record = deref program.types.get(type)
+        let isLink = type != goal and record.kind == .Pointer and record.strict == 0
+        let source = isLink ? record.element : type
+        var offset = 0_u64
+        if source == Native.Invalid or source != goal and not findBase(program, source, goal, ref offset)
+        {
+            continue
+        }
+
+        let found = builder.addBlock()
+        let next  = builder.addBlock()
+        builder.branch(builder.compare(.Eq, .I64, kind, builder.constant(.I64, typeWord(program, type))), found, next)
+        builder.begin(found)
+        var result = address
+        if isLink
+        {
+            result = builder.load(.I64, address)
+            let isNull  = builder.compare(.Eq, .I64, result, builder.constant(.I64, 0))
+            let missing = builder.addBlock()
+            let present = builder.addBlock()
+            builder.branch(isNull, missing, present)
+            builder.begin(missing)
+            builder.leave(builder.constant(.I64, 0))
+            builder.begin(present)
+        }
+
+        builder.leave(builder.addressAt(result, offset))
+        builder.begin(next)
+    }
+
+    builder.leave(builder.constant(.I64, 0))
+    builder.finish()
+    program.module.functions[info.target] = #move builder.target
+    program.function(index).bodyState     = .Done
+}
+
+// Evaluates `value is Type`.
+func evaluateIs(body: *Body, node: NodeId)->Operand
+{
+    let value = lowerTypeTest(body, node)
+    return value.isError() or value.type == Native.Bool ? value : testNonZero(body, value)
+}
+
+// Tests the type of a dynamic value, and returns the address of the value it holds, which can be
+// null, or a `bool` when the answer is known.
+func lowerTypeTest(body: *Body, node: NodeId)->Operand
+{
+    let program = body.program
+    let tree    = body.tree()
+    let left    = tree.child(node, Slot.IsTypeExpr.Value)
+    let value   = evaluate(body, left)
+    let type    = resolveType(body, tree.child(node, Slot.IsTypeExpr.Type))
+    if value.isError() or type == Native.Invalid
+    {
+        return Operand.error()
+    }
+
+    completeType(program, type)
+    if value.kind == .Type
+    {
+        var offset = 0_u64
+        completeType(program, value.type)
+        return Operand.boolean(value.type == type or findBase(program, value.type, type, ref offset))
+    }
+
+    if not value.isValue()
+    {
+        return rejectNonValue(body, value, left)
+    }
+
+    if body.kindOf(value.type) != .Any
+    {
+        return body.unsupported(node, "'is' for this value")
+    }
+
+    body.locate(node)
+    let result = program.types.pointerTo(type, .Const | .Maybe)
+    return Operand.value(result, viewOf(body, value, type))
+}
+
+// Converts a dynamic value to the type it is expected to have.
+func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Operand
+{
+    let builder = ref body.builder
+    let record  = deref body.typeOf(type)
+    if not body.acceptsFailure and not body.propagates
+    {
+        return body.reject(.SemaErrFallibleCastRequiresHandler, node)
+    }
+
+    body.locate(node)
+    if body.kindOf(value.type) != .Any
+    {
+        // Only the presence is not known.
+        let held = body.detach(value)
+        failCast(body, body.scalar(testNonZero(body, held)), node)
+        var present = held
+        present.flags |= .Checked
+        return convert(body, present, type, node, {role: .Explicit})
+    }
+
+    let isView  = record.kind == .Pointer and record.strict == 0
+    let goal    = isView ? record.element : type
+    let address = viewOf(body, value, goal)
+    let zero    = builder.constant(.I64, 0)
+    var isFound = builder.compare(.Ne, .I64, address, zero)
+    if record.flags & .Maybe
+    {
+        if not isView
+        {
+            return body.unsupported(node, "this dynamic cast")
+        }
+
+        isFound = builder.compute(.Or, .I8, isFound, builder.compare(.Eq, .I64, body.pair(value).first, zero))
+    }
+
+    failCast(body, isFound, node)
+    return isView ? Operand.value(type, address) : body.detach(Operand.place(type, address))
+}
+
+// Fails, or stops the program under `assume`, when a dynamic cast found nothing.
+private func failCast(body: *Body, isFound: IrValue, node: NodeId)
+{
+    let program = body.program
+    let builder = ref body.builder
+    body.failures += 1
+    if body.isAssuming
+    {
+        if body.has(.Assume)
+        {
+            builder.trapWhen(builder.compare(.Eq, .I8, isFound, builder.constant(.I8, 0)), .InvalidCast)
+        }
+    }
+    else
+    {
+        let failed = builder.addBlock()
+        let passed = builder.addBlock()
+        let state  = outerState(body)
+        builder.branch(isFound, passed, failed)
+        builder.begin(failed)
+        discard callLibrary(body, "keepCastError", [Operand.value(program.types.pointerTo(errorType(program)), state)], node)
+        leaveFailed(body)
+        builder.begin(passed)
+    }
+}

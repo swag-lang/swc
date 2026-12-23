@@ -270,6 +270,18 @@ enum DiagnosticId: u16
     SemaErrAttributeUsage
     SemaErrInvalidOffsetof
     SemaErrUsingNotScope
+    SemaErrCatchAsNamesVariable
+    SemaErrCatchFallbackWithoutResult
+    SemaErrCatchHandlerNeedsExit
+    SemaErrCatchOwnerNotErrorVariable
+    SemaErrCatchValueNeedsFallback
+    SemaErrDeferFailConflict
+    SemaErrErrorMgmtOperandNotFallible
+    SemaErrFailOutsideFallibleContext
+    SemaErrFallibleCallRequiresHandler
+    SemaErrFallibleCastRequiresHandler
+    SemaErrPropagateNeedsFail
+    SemaErrTryOutsideFallibleContext
 }
 
 // Holds the English text of one message.
@@ -621,4 +633,18 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrAttributeUsage, "sema_err_attribute_usage", .Error, "'{sym}' does not accept {what}; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"},
     {.SemaErrInvalidOffsetof, "sema_err_invalid_offsetof", .Error, "'#offsetof' cannot be applied to '{sym}' because it is {a-sym-fam}, not a local variable, parameter, or struct field reference; [help] pass a variable or field name directly"},
     {.SemaErrInvalidOffsetof, "sema_err_invalid_offsetof", .Error, "'#offsetof' cannot compute an offset for this expression; [help] pass a local variable, parameter, or struct field reference directly"},
-    {.SemaErrUsingNotScope, "sema_err_using_not_scope", .Error, "'using' needs a namespace, struct, or enum, but '{sym}' is neither; [help] name a namespace, struct, or enum, or declare 'using' on a struct field"}]
+    {.SemaErrUsingNotScope, "sema_err_using_not_scope", .Error, "'using' needs a namespace, struct, or enum, but '{sym}' is neither; [help] name a namespace, struct, or enum, or declare 'using' on a struct field"},
+    {.SemaErrCatchAsNamesVariable, "sema_err_catch_as_names_variable", .Error, "'as' gives the error a new name, but '{tok}' already names a variable; [help] write 'into {tok}' to retain the error in it, or choose another name"},
+    {.SemaErrCatchFallbackWithoutResult, "sema_err_catch_fallback_without_result", .Error, "the 'catch' operand has no result for 'orelse' to replace; [help] remove the 'orelse' value"},
+    {.SemaErrCatchHandlerNeedsExit, "sema_err_catch_handler_needs_exit", .Error, "'catch' handler can finish without a result; [help] leave the handler with 'return', 'fail', 'break', or 'continue', or use 'orelse <value>'"},
+    {.SemaErrCatchOwnerNotErrorVariable, "sema_err_catch_owner_not_error_variable", .Error, "'catch ... into' needs a 'Swag.Error' variable to store the error, found '{type}'; [help] declare 'var saved: Swag.Error' and write 'into saved'"},
+    {.SemaErrCatchValueNeedsFallback, "sema_err_catch_value_needs_fallback", .Error, "value-producing 'catch' needs an explicit fallback for its '{type}' result; [help] add 'orelse <value>' or a handler that leaves the surrounding flow, or write 'discard catch' to ignore the result"},
+    {.SemaErrDeferFailConflict, "sema_err_defer_fail_conflict", .Error, "'#fail' and '#nofail' select opposite exit paths and cannot be combined; [help] keep '#fail' to run the statement only when the scope fails, '#nofail' only when it does not, or neither to always run it"},
+    {.SemaErrErrorMgmtOperandNotFallible, "sema_err_error_mgmt_operand_not_fallible", .Error, "'{tok}' needs a fallible expression or block; [help] apply it to a call to a function declared with 'fail', or to a block that contains one"},
+    {.SemaErrFailOutsideFallibleContext, "sema_err_fail_outside_fallible_context", .Error, "'fail' cannot propagate an error out of this '{what}' block; [help] handle the error here, or move the operation into a function declared with 'fail'"},
+    {.SemaErrFailOutsideFallibleContext, "sema_err_fail_outside_fallible_context", .Error, "'fail' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here"},
+    {.SemaErrFallibleCallRequiresHandler, "sema_err_fallible_call_requires_handler", .Error, "call to fallible function '{sym}' needs 'try', 'catch', 'expect', or 'assume'; [help] use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error"},
+    {.SemaErrFallibleCastRequiresHandler, "sema_err_fallible_cast_requires_handler", .Error, "a dynamic cast needs 'try', 'catch', 'expect', or 'assume'; [help] handle the conversion error, or use 'assume cast' when compatibility is an established invariant"},
+    {.SemaErrPropagateNeedsFail, "sema_err_propagate_needs_fail", .Error, "'Swag.Propagate' needs a function that can fail; [help] declare '{sym}' with 'fail', or remove the attribute"},
+    {.SemaErrTryOutsideFallibleContext, "sema_err_try_outside_fallible_context", .Error, "'try' cannot propagate an error out of this '{what}' block; [help] use 'catch' to handle the error here, or 'expect' to stop on error"},
+    {.SemaErrTryOutsideFallibleContext, "sema_err_try_outside_fallible_context", .Error, "'try' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here with 'catch' or 'expect'"}]

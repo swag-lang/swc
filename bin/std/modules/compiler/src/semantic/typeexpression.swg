@@ -24,7 +24,8 @@ private const BuiltinNames: [?] BuiltinName =
         {.TypeU64,    Native.U64},
         {.TypeF32,    Native.F32},
         {.TypeF64,    Native.F64},
-        {.TypeString, Native.String}]
+        {.TypeString, Native.String},
+        {.TypeAny,    Native.Any}]
 
 // Returns the type a node names, or reports why it names none.
 func resolveType(body: *Body, node: NodeId)->TypeId
@@ -131,7 +132,7 @@ private func resolveQualified(body: *Body, node: NodeId)->TypeId
         return inner
     }
 
-    let isView = kind == .Pointer or kind == .BlockPointer or kind == .Slice
+    let isView = kind == .Pointer or kind == .BlockPointer or kind == .Slice or kind == .Any
     if isConst ? isView or kind == .Array : TypeTable.acceptsMaybe(kind)
     {
         return types.withFlags(inner, isConst ? .Const : .Maybe)

@@ -76,7 +76,9 @@ func lowerStatement(body: *Body, node: NodeId)
     case .DiscardExpr:
         for child in tree.childList(node, Slot.DiscardExpr.Values)
         {
+            body.isDiscarding = tree.kindOf(child) == .ErrorManagementExpr
             let value = evaluate(body, child)
+            body.isDiscarding = false
             if not value.isValue() and value.kind != .Nothing
             {
                 discard rejectNonValue(body, value, child)
@@ -100,8 +102,14 @@ func lowerStatement(body: *Body, node: NodeId)
         program.waitingUsings.add({body.unit, blockSymbol(body), node})
         applyUsings(program, true)
 
-    case .CompilerFunc, .CompilerRunBlock, .UnionDecl, .FailExpr, .ErrorManagementStmt,
-         .ParallelForStmt, .CompilerInject, .CompilerSwitch, .CompilerCodeBlock:
+    case .FailExpr:
+        lowerFail(body, node)
+
+    case .ErrorManagementStmt:
+        lowerGuarded(body, node)
+
+    case .CompilerFunc, .CompilerRunBlock, .UnionDecl, .ParallelForStmt,
+         .CompilerInject, .CompilerSwitch, .CompilerCodeBlock:
         discard body.unsupported(node, "this statement")
 
     default:
@@ -363,7 +371,7 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     let yes        = builder.addBlock()
     let no         = builder.addBlock()
     let init       = tree.child(decl, Slot.SingleVarDecl.Init)
-    if tree.kindOf(decl) != .SingleVarDecl or init == 0 or tree.kindOf(init) == .IsTypeExpr
+    if tree.kindOf(decl) != .SingleVarDecl or init == 0
     {
         discard body.unsupported(decl, "this conditional binding")
         builder.jump(no)
@@ -374,8 +382,25 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     }
 
     let first = body.locals.count
-    lowerVariables(body, decl)
-    if body.locals.count > first
+    if tree.kindOf(init) == .IsTypeExpr
+    {
+        let found = lowerTypeTest(body, init)
+        let token = tree.child(decl, Slot.SingleVarDecl.Name)
+        if found.isValue() and found.type == Native.Bool
+        {
+            discard body.unsupported(init, "a binding of this test")
+        }
+
+        var held = body.kindOf(found.type) == .Pointer ? body.detach(found) : Operand.error()
+        held.flags |= .Let
+        discard body.declareLocal(body.program.nameOf(body.unit, token), token, held)
+    }
+    else
+    {
+        lowerVariables(body, decl)
+    }
+
+    if body.locals.count > first and tree.kindOf(init) != .IsTypeExpr
     {
         // The binding itself tells something, even when nothing reads it.
         body.locals.backPtr().isUsed = true
@@ -640,9 +665,17 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
 private func lowerDefer(body: *Body, node: NodeId)
 {
     let tree = body.tree()
-    if tree.node(node).modifiers != 0
+    const Exits = NodeModifier.Fail | NodeModifier.NoFail
+    let modifiers = tree.node(node).modifiers
+    if modifiers == Exits
     {
-        discard body.unsupported(node, "a conditional 'defer'")
+        body.report(.SemaErrDeferFailConflict, node)
+        return
+    }
+
+    if modifiers & ~Exits != 0
+    {
+        discard body.unsupported(node, "this modifier")
         return
     }
 
@@ -653,14 +686,14 @@ private func lowerDefer(body: *Body, node: NodeId)
         return
     }
 
-    body.defers.add({body: inner, localCount: body.locals.count, parent: body.parent})
+    body.defers.add({body: inner, localCount: body.locals.count, parent: body.parent, modifiers: modifiers})
 }
 
 // Runs the `defer` statements met since there were `count` of them, the last one first.
 //
 // The statement stays registered: another way out of the block runs it again. At the end of the
 // block, one that was never run is still checked.
-func runDefers(body: *Body, count: u64, isEnd: bool)
+func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
 {
     var i = body.defers.count
     if i == count
@@ -678,15 +711,18 @@ func runDefers(body: *Body, count: u64, isEnd: bool)
     let jumpStart    = body.jumpStart
     let parent       = body.parent
     let wasDeferring = body.isDeferring
+    let errorStart   = body.errorStart
     let facts        = saveFacts(body)
     let position     = body.builder.position
     body.isDeferring = true
     body.jumpStart   = body.jumps.count
+    body.errorStart  = body.errors.count
     while i != count
     {
         i -= 1
-        let item = kept[i - count]
-        if body.builder.isDead and (item.isLowered or not isEnd)
+        let item      = kept[i - count]
+        let isLeftOut = item.modifiers == (isFailing ? NodeModifier.NoFail : NodeModifier.Fail)
+        if (body.builder.isDead or isLeftOut) and (item.isLowered or not isEnd)
         {
             continue
         }
@@ -696,9 +732,18 @@ func runDefers(body: *Body, count: u64, isEnd: bool)
         body.scopeStart  = locals
         body.parent      = item.parent
         body.defers.resize(i)
+
+        // One that does not run is only checked.
+        let mark    = body.builder.mark()
         let wasDead = body.builder.isDead
+        body.builder.isDead = wasDead or isLeftOut
         lowerStatement(body, item.body)
-        body.builder.isDead       = body.builder.isDead or wasDead
+        body.builder.isDead = body.builder.isDead or wasDead
+        if isLeftOut and not wasDead
+        {
+            body.builder.rewind(mark)
+        }
+
         kept[i - count].isLowered = true
     }
 
@@ -710,6 +755,7 @@ func runDefers(body: *Body, count: u64, isEnd: bool)
     body.jumpStart        = jumpStart
     body.parent           = parent
     body.isDeferring      = wasDeferring
+    body.errorStart       = errorStart
     body.builder.position = position
     restoreFacts(body, ref facts)
 }
@@ -740,9 +786,9 @@ private func lowerScope(body: *Body, node: NodeId)
 
 private func lowerWith(body: *Body, node: NodeId)
 {
-    let tree  = body.tree()
-    let what  = tree.slot(node, 0)
-    let inner = tree.slot(node, 1)
+    let tree       = body.tree()
+    let what       = tree.slot(node, 0)
+    let inner      = tree.slot(node, 1)
     let isDeclared = tree.kindOf(node) == .WithVarDecl
     var subject: Operand
     if isDeclared

@@ -55,26 +55,27 @@ struct Traits
 // Holds what is known about the whole program while it is analyzed and lowered.
 struct Program
 {
-    units:        Array!{SourceUnit}       // Sources
-    types:        TypeTable                // Types
-    names:        NameTable                // Names
-    symbols:      Array!{Symbol}           // Declarations; the first one means none, the second one is the root
-    functions:    Array!{FunctionInfo}     // Functions, in the order they were met
-    params:       Array!{Parameter}        // Parameters of every function
-    pending:      Array!{u32}              // Functions whose body must be lowered
-    postponed:    Array!{Postponed}        // Declarations that need the others to be known
-    usings:       Array!{Using}            // Scopes whose names can be used from another one
-    waitingUsings: Array!{WaitingUsing}    // `using` declarations whose targets are not known yet
-    system:       Swag.TargetOs            // System the program is made for
-    runtimeHosts: [RuntimeCall] u32        // Place of each one in the hosts plus one
-    context:      u64                      // First argument of the printing functions
-    checks:       SafetyChecks             // Checks to generate, unless a source changes them
-    module:       IrModule                 // Result
-    depth:        u32                      // Weight of the expressions and declarations under way
-    isTooDeep:    bool                     // An expression that nests too deeply was reported
-    isPartial:    bool                     // Something unsupported was reported, and left out
-    errors:       u32                      // Number of errors reported by the analysis
-    equalities:   HashTable!{u32, u32}     // Function that compares two values of each type that needs one
+    units:         Array!{SourceUnit}       // Sources
+    types:         TypeTable                // Types
+    names:         NameTable                // Names
+    symbols:       Array!{Symbol}           // Declarations; the first one means none, the second one is the root
+    functions:     Array!{FunctionInfo}     // Functions, in the order they were met
+    params:        Array!{Parameter}        // Parameters of every function
+    pending:       Array!{u32}              // Functions whose body must be lowered
+    postponed:     Array!{Postponed}        // Declarations that need the others to be known
+    usings:        Array!{Using}            // Scopes whose names can be used from another one
+    waitingUsings: Array!{WaitingUsing}     // `using` declarations whose targets are not known yet
+    system:        Swag.TargetOs            // System the program is made for
+    runtimeHosts:  [RuntimeCall] u32        // Place of each one in the hosts plus one
+    context:       u64                      // First argument of the printing functions
+    checks:        SafetyChecks             // Checks to generate, unless a source changes them
+    module:        IrModule                 // Result
+    depth:         u32                      // Weight of the expressions and declarations under way
+    isTooDeep:     bool                     // An expression that nests too deeply was reported
+    isPartial:     bool                     // Something unsupported was reported, and left out
+    errors:        u32                      // Number of errors reported by the analysis
+    equalities:    HashTable!{u32, u32}     // Function that compares two values of each type that needs one
+    views:         HashTable!{u32, u32}     // Function that finds a value of each type a program looks for in an `any`
 
     private
     {
@@ -115,6 +116,7 @@ impl Program
         .lookup.clear()
         .relocated.clear()
         .equalities.clear()
+        .views.clear()
         .literals.clear()
         .literalData.clear()
         .module    = {}

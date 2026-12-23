@@ -18,7 +18,7 @@ struct SafetyOptions
 // Configures [[Compiler.lowerSources]].
 struct LoweringOptions
 {
-    public safety:  SafetyOptions     // Mistakes the code detects
+    public safety:  SafetyOptions           // Mistakes the code detects
     public system:  Swag.TargetOs = #os     // Value of `#os`
     public context: u64     // First argument given to the host functions behind `Swag.print`
 }
@@ -105,6 +105,59 @@ namespace Swag
         NaN = 0x0040, Unreachable = 0x0080, Null = 0x0100, Memory = 0x0200, Expect = 0x0400, Lifecycle = 0x0800
         Assert = 0x1000, Assume = 0x2000, ValueBorrow = 0x4000, None = 0x0000, All = 0xFFFF
     }
+    struct BaseError { message: maybe string }
+    struct SystemError
+    {
+        using base: BaseError
+        errorID:    u64
+    }
+    struct Error
+    {
+        kind: u64
+        #[Swag.Align(16)]
+        content: [240] u8
+    }
+    impl Error
+    {
+        mtd const isEmpty()->bool => .kind == 0
+        mtd const value()->maybe any
+        {
+            if .kind == 0 { return null }
+            let words = [cast(u64, ref .content[0]), .kind]
+            return deref cast(*const maybe any, ref words)
+        }
+        mtd reset() { .kind = 0 }
+        mtd capture(error: maybe any)
+        {
+            if error == null { .kind = 0 }
+            else { keepError(me, error) }
+        }
+        mtd const raise() fail { if .kind != 0 { fail unwrap .value() } }
+    }
+    func multiplyWide(left, right, first, second: u64, high: *u64)->u64
+    {
+        const Mask = 0xFFFF_FFFF_u64
+        let low    = (left & Mask) * (right & Mask)
+        let middle = (left >> 32) * (right & Mask) + (low >> 32)
+        let other  = (left & Mask) * (right >> 32) + (middle & Mask)
+        let sum    = ((other << 32) | (low & Mask)) + #wrap first
+        let total  = sum + #wrap second
+        let top    = (left >> 32) * (right >> 32) + (middle >> 32) + (other >> 32)
+        deref high = top + (sum < first ? 1 : 0) + (total < second ? 1 : 0)
+        return total
+    }
+    func keepError(target: *Error, error: any)
+    {
+        let words  = cast([*] const u64, ref error)
+        let source = cast([*] const u8, words[0])
+        Swag.assert((words[1] >> 32) <= 240)
+        for i in words[1] >> 32 { target.content[i] = source[i] }
+        target.kind = words[1]
+    }
+    func keepCastError(target: *Error)
+    {
+        catch { fail BaseError{"source value cannot be converted to the requested type"} } into deref target
+    }
     namespace S8  { const Min = -128_s8, Max = 127_s8 }
     namespace S16 { const Min = -32768_s16, Max = 32767_s16 }
     namespace S32 { const Min = -2147483648_s32, Max = 2147483647_s32 }
@@ -137,7 +190,9 @@ namespace Swag
 // The machine parameters of a function follow those of the source, except that:
 // - a string or a slice is an address, then a count;
 // - a struct or an array is the address of a value the function does not change;
-// - a result of one of these types is written at an address given before every argument.
+// - a result of one of these types is written at an address given before every argument;
+// - a function that can fail then takes the address of a `Swag.Error`, whose first word is zero, and
+//   writes its error there.
 //
 // The position of an instruction counts the bytes from the start of the first source, each source
 // being followed by one more byte. With a single source, it is an offset in its text.
@@ -165,6 +220,13 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
 
     program.units[0].base = base
     Semantic.lowerProgram(ref program)
+
+    // What the compiler declares is not seen by the caller, but must not fail in silence.
+    if syntax.diagnostics.hasErrors() and sources.count != 0
+    {
+        program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", syntax.diagnostics.items[0].message})
+    }
+
     for ref info in program.functions
     {
         switch info.kind
@@ -174,7 +236,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{.Init, info.target})
         case .Drop: result.entries.add(LoweredEntry{.Drop, info.target})
-        case .Normal, .Host, .Equal: break
+        case .Normal, .Host, .Equal, .View: break
         }
     }
 

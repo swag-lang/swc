@@ -8,11 +8,11 @@ using Core
 // Nothing is evaluated: declarations are resolved when they are first used, in any order.
 func collectUnit(program: *Program, unit: u32)
 {
-    let tree      = program.treeOf(unit)
-    let root      = tree.root
-    var parent    = RootSymbol
+    let tree          = program.treeOf(unit)
+    let root          = tree.root
+    var parent        = RootSymbol
     var isConditional = false
-    var traits    = Traits{attributes: {checks: program.checks}}
+    var traits        = Traits{attributes: {checks: program.checks}}
     if tree.kindOf(root) != .File
     {
         return
@@ -371,11 +371,20 @@ private func targetOf(program: *Program, unit: u32, node: NodeId)->AttributeTarg
     let tree = program.treeOf(unit)
     switch tree.kindOf(node)
     {
-    case .AttributeList:  return targetOf(program, unit, tree.child(node, Slot.AttributeList.Body))
-    case .AccessModifier: return targetOf(program, unit, tree.child(node, Slot.AccessModifier.What))
-    case .StructDecl:     return .Struct
-    case .EnumDecl:       return .Enum
-    case .AliasDecl:      return .Alias
+    case .AttributeList:
+        return targetOf(program, unit, tree.child(node, Slot.AttributeList.Body))
+
+    case .AccessModifier:
+        return targetOf(program, unit, tree.child(node, Slot.AccessModifier.What))
+
+    case .StructDecl:
+        return .Struct
+
+    case .EnumDecl:
+        return .Enum
+
+    case .AliasDecl:
+        return .Alias
 
     case .FunctionDecl, .CompilerFunc, .CompilerShortFunc:
         return .Function
@@ -419,6 +428,11 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
         added.target = cast(u32, program.module.hosts.count)
         program.module.hosts.add(IrHostFunction{})
     }
+    else if info.unit == 0 and info.kind == .Normal
+    {
+        // One that the compiler declares is only written when something calls it.
+        added.target = NoValue
+    }
     else
     {
         added.target = cast(u32, program.module.functions.count)
@@ -459,17 +473,13 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId)
         return
     }
 
-    if flags & NodeFlag.FuncFallible != 0
-    {
-        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "a function that can fail"})
-    }
-
     let owner    = ref program.symbols[item.parent]
     let isInType = owner.kind == .Struct or owner.kind == .Enum
     let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
     var info     = FunctionInfo{
         kind: hasBody ? .Normal : .Host,
         isMethod: flags & NodeFlag.FuncMethod != 0,
+        isFallible: flags & NodeFlag.FuncFallible != 0,
         container: item.parent,
         unit: item.unit,
         node: item.node,
@@ -497,6 +507,19 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId)
     added.index = addFunction(program, info)
     let id = declareUnique(program, added)
     program.function(added.index).symbol = id
+}
+
+// Returns the place of a function in the module, which it now needs.
+func targetOf(program: *Program, index: u32)->u32
+{
+    let info = program.function(index)
+    if info.target == NoValue
+    {
+        info.target = cast(u32, program.module.functions.count)
+        program.module.functions.add(IrFunction{})
+    }
+
+    return info.target
 }
 
 private func collectEntry(program: *Program, item: Symbol, before: NodeId)

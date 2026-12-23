@@ -39,6 +39,7 @@ enum AttributeFlags: u8
     Discardable = 0x04     // `Swag.Discardable`
     Distinct    = 0x08     // `Swag.NoDuplicate`
     Open        = 0x10     // `Swag.Incomplete`
+    Propagate   = 0x20     // `Swag.Propagate`
 }
 
 // Holds the attributes of a declaration.
@@ -65,10 +66,10 @@ enum AttributeTarget: u16
     Constant  = 0x040
     Alias     = 0x080
     File      = 0x100
-    Block     = 0x200     // Statements, or a list of declarations
-    Other     = 0x400     // Any other declaration
-    Local     = 0x800     // A local variable
-    List      = 0x1000    // A list of declarations, each of which receives what it accepts
+    Block     = 0x200      // Statements, or a list of declarations
+    Other     = 0x400      // Any other declaration
+    Local     = 0x800      // A local variable
+    List      = 0x1000     // A list of declarations, each of which receives what it accepts
     All       = 0x1FFF
 }
 
@@ -95,52 +96,53 @@ private struct KnownAttribute
 
 private const KnownAttributes: [?] KnownAttribute =
     [
-        {"EnumFlags",         .Enum,                                                           .Flag, .Flags},
-        {"NoDuplicate",       .Enum,                                                           .Flag, .Distinct},
-        {"Strict",            .Alias,                                                          .Flag, .Strict},
-        {"Discardable",       .Function,                                                       .Flag, .Discardable},
-        {"Safety",            .All,                                                            .Safety},
-        {"Align",             .Field | .Struct,                                                .Align},
-        {"Pack",              .Struct,                                                         .Pack},
-        {"Offset",            .Field,                                                          .Offset},
-        {"CallingConvention", .Function | .Struct | .Field | .Alias | .File | .Block,          .Convention},
-        {"Inline",            .Function,                                                       .None},
-        {"NoInline",          .Function,                                                       .None},
-        {"ConstExpr",         .Function | .Struct,                                             .None},
-        {"ReadOnly",          .Function,                                                       .None},
-        {"Implicit",          .Function,                                                       .None},
-        {"Commutative",       .Function,                                                       .None},
-        {"FullInit",          .Function,                                                       .None},
-        {"TestTag",           .Function,                                                       .None},
-        {"Incomplete",        .Enum | .File,                                                   .Flag, .Open},
-        {"Optimize",          .Function | .File | .Block,                                      .None},
-        {"Warning",           .All,                                                            .None},
-        {"Sanity",            .All,                                                            .None},
-        {"NoDoc",             .All,                                                            .None},
-        {"Opaque",            .Struct,                                                         .None},
-        {"ExportType",        .Struct,                                                         .None},
-        {"ReflectPublic",     .Struct,                                                         .None},
-        {"Compiler",          .Function | .Constant,                                           .None},
-        {"Named",             .Other,                                                          .Unsupported},
-        {"Compiler",          .Global,                                                         .Unsupported},
-        {"Macro",             .Function,                                                       .Unsupported},
-        {"Mixin",             .Function,                                                       .Unsupported},
-        {"CalleeReturn",      .Function,                                                       .Unsupported},
-        {"NoReturn",          .Function,                                                       .Unsupported},
-        {"Foreign",           .Function,                                                       .Unsupported},
-        {"BorrowSummary",     .Function,                                                       .Unsupported},
-        {"Propagate",         .Function,                                                       .Unsupported},
-        {"Deprecated",        .Function | .Struct | .Enum | .EnumValue,                        .Unsupported},
-        {"NoCopy",            .Struct,                                                         .Unsupported},
-        {"Signal",            .Struct,                                                         .Unsupported},
-        {"DynCast",           .Struct,                                                         .Unsupported},
-        {"Operators",         .Struct,                                                         .Unsupported},
-        {"OperatorIgnore",    .Field,                                                          .Unsupported},
-        {"Owns",              .Field,                                                          .Unsupported},
-        {"PrintMicro",        .Function | .Struct | .File,                                     .Unsupported},
-        {"PrintAst",          .Function | .Struct | .File,                                     .Unsupported},
-        {"AttrUsage",         .Other,                                                          .Unsupported},
-        {"AttrMulti",         .Other,                                                          .Unsupported}]
+        {"EnumFlags", .Enum, .Flag, .Flags},
+        {"NoDuplicate", .Enum, .Flag, .Distinct},
+        {"Strict", .Alias, .Flag, .Strict},
+        {"Discardable", .Function, .Flag, .Discardable},
+        {"Safety", .All, .Safety},
+        {"Align", .Field | .Struct, .Align},
+        {"Pack", .Struct, .Pack},
+        {"Offset", .Field, .Offset},
+        {"CallingConvention", .Function | .Struct | .Field | .Alias | .File | .Block, .Convention},
+        {"Inline", .Function, .None},
+        {"NoInline", .Function, .None},
+        {"ConstExpr", .Function | .Struct, .None},
+        {"ReadOnly", .Function, .None},
+        {"Implicit", .Function, .None},
+        {"Commutative", .Function, .None},
+        {"FullInit", .Function, .None},
+        {"TestTag", .Function, .None},
+        {"Incomplete", .Enum | .File, .Flag, .Open},
+        {"Optimize", .Function | .File | .Block, .None},
+        {"StrictFloat", .Function | .File | .Block, .None},
+        {"Warning", .All, .None},
+        {"Sanity", .All, .None},
+        {"NoDoc", .All, .None},
+        {"Opaque", .Struct, .None},
+        {"ExportType", .Struct, .None},
+        {"ReflectPublic", .Struct, .None},
+        {"Compiler", .Function | .Constant, .None},
+        {"Named", .Other, .Unsupported},
+        {"Compiler", .Global, .Unsupported},
+        {"Macro", .Function, .Unsupported},
+        {"Mixin", .Function, .Unsupported},
+        {"CalleeReturn", .Function, .Unsupported},
+        {"NoReturn", .Function, .Unsupported},
+        {"Foreign", .Function, .Unsupported},
+        {"BorrowSummary", .Function, .Unsupported},
+        {"Propagate", .Function, .Flag, .Propagate},
+        {"Deprecated", .Function | .Struct | .Enum | .EnumValue, .Unsupported},
+        {"NoCopy", .Struct, .Unsupported},
+        {"Signal", .Struct, .Unsupported},
+        {"DynCast", .Struct, .Unsupported},
+        {"Operators", .Struct, .Unsupported},
+        {"OperatorIgnore", .Field, .Unsupported},
+        {"Owns", .Field, .Unsupported},
+        {"PrintMicro", .Function | .Struct | .File, .Unsupported},
+        {"PrintAst", .Function | .Struct | .File, .Unsupported},
+        {"AttrUsage", .Other, .Unsupported},
+        {"AttrMulti", .Other, .Unsupported}]
 
 // Converts the options of a program.
 func checksOf(options: SafetyOptions)->SafetyChecks
@@ -210,9 +212,9 @@ func readAttributes(program: *Program, unit: u32, node: NodeId, target: Attribut
 
 private func readAttribute(program: *Program, unit: u32, item, name, call: NodeId, target: AttributeTarget, result: *Attributes)
 {
-    let tree  = program.treeOf(unit)
-    let text  = program.tokenText(unit, tree.node(name).token)
-    let full  = Format.toString("Swag.%", text)
+    let tree = program.treeOf(unit)
+    let text = program.tokenText(unit, tree.node(name).token)
+    let full = Format.toString("Swag.%", text)
     var list: [..] const u32 = []
     if call != 0
     {
@@ -252,9 +254,14 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
     var isRead = true
     switch known.effect
     {
-    case .None:   break
-    case .Flag:   result.flags |= known.flag
-    case .Safety: isRead = readSafety(program, unit, list, result)
+    case .None:
+        break
+
+    case .Flag:
+        result.flags |= known.flag
+
+    case .Safety:
+        isRead = readSafety(program, unit, list, result)
 
     case .Convention:
         isRead = list.count == 1 and program.tokenText(unit, lastToken(program, unit, list[0])) == "Swag"
@@ -317,7 +324,7 @@ private func lastToken(program: *Program, unit: u32, node: NodeId)->TokenId
     {
     case .MemberAccessExpr:     return tree.node(tree.child(node, Slot.MemberAccessExpr.Name)).token
     case .AutoMemberAccessExpr: return tree.node(tree.child(node, Slot.AutoMemberAccessExpr.Name)).token
-    default:                    return tree.node(node).token
+    default: return tree.node(node).token
     }
 }
 
@@ -326,7 +333,9 @@ private func readSafety(program: *Program, unit: u32, list: [..] const u32, resu
 {
     let tree = program.treeOf(unit)
     var what: SafetyChecks
-    if list.count != 2 or tree.kindOf(list[1]) != .BoolLiteral or not readChecks(program, unit, list[0], ref what)
+    if list.count != 2 or
+       tree.kindOf(list[1]) != .BoolLiteral or
+       not readChecks(program, unit, list[0], ref what)
     {
         return false
     }

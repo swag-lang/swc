@@ -17,11 +17,45 @@ func lowerProgram(program: *Program)
     var i = 0_u64
     while i < program.functions.count
     {
-        lowerFunction(program, cast(u32, i))
+        if program.functions[i].target != NoValue and program.functions[i].kind != .View
+        {
+            lowerFunction(program, cast(u32, i))
+        }
+
         i += 1
+        if i == program.functions.count
+        {
+            i = nextNeeded(program)
+        }
+    }
+
+    // What looks for a type in others needs all of them.
+    for j in program.functions.count
+    {
+        if program.functions[j].kind == .View
+        {
+            lowerView(program, cast(u32, j))
+        }
     }
 
     checkEntryPoints(program)
+}
+
+// Returns the first function of the compiler that was called and is not written yet.
+private func nextNeeded(program: *Program)->u64
+{
+    for ref info, i in program.functions
+    {
+        if info.unit == 0 and
+           info.kind == .Normal and
+           info.bodyState == .Waiting and
+           info.target != NoValue
+        {
+            return i
+        }
+    }
+
+    return program.functions.count
 }
 
 private func checkEntryPoints(program: *Program)
@@ -82,6 +116,13 @@ func lowerFunction(program: *Program, index: u32)
     // Without a declared type, a choice between float literals is the widest one.
     body.looseFloat = info.isInferred ? Native.F64 : Native.Invalid
 
+    body.propagates = info.attributes.flags & .Propagate != .Zero
+    if body.propagates and not info.isFallible
+    {
+        let symbol = deref ref program.symbols[info.symbol]
+        program.reportToken(info.unit, .SemaErrPropagateNeedsFail, symbol.token, {"sym", program.names.get(symbol.name)})
+    }
+
     findAddressed(ref body, info.before, node)
     if info.isInferred and info.returnType == Native.Invalid
     {
@@ -132,6 +173,8 @@ private func openFunction(body: *Body, info: FunctionInfo)
     let builder = ref body.builder
     builder.start(name.toString(), type)
     body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue
+
+    body.errorAddress = info.isFallible ? builder.newValue(.I64) : NoValue
 
     // Parameters are the first values: all of them are made before any other instruction.
     let first = body.locals.count

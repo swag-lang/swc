@@ -1152,6 +1152,23 @@
 #test
 {
     let source =
+        """namespace N { const A = 3
+            var V = 4 }
+           alias M = N
+           alias B = N.A
+           alias W = N.V
+           #main { alias Z = N
+            W = 6
+            var loc = 1
+            alias q = loc
+            q += 2
+            Swag.print(M.A, B, W, Z.A, loc, q) }"""
+    expectOutput(source, "336333")
+}
+
+#test
+{
+    let source =
         """func s(v: s32...)->s32 { var r = 0
             for x in v { r += x }
             return r + cast(s32, v.count) * 100 }

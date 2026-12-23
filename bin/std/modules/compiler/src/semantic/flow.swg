@@ -233,7 +233,7 @@ func forgetPath(body: *Body, path: u32)
 
     for i in reversed(body.checked.count)
     {
-        var item = body.checked[i]
+        var item   = body.checked[i]
         let isMark = body.paths[item - 1].name == AssignedName
         while item != 0 and item != path
         {
@@ -375,7 +375,7 @@ func forgetChanged(body: *Body, nodes: NodeId...)
     for i in reversed(body.checked.count)
     {
         // A block that writes through a leading dot can change any field, but not a local `let`.
-        let path  = body.checked[i]
+        let path = body.checked[i]
         if body.paths[path - 1].name == AssignedName
         {
             // What received a first value only gets others.

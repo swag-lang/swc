@@ -39,6 +39,7 @@ struct Deferred
     body:       NodeId       // What to run
     localCount: u64          // Number of names it can see
     parent:     SymbolId     // Scope it looks names up in
+    modifiers:  u16          // `NodeModifier.Fail` or `NoFail` when it does not always run
     isLowered:  bool         // Its code was written at least once
 }
 
@@ -48,35 +49,43 @@ struct Deferred
 // the instructions that compute it are already written when it is returned.
 struct Body
 {
-    program:       *Program              // Whole program
-    unit:          u32                   // Source that holds the code
-    function:      u32     = NoValue     // Function record, or `NoValue` for a constant expression
-    parent:        SymbolId              // Innermost scope of declarations
-    receiver:      TypeId                // Type whose `impl` holds the code, or `Invalid`
-    returnType:    TypeId                // Type of the result
-    isInferring:   bool                  // The first returned value gives the return type
-    openNode:      NodeId                // Array type whose initial value gives the size, or zero
-    isConstant:    bool                  // Only compile-time values are accepted
-    owner:         TypeId                // Enum whose values are being computed, or `Invalid`
-    looseFloat:    TypeId                // Type of a choice between float literals, or `Invalid` for the usual one
-    isDiscardable: bool                  // The last function called allows its result to be ignored
-    checks:        SafetyChecks          // Mistakes the code detects
-    resultAddress: IrValue = NoValue     // Where to write a result that lives in memory
-    builder:       FunctionBuilder       // Instructions
-    locals:        Array!{Local}         // Names in scope
-    jumps:         Array!{JumpScope}     // Statements that can be left
-    defers:        Array!{Deferred}      // Statements to run when their block is left
-    addressed:     Array!{NameId}        // Names whose address is taken
-    subjects:      Array!{Operand}       // Values that a leading dot refers to, the innermost one last
-    paths:         Array!{AccessPath}    // Places about which something was proven
-    checked:       Array!{u32}           // Paths that are proven not to be null here
-    destination:   Operand               // Place the next expression can build its result in
-    hiddenFirst:   u64                   // First name a running `defer` cannot see
-    hiddenLast:    u64                   // Name after the last one it cannot see
-    scopeStart:    u64                   // First name of the current block
-    jumpStart:     u64                   // First statement the current code can leave
-    isDeferring:   bool                  // The body of a `defer` is being lowered
-    before:        NodeId                // Node that precedes the current statement
+    program:        *Program                // Whole program
+    unit:           u32                     // Source that holds the code
+    function:       u32     = NoValue       // Function record, or `NoValue` for a constant expression
+    parent:         SymbolId                // Innermost scope of declarations
+    receiver:       TypeId                  // Type whose `impl` holds the code, or `Invalid`
+    returnType:     TypeId                  // Type of the result
+    isInferring:    bool                    // The first returned value gives the return type
+    openNode:       NodeId                  // Array type whose initial value gives the size, or zero
+    isConstant:     bool                    // Only compile-time values are accepted
+    owner:          TypeId                  // Enum whose values are being computed, or `Invalid`
+    looseFloat:     TypeId                  // Type of a choice between float literals, or `Invalid` for the usual one
+    isDiscardable:  bool                    // The last function called allows its result to be ignored
+    checks:         SafetyChecks            // Mistakes the code detects
+    resultAddress:  IrValue = NoValue       // Where to write a result that lives in memory
+    errorAddress:   IrValue = NoValue       // Where to write the error of a function that can fail
+    errors:         Array!{ErrorTarget}     // What handles errors around the current position, the innermost one last
+    errorStart:     u64                     // First of them the current code can reach
+    failures:       u64                     // Number of operations that can fail met so far
+    acceptsFailure: bool                    // A word around the expression tells that it can fail
+    isAssuming:     bool                    // This word is `assume`
+    propagates:     bool                    // Every failure goes to the caller, as `Swag.Propagate` asks
+    isDiscarding:   bool                    // The result of the next expression is ignored
+    builder:        FunctionBuilder         // Instructions
+    locals:         Array!{Local}           // Names in scope
+    jumps:          Array!{JumpScope}       // Statements that can be left
+    defers:         Array!{Deferred}        // Statements to run when their block is left
+    addressed:      Array!{NameId}          // Names whose address is taken
+    subjects:       Array!{Operand}         // Values that a leading dot refers to, the innermost one last
+    paths:          Array!{AccessPath}      // Places about which something was proven
+    checked:        Array!{u32}             // Paths that are proven not to be null here
+    destination:    Operand                 // Place the next expression can build its result in
+    hiddenFirst:    u64                     // First name a running `defer` cannot see
+    hiddenLast:     u64                     // Name after the last one it cannot see
+    scopeStart:     u64                     // First name of the current block
+    jumpStart:      u64                     // First statement the current code can leave
+    isDeferring:    bool                    // The body of a `defer` is being lowered
+    before:         NodeId                  // Node that precedes the current statement
 }
 
 impl Body

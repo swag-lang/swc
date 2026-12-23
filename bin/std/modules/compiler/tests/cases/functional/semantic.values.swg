@@ -533,6 +533,40 @@
     expectOutput(source, "255-2147483648")
 }
 
+#test
+{
+    let source =
+        """#main { var h = 0_u64
+            let l = Swag.mulWide(0xFFFFFFFFFFFFFFFF, 0xFFFFFFFFFFFFFFFF, ref h)
+            Swag.print(l, " ", h)
+            let m = Swag.mulWide(0xFFFFFFFFFFFFFFFF, 0xFFFFFFFFFFFFFFFF, 0xFFFFFFFFFFFFFFFF, 0xFFFFFFFFFFFFFFFF, ref h)
+            Swag.print(" ", m, " ", h)
+            let n = Swag.mulWide(0x123456789ABCDEF1, 0xFEDCBA9876543210, 5, 0xFFFFFFFFFFFFFFF0, ref h)
+            Swag.print(" ", n, " ", h) }"""
+    expectOutput(source, "1 18446744073709551614 18446744073709551615 18446744073709551615 2470861660519989509 1305938385386173476")
+}
+
+#test
+{
+    let source =
+        """#[Swag.StrictFloat]
+           func f(a, b: f64)->f64 => a * b + a
+           #main { Swag.print(f(1.5, 2.0)) }"""
+    expectOutput(source, "4.50000000")
+}
+
+#test
+{
+    let source =
+        """namespace Lib { const A = 3
+            func g()->s32 => 4 }
+           func f()->s32 { using Lib
+            return A + g() }
+           #main { Swag.print(f()) }
+    """
+    expectOutput(source, "7")
+}
+
 // Text literals decode their escape sequences.
 #test
 {

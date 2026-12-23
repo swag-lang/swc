@@ -369,7 +369,7 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
                   TypeTable.isNumeric(body.kindOf(left.type)) and
                   not TypeTable.isLiteral(body.kindOf(left.type)) and
                   isLooseChoice(tree, rightNode)
-    let right   = evaluateValue(body, rightNode, isEnum or isLoose ? left.type : hint)
+    let right = evaluateValue(body, rightNode, isEnum or isLoose ? left.type : hint)
     return applyBinary(body, body.operatorOf(node), tree.node(node).modifiers, left, right, node, leftNode, rightNode)
 }
 
@@ -414,7 +414,7 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
         var b = right
         a.type = body.program.types.plainOf(left.type)
         b.type = body.program.types.plainOf(right.type)
-        var result = applyBinary(body, operator, modifiers, a, b, node, leftNode, rightNode)
+        var result  = applyBinary(body, operator, modifiers, a, b, node, leftNode, rightNode)
         let isShift = operator == .SymLowerLower or operator == .SymGreaterGreater
         let type    = isStrict or isShift ? left.type : right.type
         if not result.isError() and result.type == program.types.plainOf(type)
@@ -943,7 +943,9 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
         return Operand.boolean((left.type == right.type) == isSame)
     }
 
-    if left.isValue() and right.isValue() and (body.typeOf(left.type).strict != 0 or body.typeOf(right.type).strict != 0)
+    if left.isValue() and
+       right.isValue() and
+       (body.typeOf(left.type).strict != 0 or body.typeOf(right.type).strict != 0)
     {
         var a = left
         var b = right
@@ -966,7 +968,7 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
     let rightKind = body.kindOf(right.type)
     if leftKind == .Null or rightKind == .Null
     {
-        let value = leftKind == .Null ? right : left
+        let value  = leftKind == .Null ? right : left
         let isKept = program.types.allowsNull(value.type) or TypeTable.acceptsMaybe(body.kindOf(value.type))
         if not isEquality or not isKept
         {
@@ -992,8 +994,7 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
     let isLeftEnum  = leftKind == .Enum and TypeTable.isInteger(body.kindOf(body.typeOf(left.type).element))
     let isRightEnum = rightKind == .Enum and TypeTable.isInteger(body.kindOf(body.typeOf(right.type).element))
     if isEquality and
-       (isLeftEnum and (TypeTable.isInteger(rightKind) or rightKind == .IntegerLiteral) or
-        isRightEnum and (TypeTable.isInteger(leftKind) or leftKind == .IntegerLiteral))
+       (isLeftEnum and (TypeTable.isInteger(rightKind) or rightKind == .IntegerLiteral) or isRightEnum and (TypeTable.isInteger(leftKind) or leftKind == .IntegerLiteral))
     {
         var a = left
         var b = right
@@ -1081,8 +1082,8 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
 // Returns whether two types only differ by qualifiers that do not change their content.
 private func canCompareContent(body: *Body, left, right: TypeId)->bool
 {
-    let a = body.typeOf(left)
-    let b = body.typeOf(right)
+    let a        = body.typeOf(left)
+    let b        = body.typeOf(right)
     let isFirst  = a.kind == .Record or a.kind == .Struct
     let isSecond = b.kind == .Record or b.kind == .Struct
     if isFirst and isSecond
@@ -1128,7 +1129,9 @@ private func hasSameFields(body: *Body, left, right: TypeId)->bool
         let field     = types.fields[first.firstField + i]
         let other     = findField(types, second, field.name)
         let isOrdered = a == .Record or b == .Record or other == second.firstField + i
-        if other == NoValue or not isOrdered or not hasSameFields(body, field.type, types.fields[other].type)
+        if other == NoValue or
+           not isOrdered or
+           not hasSameFields(body, field.type, types.fields[other].type)
         {
             return false
         }
@@ -1176,9 +1179,8 @@ private func compareNumbers(body: *Body, operator: TokenKind, left, right: Opera
 
         // A 32-bit integer is compared exactly, which a 32-bit float cannot hold.
         let isShort = type == Native.F32 and
-                      (bitWidth(body.kindOf(a.type)) == 32 and not TypeTable.isFloat(body.kindOf(a.type)) or
-                       bitWidth(body.kindOf(b.type)) == 32 and not TypeTable.isFloat(body.kindOf(b.type)))
-        let common  = isShort ? Native.F64 : type
+                      (bitWidth(body.kindOf(a.type)) == 32 and not TypeTable.isFloat(body.kindOf(a.type)) or bitWidth(body.kindOf(b.type)) == 32 and not TypeTable.isFloat(body.kindOf(b.type)))
+        let common = isShort ? Native.F64 : type
         a = convert(body, a, common, leftNode, {role: .Explicit})
         b = convert(body, b, common, rightNode, {role: .Explicit})
     }
@@ -1287,7 +1289,7 @@ private func isComparable(body: *Body, type: TypeId, met: *Array!{TypeId})->bool
 
         return true
 
-    case .Invalid, .Void:
+    case .Invalid, .Void, .Any:
         return false
 
     default:

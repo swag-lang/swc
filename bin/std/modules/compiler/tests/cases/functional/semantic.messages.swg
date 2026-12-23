@@ -878,7 +878,7 @@
         """func f(x: any) { discard x }
            #main { f(3) }"""
     let expected =
-        """1:11 sema_err_not_supported: this type is not supported yet by this compiler"""
+        """2:11 sema_err_cannot_cast: argument 1 for call to 'f' has type 'integer', but parameter 'x' needs 'any'"""
     expectMessages(source, expected)
 }
 
@@ -1874,5 +1874,226 @@
     let expected =
         """2:10 sema_err_unused_parameter: unused parameter 'x'; [help] name it '_', or keep the name with 'discard x'
            3:9 sema_err_unknown_symbol: unknown name 'print'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           #main { Swag.print(f(1)) }"""
+    let expected =
+        """3:20 sema_err_fallible_call_requires_handler: call to fallible function 'f' needs 'try', 'catch', 'expect', or 'assume'; [help] use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error
+           1:6 sema_note_function_declared_here: function 'f' is declared here"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           func g()->s32 => try f(1)
+           #main { Swag.print(g()) }"""
+    let expected =
+        """3:18 sema_err_try_outside_fallible_context: 'try' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here with 'catch' or 'expect'
+           3:6 sema_note_function_declared_here: function 'g' is declared here"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           #main { let a = catch f(1)
+            Swag.print(a) }"""
+    let expected =
+        """3:17 sema_err_catch_value_needs_fallback: value-producing 'catch' needs an explicit fallback for its 's32' result; [help] add 'orelse <value>' or a handler that leaves the surrounding flow, or write 'discard catch' to ignore the result"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           #main { let a = catch f(1) { Swag.print("x") }
+            Swag.print(a) }"""
+    let expected =
+        """3:28 sema_err_catch_handler_needs_exit: 'catch' handler can finish without a result; [help] leave the handler with 'return', 'fail', 'break', or 'continue', or use 'orelse <value>'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32) fail { if x < 0 { fail x } }
+           #main { let a = catch f(1) orelse 1
+            Swag.print(a) }"""
+    let expected =
+        """2:35 sema_err_catch_fallback_without_result: the 'catch' operand has no result for 'orelse' to replace; [help] remove the 'orelse' value"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 => x
+           #main { let a = catch f(1) orelse 1
+            Swag.print(a) }"""
+    let expected =
+        """2:17 sema_err_error_mgmt_operand_not_fallible: 'catch' needs a fallible expression or block; [help] apply it to a call to a function declared with 'fail', or to a block that contains one"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           #main { catch { let a = f(1)
+             Swag.print(a) } }"""
+    let expected =
+        """3:25 sema_err_fallible_call_requires_handler: call to fallible function 'f' needs 'try', 'catch', 'expect', or 'assume'; [help] use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error
+           1:6 sema_note_function_declared_here: function 'f' is declared here"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func g() { fail 3 }
+           #main { g() }"""
+    let expected =
+        """1:12 sema_err_fail_outside_fallible_context: 'fail' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here
+           1:6 sema_note_function_declared_here: function 'g' is declared here"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           func g(x: s32)->s32 fail { catch f(x) as e { Swag.print("r")
+             fail e }
+            return 1 }
+           #main { let r = catch g(-3) as e orelse assume cast(s32, e)
+            Swag.print(r) }"""
+    let expected =
+        """3:34 sema_err_return_value_must_be_used: unused return value from call to 'f'; [help] use the result, or write 'discard' at this call if ignoring it is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           #main { var err: Swag.Error
+            catch { discard try f(-7) } into err
+            catch err.raise() as e { Swag.print(assume cast(s32, e)) }
+            err.reset()
+            catch err.raise() as e { Swag.print("no") }
+            Swag.print(err.isEmpty()) }"""
+    let expected =
+        """7:23 sema_err_unused_variable: unused variable 'e'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Propagate]
+           func g(x: s32)->s32 => x
+           #main { Swag.print(g(2)) }"""
+    let expected =
+        """2:6 sema_err_propagate_needs_fail: 'Swag.Propagate' needs a function that can fail; [help] declare 'g' with 'fail', or remove the attribute"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           #main { var e = 3
+            let a = catch f(1) as e orelse 2
+            Swag.print(a, e) }"""
+    let expected =
+        """4:24 sema_err_catch_as_names_variable: 'as' gives the error a new name, but 'e' already names a variable; [help] write 'into e' to retain the error in it, or choose another name
+           3:13 sema_note_other_definition: previous definition of 'e' is here"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           #main { let a = catch f(1) as e orelse 2
+            Swag.print(a) }"""
+    let expected =
+        """3:31 sema_err_unused_variable: unused variable 'e'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           #main { let a = catch f(-1) into 3 orelse 2
+            Swag.print(a) }"""
+    let expected =
+        """3:34 sema_err_catch_owner_not_error_variable: 'catch ... into' needs a 'Swag.Error' variable to store the error, found 'integer'; [help] declare 'var saved: Swag.Error' and write 'into saved'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           func g()->s32 fail { defer { catch f(-1) as e { Swag.print("i", assume cast(s32, e)) } }
+            return try f(-9) }
+           #main { Swag.print(catch g() as e orelse assume cast(s32, e)) }"""
+    let expected =
+        """3:36 sema_err_return_value_must_be_used: unused return value from call to 'f'; [help] use the result, or write 'discard' at this call if ignoring it is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x < 0 { fail x }
+            return x }
+           #main { catch f(1) }"""
+    let expected =
+        """3:15 sema_err_return_value_must_be_used: unused return value from call to 'f'; [help] use the result, or write 'discard' at this call if ignoring it is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { catch { fail 3_u8 } as e { let a = catch cast(s32, e) orelse 9
+             Swag.print(a, cast(s32, e)) } }"""
+    let expected =
+        """2:17 sema_err_fallible_cast_requires_handler: a dynamic cast needs 'try', 'catch', 'expect', or 'assume'; [help] handle the conversion error, or use 'assume cast' when compatibility is an established invariant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var h = 0_u32
+            let l = Swag.mulWide(3, 4, ref h)
+            Swag.print(l, h) }"""
+    let expected =
+        """2:29 sema_err_cannot_cast: cannot cast from '*u32' to '*u64'
+           2:29 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
     expectMessages(source, expected)
 }

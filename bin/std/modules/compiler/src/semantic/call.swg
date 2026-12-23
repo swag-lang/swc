@@ -485,7 +485,8 @@ private func takesReceiver(program: *Program, function: u32, site: *const CallSi
         let type   = program.types.get(program.params[known.firstParam].type)
         let given  = site.arguments[0].value.type
         let isSame = program.params[known.firstParam].type == given or
-                     type.kind == .Pointer and type.element == given
+                     type.kind == .Pointer and
+                     type.element == given
         if isSame
         {
             return true
@@ -806,7 +807,16 @@ private func callFunction(body: *Body, index: u32, site: *CallSite)->Operand
 
     body.isDiscardable = info.attributes.flags & .Discardable != .Zero
     let op = info.kind == .Host ? IrOp.CallHost : IrOp.Call
-    return emitCall(body, op, info.target, values.toSlice(), result, site.destination, site.node)
+    if not info.isFallible
+    {
+        return emitCall(body, op, targetOf(program, index), values.toSlice(), result, site.destination, site.node)
+    }
+
+    // What the call fails to give must not reach the place its result is for.
+    let state = requireHandler(body, info, site.node) ? errorState(body) : NoValue
+    return state == NoValue
+           ? Operand.error()
+           : emitCall(body, op, targetOf(program, index), values.toSlice(), result, {}, site.node, state)
 }
 
 // Puts the last arguments of a call side by side, and returns the slice that views them.
@@ -834,7 +844,10 @@ private func packArguments(body: *Body, type: TypeId, values: [..] const Operand
 private func lendArray(body: *Body, value: Operand)->Operand
 {
     let isArray = value.isValue() and body.kindOf(value.type) == .Array
-    if not isArray or value.hasWritableElements() or cast(bool, value.flags & .Temporary) or cast(bool, body.typeOf(value.type).flags & .Const)
+    if not isArray or
+       value.hasWritableElements() or
+       cast(bool, value.flags & .Temporary) or
+       cast(bool, body.typeOf(value.type).flags & .Const)
     {
         return value
     }
@@ -1006,7 +1019,7 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
 //
 // A string or a slice takes two registers. A struct or an array is passed by address. A result
 // that does not fit one register is written at an address given before the other arguments.
-private func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, result: TypeId, destination: Operand, node: NodeId)->Operand
+func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, result: TypeId, destination: Operand, node: NodeId, state: IrValue = NoValue)->Operand
 {
     let builder  = ref body.builder
     let inMemory = returnsInMemory(body.program, result)
@@ -1019,6 +1032,11 @@ private func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Ope
                   ? destination
                   : body.addStorage(result)
         registers.add(body.addressOf(storage))
+    }
+
+    if state != NoValue
+    {
+        registers.add(state)
     }
 
     for ref value in values
@@ -1042,6 +1060,11 @@ private func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Ope
     body.locate(node)
     let type  = inMemory or result == Native.Void ? IrType.Void : body.irType(result)
     let first = builder.call(op, type, callee, registers.toSlice())
+    if state != NoValue
+    {
+        propagateFailure(body, state)
+    }
+
     if result == Native.Void
     {
         return Operand.nothing()
@@ -1107,7 +1130,12 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         return body.unsupported(node, "the address of a function of the host")
     }
 
-    return {kind: .Function, type: type, first: program.function(found).target}
+    if program.function(found).isFallible
+    {
+        return body.unsupported(node, "the address of a function that can fail")
+    }
+
+    return {kind: .Function, type: type, first: targetOf(program, found)}
 }
 
 func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand

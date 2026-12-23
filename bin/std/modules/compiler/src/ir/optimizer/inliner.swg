@@ -159,7 +159,7 @@ struct Inliner
 
 private const MaxCalleeSize   = 24      // Instructions
 private const MaxLoopSize     = 48      // Instructions of a function called in a loop
-private const MaxOnlySize     = 120     // Instructions of a function called in one place
+private const MaxOnlySize     = 400     // Instructions of a function called in one place
 private const MaxCalleeSlots  = 128     // Bytes of stack variables
 private const MaxInlinedSize  = 400     // Instructions of a function that asks to be copied
 const MaxUnfoldedSize         = 160     // Instructions of a function that holds copies of itself
@@ -359,7 +359,9 @@ private impl Inliner
                              (function.isStrictFloat or not needsStrictFloat(callee))
                 if chosen and size > AlwaysInlined
                 {
-                    let left = callee.isInlined ? ref asked : ref budget
+                    // The copy of the only call adds no code to the program.
+                    let isMoved = callee.isLocal and calls.callers[target] == 1
+                    let left    = callee.isInlined or isMoved ? ref asked : ref budget
                     chosen = size <= deref left
                     if chosen
                     {

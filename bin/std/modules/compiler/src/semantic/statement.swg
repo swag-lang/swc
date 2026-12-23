@@ -706,7 +706,7 @@ private func lowerJump(body: *Body, node: NodeId)
             return
         }
 
-        runDefers(body, target.defers, false)
+        runDefers(body, target.defers, false, isJoined: target.kind == .Switch)
         if target.kind == .Switch
         {
             mergeSection(body, i)
@@ -967,7 +967,10 @@ private func lowerDefer(body: *Body, node: NodeId)
 //
 // The statement stays registered: another way out of the block runs it again. At the end of the
 // block, one that was never run is still checked.
-func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
+//
+// What they change is forgotten after them when the code goes on there: at the end of the scope, or with
+// `isJoined`.
+func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false, isJoined = false)
 {
     var i = body.defers.count
     if i == count
@@ -984,7 +987,7 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
     let jumpStart    = body.jumpStart
     let wasDeferring = body.isDeferring
     let errorStart   = body.errorStart
-    let facts        = saveFacts(body)
+    var facts        = saveFacts(body)
     let position     = body.builder.position
     body.isDeferring = true
     body.jumpStart   = body.jumps.count
@@ -1032,6 +1035,10 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
         body.scopeStart = locals
         body.parent     = item.parent
         body.defers.resize(i)
+        if isEnd or isJoined
+        {
+            removeDeferred(body, ref facts, item.body)
+        }
 
         // One that does not run is only checked.
         let mark    = body.builder.mark()
@@ -1061,22 +1068,24 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
     body.errorStart       = errorStart
     body.builder.position = position
     restoreFacts(body, ref facts)
-    forgetDeferred(body, kept.toSlice())
 }
 
-// Forgets what the statements that ran at the end of a scope can change.
-private func forgetDeferred(body: *Body, items: [..] const Deferred)
+// Removes from `facts` what a statement that runs at the end of a scope can change, from the place it is
+// written at.
+private func removeDeferred(body: *Body, facts: *Array!{u32}, node: NodeId)
 {
-    for ref item in items where item.kind == .Statement
+    for i in reversed(facts.count)
     {
-        if item.expansion == body.expansion
+        let path = facts[i]
+        if body.paths[path - 1].name == AssignedName
         {
-            forgetChanged(body, item.body)
+            continue
         }
-        else
+
+        let place = placeOf(body, path)
+        if changesPlace(body, node, ref place)
         {
-            // Its names are not those of this code.
-            forgetProofs(body, null)
+            facts.removeAt(i)
         }
     }
 }

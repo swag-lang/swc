@@ -305,6 +305,7 @@ enum DiagnosticId: u16
     SemaErrAttributeUsage
     SemaErrInvalidOffsetof
     SemaErrUsingNotScope
+    SemaErrUsingMemberType
     SemaErrCatchAsNamesVariable
     SemaErrCatchFallbackWithoutResult
     SemaErrCatchHandlerNeedsExit
@@ -819,6 +820,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrAttributeUsage,                       "sema_err_attribute_usage",                          .Error,   "'{sym}' does not accept {what}; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"},
     {.SemaErrInvalidOffsetof,                      "sema_err_invalid_offsetof",                         .Error,   "'#offsetof' cannot be applied to '{sym}' because it is {a-sym-fam}, not a local variable, parameter, or struct field reference; [help] pass a variable or field name directly"},
     {.SemaErrInvalidOffsetof,                      "sema_err_invalid_offsetof",                         .Error,   "'#offsetof' cannot compute an offset for this expression; [help] pass a local variable, parameter, or struct field reference directly"},
+    {.SemaErrUsingMemberType, "sema_err_using_member_type", .Error, "'using' needs a struct value or pointer-to-struct, found '{type}'; [help] use a struct member, or a pointer to a struct"},
     {.SemaErrUsingNotScope,                        "sema_err_using_not_scope",                          .Error,   "'using' needs a namespace, struct, or enum, but '{sym}' is neither; [help] name a namespace, struct, or enum, or declare 'using' on a struct field"},
     {.SemaErrCatchAsNamesVariable,                 "sema_err_catch_as_names_variable",                  .Error,   "'as' gives the error a new name, but '{tok}' already names a variable; [help] write 'into {tok}' to retain the error in it, or choose another name"},
     {.SemaErrCatchFallbackWithoutResult,           "sema_err_catch_fallback_without_result",            .Error,   "the 'catch' operand has no result for 'orelse' to replace; [help] remove the 'orelse' value"},

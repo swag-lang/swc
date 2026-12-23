@@ -84,7 +84,7 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
         return true
     }
 
-    if (kind == .CallExpr or kind == .IndexExpr) and writesThrough(body, node, place)
+    if (kind == .CallExpr or kind == .IndexExpr or kind == .IndexListExpr) and writesThrough(body, node, place)
     {
         return true
     }

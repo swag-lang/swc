@@ -271,3 +271,143 @@ private func expectKept(code: string, caller = #callerlocation)
         expectMessages(source.toString(), Format.toString("13:18 %", Message).toString())
     }
 }
+
+// What a method gives itself to is followed, through an interface too.
+#test
+{
+    let source =
+        """struct V { file: maybe *s32; n: s32 }
+           interface IBack { mtd frames(v: *V)->s32 }
+           struct Back { x: s32 }
+           impl IBack for Back { mtd impl frames(v: *V)->s32 { v.n += 1; return v.n } }
+           var g: Back
+           func tick(v: *V) { v.n += 1 }
+           impl V { mtd frames()->s32 { let b: IBack = g; return b.frames(me) }
+               mtd next() { tick(me) }
+               mtd read()->s32 { if not .file { return 0 }
+                   .next()
+                   let n = .frames()
+                   tick(me)
+                   return n + deref .file } }
+           #main { var x = 5_s32; var v = V{ref x, 0}; Swag.print(v.read()) }"""
+    expectOutput(source, "7")
+}
+
+// A pointer in a loop is not changed by a method called on it, whatever the method around is named.
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           impl D { mtd read(i: s32)->s32 { .n += i; return .n } }
+           struct R { d: maybe *D }
+           impl R { mtd read()->s32 { let d = .d
+                   if not d { return 0 }
+                   var sum = 0_s32
+                   for i in 3 { sum += d.read(cast(s32, i)) }
+                   return sum } }
+           #main { var d: D; var r = R{ref d}; Swag.print(r.read()) }"""
+    expectOutput(source, "4")
+}
+
+// Methods of what a field points to do not change the field.
+#test
+{
+    let source =
+        """struct Sps { width: s32 }
+           impl Sps { mtd offset()->s32 { .width += 1; return .width } }
+           struct Dec { sps: maybe *Sps; list: [2, 2] s32; info: [2] s32 }
+           struct P { dec: maybe *Dec; qp: s32 }
+           impl P { mtd apply() { .qp = .dec!.sps!.offset() }
+               mtd note() { let dec = unwrap .dec
+                   let a = ref dec.info[0]
+                   let b = ref dec.list[1, 1]
+                   deref a = 1
+                   deref b = 1 }
+               mtd run()->s32 { if not .dec { return 0 }
+                   if not .dec.sps { return 1 }
+                   .apply()
+                   .note()
+                   return .dec.sps.width + .qp } }
+           #main { var s: Sps; var d: Dec; d.sps = ref s; var p: P; p.dec = ref d; Swag.print(p.run()) }"""
+    expectOutput(source, "2")
+}
+
+// Something on the way does write the field.
+#test
+{
+    expectMessages("struct V { file: maybe *s32; n: s32 }\nfunc reset(v: *V) { v.n = 0\n    v.file = null }\ninterface IBack { mtd frames(v: *V) }\nstruct Back { x: s32 }\nimpl IBack for Back { mtd impl frames(v: *V) { reset(v) } }\nvar g: Back\nimpl V { mtd frames() { let b: IBack = g; b.frames(me) }\n    mtd read()->s32 { if not .file { return 0 }\n        .frames()\n        return deref .file } }\n#main { var v: V; discard v.read() }",
+                   "11:22 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant")
+    expectMessages("struct Sps { width: s32 }\nstruct Dec { sps: maybe *Sps }\nimpl Dec { mtd drop() { .sps = null } }\nstruct P { dec: maybe *Dec }\nimpl P { mtd apply() { .dec!.drop() }\n    mtd run()->s32 { if not .dec { return 0 }\n        if not .dec.sps { return 1 }\n        .apply()\n        return .dec.sps.width } }\n#main { var p: P; discard p.run() }",
+                   "9:16 sema_err_nullable_member_access: member access through 'maybe *Sps' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant")
+    expectMessages("struct V { file: maybe *s32; n: s32 }\nfunc reset(v: *V) { v.file = null }\nfunc read(v: *V)->s32\n{\n    if not v.file { return 0 }\n    reset(v)\n    return deref v.file\n}\n#main { var v: V; discard read(ref v) }",
+                   "7:18 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant")
+}
+
+// A `ref` to a field of what a pointer leads to is no `ref` to the pointer, and a macro does not change what it does not name.
+#test
+{
+    let source =
+        """struct M { n: s32 }
+           impl M { mtd lock() { .n += 1 } }
+           struct S { m: M; k: s32 }
+           func locked(m: *M) { m.lock() }
+           #[Swag.Macro]
+           func twice(what: #code)
+           {
+               let count = 1
+               defer discard count
+               #inject(what)
+           }
+           var g: s32
+           func may()->s32 fail
+           {
+               if g < 0 { fail 1_s32 }
+               return 2
+           }
+           func read(s: maybe *S)->s32 fail
+           {
+               if not s { return 0 }
+               locked(ref s.m)
+               twice()
+               {
+                   let a = try may()
+                   s.k += a
+               }
+               twice()
+               {
+                   s.k += try may()
+               }
+               return s.k + s.m.n
+           }
+           #main { var s: S; Swag.print(catch read(ref s) orelse 9) }"""
+    expectOutput(source, "5")
+}
+
+// The code of a mixin that is a method is followed like that of the others.
+#test
+{
+    let source =
+        """struct Dec { n: s32 }
+           struct P { dec: maybe *Dec; qp: s32 }
+           impl P
+           {
+               #[Swag.Mixin]
+               mtd bump() { .qp += 1 }
+               mtd read()->s32 { .bump(); return .qp }
+               mtd run()->s32
+               {
+                   if not .dec { return 0 }
+                   discard .read()
+                   return .dec.n + .qp
+               }
+           }
+           #main { var d = Dec{4}; var p = P{ref d, 1}; Swag.print(p.run()) }"""
+    expectOutput(source, "6")
+}
+
+// A mixin that writes the field is one more writer.
+#test
+{
+    expectMessages("struct Dec { n: s32 }\nstruct P { dec: maybe *Dec; qp: s32 }\nimpl P\n{\n    #[Swag.Mixin]\n    mtd bump() { .dec = null }\n    mtd read()->s32 { .bump(); return .qp }\n    mtd run()->s32\n    {\n        if not .dec { return 0 }\n        discard .read()\n        return .dec.n + .qp\n    }\n}\n#main { var d = Dec{4}; var p = P{ref d, 1}; Swag.print(p.run()) }",
+                   "12:16 sema_err_nullable_member_access: member access through 'maybe *Dec' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant")
+}

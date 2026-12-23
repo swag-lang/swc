@@ -1411,14 +1411,14 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         let made  = expandCall(body, index, site, ref order)
         if info.paramCount != 0
         {
-            forgetReceiver(body, given, program.params[info.firstParam].type, index)
+            forgetArgument(body, given, program.params[info.firstParam].type, index)
         }
 
         return made
     }
 
     var values, rest: Array!{Operand}
-    var lent:         Array!{u32}
+    var lent:         Array!{Lent}
     var isWrong = false
     let count   = info.paramCount
     values.resize(count)
@@ -1489,7 +1489,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
         if value.path != 0 and i >= (site.hasReceiver ? 1 : 0) and writesTarget(program, param.type)
         {
-            lent.add(value.path)
+            lent.add({value, param.type, place})
         }
 
         value = lendArray(body, passValue(body, value, ref param, argument.node))
@@ -1576,12 +1576,12 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     // What it changes is no longer known to be there.
     if site.hasReceiver and count != 0
     {
-        forgetReceiver(body, site.arguments[0].value, program.params[info.firstParam].type, index)
+        forgetArgument(body, site.arguments[0].value, program.params[info.firstParam].type, index)
     }
 
-    for path in lent
+    for ref item in lent
     {
-        forgetFields(body, path)
+        forgetArgument(body, item.value, item.type, index, item.param)
     }
 
     var givesClosure = site.target.isValue() and body.kindOf(site.target.type) == .Closure

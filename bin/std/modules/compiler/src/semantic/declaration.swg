@@ -1409,6 +1409,15 @@ private func sharedField(body: *Body, fields: *const Array!{Field}, node: NodeId
     return 0
 }
 
+// Returns whether `using` can lend the names of a field: those of a struct, or of the one a pointer leads to.
+private func lendsFields(program: *Program, type: TypeId)->bool
+{
+    let record = program.types.get(program.types.plainOf(type))
+    let isLink = record.kind == .Pointer or record.kind == .BlockPointer
+    let kind   = isLink ? program.types.kindOf(program.types.plainOf(record.element)) : record.kind
+    return kind == .Struct or kind == .Record
+}
+
 private func collectFields(body: *Body, children: [..] const u32, fields: *Array!{Field}, model: Field)
 {
     func addField(body: *Body, fields: *Array!{Field}, field: Field)
@@ -1469,6 +1478,13 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             }
 
             completeType(program, field.type)
+            if field.isUsing and field.type != Native.Invalid and not lendsFields(program, field.type)
+            {
+                let token = isSingle ? tree.slot(child, 0) : tree.listOf(child, 0)[0]
+                program.reportToken(body.unit, .SemaErrUsingMemberType, token, {"type", program.typeName(field.type)})
+                field.isUsing = false
+            }
+
             field.isLate = field.isLate and acceptsLate(body, field.type, typeNode, field.init)
             if isSingle
             {

@@ -359,3 +359,13 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the four forms (local or field on each side) and the aggregate literal keep the buffer and empty the
   source, in JIT and native execution.
 - Related: language.design.057, language.design.058.
+
+### compiler.frontend.042 — Refuse a read-only field as a writable interface
+
+- Evidence: in `struct H { s: S }`, `func f(p: *const H) { let i: I = p.s }` compiles, and so does `let i: I = .s`
+  in a `mtd const`. A method of `I` can then write the field. `p.l[1]`, `deref p` and a field of a `let` are
+  refused with `sema_err_cannot_cast_const`, as they should be.
+- Evidence: `swcs` refuses the field of a read-only place. It accepts the field of a `let`, which is the
+  opposite mistake.
+- Next: give the field of a read-only place the `const` that an element of an array already gets.
+- Done when: both compilers refuse the two forms, unless the interface is `const`.

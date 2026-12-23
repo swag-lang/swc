@@ -119,12 +119,12 @@ private func reportFindings(program: *Program, findings: *const Array!{ValueFind
             program.reportToken(place.unit, finding.id, place.token, {"sym", finding.name}, {"what", finding.what})
             if finding.view != NoValue
             {
-                noteAt(program, .SemaNoteBorrowTakenHere, marks.views[finding.view].position, marks.views[finding.view].name)
+                noteAt(program, .SemaNoteBorrowTakenHere, marks.views[finding.view].position, program.names.get(marks.views[finding.view].name))
             }
 
             if finding.move != NoValue
             {
-                noteAt(program, .SanityNoteMoveOrigin, marks.moves[finding.move].position, marks.moves[finding.move].name)
+                noteAt(program, .SanityNoteMoveOrigin, marks.moves[finding.move].position, program.names.get(marks.moves[finding.move].name))
             }
         }
     }

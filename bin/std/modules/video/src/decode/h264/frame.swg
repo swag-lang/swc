@@ -57,6 +57,7 @@ struct Frame
     mbHeight:     s32
     matrix:       Pixel.YuvMatrix
     studioRange:  bool
+    color:        FrameColor
     monochrome:   bool
     bitDepth:     u32 = 8
 
@@ -302,9 +303,15 @@ impl Frame
         }
     }
 
-    // Applies the colour range and matrix signalled by the sequence set.
-    mtd setColorSignal(sps: *const Sps)
+    // Applies the colours signalled by the sequence set and by the `messages` in force.
+    mtd setColorSignal(sps: *const Sps, messages: *const ColorMessages)
     {
+        .color = {range: not sps.hasVideoSignal ? .Unspecified : sps.fullRange ? .Full : .Limited,
+                  primaries: sps.colorPrimaries,
+                  transfer: sps.transferCharacteristics,
+                  matrix: sps.matrixCoefficients,
+                  chromaLocation: sps.chromaLocation}
+        messages.apply(ref .color)
         .studioRange = not sps.fullRange
         switch sps.matrixCoefficients
         {
@@ -543,6 +550,22 @@ impl Frame
             fullHeightChroma: .chromaShift != .chromaShiftY}
     }
 
+    // Returns the order in which the fields are shown, which their picture order counts give.
+    mtd const fieldOrder()->FieldOrder
+    {
+        if .serial < 0
+        {
+            return .Progressive
+        }
+
+        if .fieldPoc[0] == .fieldPoc[1]
+        {
+            return .Unspecified
+        }
+
+        return .fieldPoc[0] < .fieldPoc[1] ? .TopFirst : .BottomFirst
+    }
+
     // Copies the visible window of the frame into tightly packed planes.
     //
     // Bytes leave exactly as the codec reconstructed them: this is the whole point of the planar
@@ -553,6 +576,7 @@ impl Frame
         target.resize(.width, .height, .chromaShift, fullHeightChroma: .chromaShift != .chromaShiftY)
         target.matrix      = .matrix
         target.studioRange = .studioRange
+        target.fieldOrder  = .fieldOrder()
         if .bitDepth > 8
         {
             .copyWindow!{u16}(target)
@@ -561,6 +585,40 @@ impl Frame
         {
             .copyWindow!{u8}(target)
         }
+    }
+
+    // Copies the visible window of the frame with every bit of its samples.
+    mtd copyDeep(target: *DeepFrame)
+    {
+        target.resize(.width, .height, .chromaShift, .chromaShift != .chromaShiftY, .bitDepth, .bitDepth)
+        target.matrix      = .matrix
+        target.studioRange = .studioRange
+        target.fieldOrder  = .fieldOrder()
+        if .bitDepth > 8
+        {
+            .copyDeepWindow!{u16}(target)
+        }
+        else
+        {
+            .copyDeepWindow!{u8}(target)
+        }
+    }
+
+    private mtd copyDeepWindow!{T}(target: *DeepFrame)
+    {
+        copyDeepPlane!{T}(target.luma.storage(), target.strideLuma, .lumaAt!{T}(.cropLeft, .cropTop), .strideLuma, target.strideLuma, cast(u64, .height))
+        if .monochrome
+        {
+            target.clearChroma()
+            return
+        }
+
+        let left  = .cropLeft >> .chromaShift
+        let top   = .cropTop >> .chromaShiftY
+        let width = target.strideChroma
+        let rows  = cast(u64, target.chromaHeight())
+        copyDeepPlane!{T}(target.chromaB.storage(), width, .chromaAt!{T}(0, left, top), .strideChroma, width, rows)
+        copyDeepPlane!{T}(target.chromaR.storage(), width, .chromaAt!{T}(1, left, top), .strideChroma, width, rows)
     }
 
     private mtd copyWindow!{T}(target: *PlanarFrame)

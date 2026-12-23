@@ -81,7 +81,7 @@ func requireHeard(voice: *Voice, wanted: [..] const s16, frame, channels: u64, n
         })
         Swag.require(Slice.equals(range.toSlice(), wanted[begin * channels until end * channels]), chain.first)
 
-        let voice = expect Voice.create(ref chained)
+        let voice = expect audioCreatePcm16Voice(ref chained)
         defer voice.destroy()
         requireHeard(voice, wanted.toSlice(), 0, channels, chain.first)
         for link in links

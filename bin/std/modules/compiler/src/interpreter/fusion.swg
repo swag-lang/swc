@@ -35,6 +35,8 @@ private func buildByteTraits()->[#typeof(ByteOp).values.count] ByteTraits
         case .Shl64I, .Shl32I, .ShrU64I, .ShrU32I, .ShrS64I, .ShrS32I:     traits = Unary
         case .EqI, .NeI, .LtUI, .LeUI, .LtS64I, .LeS64I, .LtS32I, .LeS32I: traits = Unary
         case .Neg64, .Neg32, .NegF32, .SqrtF32, .NegF64, .SqrtF64:         traits = Unary
+        case .FloorF32, .CeilF32, .TruncF32, .RoundF32:                    traits = Unary
+        case .FloorF64, .CeilF64, .TruncF64, .RoundF64:                    traits = Unary
         case .CountOnes, .LeadingZeros64, .LeadingZeros32:                 traits = Unary
         case .TrailingZeros64, .TrailingZeros32, .SwapBytes64, .SwapBytes32: traits = Unary
         case .SignedToF32, .SignedToF64, .UnsignedToF32, .UnsignedToF64:   traits = Unary

@@ -177,8 +177,10 @@ private func leaveFailed(body: *Body, state: IrValue)
     }
 
     // The caller never reads the result of a call that failed.
-    let type = builder.target.returnType
-    builder.leave(type == .Void ? NoValue : builder.constant(type, 0))
+    let type   = builder.target.returnType
+    let result = type == .Void ? NoValue : builder.constant(type, 0)
+    builder.marks.failures.add(cast(u32, builder.target.code.count))
+    builder.leave(result)
 }
 
 // Stops the program for the error at the address `state`, that `node` does not expect.
@@ -245,9 +247,19 @@ func lowerFail(body: *Body, node: NodeId)
         discard loadReflection(program)
     }
 
+    let isBoxed = body.kindOf(value.type) == .Any
+    if value.kind == .Place
+    {
+        body.builder.markLeave(value.first, value.bits, body.sizeOf(value.type), isBoxed)
+    }
+    else if value.kind == .Value
+    {
+        body.builder.markLeave(value.first, 0, 0, isBoxed)
+    }
+
     let state = outerState(body)
     let place = Operand.value(program.types.pointerTo(errorType(program)), state)
-    if body.kindOf(value.type) == .Any
+    if isBoxed
     {
         discard callLibrary(body, "keepError", [place, value], node)
     }
@@ -532,6 +544,11 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     let mark = openScope(body)
     let held = keepCaught(body, target, true)
     bindError(body, guard.name, held, held == state)
+    if guard.name != NoToken and guard.capture == 0
+    {
+        nameState(body, held, guard.name)
+    }
+
     if isFallback
     {
         if value.kind == .Nothing and not isWrong
@@ -728,6 +745,11 @@ func lowerGuarded(body: *Body, node: NodeId)
     let mark = openScope(body)
     let held = keepCaught(body, target, true)
     bindError(body, guard.name, held, held == state)
+    if guard.name != NoToken and guard.capture == 0
+    {
+        nameState(body, held, guard.name)
+    }
+
     lowerHandler(body, guard.handler, held)
     closeScope(body, mark)
     if isDead

@@ -684,6 +684,28 @@ internal struct Codec
     extended:          ExtendedSound     // Used for a stream that has more than its core.
 }
 
+// Restores two neighboring channels from their sum and their difference.
+private func takeSumsApart!{T}(samples: [*] T, stride, frames: u32)
+{
+    for frame in frames
+    {
+        let pair = samples + cast(u64, frame) * stride
+        #static if #typeof(T) == f32
+        {
+            let first = pair[0]
+            pair[0] = first + pair[1]
+            pair[1] = first - pair[1]
+        }
+        else
+        {
+            let left  = cast(s32, pair[0])
+            let right = cast(s32, pair[1])
+            pair[0] = cast(s16, Math.clamp(left + right, -32_768, 32_767))
+            pair[1] = cast(s16, Math.clamp(left - right, -32_768, 32_767))
+        }
+    }
+}
+
 internal impl Codec
 {
     mtd resetState()
@@ -786,7 +808,7 @@ internal impl Codec
         return 3
     }
 
-    mtd synthesize(destination: [*] s16, header: *const FrameHeader, subbands: [*] const f64, samplesPerBand: u32)
+    mtd synthesize!{T}(destination: [*] T, header: *const FrameHeader, subbands: [*] const f64, samplesPerBand: u32)
     {
         let filter = synthesisFilter(header.perfectFilter)
         for channel in header.primaryChannels + (.channels - header.channels)
@@ -828,26 +850,12 @@ internal impl Codec
 
         if header.sumDifference or header.mode == 3
         {
-            for frame in header.frames
-            {
-                let left  = cast(s32, destination[frame * .channels])
-                let right = cast(s32, destination[frame * .channels + 1])
-                destination[frame * .channels]     = cast(s16, Math.clamp(left + right, -32_768, 32_767))
-                destination[frame * .channels + 1] = cast(s16, Math.clamp(left - right, -32_768, 32_767))
-            }
+            takeSumsApart(destination, .channels, header.frames)
         }
 
         if header.surroundSumDiff and header.mode >= 8
         {
-            let leftChannel  = .channels - 2
-            let rightChannel = leftChannel + 1
-            for frame in header.frames
-            {
-                let left  = cast(s32, destination[frame * .channels + leftChannel])
-                let right = cast(s32, destination[frame * .channels + rightChannel])
-                destination[frame * .channels + leftChannel]  = cast(s16, Math.clamp(left + right, -32_768, 32_767))
-                destination[frame * .channels + rightChannel] = cast(s16, Math.clamp(left - right, -32_768, 32_767))
-            }
+            takeSumsApart(destination + .channels - 2, .channels, header.frames)
         }
     }
 
@@ -941,10 +949,10 @@ internal impl Codec
         }
     }
 
-    mtd decodeFrame(destination: [*] s16, packet: [..] const u8, reader: *BitReader, header: *const FrameHeader) fail
+    mtd decodeFrame!{T}(destination: [*] T, packet: [..] const u8, reader: *BitReader, header: *const FrameHeader) fail
     {
         try .decodeSubbands(packet, reader, header, .channels != header.channels)
-        .synthesize(destination, header, .subbands.storage(), header.frames / 32)
+        .synthesize!{T}(destination, header, .subbands.storage(), header.frames / 32)
         if header.lfe
         {
             .runLowFrequencyFilter(destination + .lfeDestination(header), .channels, header.lfe == 1)
@@ -1337,12 +1345,12 @@ impl IPacketCodec for Codec
     {
         if .extended.speakers
         {
-            return try .decodeExtended(cast([*] s16, destination), destinationSize, packet)
+            return try .decodeExtended(destination, destinationSize, packet)
         }
 
         var reader   = try BitReader.create(packet)
         let header   = try parseFrameHeader(ref reader)
-        let required = cast(u64, header.frames) * .channels * #sizeof(s16)
+        let required = cast(u64, header.frames) * .channels * .base.sampleBytes()
         if header.frameBytes > packet.count
         {
             fail InvalidFormatError{"DTS packet size does not match its core-frame header"}
@@ -1367,9 +1375,18 @@ impl IPacketCodec for Codec
             fail InvalidFormatError{"DTS packet shape differs from its container track"}
         }
 
-        try .decodeFrame(cast([*] s16, destination), packet[until header.frameBytes], ref reader, ref header)
+        let core = packet[until header.frameBytes]
+        if .base.writesFloat32()
+        {
+            try .decodeFrame(cast([*] f32, destination), core, ref reader, ref header)
+        }
+        else
+        {
+            try .decodeFrame(cast([*] s16, destination), core, ref reader, ref header)
+        }
+
         return required
     }
 }
 
-internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}()
+internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(canWriteFloat32: true)

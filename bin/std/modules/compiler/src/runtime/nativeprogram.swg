@@ -83,7 +83,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     var result: CompiledProgram
     let module    = ref program.module
     let isWindows = options.native.format == .Pe
-    var runtime   = addNativeRuntime(module, sources, isWindows ? .Windows : .Linux, options.isTest and not isWindows)
+    var runtime   = addNativeRuntime(module, [], isWindows ? .Windows : .Linux, options.isTest)
     for i in runtime.imports.count
     {
         for ref it in options.hosts where module.hosts[i].name == it.name
@@ -156,26 +156,26 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
             fail Errors.BadParameterError{"the program has no `#main`"}
         }
 
-        native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], runtime.release)
+        native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], ref runtime, sources)
 
     case .SharedLibrary:
         if hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)
         {
-            native.initialize = addEntry(program, "initialize", [.Need, .Run, .Init])
+            native.initialize = addEntry(program, "initialize", [.Need, .Run, .Init], ref runtime, sources)
         }
 
         if hasEntry(program, .Drop) or hasEntry(program, .Stop)
         {
-            native.finalize = addEntry(program, "finalize", [.Drop, .Stop])
+            native.finalize = addEntry(program, "finalize", [.Drop, .Stop], ref runtime, sources)
         }
 
     case .Object:
         break
     }
 
-    dropUnused(module, ref native, ref exports, dropsData: true)
-    moveZeros(module)
     dropInterpreter(module)
+    dropUnused(module, ref native, ref exports, dropsData: true)
+    native.constantSize = placeData(module)
     optimizeModule(module, options.level, options.workers)
     if options.level != .None
     {
@@ -183,7 +183,10 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         dropUnused(module, ref native, ref exports)
     }
 
-    result.bytes = try buildNative(module, native, options.workers, ref result.debugFile)
+    let size = module.data.count
+    Semantic.placeSources(module, sources, native.fault != NoValue)
+    native.constantSize += module.data.count - size
+    result.bytes        = try buildNative(module, native, options.workers, ref result.debugFile)
     return result
 }
 
@@ -219,6 +222,8 @@ private func dropInterpreter(module: *IrModule)
             }
         }
     }
+
+    module.interpreted = 0
 }
 
 // Removes the functions that the program cannot reach, with the data if asked, and translates the indices of the others.
@@ -291,9 +296,10 @@ private func hasEntry(program: *const LoweredProgram, kind: EntryKind)->bool
 // Adds the function that runs the entries of some kinds in order.
 //
 // The tests run only when [[Compiler.LoweredProgram.testGuard]] tells so, and `#main` runs in their place otherwise.
-// Such a process first calls `release`, if any: its faults are those of an ordinary program.
-private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind, release = NoValue)->u32
+// Such a process first gives its faults back to the system: they are those of an ordinary program.
+private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind, runtime: *const NativeRuntime, sources: [..] const LoweringSource)->u32
 {
+    let release = runtime.release
     var function: IrFunction
     function.name = name
     var block = function.addBlock()
@@ -326,11 +332,7 @@ private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const 
             {
                 block = i == 0 ? tests : work
                 function.beginBlock(block)
-                for entry in program.entries where entry.kind == entries
-                {
-                    function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: entry.function, b: 0, position: NoValue})
-                }
-
+                addCalls(program, ref function, block, entries, runtime, sources)
                 function.emit(block, IrInst{op: .Jump, type: .Void, dst: NoValue, a: outside, b: NoValue, position: NoValue})
             }
 
@@ -339,10 +341,7 @@ private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const 
             continue
         }
 
-        for entry in program.entries where entry.kind == kind
-        {
-            function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: entry.function, b: 0, position: NoValue})
-        }
+        addCalls(program, ref function, block, kind, runtime, sources)
     }
 
     function.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})

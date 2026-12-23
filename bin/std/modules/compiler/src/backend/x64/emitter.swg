@@ -178,6 +178,9 @@ struct Emitter
         flags:      FlagTest     // What the last comparison written left in the flags
         zeroReg:    Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
         zeroEnd:    u32
+        heldValue:  u32     // Value just written to the stack from `heldReg`, up to offset `heldEnd` of the code
+        heldReg:    Reg
+        heldEnd:    u32
         carryAt:    u32     // Sum or difference whose carry the flags tell, up to offset `carryEnd` of the code
         carryEnd:   u32
         isSum:      bool     // The instruction being written leaves the carry of its sum or difference
@@ -650,6 +653,7 @@ private impl Emitter
             .labels[i] = .asm.size()
             .zeroEnd   = 0
             .carryEnd  = 0
+            .heldEnd   = 0
             .lowDone   = NoValue
             .enterRegion(cast(u32, i))
             .moveLocals(cast(u32, i), false)
@@ -782,6 +786,46 @@ private impl Emitter
             else
             {
                 .storePlace(transfer.value, transfer.reg)
+            }
+        }
+    }
+
+    // Writes the values that call `at` destroys to the stack before it, or reads them back after it.
+    mtd moveSaved(at: u32, isLoad: bool)
+    {
+        if .allocator.moves.isEmpty()
+        {
+            return
+        }
+
+        var index = .allocator.moveAt[at]
+        while index != NoValue
+        {
+            let move = .allocator.moves[index]
+            index = move.next
+            if not (isLoad ? move.isLoad : move.isStore)
+            {
+                continue
+            }
+
+            let saved = .allocator.saved[move.saved]
+            let home  = .homeOf(saved.home)
+            .asm.need(MaxInstruction)
+            if isLoad
+            {
+                .loadOperand(saved.reg, memOperand(home), saved.type)
+            }
+            else if saved.type >= .V128
+            {
+                .storeVector(saved.type, home, saved.reg)
+            }
+            else if isXmm(saved.reg)
+            {
+                .asm.storeFloat(saved.type == .F64, home, saved.reg)
+            }
+            else
+            {
+                .asm.store(3, home, saved.reg)
             }
         }
     }
@@ -1402,6 +1446,11 @@ private impl Emitter
         {
             .recompute(dst, value)
         }
+        else if .heldEnd == .asm.size() and .heldValue == value and isXmm(.heldReg) == isXmm(dst)
+        {
+            // Reading back what the last instruction wrote waits for the memory.
+            .moveReg2(dst, .heldReg, .typeOf(value))
+        }
         else
         {
             .loadOperand(dst, .source(value, dst), .typeOf(value))
@@ -1432,6 +1481,13 @@ private impl Emitter
         else
         {
             .asm.store(.typeOf(value) == .I64 ? 3 : 2, .homeOf(place), src)
+        }
+
+        if place >= 32
+        {
+            .heldValue = value
+            .heldReg   = src
+            .heldEnd   = .asm.size()
         }
     }
 
@@ -1810,6 +1866,9 @@ private impl Emitter
         case .NegF:
             .emitNegateFloat(inst)
 
+        case .FloorF, .CeilF, .TruncF, .RoundF:
+            .emitRound(inst)
+
         case .SqrtF:
             let target = .floatTarget(inst.dst)
             .emitUnaryFloat(inst.type == .F64, 0x51, target, inst.a)
@@ -1922,12 +1981,17 @@ private impl Emitter
             .emitAtomic(inst)
 
         case .Call, .CallHost, .CallIndirect:
+
+            // A jump can end with a copy of the block it goes to, so `at` is not the place of the call.
+            let index = cast(u32, cast([*] const Inst, inst) - .body.insts.storage())
+            .moveSaved(index, false)
             if .body.hasWide and .body.wideBlocks[.block]
             {
                 .asm.clearHighVectors()
             }
 
             .emitCall(inst)
+            .moveSaved(index, true)
 
         case .Jump:
             if inst.form == .Table
@@ -2631,6 +2695,37 @@ private impl Emitter
             .asm.scalar(double, opcode, target, left.reg, right)
         }
 
+        .storePlace(inst.dst, target)
+    }
+
+    // Rounds to a whole number.
+    //
+    // The machine has no way to round halves away from zero. Adding the greatest number below one half,
+    // with the sign of the operand, and dropping the fraction does it: only from one half on does the sum
+    // reach the next whole number, and an operand without fraction stays the nearest number of the sum.
+    mtd emitRound(inst: *const Inst)
+    {
+        let double  = inst.type == .F64
+        let scratch = .abi.floatScratch
+        let target  = .floatTarget(inst.dst)
+        var source  = .source(inst.a, scratch)
+        if inst.op == .RoundF
+        {
+            let sign = memOperand(Mem{fix: .Pool, disp: double ? NegateF64 : NegateF32})
+            let half = repeatLane(inst.type, belowHalfOf(inst.type))
+            if source.reg == NoReg
+            {
+                .asm.movFloat(double, scratch, source)
+            }
+
+            .asm.vex(false, .None, .Op0F, 0x54, scratch, source.reg == NoReg ? scratch : source.reg, sign)
+            .asm.vex(false, .None, .Op0F, 0x56, scratch, scratch, memOperand(.poolVector([half, half, half, half])))
+            .asm.scalar(double, 0x58, scratch, scratch, source)
+            source = regOperand(scratch)
+        }
+
+        .asm.vex(false, .P66, .Op0F3A, double ? 0x0B : 0x0A, target, source.reg == NoReg ? scratch : source.reg, source, trail: 1)
+        .asm.byte(roundModeOf(inst.op))
         .storePlace(inst.dst, target)
     }
 
@@ -4777,6 +4872,10 @@ private impl Emitter
 
             case .Unary:
                 asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, NoReg, regOperand(a))
+                if op.code.map == .Op0F3A
+                {
+                    asm.byte(cast(u8, op.imm))
+                }
 
             case .Binary:
                 asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, .vectorOperand(op.b, c))

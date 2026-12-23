@@ -1,0 +1,564 @@
+#global internal
+
+using Core
+
+// Holds a region that a function leads its caller to.
+struct SummaryRegion
+{
+    parent:  u32     // Region before it in the summary, or `NoValue` for what a parameter points to
+    index:   u32     // Number of the parameter
+    stride:  u32
+    offset:  u64
+    isOwned: bool     // As in [[Compiler.BorrowRegion]]
+}
+
+// Place of the context of the thread, in a summary.
+const ContextEntry = NoValue - 1
+
+// What a function writes for its caller, past which nothing is known of it.
+private const MaxEntries = 64
+
+// Holds some bytes that a function writes for its caller.
+struct SummaryEntry
+{
+    region:     u32     // In the summary, or `NoValue` when the caller does not know the place
+    stride:     u32
+    offset:     u64
+    size:       u64
+    firstPlace: u32
+    placeCount: u32
+    isRange:    bool     // As in [[Compiler.BorrowEntry]]
+    fix:        u8       // The same
+    isWeak:     bool     // The function does not always write them
+}
+
+// Tells what a function does with the addresses that its caller gives it.
+struct CallSummary
+{
+    isKnown:                  bool
+    isFixed:                  bool     // Its code does not tell it
+    isLeaky:                  bool     // It copies an address from a variable of the module to a place that lasts
+    firstRegion, regionCount: u32
+    firstEntry, entryCount:   u32
+    firstResult, resultCount: u32     // What it returns in a register, as places
+    firstLost, lostCount:     u32     // Parameters whose memory something unknown can write
+}
+
+// Holds the summaries of the functions of a module.
+struct BorrowSummaries
+{
+    records: Array!{CallSummary}
+    regions: Array!{SummaryRegion}
+    entries: Array!{SummaryEntry}
+    places:  Array!{BorrowPlace}     // Their regions are those of the summary that holds them
+    lost:    Array!{u32}
+    levels:  Array!{MergeLevel}     // How far each function had to put together the places it reaches
+    settled: u32 = NoValue          // Function whose first argument shows itself, which its readers put right after a copy
+
+    private
+    {
+        varying: Array!{u64}              // One bit for each word of the data that belongs to a variable
+        codeAt:  HashTable!{u64, u32}     // Function whose address is at each offset of the data
+        dataAt:  HashTable!{u64, u64}     // Offset in the data of each address that the data holds
+        known:   Array!{u32}              // Region of the summary being written for each one of the function, or `NoValue`
+        owner:   CallSummary              // This summary
+    }
+}
+
+impl BorrowSummaries
+{
+    // Starts with nothing known of the functions of `module`.
+    mtd start(module: *const IrModule)
+    {
+        reset(ref .records, module.functions.count, CallSummary{})
+        reset(ref .levels, module.functions.count, .Apart)
+        for ref item in module.relocations
+        {
+            if item.isFunction
+            {
+                .codeAt.add(item.offset, cast(u32, item.target))
+            }
+            else
+            {
+                .dataAt.add(item.offset, item.target)
+            }
+        }
+    }
+
+    // States that `size` bytes of the data at `offset` are a variable of the program.
+    mtd markVariable(offset, size: u64)
+    {
+        let last = (offset + size + 7) / 8
+        if .varying.count <= last / 64
+        {
+            .varying.resize(last / 64 + 1)
+        }
+
+        for word in offset / 8 until last
+        {
+            .varying[word / 64] |= 1_u64 << (word % 64)
+        }
+    }
+
+    // Returns whether the program can change what is at a place of the data.
+    mtd const isVariable(offset: u64)->bool
+    {
+        let word = offset / 8
+        return word / 64 < .varying.count and .varying[word / 64] >> (word % 64) & 1 != 0
+    }
+
+    // States that a function keeps no address: what it does with a request for memory is not a view.
+    //
+    // It gives its own addresses in the parameters from `first` on.
+    mtd keepNothing(function, first, count: u32)
+    {
+        let start = cast(u32, .lost.count)
+        for i in first until count
+        {
+            .lost.add(i)
+        }
+
+        .records[function] = {isKnown: true, isFixed: true, firstLost: start, lostCount: cast(u32, .lost.count) - start}
+    }
+
+    // States that nothing is known of a function.
+    mtd giveUp(function: u32)
+    {
+        if not .records[function].isFixed
+        {
+            .records[function] = {isFixed: true}
+        }
+    }
+
+    // Returns whether a value that is not always written is more likely a place to work, or a cache, than a view
+    // that stays: it is deep in what the caller gave, and is not itself an address that the caller gave.
+    mtd const isDoubtful(summary: CallSummary, entry: SummaryEntry)->bool
+    {
+        if entry.region == ContextEntry or .regions[summary.firstRegion + entry.region].parent == NoValue
+        {
+            return false
+        }
+
+        // A slice and an interface have two words.
+        if entry.isRange and entry.size > 16
+        {
+            return true
+        }
+
+        for i in entry.placeCount
+        {
+            let place = .places[entry.firstPlace + i]
+            if place.stride != 0 or .regions[summary.firstRegion + place.region].parent != NoValue
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    mtd const isKnown(function: u32)->bool => .records[function].isKnown
+
+    // Returns the function whose address is at an offset of the data, or `NoValue`.
+    mtd const functionAt(offset: u64)->u32
+    {
+        let entry = .codeAt.tryFind(offset)
+        return entry == null ? NoValue : entry.value
+    }
+
+    // Returns the offset of what the address at an offset of the data points to, or `Swag.U64.Max`.
+    mtd const targetAt(offset: u64)->u64
+    {
+        let entry = .dataAt.tryFind(offset)
+        return entry == null ? Swag.U64.Max : entry.value
+    }
+
+    // Writes what the last function analyzed does for its caller. Returns whether it is not what was known.
+    mtd keep(function: u32, analyzer: *BorrowAnalyzer)->bool
+    {
+        if analyzer.level > .levels[function]
+        {
+            .levels[function] = analyzer.level
+        }
+
+        if .records[function].isFixed
+        {
+            return false
+        }
+
+        let table = ref analyzer.table
+        reset(ref .known, table.regions.count, NoValue)
+        .owner = {
+            isKnown: true,
+            isLeaky: analyzer.isLeaky,
+            firstRegion: cast(u32, .regions.count),
+            firstEntry: cast(u32, .entries.count),
+            firstResult: cast(u32, .places.count),
+            firstLost: cast(u32, .lost.count)}
+
+        .owner.resultCount = .keepPlaces(table, analyzer.returned)
+        for ref entry in analyzer.leaving.entries where entry.region != RegisterRegion
+        {
+            let root = table.regions[table.regions[entry.region].root].kind
+            if root == .Slot or root == .Result
+            {
+                continue
+            }
+
+            if table.isShared(entry.region, entry.stride)
+            {
+                continue
+            }
+
+            let isParam   = root == .Parameter
+            let isContext = root == .Context
+            if function == .settled and isParam and not entry.isRange and .showsItself(table, entry)
+            {
+                continue
+            }
+
+            let first = cast(u32, .places.count)
+            let count = .keepPlaces(table, entry.set)
+            if count == 0 and (not isParam and not isContext or entry.isWeak)
+            {
+                continue
+            }
+
+            // One place that lasts is the same as another.
+            if not isParam and
+               not isContext and
+               .hasStored(ref .entries, first, count, entry.isRange, entry.size)
+            {
+                .places.resize(first)
+                continue
+            }
+
+            // A copy of what was already there says nothing.
+            if isParam and entry.isWeak and count == 1 and .isSelf(table, entry)
+            {
+                .places.resize(first)
+                continue
+            }
+
+            .entries.add(SummaryEntry{
+                region: isParam ? .keepRegion(table, entry.region) : isContext ? ContextEntry : NoValue,
+                stride: entry.stride,
+                offset: entry.offset,
+                size: entry.size,
+                firstPlace: first,
+                placeCount: count,
+                isRange: entry.isRange,
+                fix: entry.fix,
+                isWeak: entry.isWeak or not isParam and not isContext})
+        }
+
+        for isLost, i in analyzer.lost where isLost
+        {
+            .lost.add(cast(u32, i))
+        }
+
+        .owner.regionCount = cast(u32, .regions.count) - .owner.firstRegion
+        .owner.entryCount  = cast(u32, .entries.count) - .owner.firstEntry
+        .owner.lostCount   = cast(u32, .lost.count) - .owner.firstLost
+
+        // Once places are put together, what is written in one seems to be in the others too.
+        let isLarge = .owner.entryCount > MaxEntries or analyzer.level != .Apart
+        if isLarge or .isSame(ref .records[function], ref .owner)
+        {
+            .regions.resize(.owner.firstRegion)
+            .entries.resize(.owner.firstEntry)
+            .places.resize(.owner.firstResult)
+            .lost.resize(.owner.firstLost)
+            if isLarge
+            {
+                .giveUp(function)
+            }
+
+            return isLarge
+        }
+
+        .records[function] = .owner
+        return true
+    }
+
+    // Returns whether the summary being written already gives some addresses to a place that lasts.
+    private mtd const hasStored(entries: *const Array!{SummaryEntry}, first, count: u32, isRange: bool, size: u64)->bool
+    {
+        for i in .owner.firstEntry until cast(u32, entries.count)
+        {
+            let known = ref entries[i]
+            if known.region == NoValue and
+               known.placeCount == count and
+               known.isRange == isRange and
+               known.size == size and
+               .isSamePlaces(known.firstPlace, first, count)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether bytes only hold addresses of the value they are in.
+    private mtd const showsItself(table: *BorrowTable, entry: *const BorrowEntry)->bool
+    {
+        for place in table.placesOf(entry.set) where place.region != entry.region
+        {
+            return false
+        }
+
+        return true
+    }
+
+    private mtd const isSelf(table: *BorrowTable, entry: *const BorrowEntry)->bool
+    {
+        let place = table.placesOf(entry.set)[0]
+        if entry.isRange
+        {
+            return place == entry.place()
+        }
+
+        let region = ref table.regions[place.region]
+        return region.kind == .Content and
+               region.parent == entry.region and
+               region.offset == entry.offset and
+               region.stride == entry.stride and
+               place.offset == 0
+    }
+
+    // Writes the addresses of a set that the caller knows, and returns their number.
+    private mtd keepPlaces(table: *BorrowTable, set: PlaceSet)->u32
+    {
+        var count = 0_u32
+        for place in table.placesOf(set) where table.regions[table.regions[place.region].root].kind == .Parameter
+        {
+            let region = .keepRegion(table, place.region)
+            .places.add(BorrowPlace{region, place.stride, place.offset})
+            count += 1
+        }
+
+        return count
+    }
+
+    private mtd keepRegion(table: *BorrowTable, region: u32)->u32
+    {
+        if .known[region] != NoValue
+        {
+            return .known[region]
+        }
+
+        let item   = table.regions[region]
+        let parent = item.kind == .Content ? .keepRegion(table, item.parent) : NoValue
+        let result = cast(u32, .regions.count) - .owner.firstRegion
+        .regions.add(SummaryRegion{parent, item.index, item.stride, item.offset, item.isOwned})
+        .known[region] = result
+        return result
+    }
+
+    private mtd const isSame(a, b: *const CallSummary)->bool
+    {
+        if a.isKnown != b.isKnown or
+           a.isLeaky != b.isLeaky or
+           a.regionCount != b.regionCount or
+           a.entryCount != b.entryCount or
+           a.resultCount != b.resultCount or
+           a.lostCount != b.lostCount
+        {
+            return false
+        }
+
+        for i in a.regionCount
+        {
+            let left  = ref .regions[a.firstRegion + i]
+            let right = ref .regions[b.firstRegion + i]
+            if left.parent != right.parent or
+               left.index != right.index or
+               left.stride != right.stride or
+               left.offset != right.offset or
+               left.isOwned != right.isOwned
+            {
+                return false
+            }
+        }
+
+        for i in a.entryCount
+        {
+            let left  = ref .entries[a.firstEntry + i]
+            let right = ref .entries[b.firstEntry + i]
+            if left.region != right.region or
+               left.stride != right.stride or
+               left.offset != right.offset or
+               left.size != right.size or
+               left.isRange != right.isRange or
+               left.isWeak != right.isWeak or
+               left.fix != right.fix or
+               left.placeCount != right.placeCount or
+               not .isSamePlaces(left.firstPlace, right.firstPlace, left.placeCount)
+            {
+                return false
+            }
+        }
+
+        for i in a.lostCount
+        {
+            if .lost[a.firstLost + i] != .lost[b.firstLost + i]
+            {
+                return false
+            }
+        }
+
+        return .isSamePlaces(a.firstResult, b.firstResult, a.resultCount)
+    }
+
+    private mtd const isSamePlaces(a, b, count: u32)->bool
+    {
+        for i in count
+        {
+            if .places[a + i] != .places[b + i]
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+}
+
+// Orders the functions of a module, those that a function calls coming before it.
+//
+// The functions that call each other are one group.
+struct CallGroups
+{
+    functions: Array!{u32}     // Every function that has code
+    starts:    Array!{u32}     // First function of each group, then their number
+
+    private
+    {
+        number:  Array!{u32}     // Order of the visit, from one
+        lowest:  Array!{u32}     // Lowest number that a function leads to
+        isOpen:  Array!{bool}
+        pending: Array!{u32}
+        path:    Array!{CallStep}
+    }
+}
+
+private struct CallStep
+{
+    function: u32
+    next:     u32     // Next instruction to look at
+    table:    u32     // Next method of the table that it names
+}
+
+// The methods of an interface that are looked for from the address of their table.
+private const MaxMethods = 256_u32
+
+impl CallGroups
+{
+    mtd build(module: *const IrModule, summaries: *const BorrowSummaries)
+    {
+        let count = module.functions.count
+        .functions.clear()
+        .starts.clear()
+        .pending.clear()
+        reset(ref .number, count, 0_u32)
+        reset(ref .lowest, count, 0_u32)
+        reset(ref .isOpen, count, false)
+        var last = 0_u32
+        for i in cast(u32, count)
+        {
+            if .number[i] == 0
+            {
+                last = .visit(module, summaries, i, last)
+            }
+        }
+
+        .starts.add(cast(u32, .functions.count))
+    }
+
+    private mtd visit(module: *const IrModule, summaries: *const BorrowSummaries, first, last: u32)->u32
+    {
+        var count = last + 1
+        .open(first, count)
+        while not .path.isEmpty()
+        {
+            let step   = .path.backPtr()
+            let source = step.function
+            let callee = nextCallee(module, summaries, step)
+            if callee != NoValue
+            {
+                if .number[callee] == 0
+                {
+                    count += 1
+                    .open(callee, count)
+                }
+                else if .isOpen[callee]
+                {
+                    .lowest[source] = Math.min(.lowest[source], .number[callee])
+                }
+
+                continue
+            }
+
+            .path.removeBack()
+            if not .path.isEmpty()
+            {
+                let caller = .path.back().function
+                .lowest[caller] = Math.min(.lowest[caller], .lowest[source])
+            }
+
+            if .lowest[source] == .number[source]
+            {
+                .starts.add(cast(u32, .functions.count))
+                var item = NoValue
+                while item != source
+                {
+                    item = .pending.popBack()
+                    .isOpen[item] = false
+                    .functions.add(item)
+                }
+            }
+        }
+
+        return count
+    }
+
+    private mtd open(function, number: u32)
+    {
+        .number[function] = number
+        .lowest[function] = number
+        .isOpen[function] = true
+        .pending.add(function)
+        .path.add(CallStep{function, 0, 0})
+    }
+}
+
+// Returns the next function that a function calls or gives the address of, or `NoValue`.
+private func nextCallee(module: *const IrModule, summaries: *const BorrowSummaries, step: *CallStep)->u32
+{
+    let code = ref module.functions[step.function].code
+    while step.next < code.count
+    {
+        let inst = ref code[step.next]
+        if inst.op == .GlobalAddress
+        {
+            // The description of the type comes before the methods.
+            step.table += 1
+            let found = step.table < MaxMethods ? summaries.functionAt(inst.imm + step.table * 8) : NoValue
+            if found != NoValue
+            {
+                return found
+            }
+
+            step.table = 0
+        }
+
+        step.next += 1
+        if inst.op == .Call or inst.op == .FuncAddress
+        {
+            return inst.a
+        }
+    }
+
+    return NoValue
+}

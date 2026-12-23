@@ -64,13 +64,6 @@ namespace Swag
         discard __tlsSetValue(slot - 1, used)
     }
 
-    // Gives a failed assertion to the innermost `catchPanic`, when there is one.
-    #[Swag.NoInline]
-    func __failAssertion(message: maybe string, loc: SourceCodeLocation)
-    {
-        if Swag.getContext().panicCatch { Swag.panic(message, loc) }
-    }
-
     // Where the messages made from now on go, for `__closeMessages`.
     func __messagePlace()->u64
     {

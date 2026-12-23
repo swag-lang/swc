@@ -73,13 +73,14 @@ struct LoweringModule
 // Names what makes a function run without being called by name.
 enum EntryKind: u8
 {
-    Test     // `#test`
-    Main     // `#main`
-    Run      // `#run`, before the program starts
-    Init     // `#init`, when the program starts, then `#premain`
-    Drop     // `#drop`, when the program ends
-    Stop     // What follows them when the code of the program goes away before the process ends
-    Need     // `#init` of a module that another one needs, before any `#run`
+    Test      // `#test`
+    Main      // `#main`
+    Run       // `#run`, before the program starts
+    Init      // `#init`, when the program starts, then `#premain`
+    Drop      // `#drop`, when the program ends
+    Stop      // What follows them when the code of the program goes away before the process ends
+    Need      // `#init` of a module that another one needs, before any `#run`
+    Ready     // Before each test, to forget what one that was stopped has left
 }
 
 // Refers to a function that runs without being called by name.
@@ -157,10 +158,6 @@ enum RuntimeCall: u8
     PrintBool         // `true` or `false`
     PrintAddress      // An address
     Context           // No function: its address is [[Compiler.LoweringOptions.context]]
-    Floor             // Largest whole number that is not above
-    Ceil              // Smallest whole number that is not below
-    Round             // Nearest whole number, away from zero when there are two
-    Trunc             // Whole part
 }
 
 // The limits of the numeric types and what the compiler words need, which every program finds in the
@@ -251,7 +248,7 @@ namespace Swag
         {
             if .kind == 0 { return null }
             settleError(cast(*Error, cast(u64, me)))
-            let words = [cast(u64, ref .content[0]), .kind]
+            let words = [cast(*const void, ref .content[0]), cast(*const void, .kind)]
             return deref cast(*const maybe any, ref words)
         }
         mtd opDrop() { dropError(me) }
@@ -508,11 +505,6 @@ internal impl Lowering
         {
             Semantic.lowerLater(ref .program)
         }
-        else
-        {
-            // The first part of a program can use what the whole one does not, and has the same data.
-            .program.module.values = #move .program.dataMap.starts
-        }
 
         var result = .conclude()
         if keys != null
@@ -564,8 +556,8 @@ internal impl Lowering
             program.module.functions[info.target].isKept = true
         }
 
-        split.slotData  = program.addData(cast(u64, split.count) * 8, 8)
-        split.calls     = program.addData(count, 1)
+        split.slotData  = program.addData(cast(u64, split.count) * 8, 8, isVariable: true)
+        split.calls     = program.addData(count, 1, isVariable: true)
         result.module   = program.module
         result.included = program.included
         result.printed  = #move program.printed
@@ -607,6 +599,7 @@ internal impl Lowering
         if not options.skipsValues
         {
             Semantic.reportValues(program, options.workers)
+            Semantic.reportViews(program)
         }
 
         if program.library.contextUnit != 0
@@ -636,6 +629,10 @@ internal impl Lowering
         if program.library.contextUnit != 0
         {
             result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(program, program.isFile ? "__startProgram" : "__startHosted")})
+            if program.hasTests and not program.isFile
+            {
+                result.entries.add(LoweredEntry{.Ready, Semantic.runtimeEntry(program, "__readyForTest")})
+            }
         }
 
         for ref info, i in program.functions

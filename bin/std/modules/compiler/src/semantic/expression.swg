@@ -1314,6 +1314,7 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
         return part
     }
 
+    nameField(body, subject, field)
     let flags = subject.flags & ~(OperandFlags.Checked | .Owned | .Moved | .Guarded | .Lending)
     return Operand.place(type, subject.first, subject.bits + field.offset, flags | mark)
 }

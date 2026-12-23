@@ -344,6 +344,7 @@ func lowerFunction(program: *Program, index: u32)
         for name in names
         {
             body.addressed.add(name)
+            body.framed.add(name)
         }
 
         lowerCode(ref body, info, node, isShort, false)
@@ -355,6 +356,7 @@ func lowerFunction(program: *Program, index: u32)
     reportContracts(ref body, info)
     body.builder.finish()
     let target = targetOf(program, index)
+    body.builder.marks.keepsViews = info.kind == .Run or info.kind == .Compute
     body.builder.target.isKept    = info.attributes.flags & .NoInline != .Zero
     body.builder.target.isOpening = body.builder.target.name == "Swag.__openContext" or body.builder.target.name == "Swag.__findContext"
     body.builder.target.isInlined = info.attributes.flags & .Inline != .Zero
@@ -457,6 +459,10 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         {
             let address = builder.newValue(.I64)
             value = Operand.value(param.type, address, builder.newValue(.I64))
+            if not TypeTable.isDynamic(program.types.storageKind(param.type))
+            {
+                discard builder.markCount(value.second)
+            }
         }
         else if body.isAggregate(param.type)
         {
@@ -465,6 +471,10 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         else
         {
             value = Operand.value(param.type, builder.newValue(body.irType(param.type)))
+            if isNumber(program, param.type)
+            {
+                discard builder.markCount(value.first)
+            }
         }
 
         value.flags = param.isMove and value.kind == .Place ? .Mutable : .Parameter
@@ -474,7 +484,8 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
     }
 
     // It comes last, so that a function that cannot fail can be called as one that can.
-    body.errorAddress = info.isFallible or info.isClosure ? builder.newValue(.I64) : NoValue
+    body.errorAddress        = info.isFallible or info.isClosure ? builder.newValue(.I64) : NoValue
+    builder.marks.errorValue = body.errorAddress
     let captures = info.isClosure ? builder.newValue(.I64) : NoValue
     if not info.isFallible
     {
@@ -493,6 +504,11 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
             place.flags = .Parameter
             place.local = local.value.local
             local.value = place
+            nameParam(body, local, true)
+        }
+        else
+        {
+            nameParam(body, local, false)
         }
 
         let isLent = local.value.kind == .Place and local.value.flags & .Parameter
@@ -504,11 +520,13 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
             place.flags = .Parameter
             place.local = local.value.local
             local.value = place
+            nameParam(body, local, true)
         }
         else if isLent and
                 content != 0 and
                 info.attributes.flags & .Inline and
                 local.name != 0 and
+                not isLentStruct(program, local.value.type) and
                 lifetimeOf(program, local.value.type) == .Zero and
                 actsBetween(body, firstNode(body.tree(), content) - 1, content)
         {
@@ -518,6 +536,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
             place.flags = .Parameter
             place.local = local.value.local
             local.value = place
+            nameParam(body, local, true)
         }
     }
 

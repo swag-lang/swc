@@ -57,8 +57,9 @@ no longer needs the answer.
 
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
 (`.gltf`, `.glb`), Universal Scene Description (`.usd`, `.usda`, `.usdc`, `.usdz`), Wavefront OBJ
-(`.obj`), STL (`.stl`), PLY (`.ply`), 3MF (`.3mf`), Autodesk FBX (`.fbx`) and COLLADA (`.dae`) are
-built in. [[Prism.Scene.registerImporter]] adds a format the same way `std/pixel` adds an image codec.
+(`.obj`), STL (`.stl`), PLY (`.ply`), 3MF (`.3mf`), Autodesk FBX (`.fbx`), COLLADA (`.dae`) and
+3D Studio (`.3ds`) are built in. [[Prism.Scene.registerImporter]] adds a format the same way `std/pixel`
+adds an image codec.
 
 USD imports the composed stage: sublayers, references, payloads, variants and instances, then
 meshes, subdivision surfaces brought to their limit, curves, basic shapes, `UsdPreviewSurface` and
@@ -129,6 +130,10 @@ COLLADA imports documents of versions 1.4 and 1.5: the node hierarchy, polygon m
 common materials with their textures, skins, morph targets, cameras, lights and animation clips.
 [[Prism.Collada.Importer]] lists what is left out.
 
+3D Studio files import their meshes with their smoothing groups, materials and maps, the object
+hierarchy with its pivots, cameras, lights and keyframes. [[Prism.ThreeDs.Importer]] lists what is left
+out.
+
 Points and lines sit beside the triangles of a mesh, in [[Prism.Mesh.marks]]. Each
 [[Prism.MarkSet]] is drawn with one material and optional colors, at a size in pixels or in scene
 units. Marks follow the node of their mesh, its visibility and its material variants, and are
@@ -188,7 +193,8 @@ combination of features has its own shaders. Interactive views build these in th
 glTF coordinates are right-handed, Y up, and measured in meters. OBJ leaves axes and units to the
 exporter, so its coordinates are preserved as authored, as are those of STL and PLY. 3MF declares
 both: it is converted from Z up and its unit to Y up and meters. FBX declares its axes and unit too,
-and is converted the same way, as does COLLADA. Colors in materials are linear. A
+and is converted the same way, as does COLLADA. 3D Studio files have Z up and no unit: they
+are turned to Y up at their own size. Colors in materials are linear. A
 [[Prism.View]] owns its graphics context and must be used from one thread at a time. Importers and
 backends report malformed input and driver failures through `fail`.
 

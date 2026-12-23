@@ -97,9 +97,8 @@ struct NamedFunction
 struct Program
 {
     units:           Array!{SourceUnit}                 // Sources
-    scanned:         u64                                // Number of them that were searched for `catchPanic`
-    makesMessages:   bool                               // One of the sources names `errorAllocator`
-    catchesPanics:   bool                               // One of them names it
+    scanned:         u64                                // Number of them that were searched for `errorAllocator`
+    makesMessages:   bool                               // One of them names it
     types:           TypeTable                          // Types
     names:           NameTable                          // Names
     symbols:         Array!{Symbol}                     // Declarations; the first one means none, the second one is the root
@@ -143,7 +142,6 @@ struct Program
     marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
     foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
     module:          IrModule                           // Result
-    messages:        Array!{TrapMessage}                // Texts of the assertions
     printed:         String                             // What the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
@@ -267,7 +265,6 @@ impl Program
         .tokenNames.clear()
         .nameScopes.clear()
         .provided.clear()
-        .messages.clear()
         .included.clear()
         .printed.clear()
         .lookup.clear()
@@ -313,6 +310,7 @@ impl Program
         .quiet               = 0
         .hushed              = 0
         .texts               = 0
+        .library.space       = 0
         .library.spaceName   = 0
         .library.mathScope   = 0
         .library.memoryScope = 0
@@ -353,6 +351,7 @@ impl Program
 
         // Offset zero is never used, so that no constant has the address of the module data.
         .module.data.resize(16)
+        .module.variables.add(IrVariable{0, 16, 16, true})
         .dataMap.starts.add(0)
     }
 
@@ -828,26 +827,20 @@ impl Program
     // --------------------------------------------------------------------------------------------
     // Module data
 
-    // Reserves zeroed bytes in the module data.
+    // Reserves zeroed bytes in the module data, for a constant unless `isVariable` is set.
     //
     // A value of at least one cache line starts on one, as `swc` guarantees for the globals. It can move,
-    // so the bytes around it belong to no other: the address of an end stays apart from a start.
-    mtd addData(size: u64, align: u64)->u64
+    // so the byte after it belongs to no other: the address of an end stays apart from a start.
+    mtd addData(size: u64, align: u64, isVariable = false)->u64
     {
         const CacheLine = 64_u64
-        if size < CacheLine
-        {
-            let offset = Memory.align(.module.data.count, cast(u32, align))
-            .module.data.resize(offset + size)
-            .dataMap.starts.add(offset)
-            return offset
-        }
-
-        let start = Memory.align(.module.data.count + 1, cast(u32, Math.max(align, CacheLine)))
-        .module.data.resize(start + size + 1)
-        .module.variables.add(IrVariable{start, size + 1})
-        .dataMap.starts.add(start)
-        return start
+        let wanted = cast(u32, size < CacheLine ? Math.max(align, 1) : Math.max(align, CacheLine))
+        let offset = Memory.align(.module.data.count, wanted)
+        .module.data.resize(offset + size + 1)
+        .module.variables.add(IrVariable{offset, size + 1, wanted, not isVariable})
+        .module.dataAlign = Math.max(.module.dataAlign, wanted)
+        .dataMap.starts.add(offset)
+        return offset
     }
 
     // Writes the low `size` bytes of `bits` in zeroed data. A null string or slice is longer than them.

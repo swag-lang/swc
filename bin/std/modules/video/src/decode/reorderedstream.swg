@@ -459,4 +459,6 @@ internal impl IPictureDecoder for ReorderedStream
         .givePicture(at)
         .nextRank += 1
     }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail { try decodeWidened(me, source, target) }
 }

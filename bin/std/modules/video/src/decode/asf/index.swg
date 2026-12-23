@@ -13,14 +13,6 @@ const ClockRate = 1000_u64
 private const MaxPicture = 64 * 1024 * 1024_u32
 
 // Codecs of WAVE descriptions that this file names or treats on their own.
-private const TagVoice    = 0x000A_u32
-private const TagAac      = 0x00FF_u32
-private const TagWma1     = 0x0160_u32
-private const TagWma2     = 0x0161_u32
-private const TagWmaPro   = 0x0162_u32
-private const TagLossless = 0x0163_u32
-private const TagAc3      = 0x2000_u32
-private const TagDts      = 0x2001_u32
 
 // A part of an object, as a payload holds it.
 private struct Payload
@@ -125,6 +117,7 @@ struct SoundIndex
     language:   u32     // Place of its language in the header.
     name:       String
     isPlayable: bool
+    obstacle:   TrackObstacle     // Why it is not, as the header tells.
     objects:    ObjectAssembler
     marks:      Array!{SoundMark}
     sound:      TimedSound
@@ -168,49 +161,15 @@ impl SoundIndex
             .encoding   = Wav.formatEncoding(stream.formatTag, stream.sampleBits)
         }
 
+        .name = Video.waveCodecName(stream.formatTag, stream.sampleBits)
         switch stream.formatTag
         {
-        case TagVoice:
-            .name = String.from("Windows Media Audio Voice")
-
-        case TagWma1:
-            .name = String.from("Windows Media Audio 1")
-
-        case TagWma2:
-            .name = String.from("Windows Media Audio 2")
-
-        case TagWmaPro:
-            .name = String.from("Windows Media Audio Professional")
-
-        case TagLossless:
-            .name = String.from("Windows Media Audio Lossless")
-
-        case TagAac:
-            .name = String.from("AAC")
-            .sound.encoding = .AacLc
-
-        case TagAc3:
-            .name = String.from("AC-3")
-            .sound.encoding = .Ac3
-
-        case TagDts:
-            .name = String.from("DTS")
-            .sound.encoding = .Dts
-
-        default:
-            .name = Format.toString("0x%{X}", stream.formatTag)
+        case Video.WaveTagAac: .sound.encoding = .AacLc
+        case Video.WaveTagAc3: .sound.encoding = .Ac3
+        case Video.WaveTagDts: .sound.encoding = .Dts
         }
 
         let encoding = .sound.encoding
-        if Audio.pcmSampleBits(encoding)
-        {
-            .name = String.from(encoding == .ALaw or encoding == .MuLaw ? "G.711" : "PCM")
-        }
-        else if encoding == .Mp2 or encoding == .Mp3
-        {
-            .name = String.from(encoding == .Mp2 ? "MPEG Layer II" : "MP3")
-        }
-
         let hasShape = stream.sampleRate != 0 and stream.channels != 0
         .isPlayable = hasShape and
                       stream.span == 1 and
@@ -221,6 +180,7 @@ impl SoundIndex
                        encoding == .Ac3 or
                        encoding == .Dts or
                        (encoding == .AacLc and stream.config.count != 0))
+        .obstacle = .isPlayable ? .None : stream.isEncrypted ? .Protection : .Codec
         if .isPlayable and encoding == .AacLc
         {
             .sound.config = stream.config

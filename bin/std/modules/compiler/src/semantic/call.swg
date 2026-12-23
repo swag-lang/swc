@@ -1856,7 +1856,8 @@ private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
         return cast(bool, record.flags & .Const) or
                cast(bool, value.flags & .Mutable) or
                isHeldByLet(value) or
-               value.kind == .Place and value.flags & .Dotted or
+               value.kind == .Place and
+               value.flags & .Dotted or
                value.kind == .Data
     }
 
@@ -1883,7 +1884,7 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     let callee = program.symbols[program.function(function).symbol].name
     if record.kind != .Pointer or record.element != value.type
     {
-        return convert(body, value, type, node, {role: .Argument, name: program.names.intern("me"), callee: callee, index: 1})
+        return convert(body, value, type, node, {role: .Argument, name: ReceiverName, callee: callee, index: 1})
     }
 
     // What a method does to a temporary value would be lost, unless the value has an end of its own.
@@ -2110,10 +2111,10 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         {
             value = ownCopy(body, value, argument.node)
         }
-
-        else if isPassedByCopy(body, value, info.attributes.flags & .Native != .Zero)
+        else if not (info.attributes.flags & .Inline) and isPassedByCopy(body, value, info.attributes.flags & .Native != .Zero)
         {
-            // It travels as a number does: what the function changes elsewhere does not reach it.
+            // It travels as a number does: what the function changes elsewhere does not reach it. An
+            // inline function makes this copy itself when it needs one.
             let copy = body.addStorage(value.type)
             body.store(copy, value)
             value = copy
@@ -2292,7 +2293,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
     let symbol  = deref ref program.symbols[info.symbol]
     let count   = info.paramCount
     var values: Array!{Operand}
-    var rest: Array!{Operand}
+    var rest:   Array!{Operand}
     var isWrong = false
     values.resize(count)
     for ref argument, i in site.arguments
@@ -2323,7 +2324,11 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
         }
 
         var value = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
-        if isPacked and i + 1 == site.arguments.count and order[place] == i and value.type == whole and value.isValue()
+        if isPacked and
+           i + 1 == site.arguments.count and
+           order[place] == i and
+           value.type == whole and
+           value.isValue()
         {
             // The arguments that a function received go on as they are.
             argument.value       = value
@@ -2411,6 +2416,18 @@ private func packArguments(body: *Body, type: TypeId, values: [..] const Operand
     return Operand.value(type, body.addressOf(place), body.builder.constant(.I64, values.count))
 }
 
+private func fitsRegister(size: u64)->bool => size != 0 and size <= 8 and size & (size - 1) == 0
+
+// Returns whether a parameter of a type is a struct or a closure that the caller lends.
+//
+// Nothing can write to it before the call ends: a program that does is wrong, and `swc` checks that in
+// its `devmode` configuration. No function needs a copy of it.
+func isLentStruct(program: *Program, type: TypeId)->bool
+{
+    let kind = program.types.kindOf(type)
+    return kind == .Closure or (kind == .Struct or kind == .Record) and not fitsRegister(program.types.sizeOf(type))
+}
+
 // Returns whether a value is a variable whose type is a plain struct of 1, 2, 4 or 8 bytes, or any plain struct for a
 // function with the C convention, which receives a copy.
 private func isPassedByCopy(body: *Body, value: Operand, isNative: bool)->bool
@@ -2418,7 +2435,7 @@ private func isPassedByCopy(body: *Body, value: Operand, isNative: bool)->bool
     let kind = value.kind == .Place ? body.kindOf(value.type) : TypeKind.Invalid
     let size = kind == .Struct or kind == .Record ? body.program.types.sizeOf(value.type) : 0
     return size != 0 and
-           (isNative or size <= 8 and size & (size - 1) == 0) and
+           (isNative or fitsRegister(size)) and
            not (value.flags & (OperandFlags.Temporary | .Owned)) and
            cast(bool, value.flags & .Mutable) and
            lifetimeOf(body.program, value.type) == .Zero
@@ -2708,6 +2725,7 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
         storage = destination.kind == .Place and destination.type == result
                   ? destination
                   : body.addStorage(result)
+        nameResult(body, storage)
         registers.add(body.addressOf(storage))
     }
 
@@ -2759,7 +2777,7 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
 
     if not inMemory
     {
-        return Operand.value(result, first)
+        return Operand.value(result, isNumber(body.program, result) ? builder.markCount(first) : first)
     }
 
     return body.isPair(result) ? body.detach(storage) : own(body, storage)

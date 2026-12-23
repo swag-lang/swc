@@ -347,7 +347,7 @@ impl IrRandomizer
             }
             else
             {
-                .keep(b.op(.dice.chance(50) ? .NegF : .SqrtF, float, .operand(float)))
+                .keep(b.op(.dice.pick([IrOp.NegF, .NegF, .SqrtF, .FloorF, .CeilF, .TruncF, .RoundF]), float, .operand(float)))
             }
         }
     }

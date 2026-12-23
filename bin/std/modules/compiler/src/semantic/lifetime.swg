@@ -171,7 +171,7 @@ func checkLifetimeFunction(program: *Program, index: u32)
 {
     let info   = deref program.function(index)
     let symbol = deref ref program.symbols[info.symbol]
-    let self   = program.names.intern("me")
+    let self   = ReceiverName
     let name   = program.names.get(symbol.name)
     if info.receiver == Native.Invalid or not isLifetimeName(name) or info.isInferred and info.returnType == Native.Invalid
     {
@@ -207,6 +207,14 @@ func emitHook(body: *Body, hook: LifetimeFlags, place: Operand)
 
     let target = hookTarget(program, place.type, hook)
     discard body.builder.call(.Call, .Void, target, [body.addressOf(place)])
+    if hook == .Drop
+    {
+        body.builder.markEnd()
+    }
+    else
+    {
+        body.builder.markRenewal()
+    }
 }
 
 // Returns the place in the module of the function that runs a part of the lifetime of a value.
@@ -641,6 +649,7 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
         {
             body.store(target, value)
             emitHook(body, .PostMove, target)
+            markTaken(body, target, value, false)
         }
 
         return true
@@ -666,6 +675,7 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
         source.flags &= ~OperandFlags.Moved
         body.store(target, source)
         emitHook(body, .PostMove, target)
+        markTaken(body, target, source, false)
 
         // What `#relocate` names is forgotten, unless its block still ends it.
         let isEnded = value.local != 0 and body.locals[value.local - 1].isOwner
@@ -686,7 +696,17 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
 
     body.store(target, value)
     emitHook(body, .PostCopy, target)
+    markTaken(body, target, value, true)
     return true
+}
+
+// Tells the analysis of the views that `target` has the value of `source`, once what a copy or a move runs is done.
+private func markTaken(body: *Body, target, source: Operand, isCopied: bool)
+{
+    if source.kind == .Place and target.kind == .Place
+    {
+        body.builder.markTake(source.first, source.bits, target.first, target.bits, body.sizeOf(target.type), isCopied)
+    }
 }
 
 // Replaces the bytes of a value that was moved or dropped, where the program asks for `Lifecycle`, so that
@@ -771,7 +791,7 @@ func leaveMoved(body: *Body, target, value: Operand, node: NodeId)
         source = tree.slot(source, 0)
     }
 
-    let name = program.names.get(body.locals[value.local - 1].name)
+    let name = body.locals[value.local - 1].name
     let size = cast(u32, body.sizeOf(value.type))
     body.builder.markMove(value.first, value.bits, target.first, target.bits, size, positionOf(program, body.unit, source), name)
 }
@@ -929,8 +949,8 @@ func wordOfModifier(modifiers: u16)->string
     return modifiers & NodeModifier.Wrap != 0
            ? "#wrap"
            : modifiers & NodeModifier.Promote != 0
-             ? "#prom"
-             : modifiers & NodeModifier.Bit != 0 ? "#bit" : modifiers & NodeModifier.UnConst != 0 ? "#unconst" : "this modifier"
+           ? "#prom"
+           : modifiers & NodeModifier.Bit != 0 ? "#bit" : modifiers & NodeModifier.UnConst != 0 ? "#unconst" : "this modifier"
 }
 
 // Evaluates a value written after the modifiers of an assignment or of an initial value.
@@ -984,7 +1004,11 @@ private func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole =
 
     let isPointed = TypeTable.isAddress(body.kindOf(value.type)) and body.kindOf(value.type) != .Function
     let isShared  = body.expansion != 0 or body.function != NoValue and body.program.function(body.function).bindings != 0
-    if isPointed and not isWhole and not isShared and expected != Native.Invalid and (value.local != 0 or value.kind == .Place)
+    if isPointed and
+       not isWhole and
+       not isShared and
+       expected != Native.Invalid and
+       (value.local != 0 or value.kind == .Place)
     {
         // Either the pointer or what it points to could be what moves.
         return body.reject(.SemaErrUnaryOperandType, node, {"tok", "#move"}, {"type", body.program.typeName(value.type)})
@@ -1033,7 +1057,13 @@ func evaluateTransfer(body: *Body, node: NodeId, expected: TypeId)->Operand
         return body.detach(value)
     }
 
-    return ownCopy(body, value, node)
+    let result = ownCopy(body, value, node)
+    if result.flags & .Temporary
+    {
+        nameResult(body, result)
+    }
+
+    return result
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1042,6 +1072,7 @@ func evaluateTransfer(body: *Body, node: NodeId, expected: TypeId)->Operand
 // Makes a variable just declared end with its block.
 func ownLocal(body: *Body)
 {
+    nameLocal(body)
     let index = cast(u32, body.locals.count)
     let local = body.locals.backPtr()
     let flags = lifetimeOf(body.program, local.value.type)
@@ -1177,6 +1208,7 @@ func leaveWith(body: *Body, place, value: Operand, index: u32)->u64
     {
         body.store(place, source)
         emitHook(body, .PostMove, place)
+        markTaken(body, place, source, false)
     }
 
     for ref item, i in body.defers

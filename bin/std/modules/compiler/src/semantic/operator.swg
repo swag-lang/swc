@@ -139,7 +139,10 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
                : body.reject(.SemaErrTakeAddressConstant, operand)
     }
 
-    if value.kind != .Place or value.flags & .Temporary
+    // A part of a value without name has an address too, which must not leave the statement.
+    let form   = body.tree().kindOf(operand)
+    let isPart = form == .MemberAccessExpr or form == .IndexExpr
+    if value.kind != .Place or value.flags & .Temporary and not isPart
     {
         return body.reject(.SemaErrTakeAddressNotLvalue, operand)
     }
@@ -153,6 +156,7 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
                 body.tree().kindOf(operand) == .Identifier and
                 not body.isAggregate(value.type)
     let isWritable = isOwn or
+                     value.flags & .Temporary != .Zero or
                      lendsParameter(body, value, operand, expected) or
                      (isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable))
     let flags   = isWritable ? TypeFlags.Zero : .Const

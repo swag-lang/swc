@@ -56,7 +56,9 @@ struct Sequence
     aspectWidth:   u32
     aspectHeight:  u32
     rate:          FrameRate
-    matrixCode:    u8     // Of ISO/IEC 23091-2, or zero.
+    primaryCode:   u8     // Codes of ISO/IEC 23091-2, or zero.
+    transferCode:  u8
+    matrixCode:    u8
 
     // Tools.
     loopFilter:         bool
@@ -94,6 +96,12 @@ impl Sequence
 {
     mtd const macroblockColumns()->u64 => (.width + 15) / 16
     mtd const macroblockRows()->u64    => (.height + 15) / 16
+
+    mtd const color()->FrameColor =>
+    {range: .Limited,
+     primaries: colorCode(.primaryCode),
+     transfer: colorCode(.transferCode),
+     matrix: colorCode(.matrixCode)}
 
     mtd const yuvMatrix()->YuvMatrix
     {
@@ -233,8 +241,9 @@ impl Sequence
 
             if bits.flag()
             {
-                bits.bitPos += 16
-                .matrixCode = cast(u8, bits.read(8))
+                .primaryCode  = cast(u8, bits.read(8))
+                .transferCode = cast(u8, bits.read(8))
+                .matrixCode   = cast(u8, bits.read(8))
             }
         }
 

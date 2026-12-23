@@ -141,29 +141,17 @@ internal impl IBackend for XAudio2Backend
     {
         let file = unwrap voice.file
 
+        let encoding = file.voiceEncoding()
         var wfx: XAudio2.WAVEFORMATEXTENSIBLE
         wfx.format.nChannels      = cast(u16, file.channelCount)
         wfx.format.nSamplesPerSec = file.sampleRate
-        wfx.format.wBitsPerSample = cast(u16, file.bitsPerSample)
+        wfx.format.wBitsPerSample = cast(u16, pcmSampleBits(encoding))
         wfx.format.wFormatTag     = FORMAT_EXTENSIBLE
         wfx.format.cbSize         = #sizeof(XAudio2.WAVEFORMATEXTENSIBLE) - #sizeof(XAudio2.WAVEFORMATEX)
         wfx.dwChannelMask         = file.waveSpeakerMask
 
-        switch file.encoding
-        {
-        case .Pcm8, .Pcm16, .Pcm24, .Pcm32:
-            Wav.copySubformat(ref wfx.subFormat, Wav.SubformatPcm)
-            voice.requestedEncoding = file.encoding
-
-        case .Float32:
-            Wav.copySubformat(ref wfx.subFormat, Wav.SubformatIeeeFloat)
-            voice.requestedEncoding = file.encoding
-
-        default:
-            Wav.copySubformat(ref wfx.subFormat, Wav.SubformatPcm)
-            wfx.format.wBitsPerSample = 16
-            voice.requestedEncoding   = .Pcm16
-        }
+        Wav.copySubformat(ref wfx.subFormat, encoding == .Float32 ? Wav.SubformatIeeeFloat : Wav.SubformatPcm)
+        voice.requestedEncoding = encoding
 
         wfx.format.nBlockAlign          = cast(u16, (wfx.format.nChannels * (wfx.format.wBitsPerSample / 8)))
         wfx.format.nAvgBytesPerSec      = wfx.format.nBlockAlign * wfx.format.nSamplesPerSec

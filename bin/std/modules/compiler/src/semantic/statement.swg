@@ -6,10 +6,13 @@ using Core
 // Checks a statement and writes its code.
 func lowerStatement(body: *Body, node: NodeId)
 {
-    let mark = body.defers.count
+    let mark          = body.defers.count
+    let extent        = body.builder.extent
     let isDiscardable = body.isDiscardable
+    body.builder.openScope(false)
     lowerAlone(body, node)
     finishTemporaries(body, mark)
+    body.builder.extent = extent
 
     // A call that fails runs the deferred statements, which say nothing about it.
     body.isDiscardable = isDiscardable
@@ -329,6 +332,8 @@ struct ScopeMark
     scopeStart: u64          // First name of the block around
     parent:     SymbolId     // Scope of declarations around
     before:     NodeId       // Node that precedes the block
+    extent:     u32          // Scope around, for the analysis of the views
+    room:       u32          // Block around, for the same
 }
 
 // Starts a block.
@@ -340,7 +345,11 @@ func openScope(body: *Body)->ScopeMark
         subjects: body.subjects.count,
         scopeStart: body.scopeStart,
         parent: body.parent,
-        before: body.before}
+        before: body.before,
+        extent: body.builder.extent,
+        room: body.builder.room}
+
+    body.builder.openScope(true)
 
     // The names of the parameters stay in the block of the body, which cannot hide them.
     if body.locals.count != 0 and not body.locals.back().isParam
@@ -358,9 +367,11 @@ func closeScope(body: *Body, mark: ScopeMark)
     body.defers.resize(mark.defers)
     body.dropLocals(mark.locals)
     body.subjects.resize(mark.subjects)
-    body.scopeStart = mark.scopeStart
-    body.parent     = mark.parent
-    body.before     = mark.before
+    body.scopeStart     = mark.scopeStart
+    body.parent         = mark.parent
+    body.before         = mark.before
+    body.builder.extent = mark.extent
+    body.builder.room   = mark.room
 }
 
 // Checks what follows a list of attributes in a body.
@@ -999,6 +1010,7 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
 
         if not builder.isDead
         {
+            body.locate(node)
             builder.leave()
         }
 
@@ -1016,6 +1028,7 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     runDefers(body, 0, false)
     if not builder.isDead
     {
+        body.locate(node)
         builder.leave(result)
     }
 }

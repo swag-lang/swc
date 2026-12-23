@@ -422,3 +422,14 @@ Operating-system integrations, including native accessibility and input methods,
 - Done when: combining marks, emoji modifiers, family emoji, regional indicators and mixed
   ordinary text move and delete as graphemes, with exact owned-text offsets and undo coverage.
 - Related: std.core.060, platform.portability.049
+
+### std.gui.075 — Decide whether `Markdown.InlineView` is public
+
+- Evidence: `inlineview.swg` declares it in a `#global internal` file, and a test of Swag Scope
+  (`viewers/markdown/links.swg`) names it. `swc` accepts the test because the API text it writes for
+  gui makes public what other public declarations mention; the compiler written in Swag reads the
+  sources and refuses it.
+- Next: make the type public with its documentation, or let the test look for the link through a
+  public operation of the view.
+- Done when: the test compiles with both compilers.
+- Related: std.compiler.026

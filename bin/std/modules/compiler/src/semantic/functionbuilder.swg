@@ -64,6 +64,8 @@ struct FunctionBuilder
     origins:  Array!{ElementOrigin}     // What is known of the addresses of elements
     checks:   SafetyChecks = .All       // Static checks asked for the next instructions
     marks:    FunctionMarks             // What the analysis of the values reads beside the instructions
+    extent:   u32                       // Innermost block or statement, from the scopes of `marks`
+    room:     u32                       // Innermost block
 
     private
     {
@@ -103,6 +105,8 @@ impl FunctionBuilder
         .origins.clear()
         .marks.clear()
         .wide.clear()
+        .extent   = FunctionScope
+        .room     = FunctionScope
         .isDead   = false
         .position = 0
         .block    = .addBlock()
@@ -288,7 +292,7 @@ impl FunctionBuilder
         .target.arguments.resize(mark.arguments)
         .reached.resize(mark.blocks)
         .traps.resize(mark.traps)
-        .marks.rewind(mark.code)
+        .marks.rewind(mark.code, mark.values)
         while .origins.count != 0 and .origins.back().address >= mark.values
         {
             .origins.removeBack()
@@ -363,8 +367,110 @@ impl FunctionBuilder
         }
     }
 
+    // Starts a block or a statement: what is declared then ends with it.
+    mtd openScope(isBlock: bool)
+    {
+        .marks.scopes.add(.extent)
+        .extent = cast(u32, .marks.scopes.count - 1)
+        .room   = isBlock ? .extent : .room
+    }
+
+    // Tells the analysis of the views what an address, or a register, stands for in the source.
+    mtd markPlace(kind: PlaceMarkKind, value: IrValue, position: u32, name = 0_u32, isDropped = false)
+    {
+        let extent = kind == .Temporary ? .extent : kind == .Parameter ? FunctionScope : .room
+        .marks.places.add(PlaceMark{cast(u32, .target.code.count), value, kind, isDropped, extent, position, name})
+    }
+
+    // Tells the analysis of the views that a value ends what its field at this address points to.
+    mtd markOwned(address: IrValue, offset: u64)
+    {
+        for i in Math.min(.marks.owned.count, 8)
+        {
+            let known = .marks.owned[.marks.owned.count - 1 - i]
+            if known.address == address and known.offset == offset
+            {
+                return
+            }
+        }
+
+        .marks.owned.add(OwnedMark{address, offset})
+    }
+
+    // Tells the reports of the analysis which macro the code comes from now on.
+    mtd markExpansion(number: u32)
+    {
+        .marks.expansions.add(ExpansionMark{cast(u32, .target.code.count), number})
+    }
+
+    // Tells the analysis of the views that some bytes leave the function. A register has no size.
+    mtd markLeave(address: IrValue, offset, size: u64, isBoxed: bool)
+    {
+        if not .isDead
+        {
+            .marks.leaves.add(LeaveMark{cast(u32, .target.code.count), address, offset, size, .position, isBoxed})
+        }
+    }
+
+    // Tells the analysis of the views that a word is a number, and returns it.
+    mtd markCount(value: IrValue)->IrValue
+    {
+        if not .isDead
+        {
+            .marks.counts.add(value)
+        }
+
+        return value
+    }
+
+    // Tells the analysis of the views that the store just written puts a number in its place, even when it comes from
+    // an address.
+    mtd markNumberStore()
+    {
+        if not .isDead
+        {
+            .marks.numbers.add(cast(u32, .target.code.count) - 1)
+        }
+    }
+
+    // Tells the analysis of the views that the call just written puts right a value that was copied or moved.
+    mtd markRenewal()
+    {
+        if not .isDead
+        {
+            .marks.renewals.add(cast(u32, .target.code.count - 1))
+        }
+    }
+
+    // Tells the analysis of the views that the call just written runs what a value does at its end.
+    mtd markEnd()
+    {
+        if not .isDead
+        {
+            .marks.ends.add(cast(u32, .target.code.count - 1))
+        }
+    }
+
+    // Tells the analysis of the views that a value in memory went from a place to another, or was copied.
+    mtd markTake(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset, size: u64, isCopied: bool)
+    {
+        if not .isDead
+        {
+            .marks.takes.add(TakeMark{cast(u32, .target.code.count), source, target, sourceOffset, targetOffset, size, isCopied})
+        }
+    }
+
+    // Tells the analysis of the views that the call just written installs a context.
+    mtd markContext(value: IrValue)
+    {
+        if not .isDead
+        {
+            .marks.contexts.add(ContextMark{cast(u32, .target.code.count - 1), value})
+        }
+    }
+
     // Tells the analysis of the values that a variable no longer has the value just copied from `source`.
-    mtd markMove(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset: u64, size, position: u32, name: string)
+    mtd markMove(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset: u64, size, position, name: u32)
     {
         if not .isDead
         {

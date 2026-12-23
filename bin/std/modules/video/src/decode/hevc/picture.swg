@@ -97,7 +97,11 @@ impl Decoder
             discard try .readParameterSet(nalType, body)
             return false
 
-        case NalAud, NalEos, NalEob, NalFillerData, NalPrefixSei, NalSuffixSei:
+        case NalPrefixSei:
+            .messages.readUnit(body)
+            return false
+
+        case NalAud, NalEos, NalEob, NalFillerData, NalSuffixSei:
             return false
         }
 
@@ -331,6 +335,8 @@ impl Decoder
         frame.noRaslOutput = .noRaslOutput
         try .holdReference(frame, .ShortTerm)
         .current = frame
+        .messages.startPicture(frame.isIrap and frame.noRaslOutput)
+        .messages.current.apply(ref frame.color)
 
         .rowFiltering    = false
         .filteredRows    = 0

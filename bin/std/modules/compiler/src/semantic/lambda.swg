@@ -74,7 +74,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
     var params: Array!{Parameter}
     if isMethod
     {
-        params.add(Parameter{type: owner, name: program.names.intern("me"), token: tree.node(node).token})
+        params.add(Parameter{type: owner, name: ReceiverName, token: tree.node(node).token})
     }
 
     var isWrong = not isRight

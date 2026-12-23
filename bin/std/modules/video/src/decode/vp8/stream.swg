@@ -76,4 +76,6 @@ internal impl IPictureDecoder for Stream
         let view = try .decodePicture(source)
         view.convertToRgb(target)
     }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail { try decodeWidened(me, source, target) }
 }

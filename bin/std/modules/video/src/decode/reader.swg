@@ -200,6 +200,16 @@ interface IPlanarDecoder
     mtd decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
 }
 
+// Optional decoder capability handing planar pictures over with every bit their codec decodes.
+//
+// A decoder that implements it also implements [[Video.IPlanarDecoder]], whose answer tells whether the open
+// stream has planar pictures. The reader widens the planes of a decoder that has only the other one.
+interface IDeepDecoder
+{
+    // Decodes the frame the decoder is positioned on into `target`, then advances to the next.
+    mtd decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail
+}
+
 // Optional decoder capability reaching a clean decode point by time without the frames around it.
 //
 // A seek to a frame reads everything between the container's index entry and that frame, and what
@@ -357,6 +367,7 @@ struct Reader
         subtitleDecoder:   maybe ISubtitleDecoder               // Optional timed-text capability.
         pictureSubtitles:  maybe IPictureSubtitleDecoder        // Optional subtitle pictures.
         planarDecoder:     maybe IPlanarDecoder                 // Optional unconverted-picture capability.
+        deepDecoder:       maybe IDeepDecoder                   // Optional capability of keeping every bit.
         timedDecoder:      maybe ITimedDecoder                  // Optional exact-timestamp capability.
         keyPictureDecoder: maybe IKeyPictureDecoder             // Optional clean-point-by-time capability.
         timeSeekDecoder:   maybe ITimeSeekDecoder               // Optional seek past the indexed part.
@@ -595,12 +606,14 @@ impl Reader
 
     // Reads the description of the tracks of `fileName`, in container order, without opening them.
     //
-    // [[Video.TrackInfo.isPlayable]] tells the tracks this module decodes, so a caller can choose
-    // before [[Video.Reader.open]] builds the indexes of the file, or say why it refuses the file. The
-    // metadata of the container alone is read, whatever the length of the media.
+    // [[Video.TrackInfo.isPlayable]] tells the tracks this module decodes, and [[Video.TrackInfo.obstacle]]
+    // why the others do not play, so a caller can choose before [[Video.Reader.open]] builds the indexes of the
+    // file, or say why it refuses the file.
     //
-    // Matroska and ISO-BMFF describe their tracks. Any other format fails with
-    // [[Core.Errors.UnsupportedFormatError]].
+    // Matroska, ISO-BMFF, AVI, MPEG transport and program streams describe their tracks. The metadata of the
+    // container alone is read, whatever the length of the media. A program stream has none, and its first
+    // packets are read instead: a track that starts later is not listed. Only the program that
+    // [[Video.Reader.open]] selects is described. Any other format fails with [[Core.Errors.UnsupportedFormatError]].
     func readTracks(fileName: string)->Array!{TrackInfo} fail
     {
         var source   = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
@@ -656,6 +669,7 @@ impl Reader
         .decoder = unwrap Swag.makeInterface(Memory.new(selected.type), selected.type, IDecoder)
         let instance = (.decoder).buffer
         .planarDecoder     = Swag.makeInterface(instance, selected.type, IPlanarDecoder)
+        .deepDecoder       = Swag.makeInterface(instance, selected.type, IDeepDecoder)
         .timedDecoder      = Swag.makeInterface(instance, selected.type, ITimedDecoder)
         .keyPictureDecoder = Swag.makeInterface(instance, selected.type, IKeyPictureDecoder)
         .timeSeekDecoder   = Swag.makeInterface(instance, selected.type, ITimeSeekDecoder)
@@ -1049,6 +1063,26 @@ impl Reader
     // [[Video.Reader.decodeFrameInto]].
     mtd decodeFramePlanesInto(target: *PlanarFrame, index: u64) fail
     {
+        try .decodePlanarInto(target, index)
+        target.color.complete(ref .info.color)
+    }
+
+    // Decodes frame `index` into `target` at the precision of its codec, with its alpha if it has some.
+    //
+    // It is [[Video.Reader.decodeFramePlanesInto]] for a caller that measures, grades or encodes the
+    // picture: ten and twelve-bit samples keep every bit, and a PQ or HLG picture keeps its curve. Alpha
+    // comes from ProRes 4444. `target.color` tells what the stream and its container declare, and
+    // [[Video.DeepFrame.convertToLinear]] converts a high dynamic range picture to light.
+    //
+    // Fails as that method does.
+    mtd decodeFrameDeepInto(target: *DeepFrame, index: u64) fail
+    {
+        try .decodePlanarInto(target, index)
+        target.color.complete(ref .info.color)
+    }
+
+    private mtd decodePlanarInto!{T}(target: *T, index: u64) fail
+    {
         if not .decoder
         {
             fail BadParameterError{"video reader has no open stream"}
@@ -1069,7 +1103,23 @@ impl Reader
         try .decoder.seekFrame(ref .source, index)
         .refreshDeferredInfo()
         var problem: Swag.Error
-        catch .planarDecoder.decodeFramePlanes(ref .source, target) into problem
+        #static if T == PlanarFrame
+        {
+            catch .planarDecoder.decodeFramePlanes(ref .source, target) into problem
+        }
+        else
+        {
+            if .deepDecoder
+            {
+                catch .deepDecoder.decodeFrameDeep(ref .source, target) into problem
+            }
+            else
+            {
+                catch .planarDecoder.decodeFramePlanes(ref .source, ref target.narrow) into problem
+                target.widen(ref target.narrow)
+            }
+        }
+
         if not .hasPlanarFrames()
         {
             // The layout is refused, whatever the picture is worth.
@@ -1258,6 +1308,7 @@ impl Reader
             var problem: Swag.Error
             catch .planarDecoder!.decodeFramePlanes(ref .source, target) into problem
             try raiseDecodeError(problem)
+            target.color.complete(ref .info.color)
             return position
         }
 

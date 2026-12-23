@@ -133,7 +133,7 @@ private impl Decoder
             }
 
             let codec = isPlayable ? String.from(info.codecName) : found.unsupported
-            .container.tracks.add(TrackInfo{id: track.trackId, kind: .Picture, codecId: codec, isDefault: isPlayable, isPlayable: isPlayable})
+            .container.tracks.add(TrackInfo{id: track.trackId, kind: .Picture, codecId: codec, isDefault: isPlayable, isPlayable: isPlayable, obstacle: isPlayable ? .None : found.unsupported.isEmpty() ? .Unselected : .Codec})
         }
 
         return name
@@ -171,7 +171,7 @@ private impl Decoder
             }
 
             let codec = unsupported.isEmpty() ? String.from(sound.encoding == .ALaw ? "G.711" : "PCM") : unsupported
-            .container.tracks.add(TrackInfo{id: track.trackId, kind: .Sound, codecId: codec, isDefault: isOpen and .sounds.count == 1, isPlayable: isOpen})
+            .container.tracks.add(TrackInfo{id: track.trackId, kind: .Sound, codecId: codec, isDefault: isOpen and .sounds.count == 1, isPlayable: isOpen, obstacle: isOpen ? .None : unsupported.isEmpty() ? .Data : .Codec})
         }
 
         return name
@@ -238,6 +238,11 @@ impl IPlanarDecoder for Decoder
 {
     mtd impl hasPlanarFrames()->bool => .isPlayable
     mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .pictures.video.video.decodeNextPlanes(.pictures.activeSource(source), target)
+}
+
+impl IDeepDecoder for Decoder
+{
+    mtd impl decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail => try .pictures.video.video.decodeNextDeep(.pictures.activeSource(source), target)
 }
 
 impl ITimedDecoder for Decoder

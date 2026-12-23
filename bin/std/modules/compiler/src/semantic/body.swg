@@ -171,6 +171,7 @@ struct Body
     checked:        Array!{u32}                  // Paths that are proven not to be null here
     slotNode:       NodeId                       // Expression whose place is asked for, whether it has a value or not
     keepsParts:     bool                         // The values built by the next condition live until the end of the statement
+    framed:         Array!{NameId}               // Those that were in `boxed`, which only has their value then
     written:        Array!{NameId}               // Parameters that something can write, which need their own copy
     isCapturing:    bool                         // A closure takes the value, which can still be none
     compared:       NodeId                       // Place whose address is only compared
@@ -400,7 +401,7 @@ impl Body
     // A closure only uses the one it captures by its name.
     mtd const findReceiver()->u32
     {
-        let index = .findLocal(.program.names.intern("me"))
+        let index = .findLocal(ReceiverName)
         return index != 0 and (.locals[index - 1].isOuter or .locals[index - 1].isCapture) ? 0 : index
     }
 
@@ -505,12 +506,24 @@ impl Body
         let type = .irType(value.type)
         switch value.kind
         {
-        case .Constant: return .builder.constant(type, .machineBits(value))
-        case .Data:     return .builder.compute(.GlobalAddress, .I64, imm: value.bits)
-        case .Value:    return value.first
-        case .Place:    return .builder.load(type, value.first, value.bits)
-        case .Function: return .builder.compute(.FuncAddress, .I64, value.first)
-        default:        return .builder.newValue(type)
+        case .Constant:
+            return .builder.constant(type, .machineBits(value))
+
+        case .Data:
+            return .builder.compute(.GlobalAddress, .I64, imm: value.bits)
+
+        case .Value:
+            return value.first
+
+        case .Place:
+            let read = .builder.load(type, value.first, value.bits)
+            return type == .I64 and isNumber(.program, value.type) ? .builder.markCount(read) : read
+
+        case .Function:
+            return .builder.compute(.FuncAddress, .I64, value.first)
+
+        default:
+            return .builder.newValue(type)
         }
     }
 
@@ -535,8 +548,14 @@ impl Body
             return {first: value.first, second: value.second}
 
         case .Place:
-            let first = .builder.load(.I64, value.first, value.bits)
-            return {first: first, second: .builder.load(.I64, value.first, value.bits + 8)}
+            let first  = .builder.load(.I64, value.first, value.bits)
+            let second = .builder.load(.I64, value.first, value.bits + 8)
+            if not TypeTable.isDynamic(.program.types.storageKind(value.type))
+            {
+                discard .builder.markCount(second)
+            }
+
+            return {first: first, second: second}
 
         default:
             let none = .builder.newValue(.I64)
@@ -673,7 +692,12 @@ impl Body
             return
         }
 
-        .builder.store(.irType(target.type), target.first, target.bits, .scalar(value))
+        let type = .irType(target.type)
+        .builder.store(type, target.first, target.bits, .scalar(value))
+        if type == .I64 and value.kind == .Value and isNumber(.program, target.type)
+        {
+            .builder.markNumberStore()
+        }
     }
 
     // Writes a constant, already of the type of the place, in the module data.

@@ -543,9 +543,9 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return Operand.error()
     }
 
-    for ref warning in memory.warnings
+    for ref message in memory.messages
     {
-        reportMessage(body, warning, node)
+        reportMessage(body, message, node)
     }
 
     if not result.isFinished()
@@ -667,7 +667,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
         module.data[place] = 1
     }
 
-    var native = NativeRun{memory: memory, kindAt: contextPlace(program, "__messageKind"), dataSize: image.size}
+    var native = NativeRun{memory: memory, dataSize: image.size}
     native.begin()
     defer native.end()
     let trap = native.run(module)
@@ -676,9 +676,9 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
         return Operand.error()
     }
 
-    for ref warning in memory.warnings
+    for ref message in memory.messages
     {
-        reportMessage(body, warning, node)
+        reportMessage(body, message, node)
     }
 
     if native.why.length
@@ -840,7 +840,7 @@ private func bindHosts(program: *Program, image: *const Image, interpreter: *Int
     }
 
     bindContext(program, interpreter, memory)
-    for i in program.module.hosts.count
+    for i in program.module.hosts.count where memory.canPrint
     {
         let call = runtimeCallOf(program, cast(u32, i))
         if call == Swag.U8.Max or call == cast(u8, RuntimeCall.Context)
@@ -848,15 +848,7 @@ private func bindHosts(program: *Program, image: *const Image, interpreter: *Int
             continue
         }
 
-        if call >= cast(u8, RuntimeCall.Floor)
-        {
-            interpreter.bindHost(cast(u32, i), func|call|(request) => runMath(request, call))
-        }
-        else if not memory.canPrint
-        {
-            continue
-        }
-        else if call == cast(u8, RuntimeCall.PrintText)
+        if call == cast(u8, RuntimeCall.PrintText)
         {
             interpreter.bindHost(cast(u32, i), func|memory|(request) { memory.printed.append(readText(request, 1).toString()) })
         }
@@ -1294,19 +1286,6 @@ private func runtimeCallOf(program: *const Program, host: u32)->u8
     return Swag.U8.Max
 }
 
-private func runMath(request: *InterpreterHostCall, call: u8)
-{
-    const Kinds: [?] IntrinsicKind = [.Floor, .Ceil, .Round, .Trunc]
-    var values: Array!{Operand}
-    for bits in request.arguments
-    {
-        values.add(Operand.constant(Native.F64, bits))
-    }
-
-    let kind = Kinds[call - cast(u8, RuntimeCall.Floor)]
-    request.result = cast #bit (u64, foldMath(kind, values.toSlice(), false))
-}
-
 // Reports why an evaluation did not end by itself.
 private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->Operand
 {
@@ -1380,6 +1359,43 @@ func trapText(trap: IrTrap)->string
     }
 }
 
+// Returns the condition of the assertion whose name is `token`, as the source writes it, or nothing.
+func conditionOf(source: *const SourceFile, tokens: *const TokenList, token: TokenId)->string
+{
+    let items = ref tokens.items
+    let first = cast(u64, token) + 2
+    if first >= items.count or items[first - 1].kind != .SymLeftParen
+    {
+        return ""
+    }
+
+    var depth = 0_u32
+    for i in first until items.count
+    {
+        switch items[i].kind
+        {
+        case .SymLeftParen, .SymLeftBracket, .SymLeftCurly, .SymAttrStart:
+            depth += 1
+
+        case .SymComma, .SymRightParen where depth == 0:
+            let start = items[first].start
+            let last  = cast(u32, i) - 1
+            return i == first ? "" : source.slice(start, items[last].start + tokens.lengthOf(last) - start)
+
+        case .SymRightParen, .SymRightBracket, .SymRightCurly:
+            depth -= depth ? 1 : 0
+
+        default:
+            break
+        }
+    }
+
+    return ""
+}
+
+// Returns a text as the end of a message, or nothing.
+func textAfterColon(text: string)->String => text.count ? String.join(": ", text) : {}
+
 // Returns the message that reports a trap.
 func trapMessage(trap: IrTrap)->DiagnosticId
 {
@@ -1394,22 +1410,17 @@ func trapMessage(trap: IrTrap)->DiagnosticId
 // Reports a trap at the token where the evaluation stopped, or at the expression that asked for it.
 private func reportTrap(body: *Body, trap: IrTrap, position: u32, node: NodeId)->Operand
 {
-    let place   = stopPlace(body.program, position)
-    let isCheck = trap == .Assert and
-                  place.token != NoToken and
-                  body.program.tokenText(place.unit, place.token) == "check"
-    let id: DiagnosticId = isCheck ? .SemaErrCheckFailed : trapMessage(trap)
-    if isCheck
+    let id    = trapMessage(trap)
+    let place = stopPlace(body.program, position)
+    if place.token != NoToken
     {
-        body.program.reportToken(place.unit, id, place.token)
-    }
-    else if place.token != NoToken
-    {
-        body.program.reportToken(place.unit, id, place.token, {"because", trapText(trap)})
+        let unit = ref body.program.units[place.unit]
+        let text = trap == .Assert ? textAfterColon(conditionOf(unit.source, ref unit.syntax.tokens, place.token)) : String.from(trapText(trap))
+        body.program.reportToken(place.unit, id, place.token, {"because", text})
     }
     else
     {
-        body.report(id, node, {"because", trapText(trap)})
+        body.report(id, node, {"because", trap == .Assert ? "" : trapText(trap)})
     }
 
     return Operand.error()
@@ -1536,7 +1547,7 @@ impl ResultReader
 
             .room -= size
             .touch(address - #wrap .start, size)
-            let place = .program.addData(Math.max(size, 1), Math.max(cast(u64, types.get(type).align), 1))
+            let place = .program.addData(Math.max(size, 1), Math.max(cast(u64, types.get(type).align), 1), isVariable: true)
             if not .read(type, address, place)
             {
                 return false
@@ -1630,7 +1641,7 @@ impl ResultReader
                 }
                 else
                 {
-                    place = .program.addData(count * size, .program.types.get(element).align)
+                    place = .program.addData(count * size, .program.types.get(element).align, isVariable: true)
                     for i in count
                     {
                         if not .read(element, address + i * size, place + i * size)

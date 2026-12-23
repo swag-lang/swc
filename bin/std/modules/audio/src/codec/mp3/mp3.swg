@@ -1435,6 +1435,18 @@ func writePcm16(output: *const FrameSamples, channels: u32, samples: [*] s16, fr
     }
 }
 
+// Interleaves decoded planes of one or two channels as Float32.
+func writeFloat32(output: *const FrameSamples, channels: u32, samples: [*] f32, frames: u32)
+{
+    for channel in cast(u64, channels)
+    {
+        for index in cast(u64, frames)
+        {
+            samples[index * channels + channel] = (deref output)[channel, index]
+        }
+    }
+}
+
 impl IPacketCodec for Codec
 {
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Mp3
@@ -1458,10 +1470,19 @@ impl IPacketCodec for Codec
 
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
-        let frame = try prepareFrame(packet, destinationSize, .sampleRate, .channels)
+        let sampleBytes = .base.sampleBytes()
+        let frame       = try prepareFrame(packet, destinationSize / sampleBytes * #sizeof(s16), .sampleRate, .channels)
         .decodeFrame(ref frame, packet[frame.payloadOffset until frame.header.frameBytes])
-        writePcm16(ref .output, .channels, cast([*] s16, destination), frame.header.frameSamples)
-        return cast(u64, frame.header.frameSamples) * .channels * #sizeof(s16)
+        if .base.writesFloat32()
+        {
+            writeFloat32(ref .output, .channels, cast([*] f32, destination), frame.header.frameSamples)
+        }
+        else
+        {
+            writePcm16(ref .output, .channels, cast([*] s16, destination), frame.header.frameSamples)
+        }
+
+        return cast(u64, frame.header.frameSamples) * .channels * sampleBytes
     }
 }
 
@@ -1475,4 +1496,4 @@ internal func packetFrameCount(packet: [..] const u8)->u32 fail
     return header.frameSamples
 }
 
-internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{Codec}()
+internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{Codec}(canWriteFloat32: true)

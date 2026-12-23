@@ -47,6 +47,7 @@ const Exports: [3] NativeExport = [{2}, {1, "a_first"}, {0, "Z_last"}]
     let symbols   = file.symbols()
     let text      = file.section(".text")
     let data      = file.section(".data")
+    Swag.require(data.flags & 0x00F0_0000 == 0x0070_0000)     // On 64 bytes
     var sum, slot = Swag.U32.Max
     for ref it, i in symbols
     {

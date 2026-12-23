@@ -619,7 +619,7 @@ impl SourceProgram
             kept.add(entry.function)
         }
 
-        let moved = removeUnusedFunctions(ref .lowered.module, kept.toSlice())
+        let moved = removeUnusedFunctions(ref .lowered.module, kept.toSlice(), dropsData: true)
         for ref entry in .lowered.entries where entry.kind != other
         {
             entry.function = moved[entry.function]
@@ -692,10 +692,22 @@ impl SourceProgram
     // Runs one test between the lines that a tool reads to follow the run.
     private mtd runTest(runner: *ProgramRunner, engine: string, entry: LoweredEntry, passed, refused: *u32)
     {
-        let place = .placeOfTest(entry.position)
+        let place = nameOfTest(.sources.toSlice(), entry.position)
         let done  = deref passed + deref refused
         .writer.write(Format.toString("[swag.test] event=start executed=% failed=% name=%\n", done, deref refused, place))
-        let isPassed = .finishes(runner.call(entry.function))
+        for ready in .lowered.entries where ready.kind == .Ready
+        {
+            discard runner.call(ready.function)
+        }
+
+        let stop = runner.callTest(entry.function)
+        for ref check in .printed.checks
+        {
+            discard .finishes(check)
+        }
+
+        let isPassed = .finishes(stop) and .printed.checks.isEmpty()
+        .printed.checks.clear()
         if isPassed
         {
             deref passed += 1
@@ -721,19 +733,6 @@ impl SourceProgram
         .readPlaces()
         reportStop(.writer, .options.directory, .sources.toSlice(), stop)
         return false
-    }
-
-    // Names a test by the file and the line of its `#test`.
-    private mtd placeOfTest(position: u32)->String
-    {
-        let place = placeOf(.sources.toSlice(), position)
-        if not place.source
-        {
-            return "test"
-        }
-
-        let line = (cast #unconst (*SourceFile, place.source.file)).locationOf(place.start).line
-        return Format.toString("%:%", Path.fileName(place.source.file.path), line)
     }
 
     private mtd const hasEntry(kind: EntryKind)->bool
@@ -790,7 +789,14 @@ impl SourceProgram
             count += 1
         }
 
-        if process.exitCode() != 0
+        let tally = isTest ? tallyOf(process.standardOutput()) : {}
+        if tally.failed and process.exitCode() == 102
+        {
+            .writer.error("cmd_err_native_tests_failed", Format.toString("generated executable '%' result: % did not pass", shown, tally.failed))
+            deref passed  += tally.executed - tally.failed
+            deref refused += tally.failed
+        }
+        else if process.exitCode() != 0
         {
             .writer.error("cmd_err_native_artifact_failed", Format.toString("generated executable '%' exited with code % (0x%{X08})", shown, process.exitCode(), process.exitCode()))
             deref refused += isTest ? 1 : 0
@@ -1178,6 +1184,46 @@ func placeOfStop(sources: [..] const LoweringSource, stop: *const ProgramStop)->
     return placeOf(sources, stop.position)
 }
 
+// Holds what an executable says of its tests when it ends.
+private struct TestTally
+{
+    executed, failed: u32
+}
+
+// Reads the last line of the tests in what an executable printed.
+private func tallyOf(output: string)->TestTally
+{
+    const Start  = "[swag.test] executed="
+    const Middle = " failed="
+
+    let bytes = cast([..] const u8, output)
+    let at    = Utf8.lastIndexOf(bytes, Start)
+    if at == Swag.U64.Max
+    {
+        return {}
+    }
+
+    var values: [2] u32
+    var place = at + Start.count
+    for i in values.count
+    {
+        while place < bytes.count and bytes[place] >= '0'_u8 and bytes[place] <= '9'_u8
+        {
+            values[i] = values[i] * #wrap 10 + #wrap cast(u32, bytes[place] - '0'_u8)
+            place     += 1
+        }
+
+        if i == 0 and not Utf8.startsWith(bytes[place to], Middle)
+        {
+            return {}
+        }
+
+        place += i == 0 ? Middle.count : 0
+    }
+
+    return values[1] <= values[0] ? {values[0], values[1]} : {}
+}
+
 // Returns the counts of a line about tests.
 func testText(passed, refused: u32)->String
 {
@@ -1216,9 +1262,20 @@ func reportStop(writer: *RecordWriter, directory: string, sources: [..] const Lo
         return
     }
 
-    var text: String
+    // An assertion without a text of its own shows its condition.
+    var text, message: String
+    message = stop.message
+    if stop.id == .SemaErrAssertFailed and stop.position != NoValue
+    {
+        for ref token, i in place.source.syntax.tokens.items where token.start == place.start
+        {
+            message.append(Semantic.textAfterColon(Semantic.conditionOf(place.source.file, ref place.source.syntax.tokens, cast(u32, i))))
+            break
+        }
+    }
+
     let file = cast #unconst (*SourceFile, place.source.file)
-    appendError(ref text, directory, file, place.start, place.length, id, stop.message)
+    appendError(ref text, directory, file, place.start, place.length, id, message)
     writer.errorCount += 1
     writer.write(text)
 }

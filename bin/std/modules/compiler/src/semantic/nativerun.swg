@@ -11,7 +11,6 @@ using Core
 struct NativeRun
 {
     memory:   *CompilerMemory
-    kindAt:   u64        // Place of `__messageKind` in the data, or `U64.Max`
     dataSize: u64        // Bytes of the data, with the result
     why:      String     // Why it could not start
 
@@ -187,14 +186,12 @@ private func hostFunction(name: string)->maybe *const void
 {
     switch name
     {
-    case "Swag.Floor":           return cast(*const void, ref floor)
-    case "Swag.Ceil":            return cast(*const void, ref ceil)
-    case "Swag.Round":           return cast(*const void, ref round)
-    case "Swag.Trunc":           return cast(*const void, ref trunc)
     case "Swag.__ReserveMemory": return cast(*const void, ref reserveMemory)
     case "Swag.__ReleaseMemory": return cast(*const void, ref releaseMemory)
     case "Swag.__ReadArguments": return cast(*const void, ref readArguments)
     case "Swag.__StopWithPanic": return cast(*const void, ref stopWithPanic)
+    case "Swag.__ReportCheck":   return cast(*const void, ref reportCheck)
+    case "Swag.__EndChecks":     return cast(*const void, ref endChecks)
     case "Swag.PrintText":       return cast(*const void, ref printText)
     case "Swag.PrintSigned":     return cast(*const void, ref printSigned)
     case "Swag.PrintUnsigned", "Swag.PrintAddress": return cast(*const void, ref printUnsigned)
@@ -213,11 +210,6 @@ private func hostFunction(name: string)->maybe *const void
             run.code.stop(.Unreachable)
         }
     }
-
-    private func floor(value: f64)->f64 => Math.floor(value)
-    private func ceil(value: f64)->f64  => Math.ceil(value)
-    private func round(value: f64)->f64 => Math.round(value)
-    private func trunc(value: f64)->f64 => Math.trunc(value)
 
     private func reserveMemory(_: u64, size: u64)->u64
     {
@@ -266,7 +258,20 @@ private func hostFunction(name: string)->maybe *const void
     // The compiler has no arguments to give.
     private func readArguments(_, _, _: u64)->u64 => 0
 
-    private func stopWithPanic(_, text, count, file, fileCount: u64, line, column: u32)
+    private func reportCheck(_, text, count, file, fileCount: u64, line, column: u32)->u64
+    {
+        if let run = running()
+        {
+            run.memory.messages.add(messageOf(text, count, file, fileCount, line, column, .Check))
+        }
+
+        return 1
+    }
+
+    // Every check that does not hold is an error here.
+    private func endChecks(_, _: u64) {}
+
+    private func stopWithPanic(_, text, count, file, fileCount: u64, line, column, kind: u32)
     {
         let run = running()
         if run == null
@@ -274,19 +279,10 @@ private func hostFunction(name: string)->maybe *const void
             return
         }
 
-        var message = CompilerMessage{
-            text: String.from(Swag.makeString(cast([*] const u8, text), count)),
-            file: String.from(Swag.makeString(cast([*] const u8, file), fileCount)),
-            line: line,
-            column: column}
-        if run.kindAt != Swag.U64.Max
+        var message = messageOf(text, count, file, fileCount, line, column, messageKindOf(kind))
+        if message.kind == .Warning
         {
-            message.kind = deref cast(*const u8, run.dataAddress(run.kindAt))
-        }
-
-        if message.kind == 2
-        {
-            run.memory.warnings.add(#move message)
+            run.memory.messages.add(#move message)
             return
         }
 
@@ -294,4 +290,13 @@ private func hostFunction(name: string)->maybe *const void
         run.memory.hasPanic = true
         run.code.stop(.Unreachable)
     }
+}
+
+private func messageOf(text, count, file, fileCount: u64, line, column: u32, kind: MessageKind)->CompilerMessage
+{
+    return {text: String.from(Swag.makeString(cast([*] const u8, text), count)),
+            file: String.from(Swag.makeString(cast([*] const u8, file), fileCount)),
+            line: line,
+            column: column,
+            kind: kind}
 }

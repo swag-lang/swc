@@ -29,9 +29,9 @@ struct MoveMark
     source, target: IrValue     // Addresses it is copied from and to
     sourceOffset:   u64
     targetOffset:   u64
-    size:           u32        // Bytes that are abandoned
-    position:       u32        // Byte offset in the source, as in [[Compiler.IrInst]]
-    name:           string     // Name of the variable, or nothing
+    size:           u32     // Bytes that are abandoned
+    position:       u32     // Byte offset in the source, as in [[Compiler.IrInst]]
+    name:           u32     // Name of the variable in the table of the program
 }
 
 // Holds a variable that can point to another one.
@@ -39,8 +39,78 @@ struct ViewMark
 {
     value:    IrValue
     position: u32     // Where it takes its value first
-    name:     string
+    name:     u32     // In the table of the program
 }
+
+// Names how long a value stays in its place.
+enum PlaceMarkKind: u8
+{
+    Named         // Until the end of the block of a variable
+    Parameter     // Until the end of the function that received it
+    Temporary     // Until the end of the statement that built it
+    Frame         // The same as a variable, without a name
+    Caught        // Until the end of the handler that names an error, with everything that the error leads to
+}
+
+// Tells what an address, or a register, stands for in the source.
+struct PlaceMark
+{
+    at:        u32         // Index of the instruction that follows its first value
+    value:     IrValue     // Address of the place, or register of the variable
+    kind:      PlaceMarkKind
+    isDropped: bool     // Something runs at the end of its value
+    extent:    u32      // Block or statement that ends it, from [[Compiler.FunctionMarks.scopes]]
+    position:  u32      // Byte offset in the source of its name, or of what builds it
+    name:      u32      // Name of the variable in the table of the program, or zero
+}
+
+// Names a field that the value around it owns: what it points to ends with this value.
+struct OwnedMark
+{
+    address: IrValue     // Address of the field, less `offset`
+    offset:  u64
+}
+
+// Holds a value that leaves the function in another way than its result.
+struct LeaveMark
+{
+    at:       u32         // Index of the instruction that follows it
+    address:  IrValue     // Where it is, less `offset`
+    offset:   u64
+    size:     u64
+    position: u32      // Byte offset in the source, as in [[Compiler.IrInst]]
+    isBoxed:  bool     // It is an `any`, and what it shows is copied
+}
+
+// Tells that a call makes a context the one of the thread, until another one takes its place.
+struct ContextMark
+{
+    at:    u32         // Index of the call
+    value: IrValue     // Address of the context
+}
+
+// Tells that a value has just taken the bytes of another one, and that its type has put them right.
+struct TakeMark
+{
+    at:             u32     // Index of the instruction that follows
+    source, target: IrValue
+    sourceOffset, targetOffset: u64
+    size:           u64
+    isCopied:       bool     // The source keeps what it owns, and the target has its own
+}
+
+// Tells from where on the code comes from another macro, or from none.
+struct ExpansionMark
+{
+    at:     u32     // Index of the first instruction
+    number: u32     // In the calls to the macros of the program, from 1, or zero
+}
+
+// Scope of what the caller sees.
+const CallerScope = 0_u32
+
+// Scope of the body of a function, and of its parameters.
+const FunctionScope = 1_u32
 
 // Holds the static checks asked for from an instruction on.
 struct CheckRange
@@ -58,23 +128,120 @@ struct FunctionMarks
     values:     Array!{ValueMark}      // In the order of the instructions
     moves:      Array!{MoveMark}       // In the order of the instructions
     views:      Array!{ViewMark}
-    isAnalyzed: bool     // The function was judged, and nothing is left to report
+    places:     Array!{PlaceMark}     // In the order of the declarations; the last one of an address is the good one
+    owned:      Array!{OwnedMark}
+    leaves:     Array!{LeaveMark}     // In the order of the instructions
+    contexts:   Array!{ContextMark}
+    takes:      Array!{TakeMark}
+    renewals:   Array!{u32}               // Calls that put right a value just copied or moved, by index
+    ends:       Array!{u32}               // Calls that run what a value does at its end, by index
+    failures:   Array!{u32}               // Returns of a call that failed, whose result nobody reads, by index
+    counts:     Array!{IrValue}           // Words that are numbers for the program, and never addresses
+    numbers:    Array!{u32}               // Stores in the place of a number, by index: nobody reads an address there
+    expansions: Array!{ExpansionMark}     // In the order of the instructions
+    scopes:     Array!{u32}               // Scope around each one, which comes before it
+    errorValue: IrValue                   // Parameter that shows where an error goes, or `NoValue`
+    keepsViews: bool                      // What the function returns is copied before its variables end
+    isAnalyzed: bool                      // The function was judged, and nothing is left to report
 }
 
 impl FunctionMarks
 {
+    // Returns the macro that the code of an instruction comes from, or zero.
+    mtd const expansionAt(index: u32)->u32
+    {
+        var result = 0_u32
+        for ref mark in .expansions where mark.at <= index
+        {
+            result = mark.number
+        }
+
+        return result
+    }
+
     mtd clear()
     {
         .ranges.clear()
         .values.clear()
         .moves.clear()
         .views.clear()
+        .places.clear()
+        .owned.clear()
+        .leaves.clear()
+        .contexts.clear()
+        .takes.clear()
+        .renewals.clear()
+        .ends.clear()
+        .failures.clear()
+        .counts.clear()
+        .numbers.clear()
+        .expansions.clear()
+        .scopes.clear()
+        .scopes.add(CallerScope)
+        .scopes.add(CallerScope)
+        .errorValue = NoValue
+        .keepsViews = false
         .isAnalyzed = false
     }
 
-    // Forgets what follows `count` instructions.
-    mtd rewind(count: u64)
+    // Forgets what follows `count` instructions, and the values from number `values` on.
+    mtd rewind(count, values: u64)
     {
+        while .places.count != 0 and .places.back().value >= values
+        {
+            .places.removeBack()
+        }
+
+        while .owned.count != 0 and .owned.back().address >= values
+        {
+            .owned.removeBack()
+        }
+
+        while .leaves.count != 0 and .leaves.back().at >= count
+        {
+            .leaves.removeBack()
+        }
+
+        while .counts.count != 0 and .counts.back() >= values
+        {
+            .counts.removeBack()
+        }
+
+        while .numbers.count != 0 and .numbers.back() >= count
+        {
+            .numbers.removeBack()
+        }
+
+        while .renewals.count != 0 and .renewals.back() >= count
+        {
+            .renewals.removeBack()
+        }
+
+        while .ends.count != 0 and .ends.back() >= count
+        {
+            .ends.removeBack()
+        }
+
+        while .failures.count != 0 and .failures.back() >= count
+        {
+            .failures.removeBack()
+        }
+
+        while .takes.count != 0 and .takes.back().at >= count
+        {
+            .takes.removeBack()
+        }
+
+        while .expansions.count != 0 and .expansions.back().at > count
+        {
+            .expansions.removeBack()
+        }
+
+        while .contexts.count != 0 and .contexts.back().at >= count
+        {
+            .contexts.removeBack()
+        }
+
         while .ranges.count != 0 and .ranges.back().at >= count
         {
             .ranges.removeBack()

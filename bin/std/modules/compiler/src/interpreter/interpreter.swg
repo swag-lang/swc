@@ -1122,6 +1122,18 @@ private impl Interpreter
             case .SqrtF32:
                 registers[inst.d] = bitsOf(Swag.sqrt(asF32(registers[inst.a])))
 
+            case .FloorF32:
+                registers[inst.d] = bitsOf(Swag.floor(asF32(registers[inst.a])))
+
+            case .CeilF32:
+                registers[inst.d] = bitsOf(Swag.ceil(asF32(registers[inst.a])))
+
+            case .TruncF32:
+                registers[inst.d] = bitsOf(Swag.trunc(asF32(registers[inst.a])))
+
+            case .RoundF32:
+                registers[inst.d] = bitsOf(cast(f32, roundAway(asF32(registers[inst.a]))))
+
             case .AddF64:
                 registers[inst.d] = bitsOf(asF64(registers[inst.a]) + asF64(registers[inst.b]))
 
@@ -1139,6 +1151,18 @@ private impl Interpreter
 
             case .SqrtF64:
                 registers[inst.d] = bitsOf(Swag.sqrt(asF64(registers[inst.a])))
+
+            case .FloorF64:
+                registers[inst.d] = bitsOf(Swag.floor(asF64(registers[inst.a])))
+
+            case .CeilF64:
+                registers[inst.d] = bitsOf(Swag.ceil(asF64(registers[inst.a])))
+
+            case .TruncF64:
+                registers[inst.d] = bitsOf(Swag.trunc(asF64(registers[inst.a])))
+
+            case .RoundF64:
+                registers[inst.d] = bitsOf(roundAway(asF64(registers[inst.a])))
 
             // Comparisons
             case .Eq:

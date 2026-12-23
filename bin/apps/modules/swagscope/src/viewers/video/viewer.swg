@@ -247,6 +247,7 @@ struct Panel
     transportInset:      f32
     subtitleInsetMotion: AnimationHandle
     subtitleTrackIndex:  u32 = NoSubtitle
+    subtitleTextCount:   u32     // Text tracks the film had when that index was right.
     subtitleReady:       bool
     subtitleLastSeconds: f64 = -1
     subtitleNextChange:  f64
@@ -1586,6 +1587,7 @@ private impl Panel
         .subtitleReady       = true
         .subtitleSource      = .subtitleOverlay.sidecars.isEmpty() ? .Embedded : .Sidecar
         .subtitleTrackIndex  = 0
+        .subtitleTextCount   = .video.subtitleTrackCount()
         .subtitleLastSeconds = -1
         .refreshControls()
         .refreshInformation()

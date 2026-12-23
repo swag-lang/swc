@@ -2183,6 +2183,8 @@ private impl BorrowAnalyzer
             .pieces.clear()
             .pieces.add(copies.toSlice()[starts[i] until starts[i + 1]])
             .isUnsure = isWeak or not .isGiven(summary, entry) or entry.isWeak and entry.region != NoValue and not all.isArgument(summary, entry)
+            // One of several places is only a guess.
+            .isUnsure = .isUnsure or .table.placesOf(address).count > 1
             .put(address, entry.size, inst.position, true, isWeak or entry.isWeak, entry.region == NoValue)
         }
 

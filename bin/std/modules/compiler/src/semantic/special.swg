@@ -1318,11 +1318,13 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
 
     let tree  = body.tree()
     let byRef = tree.node(node).flags & NodeFlag.LoopByAddress != 0
-    var given = value
-    if value.flags & .Temporary
+
+    // A value without a name is visited as one that cannot be written.
+    let isAlone = isFresh(value) or value.flags & .Temporary
+    var given   = value
+    if isAlone
     {
-        // The loop is the only one that has it.
-        given.flags |= .Mutable
+        given.flags &= ~OperandFlags.Mutable
     }
 
     var site = openSpecial(given, node, Operand.boolean(byRef))
@@ -1337,6 +1339,16 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
     let type = body.program.types.codeOf(Native.Void)
     let code = Operand{kind: .Code, type: type, first: cast(u32, body.codes.count - 1)}
     site.arguments.add(CallArgument{node: node, value: code, isEvaluated: true, isCode: true})
-    discard callSpecial(body, ref site, "opVisit", chooseSpecial(body, ref site, "opVisit"))
+    let choice = chooseSpecial(body, ref site, "opVisit")
+    if choice.function == NoValue and not choice.isWrong and isAlone
+    {
+        // A visit that is not `const` can have it: the loop is the only one that does.
+        site.arguments[0].value = value
+        site.arguments[0].value.flags |= .Mutable
+        discard callSpecial(body, ref site, "opVisit", chooseSpecial(body, ref site, "opVisit"))
+        return true
+    }
+
+    discard callSpecial(body, ref site, "opVisit", choice)
     return true
 }

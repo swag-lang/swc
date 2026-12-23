@@ -3829,7 +3829,9 @@ FFmpeg 6.1.1 encoded `testsrc2=size=64x64:rate=30000/1001:duration=3.3` three ti
 
 A script then gave every picture an ATSC A/53 `cc_data` structure, in an SEI message or in the user data
 of the picture, and wrote the transport streams. The first field holds pop-on captions, the second one a
-roll-up of two rows, and the digital channel two services, whose windows appear, scroll and hide. The
+roll-up of two rows, and the digital channel two services, whose windows appear, scroll and hide. The VC-1 stream
+gives the captions of the MPEG-2 pictures to the first picture of `generated-vc1-progressive-1.mkv` and to 98
+skipped ones. The
 decode of the first field by FFmpeg has the same text at the same times. The bare streams are FFmpeg copies
 of the pictures of the transport streams, with `-bsf:v filter_units=remove_types=9` and `=35`.
 
@@ -3838,6 +3840,7 @@ of the pictures of the transport streams, with `-bsf:v filter_units=remove_types
 | `generated-ts-captions-avc.ts` | 22,560 | `f80bd6a283224f18e3b52f849730a72986d7314499cbee861874bcccff3c76f2` |
 | `generated-ts-captions-hevc.ts` | 20,680 | `5e9d983949ac4981b97edc1e68f81c05838eaf1c9069522f9ac0799166f6e1f3` |
 | `generated-ts-captions-mpeg2.ts` | 33,464 | `ab5afb98bbd48e3923587291f72f8626e09ecf719c5621871890ac6b23e5ea7a` |
+| `generated-ts-captions-vc1.ts` | 33,088 | `14cbb5614e845c7af3c6d3f71df70734ce13f20733aa2abc34e1de2e5fd5727f` |
 | `generated-captions.h264` | 9,946 | `1c481469965154df2ebd9c7bf45e1528a5c1dadac89a1fe5ca17629b73ff4402` |
 | `generated-captions.hevc` | 7,337 | `5a01adda444bdeb7f7d1e1e3c888d282f527f99dff82fa68e6910809eb8f1777` |
 | `generated-captions.m2v` | 21,082 | `975dbf827b0ec012cd3ad3cbb2a9ba2b40570997199a12c2cc1e6ee6268859b6` |
@@ -4152,7 +4155,15 @@ ffmpeg -f lavfi -i testsrc2=s=256x120:r=25:d=0.12 -pix_fmt yuv422p -c:v dnxhd -p
   -f mxf_opatom ffmpeg-mxf-opatom-dnxhr.mxf
 ffmpeg -r 25 -i fate-slice2-field-aurora4.h264 -c copy -frames:v 4 -bsf:v setts=pts=N:dts=N:time_base=1/25 \
   ffmpeg-mxf-h264-field-slices.mxf
+ffmpeg -f lavfi -i testsrc=size=64x48:rate=50:d=0.1 -f lavfi -i "aevalsrc=0.5*sin(440*2*PI*t):s=48000:d=0.2" \
+  -f lavfi -i "aevalsrc=0.5*sin(880*2*PI*t):s=48000:d=0.2" -map 0 -map 1 -map 2 -c:v mpeg2video -g 5 -bf 0 \
+  -pix_fmt yuv420p -c:a pcm_s24le ffmpeg-mxf-mono-pair.mxf
 ```
+
+A script made the `generated-` files from the metadata of `ffmpeg-mxf-mpeg2.mxf`. The first one keeps four of its
+pictures, 4:3 now, states an area of 48 lines from line 16 on by the heights of a field, and has four tones in 8-channel AES3
+elements of SMPTE ST 331. The second one holds the pictures of `generated-vc1-groups.mkv` under the labels of SMPTE
+ST 2037. FFmpeg reads the same pictures and samples from both.
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
@@ -4160,9 +4171,12 @@ ffmpeg -r 25 -i fate-slice2-field-aurora4.h264 -c copy -frames:v 4 -bsf:v setts=
 | `ffmpeg-mxf-prores.mxf` | 53,817 | `2759b2ddb4f19c9e112c054aef5adbe31280d8b1841815ffdd950d151c3c99e8` |
 | `ffmpeg-mxf-opatom-dnxhr.mxf` | 31,801 | `1ef85f1277c0d6c2e870e5e6319ca4858038157d63dc23e5c92de1203e8897cd` |
 | `ffmpeg-mxf-h264-field-slices.mxf` | 11,321 | `cbba6d93acba7cc3a15b7078b1841f0a2c4fdfe875d6d3c499c8c6f1eb016fe5` |
+| `ffmpeg-mxf-mono-pair.mxf` | 46,137 | `bb817e0afad0cc9a5bd06c4cefe2a03d4a38a38ea101bad74030803ecbe31b33` |
+| `generated-mxf-d10.mxf` | 58,013 | `ad1b3feec93d00c8c2aaf6ae62695fa502b84830467e80a39580317e3351aefd` |
+| `generated-mxf-vc1.mxf` | 15,443 | `a440efbd8d7acac238da67920aa1fcc4e4e6dcd924188fe965273c2d7180258d` |
 
-License: same as this repository. FFmpeg decodes the MPEG-2 pictures of `fixtures/sha256`. The digests of the two
-other files are those of the decoders of this module.
+License: same as this repository. FFmpeg decodes the MPEG-2 pictures of `fixtures/sha256`, which show the stated
+area alone for the D-10 file. The digests of the two other files are those of the decoders of this module.
 
 ## VC-1 and Windows Media Video 9
 
@@ -4181,6 +4195,10 @@ other containers with `-fflags +bitexact -c copy`, and with these times for the 
 ```
 -bsf:v "setts=time_base=1/1000:dts=N*40:pts=(N+if(eq(mod(N\,4)\,1)\,2\,if(mod(N\,4)\,-1\,0)))*40"
 ```
+
+The `narrow`, `short` and `halved` files state pictures of half the width, half the height and both. Their coded
+pictures are those of `generated-vc1-main-1.mkv` to `-3`, which FFmpeg shows at the coded size. A script then enlarged
+its pictures as SMPTE ST 421 places the samples, figure 160.
 
 The transport streams add 80 to `pts`; one of them holds `generated-vc1-fields-1.mkv`. The AVI
 file takes `-r 25 -bsf:v "setts=time_base=1/25:ts=N"`.
@@ -4209,6 +4227,9 @@ file takes `-r 25 -bsf:v "setts=time_base=1/25:ts=N"`.
 | `generated-vc1-simple.mkv` | 305 | `1e71a85431d36c40c435133ae05e48bebe70785089ab2f913099451f5697034c` |
 | `generated-wmv9-groups.avi` | 7,064 | `74a2593c9dac1a9e0dfd1bb01f55600551851bb98e39bd39dfc7f5505c87fe29` |
 | `generated-wmv9-groups.mkv` | 1,299 | `17d4971ece09980e6f2cd51498ba959d1c21f8fda422ecfb6e9046f71cca83c8` |
+| `generated-wmv9-halved.mkv` | 742 | `357d5d4018aac5254ef9962f2a93e4da6730b879218e0475c522b0b8e402478b` |
+| `generated-wmv9-narrow.mkv` | 880 | `50c96f9eeae50f96e6a2a7e6398aef8c16193df94234135b8c8c198a2a8fd650` |
+| `generated-wmv9-short.mkv` | 557 | `572f461deb88abaaea2be6888c4987545968df77827fb87b4e870e821313957f` |
 
 License: same as this repository.
 

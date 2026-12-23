@@ -32,6 +32,15 @@ struct PictureGeometry
     sampleAspectHeight: u32 = 1
 }
 
+// A part of the coded pictures of a track.
+struct PictureArea
+{
+    x:      u32
+    y:      u32
+    width:  u32
+    height: u32
+}
+
 // Selects the pictures of an indexed track by display rank.
 interface IPictureTrack
 {

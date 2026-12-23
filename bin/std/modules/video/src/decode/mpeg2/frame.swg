@@ -39,26 +39,27 @@ impl Frame
         .isReady = false
     }
 
-    // Hands the visible picture over as three tightly packed planes.
-    mtd const writePlanar(sequence: *const Sequence, target: *PlanarFrame)
+    // Hands the part `shown` of the picture over as three tightly packed planes.
+    mtd const writePlanar(sequence: *const Sequence, shown: PictureArea, target: *PlanarFrame)
     {
         let is422 = sequence.chromaFormat == Chroma422
-        target.resize(cast(s32, sequence.width), cast(s32, sequence.height), fullHeightChroma: is422)
+        target.resize(cast(s32, shown.width), cast(s32, shown.height), fullHeightChroma: is422)
         target.studioRange = true
         target.matrix      = sequence.yuvMatrix()
 
         let chromaRows = cast(u64, target.chromaHeight())
-        .writePlane(0, target.luma.storage(), target.strideLuma, sequence.height)
-        .writePlane(1, target.chromaB.storage(), target.strideChroma, chromaRows)
-        .writePlane(2, target.chromaR.storage(), target.strideChroma, chromaRows)
+        let chromaTop  = is422 ? shown.y : shown.y / 2
+        .writePlane(0, shown.x, shown.y, target.luma.storage(), target.strideLuma, shown.height)
+        .writePlane(1, shown.x / 2, chromaTop, target.chromaB.storage(), target.strideChroma, chromaRows)
+        .writePlane(2, shown.x / 2, chromaTop, target.chromaR.storage(), target.strideChroma, chromaRows)
     }
 
-    private mtd const writePlane(index: u64, target: [*] u8, width, rows: u64)
+    private mtd const writePlane(index, left, top: u64, target: [*] u8, width, rows: u64)
     {
         let source = .planes[index].storage()
         for row in rows
         {
-            Memory.copy(target + row * width, source + row * .strides[index], width)
+            Memory.copy(target + row * width, source + (top + row) * .strides[index] + left, width)
         }
     }
 }

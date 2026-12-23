@@ -488,17 +488,3 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   picture descriptor. Expose two mono tracks as one stereo pair if Swag Scope cannot mix them.
 - Done when: FATE `mxf/C0023S01.mxf` and an IMX file play with their picture area and every sound.
 - Related: std.video.047, std.video.059
-
-
-### std.video.069 — Refuse every picture that predicts from a lost key picture
-
-- Evidence: a raw H.265 stream that lost an IDR picture can show pictures made from the wrong
-  references. In `ffmpeg-hevc-annexb-radl.hevc`, 2 of the 14 copies with one picture removed show 8 such
-  pictures, because an older picture has the picture order the lost one had. The same happens in 2 of 16
-  damaged copies of `hevc-nooutprior-a-qualcomm-1.bit`. An MPEG-4 Part 2 picture in AVI whose own header
-  is damaged still takes the good picture before it along.
-- Next: when `hevc/annexb.swg` knows that the start of a sequence is lost, tell `hevc/stream.swg`, whose
-  decoder then forgets its references.
-- Done when: no copy of these streams with one damaged or removed picture shows a picture the original
-  does not have.
-- Related: std.video.038

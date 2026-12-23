@@ -258,7 +258,26 @@ namespace Host
 const NativeText = #raw """
 namespace Host
 {
-    func __StopWithPanic(_: u64, text, count, file, fileCount: u64, line, column: u32)
+    func __StopWithPanic(_: u64, text, count, file, fileCount: u64, line, column, kind: u32)
+    {
+        describe(text, count, file, fileCount, line, column, kind)
+        Tests.abandon()
+        System.exit(Stop.ExitCode)
+    }
+
+    func __ReportCheck(_: u64, text, count, file, fileCount: u64, line, column: u32)->u64
+    {
+        if not Tests.isRunning { return 0 }
+        describe(text, count, file, fileCount, line, column, 4)
+        Swag.atomicStore(ref Tests.hasFailed, 1)
+        return 1
+    }
+
+    // The test can have expected those that it reported.
+    func __EndChecks(_: u64, isFailed: u64) { Swag.atomicStore(ref Tests.hasFailed, isFailed != 0 ? 1 : 0) }
+
+    // Writes why the program fails. The kinds are those of `Semantic.MessageKind`.
+    func describe(text, count, file, fileCount: u64, line, column, kind: u32)
     {
         if fileCount != 0
         {
@@ -270,10 +289,14 @@ namespace Host
             Text.write(2, buffer, at)
         }
 
-        Text.writeString(2, "error: panic: ")
-        if count != 0 { Text.write(2, Swag.makeSlice(cast([*] const u8, text), count), count) }
+        Text.writeString(2, kind == 3 ? "error: assertion does not hold" : kind == 4 ? "error: check does not hold" : "error: panic")
+        if count != 0 or kind == 0
+        {
+            Text.writeString(2, ": ")
+            Text.write(2, Swag.makeSlice(cast([*] const u8, text), count), count)
+        }
+
         Text.writeString(2, "\n")
-        System.exit(Stop.ExitCode)
     }
 
     func PrintText(_: u64, text: [*] const u8, count: u64, _: u8)
@@ -529,7 +552,74 @@ namespace Stop
         Text.writeString(2, "error: ")
         Text.writeString(2, reason(trap))
         Text.writeString(2, "\n")
+        Tests.abandon()
         System.exit(ExitCode)
+    }
+}
+
+// What a file of tests says of them, in the lines of `bin/runtime/tests.swg`: a change there is a change here.
+namespace Tests
+{
+    var executed:  u32
+    var failed:    u32
+    var hasFailed: u32     // A check of the test that runs did not hold
+    var isRunning: bool
+    var name:      string = ""
+
+    func begin(text: [*] const u8, count: u64)
+    {
+        name = Swag.makeString(text, count)
+        writeEvent("start")
+        hasFailed = 0
+        executed  += 1
+        isRunning = true
+    }
+
+    func end()
+    {
+        isRunning = false
+        let isPassed = Swag.atomicLoad(ref hasFailed) == 0
+        failed += isPassed ? 0 : 1
+        writeEvent(isPassed ? "pass" : "fail")
+    }
+
+    // Ends the test that runs, which stops the process: the next ones could wait for what it holds.
+    func abandon()
+    {
+        if not isRunning { return; }
+        hasFailed = 1
+        end()
+        writeTally()
+    }
+
+    func finish()
+    {
+        writeTally()
+        if failed != 0 { System.exit(Stop.ExitCode) }
+    }
+
+    func writeTally()
+    {
+        var line: [96] u8
+        let at = Text.append(line, writeCounts(line, Text.append(line, 0, "[swag.test] ")), "\n")
+        Text.write(1, line, at)
+    }
+
+    func writeCounts(line: [..] u8, from: u64)->u64
+    {
+        var at = Text.append(line, from, "executed=")
+        at = Text.append(line, Text.appendUnsigned(line, at, cast(u64, executed)), " failed=")
+        return Text.appendUnsigned(line, at, cast(u64, failed))
+    }
+
+    func writeEvent(event: string)
+    {
+        var line: [96] u8
+        var at = Text.append(line, Text.append(line, 0, "[swag.test] event="), event)
+        at = Text.append(line, writeCounts(line, Text.append(line, at, " ")), " name=")
+        Text.write(1, line, at)
+        Text.writeString(1, name)
+        Text.writeString(1, "\n")
     }
 }
 """

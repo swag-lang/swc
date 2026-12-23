@@ -9,16 +9,41 @@ const ContextSource: [..] const u8 = #include("../../../../../runtime/context.sw
 //
 // `ReserveMemory` gives the address of new memory, or zero. `ReadArguments` writes the arguments, each
 // one followed by a zero, and returns their size, which can be more than `capacity`. `StopWithPanic`
-// does not return. The first argument is [[Compiler.LoweringOptions.context]].
+// does not return, except for a warning: `kind` is one of [[MessageKind]]. `ReportCheck` keeps a check that
+// does not hold while a test runs, and returns zero otherwise. `EndChecks` forgets them unless the test
+// failed. The first argument is [[Compiler.LoweringOptions.context]].
 private const ContextHostText = """
 namespace Swag
 {
     func __ReserveMemory(host, size: u64)->u64;
     func __ReleaseMemory(host, address, size: u64);
     func __ReadArguments(host: u64, buffer: u64, capacity: u64)->u64;
-    func __StopWithPanic(host, text, count, file, fileCount: u64, line, column: u32);
+    func __StopWithPanic(host, text, count, file, fileCount: u64, line, column, kind: u32);
+    func __ReportCheck(host, text, count, file, fileCount: u64, line, column: u32)->u64;
+    func __EndChecks(host, isFailed: u64);
 }
 """
+
+// What a program stops for, or a warning, as the numbers of [[ProcessText]].
+enum MessageKind: u8
+{
+    Panic
+    Error     // Of `Swag.compilerError`
+    Warning
+    Assertion
+    Check
+}
+
+// Returns the kind that a program gives as a number.
+func messageKindOf(number: u64)->MessageKind
+{
+    for kind in MessageKind where cast(u64, kind) == number
+    {
+        return kind
+    }
+
+    return .Panic
+}
 
 // What stands behind `Swag.args`, `Swag.processInfo`, `Swag.panic` and `Swag.jit`, which a program can use
 // without a context.
@@ -71,22 +96,20 @@ namespace Swag
         return result
     }
 
-    // What `__StopWithPanic` reports: 0 for a panic, 1 for an error of the compiler, 2 for a warning, 3 for a
-    // failed check. The program goes on after the last two.
-    var __messageKind: u8
-
-    func __compilerMessage(host: u64, kind: u8, message: string, loc: SourceCodeLocation)
+    func __compilerMessage(host: u64, kind: u32, message: string, loc: SourceCodeLocation)
     {
         if not __jit() { return; }
         let file = loc.fileName orelse ""
-        __messageKind = kind
-        __StopWithPanic(host, cast(u64, message.buffer), message.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart)
-        __messageKind = 0
+        __StopWithPanic(host, cast(u64, message.buffer), message.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart, kind)
     }
 
     // The hook can leave by itself. One that comes back does not stop the panic.
     #[Swag.NoReturn]
-    func __panic(host: u64, message: maybe string, loc: SourceCodeLocation)
+    func __panic(host: u64, message: maybe string, loc: SourceCodeLocation) { __failWith(host, 0, message, loc) }
+
+    // The same for each kind of failure that has a text.
+    #[Swag.NoReturn, Swag.NoInline]
+    func __failWith(host: u64, kind: u32, message: maybe string, loc: SourceCodeLocation)
     {
         let hook = __hook
         if hook != null { hook(message, loc) }
@@ -94,7 +117,7 @@ namespace Swag
         var text, file: string = ""
         if message != null { text = message }
         if loc.fileName != null { file = loc.fileName }
-        __StopWithPanic(host, cast(u64, text.buffer), text.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart)
+        __StopWithPanic(host, cast(u64, text.buffer), text.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart, kind)
         unreachable
     }
 
@@ -448,6 +471,27 @@ namespace Swag
         __startProgram()
     }
 
+    // A test can stop inside a `catchPanic`, whose frame is no longer there for the panics of the next one.
+    var __hookOfTests: maybe func(maybe string, SourceCodeLocation)
+
+    func __readyForTest()
+    {
+        let context = Swag.getContext()
+        if context.panicCatch == null
+        {
+            __hookOfTests = context.panic
+            return
+        }
+
+        context.panic         = __hookOfTests
+        context.panicCatch    = null
+        context.curError      = null
+        context.errorCaptures = null
+        context.hasError      = 0
+        context.errorIndex    = 0
+        context.traceIndex    = 0
+    }
+
     func __stopHosted()
     {
         if __isInterpreted != 0 { return; }
@@ -523,7 +567,8 @@ func loadContext(program: *Program)->bool
     noteInterpreted(program)
     let start = program.isFile ? "__startProgram" : "__startHosted"
     let stop  = program.isFile ? "__stopProgram" : "__stopHosted"
-    for name in [start, stop, "__trapped"]
+    let ready = program.hasTests and not program.isFile ? "__readyForTest" : start
+    for name in [start, stop, ready, "__trapped"]
     {
         let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
         resolveSignature(program, index)
@@ -653,7 +698,7 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
     case .CompilerError, .CompilerWarning:
         let text  = convert(body, values[0], Native.String, list[0])
         let place = convert(body, values[1], locationType(program), list[1])
-        let rank  = Operand.constant(Native.U8, kind == .CompilerError ? 1 : 2)
+        let rank  = Operand.constant(Native.U32, cast(u64, kind == .CompilerError ? MessageKind.Error : MessageKind.Warning))
         return text.isError() or place.isError()
                ? Operand.error()
                : callLibrary(body, "__compilerMessage", [host, rank, text, place], node)
@@ -678,10 +723,10 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
 // Holds what an evaluation at compile time asked the compiler for.
 struct CompilerMemory
 {
-    blocks:   Array!{[..] u8}     // Memory of its allocator
+    blocks:   Array!{[..] u8}             // Memory of its allocator
     size:     u64     // Their size
-    stop:     CompilerMessage     // What stopped it
-    warnings: Array!{CompilerMessage}
+    stop:     CompilerMessage             // What stopped it
+    messages: Array!{CompilerMessage}     // What it said before it went on
     hasPanic: bool
 }
 
@@ -692,7 +737,7 @@ struct CompilerMessage
     file:   String
     line:   u32
     column: u32
-    kind:   u8     // What `__messageKind` says in [[ContextText]]
+    kind:   MessageKind
 }
 
 impl CompilerMemory
@@ -704,7 +749,7 @@ impl CompilerMemory
             Memory.free(cast #unconst ([*] u8, block.buffer), block.count)
         }
 
-        .warnings.clear()
+        .messages.clear()
         .blocks.clear()
         .size = 0
     }
@@ -744,7 +789,6 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
         return
     }
 
-    let kindAt = contextPlace(program, "__messageKind")
     for ref host, i in program.module.hosts
     {
         let index = cast(u32, i)
@@ -781,28 +825,34 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
         // The compiler has no arguments to give.
         case "Swag.__ReadArguments": interpreter.bindHost(index, func(_) {})
 
-        case "Swag.__StopWithPanic": interpreter.bindHost(index, func|memory, kindAt|(call)
+        case "Swag.__StopWithPanic": interpreter.bindHost(index, func|memory|(call)
         {
             var message = CompilerMessage{
                 text: readText(call, 1),
                 file: readText(call, 3),
                 line: cast(u32, call.arguments[5]),
-                column: cast(u32, call.arguments[6])}
-            if kindAt != Swag.U64.Max
+                column: cast(u32, call.arguments[6]),
+                kind: messageKindOf(call.arguments[7])}
+            if message.kind == .Warning
             {
-                call.interpreter.touch(kindAt, 1)
-                message.kind = deref cast(*const u8, call.interpreter.dataAddress(kindAt))
-            }
-
-            if message.kind >= 2
-            {
-                memory.warnings.add(#move message)
+                memory.messages.add(#move message)
                 return
             }
 
             memory.stop     = #move message
             memory.hasPanic = true
             call.stops      = true
+        })
+
+        case "Swag.__ReportCheck": interpreter.bindHost(index, func|memory|(call)
+        {
+            memory.messages.add(CompilerMessage{
+                text: readText(call, 1),
+                file: readText(call, 3),
+                line: cast(u32, call.arguments[5]),
+                column: cast(u32, call.arguments[6]),
+                kind: .Check})
+            call.result = 1
         })
 
         default: break
@@ -829,8 +879,24 @@ func reportPanic(body: *Body, memory: *const CompilerMemory, node: NodeId)->Oper
 func reportMessage(body: *Body, message: *const CompilerMessage, node: NodeId)
 {
     let program = body.program
-    const Problems: [?] DiagnosticId = [.SemaErrCompilerPanic, .SemaErrCompilerError, .SemaWarnCompilerWarning, .SemaErrCheckFailed]
-    let problem = Problems[message.kind]
+    var problem: DiagnosticId
+    var text    = message.text
+    switch message.kind
+    {
+    case .Panic:
+        problem = .SemaErrCompilerPanic
+
+    case .Error:
+        problem = .SemaErrCompilerError
+
+    case .Warning:
+        problem = .SemaWarnCompilerWarning
+
+    case .Assertion, .Check:
+        problem = message.kind == .Check ? .SemaErrCheckFailed : .SemaErrAssertFailed
+        text    = text.isEmpty() ? {} : String.join(": ", text)
+    }
+
     for i in program.units.count where program.units[i].source.path == message.file and not program.units[i].isOwn
     {
         let unit   = cast(u32, i)
@@ -838,16 +904,10 @@ func reportMessage(body: *Body, message: *const CompilerMessage, node: NodeId)
         let start  = (cast #unconst (*SourceFile, program.units[i].source)).offsetOf(message.line, message.column)
         for ref token, j in tokens.items where token.start == start
         {
-            if message.text.isEmpty() and problem == .SemaErrCheckFailed
-            {
-                program.reportToken(unit, problem, cast(u32, j))
-                return
-            }
-
-            program.reportToken(unit, problem, cast(u32, j), {"because", message.text})
+            program.reportToken(unit, problem, cast(u32, j), {"because", text})
             return
         }
     }
 
-    body.report(problem, node, {"because", message.text})
+    body.report(problem, node, {"because", text})
 }

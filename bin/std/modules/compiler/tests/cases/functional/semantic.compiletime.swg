@@ -74,7 +74,21 @@
            const A = f(1)
            #main { Swag.print(A) }"""
     let expected =
-        """1:28 sema_err_assert_failed: assertion does not hold"""
+        """1:28 sema_err_assert_failed: assertion does not hold: x > 3"""
+    expectMessages(source, expected)
+}
+
+// A check that does not hold is an error, and the evaluation goes on.
+#test
+{
+    let source =
+        """func f()->s32 { var a = 0; Swag.check(a == 1); a += 1; Swag.check(a == 2, "again"); return a + 1 }
+           const A = #run f()
+           #assert(A == 2)
+           #main { Swag.print(A) }"""
+    let expected =
+        """1:33 sema_err_check_failed: check does not hold: a == 1
+           1:61 sema_err_check_failed: check does not hold: again"""
     expectMessages(source, expected)
 }
 

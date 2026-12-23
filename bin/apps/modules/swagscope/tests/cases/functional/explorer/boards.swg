@@ -171,7 +171,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
         Swag.require(explorer.grid.board == .Grid and explorer.previewAspect == ExplorerFilmPreviewAspect)
         Swag.require(localSettings.onlineMovies and localSettings.onlineMusic and localSettings.localArtworkOnly)
         explorer.setArtworkSource(.Online)
-        let onlineSettings = expect ThumbnailSettings.decode(explorer.previewSettings)
+        var onlineSettings = expect ThumbnailSettings.decode(explorer.previewSettings)
         Swag.require(not onlineSettings.localArtworkOnly)
         let folder = Path.combine(testSourceRoot(#curlocation), "cases", "functional")
         let audio  = Path.combine(folder, "song.flac")

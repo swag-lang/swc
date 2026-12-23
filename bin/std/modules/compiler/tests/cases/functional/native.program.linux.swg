@@ -182,7 +182,7 @@ func requireStop(texts: [..] const string, level: OptimizationLevel, place: stri
     let program   = expect compileProgram(parsed.sources.toSlice(), {isTest: true, hosts: hosts})
     let directory = ElfDirectory.create()
     let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
-    Swag.require(process.standardOutput() == "test true drop", process.standardOutput())
+    Swag.require(process.standardOutput() == "[swag.test] event=start executed=0 failed=0 name=b.swg:3\ntest true[swag.test] event=pass executed=1 failed=0 name=b.swg:3\n[swag.test] executed=1 failed=0\n drop", process.standardOutput())
     requireRefused(parsed.sources.toSlice(), {isTest: true, hosts: Libc}, "the host function `Libc.mine` has no library")
 }
 

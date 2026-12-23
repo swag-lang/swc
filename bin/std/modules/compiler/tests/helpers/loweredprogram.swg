@@ -209,7 +209,7 @@ private func runFunctions(module: *const IrModule, functions: [..] const u32, mo
             interpreter.bindHost(cast(u32, i), func(call)
             {
                 let values = call.arguments
-                stopWithPanic(cast(*RunOutput, values[0]), values[1], values[2], values[3], values[4], cast(u32, values[5]), cast(u32, values[6]))
+                stopWithPanic(cast(*RunOutput, values[0]), values[1], values[2], values[3], values[4], cast(u32, values[5]), cast(u32, values[6]), cast(u32, values[7]))
                 call.stops = true
             })
         }
@@ -310,6 +310,8 @@ private func hostFunction(name: string)->*const void
     case "Swag.__ReleaseMemory": return cast(*const void, ref releaseMemory)
     case "Swag.__ReadArguments": return cast(*const void, ref readArguments)
     case "Swag.__StopWithPanic": return cast(*const void, ref stopWithPanic)
+    case "Swag.__ReportCheck":   return cast(*const void, ref reportCheck)
+    case "Swag.__EndChecks":     return cast(*const void, ref endChecks)
     default: Swag.panic("no host function has this name", #curlocation)
     }
 }
@@ -344,16 +346,20 @@ private func hostFunction(name: string)->*const void
         return Arguments.count
     }
 
-    private func stopWithPanic(output: *RunOutput, text, count, _, fileCount: u64, line, column: u32)
+    private func stopWithPanic(output: *RunOutput, text, count, _, fileCount: u64, line, column, kind: u32)
     {
         let message = count == 0 ? "" : Swag.makeString(cast([*] const u8, text), count)
-        output.text.appendFormat("[panic at %:%: %]", line, column, message)
+        output.text.appendFormat("[% at %:%: %]", kind == 3 ? "assertion" : kind == 4 ? "check" : "panic", line, column, message)
         Swag.require(fileCount != 0)
         if output.running != 0
         {
             cast(*JitProgram, output.running).stop(.Unreachable)
         }
     }
+
+    // No test runs in these programs.
+    private func reportCheck(_: *RunOutput, _, _, _, _: u64, _, _: u32)->u64 => 0
+    private func endChecks(_: *RunOutput, _: u64) {}
 
     private func printText(output: *StrConv.StringBuilder, text: [*] const u8, count: u64, _: u8)
     {

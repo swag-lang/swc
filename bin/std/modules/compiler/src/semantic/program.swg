@@ -97,9 +97,8 @@ struct NamedFunction
 struct Program
 {
     units:           Array!{SourceUnit}                 // Sources
-    scanned:         u64                                // Number of them that were searched for `catchPanic`
-    makesMessages:   bool                               // One of the sources names `errorAllocator`
-    catchesPanics:   bool                               // One of them names it
+    scanned:         u64                                // Number of them that were searched for `errorAllocator`
+    makesMessages:   bool                               // One of them names it
     types:           TypeTable                          // Types
     names:           NameTable                          // Names
     symbols:         Array!{Symbol}                     // Declarations; the first one means none, the second one is the root
@@ -144,7 +143,6 @@ struct Program
     marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
     foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
     module:          IrModule                           // Result
-    messages:        Array!{TrapMessage}                // Texts of the assertions
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
     owners:          Array!{u32}                        // Record of each function of the module
@@ -260,7 +258,6 @@ impl Program
         .tokenNames.clear()
         .nameScopes.clear()
         .provided.clear()
-        .messages.clear()
         .lookup.clear()
         .nameHeads.clear()
         .optimized.clear()

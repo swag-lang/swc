@@ -3,7 +3,7 @@
 
 using Core
 
-// `Swag.check`, whose failure is reported at once while the test goes on. The test fails when it ends.
+// `Swag.check`, whose failure lets the test go on. The test fails when it ends.
 
 // What a failed check does, and what comes before and after each test.
 //
@@ -12,38 +12,21 @@ private const VerdictText = """
 namespace Swag
 {
     var g_TestFailed: bool
-    var __isTesting:  bool
-    var __checkPlace: SourceCodeLocation
 
-    func __checkFailed(host: u64, message: maybe string, loc: SourceCodeLocation)
+    func __failCheck(host: u64, message: maybe string, loc: SourceCodeLocation)
     {
-        if __jit()
+        let text = message orelse ""
+        let file = loc.fileName orelse ""
+        if __ReportCheck(host, cast(u64, text.buffer), text.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart) == 0
         {
-            __compilerMessage(host, 3, message orelse "", loc)
-            return
+            __failWith(host, 4, message, loc)
         }
 
-        if not __isTesting { __panic(host, message orelse "check does not hold", loc); }
-        Swag.print(loc.fileName orelse "", ":", loc.lineStart, ":", loc.colStart, ": check does not hold")
-        if message != null { Swag.print(": ", message); }
-        Swag.print("\\n")
-        if not g_TestFailed { __checkPlace = loc; }
         g_TestFailed = true
     }
 
-    func __beginTest()
-    {
-        __isTesting  = true
-        g_TestFailed = false
-    }
-
-    func __endTest(host: u64)
-    {
-        __isTesting = false
-        if not g_TestFailed { return; }
-        g_TestFailed = false
-        __panic(host, "a check of this test does not hold", __checkPlace)
-    }
+    func __beginTest() { g_TestFailed = false; }
+    func __endTest(host: u64) { __EndChecks(host, g_TestFailed ? 1 : 0); }
 }
 """
 
@@ -80,7 +63,6 @@ func loadVerdict(program: *Program)->bool
 func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operand
 {
     let builder = ref body.builder
-    let program = body.program
     let facts   = saveFacts(body)
     let passed  = builder.addBlock()
     let failed  = builder.addBlock()
@@ -90,33 +72,16 @@ func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operand
     }
 
     beginAfter(builder, failed)
-    let mark    = body.defers.count
-    let type    = program.types.withFlags(Native.String, .Maybe)
-    let message = list.count > 1 ? evaluateValue(body, list[1], Native.String) : Operand.constant(Native.Null, 0)
-    let text    = convert(body, message, type, list.count > 1 ? list[1] : node)
-    var place   = Operand.nothing()
-    for i in 2 until list.count
-    {
-        place = evaluateValue(body, list[i])
-    }
-
+    lowerMessage(body, node, list, .Check)
     body.locate(node)
-    if program.hasRuntime
+    if not builder.isDead
     {
-        // What runs these tests stops them at the first failure.
-        discard setAside(body, mark)
-        if not builder.isDead
+        if stopsAlone(body)
         {
+            // What runs these tests stops them at the first failure.
             builder.trap(.Assert)
         }
-    }
-    else if not text.isError() and not place.isError()
-    {
-        discard loadVerdict(program)
-        place = list.count > 2 ? place : expressionLocation(body, node)
-        discard callLibrary(body, "__checkFailed", [Operand.constant(Native.U64, program.context), text, place], node)
-        finishTemporaries(body, mark)
-        if not builder.isDead
+        else
         {
             builder.jump(passed)
         }
@@ -127,7 +92,7 @@ func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operand
     return Operand.nothing()
 }
 
-// Gives each test a function that fails after it when one of its checks did. Returns whether it added some.
+// Gives each test a function that tells the host whether one of its checks failed. Returns whether it added some.
 func judgeTests(program: *Program)->bool
 {
     if not program.library.hasVerdict or program.isJudged

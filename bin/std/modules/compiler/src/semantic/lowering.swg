@@ -72,13 +72,14 @@ struct LoweringModule
 // Names what makes a function run without being called by name.
 enum EntryKind: u8
 {
-    Test     // `#test`
-    Main     // `#main`
-    Run      // `#run`, before the program starts
-    Init     // `#init`, when the program starts, then `#premain`
-    Drop     // `#drop`, when the program ends
-    Stop     // What follows them when the code of the program goes away before the process ends
-    Need     // `#init` of a module that another one needs, before any `#run`
+    Test      // `#test`
+    Main      // `#main`
+    Run       // `#run`, before the program starts
+    Init      // `#init`, when the program starts, then `#premain`
+    Drop      // `#drop`, when the program ends
+    Stop      // What follows them when the code of the program goes away before the process ends
+    Need      // `#init` of a module that another one needs, before any `#run`
+    Ready     // Before each test, to forget what one that was stopped has left
 }
 
 // Refers to a function that runs without being called by name.
@@ -483,6 +484,10 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     if program.library.contextUnit != 0
     {
         result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(ref program, program.isFile ? "__startProgram" : "__startHosted")})
+        if program.hasTests and not program.isFile
+        {
+            result.entries.add(LoweredEntry{.Ready, Semantic.runtimeEntry(ref program, "__readyForTest")})
+        }
     }
 
     for ref info, i in program.functions
@@ -506,8 +511,8 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Init:
             result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
-        case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
-             .View, .Hook, .Globals, .Judged, .Compute, .Prototype, .Attribute, .Fields:
+        case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
+             .Hook, .Globals, .Judged, .Compute, .Prototype, .Attribute, .Fields:
             break
         }
     }

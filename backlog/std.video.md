@@ -354,7 +354,8 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.053 — Read the remaining embedded subtitles
 
-- Evidence: teletext is left out, and so are the ruby placement and the images of TTML documents. Closed
+- Evidence: the ruby placement and the images of TTML documents are left out, and so are Arabic and Hebrew
+  teletext pages. Closed
   captions are read from the pictures of bare, program and transport streams, and not from those of MP4
   (`c608` tracks included) and Matroska. The subpictures of a DVD program stream have
   the neutral palette of VobSub units, because their own lies in another file of the disc. MP4 subtitles

@@ -132,18 +132,21 @@ impl SectionReader
     }
 }
 
-private const SubtitlingDescriptor = 0x59_u8
+private const VbiTeletextDescriptor = 0x46_u8
+private const TeletextDescriptor    = 0x56_u8
+private const SubtitlingDescriptor  = 0x59_u8
 
 // What a stream of a program carries.
 enum TrackCodec
 {
-    Other     // Nothing this reader shows or plays, such as teletext or data.
+    Other     // Nothing this reader shows or plays, such as data.
     Avc
     Hevc
     MpegVideo     // MPEG-1 or MPEG-2 video.
     UnsupportedVideo
     Sound        // Sound the audio module may decode, in `Track.encoding`.
     Subtitle     // Subtitle pictures, in `Track.subtitleFormat`.
+    Teletext     // Pages of teletext, some of which hold subtitles.
 }
 
 struct Track
@@ -154,7 +157,7 @@ struct Track
     language: String
 
     subtitleFormat: Subtitle.PictureFormat
-    services:       Array!{u8}     // Content of the subtitling descriptor.
+    services:       Array!{u8}     // Content of the subtitling or teletext descriptor.
 }
 
 impl Track
@@ -493,6 +496,16 @@ private func describeTrack(kind: u8, descriptors: [..] const u8, isDisc: bool)->
             var result = Track{codec: .Subtitle, subtitleFormat: .Dvb}
             result.services.add(services)
             return result
+        }
+
+        for tag in [TeletextDescriptor, VbiTeletextDescriptor]
+        {
+            if let pages = findDescriptor(descriptors, tag)
+            {
+                var result = Track{codec: .Teletext}
+                result.services.add(pages)
+                return result
+            }
         }
 
         if registration == "HEVC"

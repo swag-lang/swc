@@ -1,5 +1,5 @@
 //! Format: MPEG-2 transport stream reader, ISO/IEC 13818-1.
-//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC and HE-AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, DVB and Blu-ray subtitle pictures, closed captions, clock breaks, and lost packets.
+//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC and HE-AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, DVB and Blu-ray subtitle pictures, closed captions, teletext subtitles, clock breaks, and lost packets.
 //! Not supported: VC-1 video, scrambled programs, MPEG Layer I sound, teletext, and programs whose pictures change their codec.
 //! Role: This file indexes one program in a single pass over the file, or over its beginning, and drives the picture and sound decoders.
 //
@@ -63,7 +63,7 @@ struct StreamIndex
     sounds:     Array!{SoundIndex}     // Sound files borrow the layouts: not resized once they are open.
     soundFiles: Array!{SoundFile}
     subtitles:  Array!{SubtitleIndex}      // Not resized either once their tracks are open.
-    captions:   Array!{Subtitle.Track}     // Closed captions of the pictures.
+    texts:      Array!{Subtitle.Track}     // Closed captions of the pictures, then pages of teletext.
     info:       StreamInfo
 }
 
@@ -200,7 +200,7 @@ impl StreamIndex
             .sounds.add(#move sound)
         }
 
-        for ref track in program.tracks where track.codec == .Subtitle and not slots[track.pid]
+        for ref track in program.tracks where (track.codec == .Subtitle or track.codec == .Teletext) and not slots[track.pid]
         {
             if .options.pictureOnly or .subtitles.count == MaxSubtitleStreams
             {
@@ -422,7 +422,7 @@ impl StreamIndex
         .duration = last + cast(s64, Math.round(cast(f64, ClockRate) / rate.framesPerSecond()))
         .pictures = try source.openLayout(ref .layout, .ReadWrite | .Delete)
         captions.keepPictures(index.frames.count)
-        .captions = captions.decode(index.displaySeconds().toSlice(), .endInSeconds())
+        .texts = captions.decode(index.displaySeconds().toSlice(), .endInSeconds())
         try index.openStream(ref .video)
 
         let width   = .video.width()
@@ -438,6 +438,7 @@ impl StreamIndex
         for ref subtitle in .subtitles
         {
             subtitle.placeCues(ref clock)
+            subtitle.takePages(ref clock, .endInSeconds(), ref .texts)
         }
     }
 
@@ -464,6 +465,7 @@ impl StreamIndex
         for ref subtitle in .subtitles
         {
             subtitle.placeCues(ref clock)
+            subtitle.takePages(ref clock, .endInSeconds(), ref .texts)
         }
     }
 
@@ -799,12 +801,12 @@ impl IPictureSubtitleDecoder for Decoder
 
 impl ISubtitleDecoder for Decoder
 {
-    mtd const impl subtitleTrackCount()->u32 => cast(u32, .index.latest().captions.count)
+    mtd const impl subtitleTrackCount()->u32 => cast(u32, .index.latest().texts.count)
 
     mtd const impl subtitleTrack(index: u32)->maybe *const Subtitle.Track
     {
         let stream = .index.latest()
-        return index < stream.captions.count ? ref stream.captions[index] : null
+        return index < stream.texts.count ? ref stream.texts[index] : null
     }
 }
 

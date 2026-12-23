@@ -212,8 +212,8 @@ The built-in formats cover these streams.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
   MPEG-1, or MPEG-2 pictures and expose its ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
-  DVB subtitles, one track for each service, and Blu-ray PGS subtitles are exposed as pictures,
-  and the CEA-608 and CEA-708 captions stored in the pictures as text.
+  DVB subtitles, one track for each service, and Blu-ray PGS subtitles are exposed as pictures. The
+  CEA-608 and CEA-708 captions stored in the pictures, and the subtitle pages of teletext, are exposed as text.
   Packets of 188, 192, and 204 bytes are recognized from their content.
   [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
   [[Video.Reader.open]] takes the number of the one to read. Reading the file once

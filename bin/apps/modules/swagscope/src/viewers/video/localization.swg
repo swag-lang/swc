@@ -179,6 +179,7 @@ func subtitleFormatText(format: Video.Subtitle.Format)->string
     case .TimedText:       return "MP4 timed text"
     case .Ttml:            return "TTML"
     case .ClosedCaption:   return "Closed captions"
+    case .Teletext:        return "Teletext"
     }
 }
 

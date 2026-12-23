@@ -15,6 +15,7 @@ enum Format
     TimedText           // 3GPP timed text (`tx3g`) carried by an MP4 subtitle track.
     Ttml                // Timed Text Markup Language documents carried by an MP4 subtitle track.
     ClosedCaption       // CEA-608 or CEA-708 captions carried inside coded pictures.
+    Teletext            // Subtitle page of the teletext in a transport stream.
 }
 
 // One subtitle cue on the media timeline.
@@ -1052,7 +1053,7 @@ impl Track
         case .MicroDvd:
             try decodeMicroDvd(result, source)
 
-        case .MatroskaText, .TimedText, .Ttml, .ClosedCaption:
+        case .MatroskaText, .TimedText, .Ttml, .ClosedCaption, .Teletext:
             scope {}
         }
 

@@ -3844,6 +3844,20 @@ of the pictures of the transport streams, with `-bsf:v filter_units=remove_types
 
 License: same as this repository.
 
+### Teletext subtitles
+
+A script wrote two subtitle pages beside gray pictures, which FFmpeg 6.1.1 encoded with
+`-f lavfi -i color=gray:s=64x64:r=25:d=7 -c:v mpeg2video -threads 1 -bf 0 -g 200 -q:v 31 -flags +bitexact`.
+The pages use national, Polish and Greek character sets, accents and symbols of enhancement packets, a row
+of double height, mosaics, a page sent twice, one that does not erase the last, a corrected bit and a lost
+line. The libzvbi decoder of FFmpeg reads the same text.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `generated-ts-teletext.ts` | 36,284 | `95b590052e5eca8d143a6b358a291022ef63d4fae640a5d18b2df2fd24cd6f6c` |
+
+License: same as this repository.
+
 ### Tracks without a decoder
 
 QuickTime Animation pictures beside two AAC tracks, and H.264 beside Vorbis and AAC, all from FFmpeg

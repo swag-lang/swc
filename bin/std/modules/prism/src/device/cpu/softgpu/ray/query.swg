@@ -31,15 +31,15 @@ struct Hit
 {
     public
     {
-        kind:      HitKind
-        t:         f32      // Parameter along the ray. A candidate box has none.
-        u:         f32      // Barycentric weight of the second vertex of a triangle.
-        v:         f32      // Barycentric weight of the third vertex.
-        front:     bool     // The ray meets the front face of the triangle.
-        opaque:    bool     // The geometry of a candidate box is opaque.
-        instance:  u32      // Index in the top level.
-        geometry:  u32      // Index in the bottom level.
-        primitive: u32      // Index in the geometry.
+        kind:      HitKind     // What it is on; nothing for no intersection.
+        t:         f32         // Parameter along the ray. A candidate box has none.
+        u:         f32         // Barycentric weight of the second vertex of a triangle.
+        v:         f32         // Barycentric weight of the third vertex.
+        front:     bool        // The ray meets the front face of the triangle.
+        opaque:    bool        // The geometry of a candidate box is opaque.
+        instance:  u32         // Index in the top level.
+        geometry:  u32         // Index in the bottom level.
+        primitive: u32         // Index in the geometry.
     }
 }
 
@@ -68,8 +68,8 @@ struct Ray
 {
     public
     {
-        origin:    [3] f32
-        direction: [3] f32
+        origin:    [3] f32     // Where the parameter is zero.
+        direction: [3] f32     // What a unit of the parameter adds; its length is free.
     }
 
     // The triangle test looks along `z`, the longest axis of the direction. The shear brings the
@@ -112,10 +112,10 @@ struct Query
 {
     public readonly
     {
-        flags:     u32
+        flags:     u32     // `FlagOpaque` and the constants beside it.
         ray:       Ray     // The ray in the world.
-        tMin:      f32
-        tMax:      f32
+        tMin:      f32     // Start of the ray, in units of its parameter.
+        tMax:      f32     // End of the ray.
         committed: Hit     // The closest hit so far.
         candidate: Hit     // The candidate that the last `proceed` stopped at.
     }

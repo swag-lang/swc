@@ -111,3 +111,18 @@ replace the allocator; a similar architecture alone does not establish comparabl
 - Done when: fresh 128 KiB allocations in JIT programs cost no more than a page fault per
   touched page, or the cost is explained by a documented mimalloc setting the compiler keeps.
 - Related: runtime.allocator.001.
+
+### runtime.allocator.021 — Return what idle pool threads keep after a large piece of work
+
+- Evidence: a pool worker that built a large structure keeps its pages once it is freed. When another
+  thread frees the blocks, only the owner can collect them, and it sleeps on the scheduler until
+  the next work item. Opening a 1.2-million-word ODT in Swag Scope leaves about 295 MB live and
+  650 to 950 MB resident, minutes later as well. `trim()` returns only the pages of its caller and
+  the abandoned ones: called from the interface thread or from the worker that disposes, it gives
+  back a small and variable part.
+- Next: measure with the breakdown of runtime.allocator.019, then let a worker that found no work
+  for the purge delay give its heap up as an exiting thread does, so that the abandoned pages are
+  collected by any later purge. Keep the short sleeps of parallel loops free of that cost.
+- Done when: a process idle after such a work item is resident within a stated share of its live
+  bytes, with the scheduler and allocator benchmarks unchanged.
+- Related: runtime.allocator.001, runtime.allocator.019.

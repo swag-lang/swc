@@ -50,8 +50,30 @@ func writeObject(program: *const Native.Program)->Array!{u8}
         discard out.endSection(Section{name: name, type: .Program, flags: isWritable ? .Allocated | .Writable : .Allocated, align: 16}, start)
     }
 
+    // The debug sections follow each other: the abbreviations, the functions, then the lines.
+    let frames = cast(u32, out.sections.count)
+    var table: Dwarf.FrameTable
+    if program.hasUnwind
+    {
+        table = Dwarf.buildFrames(code)
+        out.align(8)
+        start = out.size()
+        out.copy(table.bytes.storage(), table.bytes.count)
+        discard out.endSection(Section{name: ".eh_frame", type: .Program, flags: .Allocated, align: 8}, start)
+    }
+
+    let abbreviations = cast(u32, out.sections.count)
+    var debug: Dwarf.DebugInfo
+    var named: Array!{u32}
+    named.add([Text, Constants, Data])
+    if program.sources.count
+    {
+        debug = out.debugInfo(program, 0)
+        named.add([abbreviations, abbreviations + 2])
+    }
+
     let symbols     = cast(u32, out.sections.count)
-    let firstImport = out.symbols(program, Text, 0, [Text, Constants, Data])
+    let firstImport = out.symbols(program, Text, 0, named.toSlice())
     if code.relocations.count
     {
         out.align(8)
@@ -63,6 +85,7 @@ func writeObject(program: *const Native.Program)->Array!{u8}
             case .Constants: out.rela(it.offset, Constants, .Distance, it.addend)
             case .Data:      out.rela(it.offset, Data, .Distance, it.addend)
             case .Import:    out.rela(it.offset, firstImport + it.target, .SlotDistance, it.addend)
+            case .Image, .Loaded, .Protected, .ProtectedLimit: unreachable
             }
         }
 
@@ -80,6 +103,42 @@ func writeObject(program: *const Native.Program)->Array!{u8}
         }
 
         discard out.endSection(Section{name: ".rela.data", type: .Rela, flags: .InfoIsLink, link: symbols, info: Data, align: 8, entry: RelaSize}, start)
+    }
+
+    func addSection(out: *Writer, name: string, symbols, target: u32, start: u64)
+    {
+        discard out.endSection(Section{name: name, type: .Rela, flags: .InfoIsLink, link: symbols, info: target, align: 8, entry: RelaSize}, start)
+    }
+
+    if program.hasUnwind
+    {
+        out.align(8)
+        start = out.size()
+        for ref it in table.fields
+        {
+            out.rela(it.offset, Text, .Distance, it.target)
+        }
+
+        addSection(ref out, ".rela.eh_frame", symbols, frames, start)
+    }
+
+    if program.sources.count
+    {
+        const Abbreviations = 4_u32
+        const Lines         = 5_u32
+
+        for i in 2_u32
+        {
+            out.align(8)
+            start = out.size()
+            for ref it in i ? debug.lineFields : debug.infoFields
+            {
+                let target = it.target == .Code ? Text : it.target == .Lines ? Lines : Abbreviations
+                out.rela(it.offset, target, it.target == .Code ? .Address : .Offset, it.addend)
+            }
+
+            addSection(ref out, i ? ".rela.debug_line" : ".rela.debug_info", symbols, abbreviations + 1 + i, start)
+        }
     }
 
     // An empty note tells the linker that no code runs on the stack.

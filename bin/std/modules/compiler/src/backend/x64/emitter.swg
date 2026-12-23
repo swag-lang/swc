@@ -103,6 +103,7 @@ struct Emitter
     checkStack: bool
     isNative:   bool
     trap:       u32 = NoValue     // Function that native code calls to stop, if any
+    map:        Native.CodeMap     // Describes native code to a debugger
 
     private
     {
@@ -118,6 +119,7 @@ struct Emitter
         jumpsFit:  bool
         isCopying: bool     // The code of another block is being written
         hasCalls:  bool
+        isPrologue: bool     // The prologue was just written
         moved:     bool     // The prologue moves the stack pointer by `frame`
         frame:     s32
         saved:     u32     // Callee-saved registers to restore
@@ -139,6 +141,7 @@ impl Emitter
         .pool.add(0x8000_0000_0000_0000_u64)
         .pool.add(0_u64)
         .sites.clear()
+        .map.clear()
         .functions.clear()
         .functions.resize(.module.functions.count)
         if not .isNative
@@ -162,13 +165,17 @@ impl Emitter
         let start  = .asm.size()
         let fixups = .asm.fixups.count
         let sites  = .sites.count
+        let frames = .map.frames.count
+        let lines  = .map.lines.count
         .functions[index] = start
         .longJumps        = false
         .emitBody()
         if not .jumpsFit
         {
             .asm.truncate(start, fixups)
-            .sites.count = sites
+            .sites.count      = sites
+            .map.frames.count = frames
+            .map.lines.count  = lines
             .longJumps   = true
             .emitBody()
         }
@@ -319,6 +326,12 @@ private impl Emitter
         let asm = ref .asm
         asm.need(64)
         .routines[cast(u8, Routine.Trap)] = asm.size()
+
+        // It is called, and keeps the frame of the function that stops for whoever looks at the stack.
+        asm.push(Rbp)
+        .noteFrame(16, saved: Rbp)
+        asm.mov(true, Rbp, Rsp)
+        .noteFrame(16, base: Rbp)
         asm.aluImm(.And, true, regOperand(Rsp), -16)
         if .abi.shadow
         {
@@ -375,7 +388,13 @@ private impl Emitter
         .labels.resize(.body.blocks.count)
         .labels.fill(NoLabel)
         .layFrame()
+        if .isNative
+        {
+            .notePrologue()
+        }
+
         .emitPrologue()
+        .isPrologue = true
 
         for i in .body.blocks.count
         {
@@ -384,6 +403,7 @@ private impl Emitter
             .labels[i] = .asm.size()
             for k in block.first until block.end
             {
+                .noteLine(.body.insts[k].position)
                 .emitInst(ref .body.insts[k], k)
             }
         }
@@ -481,9 +501,12 @@ private impl Emitter
             .stopIf(.Below, .StackOverflow, 0, 0)
         }
 
+        var offset = 8_s32
         for i in 16 where .saved & (1_u32 << i)
         {
             asm.push(cast(u8, i))
+            offset += 8
+            .noteFrame(offset, saved: cast(u8, i))
         }
 
         if .moved
@@ -492,18 +515,22 @@ private impl Emitter
             if .frame >= PageSize
             {
                 asm.lea(true, R11, Mem{base: Rsp, disp: -(.frame & ~(PageSize - 1))})
+                offset += .frame & ~(PageSize - 1)
+                .noteFrame(offset, base: R11)
                 let loop = asm.size()
                 asm.aluImm(.Sub, true, regOperand(Rsp), PageSize)
                 asm.rm(0, 0x85, 0, Rsp, Mem{base: Rsp})
                 asm.alu(.Cmp, true, Rsp, regOperand(R11))
                 asm.byte(0x75)
                 asm.byte(cast #wrap(u8, loop - #wrap (asm.size() + 1)))
+                .noteFrame(offset)
             }
 
             let rest = .frame >= PageSize ? .frame & (PageSize - 1) : .frame
             if rest
             {
                 asm.aluImm(.Sub, true, regOperand(Rsp), rest)
+                .noteFrame(offset + rest)
             }
         }
 
@@ -514,9 +541,12 @@ private impl Emitter
     mtd emitEpilogue()
     {
         .moveSavedVectors(false)
+        var offset = 8 + cast(s32, Math.countOnes(.saved & 0xFFFF)) * 8
+        let inside = offset + (.moved ? .frame : 0)
         if .moved
         {
             .asm.aluImm(.Add, true, regOperand(Rsp), .frame)
+            .noteFrame(offset)
         }
 
         for i in 16
@@ -525,10 +555,46 @@ private impl Emitter
             if .saved & (1_u32 << reg)
             {
                 .asm.pop(reg)
+                offset -= 8
+                .noteFrame(offset)
             }
         }
 
         .asm.ret()
+        .noteFrame(inside)
+    }
+
+    // Records where the return address is from here on: `offset` bytes above `base`. `saved` is the
+    // register that was just pushed, if any.
+    mtd noteFrame(offset: s32, saved = NoReg, base = Rsp)
+    {
+        if .isNative
+        {
+            .map.addFrame(Native.FrameRow{.asm.size(), offset, base, saved})
+        }
+    }
+
+    // Records that the next instructions come from byte `position` of the sources. Zero stands for what
+    // the front end added, which goes with the instructions before it.
+    mtd noteLine(position: u32)
+    {
+        if .isNative and position
+        {
+            .map.addLine(Native.LineRow{.asm.size(), position, .isPrologue})
+            .isPrologue = false
+        }
+    }
+
+    // Gives the prologue the position of the first instruction that has one.
+    mtd notePrologue()
+    {
+        for ref inst in .body.insts where inst.position and inst.position != NoValue
+        {
+            .noteLine(inst.position)
+            return
+        }
+
+        .noteLine(NoValue)
     }
 
     mtd moveSavedVectors(isSave: bool)
@@ -680,6 +746,7 @@ private impl Emitter
         for jump in .cold
         {
             .patch(jump.end, .asm.size())
+            .noteLine(.sites[jump.site - 1].position)
             .emitStop(jump.site)
         }
     }
@@ -704,7 +771,7 @@ private impl Emitter
         }
         else
         {
-            .asm.jumpTo(.Label, cast(u8, Routine.Trap))
+            .asm.callTo(.Label, cast(u8, Routine.Trap))
         }
     }
 

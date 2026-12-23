@@ -5,8 +5,9 @@ using Core
 // Selects what [[Compiler.buildNative]] produces.
 enum NativeOutput: u8
 {
-    Object         // A relocatable object, for a linker
-    Executable     // A program that the system can run
+    Object            // A relocatable object, for a linker
+    Executable        // A program that the system can run
+    SharedLibrary     // A library that a program loads while it runs, or is linked with
 }
 
 // Selects the format of the file, and with it the system and the calling convention.
@@ -19,7 +20,19 @@ enum NativeFormat: u8
 struct NativeImport
 {
     public symbol:  maybe string     // Name in the library, or null for [[Compiler.IrHostFunction.name]]
-    public library: maybe string     // Shared library to load, such as `libc.so.6`; an object ignores it
+    public library: maybe string     // Shared library to load, such as `libc.so.6`; an object ignores it, and a library can leave it out for a symbol of the program that loads it
+
+    // Number of the Linux system call that the function is, or [[Compiler.NoValue]].
+    //
+    // The function then needs no library and has no symbol. It takes at most six integers, and
+    // returns what the system does: an error is a small number below zero.
+    public systemCall: u32 = NoValue
+}
+
+// Gives a source of the module to [[Compiler.buildNative]], for the debug information.
+struct NativeSource
+{
+    public file: *const SourceFile     // Text; its path is the one that a debugger looks for
 }
 
 // Gives a function of the module a name that other files can refer to.
@@ -55,6 +68,12 @@ struct NativeOptions
     // instruction, which Linux reports as the signal `SIGILL`.
     public trap: u32 = NoValue
 
+    // Functions that run when a shared library is loaded and unloaded, or [[Compiler.NoValue]].
+    //
+    // They take no parameter, and what they return is ignored. Only a shared library accepts them.
+    public initialize: u32 = NoValue
+    public finalize:   u32 = NoValue
+
     public imports: [..] const NativeImport = []     // Origin of each host function, in the order of [[Compiler.IrModule.hosts]]
     public exports: [..] const NativeExport = []     // Functions that other files can refer to; the others stay private
 
@@ -64,21 +83,39 @@ struct NativeOptions
     // move the rest away from them, and the data is one block.
     public constantSize: u64
 
+    // Let the system choose the address of an executable. A shared library always does.
+    //
+    // Without imports, the program needs no loader: it writes its own addresses when it starts.
+    public isPositionIndependent: bool
+
+    // Name of a shared library for the programs linked with it, such as `libscene.so.1`, or none.
+    public libraryName: string = ""
+
     public loader:     string = "/lib64/ld-linux-x86-64.so.2"     // Program that loads the libraries of an executable
+    // Sources of the module, for a debugger to show their lines, or none for no debug information.
+    //
+    // They are the ones that [[Compiler.IrInst.position]] counts from: the first byte of the first one
+    // is zero, and one byte follows each of them. An instruction at position zero has no line of its own.
+    public sources: [..] const NativeSource = []
+
+    // Tell how to leave each function, for the exceptions of other languages, for `backtrace` and for a
+    // debugger.
+    public hasUnwind: bool = true
+
     public hasSymbols: bool   = true     // Name the private functions too, for debuggers; without it, an executable has no symbol table
 }
 
-// Compiles `module` to the bytes of an object or of an executable, without any other tool.
+// Compiles `module` to the bytes of an object, an executable or a shared library, without any other tool.
 //
 // The same module and options always give the same bytes. The module must pass
 // [[Compiler.verifyModule]]: nothing checks it here.
 //
-// - The code follows the C convention of the system. It has no state besides the module data, and no
-//   unwind information.
+// - The code follows the C convention of the system. It has no state besides the module data.
 // - Only the host functions that the program uses are imported. Their
 //   [[Compiler.IrHostFunction.address]] is ignored, and they cannot take a variable number of floats.
-// - No page of an executable can be both written and executed. The addresses of the imports are
+// - No page can be both written and executed. The addresses of the imports are
 //   protected once the loader has written them.
+// - The functions of a shared library call each other directly: another library cannot replace them.
 // - Nothing limits the stack. A program that exhausts it receives `SIGSEGV` from the system.
 //
 // It fails when an option refers to a function that does not exist or has another signature, when two
@@ -94,9 +131,20 @@ func buildNative(module: *const IrModule, options: NativeOptions)->Array!{u8} fa
 {
     try checkOptions(module, options)
 
-    let start   = X64.ProcessStart{options.entry, options.exit}
-    var program = Native.Program{module: module, loader: options.loader}
-    program.code         = try X64.generateNative(module, X64.abiOf(.SystemV), options.trap, options.entry == NoValue ? null : ref start)
+    let isRelocatable = options.isPositionIndependent or options.output == .SharedLibrary
+    let start         = X64.ProcessStart{options.entry, options.exit, isRelocatable}
+    var program       = Native.Program{
+        module: module,
+        loader: options.loader,
+        name: options.libraryName,
+        output: options.output,
+        initialize: options.initialize,
+        finalize: options.finalize,
+        isRelocatable: isRelocatable,
+        hasUnwind: options.hasUnwind,
+        sources: options.sources}
+    let systemCalls = try collectSystemCalls(module, options.imports)
+    program.code         = try X64.generateNative(module, X64.abiOf(.SystemV), options.trap, options.entry == NoValue ? null : ref start, systemCalls.toSlice())
     program.constantSize = options.constantSize
     program.hasSymbols   = options.hasSymbols
     try collectSymbols(ref program, options)
@@ -105,7 +153,7 @@ func buildNative(module: *const IrModule, options: NativeOptions)->Array!{u8} fa
         return Elf.writeObject(ref program)
     }
 
-    return try Elf.writeExecutable(ref program)
+    return try Elf.writeImage(ref program)
 }
 
 private func refuse(message: String) fail
@@ -144,6 +192,31 @@ private func checkOptions(module: *const IrModule, options: NativeOptions) fail
     else if options.output == .Executable
     {
         fail Errors.BadParameterError{"an executable needs an entry function"}
+    }
+
+    if options.output == .SharedLibrary
+    {
+        if options.entry != NoValue
+        {
+            fail Errors.BadParameterError{"a shared library has no entry function"}
+        }
+
+        for index in [options.initialize, options.finalize] where index != NoValue
+        {
+            if index >= module.functions.count
+            {
+                try refuse(Format.toString("the function % that starts or ends the library does not exist", index))
+            }
+
+            if module.functions[index].paramCount
+            {
+                try refuse(Format.toString("the function `%` that starts or ends the library has parameters", module.functions[index].name))
+            }
+        }
+    }
+    else if options.initialize != NoValue or options.finalize != NoValue or options.libraryName.count
+    {
+        fail Errors.BadParameterError{"only a shared library has a name and functions that start and end it"}
     }
 
     if options.trap != NoValue
@@ -191,6 +264,43 @@ private func checkOptions(module: *const IrModule, options: NativeOptions) fail
     }
 
     try checkName(options.loader)
+    if options.libraryName.count
+    {
+        try checkName(options.libraryName)
+    }
+}
+
+// Returns the system call that each host function is, if any.
+private func collectSystemCalls(module: *const IrModule, imports: [..] const NativeImport)->Array!{u32} fail
+{
+    const MaxParameters = 6
+
+    var result: #returntype
+    result.resize(module.hosts.count)
+    result.fill(NoValue)
+    for ref host, i in module.hosts where i < imports.count
+    {
+        let number = imports[i].systemCall
+        if number == NoValue
+        {
+            continue
+        }
+
+        var isValid = host.params.count <= MaxParameters and not X64.isFloat(host.returnType)
+        for type in host.params where X64.isFloat(type)
+        {
+            isValid = false
+        }
+
+        if not isValid
+        {
+            try refuse(Format.toString("the host function `%` does not have the signature of a system call", host.name))
+        }
+
+        result[i] = number
+    }
+
+    return result
 }
 
 // Names the imports and the exports of the program, and makes the code refer to its imports.
@@ -255,13 +365,13 @@ private func collectSymbols(program: *Native.Program, options: NativeOptions) fa
             continue
         }
 
-        if options.output == .Executable
+        if options.output == .Executable and library.count == 0
         {
-            if library.count == 0
-            {
-                try refuse(Format.toString("the host function `%` has no library", host.name))
-            }
+            try refuse(Format.toString("the host function `%` has no library", host.name))
+        }
 
+        if options.output != .Object and library.count
+        {
             try checkName(library)
             if not program.libraries.contains(library)
             {

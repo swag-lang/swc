@@ -3,9 +3,13 @@
 
 using Core
 
-// Address of the first byte of the file. The others keep the same distance from it as in the file.
-private const Base     = 0x40_0000_u64
-private const PageSize = 4096_u64
+// Address of the first byte of a file that cannot move. The other bytes keep the same distance from it
+// as in the file.
+private const FixedBase = 0x40_0000_u64
+private const PageSize  = 4096_u64
+
+// Room for the segment table, which is written last.
+private const MaxSegments = 12_u64
 
 private enum SegmentType: u32
 {
@@ -13,6 +17,7 @@ private enum SegmentType: u32
     Dynamic     = 2
     Interpreter = 3
     Headers     = 6
+    Unwind      = 0x6474_E550     // Finds how to leave a function
     Stack       = 0x6474_E551
     Relro       = 0x6474_E552     // Protected once the loader has written it
 }
@@ -49,45 +54,62 @@ private enum DynamicTag: u64
     RelaEntry    = 9
     StringsBytes = 10
     SymbolEntry  = 11
+    Initialize   = 12     // Function that the loader calls first
+    Finalize     = 13     // Function that the loader calls last
+    Name         = 14     // Name that the programs linked with the library look for
     Debug        = 21     // A place for the loader to help a debugger
+    RelativeRela = 0x6FFF_FFF9     // Number of relocations that need no symbol, which come first
+    Flags        = 0x6FFF_FFFB
 }
 
 private struct ImageWriter
 {
-    using out: Writer
-    program:   *const Native.Program
-    segments:  Array!{Segment}
-    dynamic:   Array!{u8}     // Table for the loader
-    imports:   u64            // Offset of the relocations that name the imports
-    slots:     u64            // Offset of the addresses of the imports
-    text:      u64            // Offset of the code
-    constants: u64            // Offset of its constants
-    data:      u64            // Offset of the module data
-    section:   u32            // Index of the section of the code
+    using out:   Writer
+    program:     *const Native.Program
+    segments:    Array!{Segment}
+    dynamic:     Array!{u8}     // Table for the loader
+    base:        u64            // Address of the first byte of the file
+    symbolTable: u64            // Offset of the symbols that the loader reads
+    loaded:      u64            // Offset of the relocations that the loader applies
+    protected:   u64            // Offset of the first page that the loader protects
+    slots:       u64            // Offset of the addresses of the imports
+    text:        u64            // Offset of the code
+    constants:   u64            // Offset of its constants
+    data:        u64            // Offset of the module data
+    section:     u32            // Index of the section of the code
+
+    // The constants of the module data hold addresses that are only known once the file has one: they
+    // are written before they are protected, as the slots are.
+    isLateConstant: bool
 }
 
-// Writes a program that has a fixed address.
+// Writes an executable or a shared library.
 //
 // Each part starts on a page of its own, so no byte of the file is seen with two protections:
 //
 // 1. the headers, what the loader reads and the constants of the code are read;
 // 2. the code is executed;
-// 3. the addresses of the imports are written by the loader, then read;
+// 3. the table of the loader and the addresses of the imports are written by the loader, then read;
 // 4. the constants of the module data are read;
 // 5. the rest of the module data is written.
 //
-// The last two parts are next to each other, for the module data to stay one block.
-func writeExecutable(program: *const Native.Program)->Array!{u8} fail
+// The last two parts are next to each other, for the module data to stay one block. Constants that
+// the loader writes belong to the third part.
+//
+// A file that can move and has no loader applies its relocations itself, before anything else runs.
+func writeImage(program: *const Native.Program)->Array!{u8} fail
 {
     let module = program.module
     var size   = module.data.count + program.code.text.count + program.code.constants.count * 8 + 8 * PageSize
-    size += (program.imports.count + module.functions.count) * 128
-    if size > cast(u64, Swag.S32.Max) - Base
+    size += (program.imports.count + program.exports.count + module.functions.count) * 128
+    size += program.code.functions.count * 128 + program.code.map.frames.count * 8
+    size += program.isRelocatable ? module.relocations.count * RelaSize : 0
+    if size > cast(u64, Swag.S32.Max) - FixedBase
     {
         fail Swag.SystemError{"the module does not fit in two gigabytes"}
     }
 
-    var image = ImageWriter{program: program}
+    var image = ImageWriter{program: program, base: program.isRelocatable ? 0_u64 : FixedBase}
     image.bytes.reserve(size - module.data.count + filledSize(module))
     image.write()
     return #move image.bytes
@@ -100,21 +122,19 @@ private impl ImageWriter
         let module       = .program.module
         let code         = ref .program.code
         let constantSize = .program.constantSize
-        let isDynamic    = .program.imports.count != 0
-        let hasVariables = module.data.count > constantSize
+        let isDynamic    = .program.isRelocatable or .program.imports.count != 0
+        if .program.isRelocatable
+        {
+            for ref it in module.relocations where it.offset < constantSize
+            {
+                .isLateConstant = true
+            }
+        }
 
-        // Always the headers, the code and the stack.
-        var segmentCount = 3_u16
-        segmentCount += isDynamic ? 5 : 0
-        segmentCount += constantSize ? 1 : 0
-        segmentCount += hasVariables ? 1 : 0
-
-        .zeros(HeaderSize + segmentCount * SegmentSize)
+        .zeros(HeaderSize + MaxSegments * SegmentSize)
         .sections.add(Section{align: 0})
         if isDynamic
         {
-            let tableSize = segmentCount * SegmentSize
-            .segments.add(Segment{.Headers, .Read, HeaderSize, tableSize, tableSize, 8})
             .writeLoaderTables()
         }
 
@@ -122,6 +142,11 @@ private impl ImageWriter
         .constants = .size()
         .copy(code.constants.storage(), code.constants.count * 8)
         discard .endLoaded(Section{name: ".rodata", type: .Program, flags: .Allocated, align: 16}, .constants)
+        if .program.hasUnwind
+        {
+            .writeFrames()
+        }
+
         .endSegment(.Read, 0, .size())
 
         .align(PageSize)
@@ -143,20 +168,30 @@ private impl ImageWriter
 
         .segments.add(Segment{.Stack, .Read | .Write, 0, 0, 0, 16})
         .relocate()
-        if .program.hasSymbols
+        if isDynamic
         {
-            discard .symbols(.program, .section, Base + .text, [])
+            .fillLoaderTables()
         }
 
-        .finish(.Executable, Base + .text + code.start.start, segmentCount)
-        Swag.assert(.segments.count == segmentCount)
+        if .program.sources.count
+        {
+            discard .debugInfo(.program, .base + .text)
+        }
+
+        if .program.hasSymbols
+        {
+            discard .symbols(.program, .section, .base + .text, [])
+        }
+
+        let entry = code.start.size ? .base + .text + code.start.start : 0
+        .finish(.program.isRelocatable ? .Shared : .Executable, entry, cast(u16, .segments.count))
         .writeSegments()
     }
 
     mtd endLoaded(section: Section, offset: u64)->u32
     {
         var added = section
-        added.address = Base + offset
+        added.address = .base + offset
         return .endSection(added, offset)
     }
 
@@ -166,97 +201,268 @@ private impl ImageWriter
         .segments.add(Segment{.Load, protection, offset, .size() - offset, size, PageSize})
     }
 
-    // Writes the path of the loader and what it looks for. The relocations are left empty: they need
-    // the address of the slots.
+    // Writes how to leave each function, after the table that finds it. The code follows on the next
+    // page.
+    mtd writeFrames()
+    {
+        var table = Dwarf.buildFrames(ref .program.code)
+        .align(8)
+        let start  = .size()
+        let length = Dwarf.indexSize(ref table)
+        let frames = (start + length + 7) & ~7_u64
+        let text   = (frames + table.bytes.count + PageSize - 1) & ~(PageSize - 1)
+        let index  = Dwarf.buildFrameIndex(ref table, start, frames, text)
+        Swag.assert(index.count == length)
+        .copy(index.storage(), length)
+        discard .endLoaded(Section{name: ".eh_frame_hdr", type: .Program, flags: .Allocated, align: 8}, start)
+        .segments.add(Segment{.Unwind, .Read, start, length, length, 4})
+
+        for ref it in table.fields
+        {
+            let distance = cast(s64, text + it.target) - cast(s64, frames + it.offset)
+            Math.writeLittleEndian(table.bytes.storage() + it.offset, cast(s32, distance))
+        }
+
+        .align(8)
+        .copy(table.bytes.storage(), table.bytes.count)
+        discard .endLoaded(Section{name: ".eh_frame", type: .Program, flags: .Allocated, align: 8}, frames)
+    }
+
+    mtd addDynamic(tag: DynamicTag, value: u64)
+    {
+        .dynamic.addLittleEndian(cast(u64, tag))
+        .dynamic.addLittleEndian(value)
+    }
+
+    // Writes the path of the loader and what it looks for. The symbols and the relocations are left
+    // empty: they need the address of what follows.
     mtd writeLoaderTables()
     {
-        let imports = .program.imports.toSlice()
-        let count   = cast(u32, imports.count + 1)
-        let symbols = 3_u32     // Index of the section of the symbols
+        const PositionIndependent = 0x0800_0000_u64
 
-        func dynamic(table: *Array!{u8}, tag: DynamicTag, value: u64)
+        let program = .program
+        var names:   Names
+        var symbols: Array!{string}
+        for ref it in program.imports
         {
-            table.addLittleEndian(cast(u64, tag))
-            table.addLittleEndian(value)
+            symbols.add(it.symbol)
+        }
+
+        if program.output == .SharedLibrary
+        {
+            for ref it in program.exports
+            {
+                symbols.add(it.symbol)
+            }
         }
 
         var start = .size()
-        .bytes.add(cast([..] const u8, .program.loader))
-        .bytes.add(0_u8)
-        discard .endLoaded(Section{name: ".interp", type: .Program, flags: .Allocated}, start)
-        .segments.add(Segment{.Interpreter, .Read, start, .size() - start, .size() - start, 1})
-
-        // The program defines nothing for its libraries: one empty bucket.
-        .align(8)
-        start = .size()
-        .bytes.addLittleEndian(1_u32)
-        .bytes.addLittleEndian(count)
-        .zeros((1 + count) * 4_u64)
-        discard .endLoaded(Section{name: ".hash", type: .Hash, flags: .Allocated, link: symbols, align: 8, entry: 4}, start)
-        dynamic(ref .dynamic, .Hash, Base + start)
-
-        var names: Names
-        .align(8)
-        start = .size()
-        .symbol(names.add(""), .None, 0, 0, 0)
-        for ref it in imports
+        if program.output == .Executable and program.imports.count
         {
-            .symbol(names.add(it.symbol), .GlobalUnknown, 0, 0, 0)
+            .bytes.add(cast([..] const u8, program.loader))
+            .bytes.add(0_u8)
+            .segments.add(Segment{.Headers, .Read, HeaderSize, 0, 0, 8})
+            discard .endLoaded(Section{name: ".interp", type: .Program, flags: .Allocated}, start)
+            .segments.add(Segment{.Interpreter, .Read, start, .size() - start, .size() - start, 1})
         }
 
-        Swag.assert(.sections.count == symbols)
-        discard .endLoaded(Section{name: ".dynsym", type: .DynamicSymbols, flags: .Allocated, link: symbols + 1, info: 1, align: 8, entry: SymbolSize}, start)
-        dynamic(ref .dynamic, .Symbols, Base + start)
-        dynamic(ref .dynamic, .SymbolEntry, SymbolSize)
-        for library in .program.libraries
+        let table = cast(u32, .sections.count + 1)     // Index of the section of the symbols
+        .align(8)
+        start = .size()
+        .writeHash(symbols.toSlice())
+        discard .endLoaded(Section{name: ".hash", type: .Hash, flags: .Allocated, link: table, align: 8, entry: 4}, start)
+        .addDynamic(.Hash, .base + start)
+
+        .align(8)
+        .symbolTable = .size()
+        .zeros((1 + symbols.count) * SymbolSize)
+        discard .endLoaded(Section{name: ".dynsym", type: .DynamicSymbols, flags: .Allocated, link: table + 1, info: 1, align: 8, entry: SymbolSize}, .symbolTable)
+        .addDynamic(.Symbols, .base + .symbolTable)
+        .addDynamic(.SymbolEntry, SymbolSize)
+
+        // `fillLoaderTables` adds the names in this order again.
+        discard names.add("")
+        for symbol in symbols
         {
-            dynamic(ref .dynamic, .Needed, names.add(library))
+            discard names.add(symbol)
+        }
+
+        for library in program.libraries
+        {
+            .addDynamic(.Needed, names.add(library))
+        }
+
+        if program.name.count
+        {
+            .addDynamic(.Name, names.add(program.name))
         }
 
         start = .size()
         .names(ref names)
         discard .endLoaded(Section{name: ".dynstr", type: .Strings, flags: .Allocated}, start)
-        dynamic(ref .dynamic, .Strings, Base + start)
-        dynamic(ref .dynamic, .StringsBytes, .size() - start)
+        .addDynamic(.Strings, .base + start)
+        .addDynamic(.StringsBytes, .size() - start)
 
+        let relativeCount = program.isRelocatable ? program.module.relocations.count : 0
+        let bytes         = (relativeCount + program.imports.count) * RelaSize
         .align(8)
-        .imports = .size()
-        .zeros(imports.count * RelaSize)
-        discard .endLoaded(Section{name: ".rela.dyn", type: .Rela, flags: .Allocated, link: symbols, align: 8, entry: RelaSize}, .imports)
-        dynamic(ref .dynamic, .Rela, Base + .imports)
-        dynamic(ref .dynamic, .RelaBytes, imports.count * RelaSize)
-        dynamic(ref .dynamic, .RelaEntry, RelaSize)
-        dynamic(ref .dynamic, .Debug, 0)
-        dynamic(ref .dynamic, .End, 0)
+        .loaded = .size()
+        .zeros(bytes)
+        discard .endLoaded(Section{name: ".rela.dyn", type: .Rela, flags: .Allocated, link: table, align: 8, entry: RelaSize}, .loaded)
+        if bytes
+        {
+            .addDynamic(.Rela, .base + .loaded)
+            .addDynamic(.RelaBytes, bytes)
+            .addDynamic(.RelaEntry, RelaSize)
+        }
+
+        if relativeCount
+        {
+            .addDynamic(.RelativeRela, relativeCount)
+        }
+
+        if program.output == .Executable
+        {
+            .addDynamic(.Debug, 0)
+            if program.isRelocatable
+            {
+                .addDynamic(.Flags, PositionIndependent)
+            }
+        }
+    }
+
+    // Writes the table that finds a symbol by its name. Symbol zero is the empty one.
+    mtd writeHash(symbols: [..] const string)
+    {
+        func hashOf(name: string)->u32
+        {
+            var hash = 0_u32
+            for byte in cast([..] const u8, name)
+            {
+                hash = (hash << 4) + #wrap byte
+                let high = hash & 0xF000_0000
+                hash = (hash ^ (high >> 24)) & ~high
+            }
+
+            return hash
+        }
+
+        // An odd number of buckets, with less than two symbols each on average.
+        let bucketCount = cast(u32, symbols.count / 2) | 1
+        var buckets, chain: Array!{u32}
+        buckets.resize(bucketCount)
+        chain.resize(symbols.count + 1)
+        for symbol, i in symbols
+        {
+            let index  = cast(u32, i + 1)
+            let bucket = hashOf(symbol) % bucketCount
+            chain[index]    = buckets[bucket]
+            buckets[bucket] = index
+        }
+
+        .bytes.addLittleEndian(bucketCount)
+        .bytes.addLittleEndian(cast(u32, chain.count))
+        for value in buckets
+        {
+            .bytes.addLittleEndian(value)
+        }
+
+        for value in chain
+        {
+            .bytes.addLittleEndian(value)
+        }
+    }
+
+    // Writes the symbols and the relocations, for which `writeLoaderTables` left room.
+    mtd fillLoaderTables()
+    {
+        let program = .program
+        var names:   Names
+        var symbols: Writer
+        symbols.symbol(names.add(""), .None, 0, 0, 0)
+        for ref it in program.imports
+        {
+            symbols.symbol(names.add(it.symbol), .GlobalUnknown, 0, 0, 0)
+        }
+
+        if program.output == .SharedLibrary
+        {
+            for ref it in program.exports
+            {
+                let range = program.code.functions[it.function]
+                symbols.symbol(names.add(it.symbol), .GlobalFunction, .section, .base + .text + range.start, range.size)
+            }
+        }
+
+        Memory.copy(.bytes.storage() + .symbolTable, symbols.bytes.storage(), symbols.bytes.count)
+
+        var table: Writer
+        if program.isRelocatable
+        {
+            for ref it in program.module.relocations
+            {
+                table.rela(.data + it.offset, 0, .Relative, cast(s64, .addressOf(it)))
+            }
+        }
+
+        for i in cast(u32, program.imports.count)
+        {
+            table.rela(.base + .slots + i * 8_u64, i + 1, .GlobalSlot, 0)
+        }
+
+        if table.bytes.count
+        {
+            Memory.copy(.bytes.storage() + .loaded, table.bytes.storage(), table.bytes.count)
+        }
     }
 
     // Writes what the loader changes: its table and a slot for each import.
     mtd writeSlots()
     {
-        const StringsSection = 4_u32
-
-        .align(PageSize)
-        let start = .size()
-        .copy(.dynamic.storage(), .dynamic.count)
-        discard .endLoaded(Section{name: ".dynamic", type: .Dynamic, flags: .Allocated | .Writable, link: StringsSection, align: 8, entry: DynamicSize}, start)
-        .segments.add(Segment{.Dynamic, .Read | .Write, start, .dynamic.count, .dynamic.count, 8})
-
-        .slots = .size()
-        .zeros(.program.imports.count * 8)
-        discard .endLoaded(Section{name: ".got", type: .Program, flags: .Allocated | .Writable, align: 8, entry: 8}, .slots)
-
-        // The loader protects whole pages: these hold nothing else.
-        let size = (.size() - start + PageSize - 1) & ~(PageSize - 1)
-        .endSegment(.Read | .Write, start, size)
-        .segments.add(Segment{.Relro, .Read, start, .size() - start, size, 1})
-
-        var table: Writer
-        for i in cast(u32, .program.imports.count)
+        let functions = ref .program.code.functions
+        if .program.initialize != NoValue
         {
-            table.rela(Base + .slots + i * 8_u64, i + 1, .GlobalSlot, 0)
+            .addDynamic(.Initialize, .base + .text + functions[.program.initialize].start)
         }
 
-        Memory.copy(.bytes.storage() + .imports, table.bytes.storage(), table.bytes.count)
+        if .program.finalize != NoValue
+        {
+            .addDynamic(.Finalize, .base + .text + functions[.program.finalize].start)
+        }
+
+        .addDynamic(.End, 0)
+        .align(PageSize)
+        .protected = .size()
+        .copy(.dynamic.storage(), .dynamic.count)
+        var strings = 0_u32
+        for ref section, i in .sections where section.name == ".dynstr"
+        {
+            strings = cast(u32, i)
+        }
+
+        discard .endLoaded(Section{name: ".dynamic", type: .Dynamic, flags: .Allocated | .Writable, link: strings, align: 8, entry: DynamicSize}, .protected)
+        .segments.add(Segment{.Dynamic, .Read | .Write, .protected, .dynamic.count, .dynamic.count, 8})
+
+        .slots = .size()
+        if .program.imports.count
+        {
+            .zeros(.program.imports.count * 8)
+            discard .endLoaded(Section{name: ".got", type: .Program, flags: .Allocated | .Writable, align: 8, entry: 8}, .slots)
+        }
+
+        if not .isLateConstant
+        {
+            .endProtected()
+        }
+    }
+
+    // Ends the part that the loader writes, then protects. It protects whole pages: these hold nothing
+    // else.
+    mtd endProtected()
+    {
+        let size = (.size() - .protected + PageSize - 1) & ~(PageSize - 1)
+        .endSegment(.Read | .Write, .protected, size)
+        .segments.add(Segment{.Relro, .Read, .protected, .size() - .protected, size, 1})
     }
 
     // Writes the module data, whose first `constantSize` bytes end where a page does.
@@ -264,11 +470,26 @@ private impl ImageWriter
     {
         let data   = ref .program.module.data
         let filled = Math.max(filledSize(.program.module), constantSize)
-        .align(PageSize)
-        .zeros((0 - #wrap constantSize) & (PageSize - 1))
+        if .isLateConstant
+        {
+            // The rest of the page before them holds nothing: every part has its own protection.
+            .align(16)
+            .zeros((0 - #wrap (.size() + constantSize)) & (PageSize - 1))
+        }
+        else
+        {
+            .align(PageSize)
+            .zeros((0 - #wrap constantSize) & (PageSize - 1))
+        }
+
         .data = .size()
         .copy(data.storage(), constantSize)
-        if constantSize
+        if .isLateConstant
+        {
+            discard .endLoaded(Section{name: ".data.rel.ro", type: .Program, flags: .Allocated | .Writable, align: 16}, .data)
+            .endProtected()
+        }
+        else if constantSize
         {
             discard .endLoaded(Section{name: ".rodata.data", type: .Program, flags: .Allocated, align: 16}, .data)
             .endSegment(.Read, .data, constantSize)
@@ -283,7 +504,7 @@ private impl ImageWriter
 
         if data.count > filled
         {
-            .sections.add(Section{".bss", .Zeros, .Allocated | .Writable, Base + .size(), .size(), data.count - filled, align: 16})
+            .sections.add(Section{".bss", .Zeros, .Allocated | .Writable, .base + .size(), .size(), data.count - filled, align: 16})
         }
 
         if data.count > constantSize
@@ -292,22 +513,50 @@ private impl ImageWriter
         }
     }
 
+    mtd const addressOf(relocation: *const IrRelocation)->u64
+    {
+        return .base +
+               (relocation.isFunction
+                    ? .text + .program.code.functions[relocation.target].start
+                    : .data + relocation.target)
+    }
+
     // Writes the distances and the addresses that depend on the place of each part.
     mtd relocate()
     {
         let bytes = .bytes.storage()
         for ref it in .program.code.relocations
         {
-            let target = it.kind == .Constants ? .constants : it.kind == .Data ? .data : .slots + it.target * 8_u64
-            let place  = .text + it.offset
+            var target: u64
+            switch it.kind
+            {
+            case .Constants:      target = .constants
+            case .Data:           target = .data
+            case .Import:         target = .slots + it.target * 8_u64
+            case .Image:          target = 0
+            case .Loaded:         target = .loaded
+            case .Protected:      target = .protected
+            case .ProtectedLimit: target = .protectedLimit()
+            }
+
+            let place = .text + it.offset
             Math.writeLittleEndian(bytes + place, cast(s32, cast(s64, target) + it.addend - cast(s64, place)))
         }
 
         for ref it in .program.module.relocations
         {
-            let target = it.isFunction ? .text + .program.code.functions[it.target].start : .data + it.target
-            Math.writeLittleEndian(bytes + .data + it.offset, Base + target)
+            Math.writeLittleEndian(bytes + .data + it.offset, .addressOf(it))
         }
+    }
+
+    mtd const protectedLimit()->u64
+    {
+        for ref it in .segments where it.type == .Relro
+        {
+            return it.offset + it.size
+        }
+
+        return 0
     }
 
     // Writes the segment table after the header, where its bytes were left.
@@ -316,7 +565,13 @@ private impl ImageWriter
         var table: Array!{u8}
         for ref it in .segments
         {
-            let address = it.type == .Stack ? 0 : Base + it.offset
+            if it.type == .Headers
+            {
+                it.size     = .segments.count * SegmentSize
+                it.fileSize = it.size
+            }
+
+            let address = it.type == .Stack ? 0 : .base + it.offset
             table.addLittleEndian(cast(u32, it.type))
             table.addLittleEndian(cast(u32, it.protection))
             table.addLittleEndian(it.offset)

@@ -4,10 +4,11 @@
 using Core
 
 // Runs random programs as one native process, and those that trap one by one.
-func checkBatch(batch: *ElfBatch)
+func checkBatch(batch: *ElfBatch, isPositionIndependent: bool)
 {
     let directory = ElfDirectory.create()
-    let options   = batch.finish()
+    var options   = batch.finish()
+    options.isPositionIndependent = isPositionIndependent
     let check     = verifyModule(ref batch.module)
     Swag.require(check.isValid(), check.message.toString())
     let bytes   = expect buildNative(ref batch.module, options)
@@ -35,7 +36,7 @@ func checkBatch(batch: *ElfBatch)
     }
 
     Swag.require(batch.cases.count > 100 and batch.traps.count > 0)
-    checkBatch(ref batch)
+    checkBatch(ref batch, false)
 }
 
 #test
@@ -48,5 +49,5 @@ func checkBatch(batch: *ElfBatch)
     }
 
     Swag.require(batch.cases.count > 30)
-    checkBatch(ref batch)
+    checkBatch(ref batch, true)
 }

@@ -163,6 +163,54 @@ func program(entry: u32)->NativeOptions => NativeOptions{output: .Executable, en
     Swag.require(process.exitCode() == SignalExit + Segmentation)
 }
 
+// A program that can go anywhere finds its addresses, with a loader or alone. The ones in its constants
+// are protected once they are written.
+#test
+{
+    const Main = 1_u32
+    let directory = ElfDirectory.create()
+    for hasImport in 2
+    {
+        for offset in [8_u64, 40]
+        {
+            var module: IrModule
+            module.data.resize(64)
+            module.data[32] = 20
+            module.data[56] = 1
+            module.relocations.add(IrRelocation{8, false, 32})
+            module.relocations.add(IrRelocation{16, true, 0})
+            module.relocations.add(IrRelocation{40, false, 56})
+            addHost(ref module, "_exit", null, .Void, [.I32])
+
+            var b = IrWriter.start(ref module, "twice", .I64, [.I64])
+            b.ret(b.op(.Add, .I64, 0, 0))
+
+            // Doubles the first value through both addresses, then writes one of them.
+            b = IrWriter.start(ref module, "main", .I64)
+            let number = b.op(.Load, .I64, b.op(.Load, .I64, b.op(.GlobalAddress, .I64, imm: 8)))
+            let twice  = b.op(.Load, .I64, b.op(.GlobalAddress, .I64, imm: 16))
+            let result = b.call(.CallIndirect, .I64, twice, [number])
+            let place  = b.op(.GlobalAddress, .I64, imm: offset)
+            let one    = b.op(.Load, .I64, b.op(.Load, .I64, b.op(.GlobalAddress, .I64, imm: 40)))
+            b.store(.I64, place, one)
+            let sum = b.op(.Add, .I64, result, b.op(.Load, .I64, place))
+            if hasImport
+            {
+                discard b.call(.CallHost, .Void, 0, [b.op(.Truncate, .I32, sum)])
+            }
+
+            b.ret(sum)
+            let imports = [NativeImport{null, "libc.so.6"}]
+            var options = program(Main)
+            options.constantSize          = 32
+            options.imports               = imports
+            options.isPositionIndependent = true
+            let process = directory.run(ref module, options)
+            Swag.require(process.exitCode() == (offset == 8 ? SignalExit + Segmentation : 41))
+        }
+    }
+}
+
 // An endless recursion ends with a signal, also when each frame is larger than the guard pages.
 #test
 {

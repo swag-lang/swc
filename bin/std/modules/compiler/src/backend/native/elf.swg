@@ -17,6 +17,7 @@ enum FileType: u16
 {
     Relocatable = 1
     Executable  = 2
+    Shared      = 3     // A library, or an executable that can go anywhere
 }
 
 // Names what a section holds.
@@ -60,6 +61,8 @@ enum RelaType: u32
     Address      = 1     // 64-bit address
     Distance     = 2     // 32-bit distance
     GlobalSlot   = 6     // 64-bit address of a symbol, written by the loader
+    Relative     = 8     // 64-bit address of a byte of the file, written by the loader
+    Offset       = 10    // 32-bit address, for a place in a section that is not loaded
     SlotDistance = 9     // 32-bit distance to a slot with the address of a symbol
 }
 
@@ -188,6 +191,11 @@ impl Writer
             .symbol(names.add(program.module.functions[i].name.toString()), .LocalFunction, section, address + range.start, range.size)
         }
 
+        for ref it in code.systemCalls where program.hasSymbols
+        {
+            .symbol(names.add(program.module.hosts[it.host].name.toString()), .LocalFunction, section, address + it.range.start, it.range.size)
+        }
+
         let localCount = cast(u32, (.size() - first) / SymbolSize)
         for ref it in program.exports
         {
@@ -212,6 +220,32 @@ impl Writer
         .names(ref names)
         discard .endSection(Section{name: ".strtab", type: .Strings}, start)
         return firstImport
+    }
+
+    // Writes the sections of the debug information. `text` is the address of the code.
+    mtd debugInfo(program: *const Native.Program, text: u64)->Dwarf.DebugInfo
+    {
+        func fill(bytes: *Array!{u8}, fields: *const Array!{Dwarf.DebugField}, text: u64)
+        {
+            for ref it in deref fields where it.target == .Code
+            {
+                Math.writeLittleEndian(bytes.storage() + it.offset, text + it.addend)
+            }
+        }
+
+        var debug = Dwarf.buildDebugInfo(program)
+        fill(ref debug.info, ref debug.infoFields, text)
+        fill(ref debug.lines, ref debug.lineFields, text)
+        for i in 3
+        {
+            const Names: [3] string = [".debug_abbrev", ".debug_info", ".debug_line"]
+            let bytes = i == 0 ? ref debug.abbreviations : i == 1 ? ref debug.info : ref debug.lines
+            let start = .size()
+            .copy(bytes.storage(), bytes.count)
+            discard .endSection(Section{name: Names[i], type: .Program}, start)
+        }
+
+        return debug
     }
 
     // Writes the section table, then the header at the start of the file, where its bytes were left.

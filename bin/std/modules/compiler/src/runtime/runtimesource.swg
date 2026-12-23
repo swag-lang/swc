@@ -1,0 +1,277 @@
+#global internal
+#global namespace Runtime
+
+// The functions of the system that [[NativeText]] needs. The first one returns the number of bytes
+// written, or an error below zero.
+const SystemText = #raw """
+namespace System
+{
+    func write(descriptor: s32, text: [*] const u8, count: u64)->s64;
+    func exit(code: s32);
+}
+"""
+
+// The functions of the program that has no host, in the subset that the semantic layer accepts.
+//
+// Those of `Host` have the names and the parameters of `RuntimeCall`. The text of the numbers is the
+// one of `bin/runtime/print.swg`: a change there is a change here.
+const NativeText = #raw """
+namespace Host
+{
+    func PrintText(_: u64, text: [*] const u8, count: u64, _: u8)
+    {
+        Text.write(1, Swag.makeSlice(text, count), count)
+    }
+
+    func PrintSigned(_: u64, value: s64)
+    {
+        var buffer: [32] u8
+        let end = Text.appendSigned(buffer, 0, value)
+        Text.write(1, buffer, end)
+    }
+
+    func PrintUnsigned(_: u64, value: u64)
+    {
+        var buffer: [32] u8
+        let end = Text.appendUnsigned(buffer, 0, value)
+        Text.write(1, buffer, end)
+    }
+
+    func PrintAddress(context: u64, value: u64) { PrintUnsigned(context, value) }
+
+    func PrintBool(_: u64, value: bool)
+    {
+        Text.writeString(1, value ? "true" : "false")
+    }
+
+    func PrintFloat(_: u64, value: f64)
+    {
+        var buffer: [64] u8
+        let end = Text.appendFloat(buffer, value)
+        Text.write(1, buffer, end)
+    }
+
+    // Clears the bits of the fraction. A whole number, an infinity or a NaN has none.
+    func Trunc(value: f64)->f64
+    {
+        let bits     = cast #bit (u64, value)
+        let exponent = (bits >> 52) & 0x7FF
+        if exponent >= 1075 { return value }
+        if exponent < 1023 { return cast #bit (f64, bits & 0x8000_0000_0000_0000_u64) }
+        let fraction = 0x000F_FFFF_FFFF_FFFF_u64 >> cast(u32, exponent - 1023)
+        return cast #bit (f64, bits & ~fraction)
+    }
+
+    func Floor(value: f64)->f64
+    {
+        let whole = Trunc(value)
+        return whole > value ? whole - 1.0 : whole
+    }
+
+    func Ceil(value: f64)->f64
+    {
+        let whole = Trunc(value)
+        return whole < value ? whole + 1.0 : whole
+    }
+
+    func Round(value: f64)->f64
+    {
+        let whole    = Trunc(value)
+        let fraction = value - whole
+        if fraction >= 0.5 { return whole + 1.0 }
+        if fraction <= -0.5 { return whole - 1.0 }
+        return whole
+    }
+}
+
+namespace Text
+{
+    // Writes the first `count` bytes, or stops at the first error that does not come from a signal.
+    func write(descriptor: s32, text: [..] const u8, count: u64)
+    {
+        const Interrupted = -4_s64
+
+        var offset = 0_u64
+        while offset < count
+        {
+            let written = System.write(descriptor, text.buffer + offset, count - offset)
+            if written > 0 { offset += cast(u64, written) }
+            else if written != Interrupted { break }
+        }
+    }
+
+    func writeString(descriptor: s32, text: string)
+    {
+        if text.count != 0 { write(descriptor, Swag.makeSlice(text.buffer, text.count), text.count) }
+    }
+
+    // Each of these writes at `at`, and returns the place that follows.
+
+    func append(buffer: [..] u8, at: u64, text: string)->u64
+    {
+        for i in text.count { buffer[at + i] = text[i] }
+        return at + text.count
+    }
+
+    func appendUnsigned(buffer: [..] u8, at, value: u64)->u64
+    {
+        var count = 1_u64
+        var rest  = value / 10
+        while rest != 0
+        {
+            rest  /= 10
+            count += 1
+        }
+
+        rest = value
+        var place = at + count
+        while place > at
+        {
+            place         -= 1
+            buffer[place] = cast(u8, 48 + rest % 10)
+            rest          /= 10
+        }
+
+        return at + count
+    }
+
+    func appendSigned(buffer: [..] u8, at: u64, value: s64)->u64
+    {
+        if value >= 0 { return appendUnsigned(buffer, at, cast(u64, value)) }
+        buffer[at] = 45
+        return appendUnsigned(buffer, at + 1, 0_u64 - #wrap cast #bit (u64, value))
+    }
+
+    // Writes a finite value whose whole part does not fit in 64 bits.
+    func appendScientific(buffer: [..] u8, value: f64)->u64
+    {
+        var mantissa = value < 0 ? -value : value
+        var exponent = 0_u64
+        while mantissa >= 10
+        {
+            mantissa /= 10
+            exponent += 1
+        }
+
+        var at = 0_u64
+        if value < 0 { at = append(buffer, 0, "-") }
+        for i in 17
+        {
+            let digit = cast(u8, mantissa)
+            buffer[at] = 48 + digit
+            at         += 1
+            mantissa   = (mantissa - cast(f64, digit)) * 10
+            if i == 0 { at = append(buffer, at, ".") }
+        }
+
+        return appendUnsigned(buffer, append(buffer, at, "e+"), exponent)
+    }
+
+    func appendFloat(buffer: [..] u8, value: f64)->u64
+    {
+        const Scale = 100_000_000_s64
+
+        if value != value { return append(buffer, 0, "nan") }
+        if value > Swag.F64.Max { return append(buffer, 0, "inf") }
+        if value < -Swag.F64.Max { return append(buffer, 0, "-inf") }
+        if value >= 9223372036854775808.0 or value < -9223372036854775808.0 { return appendScientific(buffer, value) }
+
+        var whole    = cast(s64, value)
+        var fraction = value - cast(f64, whole)
+        if fraction < 0 { fraction = -fraction }
+        for 8 { fraction *= 10 }
+
+        var decimals = cast(s64, fraction)
+        if fraction - cast(f64, decimals) > 0.5 { decimals += 1 }
+        if decimals == Scale
+        {
+            whole    += value < 0 ? -1_s64 : 1_s64
+            decimals = 0
+        }
+
+        // A whole part of zero has no sign of its own.
+        var at = 0_u64
+        if whole == 0 and value < 0 { at = append(buffer, 0, "-") }
+        at = append(buffer, appendSigned(buffer, at, whole), ".")
+        if decimals != 0
+        {
+            var place = Scale / 10
+            while decimals < place
+            {
+                at    = append(buffer, at, "0")
+                place /= 10
+            }
+        }
+
+        return appendSigned(buffer, at, decimals)
+    }
+}
+
+namespace Stop
+{
+    // The exit code of a program that `swc` builds, after a panic.
+    const ExitCode = 102_s32
+
+    // A source of the program, as `nativeruntime.swg` writes it. The places count from the first record.
+    struct Source
+    {
+        first:     u32     // Position of its first byte in the program
+        path:      u32     // Place of its path
+        pathCount: u32
+        lines:     u32     // Place of the offset of each line
+        lineCount: u32
+    }
+
+    func reason(trap: u32)->string
+    {
+        switch trap
+        {
+        case 0:  return "code marked as unreachable was reached"
+        case 1:  return "assertion does not hold"
+        case 2:  return "index is outside the collection"
+        case 3:  return "division by zero"
+        case 4:  return "integer overflow"
+        case 5:  return "value is null"
+        case 6:  return "cast does not keep the value"
+        default: return "runtime error"
+        }
+    }
+
+    // Reports why the program stops, on the error output, and ends the process. A position without a
+    // bit at zero is not in a source.
+    func report(sources: [*] const Source, sourceCount, trap, position: u32)
+    {
+        let bytes = cast([*] const u8, sources)
+        var index = 0_u32
+        while index + 1 < sourceCount and position >= sources[index + 1].first { index += 1 }
+
+        if position != 0xFFFF_FFFF and index < sourceCount
+        {
+            let source = ref sources[index]
+            let lines  = cast([*] const u32, bytes + source.lines)
+            let offset = position - source.first
+            var low    = 0_u32
+            var high   = source.lineCount
+            while high - low > 1
+            {
+                let middle = (low + high) / 2
+                if lines[middle] <= offset { low = middle }
+                else { high = middle }
+            }
+
+            var buffer: [48] u8
+            var at = Text.append(buffer, 0, ":")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, low + 1)), ":")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, offset - lines[low] + 1)), ": ")
+            let count = cast(u64, source.pathCount)
+            Text.write(2, Swag.makeSlice(bytes + source.path, count), count)
+            Text.write(2, buffer, at)
+        }
+
+        Text.writeString(2, "error: ")
+        Text.writeString(2, reason(trap))
+        Text.writeString(2, "\n")
+        System.exit(ExitCode)
+    }
+}
+"""

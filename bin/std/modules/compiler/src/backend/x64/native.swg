@@ -8,6 +8,9 @@ struct ProcessStart
 {
     entry: u32     // Function that the process runs
     exit:  u32 = NoValue     // Host function that ends the process, or none to ask the system
+
+    // The file can be loaded at any address, and writes its own addresses when it has no loader.
+    isRelocatable: bool
 }
 
 // Compiles every function of `module` to code that can be put in a file.
@@ -16,11 +19,15 @@ struct ProcessStart
 // It uses no state but the module data, and nothing in it is written. A trap calls function `trap`,
 // or runs an invalid instruction when there is none. With `process`, the code also holds the entry
 // of a Linux process.
-func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe *const ProcessStart)->Native.Code fail
+//
+// `systemCalls` gives the number of the Linux system call that each host function is, or
+// [[Compiler.NoValue]] for the function of a library.
+func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe *const ProcessStart, systemCalls: [..] const u32)->Native.Code fail
 {
     var emitter = Emitter{module: module, abi: abi, isNative: true, trap: trap}
     var result: #returntype
     emitter.begin()
+    result.trap = Native.Range{0, emitter.asm.size()}
     result.functions.reserve(module.functions.count)
     for i in cast(u32, module.functions.count)
     {
@@ -31,16 +38,25 @@ func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe
 
     if process
     {
-        result.start = emitLinuxStart(ref emitter, process)
+        // A program that imports something has a loader, which writes the addresses.
+        var hasLoader = process.exit != NoValue and systemCalls[process.exit] == NoValue
+        for ref fixup in emitter.asm.fixups where fixup.kind == .Host
+        {
+            hasLoader = hasLoader or systemCalls[fixup.target] == NoValue
+        }
+
+        result.start = emitLinuxStart(ref emitter, process, process.isRelocatable and not hasLoader, ref result.relocations)
     }
 
+    emitSystemCalls(ref emitter, systemCalls, ref result.systemCalls)
     emitter.asm.finish()
     if emitter.asm.code.count + emitter.pool.count * 8 > cast(u64, Swag.S32.Max)
     {
         fail Swag.SystemError{"the module does not fit in two gigabytes"}
     }
 
-    resolveFixups(ref emitter, ref result.relocations)
+    resolveFixups(ref emitter, result.systemCalls.toSlice(), ref result.relocations)
+    result.map       = #move emitter.map
     result.text      = #move emitter.asm.code
     result.constants = #move emitter.pool
     return result
@@ -50,14 +66,19 @@ func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe
 // it returns.
 //
 // The stack holds the number of arguments, then their addresses, and is aligned on 16 bytes.
-private func emitLinuxStart(emitter: *Emitter, process: *const ProcessStart)->Native.Range
+private func emitLinuxStart(emitter: *Emitter, process: *const ProcessStart, writesAddresses: bool, relocations: *Array!{Native.Relocation})->Native.Range
 {
     const ExitGroup = 231_u64
 
     let asm = ref emitter.asm
     asm.alignCode()
-    asm.need(32 * MaxInstruction)
+    asm.need(64 * MaxInstruction)
     let start = asm.size()
+    if writesAddresses and emitter.module.relocations.count
+    {
+        emitSelfRelocation(emitter, relocations)
+    }
+
     asm.movImm(Rbp, 0)
     asm.loadZero(3, Rdi, Mem{base: Rsp})
     asm.lea(true, Rsi, Mem{base: Rsp, disp: 8})
@@ -85,11 +106,108 @@ private func emitLinuxStart(emitter: *Emitter, process: *const ProcessStart)->Na
     return Native.Range{start, asm.size() - start}
 }
 
+// Writes the loop that adds the address of the file to each address in the module data, then protects
+// the constants among them.
+private func emitSelfRelocation(emitter: *Emitter, relocations: *Array!{Native.Relocation})
+{
+    const Protect  = 10_u64     // Number of `mprotect`
+    const ReadOnly = 1_u64
+
+    // lea reg, [place]
+    func address(asm: *Assembler, relocations: *Array!{Native.Relocation}, reg: Reg, kind: Native.RelocationKind, addend = 0_s64)
+    {
+        asm.lea(true, reg, Mem{fix: .Data})
+        let fixup = asm.fixups.back()
+        discard asm.fixups.popBack()
+        deref cast(*u32, asm.code.storage() + fixup.at) = 0
+        relocations.add(Native.Relocation{fixup.at, 0, addend - 4, kind})
+    }
+
+    let asm  = ref emitter.asm
+    let size = cast(s64, emitter.module.relocations.count * Elf.RelaSize)
+    address(asm, relocations, Rdx, .Loaded)
+    address(asm, relocations, Rcx, .Loaded, size)
+    address(asm, relocations, Rdi, .Image)
+    let loop = asm.size()
+    asm.loadZero(3, Rax, Mem{base: Rdx, disp: 16})
+    asm.alu(.Add, true, Rax, regOperand(Rdi))
+    asm.loadZero(3, Rsi, Mem{base: Rdx})
+    asm.store(3, Mem{base: Rdi, index: Rsi}, Rax)
+    asm.aluImm(.Add, true, regOperand(Rdx), cast(s32, Elf.RelaSize))
+    asm.alu(.Cmp, true, Rdx, regOperand(Rcx))
+    asm.byte(0x75)
+    asm.byte(cast #wrap(u8, loop - #wrap (asm.size() + 1)))
+
+    address(asm, relocations, Rdi, .Protected)
+    address(asm, relocations, Rsi, .ProtectedLimit)
+    asm.alu(.Sub, true, Rsi, regOperand(Rdi))
+    asm.movImm(Rdx, ReadOnly)
+    asm.movImm(Rax, Protect)
+    asm.systemCall()
+}
+
+// Writes a function for each system call that the code uses.
+private func emitSystemCalls(emitter: *Emitter, numbers: [..] const u32, systemCalls: *Array!{Native.SystemCall})
+{
+    let asm = ref emitter.asm
+    var isUsed: Array!{bool}
+    isUsed.resize(emitter.module.hosts.count)
+    for ref fixup in asm.fixups where fixup.kind == .Host
+    {
+        isUsed[fixup.target] = true
+    }
+
+    for number, i in numbers where number != NoValue and isUsed[i]
+    {
+        asm.alignCode()
+        asm.need(4 * MaxInstruction)
+        let start = asm.size()
+
+        // The fourth argument is the only one whose register differs from the C convention.
+        asm.mov(true, R10, Rcx)
+        asm.movImm(Rax, number)
+        asm.systemCall()
+        asm.ret()
+        systemCalls.add(Native.SystemCall{cast(u32, i), Native.Range{start, asm.size() - start}})
+    }
+}
+
+// Makes an instruction that reads the address of a host function from its slot use a function of the
+// code instead. Both forms have the same size. `at` is the displacement, `target` the function.
+private func bindDirectly(code: [*] u8, at, target: u32)
+{
+    const CallSlot: [2] u8 = [0xFF, 0x15]
+    const Call:     [2] u8 = [0x67, 0xE8]     // With a prefix that does nothing
+    const Load             = 0x8B_u8
+    const LoadAddress      = 0x8D_u8
+
+    if code[at - 2] == Load
+    {
+        code[at - 2] = LoadAddress
+    }
+    else
+    {
+        Swag.assert(code[at - 2] == CallSlot[0] and code[at - 1] == CallSlot[1])
+        code[at - 2] = Call[0]
+        code[at - 1] = Call[1]
+    }
+
+    deref cast(*u32, code + at) = target - #wrap (at + 4)
+}
+
 // Writes the distances between functions, and lists the others in `relocations`.
-private func resolveFixups(emitter: *Emitter, relocations: *Array!{Native.Relocation})
+private func resolveFixups(emitter: *Emitter, systemCalls: [..] const Native.SystemCall, relocations: *Array!{Native.Relocation})
 {
     let code = emitter.asm.code.storage()
-    relocations.reserve(emitter.asm.fixups.count)
+    var places: Array!{u32}
+    places.resize(emitter.module.hosts.count)
+    places.fill(NoValue)
+    for ref it in systemCalls
+    {
+        places[it.host] = it.range.start
+    }
+
+    relocations.reserve(relocations.count + emitter.asm.fixups.count)
     for ref fixup in emitter.asm.fixups
     {
         // The field holds the addend, and counts from the end of its instruction.
@@ -113,6 +231,12 @@ private func resolveFixups(emitter: *Emitter, relocations: *Array!{Native.Reloca
             relocations.add(Native.Relocation{fixup.at, 0, addend, .Data})
 
         case .Host:
+            if places[fixup.target] != NoValue
+            {
+                bindDirectly(code, fixup.at, places[fixup.target])
+                break
+            }
+
             deref field = 0
             relocations.add(Native.Relocation{fixup.at, fixup.target, addend, .Import})
 

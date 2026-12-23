@@ -1,0 +1,184 @@
+#global public
+
+using Core
+
+// Tells where a function declared by a host source comes from.
+struct HostOrigin
+{
+    public name:   string           // Full name in the source, as [[Compiler.IrHostFunction.name]]
+    public origin: NativeImport     // Where the program finds it; without a symbol, by the last part of `name`
+}
+
+// Gives a function of the sources a name that other files can refer to.
+struct FunctionExport
+{
+    public name:   string                   // Full name in the source, as [[Compiler.IrFunction.name]]
+    public symbol: maybe string = null      // Name for the other files, or null for the last part of `name`
+}
+
+// Selects how [[Compiler.compileProgram]] turns sources into a file.
+struct ProgramOptions
+{
+    public lowering: LoweringOptions                 // Mistakes that the program detects
+    public level:    OptimizationLevel = .Full       // Work of the optimizer
+    public hosts:    [..] const HostOrigin = []      // Functions of the sources without a body
+    public exports:  [..] const FunctionExport = []     // Functions that other files can call
+    public hasDebugInfo: bool           // Let a debugger show the lines of the sources
+    public isTest:   bool               // Run the `#test` functions in place of `#main`
+
+    // Kind of file, and the names in it.
+    //
+    // Its functions, its imports, its exports and its sources are chosen by [[Compiler.compileProgram]], which
+    // ignores the ones given here.
+    public native: NativeOptions = {output: .Executable}
+}
+
+// Holds the result of [[Compiler.compileProgram]].
+struct CompiledProgram
+{
+    public bytes:      Array!{u8}     // The file, empty when the sources have an error
+    public errorCount: u32            // Number of errors added to the sources
+}
+
+// Compiles parsed sources to the bytes of a program that runs alone, or of a library.
+//
+// The process runs the `#run`, the `#init`, the `#main` then the `#drop` functions of the sources, and
+// ends with code 0. A shared library runs the `#run` and the `#init` ones when it is loaded, and the
+// `#drop` ones when it is unloaded. Nothing runs them for an object.
+//
+// [[Compiler.addNativeRuntime]] states what the functions print and how they stop on a mistake.
+// [[Compiler.lowerSources]] states the machine parameters of an exported function.
+//
+// The errors of the sources are added to their syntax units, as [[Compiler.lowerSources]] does. It
+// fails for what [[Compiler.buildNative]] refuses, when an executable has no `#main`, or when no
+// function has the name of an export.
+//
+// ```swag
+// let source = try SourceFile.fromFile("hello.swg")
+// var syntax: SyntaxUnit
+// syntax.parse(ref source)
+// if not syntax.diagnostics.hasErrors()
+// {
+//     let program = try compileProgram([LoweringSource{ref source, ref syntax}])
+//     discard try File.writeAllBytes("hello", program.bytes.toSlice())
+// }
+// ```
+func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions = {})->CompiledProgram fail
+{
+    var result: CompiledProgram
+    var program = lowerSources(sources, options.lowering)
+    result.errorCount = program.errorCount
+    if program.errorCount
+    {
+        return result
+    }
+
+    let module  = ref program.module
+    var runtime = addNativeRuntime(module, sources)
+    for i in runtime.imports.count
+    {
+        for ref it in options.hosts where module.hosts[i].name == it.name
+        {
+            runtime.imports[i] = it.origin
+            runtime.imports[i].symbol = it.origin.symbol orelse lastPart(it.name)
+        }
+    }
+
+    var exports: Array!{NativeExport}
+    for ref it in options.exports
+    {
+        exports.add(NativeExport{try findFunction(module, it.name), it.symbol orelse lastPart(it.name)})
+    }
+
+    var debugged: Array!{NativeSource}
+    for ref source in sources where options.hasDebugInfo
+    {
+        debugged.add(NativeSource{source.file})
+    }
+
+    var native = options.native
+    native.sources    = debugged.toSlice()
+    native.entry      = NoValue
+    native.exit       = NoValue
+    native.initialize = NoValue
+    native.finalize   = NoValue
+    native.trap       = runtime.trap
+    native.imports    = runtime.imports.toSlice()
+    native.exports    = exports.toSlice()
+    switch native.output
+    {
+    case .Executable:
+        let work = options.isTest ? EntryKind.Test : EntryKind.Main
+        if not options.isTest and not hasEntry(ref program, .Main)
+        {
+            fail Errors.BadParameterError{"the program has no `#main`"}
+        }
+
+        native.entry = addEntry(ref program, "main", [.Run, .Init, work, .Drop])
+
+    case .SharedLibrary:
+        if hasEntry(ref program, .Run) or hasEntry(ref program, .Init)
+        {
+            native.initialize = addEntry(ref program, "initialize", [.Run, .Init])
+        }
+
+        if hasEntry(ref program, .Drop)
+        {
+            native.finalize = addEntry(ref program, "finalize", [.Drop])
+        }
+
+    case .Object:
+        break
+    }
+
+    optimizeModule(module, options.level)
+    result.bytes = try buildNative(module, native)
+    return result
+}
+
+// Returns what follows the last dot of a full name.
+private func lastPart(name: string)->string
+{
+    let dot = Utf8.lastIndexOf(cast([..] const u8, name), '.')
+    return dot == Swag.U64.Max ? name : name[dot + 1 until name.count]
+}
+
+private func findFunction(module: *const IrModule, name: string)->u32 fail
+{
+    for ref function, i in module.functions where function.name == name
+    {
+        return cast(u32, i)
+    }
+
+    fail Errors.BadParameterError{Errors.mkString(Format.toString("no function has the name `%` of an export", name).toString())}
+}
+
+private func hasEntry(program: *const LoweredProgram, kind: EntryKind)->bool
+{
+    for entry in program.entries where entry.kind == kind
+    {
+        return true
+    }
+
+    return false
+}
+
+// Adds the function that runs the entries of some kinds in order.
+private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind)->u32
+{
+    var function: IrFunction
+    function.name = name
+    let block = function.addBlock()
+    function.beginBlock(block)
+    for kind in kinds
+    {
+        for entry in program.entries where entry.kind == kind
+        {
+            function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: entry.function, b: 0, position: NoValue})
+        }
+    }
+
+    function.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})
+    program.module.functions.add(#move function)
+    return cast(u32, program.module.functions.count - 1)
+}

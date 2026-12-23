@@ -135,11 +135,11 @@ func buildSample()->IrModule
     var module: IrModule
     let b = IrWriter.start(ref module, "main", .Void)
     b.retVoid()
-    let bytes = expect buildNative(ref module, {output: .Executable, entry: 0, hasSymbols: false})
+    let bytes = expect buildNative(ref module, {output: .Executable, entry: 0, hasSymbols: false, hasUnwind: false})
     let elf   = ElfReader.open(bytes.toSlice(), 2)
     elf.requireSegments()
     Swag.require(elf.segments.count == 3)
-    for name in [".interp", ".dynamic", ".data", ".bss", ".symtab"]
+    for name in [".interp", ".dynamic", ".data", ".bss", ".symtab", ".eh_frame", ".debug_line"]
     {
         Swag.require(elf.find(name) == 0)
     }

@@ -6,9 +6,13 @@ using Core
 // Names what a displacement in the code is relative to, when only the writer of the file knows it.
 enum RelocationKind: u8
 {
-    Constants     // A byte of the constants
-    Data          // A byte of the module data
-    Import        // The slot that holds the address of import `target`
+    Constants          // A byte of the constants
+    Data               // A byte of the module data
+    Import             // The slot that holds the address of import `target`
+    Image              // The first byte of the file
+    Loaded             // The first of the relocations of a file that can move
+    Protected          // The first page to protect once these are applied
+    ProtectedLimit     // The page that follows the last one to protect
 }
 
 // Asks for a 32-bit displacement to be written: the distance from the field itself to a place, plus
@@ -28,6 +32,73 @@ struct Range
     size:  u32
 }
 
+// Tells where the caller of a function left its state, from a place of the code on.
+//
+// `offset` bytes above register `base` is the top of the frame. The return address is just below it.
+struct FrameRow
+{
+    at:     u32
+    offset: s32
+    base:   X64.Reg
+    saved:  X64.Reg     // Register pushed just before this place, at the bottom of the frame, or `NoReg`
+}
+
+// Tells which byte of the sources the code comes from, from a place of the code on.
+struct LineRow
+{
+    at:         u32
+    position:   u32      // [[Compiler.IrInst.position]], or `NoValue` for code without a source
+    isBodyStart: bool     // The function has saved the state of its caller
+}
+
+// Describes the code of a module to a debugger. The rows are in the order of the code.
+//
+// A function starts just after its call: its frame then holds the return address only.
+struct CodeMap
+{
+    frames: Array!{FrameRow}
+    lines:  Array!{LineRow}
+}
+
+impl CodeMap
+{
+    mtd clear()
+    {
+        .frames.clear()
+        .lines.clear()
+    }
+
+    mtd addFrame(row: FrameRow) { .frames.add(row) }
+
+    // Adds a row, which replaces the last one when nothing was written since.
+    mtd addLine(row: LineRow)
+    {
+        if .lines.count
+        {
+            let last = ref .lines[.lines.count - 1]
+            if last.position == row.position and not row.isBodyStart
+            {
+                return
+            }
+
+            if last.at == row.at and not last.isBodyStart
+            {
+                deref last = row
+                return
+            }
+        }
+
+        .lines.add(row)
+    }
+}
+
+// Describes a function that only asks the system for a service.
+struct SystemCall
+{
+    host:  u32     // Index in the host functions of the module
+    range: Range
+}
+
 // Holds the code of a module before it has an address, for any file format.
 //
 // Everything that depends only on the distance between two functions is already written.
@@ -36,7 +107,10 @@ struct Code
     text:        Array!{u8}      // Instructions, 16-byte aligned
     constants:   Array!{u64}     // What the instructions read, 16-byte aligned and never written
     functions:   Array!{Range}
+    trap:        Range     // Calls the trap function, empty when there is none
+    map:         CodeMap
     start:       Range     // Entry of the process, empty when there is none
+    systemCalls: Array!{SystemCall}     // Only the ones that the code uses
     relocations: Array!{Relocation}
 }
 
@@ -64,5 +138,12 @@ struct Program
     libraries:    Array!{string}     // The library of each import, once each
     constantSize: u64                // Bytes at the start of the module data that nothing writes
     loader:       string             // Path of the dynamic loader
-    hasSymbols:   bool               // Name the functions that are not exported too
+    name:         string             // Name of the library for the programs that use it, or empty
+    output:       NativeOutput
+    initialize:   u32      // Function that runs when the library is loaded, or none
+    finalize:     u32      // Function that runs when it is unloaded, or none
+    isRelocatable: bool     // The file can be loaded at any address
+    hasUnwind:    bool     // Tell how to leave each function
+    sources:      [..] const NativeSource     // Where the lines of the debug information are; none for no information
+    hasSymbols:   bool     // Name the functions that are not exported too
 }

@@ -170,6 +170,45 @@ impl ElfReader
         return result
     }
 
+    // Returns the value of an entry of the table for the loader, or `Swag.U64.Max` without one.
+    mtd const dynamic(tag: u64)->u64
+    {
+        let table = .section(".dynamic")
+        for i in table.size / 16
+        {
+            if .read!{u64}(table.offset + i * 16) == tag
+            {
+                return .read!{u64}(table.offset + i * 16 + 8)
+            }
+        }
+
+        return Swag.U64.Max
+    }
+
+    // Finds a symbol as the loader does, and returns its index or zero.
+    mtd const lookUp(name: string)->u32
+    {
+        var hash = 0_u64
+        for byte in cast([..] const u8, name)
+        {
+            hash = (hash << 4) + byte
+            hash = (hash ^ ((hash & 0xF000_0000) >> 24)) & 0x0FFF_FFFF
+        }
+
+        let table   = .section(".hash")
+        let symbols = .symbols(".dynsym")
+        let buckets = .read!{u32}(table.offset)
+        Swag.require(.read!{u32}(table.offset + 4) == symbols.count)
+        Swag.require(table.size == (2_u64 + buckets + symbols.count) * 4)
+        var index = .read!{u32}(table.offset + 8 + hash % buckets * 4)
+        while index and symbols[index].name != name
+        {
+            index = .read!{u32}(table.offset + 8 + (cast(u64, buckets) + index) * 4)
+        }
+
+        return index
+    }
+
     // Returns the place in the file of the byte at `address`, and checks the protection of its segment.
     mtd const offsetOf(address: u64, flags: u32)->u64
     {

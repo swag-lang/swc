@@ -53,7 +53,7 @@ impl CallLiveness
         reset(ref .isCheap, function.values.count, true)
         for type, i in function.values
         {
-            .isCheap[i] = not isFloat(type)
+            .isCheap[i] = isInteger(type)
         }
 
         .callee = NoValue

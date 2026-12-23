@@ -477,3 +477,45 @@
            #main { Swag.print(Known, "\\n") }"""
     expectOutput(source, "7\n")
 }
+
+// Long evaluations share the functions that the first one optimized, whatever they give to them.
+#test
+{
+    expectOutput("""
+        func mix(value, by: u64)->u64 => (value ^ by) * 31 % 1000003
+        func fold(seed, count: u64)->u64
+        {
+            var result = seed
+            for i in count
+            {
+                result = mix(result, i)
+            }
+            return result
+        }
+        func depth(level: u64)->u64 => level == 0 ? fold(1, 3) : depth(level - 1) + level
+        func isSame(value: u64, seed, count: u64)->bool => value == fold(seed, count)
+        const First  = #run fold(7, 200000)
+        const Second = #run fold(9, 200001)
+        const Third  = #run fold(7, 200000) + depth(300)
+        #main { Swag.print(isSame(First, 7, 200000), isSame(Second, 9, 200001), Third - First == depth(300)) }
+        """, "truetruetrue")
+}
+
+// The fields of a packed struct hold addresses that are not aligned.
+#test
+{
+    expectOutput("""
+        #[Swag.Pack(1)]
+        struct Tight { kind: u8; name: string; link: maybe *const s32 }
+        var g_Value = 42
+        const Rows: [2] Tight = [{1, "first", null}, {2, "second", null}]
+        var g_Tight = Tight{3, "third", null}
+        #main
+        {
+            g_Tight.link = ref g_Value
+            let row   = Rows[1]
+            let tight = g_Tight
+            Swag.print(row.name, " ", tight.name)
+        }
+        """, "second third")
+}

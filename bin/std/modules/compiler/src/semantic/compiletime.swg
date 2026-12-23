@@ -36,6 +36,25 @@ private struct Image
     stopped:  Array!{bool}             // Tells the functions only the data refers to, which need one that is being written
 }
 
+// Keeps the functions that long evaluations optimized, for the next ones.
+struct OptimizedFunctions
+{
+    functions: Array!{IrFunction}       // Their code, which names the functions that it calls by their index in the program
+    versions:  Array!{u64}              // Version of each one
+    places:    HashTable!{u32, u32}     // Place of each function of the program
+}
+
+impl OptimizedFunctions
+{
+    // Forgets every function.
+    mtd clear()
+    {
+        .functions.clear()
+        .versions.clear()
+        .places.clear()
+    }
+}
+
 private impl Image
 {
     // Notes that a function cannot run yet.
@@ -373,7 +392,13 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *const Ir
     let source = ref image
     let fill:        InterpreterFill = func|program, source|(running, target, offset, size) { fillData(program, source, running, target, offset, size) }
     var interpreter: Interpreter
-    let check  = interpreter.loadWith(ref image.module, image.size, fill, {runsLong: false})
+    var isVerified:  Array!{bool}
+    for source, i in image.sources
+    {
+        isVerified.add(source != NoValue and program.function(program.owners[source]).verified == image.versions[i] + 1)
+    }
+
+    let check = interpreter.loadWith(ref image.module, image.size, fill, {runsLong: false}, isVerified.toSlice())
     if not check.isValid()
     {
         if image.isPart
@@ -384,6 +409,16 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *const Ir
 
         // The code that uses a declaration already reported is not complete.
         return program.errors != 0 ? Operand.error() : body.unsupported(node, "this compile-time evaluation")
+    }
+
+    // The optimizer keeps them valid.
+    for source, i in image.sources
+    {
+        isVerified[i] = true
+        if source != NoValue
+        {
+            program.function(program.owners[source]).verified = image.versions[i] + 1
+        }
     }
 
     var memory: CompilerMemory
@@ -398,7 +433,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *const Ir
     {
         // A variable can be larger than what most evaluations need.
         options.stackSize = LongStack
-        discard interpreter.loadWith(ref image.module, image.size, fill, {stackSize: LongStack, runsLong: false})
+        discard interpreter.loadWith(ref image.module, image.size, fill, {stackSize: LongStack, runsLong: false}, isVerified.toSlice())
         memory.release()
         interpreter.forbidMemory()
         bindHosts(program, ref image, ref interpreter, ref memory)
@@ -416,8 +451,8 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *const Ir
             options.wideMultiply = cast(u32, i)
         }
 
-        optimizeModule(ref image.module, .Full)
-        discard interpreter.loadWith(ref image.module, image.size, fill, options)
+        optimizeImage(program, ref image)
+        discard interpreter.loadWith(ref image.module, image.size, fill, options, isVerified.toSlice())
         memory.release()
         interpreter.forbidMemory()
         bindHosts(program, ref image, ref interpreter, ref memory)
@@ -458,6 +493,78 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *const Ir
     }
 
     return body.loadData(value.type, offset)
+}
+
+// Optimizes the functions of an image, except those that another evaluation optimized.
+private func optimizeImage(program: *Program, image: *Image)
+{
+    // What was done to a function that cannot run yet is not the code of the program.
+    if not image.stopped.isEmpty()
+    {
+        optimizeModule(ref image.module, .Full)
+        return
+    }
+
+    let known = ref program.optimized
+    var isDone: Array!{bool}
+    findOptimized(known, image, ref isDone)
+    for i in image.sources.count where isDone[i]
+    {
+        let function = ref image.module.functions[i]
+        deref function = #copy known.functions[known.places.find(image.sources[i]).value]
+        for ref inst in function.code where inst.op == .Call or inst.op == .FuncAddress
+        {
+            inst.a = image.places.find(inst.a).value
+        }
+    }
+
+    optimizeModule(ref image.module, .Full, isDone: isDone.toSlice())
+    for source, i in image.sources where source != NoValue and not isDone[i]
+    {
+        var function = #copy image.module.functions[i]
+        for ref inst in function.code where inst.op == .Call or inst.op == .FuncAddress
+        {
+            inst.a = image.sources[inst.a]
+        }
+
+        if let place = known.places.tryFind(source)
+        {
+            known.functions[place.value] = #move function
+            known.versions[place.value]  = image.versions[i]
+            continue
+        }
+
+        known.places.add(source, cast(u32, known.functions.count))
+        known.functions.add(#move function)
+        known.versions.add(image.versions[i])
+    }
+}
+
+// Tells which functions of an image are already optimized, with all those that they can call: their code can
+// hold a part of these.
+private func findOptimized(known: *const OptimizedFunctions, image: *const Image, isDone: *Array!{bool})
+{
+    for source, i in image.sources
+    {
+        let place = source == NoValue ? null : known.places.tryFind(source)
+        isDone.add(place != null and known.versions[place.value] == image.versions[i])
+    }
+
+    // A function comes after the first one that calls it, so most of them are found in one round.
+    var isChanged = true
+    while isChanged
+    {
+        isChanged = false
+        for i in reversed(image.sources.count) where isDone[i]
+        {
+            for ref inst in image.module.functions[i].code where (inst.op == .Call or inst.op == .FuncAddress) and not isDone[inst.a]
+            {
+                isDone[i] = false
+                isChanged = true
+                break
+            }
+        }
+    }
 }
 
 // Gives the interpreter the functions of the host that compute at compile time.

@@ -137,19 +137,20 @@ func isAllowed(body: *Body, type, goal: TypeId, node: NodeId)->bool
     let program = body.program
     let place   = program.interfaces.items[implementationFor(program, type, goal) - 1].symbol
     let shape   = program.types.interfaceOf(goal).symbol
-    for i in program.functions.count
+    let count   = program.constrained.count
+    for i in count
     {
-        let info = deref program.function(cast(u32, i))
+        let index = program.constrained[i]
+        let info  = deref program.function(index)
         if info.container != place or
-           not info.hasConstraints or
            info.generic != 0 or
            program.find(shape, program.symbols[info.symbol].name) == 0
         {
             continue
         }
 
-        resolveSignature(program, cast(u32, i))
-        if not acceptsConstraints(body, cast(u32, i), node)
+        resolveSignature(program, index)
+        if not acceptsConstraints(body, index, node)
         {
             return false
         }

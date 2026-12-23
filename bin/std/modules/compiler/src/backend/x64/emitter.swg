@@ -143,6 +143,7 @@ struct Emitter
         slots:     Array!{s32}     // Offset of each stack slot
         function:  u32
         block:     u32      // Block being written
+        codeBlock: u32      // The one that the instructions come from
         longJumps: bool     // Write every forward jump with a 32-bit displacement
         jumpsFit:  bool
         reach:     Array!{u32}     // Bytes that the code before each instruction should take
@@ -168,6 +169,11 @@ struct Emitter
         flags:      FlagTest     // What the last comparison written left in the flags
         zeroReg:    Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
         zeroEnd:    u32
+        carryAt:    u32          // Sum or difference whose carry the flags tell, up to offset `carryEnd` of the code
+        carryEnd:   u32
+        isSum:      bool         // The instruction being written leaves the carry of its sum or difference
+        current:    u32          // Index of that instruction
+        lowDone:    u32          // Product that the instruction before it has written, or `NoValue`
         zeroSize:   u8
     }
 }
@@ -590,7 +596,8 @@ private impl Emitter
         for i in .body.blocks.count
         {
             let block = .body.blocks[i]
-            .block = cast(u32, i)
+            .block     = cast(u32, i)
+            .codeBlock = cast(u32, i)
             if block.isLoop
             {
                 .asm.alignLoop()
@@ -598,6 +605,8 @@ private impl Emitter
 
             .labels[i] = .asm.size()
             .zeroEnd   = 0
+            .carryEnd  = 0
+            .lowDone   = NoValue
             .enterRegion(cast(u32, i))
             .moveLocals(cast(u32, i), false)
             for k in block.first until block.end
@@ -664,6 +673,41 @@ private impl Emitter
             let local = .allocator.locals[region.firstLocal + i]
             .regionSlots.add(.allocator.places[local.value])
             .allocator.places[local.value] = local.reg
+        }
+    }
+
+    // Tells whether the block has values to write back on its way to `target`.
+    mtd const hasExits(target: u32)->bool
+    {
+        if .allocator.leavings.isEmpty()
+        {
+            return false
+        }
+
+        let first = .allocator.leavingOf[.codeBlock]
+        return first != NoValue and .allocator.leavings[first].target == target
+    }
+
+    // Writes back the values that change in the loop, on the way to `target`.
+    mtd storeExits(target: u32)
+    {
+        if not .hasExits(target)
+        {
+            return
+        }
+
+        var at = .allocator.leavingOf[.codeBlock]
+        while at != NoValue
+        {
+            let exit = .allocator.leavings[at]
+            at = exit.next
+            for i in .regionSlots.count where .allocator.locals[.regionLocal + i].value == exit.value
+            {
+                .asm.need(MaxInstruction)
+                .allocator.places[exit.value] = .regionSlots[i]
+                .storePlace(exit.value, exit.reg)
+                .allocator.places[exit.value] = exit.reg
+            }
         }
     }
 
@@ -1184,9 +1228,9 @@ private impl Emitter
         if .body.values[value].remat
         {
             let inst = .body.definition(value)
-            if isFloat(inst.type) and inst.op == .Const
+            if isInXmm(inst.type) and inst.op == .Const
             {
-                return memOperand(.poolMem(inst.imm))
+                return memOperand(.poolOf(inst.type, inst.imm))
             }
 
             .recompute(scratch, value)
@@ -1213,9 +1257,20 @@ private impl Emitter
 
     mtd loadConst(dst: Reg, type: IrType, bits: u64)
     {
-        if not isFloat(type)
+        if not isInXmm(type)
         {
             .asm.movImm(dst, bits, true)
+        }
+        else if type >= .V128
+        {
+            if bits
+            {
+                .moveVector(type, dst, memOperand(.poolOf(type, bits)))
+            }
+            else
+            {
+                .clearVector(dst)
+            }
         }
         else if bits
         {
@@ -1236,6 +1291,12 @@ private impl Emitter
     // Returns the place of a constant in the pool.
     mtd poolMem(bits: u64)->Mem => .isPart ? .request({[bits, 0, 0, 0], 1}) : Mem{fix: .Pool, disp: .poolOffset(bits)}
 
+    // Returns the place of a constant for a vector register.
+    mtd poolOf(type: IrType, bits: u64)->Mem
+    {
+        return type >= .V128 ? .poolVector([bits, bits, bits, bits]) : .poolMem(bits)
+    }
+
     // Returns the place of 32 bytes that go together.
     mtd poolVector(parts: [4] u64)->Mem => .isPart ? .request({parts, 4}) : Mem{fix: .Pool, disp: .poolOffset(parts)}
 
@@ -1249,7 +1310,11 @@ private impl Emitter
     // Moves an operand to a register, over the width of `type`.
     mtd loadOperand(dst: Reg, operand: Operand, type: IrType)
     {
-        if isXmm(dst)
+        if type >= .V128
+        {
+            .moveVector(type, dst, operand)
+        }
+        else if isXmm(dst)
         {
             .asm.movFloat(type == .F64, dst, operand)
         }
@@ -1288,6 +1353,10 @@ private impl Emitter
         if place < 32
         {
             .moveReg2(cast(u8, place), src, .typeOf(value))
+        }
+        else if .typeOf(value) >= .V128
+        {
+            .storeVector(.typeOf(value), .homeOf(place), src)
         }
         else if isXmm(src)
         {
@@ -1403,13 +1472,90 @@ private impl Emitter
     // Writes `inst`, and keeps track of what the zero flag tells.
     mtd emitInst(inst: *const Inst, at: u32)
     {
-        let isKnown = .zeroEnd == .asm.size()
+        let isKnown  = .zeroEnd == .asm.size()
+        let hasCarry = .carryEnd == .asm.size()
+        .isSum   = false
+        .current = at
         .writeInst(inst, at)
+        if .isSum
+        {
+            .carryAt  = at
+            .carryEnd = .asm.size()
+        }
+        else if hasCarry and .carryEnd != .asm.size() and .body.keepsFlags(inst)
+        {
+            // What it was computed from must stay too.
+            let sum = ref .body.insts[.carryAt]
+            let isLost = inst.dst != NoValue and (inst.dst == sum.dst or inst.dst == sum.a or inst.dst == sum.b)
+            .carryEnd = isLost ? 0_u32 : .asm.size()
+        }
+
         if isKnown and .zeroEnd != .asm.size() and (.body.keepsFlags(inst) or .isLea(inst))
         {
             let isLost = inst.dst != NoValue and .allocator.places[inst.dst] == .zeroReg
             .zeroEnd = isLost ? 0_u32 : .asm.size()
         }
+    }
+
+    // Returns whether the flags tell what `inst` compares: a sum with one of its terms, or the terms of a difference.
+    mtd const isCarryTest(inst: *const Inst)->bool
+    {
+        return .carryEnd == .asm.size() and .carryEnd != 0 and .testsCarry(inst, ref .body.insts[.carryAt])
+    }
+
+    mtd const testsCarry(inst, sum: *const Inst)->bool
+    {
+        if inst.op != .LtU or inst.form != .None or inst.type != sum.type or inst.flags & (.MemA | .MemB)
+        {
+            return false
+        }
+
+        // An exchanged comparison has the smaller side in `b`.
+        let isSwapped = inst.flags & .Swapped != .Zero
+        if inst.flags & .ImmB
+        {
+            return not isSwapped and sum.op == .Add and inst.a == sum.dst and sum.flags & .ImmB != .Zero and inst.imm == sum.imm
+        }
+
+        let less = isSwapped ? inst.b : inst.a
+        let more = isSwapped ? inst.a : inst.b
+        if sum.flags & .ImmB
+        {
+            return sum.op == .Add and less == sum.dst and more == sum.a and more != sum.dst
+        }
+
+        if sum.op == .Sub
+        {
+            return less == sum.a and more == sum.b and sum.dst != sum.a and sum.dst != sum.b
+        }
+
+        return less == sum.dst and more != sum.dst and (more == sum.a or more == sum.b)
+    }
+
+    // Returns whether what follows the sum at `at` wants its carry.
+    mtd const wantsCarry(sum: *const Inst, at: u32)->bool
+    {
+        const MaxDistance = 4_u32
+        for i in at + 1 until Swag.min(at + 1 + MaxDistance, cast(u32, .body.insts.count))
+        {
+            let inst = ref .body.insts[i]
+            if inst.op == .Branch
+            {
+                return (inst.flags & .Fused) and .testsCarry(ref .body.insts[inst.c], sum)
+            }
+
+            if .testsCarry(inst, sum)
+            {
+                return true
+            }
+
+            if not .body.keepsFlags(inst)
+            {
+                return false
+            }
+        }
+
+        return false
     }
 
     // Returns whether [[emitAlu]] writes the sum `inst` as an address, which leaves the flags alone.
@@ -1469,7 +1615,7 @@ private impl Emitter
             let reg = .regOf(inst.dst)
             if reg != NoReg
             {
-                if isFloat(inst.type)
+                if isInXmm(inst.type)
                 {
                     .loadConst(reg, inst.type, inst.imm)
                 }
@@ -1515,7 +1661,17 @@ private impl Emitter
             .emitAlu(inst, .Xor)
 
         case .Mul:
-            .emitMul(inst)
+            if .lowDone == at
+            {
+                .lowDone = NoValue
+            }
+            else
+            {
+                .emitMul(inst)
+            }
+
+        case .MulHigh:
+            .emitMulHigh(inst, at)
 
         case .DivS, .DivU, .RemS, .RemU:
             if inst.flags & .ImmB
@@ -1555,6 +1711,15 @@ private impl Emitter
 
         case .Not:
             .emitUnary(inst, 2)
+
+        case .CountOnes, .LeadingZeros, .TrailingZeros:
+            .emitCountBits(inst)
+
+        case .SwapBytes:
+            let target = .intTarget(inst.dst)
+            .load(target, inst.a)
+            .asm.swapBytes(sizeLog2(inst.type), target)
+            .storePlace(inst.dst, target)
 
         case .AddF, .MulAddF:
             .emitFloat(inst, 0x58)
@@ -1649,6 +1814,9 @@ private impl Emitter
         case .Vector:
             .emitPacked(inst)
 
+        case .Packed:
+            .emitPackedValue(inst)
+
         case .Prefetch:
             .asm.rm(0, 0x118, 0, 1, Mem{base: .registerOf(inst.a, R11)})
 
@@ -1675,6 +1843,11 @@ private impl Emitter
             .emitAtomic(inst)
 
         case .Call, .CallHost, .CallIndirect:
+            if .body.hasWide and .body.wideBlocks[.block]
+            {
+                .asm.clearHighVectors()
+            }
+
             .emitCall(inst)
 
         case .Jump:
@@ -1684,6 +1857,7 @@ private impl Emitter
             }
             else
             {
+                .storeExits(inst.a)
                 .emitJump(inst.a, at)
             }
 
@@ -1691,6 +1865,11 @@ private impl Emitter
             .emitBranch(inst, at)
 
         case .Return:
+            if .body.hasWide and .body.wideBlocks[.block]
+            {
+                .asm.clearHighVectors()
+            }
+
             if inst.a != NoValue
             {
                 .load(isFloat(.typeOf(inst.a)) ? Xmm0 : Rax, inst.a)
@@ -1796,6 +1975,14 @@ private impl Emitter
             return
         }
 
+        if inst.type >= .V128
+        {
+            let target = .abi.floatScratch
+            .loadConst(target, inst.type, inst.imm)
+            .storeVector(inst.type, .homeOf(place), target)
+            return
+        }
+
         let wide  = sizeLog2(inst.type) == 3
         let value = wide ? cast #bit(s64, inst.imm) : signExtend(.I32, inst.imm)
         if fits32(value)
@@ -1824,7 +2011,7 @@ private impl Emitter
             return
         }
 
-        let target = isFloat(.typeOf(dst)) ? .floatTarget(dst) : .intTarget(dst)
+        let target = isInXmm(.typeOf(dst)) ? .floatTarget(dst) : .intTarget(dst)
         .load(target, src)
         .storePlace(dst, target)
     }
@@ -1846,6 +2033,7 @@ private impl Emitter
         let dst   = .regOf(inst.dst)
         let left  = .regOf(inst.a)
         let place = .allocator.places[inst.dst]
+        .isSum = (what == .Add or what == .Sub) and inst.type >= .I32
         let same  = place == .allocator.places[inst.a] and not .body.values[inst.a].remat
         if inst.flags & .ImmB
         {
@@ -1857,8 +2045,9 @@ private impl Emitter
                 return
             }
 
-            if what == .Add and dst != NoReg and left != NoReg
+            if what == .Add and dst != NoReg and left != NoReg and not .wantsCarry(inst, .current)
             {
+                .isSum = false
                 .asm.lea(wide, dst, Mem{base: left, disp: imm})
                 return
             }
@@ -1893,8 +2082,9 @@ private impl Emitter
             return
         }
 
-        if what == .Add and dst != NoReg and left != NoReg and right.reg != NoReg and not same
+        if what == .Add and dst != NoReg and left != NoReg and right.reg != NoReg and not same and not .wantsCarry(inst, .current)
         {
+            .isSum = false
             .asm.lea(wide, dst, Mem{base: left, index: right.reg})
             return
         }
@@ -1904,6 +2094,41 @@ private impl Emitter
         .asm.alu(what, wide, target, right)
         .noteZeroFlag(target, wide)
         .storePlace(inst.dst, target)
+    }
+
+    // Writes the high half of a product, and the low one too when the next instruction is the one that wants it.
+    mtd emitMulHigh(inst: *const Inst, at: u32)
+    {
+        // One factor goes to rdx.
+        let isMemory = inst.flags & .MemB != .Zero
+        let isTurned = not isMemory and .regOf(inst.b) == Rdx and not .body.values[inst.b].remat
+        var factor   = isTurned ? .source(inst.a, R11) : .second(inst)
+        if isMemory and reads(factor, Rdx)
+        {
+            .asm.loadZero(3, R11, factor.mem)
+            factor = regOperand(R11)
+        }
+
+        .load(Rdx, isTurned ? inst.b : inst.a)
+        let target = .intTarget(inst.dst)
+        var low    = target
+        if at + 1 < .body.insts.count
+        {
+            let next    = ref .body.insts[at + 1]
+            let isProduct = next.op == .Mul and next.type == .I64 and next.flags == inst.flags and next.dst != NoValue
+            if isProduct and (next.a == inst.a and next.b == inst.b or next.a == inst.b and next.b == inst.a) and not isMemory and .regOf(next.dst) != target
+            {
+                low      = .regOf(next.dst) != NoReg ? .regOf(next.dst) : R11
+                .lowDone = at + 1
+            }
+        }
+
+        .asm.vex(false, .PF2, .Op0F38, 0xF6, target, low, factor, w: true)
+        .storePlace(inst.dst, target)
+        if .lowDone == at + 1
+        {
+            .storePlace(.body.insts[at + 1].dst, low)
+        }
     }
 
     mtd const placeOperand(place: Place)->Operand
@@ -2051,6 +2276,22 @@ private impl Emitter
         let target = .intTarget(inst.dst)
         .load(target, inst.a)
         .asm.unary(extension, inst.type == .I64, regOperand(target))
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitCountBits(inst: *const Inst)
+    {
+        let target = .intTarget(inst.dst)
+        let source = inst.flags & .MemA ? memOperand(.addressOf(inst.c)) : .source(inst.a, target)
+
+        // Many processors wait for the old value of the target, unless it is cleared.
+        if source.reg == NoReg ? source.mem.base != target and source.mem.index != target : source.reg != target
+        {
+            .asm.movImm(target, 0)
+        }
+
+        let opcode: u8 = inst.op == .CountOnes ? 0xB8 : inst.op == .TrailingZeros ? 0xBC : 0xBD
+        .asm.countBits(opcode, inst.type == .I64, target, source)
         .storePlace(inst.dst, target)
     }
 
@@ -2306,7 +2547,7 @@ private impl Emitter
     {
         let target = .floatTarget(inst.dst)
         .load(target, inst.a)
-        .asm.rm(0, 0x157, 0, target, Mem{fix: .Pool, disp: inst.type == .F64 ? NegateF64 : NegateF32})
+        .asm.vex(false, .None, .Op0F, 0x57, target, target, memOperand(Mem{fix: .Pool, disp: inst.type == .F64 ? NegateF64 : NegateF32}))
         .storePlace(inst.dst, target)
     }
 }
@@ -2335,6 +2576,11 @@ private impl Emitter
         if inst.form == .Carry
         {
             return FlagTest{inst.op == .Ne ? .Below : .AboveEqual, .Ignored}
+        }
+
+        if .isCarryTest(inst)
+        {
+            return FlagTest{.Below, .Ignored}
         }
 
         let size = sizeLog2(inst.type)
@@ -2484,7 +2730,7 @@ private impl Emitter
     mtd emitTruth(inst: *const Inst)
     {
         let dst = .regOf(inst.dst)
-        if dst != NoReg and not .readsPlace(inst, dst) and not (traits(inst.op) & .Float)
+        if dst != NoReg and not .readsPlace(inst, dst) and not (traits(inst.op) & .Float) and not .isCarryTest(inst)
         {
             .asm.movImm(dst, 0)
             .flags = .emitCompare(inst)
@@ -2792,6 +3038,7 @@ private impl Emitter
         if limit and not .isCopying and .codeCount(ref block, limit) <= limit
         {
             .isCopying = true
+            .codeBlock = target
             .enterRegion(target)
             .moveLocals(target, false)
             for i in block.first until block.end
@@ -2805,6 +3052,7 @@ private impl Emitter
             }
 
             .enterRegion(.block)
+            .codeBlock = .block
             .isCopying = false
             return
         }
@@ -2958,6 +3206,7 @@ private impl Emitter
     {
         if inst.a == inst.b
         {
+            .storeExits(inst.a)
             .emitJump(inst.a, at)
             return
         }
@@ -2968,7 +3217,8 @@ private impl Emitter
         let next = .block + #wrap 1
 
         // Fall into the next block, or else take a single jump to go around a loop.
-        if yes == next or no != next and .isReturn(yes)
+        let hasExits = .hasExits(yes) or .hasExits(no)
+        if hasExits ? .hasExits(yes) : yes == next or no != next and .isReturn(yes)
         {
             test = invertTest(test)
             yes  = inst.b
@@ -2985,10 +3235,20 @@ private impl Emitter
             .jumpIf(.Parity, yes, at)
 
         case .AndClear:
-            .jumpIf(.Parity, no, at)
-            .jumpIf(test.cond, yes, at)
+            if hasExits
+            {
+                let nan = .asm.skipIf(.Parity)
+                .jumpIf(test.cond, yes, at)
+                .asm.bind(nan)
+            }
+            else
+            {
+                .jumpIf(.Parity, no, at)
+                .jumpIf(test.cond, yes, at)
+            }
         }
 
+        .storeExits(no)
         if no != next
         {
             .jumpTo(no, at)
@@ -3115,6 +3375,7 @@ private impl Emitter
         {
         case .Nop:                                                     return (inst.flags & .Vector) ? 160 : 0
         case .Select:                                                  return 12
+        case .Packed:                                                  return 8
         case .Branch:                                                  return 7
         case .Return:                                                  return 12
         case .Store:                                                   return (inst.flags & .ImmB) ? 7 : 4
@@ -3205,7 +3466,7 @@ private impl Emitter
         {
             let source = .source(inst.a, R10)
             asm.clearFloat(target)
-            asm.op(double ? 0xF2 : 0xF3, 0x12A, from == .I64 ? 0x48 : 0, target, source)
+            asm.toFloat(double, from == .I64, target, source)
             .storePlace(inst.dst, target)
             return
         }
@@ -3223,7 +3484,7 @@ private impl Emitter
         asm.clearFloat(target)
         if from != .I64
         {
-            asm.op(double ? 0xF2 : 0xF3, 0x12A, from == .I32 ? 0x48 : 0, target, regOperand(R10))
+            asm.toFloat(double, from == .I32, target, regOperand(R10))
             .storePlace(inst.dst, target)
             return
         }
@@ -3232,19 +3493,19 @@ private impl Emitter
         // Halve what does not fit a signed integer, keeping the lost bit for the rounding.
         asm.testSelf(3, R10)
         let isLarge = asm.skipIf(.Sign)
-        asm.op(0xF2, 0x12A, 0x48, target, regOperand(R10))
+        asm.toFloat(true, true, target, regOperand(R10))
         let done = asm.skip()
         asm.bind(isLarge)
         asm.mov(true, R11, R10)
         asm.shiftImm(.Shr, true, regOperand(R10), 1)
         asm.aluImm(.And, false, regOperand(R11), 1)
         asm.alu(.Or, true, R10, regOperand(R11))
-        asm.op(0xF2, 0x12A, 0x48, target, regOperand(R10))
-        asm.sse(true, 0x58, target, regOperand(target))
+        asm.toFloat(true, true, target, regOperand(R10))
+        asm.scalar(true, 0x58, target, target, regOperand(target))
         asm.bind(done)
         if not double
         {
-            asm.op(0xF2, 0x15A, 0, target, regOperand(target))
+            asm.scalar(true, 0x5A, target, target, regOperand(target))
         }
 
         .storePlace(inst.dst, target)
@@ -3252,16 +3513,15 @@ private impl Emitter
 
     mtd emitFloatToInt(inst: *const Inst)
     {
-        let asm        = ref .asm
-        let from       = .typeOf(inst.a)
-        let double     = from == .F64
-        let prefix: u8 = double ? 0xF2 : 0xF3
-        let target     = .intTarget(inst.dst)
+        let asm    = ref .asm
+        let from   = .typeOf(inst.a)
+        let double = from == .F64
+        let target = .intTarget(inst.dst)
         if inst.op == .FloatToIntS or inst.type != .I64
         {
             // Every unsigned integer of 32 bits fits a signed one of 64.
             let wide = inst.type == .I64 or (inst.op == .FloatToIntU and inst.type == .I32)
-            asm.op(prefix, 0x12C, wide ? 0x48 : 0, target, .source(inst.a, R11))
+            asm.toInteger(double, wide, target, .source(inst.a, R11))
             .storePlace(inst.dst, target)
             return
         }
@@ -3271,11 +3531,11 @@ private impl Emitter
         .load(scratch, inst.a)
         asm.ucomis(double, scratch, limit)
         let isLarge = asm.skipIf(.AboveEqual)
-        asm.op(prefix, 0x12C, 0x48, target, regOperand(scratch))
+        asm.toInteger(double, true, target, regOperand(scratch))
         let done = asm.skip()
         asm.bind(isLarge)
-        asm.sse(double, 0x5C, scratch, limit)
-        asm.op(prefix, 0x12C, 0x48, target, regOperand(scratch))
+        asm.scalar(double, 0x5C, scratch, scratch, limit)
+        asm.toInteger(double, true, target, regOperand(scratch))
 
         // Flip the highest bit back.
         asm.op(0, 0x1BA, 0x48, 7, regOperand(target), 1)
@@ -3323,7 +3583,13 @@ private impl Emitter
     mtd emitLoad(inst: *const Inst)
     {
         let mem = .addressOf(inst.c, isLast: true)
-        if isFloat(inst.type)
+        if inst.type >= .V128
+        {
+            let target = .floatTarget(inst.dst)
+            .moveVector(inst.type, target, memOperand(mem))
+            .storePlace(inst.dst, target)
+        }
+        else if isFloat(inst.type)
         {
             let target = .floatTarget(inst.dst)
             .asm.movFloat(inst.type == .F64, target, memOperand(mem))
@@ -3351,7 +3617,7 @@ private impl Emitter
             return
         }
 
-        let float   = isFloat(inst.type)
+        let float   = isInXmm(inst.type)
         let scratch = float ? .abi.floatScratch : R10
         var value   = .body.values[inst.b].remat ? NoReg : .regOf(inst.b)
         if value == NoReg
@@ -3360,7 +3626,11 @@ private impl Emitter
             .load(value, inst.b)
         }
 
-        if float
+        if inst.type >= .V128
+        {
+            .storeVector(inst.type, mem, value)
+        }
+        else if float
         {
             .asm.storeFloat(inst.type == .F64, mem, value)
         }

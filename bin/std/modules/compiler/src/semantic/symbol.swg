@@ -127,4 +127,5 @@ struct FunctionInfo
     bindings:       u32               // Generic instance plus one, or zero
     attributes:     Attributes        // What its attributes change
     version:        u64               // What was known when it was last written, for one that looks for a type in all the others
+    verified:       u64               // Version plus one of the code that an evaluation already verified, or zero
 }

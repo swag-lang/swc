@@ -479,7 +479,8 @@ impl Body
                    : value
         }
 
-        return Operand.place(value.type, .builder.compute(.GlobalAddress, .I64, imm: value.bits))
+        let isFixed = isVector(.program, value.type)
+        return Operand.place(value.type, isFixed ? .builder.constantAddress(value.bits) : .builder.compute(.GlobalAddress, .I64, imm: value.bits))
     }
 
     // Returns the address of a value in memory.
@@ -575,7 +576,16 @@ impl Body
             }
 
             let source = .placeOf(value)
-            .builder.copyMemory(target.first, target.bits, source.first, source.bits, .sizeOf(target.type))
+            let size   = .sizeOf(target.type)
+            if isVector(.program, target.type)
+            {
+                .builder.copyVector(target.first, target.bits, source.first, source.bits, size)
+            }
+            else
+            {
+                .builder.copyMemory(target.first, target.bits, source.first, source.bits, size)
+            }
+
             return
         }
 

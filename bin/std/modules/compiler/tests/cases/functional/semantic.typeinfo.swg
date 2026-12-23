@@ -378,3 +378,23 @@
            }"""
     expectOutput(source, "truefalsetruefalsetruetrue\n")
 }
+
+// A struct without fields has one byte, so that two of them have two addresses.
+#test
+{
+    let source =
+        #raw """struct Empty {}
+           struct Holder { a: Empty, b: u8 }
+           struct Middle { a: u32, b: Empty, c: Empty }
+           struct Lent { using a: Empty }
+           struct Generic!{T} {}
+           func size!{T}()->u64 => #sizeof(T)
+           #main
+           {
+               let info = cast(*const Swag.TypeInfoStruct, #typeof(Empty))
+               Swag.print(#sizeof(Empty), size!{Empty}(), info.sizeof, #alignof(Empty), " ")
+               Swag.print(#sizeof(Holder), #offsetof(Holder.b), #sizeof([3] Empty), " ")
+               Swag.print(#sizeof(Middle), #offsetof(Middle.b), #offsetof(Middle.c), " ", #sizeof(Lent), #sizeof(Generic!{u32}))
+           }"""
+    expectOutput(source, "1111 213 845 11")
+}

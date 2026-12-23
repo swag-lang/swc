@@ -5,7 +5,7 @@ using Core
 // Keeps the first code of the small functions that take part in a call cycle.
 //
 // Several threads can improve the functions of a cycle at the same time, so none may read another one.
-// Those that are worth a copy in their callers are read here instead, as they were at the start.
+// The small ones that ask to be copied in their callers are read here instead, as they were at the start.
 struct CycleCopies
 {
     private
@@ -17,8 +17,7 @@ struct CycleCopies
 
 impl CycleCopies
 {
-    private const MaxAskedSize = 64_u64     // Instructions of a function that asks to be copied
-    private const MaxSize      = 24_u64     // Instructions of the other ones
+    private const MaxSize = 24     // Instructions
 
     // Copies the functions of `module` that `calls`, its direct calls, tells to be in a cycle.
     mtd start(module: *const IrModule, calls: *const CallOrder)
@@ -29,7 +28,7 @@ impl CycleCopies
         .indices.fill(NoValue)
         for ref function, i in module.functions where calls.isRecursive[i] and not calls.callsItself[i]
         {
-            if function.isKept or function.code.count > (function.isInlined ? MaxAskedSize : MaxSize)
+            if not function.isInlined or function.isKept or function.code.count > MaxSize
             {
                 continue
             }

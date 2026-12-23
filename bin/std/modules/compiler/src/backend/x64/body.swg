@@ -116,6 +116,7 @@ enum InstForm: u8
     SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
     Rotate        // `Shl` and `ShrU`: the bits that go out come back on the other side
     AndNot        // `And`: `~a & b`
+    LowHalf       // `And`: the low 32 bits of `a`
     SwapBytes     // `Load`: the first byte is the highest one
     Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }
@@ -177,16 +178,17 @@ struct Block
 // Holds what is known of one value. Positions count instructions from one; zero is the entry.
 struct ValueInfo
 {
-    type:    IrType
-    isParam: bool
-    isKept:  bool     // An address or a constant to hold in a register rather than compute again
-    remat:   bool     // Holds no register: it is computed again where it is used
-    dirty:   bool     // The register may hold rubbish above the type
-    defs:    u32      // Number of instructions that write it, plus one for a parameter
-    uses:    u32      // Number of operands that read it
-    lastDef: u32
-    lastRef: u32
-    depth:   u32     // Number of loops around its last definition
+    type:       IrType
+    isParam:    bool
+    isKept:     bool     // An address or a constant to hold in a register rather than compute again
+    remat:      bool     // Holds no register: it is computed again where it is used
+    givesFlags: bool     // A test reads the flags of the comparison that writes it
+    dirty:      bool     // The register may hold rubbish above the type
+    defs:       u32      // Number of instructions that write it, plus one for a parameter
+    uses:       u32      // Number of operands that read it
+    lastDef:    u32
+    lastRef:    u32
+    depth:      u32     // Number of loops around its last definition
 }
 
 // Collects the values an instruction reads.
@@ -243,6 +245,7 @@ struct Body
         blockAt:    Array!{u32}
         first:      u32      // First instruction of the block being optimized
         depth:      u32      // Number of loops around it
+        tests:      Array!{u32}     // Tests of truth values, for [[repeatCompares]]
         dataBase:   u32      // Value that the last address in the module data comes from
         lastWrite:  u32      // Position of the last instruction that may write memory
         function:   u32      // Index of the function
@@ -304,6 +307,7 @@ impl Body
         .markRecomputed()
         .removeUnused()
         .shareFlags()
+        .repeatCompares()
         .findDirty()
     }
 
@@ -2051,6 +2055,74 @@ private impl Body
 private impl Body
 {
     // Finds the values that are cheaper to compute again than to keep.
+    // Repeats the comparisons with a constant where they are tested, when nothing else reads the truth value.
+    //
+    // It takes no more code than a test of the truth value, which needs no register any more.
+    mtd repeatCompares()
+    {
+        .tests.clear()
+        for ref inst, i in .insts
+        {
+            if (inst.op == .Branch or inst.op == .Select) and inst.form == .None and not (inst.flags & .Fused)
+            {
+                if inst.c != NoValue and .isRepeatable(inst.c)
+                {
+                    .tests.add(cast(u32, i))
+                }
+            }
+        }
+
+        // The tests of one comparison must be all its uses.
+        for at in .tests
+        {
+            .values[.insts[at].c].uses -= 1
+        }
+
+        for at in .tests
+        {
+            let test  = ref .insts[at]
+            let info  = ref .values[test.c]
+            let index = info.lastDef - 1
+            if info.uses
+            {
+                continue
+            }
+
+            let compare = ref .insts[index]
+            if compare.flags & .Fused
+            {
+                .values[compare.a].uses += 1
+            }
+
+            compare.flags |= .Fused
+            test.c        = index
+            test.flags    |= .Fused
+        }
+
+        for at in .tests where not (.insts[at].flags & .Fused)
+        {
+            .values[.insts[at].c].uses += 1
+        }
+    }
+
+    // Returns whether `value` tells how an integer that keeps its value compares with a constant.
+    mtd isRepeatable(value: u32)->bool
+    {
+        let def = .onlyDef(value)
+        if not def or not (traits(def.op) & .Compare) or def.form != .None or def.flags != .ImmB or isFloat(def.type)
+        {
+            return false
+        }
+
+        if .values[value].givesFlags
+        {
+            return false
+        }
+
+        let source = ref .values[def.a]
+        return source.defs == 1 and not source.depth and not source.remat
+    }
+
     mtd markRecomputed()
     {
         for i in .insts.count
@@ -2142,8 +2214,9 @@ private impl Body
                     }
                     else if hasFlags
                     {
-                        inst.form = .SameFlags
-                        inst.c    = NoValue
+                        inst.form       = .SameFlags
+                        inst.c          = NoValue
+                        info.givesFlags = true
                         info.uses -= 1
                     }
                     else

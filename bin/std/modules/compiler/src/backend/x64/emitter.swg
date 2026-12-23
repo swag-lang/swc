@@ -1183,8 +1183,9 @@ private impl Emitter
 
     // Returns the memory operand for an address of the body.
     //
-    // It may need r11, and r10 too when [[needsBothScratch]] says so.
-    mtd addressOf(index: u32)->Mem
+    // It may need r11, and r10 too when [[needsBothScratch]] says so. The result only holds r10 when `isLast`
+    // tells that nothing else needs it.
+    mtd addressOf(index: u32, isLast = false)->Mem
     {
         let address = ref .body.addresses[index]
         var mem: Mem
@@ -1241,6 +1242,11 @@ private impl Emitter
 
         .load(R10, address.index)
         mem.index = R10
+        if isLast
+        {
+            return mem
+        }
+
         .asm.lea(true, R11, mem)
         return Mem{base: R11}
     }
@@ -1364,6 +1370,12 @@ private impl Emitter
             if inst.form == .AndNot
             {
                 .emitAndNot(inst)
+            }
+            else if inst.form == .LowHalf
+            {
+                let target = .intTarget(inst.dst)
+                .asm.op(0, 0x8B, 0, target, .source(inst.a, target))
+                .storePlace(inst.dst, target)
             }
             else
             {
@@ -2927,7 +2939,7 @@ private impl Emitter
 {
     mtd emitLoad(inst: *const Inst)
     {
-        let mem = .addressOf(inst.c)
+        let mem = .addressOf(inst.c, isLast: true)
         if isFloat(inst.type)
         {
             let target = .floatTarget(inst.dst)

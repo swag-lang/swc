@@ -40,11 +40,12 @@ impl TreeWriter
         {
             let type: IrType = .dice.chance(50) ? .I32 : .I64
             var result: u32
-            switch .dice.below(4)
+            switch .dice.below(5)
             {
             case 0:  result = .turn(type)
             case 1:  result = .turnBy(type)
             case 2:  result = .bytes(type)
+            case 3:  result = .halves(type)
             default: result = .masks(type)
             }
 
@@ -160,6 +161,26 @@ impl TreeWriter
         return sum
     }
 
+    // Keeps half of an integer, or one bit of a truth value.
+    mtd halves(type: IrType)->u32
+    {
+        const Masks: [4] u64 = [0xFFFF_FFFF, 0xFFFF_FFFF, 0x7FFF_FFFF, 0xFFFF_FFFE]
+        if type == .I64
+        {
+            let half = .b.binary(.And, .I64, .operand(.I64), .b.constant(.I64, .dice.pick(Masks)))
+            .reuse(.I64, half)
+            return .b.binary(.dice.chance(50) ? .Add : .Mul, .I64, half, .operand(.I64))
+        }
+
+        let one   = .b.compare(.LtU, .I32, .operand(.I32), .operand(.I32))
+        let other = .b.compare(.LtS, .I64, .operand(.I64), .operand(.I64))
+        let both  = .b.binary(.dice.chance(50) ? .And : .Or, .I8, one, other)
+        let bit   = .b.binary(.And, .I32, .b.emit(.ExtendU, .I32, .I32, both), .b.constant(.I32, .dice.chance(80) ? 1 : 3))
+        let isOne = .dice.chance(50)
+        let pick  = .b.emit(.Select, .I32, .I32, .b.constant(.I32, isOne ? 1 : 0), .b.constant(.I32, isOne ? 0 : 1), .dice.chance(50) ? both : other)
+        return .b.binary(.Add, .I32, .b.binary(.Mul, .I32, bit, .b.constant(.I32, 5)), pick)
+    }
+
     mtd masks(type: IrType)->u32
     {
         let x      = .operand(type)
@@ -207,7 +228,7 @@ func countForm(module: *const IrModule, form: X64.InstForm)->u32
         inverted += countForm(source, .AndNot)
     }
 
-    Swag.require(turns > 3000 and swaps > 500 and inverted > 700, Format.toString("% % %", turns, swaps, inverted).toString())
+    Swag.require(turns > 2000 and swaps > 500 and inverted > 500, Format.toString("% % %", turns, swaps, inverted).toString())
 }
 
 // Returns whether four bytes read at `offsets`, each one shifted by eight more than the one before, become one

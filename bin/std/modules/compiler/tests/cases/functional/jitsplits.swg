@@ -11,6 +11,7 @@ struct CrowdWriter
     integers: Array!{u32}     // Variables of 64 bits
     halves:   Array!{u32}     // Variables of 32 bits
     floats:   Array!{u32}
+    truths:   Array!{u32}     // Comparisons with a constant that every path to here has made
     failed:   u32     // Block that ends early
 }
 
@@ -43,6 +44,11 @@ impl CrowdWriter
         let start = .b.newBlock()
         .b.jump(start)
         .b.enter(start)
+        for 3
+        {
+            .compare(.dice.below(4))
+        }
+
         for 2 + .dice.below(3)
         {
             .loop(.dice.chance(40) ? 1 : 0)
@@ -109,6 +115,42 @@ impl CrowdWriter
         }
     }
 
+    // Compares `value`, which never changes, with a constant.
+    mtd compare(value: u32)
+    {
+        const Ops: [6] IrOp = [.Eq, .Ne, .LtS, .LeS, .LtU, .LeU]
+        let bits   = .dice.chance(50) ? cast(u64, .dice.below(100)) : .dice.next() >> 1
+        let narrow = .dice.chance(50)
+        let left   = narrow ? .b.emit(.Truncate, .I32, .I32, value) : value
+        let right  = narrow ? .b.constant(.I32, bits & 0x7FFF_FFFF) : .b.constant(.I64, bits)
+        .truths.add(.b.compare(.dice.pick(Ops), narrow ? .I32 : .I64, left, right))
+    }
+
+    // Uses some truth values, most often to choose.
+    mtd test()
+    {
+        let truth  = .one(ref .truths)
+        let target = .one(ref .integers)
+        if .dice.chance(8)
+        {
+            .b.copy(target, .b.binary(.Add, .I64, target, .b.emit(.ExtendU, .I64, .I64, truth)))
+        }
+        else if .dice.chance(50)
+        {
+            .b.copy(target, .b.emit(.Select, .I64, .I64, .one(ref .integers), .one(ref .integers), truth))
+        }
+        else
+        {
+            let other = .b.newBlock()
+            let joint = .b.newBlock()
+            .b.branch(truth, other, joint)
+            .b.enter(other)
+            .steps(1)
+            .b.jump(joint)
+            .b.enter(joint)
+        }
+    }
+
     // Writes a loop with `depth` loops inside, that ends in one or several ways.
     mtd loop(depth: u32)
     {
@@ -130,10 +172,29 @@ impl CrowdWriter
 
         .b.enter(head)
         .steps(1 + .dice.below(4))
+        let known = .truths.count
+        if .dice.chance(40)
+        {
+            // This one compares something else at each turn.
+            .compare(.b.binary(.Xor, .I64, .one(ref .integers), .dice.below(4)))
+        }
+
+        if .dice.chance(50)
+        {
+            .test()
+        }
+
         if depth
         {
             .loop(depth - 1)
         }
+
+        for .dice.below(3)
+        {
+            .test()
+        }
+
+        .truths.resize(known)
 
         if .dice.chance(30)
         {

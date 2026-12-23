@@ -7,6 +7,7 @@ using Core
 //
 // This comes after everything that puts operations in vectors, which knows them one by one:
 //
+// - `x & 0xFFFFFFFF` needs no constant;
 // - `x << n | x >> (width - n)` is a rotation, whether `n` is known or not;
 // - bytes next to each other in memory, each one at its place in an integer, are one load, which exchanges
 //   the bytes when the first one is the highest;
@@ -73,7 +74,10 @@ impl Combiner
                     discard .rotate(inst)
 
                 case .And:
-                    .invertOperand(inst)
+                    if not .keepLowHalf(inst)
+                    {
+                        .invertOperand(inst)
+                    }
 
                 default:
                     break
@@ -262,6 +266,23 @@ private impl Combiner
         }
 
         return result
+    }
+
+    // A mask of the low 32 bits is a move between two registers, without the constant.
+    mtd keepLowHalf(inst: *Inst)->bool
+    {
+        let body = .body()
+        var bits = 0_u64
+        if inst.type != .I64 or not body.constantOf(inst.b, ref bits) or bits != 0xFFFF_FFFF
+        {
+            return false
+        }
+
+        body.release(inst.b)
+        inst.b    = NoValue
+        inst.c    = NoValue
+        inst.form = .LowHalf
+        return true
     }
 
     mtd invertOperand(inst: *Inst)

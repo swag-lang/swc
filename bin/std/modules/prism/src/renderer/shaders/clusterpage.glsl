@@ -6,8 +6,9 @@
 //
 // A page lies in the words of its chunk, at a word `page`. A corner address names one corner of
 // one page: the page above `ClusterPageCornerBits` bits, the corner in them. An indexed draw of a
-// cluster takes the corner address of its first corner as its vertex offset, over indices that
-// count its corners from zero, so that `gl_VertexIndex` is the corner address of each vertex.
+// cluster binds its chunk as 16-bit indices, which the pool widens in every page, and takes the
+// corner address of its first corner as its vertex offset, so that `gl_VertexIndex` holds the
+// page above the same bits and the vertex in them, and the corners that share a vertex shade once.
 
 PRISM_BUFFER(ClusterPageWords) { uint words[]; } PRISM_BUFFER_INSTANCE(prismClusterPages);
 

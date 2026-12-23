@@ -2074,7 +2074,7 @@ impl Renderer
         }
 
         let dag = ref streamed.clusters
-        if dag.groups[dag.root()].bytes + streamed.levels.back().bytes > .meshMemoryBudget
+        if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget
         {
             return false
         }
@@ -2200,7 +2200,7 @@ impl Renderer
         }
 
         let dag = ref streamed.clusters
-        if dag.groups[dag.root()].bytes + streamed.levels.back().bytes > .meshMemoryBudget or
+        if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
            not .clusterTables.isResident(meshIndex, dag.root())
         {
             return false
@@ -2290,7 +2290,7 @@ impl Renderer
         }
 
         let dag = ref streamed.clusters
-        if dag.groups[dag.root()].bytes + streamed.levels.back().bytes > .meshMemoryBudget or
+        if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
            not .clusterTables.isResident(meshIndex, dag.root())
         {
             return false

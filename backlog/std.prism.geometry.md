@@ -167,9 +167,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   handedness bit; the first coordinate set lies on a 2^-16 grid relative to the cluster's range;
   indices are bytes, 16 bits above 256 vertices; further coordinate sets and colors stay floats.
   The pool keeps the page bytes as the pack holds them, in storage chunks of 2 Mi words: an
-  indexed draw binds one index buffer counting 576 corners from zero and takes the corner address
-  (word of the page shifted by 10 bits) as its vertex offset, and the vertex, mesh, software
-  raster, hardware tail and resolve stages decode the page. `ClusterLevel.merge` decodes on the
+  indexed draw takes the corner address (word of the page shifted by 10 bits) as its vertex
+  offset, and the vertex, mesh, software raster, hardware tail and resolve stages decode the page.
+  The pool widens the indices of each page to 16 bits (at most 580 bytes a cluster, counted in the
+  memory budget) and the draw binds the chunk as its index buffer, so the hardware shades a vertex
+  its triangles share once. On Intel Arc, `High` then draws the G-buffer of the Bistro exterior in
+  motion in 4.0 ms against 5.7 through the task and mesh stages, which stay for the shadow casters
+  (`shadowMeshShaders`). `ClusterLevel.merge` decodes on the
   CPU and welds the vertices clusters share, so merged levels no longer repeat border vertices.
   Bytes per triangle against float vertices and 32-bit indices: waves 8.8 against 46.2, turned
   piece 13.3 against 51.2, turned piece with tangents, a second coordinate set and colors 42.8

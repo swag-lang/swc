@@ -99,9 +99,12 @@ impl ClusterPagePlace
 {
     // Returns the corner address of the first corner of the page: its first word above the
     // `CornerBits` bits of its corner. An indexed draw of the page takes it as its vertex offset
-    // over the indices of [[ClusterPagePool.corners]], so that each vertex of the draw names its
-    // page and its corner (`shaders/clusterpage.glsl`).
+    // over the indices of the page, so that each vertex of the draw names its page and its place
+    // there (`shaders/clusterpage.glsl`).
     mtd const corner()->u32 => .words.first << ClusterPagePool.CornerBits
+
+    // Returns the first index of the page, among the 16-bit indices of its chunk.
+    mtd const firstIndex()->u32 => (.words.first + ClusterPage.HeadWords) * 2
 }
 
 // The packed pages of the cluster hierarchies of a renderer (std.prism.012, std.prism.099), as
@@ -109,17 +112,17 @@ impl ClusterPagePlace
 // page, so that the clusters of every page of one primitive draw from one indirect draw per chunk
 // ([[GpuClusterCut]]). Every path reads the pages themselves: the vertex stage of an indexed draw,
 // the mesh stage, the software rasterization and the resolve of the visibility buffer decode the
-// vertices they need. An indexed draw of a cluster binds `corners`, the indices zero up, as its
-// index buffer: its vertex offset, the corner address of its page, gives each vertex of the draw
-// its page and its corner.
+// vertices they need. An indexed draw of a cluster binds its chunk as its index buffer: every
+// page is stored there with 16-bit indices ([[ClusterPage.widened]]), so that the vertices its
+// triangles share are shaded once, and its vertex offset, the corner address of its page, gives
+// each vertex of the draw its page.
 //
 // A page goes to the first chunk with room for its words, or to a new chunk; a chunk is released
 // with its last page. A write reaches the chunk after the work already submitted, which may still
 // read the page that occupied the run before.
 struct ClusterPagePool
 {
-    chunks:  Array!{ClusterPageChunk}
-    corners: BufferHandle     // The indices of one cluster, zero up, which every indexed draw of a page binds.
+    chunks: Array!{ClusterPageChunk}
 }
 
 impl ClusterPagePool
@@ -137,33 +140,22 @@ impl ClusterPagePool
     #assert(ClusterPage.MaxVertices <= (1_u64 << CornerBits))
     #assert(MeshPageCook.ClusterTriangles * 3 <= (1_u64 << CornerBits))
 
-    // Writes the page `page` into a chunk.
-    mtd place(device: IDevice, page: [..] const u8)->ClusterPagePlace fail
+    // Writes the page `source` into a chunk, with 16-bit indices.
+    mtd place(device: IDevice, source: [..] const u8)->ClusterPagePlace fail
     {
-        let words = cast(u32, page.count / 4)
-        Swag.assert(page.count % 4 == 0 and words <= ChunkWords, "a page exceeds a chunk of the pool")
-
-        if not .corners.isValid()
+        // A captured transfer reads its bytes after this call: the draft keeps the widened copy.
+        var widened = ClusterPage.widened(source)
+        let page    = widened.isEmpty() ? source : widened.toSlice()
+        defer
         {
-            var corners: [MeshPageCook.ClusterTriangles * 3] u32
-            for ref corner, index in corners
+            if device is VulkanDevice as vulkan where vulkan.captureTransfers and not widened.isEmpty()
             {
-                deref corner = cast(u32, index)
-            }
-
-            let pixels = Swag.makeSlice(cast([*] const u8, ref corners), #sizeof(corners))
-            if device is VulkanDevice as vulkan where vulkan.captureTransfers
-            {
-                var owned: Array!{u8}
-                owned.add(pixels)
-                .corners = try device.createBuffer(BufferDesc{size: #sizeof(corners), usage: BufferUsage.Index}, owned.toSlice())
-                vulkan.streamDraft!.payloads.add(#move owned)
-            }
-            else
-            {
-                .corners = try device.createBuffer(BufferDesc{size: #sizeof(corners), usage: BufferUsage.Index}, pixels)
+                vulkan.streamDraft!.payloads.add(#move widened)
             }
         }
+
+        let words = cast(u32, page.count / 4)
+        Swag.assert(page.count % 4 == 0 and words <= ChunkWords, "a page exceeds a chunk of the pool")
 
         var result: #returntype
         for ref chunk, number in .chunks where chunk.words.isValid()
@@ -216,8 +208,6 @@ impl ClusterPagePool
         }
 
         .chunks.clear()
-        device.destroyBuffer(.corners)
-        .corners = {}
     }
 
     // Creates a chunk, in the place of a released one when there is one, and returns its number.
@@ -233,7 +223,7 @@ impl ClusterPagePool
         // The shaders read the pages from storage; a device without storage buffers draws no cluster.
         var chunk: ClusterPageChunk
         defer #fail chunk.release(device)
-        chunk.words   = try device.createBuffer(BufferDesc{size: cast(u64, ChunkWords) * 4, usage: BufferUsage.Storage}, [])
+        chunk.words   = try device.createBuffer(BufferDesc{size: cast(u64, ChunkWords) * 4, usage: .Storage | .Index}, [])
         chunk.storage = try device.createBufferDescriptor(chunk.words, 0, 0)
         chunk.runs    = RunAllocator.create(ChunkWords)
         if number == .chunks.count

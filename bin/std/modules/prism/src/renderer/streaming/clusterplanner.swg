@@ -104,7 +104,7 @@ impl Renderer
                 }
 
                 let resident = .meshResidentBytes()
-                let fits     = resident < .meshMemoryBudget and cluster.bytes <= .meshMemoryBudget - resident
+                let fits     = resident < .meshMemoryBudget and cluster.poolBytes() <= .meshMemoryBudget - resident
                 if room and
                    fits and
                    mesh.pack and
@@ -149,7 +149,7 @@ impl Renderer
             let eligible = mesh.pack and not mesh.clustersFailed and mesh.priority > 0
             let key      = eligible ? ~orderedBits(cluster.priority) : Swag.U32.Max
             planner.order.add((cast(u64, key) << 32) | planner.entries.count)
-            planner.entries.add({load, eligible ? cluster.bytes : Swag.U64.Max, cluster.resident})
+            planner.entries.add({load, eligible ? cluster.poolBytes() : Swag.U64.Max, cluster.resident})
         }
 
         let classic  = .meshResidentBytes() - resident

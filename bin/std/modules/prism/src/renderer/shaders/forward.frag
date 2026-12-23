@@ -50,11 +50,7 @@ VARYING(8) in vec4 currentClip;
 VARYING(9) in vec4 previousClip;
 layout(location = 1) out vec4 motion;
 #ifdef GBUFFER_VISIBILITY
-#if defined(CLUSTER_PAGES) && !defined(PRISM_MESH_PUSH)
-layout(location = 14) flat in uvec2 visibilityCorner;
-#else
 layout(location = 14) flat in uint visibilityDraw;
-#endif
 layout(location = 3) out uvec2 visibility;
 #endif
 #ifdef GBUFFER_REFLECTANCE
@@ -286,11 +282,7 @@ void main()
 #endif
 #endif
 #ifdef GBUFFER_VISIBILITY
-#if defined(CLUSTER_PAGES) && !defined(PRISM_MESH_PUSH)
-    visibility = uvec2(((visibilityCorner.x + 1u) << 1) | (gl_FrontFacing ? 1u : 0u), 0x80000000u | visibilityCorner.y);
-#else
     visibility = uvec2(((visibilityDraw + 1u) << 1) | (gl_FrontFacing ? 1u : 0u), uint(gl_PrimitiveID));
-#endif
 #endif
     fragment = vec4(encodeOctahedral(m.n), m.perceptualRoughness, m.metallic);
     // Clip W is the view depth of the actual previous skinned or morphed point, or clip Z gives

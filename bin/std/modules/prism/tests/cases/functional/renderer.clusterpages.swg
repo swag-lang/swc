@@ -297,3 +297,39 @@ func pageBytesOf(dag: *const CookedClusterDag, floats: *u64)->u64
     discard catch ClusterPage.decode(copy.toSlice()) into error
     Swag.require(error.value() != null)
 }
+
+// The page pool stores a page with 16-bit indices, which a draw binds: the head moves its streams
+// behind them, and every index and every other word stays the same. A page that already holds them
+// is left as it is.
+#test
+{
+    var shape   = clusterPageShape(24)
+    let streams = GeometryStreams.build(ref shape)
+    let view    = streams.view(shape.indices.toSlice())
+    let split   = splitClusterPages(geometryHead(ref shape, streams), view, ClusterGrid.of(view, 0))
+    Swag.require(split.pages.count > 1)
+    for page in split.pages
+    {
+        let bytes  = ClusterPage.widened(page.toSlice())
+        let source = Swag.makeSlice(cast([*] const u32, page.storage()), page.count / 4)
+        let words  = Swag.makeSlice(cast([*] const u32, bytes.storage()), bytes.count / 4)
+        var before, after: ClusterPageHead
+        Memory.copy(ref before, page.storage(), #sizeof(ClusterPageHead))
+        Memory.copy(ref after, bytes.storage(), #sizeof(ClusterPageHead))
+        Swag.require(after.layout == (before.layout | ClusterPage.WideIndices) and after.words == words.count)
+        Swag.require(after.counts == before.counts and after.indexStart == before.indexStart)
+        for corner in cast(u64, before.counts >> 16) * 3
+        {
+            Swag.require(ClusterPage.indexOf(words, after.layout, corner) == ClusterPage.indexOf(source, before.layout, corner))
+        }
+
+        Swag.require(after.extraStart - after.vertexStart == before.extraStart - before.vertexStart)
+        Swag.require(words.count - after.vertexStart == source.count - before.vertexStart)
+        for word in source.count - before.vertexStart
+        {
+            Swag.require(words[after.vertexStart + word] == source[before.vertexStart + word])
+        }
+
+        Swag.require(ClusterPage.widened(bytes.toSlice()).isEmpty())
+    }
+}

@@ -394,7 +394,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
                 }
             }
 
-            commands.setIndexBuffer(indices, .U32)
+            commands.setIndexBuffer(indices, packed ? .U16 : .U32)
             primitive  = item.primitive
             indexBound = indices
         }

@@ -5,8 +5,8 @@
 
 #ifdef CLUSTER_PAGES
 // A cluster of the page pool reads its vertex from its packed page (clusterpage.glsl): the
-// vertex index of its indexed draw is the corner address of the vertex, the push constants name
-// the storage entry of its chunk (Prism.PagedConstants).
+// vertex index of its indexed draw holds the page and the vertex, the push constants name the
+// storage entry of its chunk (Prism.PagedConstants).
 vec3 inPosition;
 vec3 inNormal;
 vec2 inTexCoord0;
@@ -20,7 +20,7 @@ void loadClusterVertex()
 {
     uint entry  = prismPush.clusterPages.x;
     uint page   = uint(gl_VertexIndex) >> ClusterPageCornerBits;
-    uint vertex = clusterPageIndex(entry, page, uint(gl_VertexIndex) & ClusterPageCornerMask);
+    uint vertex = uint(gl_VertexIndex) & ClusterPageCornerMask;
 #ifdef PRISM_DEPTH_ONLY
     uint offset;
     inPosition = clusterPagePosition(entry, page, vertex, offset);
@@ -91,9 +91,7 @@ PRISM_BUFFER(PreviousTransforms) { mat4 models[]; } PRISM_BUFFER_INSTANCE(prismP
 VARYING(8) out vec4 currentClip;
 VARYING(9) out vec4 previousClip;
 #endif
-#if defined(GBUFFER_VISIBILITY) && defined(CLUSTER_PAGES)
-layout(location = 14) flat out uvec2 visibilityCorner;
-#elif defined(PASS_VISIBILITY) || defined(GBUFFER_VISIBILITY)
+#if defined(PASS_VISIBILITY) || defined(GBUFFER_VISIBILITY)
 // The draw of the vertex as the visibility buffer names it: its position in the pass, past the
 // first instance of an instanced draw.
 layout(location = 14) flat out uint visibilityDraw;
@@ -163,11 +161,7 @@ void main()
 #endif
 #endif
     gl_Position = clip;
-#if defined(GBUFFER_VISIBILITY) && defined(CLUSTER_PAGES)
-    // The indexed page stream counts corners consecutively. Any provoking
-    // vertex identifies its triangle, without a primitive ID from the rasterizer.
-    visibilityCorner = uvec2(prismPush.visibilityDraw + uint(gl_InstanceIndex), uint(gl_VertexIndex) & ClusterPageCornerMask);
-#elif defined(PASS_VISIBILITY) || defined(GBUFFER_VISIBILITY)
+#if defined(PASS_VISIBILITY) || defined(GBUFFER_VISIBILITY)
     visibilityDraw = prismPush.visibilityDraw + uint(gl_InstanceIndex);
 #endif
 #ifdef PASS_GBUFFER

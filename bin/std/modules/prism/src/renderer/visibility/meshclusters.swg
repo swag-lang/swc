@@ -284,12 +284,13 @@ impl Renderer
     }
 
     // Reports whether the casters of the shadow views that the GPU cuts take the mesh stages: on a
-    // device with mesh shaders, with [[Prism.RenderSettings.meshShaders]]. Each caster of the cut
+    // device with mesh shaders, with [[Prism.RenderSettings.meshShaders]] or
+    // [[Prism.RenderSettings.shadowMeshShaders]]. Each caster of the cut
     // draws through them in every frame where it does, so its depth never mixes the two stages.
     mtd const meshShadowClustersFor(settings: *const RenderSettings)->bool
     {
         let features = .device.features()
-        return settings.meshShaders and
+        return (settings.meshShaders or settings.shadowMeshShaders) and
                features.meshShaders and
                features.maxMeshTaskGroups != 0 and
                features.storageBuffers

@@ -51,7 +51,7 @@
         Swag.require(not settings.shadows.traced.enabled, "no level traces the sun shadow")
         Swag.require(settings.visibilityBuffer == advanced and settings.softwareRaster == advanced)
         Swag.require(settings.samples == 1 or not advanced, "the visibility buffer draws a single-sampled scene")
-        Swag.require(settings.meshShaders == advanced)
+        Swag.require(not settings.meshShaders and settings.shadowMeshShaders == advanced)
     }
 }
 
@@ -76,6 +76,7 @@
         settings.visibilityBuffer            = true
         settings.softwareRaster              = true
         settings.meshShaders                 = true
+        settings.shadowMeshShaders           = true
         settings.screenSpace.diffuse.enabled = true
         settings.setQuality(previous)
         settings.setQuality(.Reference)
@@ -170,7 +171,7 @@
             Swag.require(settings.volumetricFog.localShadows == (index >= 2))
             Swag.require((settings.volumetricFog.noiseStrength > 0) == (quality != .Low))
             Swag.require(settings.visibilityBuffer == (index >= 2) and settings.softwareRaster == (index >= 2))
-            Swag.require(settings.meshShaders == (index >= 2))
+            Swag.require(not settings.meshShaders and settings.shadowMeshShaders == (index >= 2))
         }
     }
 }
@@ -183,17 +184,17 @@
     settings.setQuality(.High)
     settings.setQuality(.Medium)
     Swag.require(settings.samples == 2)
-    Swag.require(not settings.visibilityBuffer and not settings.softwareRaster and not settings.meshShaders)
+    Swag.require(not settings.visibilityBuffer and not settings.softwareRaster and not settings.meshShaders and not settings.shadowMeshShaders)
 
     settings.samples = 4
     settings.visibilityBuffer = true
     settings.setQuality(.High)
     Swag.require(settings.samples == 1)
-    Swag.require(settings.visibilityBuffer and settings.softwareRaster and settings.meshShaders)
+    Swag.require(settings.visibilityBuffer and settings.softwareRaster and settings.shadowMeshShaders)
 
-    settings.meshShaders = false
+    settings.shadowMeshShaders = false
     settings.setQuality(.UltraHigh)
-    Swag.require(settings.samples == 1 and settings.meshShaders)
+    Swag.require(settings.samples == 1 and settings.shadowMeshShaders)
 }
 
 // Returns the number of live passes named `name` in a frame of `scene` drawn by `renderer`.
@@ -237,7 +238,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
     Swag.require(livePasses(ref renderer, "visibility raster") == 0 and livePasses(ref renderer, "forward") == 1)
     Swag.require(renderer.settings.visibilityBuffer and
                  renderer.settings.softwareRaster and
-                 renderer.settings.meshShaders)
+                 renderer.settings.shadowMeshShaders)
 
     device.featureSet.primitiveIds         = true
     device.featureSet.fragmentInt64Atomics = true
@@ -442,5 +443,5 @@ func requireReferenceSettings(settings: RenderSettings)
     Swag.require(not settings.resolution.dynamic and settings.resolution.sharpness == 0)
     Swag.require(not settings.volumetricFog.enabled and not settings.emissiveLights)
     Swag.require(not settings.gpuLightClusters and not settings.gpuCulling)
-    Swag.require(not settings.visibilityBuffer and not settings.softwareRaster and not settings.meshShaders)
+    Swag.require(not settings.visibilityBuffer and not settings.softwareRaster and not settings.meshShaders and not settings.shadowMeshShaders)
 }

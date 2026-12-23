@@ -25,6 +25,12 @@ struct MeshCluster
     place:          ClusterPagePlace     // Where its geometry lies in the page pool, while resident.
 }
 
+impl MeshCluster
+{
+    // Returns the bytes its page takes in the pool: those it holds there, or at most those it will.
+    mtd const poolBytes()->u64 => .resident ? .place.bytes : .bytes + ClusterPage.widenedBytes(.indexCount)
+}
+
 // A group of the hierarchy: the clusters it merged are its children.
 struct MeshClusterGroup
 {
@@ -38,6 +44,7 @@ struct MeshClusterGroup
     firstParent: u32     // Groups its products are children of, in `MeshClusterDag.parents`.
     parentCount: u32
     bytes:       u64     // Bytes of the resources of its children.
+    poolBytes:   u64     // Bytes their pages take at most in the page pool.
 }
 
 // Classic fallback can span the whole primitive. Only the cluster
@@ -484,7 +491,8 @@ func readMeshClusters(pack: *const Streaming.Pack.Index, indexCount: u32)->MeshC
 
             result.clusters.add({bounds: cluster.bounds, cone: cluster.cone, source: cluster.source, group: cast(u32, number), indexCount: cluster.indexCount, resource: resource, bytes: cluster.bytes})
             group.bounds.add(cluster.bounds)
-            group.bytes += cluster.bytes
+            group.bytes     += cluster.bytes
+            group.poolBytes += cluster.bytes + ClusterPage.widenedBytes(cluster.indexCount)
         }
 
         result.groups.add(group)
@@ -603,7 +611,7 @@ private impl Renderer
         let dag           = ref streamed.clusters
         let indexLimit    = cast(u64, streamed.levels[classic].indexCount) * 2 / 3
         let fallbackBytes = streamed.levels.back().bytes
-        if dag.groups[dag.root()].bytes + fallbackBytes > .meshMemoryBudget
+        if dag.groups[dag.root()].poolBytes + fallbackBytes > .meshMemoryBudget
         {
             return false
         }
@@ -902,14 +910,14 @@ private impl Renderer
             let load    = ref streaming.clusterDemand[key & 0xFFFF_FFFF]
             let dag     = ref streaming.meshes[load.mesh].clusters
             let cluster = ref dag.clusters[load.cluster]
-            full = full or cluster.bytes > remaining
+            full = full or cluster.poolBytes() > remaining
             if full
             {
                 .dropMeshCluster(streaming, dag, load.cluster)
                 continue
             }
 
-            remaining       -= cluster.bytes
+            remaining       -= cluster.poolBytes()
             load.load       = true
             cluster.planned = true
         }
@@ -1127,8 +1135,8 @@ private impl Renderer
 
         let chunk = ref .clusterPages.chunks[cluster.place.chunk]
         let error = cluster.source == MeshPageCook.NoGroup ? 0 : dag.groups[cluster.source].error
-        .meshLevels[cluster.slot] = {vertices: chunk.words, indices: .clusterPages.corners, storage: chunk.storage.index,
-                                     indexCount: cluster.indexCount, page: cluster.place.corner(), packed: true, error: error,
+        .meshLevels[cluster.slot] = {vertices: chunk.words, indices: chunk.words, storage: chunk.storage.index,
+                                     indexCount: cluster.indexCount, firstIndex: cluster.place.firstIndex(), page: cluster.place.corner(), packed: true, error: error,
                                      drawBounds: WorldBox.from(cluster.bounds), cone: cluster.cone}
 
         .meshLevelBytes           += cluster.place.bytes

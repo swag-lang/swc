@@ -57,6 +57,8 @@ internal struct Optimizer
     indices:    IndexSimplifier
     mover:      LoopInvariantMover
     copies:     CopyCoalescer
+    sinker:     AddressSinker
+    ranges:     RangeSplitter
 
     arguments: Array!{IrValue}
 }
@@ -144,6 +146,17 @@ internal impl Optimizer
 
         .graph.build(function)
         .copies.run(function, ref .graph)
+        if level == .Full
+        {
+            discard .sinker.run(function, ref .graph)
+        }
+
+        if level == .Full and hasFloatAcrossCall(function)
+        {
+            .graph.findLoops()
+            discard .ranges.run(function, ref .graph)
+        }
+
         .deadCode.run(function)
         .deadCode.compact(function)
     }

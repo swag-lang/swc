@@ -669,6 +669,21 @@ impl Program
         return text
     }
 
+    // Tells whether bytes of the module data are all zeros, and hold no address.
+    mtd isZeroData(offset, size: u64)->bool
+    {
+        // An address is always aligned.
+        for i in size
+        {
+            if .module.data[offset + i] != 0 or i % 8 == 0 and .relocated.tryFind(offset + i) != null
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Copies bytes of the module data with the addresses they hold.
     mtd copyData(target, source, size: u64)
     {

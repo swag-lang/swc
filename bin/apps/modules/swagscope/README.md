@@ -403,9 +403,10 @@ are also available.
   explicit hidden-range reveal with XLSX. Formulas and external links never run. Column, bar, line,
   area, pie, ring and scatter charts, combinations, secondary axes and labels,
   number styles in seven languages, pictures, text boxes and common shapes, frozen and free splits
-  and cell annotations (kept as searchable notes) are supported. Database ranges, named ranges,
-  stored filter criteria, conditional formats, validation lists, sparklines and exact font metrics
-  are not reproduced.
+  and cell annotations (kept as searchable notes) are supported. Conditional formats, data bars, icon
+  sets, sparklines and validation lists show as in XLSX, from saved values; a rule outside that set
+  marks the sheet simplified. Database ranges, stored filter criteria and exact font metrics are not
+  reproduced.
 - `OpenDocument Presentation` reads ODP through the same fitted canvas, title outline, slide
   navigation and text mode. Authored page dimensions, common graphic/presentation/text style
   inheritance, basic master backgrounds/static shapes, positioned text boxes, rectangles and

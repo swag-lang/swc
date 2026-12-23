@@ -92,11 +92,14 @@ in the `compiler.*` files.
 
 ### std.compiler.009 — Compile the runtime and link modules
 
-- Evidence: a program needs `bin/runtime`, and a real one imports modules. The driver compiles the
-  sources of a module together, orders the modules of a workspace, and reads literal settings from the
-  `#run` of `module.swg`. It refuses any other setup code and any use of an imported module.
-- Next: compile the sources of `bin/runtime` as part of a program and run a `#main` that prints. Then
-  load `module.swg`, its imports and their published interfaces.
+- Evidence: a program needs `bin/runtime`, and a real one imports modules. The driver compiles a
+  module with those behind its imports, from their sources and in one program, under the visibility rules
+  of the reference. It reads literal settings from the `#run` of `module.swg` and refuses any other setup
+  code. 7 of the 40 modules of `bin/unittests/workspace` pass their tests.
+- Evidence: `linux` stops every module that needs `core`. Its errors are the calling convention `C` (220),
+  functions without a body (152) and `Swag.Foreign` (38).
+- Next: compile the foreign functions of `linux`, which the native writer imports and the JIT looks up.
+  Then compile the sources of `bin/runtime` as part of a program, and take the errors of `core` in order.
 - Done when: `bin/std/modules/core` compiles from its sources, and `bin/unittests/workspace` passes.
 - Related: std.compiler.008, compiler.build.120, platform.portability.003
 

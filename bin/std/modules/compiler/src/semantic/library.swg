@@ -39,7 +39,7 @@ private func addLibrary(program: *Program, name, text: string, space: SymbolId)-
     let base = Math.max(last.base, program.units[0].base)
     let from = base == last.base ? last.source.count() : program.units[0].source.count()
     let unit = cast(u32, program.units.count)
-    program.units.add({ref library.files[i], ref library.syntaxes[i], base + cast(u32, from) + 1, false, true})
+    program.units.add({ref library.files[i], ref library.syntaxes[i], base + cast(u32, from) + 1, false, true, true})
     collectUnit(program, unit, space)
     return unit
 }
@@ -103,7 +103,6 @@ func loadMissing(program: *Program, place: SymbolId)->bool
            loadReflection(program)
 }
 
-// Returns a type of the runtime that describes others.
 // Returns the namespace of the runtime, or zero.
 func runtimeScope(program: *Program)->SymbolId
 {
@@ -119,6 +118,7 @@ func isInfoStruct(program: *const Program, type: TypeId)->bool
            program.symbols[symbol].unit == program.library.infoUnit
 }
 
+// Returns a type of the runtime that describes others.
 func runtimeType(program: *Program, name: string)->TypeId
 {
     discard loadReflection(program)

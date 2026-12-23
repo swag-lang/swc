@@ -33,6 +33,8 @@ There are no fixture files.
   from a few lines of source.
 - `cases/functional/driver*.swg`: the commands on sources and modules in memory or in a temporary
   directory, with their records.
+- `cases/functional/driver.import.swg`: programs made of several modules. It checks which names each module
+  sees, the messages for the others, and the order in which the modules start and stop.
 - `cases/functional/sourcefile.swg`, `diagnostics.swg`: text ownership, locations, message templates.
 
 `helpers/lexer/helpers.swg` holds the shared checks. `requireDiagnostic` compares the identifier, the

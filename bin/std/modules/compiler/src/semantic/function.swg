@@ -8,7 +8,7 @@ func lowerProgram(program: *Program)
 {
     for i in program.units.count
     {
-        collectUnit(program, cast(u32, i))
+        collectUnit(program, cast(u32, i), program.units[i].place)
     }
 
     resolveAll(program)

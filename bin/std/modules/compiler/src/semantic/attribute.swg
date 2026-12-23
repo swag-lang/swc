@@ -274,7 +274,7 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
     case .Switch:
         if list.count == 1
         {
-            var body    = Body.forConstants(program, unit, RootSymbol)
+            var body    = Body.forConstants(program, unit, program.units[unit].place)
             let value   = evaluateValue(ref body, list[0], Native.Bool)
             let context = CastContext{role: .Argument, name: program.names.intern("level"), callee: program.names.intern(text), index: 1}
             discard convert(ref body, value, Native.Bool, list[0], context)
@@ -438,7 +438,7 @@ func readChecks(program: *Program, unit: u32, node: NodeId, result: *SafetyCheck
 
 private func readNumber(program: *Program, unit: u32, node: NodeId)->u32
 {
-    var body  = Body.forConstants(program, unit, RootSymbol)
+    var body  = Body.forConstants(program, unit, program.units[unit].place)
     let value = convert(ref body, evaluateValue(ref body, node, Native.U32), Native.U32, node)
     return value.kind == .Constant ? cast(u32, value.bits) : 0_u32
 }

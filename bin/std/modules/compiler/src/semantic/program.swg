@@ -6,11 +6,14 @@ using Core
 // Holds one source of the program.
 struct SourceUnit
 {
-    source: *const SourceFile     // Text
-    syntax: *SyntaxUnit           // Tokens, tree and diagnostics
-    base:   u32                   // Position of its first byte among the sources, which follow each other
-    isHost: bool                  // Declares the functions of the host, without their body
-    isOwn:  bool                  // Belongs to the compiler: only what is called is written
+    source: *const SourceFile         // Text
+    syntax: *SyntaxUnit               // Tokens, tree and diagnostics
+    base:   u32                       // Position of its first byte among the sources, which follow each other
+    isHost: bool                      // Declares the functions of the host, without their body
+    isOwn:  bool                      // Belongs to the compiler
+    isLazy: bool                      // Only what something uses is checked and written
+    module: u32      = NoModule       // Module it is a part of
+    place:  SymbolId = RootSymbol     // Scope that holds its declarations
 }
 
 // Fills one placeholder of a message.
@@ -49,6 +52,7 @@ struct WaitingUsing
 // Holds what the declarations of a list inherit.
 struct Traits
 {
+    isPublic:   bool           // Visible from the modules that need this one
     isPrivate:  bool           // Visible from their own source only
     attributes: Attributes     // Attributes written around them
     isLazy:     bool           // The functions are only written when something calls them
@@ -67,6 +71,7 @@ struct Program
     postponed:     Array!{Postponed}                  // Declarations that need the others to be known
     usings:        Array!{Using}                      // Scopes whose names can be used from another one
     waitingUsings: Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
+    modules:       Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
     library:       Library                            // Sources of the runtime that something needed
     hasTests:      bool                               // `#test` functions are checked and written
     system:        Swag.TargetOs                      // System the program is made for
@@ -119,7 +124,10 @@ const DepthLimit = 4096_u32
 // What a declaration weighs beside an expression.
 const DeclarationWeight = 8_u32
 
-// The scope that holds the declarations of every source.
+// The module of a source that belongs to none.
+const NoModule = Swag.U32.Max
+
+// The scope that holds the declarations of the sources without a module, and the modules.
 const RootSymbol = 1_u32
 
 impl Program
@@ -128,6 +136,7 @@ impl Program
     mtd clear()
     {
         .units.clear()
+        .modules.clear()
         .types.clear()
         .names.clear()
         .symbols.clear()

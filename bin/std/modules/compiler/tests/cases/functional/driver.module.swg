@@ -25,15 +25,16 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
 {
     var work: DriverWorkspace
     work.add("m/src/a.swg", "#main {}\n")
-    work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.safetyGuards = .None\n}\n")
-    work.require("sema -mf m", "m/module.swg:4:9-21: error[cmd_err_module_setup_not_supported]: this module setup is not supported yet by this compiler\n    cfg.safetyGuards = .None\nexit 1\n")
+    work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendMath = .None\n}\n")
+    work.require("sema -mf m", "m/module.swg:4:9-20: error[cmd_err_module_setup_not_supported]: this module setup is not supported yet by this compiler\n    cfg.backendMath = .None\nexit 1\n")
 
     // Only the block of this system counts.
     work.add("m/module.swg", "#static if #os == Swag.TargetOs.Windows\n{\n    #import(\"win\")\n}\nelse\n{\n    #import(\"lin\")\n}\n")
-    let actual = work.run("sema -mf m")
-    let bytes  = cast([..] const u8, actual)
-    Swag.require(Utf8.contains(bytes, #os == Swag.TargetOs.Windows ? "cannot import module 'win'" : "cannot import module 'lin'"), actual.toString())
-    Swag.require(Utf8.contains(bytes, "exit 1\n"), actual.toString())
+    let missing = #os == Swag.TargetOs.Windows ? "win" : "lin"
+    let actual  = work.run("sema -mf m")
+    let bytes   = cast([..] const u8, actual)
+    Swag.require(Utf8.contains(bytes, "error[cmd_err_module_import_missing]"), actual.toString())
+    Swag.require(Utf8.contains(bytes, missing), actual.toString())
 }
 
 // The modules of a workspace come after those that they import, whatever their names.
@@ -48,4 +49,19 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.require("sema -w w -m d", "error[cmd_err_workspace_requested_module_missing]: workspace 'w' does not contain module 'd'\nworkspace error: w [d]\ncommand error: sema w [d], 1 error\nexit 5\n")
     work.add("w/modules/b/module.swg", "#import(\"a\")\n")
     work.require("sema -w w", "error[cmd_err_workspace_dependency_cycle]: workspace dependency cycle detected involving module 'a'\nworkspace error: w\ncommand error: sema w, 1 error\nexit 5\n")
+}
+
+// The kind of the file can depend on the command, and the checks of the configuration can change.
+#test
+{
+    var work: DriverWorkspace
+    work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = #command == Swag.CompilerCommand.Test ? .Executable : .SharedLibrary\n    cfg.backendSubKind = .Default\n    cfg.safetyGuards |= .Assert\n}\n")
+    work.add("m/src/a.swg", "public func check(x: s32) { Swag.assert(x == 1) }\n#main { check(2) }\n")
+    let built = work.run("build -mf m -bc release")
+    Swag.require(Utf8.contains(cast([..] const u8, built), ", m.so\n"), built.toString())
+    let ran = work.run("run -mf m -bc release")
+    Swag.require(Utf8.contains(cast([..] const u8, ran), "assertion does not hold"), ran.toString())
+    work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.safetyGuards = .None\n}\n")
+    let unguarded = work.run("run -mf m -bc devmode")
+    Swag.require(Utf8.contains(cast([..] const u8, unguarded), "run ok: jit\n"), unguarded.toString())
 }

@@ -208,6 +208,14 @@ private func applyUsing(program: *Program, item: WaitingUsing, isLast: bool)->bo
             }
         }
 
+        // A module already sees its own names.
+        let own = program.units[item.unit].module
+        if from != 0 and own != NoModule and program.modules[own].space == from
+        {
+            program.report(item.unit, .SemaErrUsingModuleNamespace, child, {"sym", program.names.get(program.symbols[from].name)})
+            continue
+        }
+
         if from == 0
         {
             if not target.isError()

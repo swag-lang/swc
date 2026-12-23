@@ -20,14 +20,21 @@ struct SourceProgram
     name:     String     // Name of the files to write, without extension
     artifact: Artifact = .Executable     // Kind of file that `build` writes
 
+    space:       String                     // Namespace that holds the declarations, or nothing
+    guards:      Swag.SafetyWhat            // Checks to make besides those of the configuration
+    isUnguarded: bool                       // The checks of the configuration are left out
+    imports:     Array!{ImportedModule}     // Modules that the sources need, each one after those that it needs itself
+
     passed: u32     // Number of tests that passed
 
     private
     {
         set:      SourceSet
-        sources:  Array!{LoweringSource}      // Sources without a syntax error
+        sources:  Array!{LoweringSource}      // Sources without a syntax error, those of the imports first
+        modules:  Array!{LoweringModule}      // The imports, then the module of the sources
+        needs:    Array!{u32}                 // Index of every import
         expected: Array!{ExpectationList}     // What each source expects, for the test command
-        reported: Array!{u64}     // Number of diagnostics of each source already written
+        reported: Array!{u64}                 // Number of diagnostics of each source already written
         lowered:  LoweredProgram
         printed:  Printed
     }
@@ -51,7 +58,7 @@ impl SourceProgram
         .load(paths, isTest, last == .Lex)
         .report()
 
-        let files = countText(paths.count, "file")
+        let files = countText(paths.count + .importedCount(), "file")
         if last == .Lex or last == .Syntax
         {
             .stage("syntax", [files.toString()], watch.elapsedMicroseconds())
@@ -65,7 +72,13 @@ impl SourceProgram
             .report()
         }
 
-        let tokens = countText(.set.tokenCount(), "token")
+        var tokenCount = .set.tokenCount()
+        for ref item in .imports
+        {
+            tokenCount += item.sources().tokenCount()
+        }
+
+        let tokens = countText(tokenCount, "token")
         .stage("sema", [files.toString(), tokens.toString()], watch.elapsedMicroseconds())
         if .writer.errorCount or last == .Sema or .lowered.errorCount
         {
@@ -135,20 +148,74 @@ impl SourceProgram
         }
     }
 
+    // Returns the number of sources of the modules that this one needs.
+    mtd const importedCount()->u64
+    {
+        var count = 0_u64
+        for ref item in .imports
+        {
+            count += item.sources().files.count
+        }
+
+        return count
+    }
+
+    // Returns the checks of the program: those of the configuration, changed by the setup of the module.
+    private mtd const safety(isTest: bool)->SafetyOptions
+    {
+        let isChecked = .options.configuration != .Release and not .isUnguarded
+        return {
+            overflow: isChecked or .guards & .Overflow,
+            bounds: isChecked or .guards & .BoundCheck,
+            math: isChecked or .guards & .Math,
+            nullness: isChecked or .guards & .Expect,
+            asserts: isChecked or isTest or .guards & .Assert}
+    }
+
     private mtd lower()
     {
+        for ref item, i in .imports
+        {
+            .modules.add({space: item.space, needs: item.needs.toSlice(), isImported: true})
+            for j in item.sources().files.count
+            {
+                // The messages of the program before this one are not its own.
+                item.sources().units[j].diagnostics.clear()
+                .sources.add(LoweringSource{ref item.sources().files[j], ref item.sources().units[j], module: cast(u32, i)})
+            }
+        }
+
+        for i in .imports.count
+        {
+            .needs.add(cast(u32, i))
+        }
+
+        if .space.length
+        {
+            .modules.add({space: .space, needs: .needs.toSlice()})
+        }
+
         for i in .set.files.count where not .set.units[i].diagnostics.hasErrors()
         {
-            .sources.add(LoweringSource{ref .set.files[i], ref .set.units[i]})
+            .sources.add(LoweringSource{ref .set.files[i], ref .set.units[i], module: cast(u32, .imports.count)})
         }
 
         .printed.write = .writer.output
-        .lowered       = lowerSources(.sources.toSlice(), {safety: safetyOf(.options.configuration, .options.command == .Test), hasTests: .options.command == .Test, context: cast(u64, ref .printed)})
+        .lowered       = lowerSources(.sources.toSlice(), {safety: .safety(.options.command == .Test), hasTests: .options.command == .Test, modules: .modules.toSlice(), context: cast(u64, ref .printed)})
     }
 
     // Writes the diagnostics that are new and that no source expects.
     private mtd report()
     {
+        for ref item in .imports
+        {
+            // A warning is for the one who compiles the module itself.
+            for i in item.sources().files.count where item.sources().units[i].diagnostics.hasErrors()
+            {
+                .writer.diagnostics(ref item.sources().files[i], ref item.sources().units[i].diagnostics)
+            }
+        }
+
         for i in .set.files.count
         {
             let file  = ref .set.files[i]
@@ -250,7 +317,7 @@ impl SourceProgram
         let first        = deref passed
         let firstRefused = deref refused
         var isReady      = true
-        for kind in [EntryKind.Run, EntryKind.Init, isTest ? EntryKind.Test : .Main, EntryKind.Drop] where isReady
+        for kind in [EntryKind.Need, EntryKind.Run, EntryKind.Init, isTest ? EntryKind.Test : .Main, EntryKind.Drop] where isReady
         {
             for entry in .lowered.entries where entry.kind == kind and isReady
             {
@@ -443,7 +510,7 @@ impl SourceProgram
         }
 
         let choices = ProgramOptions{
-            lowering: {safety: safetyOf(.options.configuration, artifact == .Test)},
+            lowering: {safety: .safety(artifact == .Test), modules: .modules.toSlice()},
             level: levelOf(.options.configuration),
             exports: exports.toSlice(),
             hasDebugInfo: .options.configuration == .DevMode,
@@ -473,7 +540,8 @@ impl SourceProgram
     private mtd collectExports()->Array!{FunctionExport}
     {
         var result: #returntype
-        for ref source in .sources
+        let prefix = .space.length ? String.join(.space, ".") : String{}
+        for ref source in .sources where source.module == .imports.count
         {
             let tree = ref source.syntax.tree
             var isPublic: bool
@@ -482,7 +550,7 @@ impl SourceProgram
                 isPublic = isPublic or tree.slot(directive, cast(u32, Slot.CompilerGlobal.Mode)) == cast(u32, GlobalMode.Public)
             }
 
-            .collectExports(ref result, source, tree.listOf(tree.root, cast(u32, Slot.File.Children)), "", isPublic)
+            .collectExports(ref result, source, tree.listOf(tree.root, cast(u32, Slot.File.Children)), prefix, isPublic)
         }
 
         return result

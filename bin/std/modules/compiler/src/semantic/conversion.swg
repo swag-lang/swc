@@ -1132,7 +1132,7 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
     {
         let field = deref ref program.types.fields[layout.firstField + i]
         let other = deref ref program.types.fields[findField(ref program.types, source, field.name)]
-        if (field.isPrivate or field.isReadOnly) and not reachesHidden(body, target)
+        if (field.isPrivate or field.isReadOnly) and not reachesHidden(body, target) or isForeign(body, ref layout, ref field)
         {
             return body.reject(.SemaErrStructCastFieldAccess, node, {"requested-type", program.typeName(target)}, {"value", program.names.get(field.name)})
         }

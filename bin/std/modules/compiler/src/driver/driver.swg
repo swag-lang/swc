@@ -119,30 +119,26 @@ private impl Session
             name = Path.fileNameWithoutExtension(absolutePath(.options.directory, source))
         }
 
-        discard .runSources(paths.toSlice(), name, .options.artifact == .Default ? .Executable : .options.artifact)
+        var program = SourceProgram{options: .options, writer: .writer, name: name}
+        .runSources(ref program, paths.toSlice(), .options.artifact == .Default ? .Executable : .options.artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }
 
-    // Runs the command on sources that make one program, and returns the number of tests that passed.
-    mtd runSources(paths: [..] const String, name: string, artifact: Artifact)->u32
+    // Runs the command on sources that make one program.
+    mtd runSources(program: *SourceProgram, paths: [..] const String, artifact: Artifact)
     {
         switch .options.command
         {
         case .Suite:
             discard runSuite(.options, paths, .writer)
-            return 0
 
         case .Format:
             formatSources(.options, paths, .writer)
-            return 0
 
         default:
-            break
+            program.artifact = artifact
+            program.compile(paths)
         }
-
-        var program = SourceProgram{options: .options, writer: .writer, name: name, artifact: artifact}
-        program.compile(paths)
-        return program.passed
     }
 
     // Runs the command on each module, after those that it imports.
@@ -169,10 +165,17 @@ private impl Session
             done = DocumentationWriter{.options, .writer, ref set}.run()
         }
 
+        var imported = ImportedSources{.options, .writer, ref set}
         for index in set.order where .options.command != .Doc
         {
+            // What needs a wrong module would repeat its errors, and `swc` stops there too.
+            if .writer.errorCount and not isReadOnly(.options.command)
+            {
+                break
+            }
+
             let errors = .writer.errorCount
-            passed += .runModule(ref set.modules[index])
+            passed += .runModule(ref set.modules[index], ref imported, index)
             done   += .writer.errorCount == errors ? 1 : 0
         }
 
@@ -188,28 +191,47 @@ private impl Session
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }
 
-    mtd runModule(setup: *ModuleSetup)->u32
+    // Compiles a module, then runs or tests it when the command asks for it.
+    //
+    // A module that is only there because another one needs it is checked. So is one that is no program for
+    // `run`.
+    mtd runModule(setup: *ModuleSetup, imported: *ImportedSources, index: u32)->u32
     {
         var watch: Time.Stopwatch
         watch.start()
         let errors  = .writer.errorCount
-        let paths   = setup.sources(.options, .writer)
-        let isReady = isReadOnly(.options.command) or setup.checkImports(.options, .writer)
-        var passed  = 0_u32
-        if isReady and paths.count
+        var options = deref .options
+        if options.workspace.length
         {
-            let name = .options.artifactName.length ? .options.artifactName : setup.output.length ? setup.output : setup.name
+            let isAsked = options.workspaceModule.isEmpty() or options.workspaceModule == setup.name
+            let isRun   = options.command == .Run and (not isAsked or setup.artifact != .Executable)
+            if isRun or options.command == .Test and not isAsked
+            {
+                options.command = .Sema
+            }
+        }
+
+        let paths   = setup.sources(ref options, .writer)
+        var program = SourceProgram{options: ref options, writer: .writer, space: setup.space, guards: setup.guards, isUnguarded: setup.isUnguarded}
+        if not isReadOnly(.options.command)
+        {
+            program.imports = imported.importsOf(index)
+        }
+
+        if .writer.errorCount == errors and paths.count
+        {
+            program.name = .options.artifactName.length ? .options.artifactName : setup.output.length ? setup.output : setup.name
             let kind = .options.artifact != .Default ? .options.artifact : setup.artifact == .Default ? Artifact.Object : setup.artifact
-            passed = .runSources(paths.toSlice(), name, kind)
+            .runSources(ref program, paths.toSlice(), kind)
         }
 
         if .options.workspace.length
         {
-            let files = countText(paths.count, "file")
-            let tests = passed ? Format.toString("% passed", passed) : String{}
+            let files = countText(paths.count + program.importedCount(), "file")
+            let tests = program.passed ? Format.toString("% passed", program.passed) : String{}
             .writer.stage("module", .writer.errorCount != errors ? .Error : .Ok, [setup.name.toString(), files.toString(), tests.toString()], watch.elapsedMicroseconds())
         }
 
-        return passed
+        return program.passed
     }
 }

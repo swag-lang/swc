@@ -16,7 +16,7 @@ struct ModuleImport
 //
 // The file is Swag code that `swc` runs. This compiler reads it without running it, so it accepts only what has
 // one meaning whatever the configuration: `#import` lines, `#static if` on the system, and `#run` blocks that set
-// fields of the build configuration to literals. It refuses anything else, because a setting it left out could change the program.
+// fields of the build configuration to literals, or to one of two literals after the command. It refuses anything else, because a setting it left out could change the program.
 struct ModuleSetup
 {
     name:      String         // Name of the directory of the module
@@ -30,9 +30,11 @@ struct ModuleSetup
     address:   String                  // Address of the directory of the module on the web, or nothing
     pages:     Swag.Build.GenDoc       // Documentation to make, whose texts are views of `file`
 
-    isIgnored:    bool            // The commands on the workspace leave the module out
-    isExternal:   bool            // Only read because another module needs it
-    dependencies: Array!{u32}     // Modules of its imports in the [[Compiler.Driver.ModuleSet]]
+    guards:       Swag.SafetyWhat     // Checks to make besides those of the configuration
+    isUnguarded:  bool                // The checks of the configuration are left out
+    isIgnored:    bool                // The commands on the workspace leave the module out
+    isExternal:   bool                // Only read because another module needs it
+    dependencies: Array!{u32}         // Modules of its imports in the [[Compiler.Driver.ModuleSet]]
 }
 
 impl ModuleSetup
@@ -74,7 +76,7 @@ impl ModuleSetup
         }
 
         // The commands that only read the sources need no meaning.
-        var reader = SetupReader{setup: me, os: options.os}
+        var reader = SetupReader{setup: me, os: options.os, isTest: options.command == .Test}
         if not reader.read() and not isReadOnly(options.command)
         {
             const Id = "cmd_err_module_setup_not_supported"
@@ -83,21 +85,6 @@ impl ModuleSetup
         }
 
         return true
-    }
-
-    // Reports the imports, which no program can use yet, and returns whether there is none.
-    mtd checkImports(options: *const Options, writer: *RecordWriter)->bool
-    {
-        for ref item in .imports
-        {
-            var text: String
-            let message = Format.toString("cannot import module '%': the declarations of another module are not supported yet by this compiler", item.name)
-            appendError(ref text, options.directory, ref .file, item.start, item.length, "cmd_err_module_import_not_supported", message)
-            writer.errorCount += 1
-            writer.write(text)
-        }
-
-        return .imports.isEmpty()
     }
 
     // Lists the sources of the module: those of `src`, then those of `tests` for the test command.
@@ -149,9 +136,10 @@ func isReadOnly(command: Command)->bool => command == .Syntax or command == .For
 // Reads the tokens of a `module.swg` whose syntax is right.
 private struct SetupReader
 {
-    setup: *ModuleSetup
-    os:    Swag.TargetOs     // System that the conditions ask about
-    index: u32     // Token to read, and the one that is refused when the reading stops
+    setup:  *ModuleSetup
+    os:     Swag.TargetOs     // System that the conditions ask about
+    isTest: bool     // The command is the one that the conditions ask about
+    index:  u32      // Token to read, and the one that is refused when the reading stops
 }
 
 private impl SetupReader
@@ -379,7 +367,9 @@ private impl SetupReader
     mtd readSetting()->bool
     {
         // These fields describe the module, or how to link the modules it imports.
-        const Descriptions = ["moduleVersion", "moduleRevision", "moduleBuildNum", "publishDependencies", "embeddedImports"]
+        //
+        // The last one is about the windows of a program for Windows, which nothing makes yet.
+        const Descriptions = ["moduleVersion", "moduleRevision", "moduleBuildNum", "publishDependencies", "embeddedImports", "backendSubKind"]
         .index += 1
         let first = .index + 1
         if not .accept(.SymDot)
@@ -401,6 +391,11 @@ private impl SetupReader
             .index += 1
         }
 
+        if field == "safetyGuards"
+        {
+            return .readGuards()
+        }
+
         if not .accept(.SymEqual)
         {
             return false
@@ -417,7 +412,7 @@ private impl SetupReader
 
         if field == "backendKind"
         {
-            return .readArtifact()
+            return .readArtifactChoice()
         }
 
         if field == "ignoreInWorkspace"
@@ -558,6 +553,71 @@ private impl SetupReader
         deref value = color
         .index      += 1
         return true
+    }
+
+    // Reads `= .Name` or `|= .Name`.
+    mtd readGuards()->bool
+    {
+        if .kind() == .SymEqual
+        {
+            .setup.isUnguarded = true
+            .setup.guards      = .None
+        }
+        else if .kind() != .SymPipeEqual
+        {
+            return false
+        }
+
+        .index += 1
+        if not .accept(.SymDot)
+        {
+            return false
+        }
+
+        let layout = #typeof(Swag.SafetyWhat)
+        for ref value in layout.values where value.name == .text()
+        {
+            .setup.guards |= deref cast(*const Swag.SafetyWhat, unwrap value.value)
+            .index        += 1
+            return true
+        }
+
+        return false
+    }
+
+    // Reads a kind of file, or `#command == Swag.CompilerCommand.Test ? kind : kind`.
+    mtd readArtifactChoice()->bool
+    {
+        if .kind() != .CompilerCommand
+        {
+            return .readArtifact()
+        }
+
+        .index += 1
+        let isCondition = .accept(.SymEqualEqual) and
+                          .acceptText("Swag") and
+                          .accept(.SymDot) and
+                          .acceptText("CompilerCommand") and
+                          .accept(.SymDot) and
+                          .acceptText("Test") and
+                          .accept(.SymQuestion)
+        if not isCondition
+        {
+            return false
+        }
+
+        // The value that does not count is read first, so that the other one replaces it.
+        let first = .index
+        if not .readArtifact() or not .accept(.SymColon) or not .readArtifact()
+        {
+            return false
+        }
+
+        let last = .index
+        .index = first
+        let isRead = not .isTest or .readArtifact()
+        .index = last
+        return isRead
     }
 
     mtd readArtifact()->bool

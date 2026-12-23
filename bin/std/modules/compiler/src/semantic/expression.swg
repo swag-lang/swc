@@ -312,7 +312,7 @@ func findVisible(program: *const Program, unit: u32, parent: SymbolId, name: Nam
             return item
         }
 
-        if result == 0 and (symbol.unit == unit or not symbol.isPrivate)
+        if result == 0 and isReachable(program, unit, item)
         {
             result = item
         }
@@ -616,7 +616,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         }
 
         let what = kind == .Struct ? "struct" : "type"
-        return body.reject(.SemaErrUnknownSymbol, node, {"what", what}, {"type", program.typeName(subject.type)}, {"sym", text})
+        return body.reject(unknownMemberOf(body, subject.type), node, {"what", what}, {"type", program.typeName(subject.type)}, {"sym", text})
     }
 
     return body.reject(.SemaErrUnknownSymbol, node, {"what", "type"}, {"type", program.typeName(left.type)}, {"sym", text})
@@ -701,6 +701,11 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             return body.reject(.SemaErrFieldPrivate, node, {"sym", text}, {"type", program.typeName(subject.type)})
         }
 
+        if isForeign(body, program.types.structOf(subject.type), ref field)
+        {
+            return body.reject(.SemaErrFieldInternal, node, {"sym", text}, {"type", program.typeName(subject.type)})
+        }
+
         var result = placeOfField(body, subject, ref field)
         if field.isReadOnly and not isOwner
         {
@@ -780,7 +785,7 @@ private func typeMember(body: *Body, type: TypeId, node: NodeId)->Operand
     }
 
     let what = kind == .Enum ? "enum" : kind == .Struct ? "struct" : "type"
-    return body.reject(.SemaErrUnknownSymbol, node, {"what", what}, {"type", program.typeName(type)}, {"sym", text})
+    return body.reject(unknownMemberOf(body, type), node, {"what", what}, {"type", program.typeName(type)}, {"sym", text})
 }
 
 // Returns a value of an enum, or `Nothing` when it has none of this name.

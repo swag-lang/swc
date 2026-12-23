@@ -38,7 +38,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
 | Native | `src/backend/native/` | ELF object, executable or shared library, from an `IrModule` | Exists for Linux on x86-64 |
-| Driver | `src/driver/` | The commands of `swc` as a library: options in, records out | Exists for sources and simple modules |
+| Driver | `src/driver/` | The commands of `swc` as a library: options in, records out | Exists for sources, modules and workspaces |
 | Formatter | `src/format/` | The formatted text of a source | Exists |
 | Documentation | `src/doc/` | `Model`: the public API of a module. Then the pages, as names and bytes | Exists |
 | Runtime | `src/runtime/` | What a program needs without a host: printing and the report of a trap | Exists for Linux |
@@ -89,6 +89,20 @@ it, so discuss the contract before the code.
 - A message can have several templates. The first one that the given arguments fill is used, so list
   them from the most to the least specific.
 - A token reports its first error only.
+
+### Modules
+
+- A program is made of its own module and of all those behind its imports, compiled together from their
+  sources. There is no published interface, no library to load and no second way to read a declaration.
+- Each module has a namespace under the root scope, where it finds itself, the modules it needs and
+  those that they need. A bare name finds only the module itself: the others need `using`.
+- `SourceUnit.module` tells who writes, and `Symbol.isPublic` and `Field.isPublic` what it shows.
+  `isReachable` and `isForeign` in `src/semantic/module.swg` are the only places that decide.
+- What a module declares is checked and written in a program that needs it only when something uses it. The
+  module itself is checked whole, once, before those that need it.
+- The `#init` functions of the needed modules run before any `#run`, and their `#drop` ones last. Their
+  `#test`, `#main` and `#run` belong to their own program and are left out.
+- `ImportedSources` parses the sources of a module once for all the programs of a command.
 
 ### IR
 
@@ -185,6 +199,12 @@ imported modules where `swc` counts their published interfaces.
 
 The semantic layer differs on purpose in these cases:
 
+- A variable declared `public` can be used by the modules that need its own, as the reference says. `swc`
+  leaves it out of the published interface.
+- A name that a module takes from another with `using` is not one of its own names. `swc` finds
+  `Beta.Depth` when the published interface of `beta` holds `using Delta`.
+- The checks and the optimization of a program are those of its own module, also in the code of the modules it
+  needs.
 - Arguments run in the order they are written, also when they are named. `swc` uses the order of the
   parameters.
 - A method that changes its receiver is refused on a `let` value. `swc` accepts the call, and the

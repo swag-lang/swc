@@ -346,7 +346,7 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
     while symbol != 0
     {
         let item = deref ref program.symbols[symbol]
-        if item.kind == .Function and (not item.isPrivate or item.unit == body.unit or isOwned and isInsideType(body, item.parent))
+        if item.kind == .Function and (isReachable(program, body.unit, symbol) or isOwned and isInsideType(body, item.parent))
         {
             // Arguments between braces are for a generic function.
             if site.explicit == null or program.function(item.index).generic != 0
@@ -700,11 +700,11 @@ private func compareFunctions(body: *Body, site: *const CallSite, left, right: u
     discard matchArguments(body, site, right, ref rightOrder)
     for i in start until site.arguments.count
     {
-        let argument    = ref site.arguments[i]
-        let leftParam   = paramFor(body, left, ref leftOrder, i)
-        let rightParam  = paramFor(body, right, ref rightOrder, i)
-        let first       = fitOf(body, argument, leftParam)
-        let second      = fitOf(body, argument, rightParam)
+        let argument   = ref site.arguments[i]
+        let leftParam  = paramFor(body, left, ref leftOrder, i)
+        let rightParam = paramFor(body, right, ref rightOrder, i)
+        let first      = fitOf(body, argument, leftParam)
+        let second     = fitOf(body, argument, rightParam)
         if first != second
         {
             return first > second ? 1 : -1

@@ -114,12 +114,12 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
             fail Errors.BadParameterError{"the program has no `#main`"}
         }
 
-        native.entry = addEntry(ref program, "main", [.Run, .Init, work, .Drop])
+        native.entry = addEntry(ref program, "main", [.Need, .Run, .Init, work, .Drop])
 
     case .SharedLibrary:
-        if hasEntry(ref program, .Run) or hasEntry(ref program, .Init)
+        if hasEntry(ref program, .Need) or hasEntry(ref program, .Run) or hasEntry(ref program, .Init)
         {
-            native.initialize = addEntry(ref program, "initialize", [.Run, .Init])
+            native.initialize = addEntry(ref program, "initialize", [.Need, .Run, .Init])
         }
 
         if hasEntry(ref program, .Drop)

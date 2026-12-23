@@ -341,3 +341,13 @@
            }"""
     expectOutput(source, "3")
 }
+
+// The parameters that take their default value do not choose between two functions.
+#test
+{
+    let source =
+        """func pick(x: s32, y: s32 = 10)->s32 => x + y
+           func pick(x: f64, y: s32 = 20)->s32 => cast(s32, x) + y
+           #main { Swag.print(pick(1_s32), " ", pick(2.0_f64)) }"""
+    expectOutput(source, "11 22")
+}

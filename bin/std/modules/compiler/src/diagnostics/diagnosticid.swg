@@ -201,6 +201,9 @@ enum DiagnosticId: u16
     SemaErrAssignToLet
     SemaErrAssignToTemporary
     SemaErrFieldPrivate
+    SemaErrFieldInternal
+    SemaErrUnknownPublicMember
+    SemaErrUsingModuleNamespace
     SemaErrTypeNotIndexable
     SemaErrIndexNotInt
     SemaErrIndexEnumMismatch
@@ -597,6 +600,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrAssignToLet,                        "sema_err_assign_to_let",                         .Error,   "cannot assign to a 'let' variable; [help] declare it with 'var' if reassignment is needed"},
     {.SemaErrAssignToTemporary,                  "sema_err_assign_to_temporary",                   .Error,   "cannot assign into the temporary copy returned by '{sym}'; [help] write through a pointer to the original, or store the copy in a 'var' first"},
     {.SemaErrAssignToTemporary,                  "sema_err_assign_to_temporary",                   .Error,   "cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first"},
+    {.SemaErrUnknownPublicMember,                "sema_err_unknown_public_member",                 .Error,   "{what} '{type}' comes from another module and has no public member '{sym}'"},
+    {.SemaErrFieldInternal,                      "sema_err_field_internal",                        .Error,   "field '{sym}' of '{type}' is internal to the module that declares it; [help] use the public surface of '{type}', or declare the field 'public'"},
+    {.SemaErrUsingModuleNamespace,               "sema_err_using_module_namespace",                .Error,   "'using' cannot import the current module namespace '{sym}'; [help] remove '{sym}' from this 'using' declaration because its declarations are already in scope"},
     {.SemaErrFieldPrivate,                       "sema_err_field_private",                         .Error,   "field '{sym}' is private to '{type}'; [help] reach it from an 'impl {type}' in the module that declares the type, or ask for a public accessor"},
     {.SemaErrTypeNotIndexable,                   "sema_err_type_not_indexable",                    .Error,   "type '{type}' is not indexable; [help] use an array or slice, or define 'opIndex' or 'opIndexPtr' for this type"},
     {.SemaErrIndexNotInt,                        "sema_err_index_not_int",                         .Error,   "index needs an integer, found '{type}'"},

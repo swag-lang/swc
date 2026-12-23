@@ -21,6 +21,7 @@ struct LoweringOptions
     public safety:   SafetyOptions           // Mistakes the code detects
     public system:   Swag.TargetOs = #os     // Value of `#os`
     public hasTests: bool = true             // Check the `#test` functions; they are left out without it
+    public modules:  [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
     public context:  u64                     // First argument given to the host functions behind `Swag.print`
 }
 
@@ -30,6 +31,15 @@ struct LoweringSource
     public file:   *const SourceFile     // Text
     public syntax: *SyntaxUnit           // Its syntax, without errors; receives the messages
     public isHost: bool                  // Its functions have no body: the host provides them
+    public module: u32                   // Its module in [[Compiler.LoweringOptions.modules]], which can be empty
+}
+
+// Describes one module of a program that is made of several.
+struct LoweringModule
+{
+    public space:      string         = ""     // Namespace that holds its declarations
+    public needs:      [..] const u32 = []     // Modules whose public declarations it can use, those behind them included
+    public isImported: bool     // Another module needs it: only what the program uses is checked and written
 }
 
 // Names what makes a function run without being called by name.
@@ -40,6 +50,7 @@ enum EntryKind: u8
     Run      // `#run`, before the program starts
     Init     // `#init`, when the program starts
     Drop     // `#drop`, when the program ends
+    Need     // `#init` of a module that another one needs, before any `#run`
 }
 
 // Refers to a function that runs without being called by name.
@@ -244,14 +255,17 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     // The limits come first, so that declaring them again is an error in the source that does it.
     var base = 0_u32
     program.units.reserve(sources.count + 1 + Semantic.LibrarySources)
-    program.units.add({ref limits, ref syntax, 0, true, true})
+    program.units.add({ref limits, ref syntax, 0, true, true, true})
     for ref source in sources
     {
-        program.units.add({source.file, source.syntax, base, source.isHost, false})
+        let hasModule = source.module < options.modules.count
+        let isLazy    = hasModule and options.modules[source.module].isImported
+        program.units.add({source.file, source.syntax, base, source.isHost, false, isLazy, hasModule ? source.module : Semantic.NoModule})
         base += cast(u32, source.file.count()) + 1
     }
 
     program.units[0].base = base
+    Semantic.addModules(ref program, options.modules)
     Semantic.lowerProgram(ref program)
 
     // What the compiler declares is not seen by the caller, but must not fail in silence.
@@ -267,7 +281,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Test: result.entries.add(LoweredEntry{.Test, info.target})
         case .Main: result.entries.add(LoweredEntry{.Main, info.target})
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
-        case .Init: result.entries.add(LoweredEntry{.Init, info.target})
+        case .Init: result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
         case .Normal, .Host, .Drop, .Equal, .Preset, .View, .Hook, .Globals, .Compute: break
         }
     }

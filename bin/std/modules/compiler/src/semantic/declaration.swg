@@ -14,7 +14,7 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
     var isConditional = false
 
     // What the compiler declares is only written when something calls it.
-    var traits = Traits{attributes: {checks: program.checks}, isLazy: program.units[unit].isOwn}
+    var traits = Traits{attributes: {checks: program.checks}, isLazy: program.units[unit].isLazy}
     if tree.kindOf(root) != .File
     {
         return
@@ -32,6 +32,10 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
         if mode == cast(u32, cast(u8, GlobalMode.Private))
         {
             traits.isPrivate = true
+        }
+        else if mode == cast(u32, cast(u8, GlobalMode.Public)) or mode == cast(u32, cast(u8, GlobalMode.Export))
+        {
+            traits.isPublic = true
         }
         else if mode == cast(u32, cast(u8, GlobalMode.Namespace))
         {
@@ -78,7 +82,7 @@ func resolveAll(program: *Program)
         if i < program.symbols.count
         {
             // What an instance holds is only checked when something uses it.
-            if instanceOf(program, cast(u32, i)) == 0 and not program.units[program.symbols[i].unit].isOwn
+            if instanceOf(program, cast(u32, i)) == 0 and not program.units[program.symbols[i].unit].isLazy
             {
                 resolveSymbol(program, cast(u32, i))
                 completeType(program, program.symbols[i].type)
@@ -88,7 +92,7 @@ func resolveAll(program: *Program)
             continue
         }
 
-        if instanceOf(program, program.functions[j].container) == 0 and not program.units[program.functions[j].unit].isOwn
+        if instanceOf(program, program.functions[j].container) == 0 and not program.units[program.functions[j].unit].isLazy
         {
             resolveSignature(program, cast(u32, j))
         }
@@ -252,7 +256,7 @@ func collectAll(program: *Program, unit: u32, parent: SymbolId, children: [..] c
 private func collect(program: *Program, unit: u32, parent: SymbolId, node, before: NodeId, traits: Traits)
 {
     let tree = program.treeOf(unit)
-    var item = Symbol{parent: parent, unit: unit, node: node, isPrivate: traits.isPrivate, attributes: traits.attributes}
+    var item = Symbol{parent: parent, unit: unit, node: node, isPrivate: traits.isPrivate, isPublic: traits.isPublic, attributes: traits.attributes}
     switch tree.kindOf(node)
     {
     case .Invalid:
@@ -267,7 +271,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
 
     case .AccessModifier:
         var inner = traits
-        inner.isPrivate = program.tokenKind(unit, tree.node(node).token) == .KwdPrivate
+        readAccess(program, unit, node, ref inner)
         collect(program, unit, parent, tree.child(node, Slot.AccessModifier.What), before, inner)
 
     case .AttributeList:
@@ -351,6 +355,17 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     }
 }
 
+// Changes who sees the declarations inside `public`, `internal` or `private`.
+private func readAccess(program: *Program, unit: u32, node: NodeId, traits: *Traits)
+{
+    let kind = program.tokenKind(unit, program.treeOf(unit).node(node).token)
+    if kind != .KwdReadOnly
+    {
+        traits.isPrivate = kind == .KwdPrivate
+        traits.isPublic  = kind == .KwdPublic
+    }
+}
+
 // Collects what a struct declares besides its fields.
 func collectBody(program: *Program, id: SymbolId, traits: Traits)
 {
@@ -359,7 +374,7 @@ func collectBody(program: *Program, id: SymbolId, traits: Traits)
     let content = tree.child(symbol.node, Slot.StructDecl.Body)
     if content != 0
     {
-        let inner = Traits{traits.isPrivate, {flags: traits.attributes.flags & .StrictFloat, checks: traits.attributes.checks, warnings: traits.attributes.warnings}, traits.isLazy}
+        let inner = Traits{traits.isPublic, traits.isPrivate, {flags: traits.attributes.flags & .StrictFloat, checks: traits.attributes.checks, warnings: traits.attributes.warnings}, traits.isLazy}
         collectMembers(program, symbol.unit, id, tree.childList(content, Slot.AggregateBody.Children), symbol.node, inner)
     }
 }
@@ -385,7 +400,7 @@ private func collectMembers(program: *Program, unit: u32, parent: SymbolId, chil
 
         case .AccessModifier:
             var inner = traits
-            inner.isPrivate = program.tokenKind(unit, tree.node(child).token) == .KwdPrivate
+            readAccess(program, unit, child, ref inner)
             collectMembers(program, unit, parent, [tree.child(child, Slot.AccessModifier.What)], before, inner)
 
         case .AttributeList:
@@ -585,10 +600,15 @@ func targetOf(program: *Program, index: u32)->u32
 
 private func collectEntry(program: *Program, item: Symbol, before: NodeId)
 {
+    let isLazy = program.units[item.unit].isLazy
     var kind: FunctionKind
     switch program.tokenKind(item.unit, program.treeOf(item.unit).node(item.node).token)
     {
     case .CompilerFuncTest where not program.hasTests:
+        return
+
+    // Those of a module that is only needed ran with the module itself.
+    case .CompilerFuncTest, .CompilerFuncMain, .CompilerRun where isLazy:
         return
 
     case .CompilerFuncTest:
@@ -1115,8 +1135,8 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
                          model.isReadOnly
             var next = model
             next.isPrivate  = hides
-            next.isReadOnly = locks
             next.isPublic   = access == .KwdPublic or access == .KwdReadOnly and model.isPublic
+            next.isReadOnly = locks
             collectFields(body, list, fields, next)
 
         case .AttributeList:

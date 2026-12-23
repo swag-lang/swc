@@ -106,8 +106,8 @@ struct Field
     init:       NodeId      // Default value, or zero
     isUsing:    bool        // Lends its own fields to the struct
     isPrivate:  bool        // Only its type can use it
+    isPublic:   bool        // The other modules can use it
     isReadOnly: bool        // Only its type can write it
-    isPublic:   bool        // Declared `public`
     align:      u32         // Least alignment asked for, or zero
     shares:     u32         // Field of the struct whose place it takes plus one, or zero
 }

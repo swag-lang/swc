@@ -27,6 +27,7 @@ struct Symbol
     kind:       SymbolKind       // What it is
     state:      ResolveState     // Whether `type` and `value` are known
     isPrivate:  bool             // Visible from its own source only
+    isPublic:   bool             // Visible from the modules that need its own
     hasUsing:   bool             // Another scope lends it its names
     attributes: Attributes       // What its attributes change
     name:       NameId           // Name

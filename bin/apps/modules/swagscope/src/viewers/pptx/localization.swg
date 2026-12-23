@@ -51,6 +51,7 @@ struct Texts
     ui_ImageDescription: string = "Embedded image"
     err_Invalid:         string = "This presentation has a damaged structure."
     err_TooLarge:        string = "This presentation is too large to open safely."
+    err_Changed:         string = "This presentation changed. Reopen it to read this slide."
     err_LegacyFormat:    string = "Legacy PowerPoint .ppt and .pps files are not supported; open a .pptx, .ppsx, or .pptm file."
     err_TemplateFormat:  string = "PowerPoint template files are not supported."
 }

@@ -256,7 +256,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 // their classic level: the bounds of the indices below the hidden root settle the gate, which
 // makes the choice of the cut without occlusion, and the waves are measured again with their
 // camera views always drawing clusters.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()
@@ -377,7 +377,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
 // its descent would draw, which settle most gates; a gate they leave undecided descends its hidden
 // groups before it decides. The classic draws, the pixels, and once the sheet moves away the
 // pixels again, are those of the cut without occlusion.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

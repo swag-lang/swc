@@ -31,7 +31,7 @@ using Core, Gui
     journey.waitFor("Places shown during preview work", func|explorer|()->bool => explorer.showingPlaces())
     Swag.require(explorer.generation != generation and explorer.cached.isEmpty())
 
-    Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", folder)]))
+    Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("path: %", folder)]))
     journey.waitFor("model gallery rendered", func|explorer|()->bool
     {
         return explorer.isLocallyVisible() and

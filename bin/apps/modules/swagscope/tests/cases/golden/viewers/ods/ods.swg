@@ -62,7 +62,7 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/sample.ods"), false, 1040, 720)
     isolateScopeFileSequence(window)
-    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["--percent=150"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["percent: 150"])
     host.finishAnimations()
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.ods.zoomed.encre")

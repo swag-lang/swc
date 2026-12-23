@@ -176,7 +176,7 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
 // hits on it as far as the drawn surface may lie behind, so the ground is not darker than when
 // the finest level is traced. Without the offset, the rays leaving the valleys hit the proxy
 // above them and darken the ground.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     const Size = 96_u32

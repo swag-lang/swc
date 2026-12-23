@@ -1804,7 +1804,7 @@ struct OlderScene
         Swag.require(heading.sectionFold == .Folded and not treeFolder(tree, root))
 
         // The branches come back as they were, on the folder opened meanwhile.
-        discard expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.folderTree.toggleSection","arguments":["--section=Drives"]}""")
+        discard expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.folderTree.toggleSection","arguments":{"section":"Drives"}}""")
         host.pumpPostedEvents()
         completeFolderSelection(ref host, tree, music)
         Swag.require(treeFolder(tree, library) == branch and branch!.expanded)
@@ -1884,10 +1884,10 @@ struct OlderScene
     requireOrder(window, tree, [work, music, home])
     var path = String.from(work)
     path.replace("\\", "/")
-    discard expect window.lens.runMcpCommand(Format.toString(#raw """{"name":"scope.explore.pinFolder.moveDown","arguments":["--path=%"]}""", path))
+    discard expect window.lens.runMcpCommand(Format.toString(#raw """{"name":"scope.explore.pinFolder.moveDown","arguments":{"path":"%"}}""", path))
     host.pumpPostedEvents()
     requireOrder(window, tree, [music, work, home])
-    discard expect window.lens.runMcpCommand(Format.toString(#raw """{"name":"scope.explore.pinFolder.moveTo","arguments":["--path=%","--position=3"]}""", path))
+    discard expect window.lens.runMcpCommand(Format.toString(#raw """{"name":"scope.explore.pinFolder.moveTo","arguments":{"path":"%","position":3}}""", path))
     host.pumpPostedEvents()
     requireOrder(window, tree, [music, home, work])
     Swag.require(tree.list.selectedLine() == selected and

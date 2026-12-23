@@ -5,7 +5,7 @@ using Swag, Core
 // Runs the task workgroup `place` of `mesh-launch.task`, which asks for `grid` mesh workgroups.
 func launch(place: SoftGpu.Spirv.MeshGroup, grid: [3] u32, spread: u32 = 0)->SoftGpu.Spirv.TaskOutputs
 {
-    var module = loadCheckedModule("mesh-launch.spv")
+    var module = loadModule("mesh-launch.spv", checked: true)
     var binds  = TestBindings{}
     binds.setPush([grid[0], grid[1], grid[2], spread])
     var result: #returntype
@@ -64,7 +64,7 @@ func varying(varyings: [..] const u32, location, c: u32)->f32 => cast #bit (f32,
 #test
 {
     let task   = launch({group: [1, 0, 0]}, [2, 2, 1])
-    var module = loadCheckedModule("mesh-quads.spv")
+    var module = loadModule("mesh-quads.spv", checked: true)
     var binds  = TestBindings{}
     let entry  = unwrap module.entry("main")
     var mesh: SoftGpu.Spirv.MeshOutputs
@@ -82,7 +82,7 @@ func varying(varyings: [..] const u32, location, c: u32)->f32 => cast #bit (f32,
             Swag.require(vertex.pointSize == 1)
             Swag.require(varying(vertex.varyings, 0, 0) == cast(f32, 100 + v) and varying(vertex.varyings, 0, 1) == 10)
             Swag.require(varying(vertex.varyings, 0, 2) == cast(f32, y) and varying(vertex.varyings, 0, 3) == 0.25)
-            Swag.require(vertex.varyings[4] == 0 - v and vertex.varyings[5] == x)
+            Swag.require(vertex.varyings[4] == 0 - #wrap v and vertex.varyings[5] == x)
             Swag.require(varying(vertex.varyings, 2, 0) == 10 and
                          varying(vertex.varyings, 2, 1) == 1 and
                          varying(vertex.varyings, 2, 2) == 0)
@@ -109,7 +109,7 @@ func varying(varyings: [..] const u32, location, c: u32)->f32 => cast #bit (f32,
 #test
 {
     let task    = launch({}, [1, 1, 1])
-    var checked = loadCheckedModule("mesh-quads.spv")
+    var checked = loadModule("mesh-quads.spv", checked: true)
     var plain   = loadModule("mesh-quads.spv")
     var binds   = TestBindings{}
     var a, b: SoftGpu.Spirv.MeshOutputs
@@ -137,7 +137,7 @@ func varying(varyings: [..] const u32, location, c: u32)->f32 => cast #bit (f32,
     let names = ["mesh-lines.spv", "mesh-points.spv"]
     for name, which in names
     {
-        var module = loadCheckedModule(name)
+        var module = loadModule(name, checked: true)
         let entry  = unwrap module.entry("main")
         Swag.require(entry.meshTopology == (which ? SoftGpu.Spirv.MeshTopology.Points : .Lines))
         binds.setPush([1_u32])
@@ -160,7 +160,7 @@ func varying(varyings: [..] const u32, location, c: u32)->f32 => cast #bit (f32,
 // A fragment shader reads what the mesh shader gives once per primitive as any other input.
 #test
 {
-    var module = loadCheckedModule("mesh-shade.spv")
+    var module = loadModule("mesh-shade.spv", checked: true)
     var binds  = TestBindings{}
     var quad: SoftGpu.Spirv.FragmentQuad
     for ref lane in quad.inputs
@@ -186,11 +186,7 @@ func varying(varyings: [..] const u32, location, c: u32)->f32 => cast #bit (f32,
 #test
 {
     var words = loadWords("mesh-quads.spv")
-    var at    = 5_u64
-    while (words[at] & 0xFFFF) != 15
-    {
-        at += words[at] >> 16
-    }
+    var at    = findOp(words.toSlice(), 15)
 
     // The execution model of `SPV_NV_mesh_shader`.
     words[at + 1] = 5268
@@ -218,7 +214,7 @@ func varying(varyings: [..] const u32, location, c: u32)->f32 => cast #bit (f32,
         for checked in [false, true]
         {
             let name   = stage ? "mesh-subgroups-mesh.spv" : "mesh-subgroups-task.spv"
-            var module = checked ? loadCheckedModule(name) : loadModule(name)
+            var module = loadModule(name, checked)
             var binds  = TestBindings{}
             let out    = binds.addZeroBuffer(0, 0, 0, 48)
             let entry  = unwrap module.entry("main")

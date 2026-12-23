@@ -205,6 +205,11 @@ impl FrameHeader
             return cast(u64, Math.make32(unit[at], unit[at + 1], unit[at + 2], unit[at + 3]))
         }
 
+        if unit.count <= .headerSize
+        {
+            fail InvalidFormatError{"DNxHD frame ends inside its header"}
+        }
+
         let payload = unit.count - .headerSize
         let start   = offsetOf(unit, row)
         if start >= payload

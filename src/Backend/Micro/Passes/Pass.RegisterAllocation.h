@@ -148,6 +148,9 @@ private:
         bool     isUse            = false;
         bool     isDef            = false;
         uint32_t instructionIndex = 0;
+
+        // Registers forbidden only because they hold a live value, which a borrow saves and restores.
+        MicroRegSpan borrowableLiveRegs;
     };
 
     struct FreePools

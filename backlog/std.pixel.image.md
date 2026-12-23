@@ -49,8 +49,9 @@ ships; history lives in Git, not here.
 ### std.pixel.image.019 — Embedded ICC profiles have limited color management
 
 - Evidence: the opt-in sRGB conversion handles only simple power-curve matrix RGB and D50 gray
-  profiles. Sampled curves, general parametric curves, LUTs, other gray white points and output
-  targets beyond sRGB remain open. Little CMS exposes explicit input and output profiles, tone
+  profiles. `Icc.InkProfile` converts CMYK through lut8, lut16 and lutAToB tables, for PSD only.
+  Sampled curves, general parametric curves and LUTs of RGB, CMYK profiles of the other formats, other
+  gray white points and output targets beyond sRGB remain open. Little CMS exposes explicit input and output profiles, tone
   curves and multistage pipelines. [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
 - Next: add sampled and parametric curves and a bounded LUT transform. Define how decode attaches
   ICC data to the shared color-space contract and when conversion is requested.
@@ -270,21 +271,18 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.068 — Preserve Photoshop layer masks and blend state
+### std.pixel.image.068 — Preserve Photoshop spot channels and effect settings
 
-- Evidence: `Psd.Decoder` exposes every raster layer with its own transparency, and skips the mask
-  channels -2 and -3, the blend mode, the opacity and the visibility flag of each layer record.
-  Spot channels and effects are ignored without a descriptor. CMYK converts without the embedded
-  profile. Only 8-bit RGB composites lose the white matte of a marked transparency channel, as in the
-  [RetroArch Ozone cursor](https://raw.githubusercontent.com/libretro/retroarch-assets/b44ba03e1b9191d290f5d64ab474e18bc6b261f8/src/ozone/cursor_static_dark.psd).
-  [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
-  Any fourth composite plane is used as transparency, even when the layer count is positive and the
-  plane is a saved selection, so `lena-rgbxx.psd` of the FATE suite loses part of its picture.
-- Next: expose layer visibility, masks and blend information as descriptors, then decode a
-  masked RGB layer and an ICC-tagged CMYK composite.
-- Done when: an inspector can select a layer or its mask and read original bounds and blend
-  state, a tagged CMYK preview matches the reference conversion within tolerance, and
-  unsupported effects remain visible as unsupported descriptors.
+- Evidence: `Psd.Decoder` exposes layers, masks and their blend state, and matches psd-tools on its test
+  documents. [[Pixel.ImageLayerState]] only tells that a layer has effects, or a mask density or
+  feather, without their settings. Saved selections and spot channels of the composite are dropped
+  without a descriptor, and multichannel documents are refused. Merged transparency of 32-bit and
+  CMYK composites keeps any white matte, because no reference document showed how it is stored.
+  [psd-tools](https://github.com/psd-tools/psd-tools)
+- Next: expose each extra composite channel as a named frame, with the color and opacity that
+  resource 1007 or 1077 gives to a spot ink.
+- Done when: an inspector can select a saved selection or a spot channel by name, and a multichannel
+  document opens as its inks.
 - Related: std.pixel.image.019
 
 ### std.pixel.image.072 — Shape SVG text on a referenced path
@@ -434,11 +432,8 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.091 — Choose which remaining image formats to read
 
-- Evidence: no decoder claims these formats of the FATE and Pillow sets: Apple icons (ICNS), IFF ILBM,
+- Evidence: no decoder claims these formats of the FATE and Pillow sets: IFF ILBM,
   JPEG-LS (`.jls`, used in medical imaging and refused by name), JPEG XS, Autodesk FLI and FLC, Windows metafiles (WMF and EMF), Alias PIX, PICtor, FlashPix, X-Face,
   and the SPIDER, MSP, IM, FTEX and WAL files Pillow reads.
-- Decision: which ones to read. ICNS is the only one still produced by current software, and most of
-  its large entries are PNG or JPEG 2000 streams that Pixel already decodes. Metafiles are the pictures
-  Office documents embed.
-- Next: read ICNS entries as sizes of one image, as ICO entries are, then decide on the others.
+- Decision: which ones to read. Metafiles are the pictures Office documents embed.
 - Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.

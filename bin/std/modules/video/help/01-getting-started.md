@@ -143,7 +143,8 @@ it or not. [[Video.Reader.audioTrackInfo]] and [[Video.Reader.subtitleTrackInfo]
 playable track to its description.
 
 [[Video.Reader.chapter]] lists chapters in container order, each one followed by the chapters
-nested in it. A file can hold several lists, told apart by [[Video.ChapterInfo.edition]].
+nested in it. A file can hold several lists, told apart by [[Video.ChapterInfo.edition]]. A list marked
+by [[Video.ChapterInfo.isOrdered]] states an order of play, which the caller follows if it wants to.
 
 [[Video.Reader.attachment]] gives the name, type and size of a file attached to a Matroska
 container. [[Video.Reader.readAttachment]] then reads as much of it as the caller's buffer holds,

@@ -46,14 +46,14 @@ impl Decoder
         }
 
         let second = len > 4 ? .word(at, 4) : first
-        .emitNarrowOp(sub, scalarBits(kind), .slotOf(.word(at, 2)), .slotOf(first), .slotOf(second), .componentsOf(first), scalarWords(.valueKind(second)))
+        .emitNarrowOp(sub, scalarBits(kind), .operand(at, 2), .slotOf(first), .slotOf(second), .componentsOf(first), scalarWords(.valueKind(second)))
     }
 
     // Emits a function of GLSL.std.450 on 8, 16 or 64-bit integers.
     mtd emitIntegerFunction(at: u32, kind: ScalarKind) fail
     {
-        let d     = .slotOf(.word(at, 2))
-        let a     = .slotOf(.word(at, 5))
+        let d     = .operand(at, 2)
+        let a     = .operand(at, 5)
         let lanes = .componentsOf(.word(at, 5))
 
         let emitOne = func|me, kind, lanes|(sub: Wide, d, a, b: u32)
@@ -71,16 +71,16 @@ impl Decoder
         switch cast(GlslOp, .word(at, 4))
         {
         case GlslOp.UMin:
-            emitOne(.UMin, d, a, .slotOf(.word(at, 6)))
+            emitOne(.UMin, d, a, .operand(at, 6))
 
         case GlslOp.UMax:
-            emitOne(.UMax, d, a, .slotOf(.word(at, 6)))
+            emitOne(.UMax, d, a, .operand(at, 6))
 
         case GlslOp.SMin:
-            emitOne(.SMin, d, a, .slotOf(.word(at, 6)))
+            emitOne(.SMin, d, a, .operand(at, 6))
 
         case GlslOp.SMax:
-            emitOne(.SMax, d, a, .slotOf(.word(at, 6)))
+            emitOne(.SMax, d, a, .operand(at, 6))
 
         case GlslOp.SAbs:
             emitOne(.SAbs, d, a, a)
@@ -90,9 +90,9 @@ impl Decoder
 
         case GlslOp.UClamp, GlslOp.SClamp:
             let signed = .word(at, 4) == cast(u32, GlslOp.SClamp)
-            let low    = .alloc(.wordsOfValue(.word(at, 5)))
-            emitOne(signed ? .SMax : .UMax, low, a, .slotOf(.word(at, 6)))
-            emitOne(signed ? .SMin : .UMin, d, low, .slotOf(.word(at, 7)))
+            let low    = .alloc(.operandWords(at, 5))
+            emitOne(signed ? .SMax : .UMax, low, a, .operand(at, 6))
+            emitOne(signed ? .SMin : .UMin, d, low, .operand(at, 7))
 
         default:
             fail rejection(Format.toString("unsupported GLSL.std.450 instruction % on %-bit integers", glslOpName(.word(at, 4)), scalarBits(kind)))

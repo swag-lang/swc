@@ -963,7 +963,7 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
             continue
         }
 
-        if not token.empty and Utf8.startsWith(token.name.toString(), "dc:")
+        if not token.empty and Utf8.startsWith(token.name, "dc:")
         {
             for name in ["title", "creator", "language", "publisher", "date", "identifier"] where token.isElement(name)
             {

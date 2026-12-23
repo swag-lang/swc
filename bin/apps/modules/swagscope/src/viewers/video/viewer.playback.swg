@@ -115,6 +115,7 @@ impl Panel
         {
             try .video.decodeFramePlanesInto(ref .sceneScratch, index)
             let source = .sceneScratch.view()
+            .slots[cast(u64, slot)].shown = shownPictureSize(ref .video, source.width, source.height)
             let width  = Math.max(1, cast(s32, Math.round(cast(f32, source.width) * fit)))
             let height = Math.max(1, cast(s32, Math.round(cast(f32, source.height) * fit)))
             let target = ref .slots[cast(u64, slot)].planes
@@ -143,12 +144,18 @@ impl Panel
 
         if .planar
         {
-            try .video.decodeFramePlanesInto(ref .slots[cast(u64, slot)].planes, index)
+            with ref .slots[cast(u64, slot)]
+            {
+                try me.video.decodeFramePlanesInto(ref .planes, index)
+                .shown = shownPictureSize(ref me.video, .planes.width, .planes.height)
+            }
+
             return
         }
 
         let image = ref .slots[cast(u64, slot)].image
         try .video.decodeFrameInto(image, index)
+        .slots[cast(u64, slot)].shown = shownPictureSize(ref .video, image.width, image.height)
         if fit < 1
         {
             image.resize(Math.max(1, cast(s32, Math.round(cast(f32, image.width) * fit))),
@@ -351,6 +358,8 @@ impl Panel
             }
         }
 
+        let shown = .slots[cast(u64, chosen)].shown
+        .imageView.setDisplaySize(shown.width, shown.height)
         if .planar
         {
             let picture = .slots[cast(u64, chosen)].planes.view()

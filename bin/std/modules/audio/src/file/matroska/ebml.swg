@@ -74,6 +74,10 @@ using Core, Core.Errors
     const ReferenceBlockId       = 0xFB_u32
     const BlockDurationId        = 0x9B_u32
     const DiscardPaddingId       = 0x75A2_u32
+    const BlockAdditionsId       = 0x75A1_u32
+    const BlockMoreId            = 0xA6_u32
+    const BlockAddIdId           = 0xEE_u32
+    const BlockAdditionalId      = 0xA5_u32
 }
 
 // One bounded EBML element in a mapped stream.

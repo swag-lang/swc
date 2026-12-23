@@ -145,11 +145,10 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Ac3:                                 return 6
-    case .Dts:                                                   return 8
-    case .Eac3, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack: return 8
-    case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2, .Ape:     return 2
-    default:                                                     return 0
+    case .Ac3: return 6
+    case .AacLc, .AacLatm, .Dts, .Eac3, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack: return 8
+    case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2, .Ape: return 2
+    default:   return 0
     }
 }
 
@@ -223,6 +222,15 @@ struct PacketStreamOptions
         // Packet offsets then address the stream the layout presents. The sound borrows the layout,
         // which must outlive it and every voice playing it.
         layout: maybe IByteLayout
+
+        // Bytes the container took off the front of every packet, given back to the decoder.
+        packetPrefix: [..] const u8 = []
+
+        // Size of each packet once inflated, zero for silence, for a container that deflated the
+        // packets one by one with zlib. Empty for packets stored as they are.
+        //
+        // Restored packets exclude a `layout`, and a prefix excludes deflated packets.
+        inflatedSizes: [..] const u32 = []
     }
 }
 
@@ -347,6 +355,7 @@ struct SoundFile
         packetCodecResolver: maybe PacketCodecResolver
         sampleSource:        maybe ISampleSource     // Computes the samples of a sound that stores none.
         layout:              maybe IByteLayout       // Mapping of the payload offsets onto the file, when they differ.
+        restored:            RestoredPackets         // The same for packets their container changed, empty for any other.
         mediaName:           Array!{u8}              // Human-readable track name copied from the container.
         mediaLanguage:       Array!{u8}              // Media language code copied from the container.
         leadingTrim:         u64                     // Decoded priming frames before audible frame zero.
@@ -499,6 +508,11 @@ impl SoundFile
             return first
         }
 
+        if .encoding == .Mp3
+        {
+            return catch .reservoirStart(index) orelse .packetBefore(index)
+        }
+
         let nearest = .packetBefore(index)
         if not .usesBandReplication
         {
@@ -524,6 +538,42 @@ impl SoundFile
         }
 
         return nearest
+    }
+
+    // Returns the MP3 packet to decode first so that packet `index` has the samples of uninterrupted decoding.
+    private mtd const reservoirStart(index: u64)->u64 fail
+    {
+        // More packets than it takes to hold a full reservoir at the lowest bit rates.
+        const MaxReservoirPackets = 128
+
+        var source = try .openSource(.ReadWrite)
+        var first  = .packetBefore(index)
+
+        // The filter banks keep one granule of overlap and less than one of history, so the last two
+        // granules before the target are decoded in full. An MPEG-2 packet holds only one.
+        var data = try Mp3.readPacketMainData(ref source, .packets[first])
+        if data.granules == 1
+        {
+            first = .packetBefore(first)
+            data  = try Mp3.readPacketMainData(ref source, .packets[first])
+        }
+
+        // The packets before those only bring the main data they borrow.
+        var missing = data.borrowed
+        for MaxReservoirPackets
+        {
+            let previous = .packetBefore(first)
+            if not missing or previous == first
+            {
+                break
+            }
+
+            data    = try Mp3.readPacketMainData(ref source, .packets[previous])
+            missing -= Math.min(missing, data.size)
+            first   = previous
+        }
+
+        return first
     }
 
     // Returns the recording of a chained file that holds packet `index`.
@@ -789,8 +839,8 @@ impl SoundFile
     // `options` become those of the decoded sound. [[Audio.aacFormat]] tells them beforehand.
     //
     // `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
-    // voice seeking and playback positions remain local to this sound. AAC and AC-3
-    // support up to six channels; DTS supports up to eight; MP3, MP2, and ADPCM support up to two; E-AC-3, FLAC, ALAC, Vorbis, Opus,
+    // voice seeking and playback positions remain local to this sound. AC-3
+    // supports up to six channels; DTS supports up to eight; MP3, MP2, and ADPCM support up to two; AAC, E-AC-3, FLAC, ALAC, Vorbis, Opus,
     // and DVD linear PCM support up to eight.
     //
     // The packets of an E-AC-3 stream can hold dependent substreams after the frame that `channels`
@@ -830,7 +880,7 @@ impl SoundFile
 
     // Opens the stream that the payload offsets of this sound address.
     internal mtd const openSource(share: File.FileShare)->ByteSource fail
-        => try ByteSource.openFile(.path.toString(), share, .layout)
+        => try ByteSource.openFile(.path.toString(), share, .restored.count ? .restored : .layout)
 
     internal mtd const resolvePacketCodec()->PacketCodecDesc fail
     {
@@ -851,7 +901,7 @@ impl SoundFile
                                       statedRate,
                                       statedChannels: u32,
                                       statedFrames: u64,
-                                      packets: [..] const SoundPacket,
+                                      storedPackets: [..] const SoundPacket,
                                       decoderConfig: [..] const u8,
                                       options: PacketStreamOptions,
                                       resolve: PacketCodecResolver)->SoundFile fail
@@ -874,7 +924,7 @@ impl SoundFile
             fail UnsupportedFormatError{"packetized sound encoding does not support this channel count"}
         }
 
-        if not packets.count
+        if not storedPackets.count
         {
             fail BadParameterError{"packetized sound needs packets"}
         }
@@ -887,7 +937,18 @@ impl SoundFile
         try checkSpeakerMask(options.speakerMask, channels)
         try checkTimelineStart(options.timelineStartSeconds)
 
-        var source     = try ByteSource.openFile(path, .ReadWrite, options.layout)
+        // Nothing past this point sees the stored form of the packets.
+        var restored:        RestoredPackets
+        var restoredPackets: Array!{SoundPacket}
+        var source  = try ByteSource.openFile(path, .ReadWrite, options.layout)
+        var packets = storedPackets
+        if options.packetPrefix.count or options.inflatedSizes.count
+        {
+            restoredPackets = try restored.index(storedPackets, options, source.size())
+            packets         = restoredPackets.toSlice()
+            source          = try source.openLayout(restored, .ReadWrite)
+        }
+
         let sourceSize = source.size()
 
         // A codec that takes the same encoding in place of the built-in one sees what the container states.
@@ -1003,6 +1064,7 @@ impl SoundFile
             }
         }
 
+        result.restored     = #move restored
         result.leadingTrim  = Math.min(options.leadingTrimFrames, frameCount) * frameScale
         result.trailingTrim = Math.min(options.trailingTrimFrames, frameCount) * frameScale
         result.packets.reserve(packets.count)

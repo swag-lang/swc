@@ -214,11 +214,12 @@ private impl XpsReader
     {
         let types       = try .text("[Content_Types].xml")
         var typesReader = XpsMarkup{scanner: Package.Scanner.create(types)}
-        var token: Package.Token
-        try typesReader.open("Types", OpcTypes, ref token)
+        var typesToken: Package.Token
+        try typesReader.open("Types", OpcTypes, ref typesToken)
 
         let source = try .text("_rels/.rels")
         var reader = XpsMarkup{scanner: Package.Scanner.create(source)}
+        var token: Package.Token
         try reader.open("Relationships", OpcRelations, ref token)
         var result:   #returntype
         var sequence: String

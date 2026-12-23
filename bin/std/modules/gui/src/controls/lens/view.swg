@@ -29,7 +29,7 @@ using Core, Pixel
 // [[Gui.Lens.NameResolution]] reads it. The words that follow are its argument tokens; for a command
 // that declares its options they may be written `name:value`, as bare values, as a bool name or with
 // a shortened option name, as [[Gui.Lens.ArgumentResolution]] reads them, and the line spells them
-// as `--name=value`. Tokens are split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
+// as `name: value`. Tokens are split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
 // the route MCP uses. The lens shows the command, its argument help and the examples of the
 // window, and `>` alone lists the command lines run last. A line that runs lists in faint type the
 // options it can still be given, such as `[column:u32] [descending]`. From a search, `Tab` writes
@@ -971,7 +971,7 @@ impl View
             {
                 let title = strings().shortcuts_Open
                 let found = match(.results.folded, title)
-                if found.matched
+                if found.matched and found.score >= ClearMatchScore
                 {
                     let section    = .results.addSection(strings().lens_Application)
                     with let entry = section.addEntry(title, found)
@@ -2652,10 +2652,11 @@ private impl View
     }
 
     // Returns what a row of the console says under its command: what it is for, or the title the
-    // command has elsewhere when it says nothing more. A line with its arguments stands alone.
+    // command has elsewhere when it says nothing more. A line with its arguments stands alone,
+    // unless the query found it by that title, which then says why the row is there.
     //
     // A command that cannot run says why instead.
-    mtd rowNote(entry: *const Entry)->String
+    internal mtd rowNote(entry: *const Entry)->String
     {
         let reason = refusal(entry)
         if not reason.isEmpty()
@@ -2663,8 +2664,21 @@ private impl View
             return reason
         }
 
-        let titled = entry.about.isEmpty() and entry.arguments.isEmpty() and not .consoleTitle(entry).isEmpty()
-        return titled ? entry.title : entry.about
+        let command = .consoleTitle(entry)
+        if not entry.about.isEmpty() or command.isEmpty()
+        {
+            return entry.about
+        }
+
+        if entry.arguments.isEmpty()
+        {
+            return entry.title
+        }
+
+        let title = match(.results.folded, entry.title)
+        let named = match(.results.folded, command)
+        let found = not .results.query.isEmpty() and title.score >= ClearMatchScore and named.score < ClearMatchScore
+        return found ? entry.title : String{}
     }
 
     // Opens the help page of the command a search of the console found, when it found only one: its
@@ -2723,7 +2737,7 @@ private impl View
 
     // Spreads the choices drawn as one control over rows in the console, one command to a row.
     //
-    // Only the choices the query answers stay, unless it answers none and named their section.
+    // Only the choices the query clearly answers stay, or all of them when it names their section.
     mtd spreadConsoleChoices()
     {
         for section in .results.sections where section!.inline
@@ -2762,7 +2776,12 @@ private impl View
 
             if answers == 0
             {
-                continue
+                // Letters scattered in a title the console does not show would explain nothing.
+                let label = match(.results.folded, section.label)
+                if .results.query.isEmpty() or (label.matched and label.score >= ClearMatchScore)
+                {
+                    continue
+                }
             }
 
             var index = section.entries.count
@@ -3268,7 +3287,8 @@ private impl View
                     }
                 }
 
-                if section.ranked and not entry.disabled
+                // The console names commands: one it cannot run now is still the one that was named.
+                if section.ranked and (not entry.disabled or .results.prefix == .Action)
                 {
                     bestAll = Math.max(bestAll, entry.score)
                 }

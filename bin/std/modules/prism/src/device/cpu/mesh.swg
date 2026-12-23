@@ -67,21 +67,10 @@ impl CpuDevice
             task = try .loadStage(.stageSource(taskText, .Task, "task"), name)
         }
 
-        let meshText     = try .meshStageText(desc.shaders.glslMesh)
-        let fragmentText = try .stageText(desc.shaders.glslFragment)
-        var mesh         = try .loadStage(.stageSource(meshText, .Mesh, "mesh"), name)
-        var fragment     = try .loadStage(.stageSource(fragmentText, .Fragment, "fragment"), name)
-
-        // Fragment inputs take the locations of the mesh outputs of the same name.
+        let meshText  = try .meshStageText(desc.shaders.glslMesh)
+        let mesh      = try .loadStage(.stageSource(meshText, .Mesh, "mesh"), name)
         let meshStage = try Vulkan.Shader.Reflection.parse(mesh.toSlice())
-        var locations: Array!{Vulkan.Shader.LocationAssignment}
-        for output in meshStage.outputs
-        {
-            locations.add(Vulkan.Shader.LocationAssignment{output.name, output.location})
-        }
-
-        try Vulkan.Shader.Remap{inputs: locations.toSlice()}.apply(fragment.toSlice())
-        let fragmentWords = fragment.toSlice()
+        let fragment  = try .loadFragment(desc, ref meshStage)
         var stages: Array!{Vulkan.Shader.Reflection}
         if task.count
         {
@@ -89,7 +78,7 @@ impl CpuDevice
         }
 
         stages.add(meshStage)
-        stages.add(try Vulkan.Shader.Reflection.parse(fragmentWords))
+        stages.add(try Vulkan.Shader.Reflection.parse(fragment.toSlice()))
         try VulkanDevice.checkBindings(stages.toSlice())
 
         let result = try .makePipeline(desc)
@@ -103,14 +92,10 @@ impl CpuDevice
         }
 
         try parseStage(mesh.toSlice(), ref result.mesh, ref result.meshEntry, ref .counters, .checkShaders)
-        try parseStage(fragmentWords, ref result.fragment, ref result.fragmentEntry, ref .counters, .checkShaders)
+        try .setFragment(result, fragment.toSlice())
         let meshPoint = ref result.mesh.entryPoints[result.meshEntry]
         try checkMeshGroup("mesh", meshPoint)
         try checkMeshInterface(meshPoint, ref result.fragment.entryPoints[result.fragmentEntry])
-        let traits = scanStage(fragmentWords)
-        result.fragmentPure = not traits.stores and not traits.atomics
-        result.fragmentWords.add(fragmentWords)
-        readFragmentTraits(result)
         return {.pipelines.idOf(result)}
     }
 

@@ -3316,6 +3316,15 @@ impl Wnd
         .postEvent(evt)
     }
 
+    // Queues `cmdId` with the arguments `values` names, for the next frame. See
+    // [[Gui.Wnd.sendCommand]].
+    mtd postCommand!{T, V}(cmdId: maybe WndId, values: V)
+    {
+        let tokens = Commands.arguments!{T}(values)
+        let views  = CommandLine.argumentViews(tokens.toSlice())
+        .postCommandEvent(cmdId, views.toSlice())
+    }
+
     // Queues a command with an optional single positional argument.
     mtd postCommandEvent(cmdId: maybe WndId, argument: string = "")
     {
@@ -3452,6 +3461,22 @@ impl Wnd
             evtc.setArguments(arguments)
             .sendEvent(ref evtc)
         }
+    }
+
+    // Sends `cmdId` with the arguments `values` names, when its computed state permits execution.
+    //
+    // `T` is the struct the command reads its arguments into. Pass a struct literal with the
+    // arguments to give: a name `T` does not declare fails to compile. See
+    // [[Core.Commands.arguments]].
+    //
+    // ```swag
+    // view.sendCommand!{SelectOptions}("scope.trace.select", {track: 3, reveal: true})
+    // ```
+    mtd sendCommand!{T, V}(cmdId: maybe WndId, values: V)
+    {
+        let tokens = Commands.arguments!{T}(values)
+        let views  = CommandLine.argumentViews(tokens.toSlice())
+        .sendCommandEvent(cmdId, views.toSlice())
     }
 
     // Sends a command with an optional single positional argument.

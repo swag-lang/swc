@@ -478,6 +478,15 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
     Swag.require(symbols.previous(inner.offset + inner.length) == 0 and symbols.previous(0) == Swag.U64.Max)
 }
 
+// Lets the outline list the headings its first step left.
+func completeOutlineRows(host: *Testing.HeadlessHost, outline: *DocumentOutline)
+{
+    while outline.rowTimer
+    {
+        host.fireTimer(outline.rowTimer)
+    }
+}
+
 func completeSymbols(host: *Testing.HeadlessHost, view: *Code.Panel)
 {
     while view.symbolLoad.started
@@ -512,6 +521,8 @@ func completeSymbols(host: *Testing.HeadlessHost, view: *Code.Panel)
     let view    = assume cast(*Code.Panel, session.view)
     let outline = unwrap view.symbolOutline
     completeSymbols(ref host, view)
+    Swag.require(outline.rowTimer != null and outline.rows.count < SymbolLimit)
+    completeOutlineRows(ref host, outline)
     Swag.require(view.symbols.partial and outline.rows.count == SymbolLimit)
     Swag.require(outline.status.isLocallyVisible() and outline.status.text() == Code.texts().ui_SymbolsPartial)
     Swag.require(outline.rows[0].level == 0 and outline.rows[1].level == 1 and outline.rows[5_000].level == 0)
@@ -528,6 +539,7 @@ func completeSymbols(host: *Testing.HeadlessHost, view: *Code.Panel)
 
     // The filter keeps the hierarchy of what matches, and names stay reachable from it.
     outline.setFilter("probe7999")
+    completeOutlineRows(ref host, outline)
     Swag.require(outline.rows.count == 1)
     outline.setFilter("")
 

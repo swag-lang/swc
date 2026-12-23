@@ -14,6 +14,8 @@ const SliceTypeP = 0_u32
 const SliceTypeB = 1_u32
 const SliceTypeI = 2_u32
 
+private const ExtendedProfile = 88_u8
+
 // Everything a slice header declares, before reference lists are resolved.
 struct SliceHeader
 {
@@ -178,11 +180,6 @@ impl Slice
 
         .header.allSameType = rawType >= 5
         .header.type        = rawType % 5
-        if .header.type > SliceTypeI
-        {
-            fail UnsupportedFormatError{"video decoder does not support H.264 SP and SI slices"}
-        }
-
         if .header.type != SliceTypeI and isIdr
         {
             fail InvalidFormatError{"H.264 IDR picture carries a predicted slice"}
@@ -196,6 +193,17 @@ impl Slice
 
         let pps = ref dec.ppsSet[.header.ppsId]
         let sps = ref dec.spsSet[pps.spsId]
+        if .header.type > SliceTypeI
+        {
+            // Only one profile has these slices. In any other the header is damaged.
+            if sps.profile != ExtendedProfile
+            {
+                fail InvalidFormatError{"H.264 slice has a type its profile excludes"}
+            }
+
+            fail UnsupportedFormatError{"video decoder does not support H.264 SP and SI slices"}
+        }
+
         if dec.current and dec.sps != sps
         {
             fail InvalidFormatError{"H.264 slices of one picture use several sequence parameter sets"}

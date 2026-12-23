@@ -633,3 +633,38 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: reproduce it on Windows, then either give the register path a stack slot for the hook, as
   the System V path has, or refuse the signature with a diagnostic.
 - Done when: a Windows case holds the count of such a result, or the declaration is rejected.
+
+### compiler.codegen.047 — Keep `defer #fail` quiet when a call made by an error handler succeeds
+
+- Evidence: a function whose `defer #fail` resets an output runs that deferred statement although it
+  succeeds, when it is called with `try` from the handler of a `catch { ... } { ... }` block:
+
+  ```swag
+  func inner(count: *u64) fail { defer #fail deref count = 0; deref count = 5; }
+  func outer(count: *u64) fail { catch { try bad() } { try inner(count) } }
+  ```
+
+  `expect inner(ref a)` leaves 5 and `expect outer(ref b)` leaves 0. With `catch inner(count) orelse`
+  in the handler the deferred statement stays quiet, and so it does without an error being handled.
+- Evidence: this made the zlib inflater return an empty output with no error, so the image viewer
+  reads its fallback after `catch { ... } into failure` instead of inside a handler.
+- Next: find how the end of a function decides that it failed: the error of the handled block seems
+  to be read as its own. Save it before the handler runs, or decide from the call's own state.
+- Done when: a native and a JIT case hold the example above, with `#fail` and `#nofail`.
+
+### compiler.codegen.048 — Keep every lane when a 256-bit product meets a reloaded operand
+
+- Evidence: `ReloadedAccumulation::match` in `Pass.PostRAPeephole.FloatThreeOperand.cpp` refuses
+  accumulations of `B128` but not of `B256`. The two rewrites that use it build scalar fused
+  operations only, so `x * splat(a) + splat(b)` on `#simd [8] f32`, with a spilled splat reloaded
+  between the product and the addition, becomes `vfmadd231ss`. Lane 0 is right, lanes 1 to 7 are
+  wrong, and nothing is reported.
+- Evidence: seen natively in Release on Linux, in a function of eight-lane floats with many live
+  splats. The same expression alone in a function compiles correctly: it takes register pressure.
+  Refusing `B256` in `match` as well made every lane of that function correct. No other test ran
+  with that change.
+- Next: write a native case with enough register pressure to fail, for `f32` and `f64`, then refuse
+  `B256` or emit the packed fused operations under the `noNaN` condition of `tryFuseFloatProduct`.
+  Check whether the bootstrapped compiler carries the same rewrite.
+- Done when: the case checks every lane, fails without the fix and passes with it, and the SIMD
+  tests still pass.

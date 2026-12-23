@@ -173,9 +173,9 @@ func resizeCell(explorer: *Explorer, width: f32)
 
     var commands: Commands.Catalog
     expect window.registerViewCommands(ref commands)
-    expect commands.run("scope.explorer", ViewerCommands.JumpToName, ["--name=map"])
+    expect commands.run("scope.explorer", ViewerCommands.JumpToName, ["name: map"])
     Swag.require(explorer.selected == 4)
-    for arguments in ["--name=zebra", "--name="]
+    for arguments in ["name: zebra", "name: "]
     {
         var failed = false
         catch commands.run("scope.explorer", ViewerCommands.JumpToName, [arguments]) { failed = true }

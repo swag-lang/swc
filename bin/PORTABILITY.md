@@ -122,7 +122,7 @@ architectures and freestanding builds have no validated target contract yet.
 | Target | C/math libraries | Thread and loader interfaces | Current link support |
 | --- | --- | --- | --- |
 | Windows x86-64 | None required by the runtime; the UCRT when a module or a static archive asks for it | Kernel32 and the existing Windows host imports | Windows toolchain discovery, COFF and PE |
-| GNU/Linux x86-64 | glibc (`libc.so.6`) and libm (`libm.so.6`, `-lm`) | POSIX threads (`-pthread`) and `dlopen`/`dlsym` (`-ldl` for toolchain compatibility) | System V JIT execution; internally linked ELF executables, shared objects and GNU static archives without a C compiler or external linker, with CRT startup, `-lc -lm -ldl -pthread` |
+| GNU/Linux x86-64 | glibc (`libc.so.6`); libm (`libm.so.6`, `-lm`) only when a module imports it | POSIX threads (`-pthread`) and `dlopen`/`dlsym` (`-ldl` for toolchain compatibility) | System V JIT execution; internally linked ELF executables, shared objects and GNU static archives without a C compiler or external linker, with CRT startup, `-lc -lm -ldl -pthread` |
 | Freestanding | No selected contract | No implicit hosted services | Not implemented |
 
 Modern glibc integrates pthread and dl symbols into libc; keeping the toolchain flags does not

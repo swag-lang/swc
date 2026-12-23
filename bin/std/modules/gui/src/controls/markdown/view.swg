@@ -9,6 +9,9 @@ private const ReverseContextSize = 32 * 1024_u64
 private const RevealChunkSize    = RevealContextSize + StreamChunkSize
 private const ResidentSourceSize = 256 * 1024_u64
 
+// A short in-memory document is laid out to its end, so its scroll range and its selection are exact.
+private const WholeSourceSize = 64 * 1024_u64
+
 // Includes the viewport: five complete screens remain ready ahead of a continuous scroll.
 private const StreamLookAhead   = 6.0
 private const StreamFrameBudget = 3_000_u64
@@ -229,10 +232,90 @@ internal struct SelectionSourceSpan
     end:     u64
 }
 
+// A Markdown document held in memory, prepared once and laid out as it is read.
+//
+// The text names an embedded image by its index, as in `![Figure](data:0)`, so the length of its
+// encoded bytes never weighs on the position of the text around it.
+struct Source
+{
+    public
+    {
+        text:   String             // UTF-8 Markdown source.
+        images: Array!{String}     // Complete `data:` URIs the text names by index.
+    }
+}
+
+private impl Source
+{
+    // Returns up to `maxBytes` of source from `offset`, without splitting an encoded rune.
+    mtd const chunk(offset, maxBytes: u64)->String
+    {
+        let text = .text.toString()
+        if offset >= text.count
+        {
+            return {}
+        }
+
+        var end = Math.min(offset + maxBytes, text.count)
+        while end < text.count and (text[end] & 0xC0) == 0x80
+        {
+            end -= 1
+        }
+
+        return String.from(text[offset until end])
+    }
+
+    // Replaces the image indices of a parsed block with the images they name.
+    mtd const resolveImages(block: *Block)
+    {
+        const Marker = "<src>data:"
+        if .images.isEmpty() or not Utf8.contains(block.text, Marker)
+        {
+            return
+        }
+
+        let text = block.text.toString()
+        var resolved:    String
+        var copiedUntil: u64
+        while true
+        {
+            let found = Utf8.indexOf(text, Marker, copiedUntil)
+            if found == Swag.U64.Max
+            {
+                break
+            }
+
+            let start = found + Marker.count
+            var end   = start
+            while end < text.count and Latin1.isDigit(text[end])
+            {
+                end += 1
+            }
+
+            let index = Utf8.startsWith(text[end to], "</src>") ? catch StrConv.toU64(text[start until end]) orelse Swag.U64.Max : Swag.U64.Max
+            if index < .images.count
+            {
+                resolved    += text[copiedUntil until found + "<src>".count]
+                resolved    += .images[index]
+                copiedUntil = end
+            }
+            else
+            {
+                resolved    += text[copiedUntil until start]
+                copiedUntil = start
+            }
+        }
+
+        resolved   += text[copiedUntil to]
+        block.text = #move resolved
+    }
+}
+
 // Displays Markdown as a themed, read-only document with progressive UTF-8 file loading.
 //
-// [[Gui.Markdown.View.createText]] renders in-memory source, while
-// [[Gui.Markdown.View.createFile]] streams a file without tying the renderer to an application.
+// [[Gui.Markdown.View.createText]] renders in-memory source at once, while
+// [[Gui.Markdown.View.createSource]] and [[Gui.Markdown.View.createFile]] lay out the part being
+// read of a source of any size, held in memory or streamed from a file.
 // Mathematics use [[Pixel.MathExpression]]. Inline mathematics follow the document font;
 // display mathematics use the active theme font.
 #[Swag.ReflectPublic]
@@ -263,6 +346,8 @@ struct View
     stream:                       File.FileStream
     fileName:                     String
     fileSize:                     u64
+    source:                       Source     // Text and images of an in-memory streamed document.
+    streamsSource:                bool       // Whether `source` replaces the file stream.
     bytesRead:                    u64
     residentStart:                u64
     virtualOrigin:                f32
@@ -312,8 +397,11 @@ struct View
     selAnchor:       SelectionPoint
     selCaret:        SelectionPoint
     selecting:       bool
+    selectsWhole:    bool     // Whether the selection is the whole streamed source, laid out or not.
     selectionSource: SelectionSourceSpan
     selectionToast:  maybe *Toast
+    copyTask:        Swag.Task
+    copiedText:      String
 }
 
 private func applyThemeColors(wnd: *Wnd, colors: string)
@@ -756,6 +844,12 @@ private impl View
         .placeBlock(.blocks.backPtr(), .blocks.count - 1, geometry.x, geometry.width, ref .contentHeight)
     }
 
+    // Reports whether the document is laid out in slices, from a file or from memory.
+    mtd const isStreamed()->bool => .streamsSource or not .fileName.isEmpty()
+
+    // Reports whether an in-memory document is short enough to keep all of its blocks.
+    mtd const loadsWholeSource()->bool => .streamsSource and .fileSize <= WholeSourceSize
+
     mtd needsMore()->bool
     {
         if .pendingIndex >= .pendingBlocks.count and .sourceDone and .sourceCarry.isEmpty()
@@ -764,6 +858,11 @@ private impl View
         }
 
         if .blocks.isEmpty()
+        {
+            return true
+        }
+
+        if .loadsWholeSource()
         {
             return true
         }
@@ -822,11 +921,12 @@ private impl View
     internal mtd retireDistantBlocks()
     {
         if not .fileSize or
+           .loadsWholeSource() or
            not .retainedBlocks.isEmpty() or
            .pendingSeek or
            .hasPendingTarget or
            .jumpToEnd or
-           .hasSelection() or
+           (.hasSelection() and not .selectsWhole) or
            .blocks.count < 2
         {
             return
@@ -883,7 +983,19 @@ private impl View
             return
         }
 
-        let chunk = catch .stream.readUtf8Chunk(StreamChunkSize) as e
+        // A block longer than a chunk is searched again for its end after every read. Reading as
+        // much as is already carried keeps that work proportional to the block.
+        let chunkSize = Math.max(StreamChunkSize, .sourceCarry.length)
+        if .streamsSource
+        {
+            let chunk = .source.chunk(.bytesRead, chunkSize)
+            .sourceCarry += chunk
+            .bytesRead   += chunk.length
+            .sourceDone  = .bytesRead >= .fileSize
+            return
+        }
+
+        let chunk = catch .stream.readUtf8Chunk(chunkSize) as e
         {
             .reportLoadFailure(Errors.message(e))
             return
@@ -956,6 +1068,7 @@ private impl View
         for ref block in .pendingBlocks
         {
             block.sourceOffset += sourceOffset
+            .source.resolveImages(block)
         }
 
         return not .pendingBlocks.isEmpty()
@@ -1807,6 +1920,26 @@ impl View
         return result
     }
 
+    // Creates a view and progressively lays out a Markdown document held in memory.
+    //
+    // Only the blocks around the viewport own windows. The others are estimated from the length
+    // of the source, so the cost of opening, scrolling and jumping does not grow with it. A
+    // document shorter than 64 KiB is laid out to its end. The view takes the source and answers
+    // [[Gui.Markdown.View.revealFileOffset]] and [[Gui.Markdown.View.revealHeading]] at its byte
+    // offsets. `fenceHighlighter` follows the same lifetime contract as
+    // [[Gui.Markdown.View.createText]].
+    func createSource(contentParent: *Wnd, source: #move Source, documentStyle: Style = {}, fenceHighlighter: maybe FenceHighlighter = null)->*View
+    {
+        let result = View.create(contentParent, documentStyle)
+        result.fenceHighlighter = fenceHighlighter
+        result.source           = #move source
+        result.streamsSource    = true
+        result.fileSize         = result.source.text.length
+        result.sourceDone       = result.fileSize == 0
+        result.scheduleMore()
+        return result
+    }
+
     // Creates a view and progressively loads a UTF-8 Markdown file.
     //
     // File-open and decoding failures remain visible in the document and are also exposed through
@@ -1886,6 +2019,7 @@ impl View
         .selAnchor       = {}
         .selCaret        = {}
         .selecting       = false
+        .selectsWhole    = false
         .selectionSource = {}
         .dismissSelectionNotice()
         if range.has
@@ -1896,7 +2030,8 @@ impl View
 
     // Selects the rendered document and reports when the selection covers only loaded text.
     //
-    // Streaming can leave earlier or later source outside the rendered window. The notice gives
+    // A document held in memory is selected whole, whatever part of it is laid out. Streaming a
+    // file can leave earlier or later source outside the rendered window. The notice gives
     // the source byte range of the selection when the view can determine it.
     mtd selectAll()
     {
@@ -1905,6 +2040,7 @@ impl View
             return
         }
 
+        .selectsWhole    = .streamsSource
         .selAnchor       = {0, 0}
         .selCaret        = SelectionPoint{.inlineOrder.count - 1, .inlineOrder[.inlineOrder.count - 1].textLength}
         .selecting       = false
@@ -1922,7 +2058,8 @@ impl View
 
     private mtd const hasPartialSource()->bool
     {
-        return not .fileName.isEmpty() and
+        return .isStreamed() and
+               not .selectsWhole and
                (.residentStart or
                 .hasUnloadedSource() or
                 .bytesRead != .fileSize or
@@ -2000,7 +2137,7 @@ impl View
         .selectionToast.showWrapped(message, detail.toString())
     }
 
-    internal mtd const selectAllLabel()->string => .hasPartialSource() ? strings().edit_SelectLoadedText : strings().edit_SelectAll
+    internal mtd const selectAllLabel()->string => .hasPartialSource() and not .streamsSource ? strings().edit_SelectLoadedText : strings().edit_SelectAll
 
     internal mtd const copySelectionLabel()->string => .selectionSource.limited ? strings().edit_CopyLoadedText : strings().edit_Copy
 
@@ -2011,6 +2148,11 @@ impl View
     // Markdown that produced it.
     mtd selectedText()->String
     {
+        if .selectsWhole
+        {
+            return extractText(.source.text, cellSeparator: "\t")
+        }
+
         var result: #returntype
         let range = .selectionRange()
         if not range.has
@@ -2103,6 +2245,12 @@ impl View
             return false
         }
 
+        if .selectsWhole
+        {
+            .copyWholeSource()
+            return true
+        }
+
         let text = .selectedText()
         if text.isEmpty()
         {
@@ -2116,6 +2264,18 @@ impl View
 
         Clipboard.setString(text.toString())
         return true
+    }
+
+    // Reads the whole document away from the interface, then fills the clipboard.
+    private mtd copyWholeSource()
+    {
+        if .copyTask.isPending()
+        {
+            return
+        }
+
+        .copyTask.submit(func|view = me|() { view.copiedText = extractText(view.source.text, cellSeparator: "\t") },
+                         .taskNotifier(ref .copyTask))
     }
 
     const CtxCopy      = "Markdown.CtxCopy"          // Command the context menu's copy entry posts.
@@ -2322,7 +2482,7 @@ impl View
     // Brings the block that starts at a source byte offset to the top reading inset without a search mark.
     //
     // Use an offset [[Gui.Markdown.View.readingOffset]] returned for the same unchanged source,
-    // to return to a place the reader left. A distant file-backed block starts its own viewport
+    // to return to a place the reader left. A distant block of a streamed document starts its own viewport
     // as a heading does in [[Gui.Markdown.View.revealHeading]]. True means the destination was
     // shown or queued; in-memory views return false if no laid-out block starts at the offset.
     mtd revealBlock(offset: u64)->bool => .revealExact(offset, headingOnly: false)
@@ -2352,7 +2512,7 @@ impl View
             return true
         }
 
-        if .fileName.isEmpty() or offset >= .fileSize
+        if not .isStreamed() or offset >= .fileSize
         {
             return false
         }
@@ -2453,13 +2613,27 @@ impl View
 
         for adjustment in 4
         {
-            .stream = catch File.openReadLive(.fileName.toString()) { return false }
-            let actual = Math.min(start + adjustment, .fileSize)
-            discard catch .stream.seek(.Begin, actual)
-            var chunk = catch .stream.readUtf8Chunk(exactHeading and not headingTail ? StreamChunkSize : RevealChunkSize)
+            let actual    = Math.min(start + adjustment, .fileSize)
+            let chunkSize = exactHeading and not headingTail ? StreamChunkSize : RevealChunkSize
+            var chunk: String
+            if .streamsSource
             {
-                .stream.close()
-                continue
+                if actual < .fileSize and (.source.text[actual] & 0xC0) == 0x80
+                {
+                    continue
+                }
+
+                chunk = .source.chunk(actual, chunkSize)
+            }
+            else
+            {
+                .stream = catch File.openReadLive(.fileName.toString()) { return false }
+                discard catch .stream.seek(.Begin, actual)
+                chunk = catch .stream.readUtf8Chunk(chunkSize)
+                {
+                    .stream.close()
+                    continue
+                }
             }
 
             let localTarget = requested > actual ? Math.min(requested - actual, chunk.length) : 0
@@ -2689,6 +2863,18 @@ internal impl View
     mtd const selectionRange()->{ startView: u64, startOffset: u64, endView: u64, endOffset: u64, has: bool }
     {
         var result: #returntype
+        if .selectsWhole
+        {
+            result.has = not .inlineOrder.isEmpty()
+            if result.has
+            {
+                result.endView   = .inlineOrder.count - 1
+                result.endOffset = .inlineOrder[result.endView].textLength
+            }
+
+            return result
+        }
+
         if .selAnchor.view == Swag.U64.Max or .selCaret.view == Swag.U64.Max
         {
             return result
@@ -2824,6 +3010,17 @@ internal impl IWnd for View
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .stopLoading()
+        .copyTask.wait()
+    }
+
+    mtd impl onTaskEvent(evt: *TaskEvent)
+    {
+        evt.accepted = evt.task == ref .copyTask
+        if evt.accepted and .copyTask.isDone()
+        {
+            Clipboard.setString(.copiedText.toString())
+            .copiedText = {}
+        }
     }
 
     mtd impl onTimerEvent(evt: *TimerEvent)

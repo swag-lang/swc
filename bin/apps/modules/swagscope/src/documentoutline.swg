@@ -27,6 +27,9 @@ struct OutlineHeadingOptions
     target: u64
 }
 
+// Rows created in one step. A document with more headings receives the others in later steps.
+private const RowStep = 4_096_u64
+
 func outlineTitle()->string => g_DocumentOutlineStrings.title
 
 #run
@@ -69,6 +72,8 @@ struct DocumentOutline
     rows:         Array!{*ListLine}
     rowTitles:    Array!{String}
     levels:       Array!{u32}
+    listed:       u64     // Headings that went through the filter so far.
+    rowTimer:     maybe *Timer     // Lists the headings the last step left, or null when none remain.
     load:         Viewer.BackgroundLoad!{Array!{DocumentHeading}}
     failure:      String
     markdownFile: String
@@ -234,6 +239,8 @@ impl DocumentOutline
 
     mtd clear()
     {
+        .stopTimer(ref .rowTimer)
+        .listed = 0
         .rows.clear()
         .rowTitles.clear()
         .levels.clear()
@@ -393,10 +400,24 @@ impl DocumentOutline
     private mtd rebuildRows()
     {
         .clear()
+        .listHeadings()
+    }
+
+    // Creates the rows of the next headings, and leaves the others to the next step.
+    private mtd listHeadings()
+    {
         let filter = assume Text.NameFilter.create(.filter)
-        for heading in .headings where filter.isMatch(heading.title.toString())
+        let end    = Math.min(.listed + RowStep, .headings.count)
+        for heading in .headings.toSlice()[.listed until end] where filter.isMatch(heading.title.toString())
         {
             .add(heading.title, heading.level, heading.sourceOffset)
+        }
+
+        .listed = end
+        if end < .headings.count
+        {
+            .rowTimer = .addTimer(1_ms)
+            return
         }
 
         // The rows are new: the heading being read is found among them again.
@@ -414,7 +435,7 @@ impl DocumentOutline
         {
             statusText = .failure.toString()
         }
-        else if .load.isPending() or .preparing
+        else if .load.isPending() or .preparing or (.rowTimer and .rows.isEmpty())
         {
             statusText = g_DocumentOutlineStrings.loading
         }
@@ -650,6 +671,17 @@ impl DocumentOutline
 
 impl IWnd for DocumentOutline
 {
+    mtd impl onTimerEvent(evt: *TimerEvent)
+    {
+        evt.accepted = evt.timer == .rowTimer
+        if evt.accepted
+        {
+            .stopTimer(ref .rowTimer)
+            .listHeadings()
+            .refresh()
+        }
+    }
+
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
         evt.accepted = evt.id == OutlineHeadingCommand

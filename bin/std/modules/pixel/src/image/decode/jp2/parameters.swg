@@ -137,6 +137,21 @@ internal struct Parameters
 
 internal impl Parameters
 {
+    mtd const isSame(other: *const Parameters)->bool
+    {
+        for ref coding, index in .codings
+        {
+            if deref coding != other.codings[index] or
+               .roiShifts[index] != other.roiShifts[index] or
+               not Slice.equals(.quantization[index], other.quantization[index])
+            {
+                return false
+            }
+        }
+
+        return .coding == other.coding
+    }
+
     mtd const minLevels()->u32
     {
         var result = Swag.U32.Max
@@ -275,6 +290,13 @@ internal impl ParameterMarkers
         }
 
         result.coding = .coding.layers ? .coding : (unwrap main).coding
+
+        // Some encoders announce a color transform for grayscale, which has nothing to transform.
+        if components < 3
+        {
+            result.coding.multipleComponent = false
+        }
+
         for c in components
         {
             let specific = c < .componentCodings.count ? .componentCodings[c] : ""

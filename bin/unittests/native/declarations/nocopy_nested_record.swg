@@ -17,23 +17,22 @@ struct NoCopyGenericRing!{T, N: u64}
     pair:  struct{ first, second: T }
 }
 
-// The attributes withheld from the body do not turn the others into attributes of each field.
-#[Swag.Opaque, Swag.Align(16)]
-struct OpaqueAligned
+// The layout attributes of the struct stay its own next to an attribute its fields do not inherit.
+#[Swag.NoCopy, Swag.Pack(1), Swag.Align(8)]
+struct NoCopyPacked
 {
-    head: [3] u8
-    next: u8
-    tail: [5] u8
-    last: u16
+    flag:  u8
+    bytes: [6] u8
+    last:  u8
 }
 
-#[Swag.NoCopy, Swag.Align(16)]
-struct NoCopyAligned
+#[Swag.Pack(1), Swag.NoCopy, Swag.Align(8)]
+struct NoCopyPackedGeneric!{T}
 {
-    first: u8
-    #[Swag.Align(8)]
+    flag: u8
+    item: T
+    #[Swag.Align(4)]
     aligned: u8
-    last:    u8
 }
 
 impl NoCopyRing
@@ -69,15 +68,21 @@ impl NoCopyGenericRing
     generic.pair.second   = 2
     Swag.require(generic.pop() == 9)
 
-    #assert(#offsetof(OpaqueAligned.next) == 3)
-    #assert(#offsetof(OpaqueAligned.last) == 10)
-    #assert(#sizeof(OpaqueAligned) == 16)
-    #assert(#offsetof(NoCopyAligned.aligned) == 8)
-    #assert(#offsetof(NoCopyAligned.last) == 9)
-
     // The structs that carry the attribute still refuse the copy.
     let ringType:   typeinfo = #typeof(ring)
     let recordType: typeinfo = #typeof(ring.queue[0])
     Swag.require((ringType.flags & .CanCopy) == .Zero)
     Swag.require((recordType.flags & .CanCopy) == .CanCopy)
+}
+
+#test
+{
+    Swag.require(#sizeof(NoCopyPacked) == 8)
+    Swag.require(#offsetof(NoCopyPacked.bytes) == 1)
+    Swag.require(#offsetof(NoCopyPacked.last) == 7)
+    Swag.require(#alignof(NoCopyPacked) == 8)
+
+    Swag.require(#offsetof(NoCopyPackedGeneric!{u32}.item) == 1)
+    Swag.require(#offsetof(NoCopyPackedGeneric!{u32}.aligned) == 8)
+    Swag.require(#sizeof(NoCopyPackedGeneric!{u32}) == 16)
 }

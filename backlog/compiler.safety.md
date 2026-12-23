@@ -291,3 +291,21 @@ is the current scorecard.
 - Impact: a correct program is rejected, and the exception for strings hides a stale view.
 - Next: load the borrow of the pointed slot for a string or a slice too, then remove the exception.
 - Done when: both functions compile, and the same shapes over a dropped owner are rejected.
+
+### compiler.safety.049 — Freeing a temporary early relies on a rule that misses some views
+
+- Evidence: 29a2bb7d68 drops the owner behind `try`, `expect`, `orelse` and a conditional at the end of its
+  statement. Before it, code generation kept that owner whenever a stored view could name it. A view that
+  `SemaEscape` does not report now reads freed memory instead of leaking.
+- Evidence: on 2026-12-23 the Core TagBin tests produced wrong bytes, and tests of Prism, Swag Capture and
+  Swag Scope failed on paths that had been freed. Four forms were accepted, and are now reported:
+  `let v = try make().view()`, `let v = tail(make())` where `tail` returns `text[1 to]`,
+  `let v = make().view()[1 to]`, and `let v = make().viewInline()` inside a method.
+- Evidence: the last form also hid older faults in the property grid and the folder icons of `gui`.
+- Impact: every form still missed is silent memory corruption in a program that compiles.
+- Next: cross each kind of view (called, expanded, field, part) with each wrapper (`try`, `expect`,
+  `orelse`, conditional, cast) and each place (free function, method, closure), and check that each is
+  reported. If more forms are missed, revert the code generation part of 29a2bb7d68, which restores the
+  conservative lifetime in `CodeGen::registerTemporaryDrop`, until the rule covers them.
+- Done when: the whole table is in `borrow_escape_temporary.swg`.
+- Related: compiler.safety.044, compiler.safety.048.

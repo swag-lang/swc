@@ -9,6 +9,7 @@
 #include "Compiler/Sema/Core/SemaScope.h"
 #include "Compiler/Sema/Generic/GenericInstanceStorage.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
+#include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaSpecOp.h"
 #include "Compiler/Sema/Symbol/Symbol.Alias.h"
 #include "Compiler/Sema/Symbol/Symbol.Enum.h"
@@ -553,17 +554,18 @@ namespace
         return true;
     }
 
-    // A field starts with the attributes of its struct, in order, except those that
-    // 'keepStructAttributesOutOfBody' withheld from the body.
+    // A field lists the attributes of its struct before its own. The ones that describe the struct
+    // alone never reach the field, and must not end the comparison: the layout attributes behind
+    // them would then count as attributes of the field.
     size_t inheritedAttributePrefixCount(const AttributeList& attributes, const AttributeList& inheritedAttributes)
     {
         size_t prefixCount = 0;
         for (const AttributeInstance& inherited : inheritedAttributes.attributes)
         {
-            if (prefixCount == attributes.attributes.size())
+            if (prefixCount < attributes.attributes.size() && sameAttributeInstance(attributes.attributes[prefixCount], inherited))
+                prefixCount++;
+            else if (!SemaHelpers::staysOutOfStructBody(inherited))
                 break;
-            if (sameAttributeInstance(attributes.attributes[prefixCount], inherited))
-                ++prefixCount;
         }
 
         return prefixCount;

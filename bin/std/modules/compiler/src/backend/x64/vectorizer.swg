@@ -383,6 +383,16 @@ private struct Search
     index:      u32 = NoValue     // Accumulator of the iterations
 }
 
+// Two accesses which tell whether the last step can work again on elements that the loop is done with.
+private struct Overlap
+{
+    load:  u32     // Accesses
+    store: u32
+}
+
+// Steps that take as long as the end of a search, below which the scalar loop is faster.
+private const SearchSteps = 3_u32
+
 // Stands, as the target of a jump, for the scalar loop that finishes the work.
 private const ScalarLoop = 0x7FFF_FFFF_u32
 
@@ -399,6 +409,7 @@ private const IsNew = 0x8000_0000_u32
 // setup      fill the vectors that live through the loop
 // step       work on `lanes * copies` iterations, and again
 // rest       work on `lanes` iterations once, when there are enough of them left
+// again      work on the last `lanes` iterations when some are left, if doing one twice changes nothing
 // totals     reduce the accumulators, then go to the scalar loop or past it
 // ```
 //
@@ -424,18 +435,19 @@ struct Vectorizer
         searches:  Array!{Search}
         lowering:  VectorLowering
         flattener: LoopFlattener
-        insts:     Array!{Inst}      // The new instructions
-        blocks:    Array!{Block}     // The new blocks
-        entries:   Array!{u32}       // New index of each block, for a jump from outside its loop
-        moved:     Array!{u32}       // New position of each instruction
-        spares:    [4] Reg           // Registers for the end of a search
-        fresh:     Array!{u32}       // New blocks written here
-        block:     u32               // Loop being converted, or its first block
-        latch:     u32               // Its last block
-        isFlat:    bool              // The analysis reads a copy made by `flattener`
-        isTwice:   bool              // The loop writes the same value several times
-        mask:      u32               // Truth value on which the current instruction depends, or `NoValue`
-        first:     u32               // Its instructions
+        insts:     Array!{Inst}        // The new instructions
+        blocks:    Array!{Block}       // The new blocks
+        entries:   Array!{u32}         // New index of each block, for a jump from outside its loop
+        moved:     Array!{u32}         // New position of each instruction
+        spares:    [4] Reg             // Registers for the end of a search
+        overlaps:  Array!{Overlap}     // What must be apart to work twice on some elements
+        fresh:     Array!{u32}         // New blocks written here
+        block:     u32                 // Loop being converted, or its first block
+        latch:     u32                 // Its last block
+        isFlat:    bool                // The analysis reads a copy made by `flattener`
+        isTwice:   bool                // The loop writes the same value several times
+        mask:      u32                 // Truth value on which the current instruction depends, or `NoValue`
+        first:     u32                 // Its instructions
         end:       u32
         firstOp:   u32
         fields:    u32     // Fields of an element
@@ -4315,7 +4327,8 @@ private impl Vectorizer
         // A last step works on one copy, or on half of the only one.
         let hasRest = copies == 2 ? .fields == 1 : copies == 1 and .canHalve()
         let rest    = hasRest ? width / 2 : width
-        let least   = constant(.I64, rest - (.needsScalar ? 0 : 1))
+        let few     = .searches.isEmpty() ? rest : rest * SearchSteps
+        let least   = constant(.I64, few - (.needsScalar ? 0 : 1))
         if not .require(.LtU, .I64, least, count)
         {
             return false
@@ -4355,14 +4368,20 @@ private impl Vectorizer
             return false
         }
 
-        let all = rest == width ? rounds : .binary(.And, .I64, most, constant(.I64, 0_u64 - #wrap rest))
-        if not .checkOverlaps(width, all)
+        let all       = rest == width ? rounds : .binary(.And, .I64, most, constant(.I64, 0_u64 - #wrap rest))
+        let isWhole   = count.kind == .Constant and count.bits == all.bits
+        let canRepeat = not isWhole and .canRepeat(rest)
+        if not .checkOverlaps(width, canRepeat ? count : all)
         {
             return false
         }
 
-        .writeSteps(copies, clobbers, width, rounds, all)
-        .writeEnd(count, all)
+        .writeSteps(copies, clobbers, width, rounds, all, canRepeat ? count : all, rest)
+        if not canRepeat
+        {
+            .writeEnd(count, all)
+        }
+
         return true
     }
 
@@ -4531,8 +4550,71 @@ private impl Vectorizer
             imm: .body().arguments.count - firstArgument})
     }
 
+    // Tells whether a last step on the `rest` last iterations gives the same result when some of them
+    // were done before, and finds the accesses that must be compared for that.
+    //
+    // What an iteration loads must not be what this step, or an iteration of these, has stored.
+    mtd canRepeat(rest: u32)->bool
+    {
+        const MaxOverlaps = 2
+
+        if .fields != 1 or
+           .needsScalar or
+           not .hasStore or
+           not .totals.isEmpty() or
+           not .searches.isEmpty()
+        {
+            return false
+        }
+
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            let shape = .body().vectorOps[i].shape
+            if shape == .Accumulate or shape == .Index
+            {
+                return false
+            }
+        }
+
+        .overlaps.clear()
+        for ref store, k in .accesses where store.isStore
+        {
+            for ref load, i in .accesses where not load.isStore
+            {
+                let from = .groups[load.group].start
+                let into = .groups[store.group].start
+                let step = .groups[store.group].step
+                if step != .groups[load.group].step or
+                   (from.kind != .Value and
+                    into.kind != .Value and
+                    (from.kind != into.kind or (from.kind == .Slot and from.base != into.base)))
+                {
+                    // They never touch.
+                    continue
+                }
+
+                if from.kind == into.kind and (from.kind == .Data or from.base == into.base)
+                {
+                    let distance = into.disp + store.disp - from.disp - load.disp
+                    if distance <= 0 and distance > -cast(s64, rest * step)
+                    {
+                        return false
+                    }
+
+                    continue
+                }
+
+                .overlaps.add(Overlap{cast(u32, i), cast(u32, k)})
+            }
+        }
+
+        return .overlaps.count <= MaxOverlaps
+    }
+
     // Writes the loop over the `rounds` first iterations, and the last step up to iteration `all`.
-    mtd writeSteps(copies, clobbers, width: u32, rounds, all: Known)
+    //
+    // When `count` is another number, writes the end too, with one more step for the last iterations.
+    mtd writeSteps(copies, clobbers, width: u32, rounds, all, count: Known, rest: u32)
     {
         // Fill the vectors that live through the loop.
         let setup = .body().arguments.count
@@ -4637,27 +4719,79 @@ private impl Vectorizer
         discard .compare(.LtU, .I64, Known{value: index}, bound, ref isTrue)
         .branch(loop, cast(u32, .blocks.count) | IsNew)
         .body().vectorLoops.add(VectorLoop{.firstOp, cast(u32, .body().vectorOps.count), copies, clobbers, .spares})
-        if not hasRest
+        if hasRest
+        {
+            if isTested
+            {
+                .beginBlock(.depth - 1)
+                discard .compare(.Eq, .I64, rounds, all, ref isTrue)
+                .branch((loop + 3) | IsNew, (loop + 2) | IsNew)
+            }
+
+            .beginBlock(.depth - 1)
+            .addPart(.Step, NoValue, step, copies / 2)
+            with let part = .lastInst()
+            {
+                .a   -= 1
+                .imm = arguments
+            }
+
+            .emit(Inst{op: .Jump, dst: NoValue, a: cast(u32, .blocks.count) | IsNew})
+        }
+
+        if count.kind == all.kind and count.value == all.value and count.bits == all.bits
         {
             return
         }
 
-        if isTested
+        // Compare the addresses before a step that works again on some elements.
+        let checks = cast(u32, .overlaps.count)
+        let test   = cast(u32, .blocks.count) | IsNew
+        let end    = test + checks + 2
+        .beginBlock(.depth - 1)
+        if .compare(.Eq, .I64, count, all, ref isTrue)
         {
+            .branch(end, test + 1)
+        }
+        else
+        {
+            .emit(Inst{op: .Jump, dst: NoValue, a: test + 1})
+        }
+
+        for overlap in .overlaps
+        {
+            let load  = .accesses[overlap.load]
+            let bytes = cast(u64, rest * .groups[load.group].step)
+            let next  = cast(u32, .blocks.count + 1) | IsNew
             .beginBlock(.depth - 1)
-            discard .compare(.Eq, .I64, rounds, all, ref isTrue)
-            .branch((loop + 3) | IsNew, (loop + 2) | IsNew)
+            let distance = .binary(.Sub, .I64, .addressValue(.accesses[overlap.store]), .addressValue(load))
+            let shifted  = .binary(.Add, .I64, distance, constant(.I64, bytes - 1))
+            discard .compare(.LtU, .I64, shifted, .valueOrConstant(constant(.I64, bytes)), ref isTrue)
+            .branch(end + 1, next)
         }
 
         .beginBlock(.depth - 1)
-        .addPart(.Step, NoValue, step, copies / 2)
+        let first = .binary(.Sub, .I64, count, constant(.I64, rest))
+        .emit(Inst{op: .Copy, type: .I64, dst: index, a: .valueOf(first, .I64), b: NoValue, c: NoValue})
+        if triple != NoValue
+        {
+            let tripled = .binary(.Mul, .I64, first, constant(.I64, 3))
+            .emit(Inst{op: .Copy, type: .I64, dst: triple, a: .valueOf(tripled, .I64), b: NoValue, c: NoValue})
+        }
+
+        .addPart(.Step, NoValue, step, rest == width ? copies : copies / 2)
         with let part = .lastInst()
         {
             .a   -= 1
             .imm = arguments
         }
 
-        .emit(Inst{op: .Jump, dst: NoValue, a: cast(u32, .blocks.count) | IsNew})
+        .emit(Inst{op: .Jump, dst: NoValue, a: end})
+        .writeEnd(count, count)
+        if checks != 0
+        {
+            .writeEnd(count, all)
+        }
     }
 
     // Returns `known` in a form that an instruction of a loop can use.
@@ -4671,12 +4805,24 @@ private impl Vectorizer
     mtd writeEnd(count, rounds: Known)
     {
         .beginBlock(.depth - 1)
-        var sides: Array!{u32}
-        for ref total in .totals where total.kind != .Position
+        var sides, positions: Array!{u32}
+        for .searches
+        {
+            positions.add(.body().addTemporary(.I32))
+        }
+
+        for ref total, i in .totals where total.kind != .Position
         {
             if total.op != NoValue
             {
                 .writeTotal(total.value, total.op)
+            }
+
+            // The iteration right after the element, whose code finds it too.
+            for ref search, k in .searches where search.best == i
+            {
+                .writeTotal(positions[k], search.index)
+                .lastInst().form = .Found
             }
 
             if total.side != NoValue
@@ -4684,13 +4830,6 @@ private impl Vectorizer
                 sides.add(.body().addTemporary(.I32))
                 .writeTotal(sides.back(), total.side)
             }
-        }
-
-        var positions: Array!{u32}
-        for ref search in .searches
-        {
-            positions.add(.body().addTemporary(.I32))
-            .writeTotal(positions.back(), search.index)
         }
 
         // Nothing but the parts above may run before the end of the vector code.
@@ -4745,6 +4884,10 @@ private impl Vectorizer
         {
             .emit(Inst{op: .Jump, dst: NoValue, a: ScalarLoop})
             .isScalarUsed = true
+        }
+        else if count.kind == .Value and rounds.kind == .Value and count.value == rounds.value
+        {
+            .emit(Inst{op: .Jump, dst: NoValue, a: exit})
         }
         else if .compare(.Eq, .I64, count, rounds, ref isDone)
         {

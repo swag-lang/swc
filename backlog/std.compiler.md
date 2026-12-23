@@ -237,9 +237,15 @@ in the `compiler.*` files.
   Linux display, compiled by `swcs` in release: `swagvault` creates and mounts a vault that returns the files written
   in it, `swagcapture` captures the screen and draws on it, and `swagscope` shows images, code, Markdown, PDF, fonts,
   sound, archives and a scene. They end with exit code 0. The programs for Windows were not run.
+- Evidence: these files exist only for the C++ sources: `src/`, `swc.sln`, `swc.vcxproj`, `swc.manifest`,
+  `.clang-format`, `tools/linux-build.py`, `tools/linux-host.py` and the `compiler` command of
+  `tools/windows_tools.py`. These name them and need an edit: `tools/tool.py`, `tools/linux-tests.py`,
+  `tools/setup.sh`, `tools/linux.py`, `tools/README.md`, `AGENTS.md`, five skills with their `cpp-coding-rules.md`,
+  `bin/PORTABILITY.md` and `how-to-build-swag.md`. No test reads `src/` any more.
 - Next: finish the functional tests of the applications and of `std`, build the applications for Windows, then point
   `tools/tool.py` at `swcs`. Decide where the first `swcs` comes from once `src/` is gone, since the repository holds
-  no executable: a release of the repository can hold one for each system.
+  no executable: a release of the repository can hold one for each system. Read the entries of `compiler.*.md` once:
+  each one either still holds for `swcs` or goes with the C++ sources.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and
   a clean checkout builds `swcs` and every workspace.
 - Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019

@@ -261,7 +261,7 @@ func countBlocks(turns: u32)->u64
 #test
 {
     Swag.require(countBlocks(turns: 1) == 1)
-    Swag.require(countBlocks(turns: 7) == 1)
+    Swag.require(countBlocks(turns: 8) == 1)
     Swag.require(countBlocks(turns: 17) > 1)
 }
 

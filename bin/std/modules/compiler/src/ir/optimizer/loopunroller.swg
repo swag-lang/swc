@@ -37,7 +37,7 @@ private const MaxSize         = 384_u32      // Instructions that replace a loop
 private const MaxBranchedSize = 96_u32       // The same, when the loop has tests of its own
 private const MaxNestSize     = 768_u32      // The same, for a loop that contains other ones
 private const MaxGrowth       = 4096_u32     // Instructions added to a function
-private const MinVectorTurns  = 8_u32        // From here on, vectors can do better for a simple loop
+private const MinVectorTurns  = 9_u32        // From here on, vectors can do better for a simple loop
 private const TooLarge        = Swag.U32.Max
 
 // Describes the instructions that count the turns of a loop.

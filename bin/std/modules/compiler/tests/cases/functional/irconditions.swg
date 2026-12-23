@@ -144,8 +144,8 @@ impl TestWriter
     }
 }
 
-// Returns how many blocks are left of `if a < b { x = c * factor + d }`, where `x` is `c` or another variable.
-func countUpdateBlocks(factor: u64, isSame: bool)->u64
+// Returns how many blocks are left of `if c - b < range { x = c * factor + d }`, where `x` is `c` or another variable.
+func countUpdateBlocks(factor: u64, isSame: bool, range = 10_u64, isSwapped = false)->u64
 {
     var b: IrBuilder
     discard b.begin("update", .I64, [.I64, .I64, .I64, .I64])
@@ -159,7 +159,17 @@ func countUpdateBlocks(factor: u64, isSame: bool)->u64
     let done = b.newBlock()
     b.jump(loop)
     b.enter(loop)
-    b.branch(b.compare(.LtS, .I64, source, 1), yes, join)
+    let limit = b.constant(.I64, range)
+    let index = b.binary(.Sub, .I64, source, 1)
+    if isSwapped
+    {
+        b.branch(b.compare(.LtU, .I64, limit, index), join, yes)
+    }
+    else
+    {
+        b.branch(b.compare(.LtU, .I64, index, limit), yes, join)
+    }
+
     b.enter(yes)
     let product = b.binary(.Mul, .I64, source, b.constant(.I64, factor))
     b.copy(isSame ? source : other, b.binary(.Add, .I64, product, 3))
@@ -173,13 +183,18 @@ func countUpdateBlocks(factor: u64, isSame: bool)->u64
     return b.module.functions[0].blocks.count
 }
 
-// A product that a variable needs for its next value stays behind a branch, unless it is a short one.
+// A product that a variable needs for its next value stays behind a branch that is seldom taken, unless it is a short one.
 #test
 {
     let short = countUpdateBlocks(factor: 3, isSame: true)
     Swag.require(countUpdateBlocks(factor: 10, isSame: true) > short)
     Swag.require(countUpdateBlocks(factor: 10, isSame: false) == short)
     Swag.require(countUpdateBlocks(factor: 9, isSame: true) == short)
+    Swag.require(countUpdateBlocks(factor: 10, isSame: true, isSwapped: true) > short)
+
+    // Many values pass this test: a branch would often be wrong.
+    Swag.require(countUpdateBlocks(factor: 10, isSame: true, range: 100) == short)
+    Swag.require(countUpdateBlocks(factor: 10, isSame: true, range: 100, isSwapped: true) == short)
 }
 
 // Returns how many blocks are left of `a < b and c < d ? 1 : 0`, where the second test can do more.

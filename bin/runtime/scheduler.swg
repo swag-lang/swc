@@ -849,6 +849,9 @@ private func schedulerWorkerEntry(param: maybe *void)->u32
 
     enterWorkerContext(ref worker.context)
 
+    // The allocator may belong to another artifact, whose thread storage this code cannot read: only the
+    // interface reaches the memory this thread keeps.
+    let allocator = __runtimeAllocator()
     for
     {
         let node = popWork(sched, home)
@@ -874,6 +877,8 @@ private func schedulerWorkerEntry(param: maybe *void)->u32
             continue
         }
 
+        // Once a worker keeps no memory, it can sleep for good.
+        let rested = allocator.restThread(false)
         sched.mutex.lock()
         if sched.stopping.load() != 0
         {
@@ -881,6 +886,7 @@ private func schedulerWorkerEntry(param: maybe *void)->u32
             break
         }
 
+        var expired: bool
         discard sched.sleeping.add(1)
         if sched.queued.load() == 0
         {
@@ -893,14 +899,25 @@ private func schedulerWorkerEntry(param: maybe *void)->u32
                     discard sched.ready.waitFor(ref sched.mutex, 250)
                 }
             }
-            else
+            else if rested
             {
                 sched.ready.wait(ref sched.mutex)
+            }
+            else
+            {
+                expired = not sched.ready.waitFor(ref sched.mutex, cast(u32, AllocatorPurgeDelayMs))
             }
         }
 
         discard sched.sleeping.sub(1)
         sched.mutex.unlock()
+
+        // Between two frames or two parallel loops a worker keeps what it freed. Without work for the
+        // whole purge delay, only it can give that memory back, and it is about to sleep for long.
+        if expired and sched.queued.load() == 0
+        {
+            discard allocator.restThread(true)
+        }
     }
 
     leaveWorkerContext(ref worker.context)

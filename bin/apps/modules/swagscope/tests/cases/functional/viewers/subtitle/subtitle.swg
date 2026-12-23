@@ -623,7 +623,15 @@ func openCaptions(host: *Testing.HeadlessHost, fileName: string, commandParent: 
     // A page with no width yet lays nothing out.
     sheet.resize(600, 400)
     sheet.relayout()
-    Swag.require(sheet.rows.count == cues.count)
+    Swag.require(sheet.rows.count == cues.count and sheet.isLaidOut())
+
+    // A new height places no row again: a long track keeps the rows it has.
+    let marked = sheet.rows[0].top
+    sheet.rows[0].top += 1
+    sheet.resize(600, 300)
+    Swag.require(sheet.rows[0].top == marked + 1)
+    sheet.resize(590, 300)
+    Swag.require(sheet.rows[0].top == marked)
     sheet.resize(0, 400)
     sheet.relayout()
     Swag.require(sheet.rows.isEmpty())

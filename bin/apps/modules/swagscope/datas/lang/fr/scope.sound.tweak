@@ -22,11 +22,24 @@ cmd_LoopEnd    Terminer la boucle ici
 cmd_LoopClear  Arrêter la boucle
 ui_Loop        boucle %–%
 cmd_AddMarker          Ajouter un repère de session
+cmd_GoToLandmark       Aller à un repère
 cmd_PreviousLandmark   Repère précédent
 cmd_NextLandmark       Repère suivant
 cmd_NavigationBack     Revenir dans l’historique d’écoute
 cmd_NavigationForward  Avancer dans l’historique d’écoute
 ui_Landmarks           % repères
+ui_OneLandmark         1 repère
+ui_DamagedMarkers      repères endommagés ignorés
+ui_OmittedMarkers      certains repères écartés
+cmd_ReadMarkers        Lire les repères et les boucles
+cmd_PlayLoop           Lire la boucle
+ui_LoopRow             Boucle % · %{f3}–%{f3} s
+ui_LoopAlternating     aller-retour, lue vers l’avant
+ui_LoopBackward        à rebours, lue vers l’avant
+ui_LoopCustom          spéciale, lue vers l’avant
+ui_Loops               Boucles (trames)
+ui_LoopNumber          Boucle %
+ui_LoopsOmitted        Boucles non affichées · %
 ui_InvalidCues         minutage de cue invalide ignoré
 ui_Sidecar             fichier cue
 ui_Session             session

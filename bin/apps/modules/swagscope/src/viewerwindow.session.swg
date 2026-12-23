@@ -339,7 +339,9 @@ impl ViewerWindow
                           me,
                           includeNeighbors: not .thumbnailMode and .pendingMember.isEmpty(),
                           reuseFolder: .pendingReuseFolder,
-                          request: .fileRequest)
+                          request: .fileRequest,
+                          iconSize: themeActionIconSize(.themeMetrics()),
+                          iconScale: .theme().res.atlasScale)
     }
 
     // Takes the queued file, empty state, or viewer selection one step further once what it waited for

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns coding tree and coding unit syntax, prediction units, and the residual quadtree.
 //
 #global namespace Hevc
@@ -1014,12 +1014,14 @@ impl Decoder
         return .cabac.decision(CtxResScaleSignFlag + chroma) ? -scale : scale
     }
 
-    // Adds the scaled luma residual to a chroma one, equation 7-85. Both have the same depth.
+    // Adds the scaled luma residual to a chroma one, equation 7-85.
     private mtd addLumaResidual(count: u32, scale: s32, replaces: bool)
     {
+        let sps = unwrap .activeSps
         for index in count
         {
-            let predicted = (scale * .lumaResidual[index]) >> 3
+            let luma      = (.lumaResidual[index] << sps.bitDepthChroma) >> sps.bitDepthLuma
+            let predicted = (scale * luma) >> 3
             .residual[index] = replaces ? predicted : .residual[index] + predicted
         }
     }

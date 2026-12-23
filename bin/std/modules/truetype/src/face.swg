@@ -832,6 +832,18 @@ public impl Face
     // the multi-channel field in RGB and a true signed distance in alpha; the
     // bitmap reports [[TrueType.PixelMode.Rgba]].
     mtd renderGlyphMsdf(spread: u32 = 8) fail => try renderCurrentOutlineMsdf(ref .glyph, spread)
+
+    // Returns the extent of the bitmap [[TrueType.Face.renderGlyphMsdf]] would produce.
+    //
+    // `left` and `top` are the bearings the rendering would store in the slot, in pixels. A glyph
+    // with nothing to draw has a zero size. The slot keeps its outline and its bitmap is emptied.
+    // The distances, which are nearly all the cost of a rendering, are not evaluated: a layout can
+    // measure the glyphs of a text long before it draws them.
+    mtd measureGlyphMsdf(spread: u32 = 8)->{left, top: s32, width, rows: u32} fail
+    {
+        let frame = try measureCurrentOutlineMsdf(ref .glyph, spread)
+        return {frame.left, frame.top, cast(u32, frame.width), cast(u32, frame.rows)}
+    }
 }
 
 func lookupKerningDesignUnits(faceData: *const FaceImpl, leftGlyph, rightGlyph: u32)->s16

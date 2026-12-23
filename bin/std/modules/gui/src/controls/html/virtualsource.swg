@@ -275,6 +275,15 @@ impl HtmlView
                .virtualOffsetAt(y + viewport, true) <= window.end
     }
 
+    // Estimates the height of the whole file from its resident window, laid out.
+    mtd const estimatedVirtualHeight(viewportHeight: f32)->f32
+    {
+        let contentBytes = Math.max(.fileSize - .virtualContentStart, 1)
+        let windowBytes  = Math.max(.virtualWindowEnd - .virtualWindowStart, 1)
+        let measured     = Math.max(.layout.documentHeight, viewportHeight)
+        return Math.max(measured * cast(f32, contentBytes) / cast(f32, windowBytes), viewportHeight)
+    }
+
     // Places the resident window in the scroll range. The passage on screen stays where it is; a
     // window that replaced a distant one goes where its share of the file puts it.
     mtd placeVirtualWindow(anchor: HtmlVirtualAnchor, requested: u64, requestedY: f32)
@@ -285,8 +294,7 @@ impl HtmlView
         let height       = .layout.documentHeight
         if .virtualHeight <= 0
         {
-            let measured = Math.max(height, viewport.y)
-            .virtualHeight = Math.max(measured * cast(f32, contentBytes) / cast(f32, windowBytes), viewport.y)
+            .virtualHeight = .estimatedVirtualHeight(viewport.y)
         }
 
         let first = .virtualWindowStart <= .virtualContentStart

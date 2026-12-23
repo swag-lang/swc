@@ -95,7 +95,7 @@ impl Layout
             {
             case VideoHandlerId, PictureHandlerId: .kind = .Picture
             case AudioHandlerId: .kind = .Sound
-            case SubtitleHandlerId, TextHandlerId, SubpictureHandlerId: .kind = .Subtitle
+            case SubtitleHandlerId, MarkupHandlerId, TextHandlerId, SubpictureHandlerId: .kind = .Subtitle
             }
         }
     }

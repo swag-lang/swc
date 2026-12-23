@@ -122,6 +122,41 @@ decodes from both.
 - `dts-joint-48000.pcm` SHA-256: `69e2ad3ae8c47ba55598936a5cd9cc76a0bc07914d2e1fbb6511f79c2697c4f0`
 - License: same as this repository.
 
+The `dts-hd-*.dts` files hold three or four access units of DTS-HD Master Audio each. A script written for this
+repository from ETSI TS 102 114 made them from sines and pseudo-random numbers, with the linear, Rice and mixed
+sample codes, both predictors, channel pairs, low bits, checksums and downmixes that random choices gave:
+
+- `dts-hd-5.1-48000.dts` has no core. The channels of its second set are mixed into the front pair.
+- `dts-hd-7.1-48000.dts` completes a 5.1 core. The low frequency channel is lossless alone, and the side pair is
+  mixed into the surround one.
+- `dts-hd-stereo-96000.dts` completes a 48 kHz core with samples of 16 bits.
+- `dts-hd-stereo-192000.dts` has no core and two frequency bands.
+- `dts-hd-smooth-48000.dts` spreads each lossless frame over two access units, which start one unit early.
+
+The `.pcm` files hold the upper 16 bits of the samples that FFmpeg 6.1.1 decodes. For the file at 192 kHz, they come
+from the same script without the upper band. FFmpeg plays the core alone where its decoding starts: the tests skip the
+first access unit of the 7.1 file, and the second one of `dts-hd-smooth-48000.pcm` is the sum of the core and of the numbers that
+the script coded.
+
+The `.mka` and `.m4a` files of the same names were written with `ffmpeg -f dts -i NAME.dts -c copy -bitexact`.
+
+- `dts-hd-5.1-48000.dts` SHA-256: `e1bfc2a6c36f6c3ab85a1de08d3778a26e2d1a20cac70ffa76c9bdb84532e8a5`
+- `dts-hd-5.1-48000.pcm` SHA-256: `550476bed59452eb370db444aa60000d5114354ac49489befda55aeacf7f69f3`
+- `dts-hd-7.1-48000.dts` SHA-256: `0495cd1be8795d372e05f3a1b057a7bc0535d12aa70edaaa30124ed1e187ff93`
+- `dts-hd-7.1-48000.pcm` SHA-256: `76d3683e125d46e72b56867281dc95b345862848d86cec60cd4559d0517704a0`
+- `dts-hd-stereo-96000.dts` SHA-256: `7b5c5670ffc163ea22cd38424a8d838abf080b3123de904486a5eb55365bc722`
+- `dts-hd-stereo-96000.pcm` SHA-256: `c40e9dab8cee82df3e4f55fcba6d0c0655d3cc3504015ef980f5393279eba108`
+- `dts-hd-stereo-192000.dts` SHA-256: `acbfba905639d611929889a2632d9be16f607d9c506c13d3f3aa7a260468278b`
+- `dts-hd-stereo-192000.pcm` SHA-256: `7882cdf9ef7301457a5bcd797d02b4d1fe99ee78f4ce3b42add1e2bc3e62b4bc`
+- `dts-hd-smooth-48000.dts` SHA-256: `9f0b3849b55042f1d7627132bf4a12698e20dae611ab9526f3d01617986d731f`
+- `dts-hd-smooth-48000.pcm` SHA-256: `07b84c31dcc7450bcd8b732f9c9be43a34d20ce3f9fb1890395ced156177ba47`
+- `dts-hd-7.1-48000.mka` SHA-256: `49c6c00ffb2ba468ffbbab309bb164c76dbe1b85c0e5c628ff32b74ba2ca3cc2`
+- `dts-hd-7.1-48000.m4a` SHA-256: `0c387d4a733e236e06775367804ac9e26fabed36c0bd9ce9e9f723bc48b4f2bf`
+- `dts-hd-stereo-96000.mka` SHA-256: `b064161a3e701661fc825f125337dca1681f53604644a89f16cb083fc89c8c7b`
+- `dts-hd-stereo-96000.m4a` SHA-256: `5e61c68b5b1d06b86077cd76ec5bc70a3f5c990b92e0f4faca0ab0a20a79cb94`
+- `dts-hd-stereo-192000.mka` SHA-256: `d91be612001e0eb60ca70ac2164a36bb54121f26011fbcac92652a5d7a505b0f`
+- License: same as this repository.
+
 `dts-5.0-24000.dts` is a half-second 24 kHz five-channel DTS Core stream generated for this
 repository with FFmpeg 7.1.5 (`dca` encoder, 768 kbit/s). Its synthetic PCM16 inputs use 311,
 421, 523, 647, and 809 Hz sine waves at amplitudes 9,000, 9,000, 8,500, 8,000, and 7,500, in

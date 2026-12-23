@@ -20,8 +20,9 @@ private const FlacConfigId = fourCc('d'_u32, 'f'_u32, 'L'_u32, 'a'_u32)
 // QuickTime keeps the configuration of a sound in this box, below its sample entry.
 private const WaveId = fourCc('w'_u32, 'a'_u32, 'v'_u32, 'e'_u32)
 
-// The names of DTS streams that have a core.
-private const DtsCodecIds: [2] u32 = [
+// The names of DTS streams that have a core, and of lossless ones that can have none.
+private const DtsCodecIds: [3] u32 = [
+    fourCc('d'_u32, 't'_u32, 's'_u32, 'l'_u32),
     fourCc('d'_u32, 't'_u32, 's'_u32, 'c'_u32),
     fourCc('d'_u32, 't'_u32, 's'_u32, 'h'_u32)]
 
@@ -159,12 +160,13 @@ impl Track
         .channelCount = try source.readBigEndian!{u16}()
         .sampleBits   = try source.readBigEndian!{u16}()
         try source.skip(4)
+
+        // The field cannot hold a rate above 65,535 Hz. Writers put zero there, and the first packet has the rate.
         .sampleRate     = try source.readBigEndian!{u32}() >> 16
         .hasDescription = true
-        let statesRate = .codec == AlacAudioId or .codec == FlacAudioId or .isIsoPcm()
-        if not statesRate and (not .channelCount or not .sampleRate)
+        if .codec != AlacAudioId and .codec != FlacAudioId and not .channelCount
         {
-            fail InvalidFormatError{"MP4 audio track needs channels and a sample rate"}
+            fail InvalidFormatError{"MP4 audio track needs channels"}
         }
 
         // Other sound is left out, and the tracks beside it stay readable.
@@ -658,6 +660,11 @@ impl Track
     mtd tryOpenSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, result: *SoundFile, gapless: GaplessTag = {})->bool fail
     {
         var packets = try .describeSound(source)
+        if not .sampleRate
+        {
+            fail InvalidFormatError{"MP4 audio track needs a sample rate"}
+        }
+
         var options = PacketStreamOptions{speakerMask: .speakerMask,
                                           channelOrder: .channelOrder.toSlice(),
                                           hasUnmappedLayout: .isUnmapped}

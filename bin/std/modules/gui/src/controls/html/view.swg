@@ -860,7 +860,11 @@ internal impl HtmlView
         // while line breaking and percentage lengths still use the viewport.
         let viewport      = .viewportSize()
         let laidOutHeight = Math.max(.layout.documentHeight, viewport.y)
-        let height        = .embedded ? viewport.y : (.virtualSource and .virtualHeight > 0 ? .virtualHeight : laidOutHeight)
+
+        // Every extent lays the page out again, with and without its bar. The first window of a file
+        // gives the extent of the file at once, and not its own first.
+        let virtualHeight = not .virtualSource ? 0 : .virtualHeight > 0 ? .virtualHeight : .estimatedVirtualHeight(viewport.y)
+        let height        = .embedded ? viewport.y : virtualHeight > 0 ? virtualHeight : laidOutHeight
         let width         = .embedded ? viewport.x : Math.max(.layout.documentWidth, viewport.x)
 
         // Updating the extent already clamps the viewport. Reapplying its position would

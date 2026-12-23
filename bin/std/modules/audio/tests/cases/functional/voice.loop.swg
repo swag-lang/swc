@@ -88,7 +88,7 @@ private func requireLoopedSamples(voice: *Voice, whole: [..] const s16, first, c
     discard expect createNoSoundEngine()
     defer destroyEngine()
     for name in ["flac-stereo-44100.flac", "vorbis-stereo-44100.ogg", "opus-stereo-48000.opus", "aac-lc-stereo-44100.aac",
-                 "mp2-stereo-44100.mp2", "adpcm-ms-stereo-22050.wav", "wav-g711-alaw.wav"]
+                 "mp2-stereo-44100.mp2", "mp3-stereo-44100.mp3", "adpcm-ms-stereo-22050.wav", "wav-g711-alaw.wav"]
     {
         var sound  = expect SoundFile.load(audioGetTestFixturePath(name), preloadData: false)
         let whole  = expect audioDecodeSoundPcm16(ref sound)

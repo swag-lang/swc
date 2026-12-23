@@ -356,7 +356,7 @@ struct WaveformAxis
 
 impl WaveformAxis
 {
-    mtd fraction(seconds: f32)->f32 => .span > 0 ? (seconds - .start) / .span : 0
+    mtd fraction(seconds: f64)->f32 => .span > 0 ? cast(f32, (seconds - cast(f64, .start)) / cast(f64, .span)) : 0
     mtd seconds(fraction: f32)->f32 => .start + fraction * .span
 }
 
@@ -441,8 +441,12 @@ struct WaveformView
     inspection:       WaveformAxis       // A local time window, suspended while a scene supplies its own axis.
     detail:           WaveformDetail     // The bounded, decoded portion inside the current inspection.
     sourcePosition:   f32
-    loopStart:        f32 = -1     // Source seconds, negative without a loop start.
-    loopEnd:          f32 = -1     // Source seconds, negative while only the start is set.
+    loopStart:        f64 = -1              // Source seconds, negative without a loop start.
+    loopEnd:          f64 = -1              // Source seconds, negative while only the start is set.
+    marks:            Array!{WaveMark}      // Markers of the recording, by time.
+    loops:            Array!{WaveLoop}      // Loops of the file, whether or not one plays.
+    labels:           Array!{WaveLabel}     // Labels that the last paint had room for.
+    loopsArea:        Math.Rectangle        // Row on which the last paint drew the loops.
 }
 
 impl WaveformView
@@ -513,6 +517,18 @@ impl WaveformView
             {
                 menu.addItem(texts().cmd_ShowFullWaveform, WaveformAction.FullWaveform, .theme().icon(.ZoomOut, iconSize))
             }
+        }
+
+        if not .marks.isEmpty()
+        {
+            menu.addItem(texts().cmd_PreviousLandmark, SoundCommands.PreviousLandmark, .theme().icon(.ChevronLeft, iconSize))
+            menu.addItem(texts().cmd_NextLandmark, SoundCommands.NextLandmark, .theme().icon(.ChevronRight, iconSize))
+        }
+
+        if not .loops.isEmpty()
+        {
+            let label = .loopEnd > .loopStart ? texts().cmd_LoopClear : texts().cmd_PlayLoop
+            menu.addItem(label, SoundCommands.PlayLoop, .theme().icon(.RepeatAll, iconSize))
         }
 
         discard menu.doModal(at, autoDestroy: true)
@@ -747,7 +763,9 @@ private impl IWnd for WaveformView
         let font        = .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
         let ruler       = inspect and room.height >= font.height * 3 ? font.height + 5 : 0
         let thumbnail   = .panel?.thumbnail orelse false
-        let height      = .separateChannels or thumbnail ? room.height - ruler : Math.min(room.height - ruler, WaveHeight)
+        let rows        = .markRowsHeight(room.height - ruler)
+        let barsRoom    = room.height - ruler - rows.loops - rows.labels
+        let height      = .separateChannels or thumbnail ? barsRoom : Math.min(barsRoom, WaveHeight)
         let bars        = Math.Rectangle{room.x, room.y, room.width, height}
         let count       = .barCount()
         let stride      = inspect ? room.width / cast(f32, count) : BarWidth + BarGap
@@ -858,6 +876,13 @@ private impl IWnd for WaveformView
             }
         }
 
+        .loopsArea = {bars.x, bars.bottom(), bars.width, rows.loops}
+        if rows.loops > 0
+        {
+            .paintLoops(painter, bars)
+        }
+
+        .paintMarks(painter, bars, rows.loops, rows.labels)
         if ruler > 0
         {
             let format = showDetail or axis.span < 0.001 ? "%{f6} s" : "%{f3} s"
@@ -869,7 +894,7 @@ private impl IWnd for WaveformView
             let startW = Painter.measureString(start, font).width
             let endW   = Painter.measureString(end, font).width
             let spanW  = Painter.measureString(span, font).width
-            let y      = bars.bottom() + 5
+            let y      = bars.bottom() + rows.loops + rows.labels + 5
             if room.width >= startW + endW + 8
             {
                 painter.drawString(room.x, y, start, font, colors.softText)
@@ -883,7 +908,7 @@ private impl IWnd for WaveformView
         }
     }
 
-    // A click on the wave plays from the place it chose.
+    // A click on the wave plays from the place it chose, or from the marker or the loop under it.
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
         if evt.kind == .Pressed and
@@ -901,8 +926,13 @@ private impl IWnd for WaveformView
             return
         }
 
-        let x        = .surfaceToLocal(evt.surfacePos).x
-        let fraction = Math.clamp(x / Math.max(.clientRect().width, 1), 0, 1)
+        let position = .surfaceToLocal(evt.surfacePos)
+        if .chooseMark(position)
+        {
+            return
+        }
+
+        let fraction = Math.clamp(position.x / Math.max(.clientRect().width, 1), 0, 1)
         .panel.jumpTo(.axis().seconds(fraction))
     }
 }
@@ -917,6 +947,7 @@ struct SoundOpenResult
     coverImage:      Image
     landmarks:       Array!{Landmark}
     landmarkWarning: bool
+    marks:           FileMarks
     movie:           MovieSound
 }
 
@@ -981,10 +1012,11 @@ struct Panel
     muted:             bool
     volume:            f32 = 1
     playbackRate:      f64 = 1      // Source seconds played per second; the pitch follows it.
-    loopStart:         f32 = -1     // Second the looped passage starts at, negative without one.
-    loopEnd:           f32 = -1     // Second it ends at, negative while only its start is set.
+    loopStart:         f64 = -1     // Second the looped passage starts at, negative without one.
+    loopEnd:           f64 = -1     // Second it ends at, negative while only its start is set.
 
-    landmarks:          Array!{Landmark}     // Read-only sidecar cues and markers made in this panel.
+    landmarks:          Array!{Landmark}     // Read-only file markers and sidecar cues, then markers made in this panel.
+    marks:              FileMarks            // Loops of the file, and what was left out of its marks.
     landmarkWarning:    bool                 // A sidecar cue was malformed or outside this recording.
     sessionMarkerCount: u32                  // Number used to name temporary markers in this session.
     backHistory:        Array!{f32}          // Bounded session-only seek destinations before the current one.
@@ -1042,9 +1074,13 @@ impl Panel
         .coverImage      = #move opened.coverImage
         .landmarks       = #move opened.landmarks
         .landmarkWarning = opened.landmarkWarning
+        .marks           = #move opened.marks
         .movie           = #move opened.movie
         .duration        = .sound.durationInSeconds()
         .validateSidecarLandmarks()
+        .marks.landmarks.add(.landmarks.toSlice())
+        .landmarks = #move .marks.landmarks
+        .refreshMarks()
         if .coverImage.isValid() and not .thumbnail
         {
             .cover      = .app().renderer.addImage(.coverImage)
@@ -1104,12 +1140,23 @@ impl Panel
 
         if .loopEnd > .loopStart and .loopStart >= 0
         {
-            .details = Format.toString("% · %", .details, Format.toString(texts().ui_Loop, Viewer.timeText(.loopStart), Viewer.timeText(.loopEnd)))
+            .details = Format.toString("% · %", .details, .loopText())
         }
 
         if not .landmarks.isEmpty()
         {
-            .details = Format.toString("% · %", .details, Format.toString(texts().ui_Landmarks, .landmarks.count))
+            let count = .landmarks.count
+            .details = Format.toString("% · %", .details, count == 1 ? String.from(texts().ui_OneLandmark) : Format.toString(texts().ui_Landmarks, count))
+        }
+
+        if .marks.isDamaged
+        {
+            .details = Format.toString("% · %", .details, texts().ui_DamagedMarkers)
+        }
+
+        if .marks.hasOmitted
+        {
+            .details = Format.toString("% · %", .details, texts().ui_OmittedMarkers)
         }
 
         if .landmarkWarning
@@ -1612,6 +1659,7 @@ impl Panel
             catch result.setFrequencyRatio(cast(f32, .playbackRate))
         }
 
+        .holdLoop(result)
         return result
     }
 
@@ -1716,7 +1764,7 @@ impl Panel
         .waveform.duration = duration
         .silentClock.restart()
         .timeline.setBounds(0, duration, Math.min(0.01_f32, duration / 100))
-        if .loopStart >= duration or .loopEnd > duration
+        if .loopStart >= cast(f64, duration) or .loopEnd > cast(f64, duration)
         {
             .clearLoop()
         }
@@ -1838,10 +1886,10 @@ impl Panel
     mtd validateSidecarLandmarks()
     {
         var accepted: Array!{Landmark}
-        var previous = -1_f32
+        var previous = -1_f64
         for ref mark in .landmarks where mark.source == .Sidecar
         {
-            if mark.seconds > .duration or mark.seconds < previous
+            if .frameAt(mark.seconds) > .sound.sampleFrameCount() or mark.seconds < previous
             {
                 .landmarkWarning = true
                 continue
@@ -1856,60 +1904,15 @@ impl Panel
 
     mtd addSessionMarker()
     {
-        let seconds = Math.clamp(.playbackPosition(), 0, .duration)
+        let seconds = .secondsAt(Math.min(.playbackFrame(), .sound.sampleFrameCount()))
         for ref mark in .landmarks where mark.source == .Session and Math.abs(mark.seconds - seconds) < 0.25
         {
             return
         }
 
         .sessionMarkerCount += 1
-        .landmarks.add(Landmark{seconds, Format.toString(texts().word_Marker, .sessionMarkerCount), .Session})
-    }
-
-    mtd seekLandmark(index: u64)
-    {
-        if index < .landmarks.count
-        {
-            .jumpTo(.landmarks[index].seconds)
-        }
-    }
-
-    mtd seekPreviousLandmark()
-    {
-        var target = Swag.U64.Max
-        var latest = -1_f32
-        for mark, index in .landmarks where mark.seconds < .playbackPosition() - 0.05
-        {
-            if mark.seconds > latest
-            {
-                latest = mark.seconds
-                target = index
-            }
-        }
-
-        if target != Swag.U64.Max
-        {
-            .seekLandmark(target)
-        }
-    }
-
-    mtd seekNextLandmark()
-    {
-        var target   = Swag.U64.Max
-        var earliest = Swag.F32.Max
-        for mark, index in .landmarks where mark.seconds > .playbackPosition() + 0.05
-        {
-            if mark.seconds < earliest
-            {
-                earliest = mark.seconds
-                target   = index
-            }
-        }
-
-        if target != Swag.U64.Max
-        {
-            .seekLandmark(target)
-        }
+        .landmarks.add(Landmark{seconds: seconds, label: Format.toString(texts().word_Marker, .sessionMarkerCount), source: .Session})
+        .refreshMarks()
     }
 
     // Validates a direct-time prompt against the captured playback position and recording length.
@@ -2060,8 +2063,8 @@ impl Panel
     // Gives the lens the transport and the sound of the recording.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
-        entries.addPositionCommand("scope.sound.goToLandmark",
-                                   Sound.texts().cmd_NextLandmark,
+        entries.addPositionCommand(SoundCommands.GoToLandmark,
+                                   Sound.texts().cmd_GoToLandmark,
                                    .GoTo,
                                    func|view = me|(position)
                                    {
@@ -2136,14 +2139,11 @@ impl Panel
 
         entries.add(strings.cmd_NavigationBack, .GoTo, func|view = me|() { view.navigateBack() }, disabled: .backHistory.isEmpty(), bindId: "scope.sound.navigationBack")
         entries.add(strings.cmd_NavigationForward, .GoTo, func|view = me|() { view.navigateForward() }, disabled: .forwardHistory.isEmpty(), bindId: "scope.sound.navigationForward")
-        entries.add(strings.cmd_PreviousLandmark, .GoTo, func|view = me|() { view.seekPreviousLandmark() }, disabled: .landmarks.isEmpty(), bindId: "scope.sound.previousLandmark")
-        entries.add(strings.cmd_NextLandmark, .GoTo, func|view = me|() { view.seekNextLandmark() }, disabled: .landmarks.isEmpty(), bindId: "scope.sound.nextLandmark")
+        entries.add(strings.cmd_PreviousLandmark, .ChevronLeft, func|view = me|() { view.seekPreviousLandmark() }, disabled: .landmarks.isEmpty(), defaultKey: {modifiers: .None, key: .PageUp}, bindId: SoundCommands.PreviousLandmark)
+        entries.add(strings.cmd_NextLandmark, .ChevronRight, func|view = me|() { view.seekNextLandmark() }, disabled: .landmarks.isEmpty(), defaultKey: {modifiers: .None, key: .PageDown}, bindId: SoundCommands.NextLandmark)
         entries.add(strings.cmd_AddMarker, .GoTo, func|view = me|() { view.addSessionMarker() }, disabled: not ready, bindId: "scope.sound.addMarker")
-        for ref mark, index in .landmarks
-        {
-            let title = Format.toString("% · % · %", mark.label, Viewer.timeText(mark.seconds), landmarkSourceText(mark.source))
-            entries.addOptionInvocation("scope.sound.goToLandmark", "position", Format.toString("%", index + 1), title, .GoTo)
-        }
+        .describeLandmarks(entries)
+        .describeLoops(entries, ready)
 
         entries.add(texts.cmd_Mute, .VolumeMute, func|view = me|() { view.setMuted(not view.muted) }, checked: .muted, disabled: not .volumeControl.muteButton.isEnabled(), defaultKey: {modifiers: .None, key: .M}, bindId: "scope.sound.mute")
         entries.add(strings.cmd_VolumeUp, .Volume, func|view = me|() { view.stepVolume(1) }, disabled: not .volumeControl.canStep(1), defaultKey: {key: .Up}, bindId: "scope.sound.volumeUp")
@@ -2182,7 +2182,7 @@ impl Panel
         entries.add(strings.cmd_LoopEnd, .RepeatAll, func|view = me|() { view.setLoopEnd() }, disabled: not ready, defaultKey: {modifiers: .None, key: .Oem6}, bindId: "scope.sound.loopEnd")
         if .loopStart >= 0
         {
-            entries.add(strings.cmd_LoopClear, .RepeatAll, func|view = me|() { view.clearLoop() }, bindId: "scope.sound.loopClear")
+            entries.add(strings.cmd_LoopClear, .RepeatAll, func|view = me|() { view.clearLoop() }, bindId: SoundCommands.LoopClear)
         }
     }
 
@@ -2220,7 +2220,7 @@ impl Panel
             return
         }
 
-        .loopStart = .playbackPosition()
+        .loopStart = .secondsAt(.playbackFrame())
         if .loopEnd <= .loopStart
         {
             .loopEnd = -1
@@ -2238,7 +2238,7 @@ impl Panel
             return
         }
 
-        let position = .playbackPosition()
+        let position = .secondsAt(.playbackFrame())
         let start    = .loopStart >= 0 ? .loopStart : 0
         if position <= start
         {
@@ -2258,9 +2258,14 @@ impl Panel
         .refreshLoop()
     }
 
-    // Shows the looped passage on the wave and in the summary.
+    // Gives the voice the looped passage, and shows it on the wave and in the summary.
     mtd refreshLoop()
     {
+        if .voice
+        {
+            .holdLoop(.voice)
+        }
+
         .waveform.loopStart = .loopStart
         .waveform.loopEnd   = .loopEnd
         .waveform.invalidate()
@@ -2269,14 +2274,23 @@ impl Panel
 
     // Plays a looped passage again from its start once playback has reached its end; reports
     // whether it did.
+    //
+    // The voice repeats the passage by itself. This brings back a playback that a seek put past the
+    // end, and one that only follows the clock of a scene.
     mtd followLoop()->bool
     {
-        if .loopStart < 0 or .loopEnd <= .loopStart or .elapsed < .loopEnd
+        let frames = .loopFrames()
+        let ended  = .sceneSilent and .elapsed >= .duration
+        if not frames.end or .playbackFrame() < frames.end and not ended
         {
             return false
         }
 
-        .seekSeconds(.loopStart)
+        if .sceneSilent or not .seekVoiceFrame(frames.start, .elapsed, cast(f32, .loopStart), remember: false)
+        {
+            .seekSeconds(cast(f32, .loopStart), remember: false)
+        }
+
         return true
     }
 
@@ -2555,7 +2569,7 @@ impl IWnd for Panel
             return
         }
 
-        if .elapsed >= .duration
+        if .elapsed >= .duration and not .repeats()
         {
             if .sceneManaged
             {
@@ -2685,6 +2699,9 @@ impl IWnd for Panel
         case .Up:                     .sendCommandEvent("scope.sound.volumeUp")
         case .Down:                   .sendCommandEvent("scope.sound.volumeDown")
         case .Home:                   .sendCommandEvent("scope.sound.goToBeginning")
+        case .PageUp:                 .sendCommandEvent(SoundCommands.PreviousLandmark)
+        case .PageDown:               .sendCommandEvent(SoundCommands.NextLandmark)
+        case .L:                      .sendCommandEvent(SoundCommands.PlayLoop)
         case .Oem4:                   .sendCommandEvent("scope.sound.loopStart")
         case .Oem6:                   .sendCommandEvent("scope.sound.loopEnd")
         case .MediaStop:              .sendCommandEvent("scope.sound.stop")
@@ -2936,6 +2953,7 @@ impl Panel
                 opened.fileVersion = after
             }
 
+            opened.marks = FileMarks.read(view.openFileName, opened.sound.sampleRateHz(), opened.sound.sampleFrameCount())
             return opened
         },
                                result.taskNotifier(ref result.openTask))
@@ -3025,6 +3043,7 @@ impl Panel
 
         if .openFinished
         {
+            .describeLoopFrames(sheet)
             let strings = texts()
             describeSoundComments(sheet, .tags.oggComments.toSlice(), .tags.skippedOggComments, strings.ui_OggSourceComments, strings.ui_OggCommentsOmitted)
             describeSoundComments(sheet, .tags.flacComments.toSlice(), .tags.skippedFlacComments, strings.ui_FlacSourceComments, strings.ui_FlacCommentsOmitted)
@@ -3057,6 +3076,7 @@ func createViewer(host: Viewer.Host)
     host.attachView(view)
     host.setDetails(view.details)
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
+    host.setCommandSource(func|view|(catalog, label) fail { try view.registerViewCommands(catalog, label) })
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
 
     with var lifecycle: Viewer.LifecycleApi

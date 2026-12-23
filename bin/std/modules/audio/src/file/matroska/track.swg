@@ -522,18 +522,24 @@ impl Track
     // sound from before it is not heard.
     mtd const openSound(path: string, bytes: [..] const u8, origin: s64)->SoundFile fail
     {
-        var timelineStart = cast(f64, .audioStart - origin) / 1_000_000_000.0
+        // The time of a block does not count the codec delay, which comes on top of the time before the first
+        // picture. A block that states a time before the segment can already count it.
+        const Second = 1_000_000_000.0
+        let rate      = .decodedSampleRate()
+        let isEarly   = .audioStart < 0
+        let beforeAll = isEarly ? Math.ceil(cast(f64, -.audioStart) * rate / Second) : 0.0
+        let skipped   = Math.ceil(cast(f64, origin - Math.max(.audioStart, 0)) * rate / Second)
+        let delay     = cast(f64, try .leadingTrimFrames())
+        let unheard   = Math.max(delay, beforeAll) + skipped
+
+        var timelineStart = cast(f64, .audioStart - origin) / Second
         var leadingTrim   = 0_u64
-        if timelineStart <= 0
+        if unheard < 0
         {
-            // The codec delay comes on top of the time before the first picture. A block that states
-            // a time before the segment can already count it.
-            const Second = 1_000_000_000.0
-            let rate      = .decodedSampleRate()
-            let isEarly   = .audioStart < 0
-            let beforeAll = isEarly ? Math.ceil(cast(f64, -.audioStart) * rate / Second) : 0.0
-            let skipped   = Math.ceil(cast(f64, origin - Math.max(.audioStart, 0)) * rate / Second)
-            let unheard   = Math.max(cast(f64, try .leadingTrimFrames()), beforeAll) + skipped
+            timelineStart -= delay / rate
+        }
+        else
+        {
             if unheard > cast(f64, Swag.U32.Max)
             {
                 fail UnsupportedFormatError{"Matroska audio lead-in exceeds the supported trim range"}
@@ -550,10 +556,13 @@ impl Track
         let first    = .audioPackets[0]
         let packet   = try .restoreSound(bytes[first.sourceOffset until first.sourceOffset + first.byteSize])
         let header   = packet.toSlice()[until Math.min(packet.count, ElementaryFrameHeaderBytes)]
+
+        // The first frame of a layered packet can have fewer speakers than the track has channels.
+        let speakers = packetSpeakerMask(encoding, header)
         with var options: PacketStreamOptions
         {
             .leadingTrimFrames    = leadingTrim
-            .speakerMask          = packetSpeakerMask(encoding, header)
+            .speakerMask          = Swag.countOnes(speakers) == me.channels ? speakers : 0
             .timelineStartSeconds = timelineStart
             .displayName          = me.name.toString()
             .language             = me.language.toString()

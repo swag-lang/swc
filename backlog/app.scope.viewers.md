@@ -563,7 +563,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Comic book | `.cbz` | natural-order single image pages, page jump, ComicInfo reading-direction default and revision-checked resume | spreads, continuous scroll and bookmarks | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |
 | RTF | `.rtf` | sheets with running texts, tables, lists, notes, comments and PNG/JPEG pictures | columns, positioned frames and drawn shapes | [app.scope.rtf.003](app.scope.rtf.md) |
 | Mail | `.eml` `.emlx` `.msg` `.oft` `.tnef` `winmail.dat` | `.eml` and `.emlx` open as text with a Binary envelope and attachment report; Outlook messages and TNEF open in Binary with the same groups | attachment preview, HTML and RTF bodies, extended DIFAT messages | [app.scope.viewers.022](app.scope.viewers.md) |
-| Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, bounded PNG/JPEG outputs and direct Markdown attachments, flat saved tables, heading outline | cell search, metadata, complex saved tables and reference-style attachments | [app.scope.notebook.001](app.scope.notebook.md), [app.scope.notebook.003](app.scope.notebook.md) |
+| Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, bounded PNG/JPEG outputs and direct Markdown attachments, flat saved tables, heading outline, search of cells and outputs | metadata, complex saved tables and reference-style attachments | [app.scope.notebook.001](app.scope.notebook.md), [app.scope.notebook.003](app.scope.notebook.md) |
 | reStructuredText, AsciiDoc | `.rst` `.adoc` | text | — | — |
 
 #### Images

@@ -4,14 +4,15 @@ The read-only reader for Jupyter notebooks and their stored outputs.
 
 Reference product: Jupyter notebook format. It is feature evidence for this viewer, not a code or runtime dependency.
 
-### app.scope.notebook.001 — Search and navigate notebook cells and outputs independently
+### app.scope.notebook.001 — Address and collapse notebook cells and outputs independently
 
 - Evidence: the reader creates one Markdown document from the parsed notebook. Its outline
   addresses rendered headings, and each cell source and output is truncated at 64 KiB for
-  rendering. The parser caps complete input at 256 MiB. There is no cell/output search or
+  rendering. The parser caps complete input at 256 MiB. Shared search reads the rendered text, so
+  a match names a block of that text and the bytes past the cut are not searched. There is no
   independently collapsible source and output area.
 - Next: give each cell and output a stable address, preferring valid authored cell IDs, and
-  connect a bounded source/output search to those addresses.
+  resolve a search match to those addresses.
 - Done when: readers can reveal a hit by cell and output, collapse or expand those regions,
   restore the selected cell and see when unrendered or unindexed bytes remain. Raw and future
   cell kinds retain an inert source view.

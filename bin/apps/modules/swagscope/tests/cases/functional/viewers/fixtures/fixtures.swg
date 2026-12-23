@@ -183,6 +183,8 @@ private struct Fixture
         Fixture{"pptx/sample.pptx", "pptx"},
         Fixture{"ppsx/sample.ppsx", "pptx"},
         Fixture{"pptm/macros.pptm", "pptx"},
+        Fixture{"docm/macros.docm", "docx"},
+        Fixture{"xlsm/macros.xlsm", "xlsx"},
         Fixture{"odt/sample.odt", "odt"},
         Fixture{"odt/legacy-manifest.odt", "odt"},
         Fixture{"odt/christmas-carol.odt", "odt"},

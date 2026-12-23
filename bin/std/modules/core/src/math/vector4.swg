@@ -260,11 +260,7 @@ impl Vector4
     //
     // The length must not be near zero, which is asserted. Use
     // [[Core.Math.Vector4.normalizeOrZero]] when it can be.
-    mtd normalize()
-    {
-        Swag.assert(not Math.isZeroEpsilon(.length()))
-        deref me = normalizedVector4(me)
-    }
+    mtd normalize() { deref me = .normalized() }
 
     // Returns this vector scaled to unit length.
     //
@@ -277,38 +273,15 @@ impl Vector4
     }
 
     // Scales this vector to the length `newLength`, or sets it to zero when its length is near zero.
-    mtd setLengthOrZero(newLength: f32)
-    {
-        .normalizeOrZero()
-        .x *= newLength
-        .y *= newLength
-        .z *= newLength
-        .w *= newLength
-    }
+    mtd setLengthOrZero(newLength: f32) { deref me = .normalizedOrZero() * newLength }
 
     // Scales this vector to the length `newLength`, keeping its direction.
     //
     // The current length must not be near zero, which is asserted.
-    mtd setLength(newLength: f32)
-    {
-        .normalize()
-        .x *= newLength
-        .y *= newLength
-        .z *= newLength
-        .w *= newLength
-    }
+    mtd setLength(newLength: f32) { deref me = .normalized() * newLength }
 
     // Scales this vector to unit length in place, or sets it to zero when its length is near zero.
-    mtd normalizeOrZero()
-    {
-        if Math.isZeroEpsilon(.length())
-        {
-            .x, .y, .z, .w = 0
-            return
-        }
-
-        deref me = normalizedVector4(me)
-    }
+    mtd normalizeOrZero() { deref me = .normalizedOrZero() }
 
     // Returns this vector scaled to unit length, or the zero vector when its length is near zero.
     mtd const normalizedOrZero()->Vector4
@@ -372,20 +345,7 @@ impl Vector4
             return Swag.F32.NaN
         }
 
-        // Rounding can push the ratio for nearly parallel vectors just past 1 in magnitude,
-        // outside the domain of acos. The comparisons leave a NaN untouched.
-        let cosine = normalizedVector4(me).dot(normalizedVector4(other))
-        if cosine > 1
-        {
-            return 1
-        }
-
-        if cosine < -1
-        {
-            return -1
-        }
-
-        return cosine
+        return boundedCosine(normalizedVector4(me).dot(normalizedVector4(other)))
     }
 
     // Returns the unsigned angle between this vector and `other`, in radians within [0, π].
@@ -416,13 +376,7 @@ impl Vector4
     }
 
     // Clamps every component in place between the matching components of `min` and `max`.
-    mtd clamp(min, max: Vector4)
-    {
-        .x = Math.clamp(.x, min.x, max.x)
-        .y = Math.clamp(.y, min.y, max.y)
-        .z = Math.clamp(.z, min.z, max.z)
-        .w = Math.clamp(.w, min.w, max.w)
-    }
+    mtd clamp(min, max: Vector4) { deref me = .clamped(min, max) }
 
     // Returns this vector with every component clamped between the matching components of `min` and `max`.
     mtd const clamped(min, max: Vector4)->Vector4
@@ -437,62 +391,23 @@ impl Vector4
     // Scales this vector in place so that its length lies between `minLength` and `maxLength`.
     //
     // The direction is kept, so a vector shorter than `minLength` must not be zero, which is asserted.
-    mtd clampLength(minLength, maxLength: f32)
-    {
-        let len = .length()
-        if len < minLength
-        {
-            .setLength(minLength)
-        }
-        else if len > maxLength
-        {
-            .setLength(maxLength)
-        }
-    }
+    mtd clampLength(minLength, maxLength: f32) { deref me = .clampedLength(minLength, maxLength) }
 
     // Returns this vector scaled so that its length lies between `minLength` and `maxLength`.
     //
     // The direction is kept, so a vector shorter than `minLength` must not be zero, which is asserted.
-    mtd const clampedLength(minLength, maxLength: f32)->Vector4
-    {
-        let len = .length()
-        if len < minLength
-        {
-            return .normalized() * minLength
-        }
-        else if len > maxLength
-        {
-            return .normalized() * maxLength
-        }
-
-        return me
-    }
+    mtd const clampedLength(minLength, maxLength: f32)->Vector4 => clampedVectorLength(deref me, minLength, maxLength)
 
     // Returns this vector with the absolute value of every component.
     mtd const absolute()->Vector4 => Vector4{Math.abs(.x), Math.abs(.y), Math.abs(.z), Math.abs(.w)}
 
     // Replaces every component with its absolute value.
-    mtd makeAbsolute()
-    {
-        .x = Math.abs(.x)
-        .y = Math.abs(.y)
-        .z = Math.abs(.z)
-        .w = Math.abs(.w)
-    }
+    mtd makeAbsolute() { deref me = .absolute() }
 
     // Returns the projection of this vector onto the direction of `other`.
     //
     // The result is the zero vector when `other` is near zero.
-    mtd const projectedOnto(other: Vector4)->Vector4
-    {
-        let direction = other.normalizedOrZero()
-        if direction.isZero()
-        {
-            return Zero
-        }
-
-        return direction * .dot(direction)
-    }
+    mtd const projectedOnto(other: Vector4)->Vector4 => projectedVector(deref me, other)
 
     // Returns this vector reflected off a surface whose normal is `normal`.
     //
@@ -517,45 +432,13 @@ impl Vector4
     //
     // A negative `maxDistance` moves away from `target`. If the two vectors already match, there
     // is no movement.
-    mtd moveTowards(target: Vector4, maxDistance: f32)
-    {
-        let dir  = target - me
-        let dist = dir.length()
-        if dist == 0
-        {
-            return
-        }
-
-        if dist <= maxDistance
-        {
-            deref me = target
-        }
-        else
-        {
-            deref me += dir * (maxDistance / dist)
-        }
-    }
+    mtd moveTowards(target: Vector4, maxDistance: f32) { deref me = .movedTowards(target, maxDistance) }
 
     // Returns this vector moved toward `target` by at most `maxDistance`.
     //
     // A negative `maxDistance` moves away from `target`. If the two vectors already match, the
     // result is unchanged.
-    mtd const movedTowards(target: Vector4, maxDistance: f32)->Vector4
-    {
-        let dir  = target - me
-        let dist = dir.length()
-        if dist == 0
-        {
-            return deref me
-        }
-
-        if dist <= maxDistance
-        {
-            return target
-        }
-
-        return deref me + (dir * (maxDistance / dist))
-    }
+    mtd const movedTowards(target: Vector4, maxDistance: f32)->Vector4 => vectorMovedTowards(deref me, target, maxDistance)
 
     // Returns `current` moved toward `target` along a critically damped spring over `deltaTime`.
     //

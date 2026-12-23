@@ -159,7 +159,7 @@ private func readScalar(reader: *Aac.BitReader, parameter, escapeBits: u32)->u32
 }
 
 #[Swag.Inline]
-private func log2(value: u32)->u32 => value ? 31 - cast(u32, Swag.leadingZeros(value)) : 0
+private func log2(value: u32)->u32 => value ? Math.bitWidth(value) - 1 : 0
 
 // Keeps the low `bits` bits of a wrapped sum as a signed sample.
 #[Swag.Inline]

@@ -33,6 +33,7 @@ struct LensEntries
     invoke:           maybe func||([..] const string)
     positionInvoke:   maybe func||(string)
     argumentHelp:     String
+    argumentType:     maybe typeinfo     // Struct the named command parses its tokens into, whose options the console explains.
     argumentRequired: bool
     theme:            *Theme
     section:          maybe *Lens.Section
@@ -83,6 +84,7 @@ impl LensEntries
         state.disabled         = .resolved.disabled
         state.help             = .resolved.about
         state.argumentHelp     = .argumentHelp
+        state.argumentType     = .argumentType
         state.argumentRequired = .argumentRequired
         if .resolved.checked or .resolved.checkable
         {
@@ -158,10 +160,20 @@ impl LensEntries
     // cannot be chosen. Returns `null` when the query answers neither the row nor the viewer.
     // A stable `bindId` identifies the GUI command and `defaultKey` records its chord.
     // Set `answered` when the viewer has already resolved the query, as for a typed position.
-    // `help` describes what a named command does.
+    // `help` describes what a named command does. Without `listed`, the command keeps its name and
+    // its key but shows in the console alone, because a command of the window already offers it.
     #[Swag.Discardable]
-    mtd add(title: string, icon: ThemeIcons, run: func||(), checked = false, disabled = false, shortcut: string = "", defaultKey: KeyShortcut = {}, bindId: WndId = "", answered = false, help: string = "")->maybe *Lens.Entry
+    mtd add(title: string, icon: ThemeIcons, run: func||(), checked = false, disabled = false, shortcut: string = "", defaultKey: KeyShortcut = {}, bindId: WndId = "", answered = false, help: string = "", listed = true)->maybe *Lens.Entry
     {
+        if not listed and
+           .prefix != .Action and
+           not .requestedId.count and
+           not .collectingShortcuts and
+           not .collectingCommands
+        {
+            return null
+        }
+
         var entry: maybe *Lens.Entry
         if .requestedId.count
         {
@@ -176,7 +188,7 @@ impl LensEntries
         }
         else
         {
-            entry = .matchEntry(title, answered)
+            entry = .matchEntry(title, answered, bindId)
         }
 
         if not entry
@@ -220,12 +232,13 @@ impl LensEntries
 
     // Registers a command that accepts a value from a caller or a contextual result.
     // The handler interprets an empty argument as an invocation from the command catalog.
-    internal mtd addArgumentCommand(id: WndId, title: string, icon: ThemeIcons, run: func||([..] const string), disabled = false, defaultKey: KeyShortcut = {}, list = true, argumentHelp: string = "")
+    internal mtd addArgumentCommand(id: WndId, title: string, icon: ThemeIcons, run: func||([..] const string), disabled = false, defaultKey: KeyShortcut = {}, list = true, argumentHelp: string = "", argumentType: maybe typeinfo = null)
     {
         if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
         {
             .invoke           = run
             .argumentHelp     = argumentHelp
+            .argumentType     = argumentType
             .argumentRequired = not list
         }
     }
@@ -236,6 +249,7 @@ impl LensEntries
         {
             .positionInvoke = run
             .argumentHelp   = "Use --position with the position format of the current viewer."
+            .argumentType   = PositionOptions
         }
     }
 
@@ -258,7 +272,7 @@ impl LensEntries
 
         if (list or .collectingCommands) and .prefix != .Line
         {
-            if let entry = .matchEntry(title, answered: false)
+            if let entry = .matchEntry(title, answered: false, id: id)
             {
                 entry.target               = .commandTarget
                 entry.bindId               = id
@@ -286,7 +300,7 @@ impl LensEntries
             return null
         }
 
-        if let entry = .matchEntry(title, answered)
+        if let entry = .matchEntry(title, answered, id)
         {
             entry.id     = id
             entry.target = .commandTarget
@@ -329,7 +343,7 @@ impl LensEntries
             return
         }
 
-        if let entry = .matchEntry(title, answered: false)
+        if let entry = .matchEntry(title, answered: false, id: id)
         {
             entry.glyph  = state.icon
             entry.target = target
@@ -353,11 +367,19 @@ impl LensEntries
         }
     }
 
-    private mtd matchEntry(title: string, answered: bool)->maybe *Lens.Entry
+    private mtd matchEntry(title: string, answered: bool, id: string = "")->maybe *Lens.Entry
     {
         // The row takes the answer of its title along, so the lens does not match it again.
         let results = unwrap .results
         var found   = Lens.match(results.folded, title)
+
+        // The console finds a command by its stable name as well.
+        if not found.matched and .prefix == .Action and id.count
+        {
+            found = Lens.match(results.folded, id)
+            found.spans.clear()
+        }
+
         if not answered and not .labelAnswers and not found.matched
         {
             return null

@@ -167,6 +167,39 @@ private func dolbyRequireDecodeFormatError(path: string, encoding: SoundFileEnco
     Swag.require(Errors.message(error.value()) == expectedMessage)
 }
 
+// A stereo frame whose first block opens a coupling strategy, up to the flag that picks enhanced coupling.
+private func eac3TestEnhancedCouplingFrame()->Array!{u8}
+{
+    var frame: Array!{u8}
+    var bits = 0_u64
+    ac3TestAppendBits(ref frame, ref bits, 0x0B77, 16)     // Sync word.
+    ac3TestAppendBits(ref frame, ref bits, 0, 2)           // Independent substream.
+    ac3TestAppendBits(ref frame, ref bits, 0, 3)           // Substream id.
+    ac3TestAppendBits(ref frame, ref bits, 255, 11)        // 512-byte frame.
+    ac3TestAppendBits(ref frame, ref bits, 0, 2)           // 48 kHz.
+    ac3TestAppendBits(ref frame, ref bits, 3, 2)           // Six blocks.
+    ac3TestAppendBits(ref frame, ref bits, 2, 3)           // Stereo.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)           // No LFE.
+    ac3TestAppendBits(ref frame, ref bits, 16, 5)          // E-AC-3 bit-stream id.
+    ac3TestAppendBits(ref frame, ref bits, 0, 5)           // Dialnorm.
+    ac3TestAppendBits(ref frame, ref bits, 0, 4)           // No compression, mixing, information or additional data.
+    ac3TestAppendBits(ref frame, ref bits, 0, 12)          // Audio-frame flags.
+    ac3TestAppendBits(ref frame, ref bits, 1, 1)           // The first block couples its channels.
+    ac3TestAppendBits(ref frame, ref bits, 0, 5)           // The others keep its strategy.
+    ac3TestAppendBits(ref frame, ref bits, 0, 25)          // Exponent strategies.
+    ac3TestAppendBits(ref frame, ref bits, 0, 10)          // SNR offsets.
+    ac3TestAppendBits(ref frame, ref bits, 0, 1)           // No block start information.
+    ac3TestAppendBits(ref frame, ref bits, 0, 2)           // No dynamic range word or spectral extension.
+    ac3TestAppendBits(ref frame, ref bits, 1, 1)           // Enhanced coupling.
+
+    while frame.count < 512
+    {
+        frame.add(0)
+    }
+
+    return frame
+}
+
 private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->Array!{u8}
 {
     var frame: Array!{u8}
@@ -286,7 +319,22 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
                                   "Dolby delta allocation segment exceeds the channel bands")
 }
 
-// Elementary stream indexing rejects trailing bytes and midstream shape changes for both codecs.
+// Loads `whole` followed by the start of another frame, which is left out of the sound.
+private func dolbyRequireCutTail(path: String, whole, tail: [..] const u8)
+{
+    expect File.writeAllBytes(path, whole)
+    let reference = expect SoundFile.load(path)
+
+    var bytes: Array!{u8}
+    bytes.add(whole)
+    bytes.add(tail)
+    expect File.writeAllBytes(path, bytes.toSlice())
+    let sound = expect SoundFile.load(path)
+    Swag.require(sound.isIncomplete() and not reference.isIncomplete())
+    Swag.require(sound.packetCount() == reference.packetCount())
+}
+
+// Elementary stream indexing leaves a cut frame out and rejects midstream shape changes for both codecs.
 #test
 {
     let sourcePath = audioGetTestFixturePath("ac3-5.1-48000.ac3")
@@ -294,14 +342,9 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     defer discard catch File.delete(testPath)
     let fixture = expect File.readAllBytes(sourcePath)
 
-    var partialHeader = fixture
-    partialHeader.add([0x0B_u8, 0x77, 0])
-    dolbyRequireInvalidFile(testPath, partialHeader.toSlice())
-
-    var truncatedFrame = fixture
     let frame = ac3TestFrameWithBandwidth(0, 1, false)
-    truncatedFrame.add(Swag.makeSlice(ref frame[0], 8))
-    dolbyRequireInvalidFile(testPath, truncatedFrame.toSlice())
+    dolbyRequireCutTail(testPath, fixture.toSlice(), [0x0B_u8, 0x77, 0])
+    dolbyRequireCutTail(testPath, fixture.toSlice(), Swag.makeSlice(ref frame[0], 8))
 
     var changedShape = fixture
     let packets      = expect ac3TestPackets(sourcePath)
@@ -316,14 +359,9 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     defer discard catch File.delete(testPath)
     let fixture = expect File.readAllBytes(sourcePath)
 
-    var partialHeader = fixture
-    partialHeader.add([0x0B_u8, 0x77, 0])
-    dolbyRequireInvalidFile(testPath, partialHeader.toSlice())
-
-    var truncatedFrame = fixture
     let frame = eac3TestChannelBandwidthFrame(0, false)
-    truncatedFrame.add(Swag.makeSlice(ref frame[0], 8))
-    dolbyRequireInvalidFile(testPath, truncatedFrame.toSlice())
+    dolbyRequireCutTail(testPath, fixture.toSlice(), [0x0B_u8, 0x77, 0])
+    dolbyRequireCutTail(testPath, fixture.toSlice(), Swag.makeSlice(ref frame[0], 8))
 
     var changedShape = fixture
     let packets      = expect eac3TestPackets(sourcePath)
@@ -351,6 +389,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     eac3Frame[1] = 0x77
     eac3Frame[3] = 63
     eac3Frame[4] = 0x08     // acmod 4 (2/1), without LFE.
+    eac3Frame[5] = 0x80     // E-AC-3 bit-stream id.
     let eac3Path = audioTempPath("dolby-acmod4", "eac3")
     defer discard catch File.delete(eac3Path)
     discard expect File.writeAllBytes(eac3Path, eac3Frame)
@@ -368,6 +407,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
         frame[0] = 0x0B
         frame[1] = 0x77
         frame[3] = frameSizeCode
+        frame[5] = 0x80     // E-AC-3 bit-stream id.
 
         let path = audioTempPath("dolby-short-eac3", "eac3")
         defer discard catch File.delete(path)
@@ -385,6 +425,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     frame[1] = 0x77
     frame[3] = 3        // Eight-byte frame, enough to reach the sampling-rate fields.
     frame[4] = 0xF0     // fscod 3, reserved fscod2 3.
+    frame[5] = 0x80     // E-AC-3 bit-stream id.
 
     let path = audioTempPath("dolby-eac3-rate", "eac3")
     defer discard catch File.delete(path)
@@ -762,6 +803,83 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
         let wanted = audioTonePower(samples, 2048, 2048, 6, channel, Frequencies[channel])
         let other  = audioTonePower(samples, 2048, 2048, 6, channel, Frequencies[(channel + 1) % 6])
         Swag.require(wanted > 8.0 * other)
+    }
+}
+
+// Three synthetic frames each, decoded by FFmpeg. The first AC-3 one opens on short windows in both
+// channels, and the second couples them with phase flags and rematrixing in its first block. The E-AC-3
+// ones carry mixing metadata and the hybrid transform, with coupling or with an attenuated spectral
+// extension that blends no noise.
+#test
+{
+    for name in ["ac3-switched-48000", "ac3-phase-48000", "eac3-hybrid-48000", "eac3-spectral-48000"]
+    {
+        let enhanced  = name[0] == 'e'
+        let fixture   = Format.toString(enhanced ? "%.eac3" : "%.ac3", name)
+        let reference = Format.toString("%.pcm", name)
+        let samples   = decodeDolbyFixture(fixture.toString(), enhanced ? .Eac3 : .Ac3, 48_000, 2)
+        requireDolbyPcmRms(samples.toSlice(), reference.toString(), 0.0001)
+    }
+}
+
+// A stream that needs enhanced coupling is refused when it opens, with the name of the tool.
+#test
+{
+    let path = audioTempPath("dolby-enhanced-coupling", "eac3")
+    defer discard catch File.delete(path)
+    let frame = eac3TestEnhancedCouplingFrame()
+    expect File.writeAllBytes(path, frame.toSlice())
+    requireError(try SoundFile.load(path), UnsupportedFormatError, "E-AC-3 enhanced coupling is not supported")
+}
+
+// A recording can start inside a frame: the sound opens on the first complete one.
+#test
+{
+    for extension in ["ac3", "eac3"]
+    {
+        let source = audioGetTestFixturePath(Format.toString("%-5.1-48000.%", extension, extension).toString())
+        let bytes  = expect File.readAllBytes(source)
+        let whole  = expect SoundFile.load(source)
+        let first  = expect whole.packet(0)
+        let path   = audioTempPath("dolby-late-start", extension)
+        defer discard catch File.delete(path)
+        expect File.writeAllBytes(path, bytes.toSlice()[first.byteSize / 3 until])
+
+        let sound  = expect SoundFile.load(path)
+        let packet = expect sound.packet(0)
+        Swag.require(sound.packetCount() == whole.packetCount() - 1)
+        Swag.require(packet.sourceOffset == first.byteSize - first.byteSize / 3)
+    }
+}
+
+// Dependent substreams and the substreams of other programs stay out of the sound, whose core can be
+// AC-3 even in an `.eac3` file.
+#test
+{
+    let coreBytes   = expect File.readAllBytes(audioGetTestFixturePath("ac3-switched-48000.ac3"))
+    let core        = expect SoundFile.load(audioGetTestFixturePath("ac3-switched-48000.ac3"))
+    let secondBytes = expect File.readAllBytes(audioGetTestFixturePath("eac3-hybrid-48000.eac3"))
+    let second      = expect SoundFile.load(audioGetTestFixturePath("eac3-hybrid-48000.eac3"))
+    let path        = audioTempPath("dolby-substreams", "eac3")
+    defer discard catch File.delete(path)
+
+    for substream in [0x40_u8, 0x08]     // Dependent, then the second program.
+    {
+        var bytes: Array!{u8}
+        for index in core.packetCount()
+        {
+            let main = expect core.packet(index)
+            let side = expect second.packet(index)
+            bytes.add(coreBytes.toSlice()[main.sourceOffset until main.sourceOffset + main.byteSize])
+            let at = bytes.count
+            bytes.add(secondBytes.toSlice()[side.sourceOffset until side.sourceOffset + side.byteSize])
+            bytes[at + 2] |= substream
+        }
+
+        expect File.writeAllBytes(path, bytes.toSlice())
+        let sound = expect SoundFile.load(path)
+        Swag.require(sound.sampleEncoding() == .Ac3 and sound.packetCount() == core.packetCount())
+        Swag.require(sound.numChannels() == 2 and not sound.isIncomplete())
     }
 }
 

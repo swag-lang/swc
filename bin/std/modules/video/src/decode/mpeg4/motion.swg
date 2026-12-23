@@ -94,9 +94,6 @@ impl Reference
     }
 }
 
-// The middle of three values, which is what the format predicts a vector with.
-func median(a, b, c: s32)->s32 => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
-
 // Reads one motion vector difference, clause 7.6.3.
 //
 // The code names a value on a coarse grid, and a residual of `fcode - 1` bits says where inside

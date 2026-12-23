@@ -109,6 +109,189 @@ struct Tab
     hasSelectionRail:  bool                     // Whether the rail has been laid out once.
 }
 
+// What a tab is drawn with in its current state.
+private struct TabItemLook
+{
+    ground:      maybe *const ThemeImageRect     // Shape behind the tab, or null for none.
+    border:      maybe *const ThemeImageRect     // Outline of the tab, or null for none.
+    groundColor: Color
+    borderColor: Color
+    textColor:   Color
+}
+
+private impl Tab
+{
+    mtd itemLook(index: u32)->TabItemLook
+    {
+        let colors   = .themeColors()
+        let rects    = .themeRects()
+        let selected = index == .selectedIndex
+        let hot      = index == .hotIndex
+        var result: #returntype
+        result.textColor = selected ? colors.tabItem_SelectedText : hot ? colors.tabItem_HotText : colors.tabItem_Text
+        switch #complete .itemForm
+        {
+        // A transparent tab draws no ground at all: its wording is the only thing that can report
+        // the state.
+        case .Transparent:
+            break
+
+        case .Flat:
+            if hot and not selected
+            {
+                result.groundColor = colors.tabItem_FlatHot
+            }
+
+        case .Round:
+            if selected
+            {
+                result.ground      = ref rects.tabItem_RoundSelected
+                result.groundColor = colors.tabItem_RoundSelected
+            }
+            else if hot
+            {
+                result.ground      = ref rects.tabItem_RoundHot
+                result.groundColor = colors.tabItem_RoundHot
+            }
+
+        case .Button:
+            if selected
+            {
+                result.ground      = ref rects.tabItem_ButtonSelected
+                result.groundColor = colors.tabItem_ButtonSelected
+            }
+            else if hot
+            {
+                result.ground      = ref rects.tabItem_ButtonHot
+                result.groundColor = colors.tabItem_ButtonHot
+            }
+
+        case .PushButton:
+            result.border = ref rects.tabItem_PushButtonBorder
+            if selected
+            {
+                result.ground      = ref rects.tabItem_PushButtonSelected
+                result.groundColor = colors.tabItem_PushButtonSelected
+                result.borderColor = colors.tabItem_PushButtonSelectedBorder
+                result.textColor   = colors.tabItem_PushButtonSelectedText
+            }
+            else if hot
+            {
+                result.ground      = ref rects.tabItem_PushButtonHot
+                result.groundColor = colors.tabItem_PushButtonHot
+                result.borderColor = colors.tabItem_PushButtonHotBorder
+                result.textColor   = colors.tabItem_PushButtonHotText
+            }
+            else
+            {
+                result.ground      = ref rects.tabItem_PushButtonBk
+                result.groundColor = colors.tabItem_PushButtonBk
+                result.borderColor = colors.tabItem_PushButtonBorder
+                result.textColor   = colors.tabItem_PushButtonText
+            }
+        }
+
+        return result
+    }
+
+    mtd paintItem(painter: *Painter, item: *TabItem, index: u32)
+    {
+        let look = .itemLook(index)
+        item.aniImg.apply(me, look.groundColor)
+        item.aniBorder.apply(me, look.borderColor)
+        item.aniText.apply(me, look.textColor)
+
+        let theme = .theme()
+        let rect  = Math.Rectangle{item.pos, 0, item.width, Math.min(.barHeight, .clientRect().height)}
+        if .itemForm == .Round
+        {
+            // A segment is a chip standing inside the raised frame of its group, not a slice of it.
+            var chip = rect
+            chip.inflate(-.themeMetrics().tabBar_SegmentInset)
+            if index == .selectedIndex
+            {
+                .paintSegmentLift(painter, chip)
+            }
+
+            theme.drawSubRect(painter, chip, look.ground, item.aniImg.cur())
+        }
+        else if .itemForm == .Flat
+        {
+            if index == .hotIndex and index != .selectedIndex
+            {
+                painter.fillRect(.selectionRailRect(index), item.aniImg.cur())
+            }
+        }
+        else
+        {
+            theme.drawSubRect(painter, rect, look.ground, item.aniImg.cur())
+        }
+
+        theme.drawSubRect(painter, rect, look.border, item.aniBorder.cur(), false)
+        .paintItemLabel(painter, item, rect)
+
+        // The keyboard stands on one tab, not on the whole control: a ring around the control
+        // would enclose the page it shows, so the selected tab carries it. A form that grounds
+        // its tab lends the ring that ground's corner; a flat or transparent bar has none, and
+        // the ring keeps its own.
+        if index == .selectedIndex and .showsFocusRing()
+        {
+            theme.drawFocusRing(painter, rect, look.ground ? look.ground.radius : 0)
+        }
+    }
+
+    // Lifts a chosen chip lighter than its frame off it by a soft shadow, a pixel deep.
+    mtd paintSegmentLift(painter: *Painter, chip: Math.Rectangle)
+    {
+        let color = .themeColors().tabItem_RoundLift
+        if not color.a
+        {
+            return
+        }
+
+        let radius = .themeRects().tabItem_RoundSelected.radius
+        var shade  = chip
+        shade.y += 1
+        shade.inflate(0.5)
+        painter.fillRoundRect(shade, radius + 0.5, radius + 0.5, color.withAlpha(color.a / 2))
+        shade.inflate(-0.5)
+        painter.fillRoundRect(shade, radius, radius, color)
+    }
+
+    // Draws the icon and the label of a tab. A count follows the label in the fixed-width face, the two
+    // centered together.
+    mtd paintItemLabel(painter: *Painter, item: *TabItem, rect: Math.Rectangle)
+    {
+        let metrics = .themeMetrics()
+        var format: RichStringFormat
+        .theme().setTextColors(ref format, item.aniText.cur())
+        format.horzAlignment = .Center
+        format.vertAlignment = .Center
+        format.flags         = .Clip | .Ellipsis
+        format.font          = .font()
+
+        painter.pushClippingRect(rect)
+        defer painter.popClippingRect()
+
+        var words = rect
+        if item.count.isEmpty()
+        {
+            let leading = item.icon.isValid() ? item.icon.sizeX + metrics.iconText_Margin : 0
+            words.width = Math.min(rect.width, leading + metrics.tabItem_MaxLabelWidth)
+            words.x     = rect.horzCenter() - words.width * 0.5
+            Theme.drawIconText(painter, words, item.icon, ref item.name, format, metrics.iconText_Margin)
+            return
+        }
+
+        let mono  = .countFont()
+        let count = Painter.measureString(item.count, mono).width
+        words.width = Math.min(.itemLabelWidth(item), Math.max(rect.width - TabCountGap - count, 0))
+        words.x     = Math.round(rect.horzCenter() - (words.width + TabCountGap + count) * 0.5)
+        Theme.drawIconText(painter, words, item.icon, ref item.name, format, metrics.iconText_Margin)
+        painter.drawString(words.right() + TabCountGap, mono.opticalLineTop(rect.vertCenter()), item.count, mono, .themeColors().faintText)
+    }
+}
+
 impl IWnd for Tab
 {
     // Reports the room every tab needs side by side, and the height of the bar.
@@ -130,203 +313,6 @@ impl IWnd for Tab
         return Math.Point{width + padding.x + padding.z, .barHeight + padding.y + padding.w}
     }
 
-    private mtd paintItem(painter: *Painter, v: *TabItem, idx: u32)
-    {
-        var clientRect = .clientRect()
-        clientRect.height = Math.min(.barHeight, clientRect.height)
-
-        var labelPos = clientRect
-        labelPos.width = v.width
-        labelPos.x     = v.pos
-
-        let theme   = .theme()
-        let metrics = .themeMetrics()
-        let colors  = .themeColors()
-        let rects   = .themeRects()
-
-        // Item image
-        var subRect:       maybe *ThemeImageRect
-        var subRectBorder: maybe *ThemeImageRect
-        var colorImg:      Color
-        var colorText:     Color
-        var colorBorder:   Color
-
-        switch #complete .itemForm
-        {
-        case .Flat:
-            if idx == .selectedIndex
-            {
-                colorText = colors.tabItem_SelectedText
-            }
-            else if idx == .hotIndex
-            {
-                colorImg  = colors.tabItem_FlatHot
-                colorText = colors.tabItem_HotText
-            }
-            else
-            {
-                colorText = colors.tabItem_Text
-            }
-
-        case .Round:
-            if idx == .selectedIndex
-            {
-                subRect   = ref rects.tabItem_RoundSelected
-                colorImg  = colors.tabItem_RoundSelected
-                colorText = colors.tabItem_SelectedText
-            }
-            else if idx == .hotIndex
-            {
-                subRect   = ref rects.tabItem_RoundHot
-                colorImg  = colors.tabItem_RoundHot
-                colorText = colors.tabItem_HotText
-            }
-            else
-            {
-                colorText = colors.tabItem_Text
-            }
-
-        case .Button:
-            if idx == .selectedIndex
-            {
-                subRect   = ref rects.tabItem_ButtonSelected
-                colorImg  = colors.tabItem_ButtonSelected
-                colorText = colors.tabItem_SelectedText
-            }
-            else if idx == .hotIndex
-            {
-                subRect   = ref rects.tabItem_ButtonHot
-                colorImg  = colors.tabItem_ButtonHot
-                colorText = colors.tabItem_HotText
-            }
-            else
-            {
-                colorText = colors.tabItem_Text
-            }
-
-        case .PushButton:
-            if idx == .selectedIndex
-            {
-                subRect       = ref rects.tabItem_PushButtonSelected
-                subRectBorder = ref rects.tabItem_PushButtonBorder
-                colorImg      = colors.tabItem_PushButtonSelected
-                colorText     = colors.tabItem_PushButtonSelectedText
-                colorBorder   = colors.tabItem_PushButtonSelectedBorder
-            }
-            else if idx == .hotIndex
-            {
-                subRect       = ref rects.tabItem_PushButtonHot
-                subRectBorder = ref rects.tabItem_PushButtonBorder
-                colorImg      = colors.tabItem_PushButtonHot
-                colorText     = colors.tabItem_PushButtonHotText
-                colorBorder   = colors.tabItem_PushButtonHotBorder
-            }
-            else
-            {
-                subRect       = ref rects.tabItem_PushButtonBk
-                subRectBorder = ref rects.tabItem_PushButtonBorder
-                colorImg      = colors.tabItem_PushButtonBk
-                colorText     = colors.tabItem_PushButtonText
-                colorBorder   = colors.tabItem_PushButtonBorder
-            }
-
-        // A transparent tab draws no ground at all, so the wording is the only thing that can
-        // report the state. It still has to be drawn: left to the default it was written in a
-        // transparent ink and the bar came out empty.
-        case .Transparent:
-            if idx == .selectedIndex
-            {
-                colorText = colors.tabItem_SelectedText
-            }
-            else if idx == .hotIndex
-            {
-                colorText = colors.tabItem_HotText
-            }
-            else
-            {
-                colorText = colors.tabItem_Text
-            }
-        }
-
-        v.aniImg.apply(me, colorImg)
-        v.aniBorder.apply(me, colorBorder)
-
-        if .itemForm == .Flat and idx == .hotIndex and idx != .selectedIndex
-        {
-            painter.fillRect(.selectionRailRect(idx), v.aniImg.cur())
-        }
-
-        // A segment is a chip standing inside the raised frame of its group, not a slice of it.
-        var groundPos = labelPos
-        if .itemForm == .Round
-        {
-            groundPos.inflate(-metrics.tabBar_SegmentInset)
-        }
-
-        // A chosen chip lighter than its frame is lifted off it by a soft shadow, a pixel deep.
-        let lift = colors.tabItem_RoundLift
-        if .itemForm == .Round and idx == .selectedIndex and lift.a
-        {
-            let radius = rects.tabItem_RoundSelected.radius
-            var shade  = groundPos
-            shade.y += 1
-            shade.inflate(0.5)
-            painter.fillRoundRect(shade, radius + 0.5, radius + 0.5, lift.withAlpha(lift.a / 2))
-            shade.inflate(-0.5)
-            painter.fillRoundRect(shade, radius, radius, lift)
-        }
-
-        if subRect
-        {
-            theme.drawSubRect(painter, groundPos, subRect, v.aniImg.cur())
-        }
-
-        if subRectBorder
-        {
-            theme.drawSubRect(painter, labelPos, subRectBorder, v.aniBorder.cur(), false)
-        }
-
-        var format: RichStringFormat
-        v.aniText.apply(me, colorText)
-        theme.setTextColors(ref format, v.aniText.cur())
-        format.horzAlignment = .Center
-        format.vertAlignment = .Center
-        format.flags         = .Clip | .Ellipsis
-        format.font          = .font()
-        painter.pushClippingRect(labelPos)
-
-        // A count follows the label in the fixed-width face, the two centred together.
-        if v.count.isEmpty()
-        {
-            let leading = v.icon.isValid() ? v.icon.sizeX + metrics.iconText_Margin : 0
-            let width   = Math.min(labelPos.width, leading + metrics.tabItem_MaxLabelWidth)
-            let words   = Math.Rectangle{labelPos.horzCenter() - width * 0.5, labelPos.y, width, labelPos.height}
-            Theme.drawIconText(painter, words, v.icon, ref v.name, format, metrics.iconText_Margin)
-        }
-        else
-        {
-            let mono  = .countFont()
-            let count = Painter.measureString(v.count, mono).width
-            let label = Math.min(.itemLabelWidth(v), Math.max(labelPos.width - TabCountGap - count, 0))
-            var words = labelPos
-            words.x     = Math.round(labelPos.horzCenter() - (label + TabCountGap + count) * 0.5)
-            words.width = label
-            Theme.drawIconText(painter, words, v.icon, ref v.name, format, metrics.iconText_Margin)
-            painter.drawString(words.right() + TabCountGap, mono.opticalLineTop(labelPos.vertCenter()), v.count, mono, colors.faintText)
-        }
-
-        painter.popClippingRect()
-
-        // The keyboard stands on one tab, not on the whole control: a ring around the control
-        // would enclose the page it shows, so the selected tab carries it. A form that grounds
-        // its tab lends the ring that ground's corner; a flat or transparent bar has none, and
-        // the ring keeps its own.
-        if idx == .selectedIndex and .showsFocusRing()
-        {
-            theme.drawFocusRing(painter, labelPos, subRect ? subRect.radius : 0)
-        }
-    }
-
     mtd impl onPaint(evt: *PaintEvent)
     {
         let painter = evt.paintContext.painter
@@ -335,49 +321,35 @@ impl IWnd for Tab
         let rects   = .themeRects()
         let metrics = .themeMetrics()
 
-        // Background bar
-        if .barForm != .Transparent
+        var barRect = .clientRect()
+        barRect.height = .barHeight
+        switch #complete .barForm
         {
-            var clientRect = .clientRect()
-            clientRect.height = .barHeight
-            switch .barForm
-            {
-            case .Flat:        painter.fillRect(clientRect, colors.tabBar_FlatBk)
-            case .FlatRound:   theme.drawSubRect(painter, clientRect, ref rects.tabBar_FlatRoundBk, colors.tabBar_FlatBk)
-            case .Round:       theme.drawSubRect(painter, clientRect, ref rects.tabBar_RoundBk, colors.tabBar_RoundBk)
-            case .Transparent: break
-            }
+        case .Transparent:
+            break
 
-            // A flat bar of words stands on one hairline, which the underline of the active tab
-            // is drawn over.
-            if .barForm == .Flat
-            {
-                let lineSize = metrics.separator_HairlineSize
-                painter.fillRect(Math.Rectangle{clientRect.x, clientRect.bottom() - lineSize, clientRect.width, lineSize}, colors.tabBar_FlatLine)
-            }
-        }
-
-        // Paint border and back
-        var subRect: maybe *ThemeImageRect
-        var colorBk: Color
-
-        var clientRect = .clientRect()
-        clientRect.moveTop(.barHeight)
-        switch .viewForm
-        {
-        case .Flat:
-            subRect = ref rects.tabView_FlatBk
-            colorBk = colors.tabView_FlatBk
+        case .FlatRound:
+            theme.drawSubRect(painter, barRect, ref rects.tabBar_FlatRoundBk, colors.tabBar_FlatBk)
 
         case .Round:
-            subRect = ref rects.tabView_RoundBk
-            colorBk = colors.tabView_RoundBk
+            theme.drawSubRect(painter, barRect, ref rects.tabBar_RoundBk, colors.tabBar_RoundBk)
 
-        case .None:
-            break
+        // A flat bar of words stands on one hairline, which the underline of the active tab is drawn
+        // over.
+        case .Flat:
+            let lineSize = metrics.separator_HairlineSize
+            painter.fillRect(barRect, colors.tabBar_FlatBk)
+            painter.fillRect(Math.Rectangle{barRect.x, barRect.bottom() - lineSize, barRect.width, lineSize}, colors.tabBar_FlatLine)
         }
 
-        theme.drawSubRect(painter, clientRect, subRect, colorBk)
+        var viewRect = .clientRect()
+        viewRect.moveTop(.barHeight)
+        switch #complete .viewForm
+        {
+        case .None:  break
+        case .Flat:  theme.drawSubRect(painter, viewRect, ref rects.tabView_FlatBk, colors.tabView_FlatBk)
+        case .Round: theme.drawSubRect(painter, viewRect, ref rects.tabView_RoundBk, colors.tabView_RoundBk)
+        }
 
         // Paint all except selected one, which will be painted last
         if .selectedIndex < .items.count
@@ -388,7 +360,7 @@ impl IWnd for Tab
                 return
             }
 
-            clientRect = .itemBarRect()
+            let itemRect = .itemBarRect()
             for idx in .firstVisibleIndex until cast(u32, .items.count)
             {
                 if idx == .selectedIndex
@@ -402,7 +374,7 @@ impl IWnd for Tab
                     continue
                 }
 
-                if v.pos + v.width > clientRect.right()
+                if v.pos + v.width > itemRect.right()
                 {
                     break
                 }

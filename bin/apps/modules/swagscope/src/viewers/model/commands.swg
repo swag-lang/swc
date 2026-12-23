@@ -146,6 +146,7 @@ impl IActionUI for ModelCommands
                 evt.name         = "Set Model Animation"
                 evt.help         = "Play or pause the active model animation."
                 evt.argumentHelp = "Use --playing=true to play or --playing=false to pause."
+                evt.argumentType = AnimationRequest
                 if view.clipNames.isEmpty()
                 {
                     evt.disabled      = true
@@ -157,11 +158,13 @@ impl IActionUI for ModelCommands
                 evt.name         = "Set Render Mode"
                 evt.help         = "Show the model at a quality level, or as one picture with no lighting but its own."
                 evt.argumentHelp = "Use --mode with low, medium, high, ultra, neutral, wireframe, or ao."
+                evt.argumentType = RenderModeRequest
 
             case .Diagnostic:
                 evt.name         = "Set Model Diagnostic"
                 evt.help         = "Select a diagnostic for the rendered model."
                 evt.argumentHelp = "Use --view with normal, shading-normals, roughness, ao, diffuse, reflections, reflection-hits, bent-normals, motion, probes, probe-state, probe-light, probe-depth, bvh, direct, or unshadowed."
+                evt.argumentType = DiagnosticRequest
             }
 
             return true

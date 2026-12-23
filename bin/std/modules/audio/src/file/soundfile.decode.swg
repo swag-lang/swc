@@ -478,6 +478,42 @@ private impl SoundFile
 {
     mtd const decodePacketPcm16(firstFrame, frameCount: u64, consumer: SoundPcm16Consumer) fail
     {
+        if .linkTable.isEmpty()
+        {
+            try .decodePacketRun(0, .packets.count, firstFrame, frameCount, consumer)
+            return
+        }
+
+        // Every recording of a chained file starts from a new decoder.
+        let endFrame = firstFrame + frameCount
+        for link, index in .linkTable
+        {
+            let begin = Math.max(firstFrame, link.firstFrame)
+            let end   = Math.min(endFrame, link.firstFrame + link.frameCount)
+            if begin >= end
+            {
+                continue
+            }
+
+            let last      = index + 1 == .linkTable.count
+            let endPacket = last ? .packets.count : .linkTable[index + 1].firstPacket
+            var accepted  = true
+            try .decodePacketRun(link.firstPacket, endPacket, begin, end - begin, func|ref consumer, ref accepted|(part)
+            {
+                accepted = consumer(part)
+                return accepted
+            })
+
+            if not accepted
+            {
+                return
+            }
+        }
+    }
+
+    // Decodes a range that the packets from `beginPacket` until `endPacket` hold with one decoder.
+    mtd const decodePacketRun(beginPacket, endPacket, firstFrame, frameCount: u64, consumer: SoundPcm16Consumer) fail
+    {
         let descriptor = try .resolvePacketCodec()
 
         if descriptor.type == #typeof(Mp3.Codec) and
@@ -519,19 +555,20 @@ private impl SoundFile
             Memory.free(decoder, cast(u64, decoder.type.sizeof), allocator)
         }
 
-        try packetCodec.initialize(.decoderConfig.toSlice(), .sampleRate, .channelCount)
+        let config = .packetConfig(beginPacket)
+        try packetCodec.initialize(config, .sampleRate, .channelCount)
         if descriptor.prepareOffline and
            .channelCount >= 6 and
            not Swag.jit() and
            Swag.workerCount() > 1
         {
-            try descriptor.prepareOffline(packetCodec, .decoderConfig.toSlice())
+            try descriptor.prepareOffline(packetCodec, config)
         }
 
         var source        = try .openSource(.ReadWrite)
         var packetBytes:  Array!{u8}
         var decodedBytes: Array!{u8}
-        var firstPacket   = 0_u64
+        var firstPacket   = beginPacket
         let decodedTarget = .leadingTrim + firstFrame
         if .encoding == .AacLc or .encoding == .AacLatm or .encoding == .Mp2
         {
@@ -561,7 +598,7 @@ private impl SoundFile
         }
 
         var index = firstPacket
-        while index < .packets.count
+        while index < endPacket
         {
             if aacLanes and index != firstPacket and index < aacEnd
             {
@@ -763,13 +800,14 @@ private impl SoundFile
         return count
     }
 
+    // The range lies inside one recording of a chained file.
     mtd const decodeFlacPcm16(firstFrame, frameCount: u64, workers: u32, consumer: SoundPcm16Consumer) fail
     {
         let decodedTarget = .leadingTrim + firstFrame
         let firstPacket   = firstFrame ? .packetAtDecodedFrame(decodedTarget) : 0
         let packetEnd     = .packetAtDecodedFrame(decodedTarget + frameCount - 1) + 1
         let bytesPerFrame = .channelCount * #sizeof(s16)
-        let config        = .decoderConfig.toSlice()
+        let config        = .packetConfig(firstPacket)
         let nativeFrames  = config.count >= 4 and config[until 4] == cast([..] const u8, "fLaC")
         let lanes         = cast(u64, workers) + (nativeFrames ? 1_u64 : 0)
         var range         = Pcm16Range{decodedTarget - .packetStarts[firstPacket], frameCount}
@@ -904,7 +942,7 @@ private impl SoundFile
     {
         var codec:       Flac.Codec
         let packetCodec: IPacketCodec = ref codec
-        try packetCodec.initialize(.decoderConfig.toSlice(), .sampleRate, .channelCount)
+        try packetCodec.initialize(.packetConfig(job.nextPacket), .sampleRate, .channelCount)
 
         var source = try .openSource(.ReadWrite)
         var scratch: Array!{u8}

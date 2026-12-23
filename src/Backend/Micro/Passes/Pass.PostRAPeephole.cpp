@@ -1459,6 +1459,8 @@ namespace
         r.add(MicroInstrOpcode::CmpMemReg, tryEraseRepeatedCompare);
         for (const MicroInstrOpcode op : {MicroInstrOpcode::CmpRegReg, MicroInstrOpcode::CmpRegImm, MicroInstrOpcode::TestRegReg, MicroInstrOpcode::TestRegImm})
             r.add(op, tryEraseCompareAtJoin);
+        for (const MicroInstrOpcode op : {MicroInstrOpcode::CmpRegReg, MicroInstrOpcode::CmpRegImm, MicroInstrOpcode::CmpMemReg, MicroInstrOpcode::CmpAmcReg})
+            r.add(op, tryReuseCarryForCompare);
         r.add(MicroInstrOpcode::CmpRegReg, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::CmpRegImm, tryEraseDeadCompare);
         for (const MicroInstrOpcode op : {MicroInstrOpcode::CmpRegReg, MicroInstrOpcode::CmpRegImm, MicroInstrOpcode::CmpMemReg,
@@ -1476,6 +1478,7 @@ namespace
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldCarryArithmetic);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldCarryComparisonSum);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldWidenedCarryArithmetic);
+        r.add(MicroInstrOpcode::OpBinaryRegReg, tryAddCarryOfEarlierSet);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryFoldZeroTestBooleanSum);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryNarrowBitwiseZeroExtensions);
         r.add(MicroInstrOpcode::OpBinaryRegReg, tryUseTestForDeadMask);

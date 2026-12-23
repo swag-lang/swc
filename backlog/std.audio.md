@@ -329,47 +329,17 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: playback after random seeks in MP3 files with a full reservoir matches uninterrupted
   decoding sample for sample.
 
-### std.audio.030 — Decode the E-AC-3 coding tools that broadcast streams use
+### std.audio.030 — Decode the last E-AC-3 tools: 7.1 substreams, enhanced coupling, pre-noise
 
-- Evidence: six of the FATE `eac3` streams are refused. `coupling_aht.ec3`,
-  `csi_miami_5.1_256_spx_small.eac3`, `csi_miami_stereo_128_spx_small.eac3` and
-  `serenity_english_5.1_1536_small.eac3` open, announce their duration, then fail on their first packet
-  with "E-AC-3 mixing metadata is not supported". `csi_miami_stereo_128_spx.eac3` and
-  `the_great_wall_7.1.eac3` stop at the index with "E-AC-3 packet has no sync word", although FFmpeg plays
-  them. The decoder also states that the adaptive hybrid transform, spectral extension, enhanced
-  coupling and transient processing are missing.
-- Next: skip the mixing metadata in `parseEac3Bsi` (`src/codec/eac3/eac3.swg`), since it does not change a
-  plain decode, and see which tool each stream needs next. Report at open what cannot be decoded.
-- Done when: the independent streams of that folder match FFmpeg within tolerance, and a stream that
-  needs a missing tool is refused by `SoundFile.load` with the name of the tool.
+- Evidence: `the_great_wall_7.1.eac3` (FATE) plays its AC-3 5.1 core, because `openElementaryStream`
+  (`src/file/dolby/dolby.swg`) leaves the dependent substreams out of the index: `MaxChannels` is six and
+  a channel map (`chanmap`) is not read. FFmpeg plays 7.1. Enhanced coupling is refused by `SoundFile.load`
+  with its name. FFmpeg does not decode it either, and no public sample is known. Transient pre-noise data
+  is skipped, as FFmpeg does, which leaves the pre-echo it would hide.
+- Next: decode a dependent substream with its own state after its core, and replace or add the channels its
+  map names. Take the two other tools only with a stream that uses them.
+- Done when: the 7.1 sample matches FFmpeg within tolerance in all eight channels.
 - Related: std.audio.023
-
-### std.audio.031 — Play sound files that are cut short or slightly wrong
-
-- Evidence: FFmpeg plays each of these files and `SoundFile` refuses the whole file.
-  - Cut in the last page or frame: Ogg ("Ogg page runs past the end of the file", 19 files of the FATE
-    `vorbis` folder), AC-3 (`monsters_inc_*_small.ac3`), MP3 (`compl.bit`) and WAV
-    (`FLCL_Ending_My-short.wav`). Interrupted downloads and recordings look like this.
-  - ID3 tags around ADTS: `id3v1.aac`, `id3v2.aac` and `id3v2_two_tags.aac` have "no sync word".
-  - WAV headers: `divertimenti_2ch_96kHz_s24.wav` declares a RIFF size twelve bytes short, because its
-    writer did not count the `fact` chunk, and is an "invalid wav". `wrong-avg-byterate.wav` is refused
-    for a byte rate that PCM playback does not need.
-- Decision: state once, for every format, that the complete packets before a cut are played and that the
-  caller can learn the file is incomplete. Video containers already play up to the cut.
-- Next: apply the rule to Ogg and WAV, whose readers know the last complete packet or frame.
-- Done when: the files above play all their complete frames, and a file without one is still refused.
-- Related: std.audio.028
-
-### std.audio.032 — Play every link of a chained Ogg file
-
-- Evidence: `ogg-vorbis/chained-meta.ogg`, `ogg-opus/chained-meta.ogg` and `ogg-flac/chained-meta.ogg` of the
-  FATE suite hold two logical streams in sequence. `SoundFile` plays the first and reports its length
-  as the whole file, without an error: 1,323 samples for 2,518, 4,800 for 9,600 and 8,820 for 17,640.
-  Recorded internet radio is stored this way.
-- Next: continue the index over the pages that follow the last page of a stream, starting with links
-  of the same codec, rate and channel count. Expose the tags of each link.
-- Done when: the three files give FFmpeg's sample counts, seeks work in both links, and a link that
-  changes rate or channel count is reported to the caller.
 
 ### std.audio.034 — Choose which remaining audio formats to read
 
@@ -382,3 +352,14 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Next: decide the list, then give each chosen format its own entry with a FATE fixture.
 - Done when: every format above has an entry, a reader, or a refusal that names it.
 - Related: std.audio.020, std.audio.025, std.video.048
+
+### std.audio.035 — Recognize AC-3 and DTS carried in a PCM WAVE file
+
+- Evidence: FATE's `diatonis_invisible_order_anfos_ac3-small.wav` states 16-bit stereo PCM, but its samples
+  are IEC 61937 bursts (sync words F872 and 4E1F) that hold AC-3 frames. `SoundFile` plays them as PCM,
+  which is loud noise; FFmpeg finds the bursts and decodes them. DTS music discs are stored the same way.
+- Next: look for two consecutive burst headers at the start of a PCM16 `data` chunk, and index their
+  payloads as AC-3 or DTS packets.
+- Done when: that file gives FFmpeg's sound, and a PCM file that holds the sync words by chance still
+  plays as PCM.
+- Related: std.audio.030

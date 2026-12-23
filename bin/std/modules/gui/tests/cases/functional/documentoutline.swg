@@ -188,3 +188,16 @@ using Core, Pixel
     empty.applyLayout()
     Swag.require(empty.readingOffset() == Swag.U64.Max)
 }
+
+// A link fragment names a heading by its text, and tells repeated headings apart.
+#test
+{
+    let source   = "# 1. Repository `health_reset`\n\n## Été, à la mer!\n\n## Same\n\n### Same\n"
+    let headings = Markdown.parseHeadings(source)
+    let slice    = headings.toSlice()
+    Swag.require(Markdown.headingOffset(slice, "1-repository-health_reset") == headings[0].sourceOffset)
+    Swag.require(Markdown.headingOffset(slice, "%C3%A9t%C3%A9-%C3%A0-la-mer") == headings[1].sourceOffset)
+    Swag.require(Markdown.headingOffset(slice, "Same") == headings[2].sourceOffset)
+    Swag.require(Markdown.headingOffset(slice, "same-1") == headings[3].sourceOffset)
+    Swag.require(Markdown.headingOffset(slice, "same-2") == Swag.U64.Max and Markdown.headingOffset(slice, "") == Swag.U64.Max)
+}

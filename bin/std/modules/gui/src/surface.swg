@@ -190,6 +190,26 @@ impl Surface
         return false
     }
 
+    // Enables or disables placement above ordinary windows.
+    //
+    // On Linux the window manager can refuse it.
+    mtd setTopMost(enabled = true)
+    {
+        if enabled
+        {
+            .flags.add(.TopMost)
+        }
+        else
+        {
+            .flags.remove(.TopMost)
+        }
+
+        .applyNativeSurfaceFlags()
+    }
+
+    // Reports whether placement above ordinary windows was requested.
+    mtd const isTopMost()->bool => .topMost
+
     // Shows or hides access-key underlines and repaints the surface when the state changes.
     internal mtd setAccessKeysVisible(visible: bool)
     {

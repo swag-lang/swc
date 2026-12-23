@@ -2727,11 +2727,20 @@ const ModelTuning = "scope.model.configure"
 
 private struct ModelTuningOptions
 {
-    quality:    Prism.RenderQuality
+    #[CommandLine.ArgParams(help: "Quality of the picture.")]
+    quality: Prism.RenderQuality
+
+    #[CommandLine.ArgParams(help: "Diagnostic picture to show.")]
     diagnostic: String
-    playing:    bool
-    clip:       u32
-    restore:    String     // A setting to return to its factory value, as `ModelView.restore` names it.
+
+    #[CommandLine.ArgParams(help: "Play the animation, or pause it.")]
+    playing: bool
+
+    #[CommandLine.ArgParams(help: "Number of the animation clip, from 1.")]
+    clip: u32
+
+    #[CommandLine.ArgParams(help: "Setting to return to its original value.")]
+    restore: String     // A setting to return to its factory value, as `ModelView.restore` names it.
 }
 
 private impl ModelView
@@ -2778,7 +2787,7 @@ private impl ModelView
     mtd describeTuningCommands(entries: *Viewer.LensEntries)
     {
         let local = texts()
-        entries.addArgumentCommand(ModelTuning, appStrings().cmd_Options, .Options, func|view = me|(args) { view.tune(args) }, list: false, argumentHelp: "Use --quality, --diagnostic, --playing=true or false, --clip with a one-based clip number, or --restore with the name of a setting to bring back to its factory value.")
+        entries.addArgumentCommand(ModelTuning, appStrings().cmd_Options, .Options, func|view = me|(args) { view.tune(args) }, list: false, argumentHelp: "Use --quality, --diagnostic, --playing=true or false, --clip with a one-based clip number, or --restore with the name of a setting to bring back to its factory value.", argumentType: ModelTuningOptions)
         if entries.query.isEmpty() and entries.prefix == .None
         {
             return

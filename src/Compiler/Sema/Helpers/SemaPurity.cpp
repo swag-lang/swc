@@ -55,6 +55,17 @@ namespace
         }
     }
 
+    // Whether a value of this type can live in storage that a parameter or a result borrows. A
+    // scalar, a pointer or a reference is always handed over by itself, so no fact about the
+    // storage of one is ever asked for.
+    bool mayBorrowValueStorage(Sema& sema, TypeRef typeRef)
+    {
+        if (typeRef.isInvalid())
+            return false;
+        const TypeInfo& type = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), typeRef);
+        return !type.isVoid() && !type.isBool() && !type.isIntLike() && !type.isFloat() && !type.isPointerOrReference();
+    }
+
     bool isWritableLocalVariable(const SymbolFunction& fn, const Symbol* sym)
     {
         if (!sym || !sym->isVariable())
@@ -396,7 +407,7 @@ namespace
     bool buildsReturnStorageBlind(Sema& sema, const SymbolFunction& fn, AstNodeRef bodyRef)
     {
         const TypeRef returnTypeRef = fn.returnTypeRef();
-        if (returnTypeRef.isInvalid() || SemaHelpers::typeHasLifecycle(sema.ctx(), returnTypeRef))
+        if (!mayBorrowValueStorage(sema, returnTypeRef) || SemaHelpers::typeHasLifecycle(sema.ctx(), returnTypeRef))
             return false;
 
         const TypeInfo& returnType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), returnTypeRef);
@@ -575,25 +586,19 @@ namespace
         // A callee proven by attributes writes nothing in every schedule. Whether another one
         // is proven yet depends on which bodies other workers have completed, so the scan takes
         // it as writing ('optimistic' false) or as writing nothing ('optimistic' true), and
-        // records it for the module-wide drain to settle.
-        uint64_t runEarly(AstNodeRef bodyRef, bool optimistic)
+        // records it for the module-wide drain to settle. 'params' names the parameters to judge;
+        // the scan stops once none is left.
+        uint64_t runEarly(AstNodeRef bodyRef, uint64_t params, bool optimistic)
         {
             earlyMode_       = true;
             earlyOptimistic_ = optimistic;
+            bad_             = ~params;
             visit(bodyRef, false, 0);
             if (bail_ || unknownNode_)
                 return 0;
             if (everWritten_)
                 bad_ |= deferReads_;
-
-            uint64_t       mask  = 0;
-            const uint64_t count = std::min<uint64_t>(fn_.parameters().size(), 64);
-            for (uint64_t i = 0; i < count; ++i)
-            {
-                if (!((bad_ >> i) & 1))
-                    mask |= uint64_t{1} << i;
-            }
-            return mask;
+            return ~bad_;
         }
 
     private:
@@ -611,8 +616,8 @@ namespace
             ref                  = sema_.resolvedNodeRef(raw);
             if (ref.isInvalid())
                 return false;
-            if (const auto it = flagMemo_.find(ref.get()); it != flagMemo_.end())
-                return it->second;
+            if (const bool* known = flagMemo_.find(ref.get()))
+                return *known;
             if (depth > 200)
             {
                 bail_ = true;
@@ -622,9 +627,9 @@ namespace
             // An implicit conversion replaces its operand by itself: the operand is then judged
             // under its own reference. Any other node reached again through itself was judged on
             // the way in.
-            if (!flagStack_.insert(ref.get()).second)
+            if (!flagStack_.insert(ref))
             {
-                if (raw == ref || !flagStack_.insert(raw.get()).second)
+                if (raw == ref || !flagStack_.insert(raw))
                     return false;
                 ref = raw;
             }
@@ -643,8 +648,8 @@ namespace
                 }
             }
 
-            flagStack_.erase(ref.get());
-            flagMemo_[ref.get()] = result;
+            flagStack_.erase(ref);
+            flagMemo_.getOrInsert(ref.get()) = result;
             return result;
         }
 
@@ -674,6 +679,10 @@ namespace
                 deferReads_ |= bit;
             else if (written_)
                 bad_ |= bit;
+
+            // Nothing later in the body can clear a parameter again.
+            if (bad_ == UINT64_MAX)
+                bail_ = true;
         }
 
         void visitChildren(AstNodeRef ref, bool address, uint32_t depth)
@@ -719,9 +728,9 @@ namespace
                 visit(child, sema_.resolvedNodeRef(child) == calleeRef && !viaInterface, depth + 1);
         }
 
-        static bool isBranchOfIf(int parentId)
+        static bool isBranchOfIf(AstNodeId parentId)
         {
-            return parentId == static_cast<int>(AstNodeId::IfStmt) || parentId == static_cast<int>(AstNodeId::ElseIfStmt) || parentId == static_cast<int>(AstNodeId::ElseStmt);
+            return parentId == AstNodeId::IfStmt || parentId == AstNodeId::ElseIfStmt || parentId == AstNodeId::ElseStmt;
         }
 
         // A block whose last statement is a return: control never reaches what follows the block.
@@ -776,9 +785,9 @@ namespace
             // An implicit conversion replaces its operand by itself: the operand is then visited
             // under its own reference. Any other node reached again through itself was visited on
             // the way in.
-            if (!visitStack_.insert(ref.get()).second)
+            if (!visitStack_.insert(ref))
             {
-                if (raw == ref || !visitStack_.insert(raw.get()).second)
+                if (raw == ref || !visitStack_.insert(raw))
                     return;
                 ref = raw;
             }
@@ -787,12 +796,12 @@ namespace
             // follows it: that code runs only when the branch was not taken.
             const bool leavesFunction = !trail_.empty() && isBranchOfIf(trail_.back()) && branchAlwaysReturns(ref);
             const bool writtenBefore  = written_;
-            trail_.push_back((int) sema_.node(ref).id());
+            trail_.push_back(sema_.node(ref).id());
             visitNode(ref, address, depth);
             trail_.pop_back();
             if (leavesFunction)
                 written_ = writtenBefore;
-            visitStack_.erase(ref.get());
+            visitStack_.erase(ref);
         }
 
         void visitNode(AstNodeRef ref, bool address, uint32_t depth)
@@ -1464,12 +1473,12 @@ namespace
         bool                               argUnsafe_   = false;
         uint64_t                           bad_         = 0;
         uint64_t                           deferReads_  = 0;
-        std::unordered_map<uint32_t, bool> flagMemo_;
-        std::unordered_set<uint32_t>       flagStack_;
-        std::unordered_set<uint32_t>       visitStack_;
-        std::vector<int>                   trail_;
+        FlatKeyMap<bool>                   flagMemo_;
+        WalkPath<AstNodeRef>               flagStack_;
+        WalkPath<AstNodeRef>               visitStack_;
+        SmallVector<AstNodeId>             trail_;
         bool                               skipLifecycle_ = false;
-        std::unordered_set<uint32_t>       accessBases_;
+        FlatKeySet                         accessBases_;
     };
 }
 
@@ -1515,6 +1524,18 @@ namespace SemaPurity
         if (sym.parameters().empty() || sym.writesNothingVisible())
             return;
 
+        // Only a parameter whose argument can be borrowed is ever asked about.
+        const auto&  parameters = sym.parameters();
+        const size_t count      = std::min<size_t>(parameters.size(), 64);
+        uint64_t     params     = 0;
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (parameters[i] && mayBorrowValueStorage(sema, parameters[i]->typeRef()))
+                params |= uint64_t{1} << i;
+        }
+        if (!params)
+            return;
+
         const AstFunctionDecl* decl = nullptr;
         if (!resolveFunctionDeclInCurrentAst(sema, sym, decl))
             return;
@@ -1527,16 +1548,17 @@ namespace SemaPurity
         // optimistic one when every unproven callee ends up writing nothing, and the
         // pessimistic one otherwise.
         WriteScan      optimisticScan(sema, sym);
-        const uint64_t optimisticMask = optimisticScan.runEarly(bodyRef, true);
+        const uint64_t optimisticMask = optimisticScan.runEarly(bodyRef, params, true);
         auto&          callees        = optimisticScan.unprovenCallees();
-        if (callees.empty())
+        // A callee taken as writing can only take parameters away.
+        if (!optimisticMask || callees.empty())
         {
             sym.setEarlyReadParams(optimisticMask);
             return;
         }
 
         WriteScan      pessimisticScan(sema, sym);
-        const uint64_t pessimisticMask = pessimisticScan.runEarly(bodyRef, false);
+        const uint64_t pessimisticMask = pessimisticScan.runEarly(bodyRef, params, false);
         // A proven summary never falls back, so callees proven now are proven at the drain.
         if (optimisticMask == pessimisticMask || std::ranges::all_of(callees, [](const SymbolFunction* callee) { return callee->writesNothingVisible(); }))
         {

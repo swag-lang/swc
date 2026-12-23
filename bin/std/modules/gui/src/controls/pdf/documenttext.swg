@@ -23,6 +23,20 @@ struct DocumentText
     worker: maybe *DocumentTextWorker
 }
 
+// Frees `worker` once its task has finished, and reports whether it did. With `join`, waits for the
+// task: only a terminal shutdown can afford it.
+func releaseWorker!{T}(worker: *T, join: bool)->bool
+{
+    if not join and worker.task.isPending()
+    {
+        return false
+    }
+
+    worker.task.wait()
+    Memory.delete(worker, #copy worker.allocator)
+    return true
+}
+
 impl DocumentText
 {
     mtd start(source: *const Reader)
@@ -83,7 +97,7 @@ impl DocumentText
             let worker: *DocumentTextWorker = .worker
             .worker = null
             worker.task.cancel()
-            app.retirePdfWorker(func|worker|(join) => worker.release(join))
+            app.retirePdfWorker(func|worker|(join) => releaseWorker(worker, join))
         }
     }
 
@@ -92,25 +106,13 @@ impl DocumentText
         if let worker = .worker
         {
             worker.task.cancel()
-            discard worker.release(true)
+            discard releaseWorker(worker, join: true)
         }
     }
 }
 
 impl DocumentTextWorker
 {
-    mtd release(join: bool)->bool
-    {
-        if not join and .task.isPending()
-        {
-            return false
-        }
-
-        .task.wait()
-        Memory.delete(me, #copy .allocator)
-        return true
-    }
-
     // Runs on the worker: opens the snapshot and publishes each page's text in order.
     //
     // A snapshot that cannot be read, or a page that cannot be decoded, publishes empty text

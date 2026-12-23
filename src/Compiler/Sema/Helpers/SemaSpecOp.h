@@ -116,7 +116,11 @@ namespace SemaSpecOp
     SpecOpKind computeSymbolKind(const Sema& sema, const SymbolFunction& sym);
     void       addMissingDeclarationHelp(Sema& sema, Diagnostic& diag, const SymbolStruct& ownerStruct, SpecOpKind kind);
 
-    bool   typeHasLifecycle(TaskContext& ctx, TypeRef typeRef, SpecOpKind kind);
+    bool typeHasLifecycle(TaskContext& ctx, TypeRef typeRef, SpecOpKind kind);
+    // The generated wrapper that code calls instead of expanding the lifecycle of a struct in
+    // place, or null when the expansion is no larger than the call it replaces.
+    const SymbolFunction* sharedLifecycleWrapper(const TaskContext& ctx, const SymbolStruct& ownerStruct, SpecOpKind kind);
+
     Result addLifecycleCallDependencies(Sema& sema, TypeRef typeRef, SpecOpKind kind);
     Result addImplicitLifecycleCallDependencies(Sema& sema, const SymbolFunction& function);
     Result addValueTransferCallDependencies(Sema& sema, AstNodeRef sourceRef, TypeRef destinationTypeRef, AstModifierFlags modifiers, bool destinationBindsReference);

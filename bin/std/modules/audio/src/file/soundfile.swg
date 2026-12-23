@@ -279,6 +279,29 @@ internal impl SoundPacket
     }
 }
 
+// Locates one recording of a chained Ogg file, whose recordings play one after the other.
+//
+// Internet radio recordings are stored this way, with one link per title. Every link has its own
+// tags and its own codec setup.
+#[Swag.Opaque]
+struct SoundLink
+{
+    public
+    {
+        firstFrame: u64     // Audible sample frame of the sound at which the recording starts.
+        frameCount: u64     // Number of sample frames the recording plays.
+    }
+
+    firstPacket: u64            // Index of the first packet of the recording.
+    config:      Array!{u8}     // Header pages of the recording, which set its decoder up.
+}
+
+impl SoundLink
+{
+    // Reads the tags of this recording, as [[Audio.SoundTags.read]] reads those of a file.
+    mtd const readTags(flags = SoundTagReadFlags.None)->SoundTags => catch Ogg.readTags(.config.toSlice(), flags) orelse {}
+}
+
 // Describes a validated sound source that may be prefetched or streamed.
 //
 // The value owns the bytes exposed by [[Audio.SoundFile.preloadedData]]. When
@@ -294,6 +317,7 @@ struct SoundFile
         packets:             Array!{SoundPacket}     // Indexed source packets or chunks, empty for one contiguous byte stream.
         packetStarts:        Array!{u64}             // Decoded sample-frame start of every packet.
         decoderConfig:       Array!{u8}              // Codec initialization bytes copied from the container.
+        linkTable:           Array!{SoundLink}       // Recordings of a chained file, empty for any other sound.
         packetCodecResolver: maybe PacketCodecResolver
         sampleSource:        maybe ISampleSource     // Computes the samples of a sound that stores none.
         layout:              maybe IByteLayout       // Mapping of the payload offsets onto the file, when they differ.
@@ -310,12 +334,13 @@ struct SoundFile
         encoding = SoundFileEncoding.Unknown     // Encoding of the payload bytes.
 
         availableFields:    SoundFileFields     // Properties validated by the loader.
-        sampleRate:         u32     // Sample frames per second, in hertz.
-        channelCount:       u32     // Number of interleaved channels.
-        waveSpeakerMask:    u32     // WAVE speaker-position bit mask, when present.
-        bitsPerSample:      u32     // Storage width of one channel sample, in bits.
-        durationSeconds:    f32     // Playback duration in seconds.
-        validBitsPerSample: u16     // Significant bits per sample, at most `bitsPerSample`.
+        sampleRate:         u32      // Sample frames per second, in hertz.
+        channelCount:       u32      // Number of interleaved channels.
+        waveSpeakerMask:    u32      // WAVE speaker-position bit mask, when present.
+        bitsPerSample:      u32      // Storage width of one channel sample, in bits.
+        durationSeconds:    f32      // Playback duration in seconds.
+        validBitsPerSample: u16      // Significant bits per sample, at most `bitsPerSample`.
+        incomplete:         bool     // The source declares or holds more sound than this value plays.
     }
 }
 
@@ -426,6 +451,29 @@ impl SoundFile
 
         return index
     }
+
+    // Returns the recording of a chained file that holds packet `index`.
+    internal mtd const linkOfPacket(index: u64)->*const SoundLink
+    {
+        var result = 0_u64
+        while result + 1 < .linkTable.count and .linkTable[result + 1].firstPacket <= index
+        {
+            result += 1
+        }
+
+        return ref .linkTable[result]
+    }
+
+    // Returns the setup of the decoder that takes packet `index`.
+    internal mtd const packetConfig(index: u64)->[..] const u8
+        => .linkTable.isEmpty() ? .decoderConfig.toSlice() : .linkOfPacket(index).config.toSlice()
+
+    // Returns the recordings that play one after the other, in playback order.
+    //
+    // A chained Ogg file has at least two. The slice is empty for any other sound and borrows this
+    // value. A link of another codec, sample rate, or channel count ends the sound, which
+    // [[Audio.SoundFile.isIncomplete]] then reports.
+    mtd const links()->[..] const SoundLink => .linkTable.toSlice()
 
     // Returns the number of indexed packets or chunks in this source.
     mtd const packetCount()->u64 => .packets.count
@@ -570,6 +618,13 @@ impl SoundFile
     // Returns the language code supplied by the containing media, or an empty string.
     mtd const language()->string => cast(string, .mediaLanguage.toSlice())
 
+    // Returns whether the source declares or holds more sound than this value plays.
+    //
+    // A file that was cut short, as an interrupted download or recording is, plays the complete
+    // packets or sample frames before the cut, and a file whose shape changes on the way plays the
+    // part before the change. The frame count and the duration describe what plays.
+    mtd const isIncomplete()->bool => .incomplete
+
     // Returns whether the loader validated the requested property.
     mtd const hasField(field: SoundFileFields)->bool => .availableFields.has(field)
 
@@ -580,7 +635,8 @@ impl SoundFile
     // formats, including ADPCM WAVE, are always streamed.
     // A recognized extension selects the decoder. Without one, the selection follows
     // [[Audio.SoundFile.tryDetectFormat]]. Unrecognized formats, unsupported encodings, and malformed
-    // files fail.
+    // files fail. A file cut short plays up to the cut, which [[Audio.SoundFile.isIncomplete]] reports,
+    // and fails when no complete packet or sample frame comes before it.
     #[Swag.Propagate]
     func load(path: string, preloadData = true)->SoundFile fail
     {
@@ -592,17 +648,16 @@ impl SoundFile
 
         switch #complete format.loader
         {
-        case .Flac: return Flac.openFile(path)
-        case .Mp3:  return Mp3.openFile(path)
-        case .Mp2:  return Mp2.openFile(path)
-        case .Aac:  return Aac.openFile(path)
-        case .Latm: return Aac.openLatmFile(path)
-        case .Ac3:  return Dolby.openElementaryStream(path, .Ac3)
-        case .Eac3: return Dolby.openElementaryStream(path, .Eac3)
-        case .Dts:  return Dts.openElementaryStream(path)
-        case .Ogg:  return Ogg.openFile(path)
-        case .Wav:  return Wav.openFile(path, preloadData)
-        case .Aiff: return Aiff.openFile(path, preloadData)
+        case .Flac:       return Flac.openFile(path)
+        case .Mp3:        return Mp3.openFile(path)
+        case .Mp2:        return Mp2.openFile(path)
+        case .Aac:        return Aac.openFile(path)
+        case .Latm:       return Aac.openLatmFile(path)
+        case .Ac3, .Eac3: return Dolby.openElementaryStream(path)
+        case .Dts:        return Dts.openElementaryStream(path)
+        case .Ogg:        return Ogg.openFile(path)
+        case .Wav:        return Wav.openFile(path, preloadData)
+        case .Aiff:       return Aiff.openFile(path, preloadData)
         }
     }
 

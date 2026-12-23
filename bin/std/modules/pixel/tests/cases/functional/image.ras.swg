@@ -84,6 +84,23 @@ private func rasterFile(width, height, depth, kind: u32, raster: [..] const u8, 
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
 
+// Encoded files often declare the size of the decoded raster, which can be above or below the encoded one.
+#test
+{
+    const Long:  [3] u8 = [0x80, 5, 9]
+    const Short: [9] u8 = [0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0, 9]
+    var bytes = rasterFile(6, 1, 8, 2, Long)
+    deref cast(*u32, bytes.storage() + 16) = Math.nativeToBigEndian(6_u32)
+    let image = expect Image.decode("long.ras", bytes.toSlice())
+    Swag.require(image.pixels.count == 6 and image.pixels[0] == 9 and image.pixels[5] == 9)
+
+    bytes = rasterFile(5, 1, 8, 2, Short)
+    bytes.add(0_u8)
+    deref cast(*u32, bytes.storage() + 16) = Math.nativeToBigEndian(6_u32)
+    let escaped = expect Image.decode("short.ras", bytes.toSlice())
+    Swag.require(escaped.pixels.count == 5 and escaped.pixels[3] == 0x80 and escaped.pixels[4] == 9)
+}
+
 // Literal blocks may end at an escape without consuming it or the next row.
 #test
 {

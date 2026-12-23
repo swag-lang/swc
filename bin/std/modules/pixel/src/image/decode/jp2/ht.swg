@@ -450,7 +450,7 @@ private func decodeCleanup!{T}(output: [..] T, block: *const HtBlock) fail
                     let sampleY = y + (sample & 1)
                     if sample & 1
                     {
-                        column[sample >> 1] = cast(u8, 64 - Swag.leadingZeros(value | 1))
+                        column[sample >> 1] = cast(u8, Math.bitWidth(value | 1))
                     }
 
                     // The value is twice the magnitude plus the midpoint of its interval.

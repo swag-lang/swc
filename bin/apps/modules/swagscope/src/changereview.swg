@@ -15,8 +15,16 @@ struct ChangeCommands
 // The most changes the lens lists, one row each.
 private const ListedChanges = 200
 
-private struct MarkupOptions { show: bool }
-private struct ChangeOptions { index: u64 }
+private struct MarkupOptions
+{
+    #[CommandLine.ArgParams(help: "Draw the tracked changes, or read the text with every change accepted.")]
+    show: bool
+}
+private struct ChangeOptions
+{
+    #[CommandLine.ArgParams(help: "Number of the tracked change, from 1, in the order of the list.")]
+    index: u64
+}
 
 // Shows the tracked changes as markup, or the text as if every change were accepted.
 private func setMarkup!{T}(page: *RichDocumentPage!{T}, show: bool)
@@ -76,7 +84,8 @@ func describeChangeReview!{T}(page: *RichDocumentPage!{T}, entries: *Viewer.Lens
                                    setMarkup(page, parsed.isSet(ref options.show) ? options.show : not page.document.showingMarkup)
                                },
                                disabled: none,
-                               argumentHelp: "Use --show=true to draw the tracked changes, or --show=false to read the text with every change accepted. Without --show the display toggles.")
+                               argumentHelp: "Use --show=true to draw the tracked changes, or --show=false to read the text with every change accepted. Without --show the display toggles.",
+                               argumentType: MarkupOptions)
     entries.add(strings.cmd_NextChange, .ChevronDown, func|page|() { stepChange(page, true) }, disabled: none, bindId: commands.next)
     entries.add(strings.cmd_PreviousChange, .ChevronUp, func|page|() { stepChange(page, false) }, disabled: none, bindId: commands.previous)
     entries.addArgumentCommand(commands.goTo,
@@ -90,7 +99,8 @@ func describeChangeReview!{T}(page: *RichDocumentPage!{T}, entries: *Viewer.Lens
                                },
                                disabled: none,
                                list: false,
-                               argumentHelp: "Use --index with the number of the tracked change, counted from 1 in the order of the change list.")
+                               argumentHelp: "Use --index with the number of the tracked change, counted from 1 in the order of the change list.",
+                               argumentType: ChangeOptions)
     if entries.prefix == .Line or (entries.query.isEmpty() and entries.prefix == .None)
     {
         return

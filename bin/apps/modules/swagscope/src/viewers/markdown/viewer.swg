@@ -391,7 +391,9 @@ struct ZoomButton
     hasStatistics:  bool
     services:       Viewer.HostServices
     outline:        maybe *DocumentOutline
-    history:        Viewer.History!{u64}     // Source offsets the reader left by choosing a heading.
+    history:        Viewer.History!{u64}     // Source offsets the reader left by choosing a heading or following a link.
+    linkNotice:     maybe *Toast
+    linkFragment:   String     // Section to show once the headings are read; empty when none is awaited.
 }
 
 impl IWnd for ZoomButton
@@ -494,17 +496,15 @@ impl ZoomButton
 
     mtd handleHistoryKey(evt: *const KeyEvent)->bool
     {
+        // Without a place of its own left, the key returns to the document a link came from.
         let direction = Viewer.historyKeyDirection(evt)
-        if direction < 0
+        if not direction or not .history.canGo(direction)
         {
-            .sendCommandEvent("scope.markdown.back")
-        }
-        else if direction > 0
-        {
-            .sendCommandEvent("scope.markdown.forward")
+            return false
         }
 
-        return direction != 0
+        .sendCommandEvent(direction < 0 ? "scope.markdown.back" : "scope.markdown.forward")
+        return true
     }
 
     mtd describeLens(entries: *Viewer.LensEntries)
@@ -514,8 +514,8 @@ impl ZoomButton
         entries.addZoom(.Out, .zoomPercent, func|zoom = me, percent = Viewer.zoomTarget(.Out, .zoomPercent)|() { zoom.applyZoom(percent) })
         entries.addZoom(.Reset, .zoomPercent, func|zoom = me, percent = Viewer.zoomTarget(.Reset, .zoomPercent)|() { zoom.applyZoom(percent) })
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|zoom = me|() { zoom.showZoomMenu() }, bindId: "scope.markdown.zoomMenu")
-        entries.add(texts().ui_Back, .ChevronLeft, func|zoom = me|() { zoom.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.markdown.back")
-        entries.add(texts().ui_Forward, .ChevronRight, func|zoom = me|() { zoom.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.markdown.forward")
+        entries.add(texts().ui_Back, .ChevronLeft, func|zoom = me|() { zoom.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.markdown.back", listed: false)
+        entries.add(texts().ui_Forward, .ChevronRight, func|zoom = me|() { zoom.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.markdown.forward", listed: false)
         entries.add(appStrings().cmd_Options, .Options, func|zoom = me|() { showOptions(zoom.optionsButton, zoom.view, zoom) }, bindId: "scope.markdown.options")
     }
 
@@ -675,6 +675,7 @@ func createViewer(host: Viewer.Host)
         // The headings are read as the outline first opens: the view and its counts already read
         // the source, and most documents, and every thumbnail, are read without an outline.
         .outline.bindMarkdown(view, .fileName)
+        .outline.sigRead += func|zoomButton|(_) { zoomButton.resolveFragment() }
     }
 
     optionsButton.sigPressed += func|zoomButton|(_) { zoomButton.sendCommandEvent("scope.markdown.options") }
@@ -756,8 +757,13 @@ func createViewer(host: Viewer.Host)
 
     host.setLifecycle(lifecycle)
 
-    view.sigLinkActivated += func|view|(_, url)
+    if not host.isThumbnail()
     {
-        view.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
+        zoomButton.arrive()
+    }
+
+    view.sigLinkActivated += func|zoomButton|(_, url)
+    {
+        zoomButton.followLink(url)
     }
 }

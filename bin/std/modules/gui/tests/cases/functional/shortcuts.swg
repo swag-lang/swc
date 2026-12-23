@@ -117,6 +117,28 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F8).id == null)
 }
 
+// The refusal names the chord, in a message that outlives the text it was formatted into.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    host.app.setGlobalHotKeysEnabled(false)
+    expect host.app.registerUserHotKey(.CtrlShift, .F6, First, ref host.root)
+    expect host.app.registerHotKey(.CtrlShift, .F7, Second, ref host.root)
+    var draft: Array!{ShortcutOverride}
+    setShortcutOverride(ref draft, First, .CtrlShift, .F7)
+    let wanted  = Format.toString(strings().shortcuts_Unavailable, Input.formatKeyShortcut(.CtrlShift, .F7))
+    var refused = false
+    catch host.app.updateShortcuts(draft) as err
+    {
+        // Reuse whatever the refusal released before reading the message.
+        let filler = Format.toString("%%", wanted, wanted)
+        refused = Errors.message(err) == wanted and filler != wanted
+    }
+
+    Swag.require(refused)
+}
+
 // A callback command keeps its identity and replaces its old key before the view handles it.
 #test
 {

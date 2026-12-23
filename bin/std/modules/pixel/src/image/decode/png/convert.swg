@@ -531,7 +531,8 @@ impl Decoder
         // Grayscale without alpha channel, but transparency
         else if .inChannels == 1 and .seenTRSN
         {
-            var key = .safeTRNSData()[1]
+            // Only the bits of the sample depth count in a key.
+            var key = .safeTRNSData()[1] & cast(u8, 0xFF_u32 >> (8 - .header.bitDepth))
             var scale: u8
             switch .header.bitDepth
             {

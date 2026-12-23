@@ -1,6 +1,6 @@
 //! Format: Dolby Digital (AC-3) and Dolby Digital Plus (E-AC-3) elementary streams.
 //! Supported: Native `.ac3` and `.eac3` files: a sequence of sync frames, indexed by walking their headers.
-//! Not supported: Transport-stream and IEC 61937 wrappers, and writing either format.
+//! Not supported: Dependent substreams and further programs, which are left out, transport-stream and IEC 61937 wrappers, and writing either format.
 //! Role: This file owns native Dolby elementary stream traversal and the streamed packet sound it builds.
 //
 #global namespace Dolby
@@ -41,7 +41,18 @@ private func matchesFileHeader(bytes: [..] const u8,
         return first.frameBytes >= HeaderBytes and first.frameBytes == bytes.count
     }
 
-    let remaining = bytes[first.frameBytes until]
+    var offset = first.frameBytes
+    while offset + HeaderBytes <= bytes.count and isSideFrame(bytes[offset until])
+    {
+        offset += (catch eac3FrameInfo(bytes[offset until]) { return false }).frameBytes
+    }
+
+    if offset >= bytes.count
+    {
+        return true
+    }
+
+    let remaining = bytes[offset until]
     if not hasIdentifier(remaining, enhanced)
     {
         return false
@@ -53,11 +64,71 @@ private func matchesFileHeader(bytes: [..] const u8,
            next.speakerMask == first.speakerMask
 }
 
+private func isEnhancedFrame(header: [..] const u8)->bool => header[5] >> 3 > 10
+
+// Returns whether a frame belongs to a dependent substream or to another program than the first.
+private func isSideFrame(header: [..] const u8)->bool => header[0] == 0x0B and
+                                                         header[1] == 0x77 and
+                                                         isEnhancedFrame(header) and
+                                                         ((header[2] >> 6) == 1 or (header[2] & 0x38) != 0)
+
+// Reads the shape of the frame at `header`, whose identifier tells its format.
+private func readFrameInfo(header: [..] const u8)->FrameInfo fail => isEnhancedFrame(header) ? try eac3FrameInfo(header) : try ac3FrameInfo(header)
+
+// Finds the next frame at or after `start`, or returns the size of the file when none is left.
+//
+// The sync word also occurs inside coded audio: a frame counts only when another one, or the end
+// of the file, follows it.
+private func findFrame(source: *ByteSource, start: u64)->u64 fail
+{
+    let fileBytes = source.size()
+    var offset    = start
+    while fileBytes - offset >= HeaderBytes
+    {
+        try source.seek(offset)
+        let bytes = try source.peek(HeaderBytes)
+        var scan  = 0_u64
+        while scan < bytes.count and bytes[scan] != 0x0B
+        {
+            scan += 1
+        }
+
+        if scan
+        {
+            offset += scan
+            continue
+        }
+
+        let info = catch readFrameInfo(bytes) orelse FrameInfo{}
+        var left = fileBytes - offset
+        if info.frameBytes >= HeaderBytes and info.frameBytes <= left
+        {
+            left -= info.frameBytes
+            if left < HeaderBytes
+            {
+                return offset
+            }
+
+            try source.seek(offset + info.frameBytes)
+            let next = catch readFrameInfo(try source.peek(HeaderBytes)) orelse FrameInfo{}
+            if next.frameBytes
+            {
+                return offset
+            }
+        }
+
+        offset += 1
+    }
+
+    return fileBytes
+}
+
 // Opens a native AC-3 or E-AC-3 elementary stream as a streamed packet sound.
 //
-// The two formats share a sync word and differ in how the frame states its own length. The
-// caller selects the format before opening the file.
-internal func openElementaryStream(path: string, encoding: SoundFileEncoding)->SoundFile fail
+// The two formats share a sync word, and the first frame tells which one the file holds: the core of
+// an E-AC-3 stream can be AC-3. A recording taken from a broadcast can start inside a frame. A stream
+// that needs a coding tool the decoder lacks is refused here rather than while it plays.
+internal func openElementaryStream(path: string)->SoundFile fail
 {
     var source    = try ByteSource.openFile(path)
     let fileBytes = source.size()
@@ -70,6 +141,8 @@ internal func openElementaryStream(path: string, encoding: SoundFileEncoding)->S
     var sampleRate   = 0_u32
     var channelCount = 0_u32
     var speakerMask  = 0_u32
+    var incomplete   = false
+    var enhanced     = false
 
     for
     {
@@ -86,7 +159,8 @@ internal func openElementaryStream(path: string, encoding: SoundFileEncoding)->S
         let remainingBytes = fileBytes - byteOffset
         if remainingBytes < HeaderBytes
         {
-            fail InvalidFormatError{"Dolby elementary stream ends with a partial sync header"}
+            incomplete = true
+            break
         }
 
         if byteOffset - windowStart + HeaderBytes > window.count
@@ -98,33 +172,57 @@ internal func openElementaryStream(path: string, encoding: SoundFileEncoding)->S
 
         let header = byteOffset - windowStart
         let probe  = window[header until header + HeaderBytes]
-        let info   = encoding == .Eac3 ? try eac3FrameInfo(probe) : try ac3FrameInfo(probe)
-        if not info.frameBytes
+        if probe[0] != 0x0B or probe[1] != 0x77
+        {
+            byteOffset = try findFrame(ref source, byteOffset + 1)
+            window     = []
+            continue
+        }
+
+        let info = try readFrameInfo(probe)
+        if info.frameBytes < HeaderBytes
         {
             fail InvalidFormatError{"Dolby sync frame has an invalid size"}
         }
 
         if info.frameBytes > remainingBytes
         {
-            fail InvalidFormatError{"Dolby elementary stream ends inside a sync frame"}
+            incomplete = true
+            break
+        }
+
+        if isSideFrame(probe)
+        {
+            byteOffset += info.frameBytes
+            continue
         }
 
         if not packets.count
         {
+            enhanced     = isEnhancedFrame(probe)
             sampleRate   = info.sampleRate
             channelCount = info.channels
             speakerMask  = info.speakerMask
         }
-        else if info.sampleRate != sampleRate or
+        else if isEnhancedFrame(probe) != enhanced or
+                info.sampleRate != sampleRate or
                 info.channels != channelCount or
                 info.speakerMask != speakerMask
         {
             fail InvalidFormatError{"Dolby elementary stream changes shape between sync frames"}
         }
 
-        if info.frameBytes > Swag.U32.Max
+        if enhanced
         {
-            fail InvalidFormatError{"Dolby sync frame is larger than a packet may be"}
+            if byteOffset - windowStart + info.frameBytes > window.count
+            {
+                try source.seek(byteOffset)
+                window      = try source.peek(info.frameBytes)
+                windowStart = byteOffset
+            }
+
+            let frame = byteOffset - windowStart
+            try checkEac3Tools(window[frame until frame + info.frameBytes])
         }
 
         packets.add(SoundPacket{byteOffset, cast(u32, info.frameBytes), info.frames})
@@ -145,12 +243,14 @@ internal func openElementaryStream(path: string, encoding: SoundFileEncoding)->S
 
     source.close()
     var config: Array!{u8}
-    return try SoundFile.openPacketStream(path,
-                                          encoding,
-                                          sampleRate,
-                                          channelCount,
-                                          totalFrames,
-                                          packets.toSlice(),
-                                          config.toSlice(),
-                                          {speakerMask: speakerMask})
+    var result = try SoundFile.openPacketStream(path,
+                                                enhanced ? SoundFileEncoding.Eac3 : SoundFileEncoding.Ac3,
+                                                sampleRate,
+                                                channelCount,
+                                                totalFrames,
+                                                packets.toSlice(),
+                                                config.toSlice(),
+                                                {speakerMask: speakerMask})
+    result.incomplete = incomplete
+    return result
 }

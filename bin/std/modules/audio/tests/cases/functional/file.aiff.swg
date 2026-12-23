@@ -135,7 +135,7 @@ func aiffFixture(bits: u16, compression: string = "")->Array!{u8}
     defer discard catch File.delete(path)
 
     let original = aiffFixture(16)
-    for fieldOffset in [4_u64, 22_u64, 52_u64, 56_u64]     // FORM size, COMM frames, SSND size and SSND offset.
+    for fieldOffset in [22_u64, 52_u64, 56_u64]     // COMM frames, SSND size and SSND offset.
     {
         var bytes  = original
         var writer = ByteStream.openWrite(ref bytes)
@@ -144,6 +144,14 @@ func aiffFixture(bits: u16, compression: string = "")->Array!{u8}
         expect File.writeAllBytes(path, bytes.toSlice())
         requireError(try SoundFile.load(path, preloadData: false), Errors.InvalidFormatError)
     }
+
+    // A file that is cut keeps its first complete sample frame, and one without any is refused.
+    expect File.writeAllBytes(path, original[until original.count - 1])
+    let cut = expect SoundFile.load(path)
+    Swag.require(cut.isIncomplete() and cut.sampleFrameCount() == 1)
+    Swag.require(Slice.equals((expect audioDecodeSoundPcm16(ref cut)).toSlice(), AiffSamples[until 2]))
+    expect File.writeAllBytes(path, original[until original.count - 5])
+    requireError(try SoundFile.load(path), Errors.InvalidFormatError)
 
     for compression in ["fl32", "twos"]
     {

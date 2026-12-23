@@ -481,7 +481,9 @@ namespace
 #endif
         }
 
-        context.observeBudget(settings.name, sweeps, sweepLimit, !reachedFixedPoint);
+        // Report what the budget counts, so the profile compares the work with the configured limit.
+        const uint32_t budgetedSweeps = sweeps - (sweepLimit - settings.maxIterations);
+        context.observeBudget(settings.name, budgetedSweeps, settings.maxIterations, !reachedFixedPoint);
         if (!reachedFixedPoint)
             return reportUnconvergedLoop(context, settings.name, sweeps);
 

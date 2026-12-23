@@ -69,9 +69,10 @@ private const ExampleCount = 8
 
 struct CommandRoute
 {
-    info:      CommandInfo
-    target:    maybe *Wnd
-    rowTitles: Array!{String}     // Titles of the contextual rows that run the command, as a search lists them.
+    info:         CommandInfo
+    target:       maybe *Wnd
+    argumentType: maybe typeinfo     // Struct the argument tokens are parsed into, when the owner declares it.
+    rowTitles:    Array!{String}     // Titles of the contextual rows that run the command, as a search lists them.
 }
 
 private struct CommandQuery
@@ -153,7 +154,7 @@ private impl CommandRoute
             enabled: not rowDisabled and not state.disabled,
             reason: state.reason}
         info.addExample(example)
-        var route = CommandRoute{info: #move info, target: target}
+        var route = CommandRoute{info: #move info, target: target, argumentType: state.argumentType}
         route.addRowTitle(rowTitle)
         routes.add(#move route)
     }
@@ -196,13 +197,14 @@ private func addRoutes(catalog: *Commands.Catalog, routes: [..] const CommandRou
             description = wording[wording.count - 1].toString()
         }
 
-        if route.info.argumentRequired and argumentHelp.count == 0
+        if (route.info.argumentRequired or route.argumentType != null) and argumentHelp.count == 0
         {
             argumentHelp = "Pass the arguments of the command as tokens."
         }
 
         let spec = Commands.Spec{name: name, title: route.info.title, description: description,
-                                 argumentHelp: argumentHelp, argumentRequired: route.info.argumentRequired}
+                                 argumentHelp: argumentHelp, argumentRequired: route.info.argumentRequired,
+                                 argumentType: route.argumentType}
         let invoke: Commands.Invoke = func|target, queued|(name, arguments, _) fail
         {
             if queued
@@ -651,10 +653,28 @@ private func findOption(options: [..] const CommandLine.Option, token: string)->
     return null
 }
 
-// Reports whether the tokens `arguments` already give the option `name`.
-private func givesOption(arguments: [..] const String, name: string)->bool
+// Returns the option of `type` that ends `arguments` with no value yet, if any.
+private func waitingOption(arguments: [..] const String, options: [..] const CommandLine.Option)->maybe *const CommandLine.Option
 {
-    for argument in arguments where isOptionToken(argument.toString()) and CommandLine.isSameName(name, optionName(argument.toString()))
+    if arguments.count == 0
+    {
+        return null
+    }
+
+    let last = arguments[arguments.count - 1].toString()
+    if not isOptionToken(last) or Utf8.contains(last, '='_u8) or Utf8.contains(last, ':'_u8)
+    {
+        return null
+    }
+
+    return findOption(options, last)
+}
+
+// Reports whether `word` spells a whole value of the enum or bool `type`.
+private func isValueOf(type: typeinfo, word: string)->bool
+{
+    let values = CommandLine.valueHelp(type)
+    for value in Tokenize.split(values.toString(), '|'_u8) where Utf8.compare(value, word, .Latin1NoCase) == 0
     {
         return true
     }
@@ -739,7 +759,7 @@ private func invalidValue(arguments: [..] const String, type: typeinfo)->maybe s
 }
 
 // Writes the command `name` and its argument tokens as one command line.
-private func commandLineText(name: string, arguments: [..] const String)->String
+func commandLineText(name: string, arguments: [..] const String)->String
 {
     var words: Array!{string}
     words.add(name)
@@ -748,32 +768,193 @@ private func commandLineText(name: string, arguments: [..] const String)->String
 }
 
 // Writes the help the lens shows under a command line: what the command is for, then what its
-// arguments take. A description that only repeats the title says nothing more, and is left out.
-private func helpText(title, description, argumentHelp: string)->String
+// arguments take. A description that only repeats the title says nothing more, and is left out;
+// so is the sentence on the arguments when `type` explains each of them.
+private func helpText(title, description, argumentHelp: string, type: maybe typeinfo)->String
 {
     var result: String
-    if description.count and description != title
+    if description != title
     {
-        result.append(NoteAbout)
         result.append(description)
     }
 
-    if argumentHelp.count
+    if argumentHelp.count and not explainsOptions(type)
     {
         if not result.isEmpty()
         {
             result.append('\n'_u8)
         }
 
-        result.append(NoteArguments)
         result.append(argumentHelp)
     }
 
     return result
 }
 
+// Reports whether the options of `type` say themselves what they take.
+private func explainsOptions(type: maybe typeinfo)->bool
+{
+    if not type
+    {
+        return false
+    }
+
+    for option in CommandLine.options(type) where option.help.count
+    {
+        return true
+    }
+
+    return false
+}
+
+// Writes what an option of type `type` takes, in the words of the reader.
+private func argumentTypeText(type: typeinfo)->String
+{
+    if let element = Reflection.dynamicArrayElementType(type)
+    {
+        var result = argumentTypeText(element)
+        result.append(" …")
+        return result
+    }
+
+    if Reflection.isInteger(type) or Reflection.isFloat(type)
+    {
+        return String.from(strings().lens_TypeNumber)
+    }
+
+    if type == #typeof(Core.String)
+    {
+        return String.from(strings().lens_TypeText)
+    }
+
+    var result: String
+    for value, index in Tokenize.split(CommandLine.valueHelp(type).toString(), '|'_u8)
+    {
+        if index
+        {
+            result.append(" | ")
+        }
+
+        result.append(value)
+    }
+
+    return result
+}
+
+// Returns the value the tokens `arguments` give the option `name`, empty when they give none. A bool option given by its name alone is `true`; the values of a list are joined.
+private func givenValue(arguments: [..] const String, name: string)->String
+{
+    for argument, index in arguments
+    {
+        let token = argument.toString()
+        if not isOptionToken(token) or not CommandLine.isSameName(name, optionName(token))
+        {
+            continue
+        }
+
+        for c, at in token where c == '=' or c == ':'
+        {
+            return String.from(token[at + 1 to])
+        }
+
+        var result: String
+        for next in index + 1 to arguments.count
+        {
+            if next == arguments.count or isOptionToken(arguments[next].toString())
+            {
+                break
+            }
+
+            if not result.isEmpty()
+            {
+                result.append(' '_u8)
+            }
+
+            result.append(arguments[next])
+        }
+
+        return result.isEmpty() ? String.from("true") : result
+    }
+
+    return String{}
+}
+
+// A command line typed in the console, read against the options its command declares.
+private struct TypedLine
+{
+    line:    String     // The line as the stable name and the names of the options spell it.
+    problem: String     // The shortened option name that fits several options, or empty.
+    hint:    String     // The options the line can still be given.
+}
+
+private impl TypedLine
+{
+    // Reads the words `rest` typed after the command `name`. Without a `type`, or while a quote is
+    // open, they are kept as typed.
+    func read(name, rest: string, type: maybe typeinfo)->TypedLine
+    {
+        var result: #returntype
+        result.line = name
+        if rest.count
+        {
+            result.line.append(' '_u8)
+            result.line.append(rest)
+        }
+
+        if not type
+        {
+            return result
+        }
+
+        let tokens     = catch CommandLine.tokenize(rest) { return result; }
+        let resolution = ArgumentResolution.resolve(tokens.toSlice(), type)
+        result.line    = commandLineText(name, resolution.tokens.toSlice())
+        result.problem = resolution.problem
+        result.hint    = resolution.hint
+        return result
+    }
+
+    // Makes `row`, which holds the tokens of the line, unusable when an option of the line is
+    // ambiguous, unknown or given a value it cannot take, and says so.
+    mtd check(row: *Entry, type: maybe typeinfo)
+    {
+        if not .problem.isEmpty()
+        {
+            row.disabled = true
+            row.detail   = Format.toString(strings().lens_AmbiguousOption, .problem.toString())
+            return
+        }
+
+        if not type or row.disabled
+        {
+            return
+        }
+
+        let options = CommandLine.options(type)
+        if let unknown = unknownOption(row.arguments.toSlice(), type)
+        {
+            row.disabled = true
+            row.detail   = Format.toString(strings().lens_UnknownOption, unknown)
+        }
+        else if let invalid = invalidValue(row.arguments.toSlice(), type)
+        {
+            row.disabled = true
+            row.detail   = Format.toString(strings().lens_InvalidValue, invalid)
+        }
+        else if let option = waitingOption(row.arguments.toSlice(), options.toSlice())
+        {
+            // The line is not wrong, only unfinished: the arguments under it say what is missing.
+            if not Reflection.isBool(option.type)
+            {
+                row.disabled = true
+                row.detail.clear()
+            }
+        }
+    }
+}
+
 // Reports whether `word` can be the stable name of a command, which has dot-separated segments.
-private func isStableName(word: string)->bool => Utf8.contains(word, '.'_u8)
+func isStableName(word: string)->bool => Utf8.contains(word, '.'_u8)
 
 // The command line of the lens: `>`, the name of a command, and its argument tokens.
 impl View
@@ -852,93 +1033,25 @@ impl View
         }
 
         // The line as the stable name spells it, whatever the handle typed.
-        let name    = resolved.name
-        var spelled = String.from(name)
-        if resolved.rest.count
-        {
-            spelled.append(" ")
-            spelled.append(resolved.rest)
-        }
-
+        let name = resolved.name
         for route in routes where route.info.name == name
         {
-            .addWindowInvocation(route, spelled.toString())
+            .addWindowInvocation(route, resolved.rest, ended)
             return true
         }
 
         for entry in entries where entry.spec.name == name
         {
-            // The words after the name are read as the options of the command, and spelled as such.
-            var line = spelled
-            var problem: String
-            var hint:    String
-            if let type = entry.spec.argumentType
+            let type  = entry.spec.argumentType
+            let read  = TypedLine.read(name, resolved.rest, type)
+            let row   = .addInvocation(read.line, entry.spec.title, helpText(entry.spec.title, entry.spec.description, entry.spec.argumentHelp, type), entry.spec.argumentRequired, entry.disabled, entry.reason)
+            row.bindId        = entry.spec.name
+            row.catalogTarget = entry.target
+            row.signature     = read.hint
+            read.check(row, type)
+            if type
             {
-                var typedTokens: Array!{String}
-                var unclosed = false
-                catch
-                {
-                    typedTokens = try CommandLine.tokenize(resolved.rest)
-                }
-                {
-                    unclosed = true
-                }
-
-                if not unclosed
-                {
-                    let normalized = ArgumentResolution.resolve(typedTokens.toSlice(), type)
-                    line    = commandLineText(name, normalized.tokens.toSlice())
-                    problem = normalized.problem
-                    hint    = normalized.hint
-                }
-            }
-
-            // Under the help: the stable line a line typed in the dialect stands for, then the options
-            // it can still be given.
-            var shown = String.from(line)
-            if line.toString() == typed
-            {
-                shown.clear()
-            }
-
-            if not hint.isEmpty()
-            {
-                if not shown.isEmpty()
-                {
-                    shown.append("\n")
-                }
-
-                shown.append(hint)
-            }
-
-            let row = .addInvocation(line.toString(), entry.spec.title, helpText(entry.spec.title, entry.spec.description, entry.spec.argumentHelp).toString(), entry.spec.argumentRequired, entry.disabled, entry.reason, shown.toString())
-            with row
-            {
-                .bindId        = entry.spec.name
-                .catalogTarget = entry.target
-                if not problem.isEmpty()
-                {
-                    .disabled = true
-                    .detail   = Format.toString(strings().lens_AmbiguousOption, problem.toString())
-                }
-                else if let type = entry.spec.argumentType where not .disabled
-                {
-                    if let unknown = unknownOption(.arguments.toSlice(), type)
-                    {
-                        .disabled = true
-                        .detail   = Format.toString(strings().lens_UnknownOption, unknown)
-                    }
-                    else if let invalid = invalidValue(.arguments.toSlice(), type)
-                    {
-                        .disabled = true
-                        .detail   = Format.toString(strings().lens_InvalidValue, invalid)
-                    }
-                }
-            }
-
-            if let type = entry.spec.argumentType
-            {
-                .addOptionCompletions(row, type, ended)
+                .addArgumentRows(row, type, ended)
             }
 
             return true
@@ -947,145 +1060,134 @@ impl View
         return false
     }
 
-    // Adds what the line of `row` can go on with, read from `type`, the struct its command parses
-    // its tokens into: the options that match the option being typed, or the values an enum or a
-    // bool option takes after its name, or every option not given yet once a value ends the line.
-    mtd addOptionCompletions(row: *const Entry, type: typeinfo, ended: bool)
+    // Adds one row per option of `type`, the struct the command of `row` parses its tokens into, in
+    // the order they are declared: what each takes and does, or the value the line gives it.
+    //
+    // The values an enum or a bool option takes follow it while they are being typed. An option
+    // that still waits for its value holds the others back, and an option name being typed leaves
+    // only the options it matches.
+    mtd addArgumentRows(row: *const Entry, type: typeinfo, ended: bool)
     {
         let arguments = row.arguments.toSlice()
         let options   = CommandLine.options(type)
         let count     = arguments.count
         let last      = count ? arguments[count - 1].toString() : ""
+        let attached  = count and isOptionToken(last) and (Utf8.contains(last, '='_u8) or Utf8.contains(last, ':'_u8))
 
         // The option whose value is being typed, and how much of the value is typed.
-        var valueOf: maybe *const CommandLine.Option
+        var valueOf         = waitingOption(arguments, options.toSlice())
         var partial: string = ""
-        var replace         = false
-        if count and ended and isOptionToken(last)
+        var waits           = valueOf != null and not Reflection.isBool(valueOf.type)
+        if not valueOf and
+           count >= 2 and
+           not ended and
+           not isOptionToken(last) and
+           isOptionToken(arguments[count - 2].toString())
         {
-            valueOf = findOption(options.toSlice(), last)
-        }
-        else if count >= 2 and
-                not ended and
-                not isOptionToken(last) and
-                isOptionToken(arguments[count - 2].toString())
-        {
-            valueOf = findOption(options.toSlice(), arguments[count - 2].toString())
-            partial = last
-            replace = true
-        }
-
-        if valueOf and (Reflection.isEnum(valueOf.type) or Reflection.isBool(valueOf.type))
-        {
-            let values = CommandLine.valueHelp(valueOf.type)
-            var section: maybe *Section
-            for value in Tokenize.split(values.toString(), '|'_u8)
+            let option = findOption(options.toSlice(), arguments[count - 2].toString())
+            if option and (Reflection.isEnum(option.type) or Reflection.isBool(option.type)) and not isValueOf(option.type, last)
             {
-                if not Utf8.startsWith(value, partial, .Latin1NoCase) or value.count == partial.count
-                {
-                    continue
-                }
-
-                if not section
-                {
-                    section = .results.addSection(strings().lens_Values)
-                    section.invocation = true
-                }
-
-                with let entry = section.addEntry(value)
-                {
-                    .bindId        = row.bindId
-                    .catalogTarget = row.catalogTarget
-                    .monoTitle     = true
-                    .answered      = true
-                    .arguments     = row.arguments
-                    if replace
-                    {
-                        .arguments.removeBack()
-                    }
-
-                    .arguments.add(String.from(value))
-                }
+                valueOf = option
+                partial = last
+                waits   = true
             }
-
-            return
         }
 
-        // An option is being named, or the line waits for one.
-        // An option given with its value attached is complete: the line waits for the next one.
-        let attached = count and isOptionToken(last) and (Utf8.contains(last, '='_u8) or Utf8.contains(last, ':'_u8))
-        let naming   = count and not ended and not attached and isOptionToken(last)
-        if not naming and not ended and not attached and count
-        {
-            return
-        }
-
-        let typedName = naming ? optionName(last) : ""
+        let typedName = count and not ended and not attached and not valueOf and isOptionToken(last) ? optionName(last) : ""
         var section: maybe *Section
         for ref option in options
         {
-            if naming
-            {
-                if not match(typedName, option.name).matched or CommandLine.isSameName(option.name, typedName)
-                {
-                    continue
-                }
-            }
-            else if givesOption(arguments, option.name)
+            if typedName.count and not match(typedName, option.name).matched
             {
                 continue
             }
 
             if not section
             {
-                section = .results.addSection(strings().lens_Options)
+                section            = .results.addSection("")
                 section.invocation = true
+                section.table      = true
             }
 
             var spelled = String.from("--")
             spelled.append(option.name)
+            let current    = valueOf == option
+            let value      = current ? String{} : givenValue(arguments, option.name)
             with let entry = section.addEntry(spelled)
             {
-                .bindId          = row.bindId
-                .catalogTarget   = row.catalogTarget
-                .monoTitle       = true
-                .monoDetail      = true
-                .detail          = CommandLine.valueHelp(option.type)
-                .answered        = true
-                .completesOption = true
-                .arguments       = row.arguments
-                if naming
+                .bindId        = row.bindId
+                .catalogTarget = row.catalogTarget
+                .target        = row.target
+                .monoTitle     = true
+                .monoDetail    = true
+                .about         = Properties.resolveText(option.help)
+                .answered      = true
+                .arguments     = row.arguments
+                if not value.isEmpty()
                 {
-                    .arguments.removeBack()
+                    .argument = .Given
+                    .detail   = value
+                    .disabled = true
                 }
+                else
+                {
+                    .argument        = .Offered
+                    .detail          = argumentTypeText(option.type)
+                    .disabled        = waits or current
+                    .completesOption = true
+                    if typedName.count
+                    {
+                        .arguments.removeBack()
+                    }
 
-                .arguments.add(#move spelled)
+                    .arguments.add(#move spelled)
+                }
+            }
+
+            if current and (Reflection.isEnum(option.type) or Reflection.isBool(option.type))
+            {
+                .addValueRows(section, row, option.type, partial)
             }
         }
     }
 
-    // Adds the section of the command line `line`, titled `title` with `help` under its label, and
-    // returns its row, which holds the argument tokens.
+    // Adds to `section` the values of the enum or bool `type` that `partial` starts, each ending the
+    // line of `row`.
+    mtd addValueRows(section: *Section, row: *const Entry, type: typeinfo, partial: string)
+    {
+        let values = CommandLine.valueHelp(type)
+        for value in Tokenize.split(values.toString(), '|'_u8) where Utf8.startsWith(value, partial, .Latin1NoCase)
+        {
+            with let entry = section.addEntry(value)
+            {
+                .bindId        = row.bindId
+                .catalogTarget = row.catalogTarget
+                .target        = row.target
+                .monoTitle     = true
+                .answered      = true
+                .argument      = .Value
+                .arguments     = row.arguments
+                if partial.count
+                {
+                    .arguments.removeBack()
+                }
+
+                .arguments.add(String.from(value))
+            }
+        }
+    }
+
+    // Adds the section of the command line `line`, titled `title` with `help` under it, and returns
+    // its row, which holds the argument tokens.
     //
     // The row cannot be chosen, and says why, when a quote is left open, when the owner of the
     // command declines it for `reason`, or when it needs arguments and has none.
-    mtd addInvocation(line, title, help: string, argumentRequired, declined: bool, reason: string, hint = "")->*Entry
+    mtd addInvocation(line, title, help: string, argumentRequired, declined: bool, reason: string)->*Entry
     {
-        let section      = .results.addSection(strings().lens_CommandLine)
-        var note: String = help
-        if hint.count
-        {
-            if not note.isEmpty()
-            {
-                note.append("\n")
-            }
-
-            note.append(NoteCommand)
-            note.append(hint)
-        }
-
-        section.note       = note
+        let section = .results.addSection("")
+        section.note       = help
         section.invocation = true
+        section.page       = true
 
         // The first token is the name; a quote left open makes the line unusable as typed.
         var tokens:  Array!{String}
@@ -1125,16 +1227,21 @@ impl View
         return result
     }
 
-    // Adds the command line `line` that `route` runs on a window, then the examples of its command.
-    mtd addWindowInvocation(route: *const CommandRoute, line: string)
+    // Adds the command line that `route` runs on a window with the words `rest`, then its arguments
+    // and the examples of its command.
+    mtd addWindowInvocation(route: *const CommandRoute, rest: string, ended: bool)
     {
         let info       = ref route.info
         let target     = unwrap route.target
         let state      = target.sendComputeCommandStateEvent(info.name)
-        with let entry = .addInvocation(line, info.title, helpText(info.title, info.description, info.argumentHelp).toString(), info.argumentRequired, not info.enabled, info.reason)
+        let type       = route.argumentType
+        let typed      = TypedLine.read(info.name, rest, type)
+        let row        = .addInvocation(typed.line, info.title, helpText(info.title, info.description, info.argumentHelp, type), info.argumentRequired, not info.enabled, info.reason)
+        with row
         {
-            .bindId = info.name
-            .target = target
+            .bindId    = info.name
+            .target    = target
+            .signature = typed.hint
             if state.updatedFields.has(.Icon)
             {
                 .glyph = state.icon
@@ -1146,6 +1253,12 @@ impl View
                 .detail     = state.shortcut
                 .monoDetail = true
             }
+        }
+
+        typed.check(row, type)
+        if type
+        {
+            .addArgumentRows(row, type, ended)
         }
 
         if info.examples.isEmpty()
@@ -1213,6 +1326,11 @@ impl View
                 .bindId        = entry.spec.name
                 .catalogTarget = entry.target
                 .disabled      = entry.disabled
+                if let type = entry.spec.argumentType where me.results.prefix == .Action
+                {
+                    .signature = ArgumentResolution.resolve([], type).hint
+                }
+
                 if entry.spec.description.count != 0 and entry.spec.description != entry.spec.title
                 {
                     .about = entry.spec.description
@@ -1429,7 +1547,7 @@ impl View
         }
 
         var id: maybe WndId = entry.commandId()
-        if not id and not entry.catalogTarget.isEmpty()
+        if not id and not entry.bindId.isEmpty()
         {
             id = entry.bindId.toString()
         }
@@ -1488,9 +1606,9 @@ impl View
             return true
         }
 
-        for section in .results.sections where section!.invocation and (section.label == strings().lens_Options or section.label == strings().lens_Values)
+        for section in .results.sections where section!.table
         {
-            for ref entry in section.entries
+            for ref entry in section.entries where not entry.disabled
             {
                 let completion = .completionOf(entry)
                 if not completion.isEmpty() and Latin1.trim(completion.toString()) != Latin1.trim(.input.text())
@@ -1582,7 +1700,7 @@ impl View
     // Reports whether the results hold the command line of the query, rather than a search.
     mtd showsCommandLine()->bool
     {
-        for section in .results.sections where section!.invocation and section.label == strings().lens_CommandLine
+        for section in .results.sections where section!.page
         {
             return true
         }

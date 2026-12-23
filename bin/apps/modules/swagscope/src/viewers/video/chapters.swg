@@ -193,8 +193,16 @@ impl ChapterMarks
     }
 }
 
-private struct ChapterOptions { chapter: u64 }
-private struct EditionOptions { edition: u64 }
+private struct ChapterOptions
+{
+    #[CommandLine.ArgParams(help: "Number of the chapter, from 1.")]
+    chapter: u64
+}
+private struct EditionOptions
+{
+    #[CommandLine.ArgParams(help: "Number of the edition, from 1.")]
+    edition: u64
+}
 
 impl Panel
 {
@@ -305,14 +313,16 @@ impl Panel
                                    func|view = me|(args) { view.goToNamedChapter(args) },
                                    disabled: not ready,
                                    list: false,
-                                   argumentHelp: "Use --chapter with a one-based chapter number of the selected edition.")
+                                   argumentHelp: "Use --chapter with a one-based chapter number of the selected edition.",
+                                   argumentType: ChapterOptions)
         entries.addArgumentCommand(FilmCommands.Edition,
                                    local.ui_OptionEdition,
                                    .Rows,
                                    func|view = me|(args) { view.selectNamedEdition(args) },
                                    disabled: not ready or editions < 2,
                                    list: false,
-                                   argumentHelp: "Use --edition with a one-based edition number.")
+                                   argumentHelp: "Use --edition with a one-based edition number.",
+                                   argumentType: EditionOptions)
 
         // At rest the lens offers the list only for a film that has one.
         let resting = entries.query.isEmpty() and

@@ -202,7 +202,7 @@ public impl IWnd for MenuCtrl
             format.vertAlignment = .Center
             format.flags         = .Clip
             format.font          = .font()
-            drawAccessKeyText(painter, labelPos, ref it.name, format, it.accessKey, .surface?.accessKeysVisible orelse false)
+            drawAccessKeyText(painter, labelPos, ref it.name, format, it.accessKey, .showsAccessKeys())
         }
     }
 
@@ -317,7 +317,7 @@ public impl IWnd for MenuCtrl
             format.vertAlignment = .Center
             format.flags         = .Clip
             format.font          = .font()
-            drawAccessKeyText(painter, labelPos, ref it.name, format, it.accessKey, .surface?.accessKeysVisible orelse false)
+            drawAccessKeyText(painter, labelPos, ref it.name, format, it.accessKey, .showsAccessKeys())
 
             // Everything standing on the entry's line — the check mark, the glyph, the
             // submenu arrow — is levelled with the wording, not with the row.
@@ -865,7 +865,7 @@ impl MenuCtrl
             icon.paint(painter, labelPos.x, opticalTop(.font(), labelPos.vertCenter(), icon.sizeY), colorText)
         }
 
-        drawAccessKeyText(painter, labelPos, ref i.name, format, i.accessKey, .surface?.accessKeysVisible orelse false)
+        drawAccessKeyText(painter, labelPos, ref i.name, format, i.accessKey, .showsAccessKeys())
     }
 
     mtd setEndModal(result: maybe WndId, arguments: [..] const String = [])

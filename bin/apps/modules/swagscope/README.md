@@ -319,7 +319,7 @@ are also available.
   `ComicInfo.xml`, honors or toggles right-to-left manga order, resumes the page and direction
   for the same archive revision, and supplies the Explorer thumbnail. CBR, spreads and continuous
   scroll are not offered. Other archive members remain available in the Archive alternative.
-- `Word document` reads DOCX paragraphs, numbered and bulleted lists, nested tables, grid-spanned
+- `Word document` reads `.docx`, `.docm`, `.dotx` and `.dotm`; VBA stays inert. It shows paragraphs, numbered and bulleted lists, nested tables, grid-spanned
   cells, vertical merges, bounded inline raster pictures, and default header/footer text. Paragraph
   and character styles inherit document defaults, named parent styles and basic theme fonts/colors;
   direct formatting can override them. Font sizes, emphasis, highlights, spacing and indents are
@@ -337,8 +337,10 @@ are also available.
   captions appear before the continued text. Tracked changes show their
   markup or their accepted projection, with next and previous change navigation, and comments
   return to their authored ranges. Equations keep their fractions, scripts, radicals, matrices and
-  operators, and a notice says when some are simplified. Multi-column sections, revisions inside headers,
-  footnotes and comments, charts and complex table or drawing fidelity are not reproduced.
+  operators, and a notice says when some are simplified. Text boxes, shapes, groups,
+  charts and wrapped pictures are drawn at their place; commented text is tinted and replies follow
+  their comment. Multi-column sections, SmartArt and revisions inside headers, footnotes and comments
+  are not reproduced.
 - `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.
@@ -363,7 +365,7 @@ are also available.
   are
   the Symbol and Wingdings fonts. Text columns are shown as one; frames, drawn shapes and EMF/WMF
   pictures are not reproduced.
-- `Workbook` opens the saved active XLSX sheet first. In large workbooks it reads bounded source
+- `Workbook` reads `.xlsx`, `.xlsm`, `.xltx` and `.xltm`; VBA stays inert. It opens the saved active sheet first. In large workbooks it reads bounded source
   ranges for charts, sparklines and validation lists. Other sheets load in full when selected or
   searched. Arrows,
   Ctrl+Page Up/Down and the filterable outline switch sheets in workbook order. Hidden and
@@ -386,9 +388,10 @@ are also available.
   Frozen panes, the autofilter and its picker, bar, line, area, pie, scatter, stacked, 3D and
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
-  supported. Shapes keep their preset or custom outline, connectors and nested groups keep their
-  place, flips and rotation, and the sheet's details count the drawings that are not shown or name them
-  as simplified. Print preview and PDF output use one saved rectangular print area and repeat up to
+  supported. Shapes keep their preset or custom outline, dashes, line heads, picture and pattern
+  fills; pictures keep their crop, frame and opacity. Connectors and nested groups keep their place,
+  flips and rotation. The sheet's details count the drawings that are not shown and state when some are
+  simplified, and a chart names the trendlines and error bars it leaves out. Print preview and PDF output use one saved rectangular print area and repeat up to
   39 saved title rows. Supported paper sizes, orientations and four page margins apply to the print
   grid, which uses uniform cells. Disjoint areas use the whole visible sheet. Formulas
   are not calculated, and formula search is not reproduced.
@@ -439,8 +442,8 @@ are also available.
   `.ppt`/`.pps` presentations and `.pot`/`.potx`/`.potm` templates receive a format-specific
   unsupported notice. It fits one slide at a time at its authored aspect ratio. The first
   visible slide can appear while the rest of the deck is decoded. Text boxes, bounded
-  raster pictures, solid, picture and gradient backgrounds, common shapes, simple connectors, groups, and static tables
-  keep their supported positions and sizes. Supported shapes and their text follow authored rotation
+  raster pictures, solid, picture and gradient backgrounds, common shapes, simple connectors, groups,
+  and static tables keep their supported positions and sizes. Supported shapes and their text follow authored rotation
   and flips, including within groups. Title placeholders inherit layout/master bounds
   and basic theme colors and text sizes. Cached bar, column, line, area, scatter, pie and doughnut
   charts render with direct or theme colors, including stacked series and smoothed lines.

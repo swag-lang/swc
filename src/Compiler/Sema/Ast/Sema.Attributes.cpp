@@ -288,6 +288,9 @@ namespace
         SWC_RESULT(collectResolvedEnumMaskValue(sema, args[0], whatValue));
         SWC_RESULT(collectResolvedBoolValue(sema, args[1], enabled));
 
+        if (enabled && (whatValue & SemaSafety::mask(Runtime::SafetyWhat::ValueBorrow)))
+            sema.compiler().noteValueBorrowSafety();
+
         (outAttributes.*addOverride)(static_cast<Runtime::SafetyWhat>(whatValue), enabled);
         return Result::Continue;
     }

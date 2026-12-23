@@ -95,13 +95,14 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.008 — Complete worksheet shape transforms and effects
 
-- Evidence: every preset and custom outline, connectors and nested groups keep their place, flips and
-  rotation, and a sheet counts the drawings it cannot show. Dashed strokes are drawn solid, a
-  bitmap keeps its whole upright picture whatever its crop, flip or rotation, and a picture or
-  pattern fill leaves the shape empty; the sheet only says that some drawings are simplified. Ink
-  (`xdr:contentPart`) without a fallback picture is counted as not shown.
-- Next: draw dashes, picture fills and bitmap crops, flips and rotations. Then check the
-  remaining effects, label alignment, and external-link behavior on [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
+- Evidence: outlines, connectors, nested groups, bitmap crops, flips and rotations, picture and pattern
+  fills, dashes, line heads and per-paragraph labels follow the file and were compared with Calc 24.2
+  on `xlsx/drawings/pictures-and-strokes.xlsx`. Shadows, bevels, compound, gradient and pattern
+  strokes, picture recoloring, mixed sizes inside a paragraph, justified, numbered and stacked text
+  are left out and reported as simplified. EMF and WMF pictures and ink without a fallback are counted
+  as not shown.
+- Next: draw outer shadows and mixed run sizes, decode EMF and WMF, then check external-link behavior
+  on [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
   and fixtures that isolate those features.
 - Done when: supported shapes preserve their authored transforms, effects, and labels, and
   external-link handling follows the viewer's link policy.
@@ -123,8 +124,9 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 ### app.scope.xlsx.012 — Preserve pie and doughnut label placement
 
 - Evidence: Emerson's “Complaints over the Weekend” pie chart stores centered 59% and 41%
-  labels. Scope places them at the radial midpoint of each slice. Calc also renders their patterned
-  backgrounds and the chart's radial fill.
+  labels. Scope places them at the radial midpoint of each slice. Label ink and backgrounds and the
+  chart's radial fill are drawn; label patterns are averaged to one color, and label size and bold
+  are not read, without a notice.
   [Published Emerson workbook](https://github.com/microsoft/Data-Science-For-Beginners/blob/d3470eec12ded1616a7c662ec3825fc7818813f1/4-Data-Science-Lifecycle/16-communication/data-communication-emerson-presentation-graphic.xlsx).
 - Next: compare per-point and outside label positions, backgrounds and legend typography on
   [WithThreeCharts.xlsx](https://github.com/apache/poi/blob/trunk/test-data/spreadsheet/WithThreeCharts.xlsx)
@@ -135,6 +137,8 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.015 — Check automatic line-chart axes
 
+- Evidence: line points sit between the ticks or on them as `crossBetween` states. On 123233_charts.xlsx
+  Calc uses a finer automatic major unit (200 million against 500 million).
 - Next: compare automatic axes with Calc. Use
   [123233_charts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/123233_charts.xlsx)
   as a baseline for line-chart grouping, then contrast explicit bounds in focused fixtures.
@@ -250,13 +254,3 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 - Done when: the additional groups and manual legend preserve their saved placement, and every
   group Scope cannot draw is named beside the chart.
 - Related: app.scope.xlsx.001, app.scope.xlsx.015
-
-### app.scope.xlsx.032 — Open macro-enabled workbooks and workbook templates
-
-- Evidence: the workbook reader claims `.xlsx` only, so `.xlsm`, `.xltx` and `.xltm` files, which share
-  its package structure, do not open in the grid. The presentation reader already opens `.pptm` with
-  its VBA part inert.
-- Next: claim the three suffixes, and add a macro-enabled fixture whose `vbaProject.bin` stays unread.
-- Done when: each form opens in the grid and in Explorer previews as an equivalent `.xlsx` does, and no
-  macro, link or template action runs.
-- Related: app.scope.docx.013

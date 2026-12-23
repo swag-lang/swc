@@ -228,7 +228,7 @@ impl Stepper
             return
         }
 
-        let magnitude = .unsignedMagnitude(count)
+        let magnitude = Math.magnitude(count)
         let step      = cast(u64, .step)
         if magnitude > Swag.U64.Max / step
         {
@@ -266,17 +266,6 @@ private impl Stepper
 {
     mtd changeValue(value: s64) => .setValue(value, notify: true)
 
-    // Returns the magnitude without negating S64.Min.
-    mtd unsignedMagnitude(value: s64)->u64
-    {
-        if value >= 0
-        {
-            return cast(u64, value)
-        }
-
-        return cast(u64, -(value + 1)) + 1
-    }
-
     // Returns the inclusive distance from the current value to the upper bound.
     mtd distanceToMax()->u64
     {
@@ -285,7 +274,7 @@ private impl Stepper
             return cast(u64, .maxValue - .value)
         }
 
-        return .unsignedMagnitude(.value) + cast(u64, .maxValue)
+        return Math.magnitude(.value) + cast(u64, .maxValue)
     }
 
     // Returns the inclusive distance from the current value to the lower bound.
@@ -293,7 +282,7 @@ private impl Stepper
     {
         if .value <= 0
         {
-            return .unsignedMagnitude(.minValue) - .unsignedMagnitude(.value)
+            return Math.magnitude(.minValue) - Math.magnitude(.value)
         }
 
         if .minValue >= 0
@@ -301,7 +290,7 @@ private impl Stepper
             return cast(u64, .value - .minValue)
         }
 
-        return cast(u64, .value) + .unsignedMagnitude(.minValue)
+        return cast(u64, .value) + Math.magnitude(.minValue)
     }
 
     // Adds a positive unsigned amount to the signed value using its two's-complement bits.

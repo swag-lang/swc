@@ -86,6 +86,8 @@ func commandHelp(id: string)->string
     case "scope.file.copyName":                     return appStrings().help_FileCopyName
     case "scope.file.forget":                       return appStrings().help_FileForget
     case "scope.file.openLink":                     return appStrings().help_FileOpenLink
+    case ViewerCommands.DocumentBack:               return appStrings().help_LinkBack
+    case ViewerCommands.DocumentForward:            return appStrings().help_LinkForward
     case "scope.sameKind":                          return appStrings().help_SameKind
     case "scope.file.copyFacts":                    return appStrings().help_FileCopyFacts
     case ViewerCommands.ViewerRecent:               return appStrings().help_ViewerRecent

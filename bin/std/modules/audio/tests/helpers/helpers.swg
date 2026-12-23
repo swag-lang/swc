@@ -40,6 +40,20 @@ func audioTempPath(label, extension: string)->String
     return Path.combine(Env.getSpecialDirectory(.Temp), fileName)
 }
 
+// Tells the files of this test run from those of another one.
+private var g_TempRun: Guid128
+
+// Names the same file at each call of a test run, for a test that writes it again and again.
+func audioRunTempPath(label, extension: string)->String
+{
+    if g_TempRun == Guid128{}
+    {
+        g_TempRun = Guid128.random()
+    }
+
+    return Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-%-%.%", label, g_TempRun, extension))
+}
+
 // Collects the complete interleaved PCM16 stream through the sound file decoder.
 func audioDecodeSoundPcm16(sound: *const SoundFile)->Array!{s16} fail
 {

@@ -268,7 +268,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     defer host.shutdown()
 
     let document = workspace.primary
-    let folder   = unwrap Path.directoryName(scopeTestFixturePath("txt/comprehensive.txt"))
+    let file     = scopeTestFixturePath("txt/comprehensive.txt")
+    let folder   = unwrap Path.directoryName(file)
     document.openExplorer(folder)
     completeExplorer(ref host, unwrap document.explorer)
     document.lens.open()

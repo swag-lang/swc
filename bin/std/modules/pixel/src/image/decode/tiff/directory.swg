@@ -410,7 +410,7 @@ impl Directory
     mtd const readIccProfile(layout: FileLayout, options: DecodeOptions)->ImageMetadata fail
     {
         let entry = layout.readEntry(unwrap .iccProfile)
-        if entry.type != TYPE_UNDEFINED or not entry.count
+        if (entry.type != TYPE_UNDEFINED and entry.type != TYPE_BYTE) or not entry.count
         {
             fail InvalidFormatError{"TIFF ICC profile entry is invalid"}
         }

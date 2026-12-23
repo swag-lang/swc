@@ -1,11 +1,13 @@
 //! Format: DirectDraw Surface decoder.
 //! Supported: Mip levels, array layers, cube faces, and volume slices of legacy or DX10 DDS files; RGB/luminance integer pixels,
 //!            RGBA 8/16-bit, packed, signed, and half/full-float D3D9 or DXGI pixels, and BC1 through BC7 compression.
+//!            One-bit pixels, 8-bit palettes, packed YUY2 and UYVY chroma, and the RXGB layout of BC3 normal maps.
+//!            Typeless DXGI formats that only have one reading, or that applications write for normalized pixels.
 //!            Original BC1/BC2/BC3 extraction includes DXGI sRGB labels, the legacy DXT1 alpha
 //!            flag, and straight/premultiplied alpha metadata. Unsigned BC4/BC5 and BC7 payload
 //!            extraction is also supported, and so is BC6H, unsigned and signed.
-//! Not supported: Palette data, integer formats without normalization, or packed chroma. Signed BC4/BC5
-//!                payloads are decoded, not extracted.
+//! Not supported: 4-bit palettes, integer formats without normalization, or packed RGBG and GRGB chroma. Signed
+//!                BC4/BC5 and RXGB payloads are decoded, not extracted.
 //! Role: This file validates DDS headers and exposes their base texture as a Pixel image.
 //
 #global namespace Dds
@@ -14,12 +16,27 @@ using Core, Core.Errors
 
 const Magic         = 0x20534444_u32
 const HeaderSize    = 128_u64
+const PaletteBytes  = 1024_u64
+const RxgbCode      = 0x42475852_u32
+const PitchFlag     = 0x00000008_u32
+const LinearFlag    = 0x00080000_u32
+const PaletteFlag   = 0x00000020_u32
 const FourCcFlag    = 0x00000004_u32
 const RgbFlag       = 0x00000040_u32
 const AlphaFlag     = 0x00000001_u32
 const AlphaOnlyFlag = 0x00000002_u32
 const LumaFlag      = 0x00020000_u32
 const SignedFlag    = 0x00080000_u32
+
+// Rows whose samples are not whole color fields.
+private enum RowLayout: u8
+{
+    None
+    Bilevel     // One bit per pixel, the first one in the highest bit.
+    Palette     // One byte per pixel, after a table of 256 RGBA colors.
+    Yuy2        // Two pixels sharing one chroma pair, in the order Y0 U Y1 V.
+    Uyvy        // Two pixels sharing one chroma pair, in the order U Y0 V Y1.
+}
 
 internal struct Decoder
 {
@@ -37,8 +54,8 @@ func blockFormat(fourCc: u32)->TextureBlocks.Format
     case 0x32545844, 0x33545844:
         return .BC2     // DXT2, DXT3
 
-    case 0x34545844, 0x35545844:
-        return .BC3     // DXT4, DXT5
+    case 0x34545844, 0x35545844, RxgbCode:
+        return .BC3     // DXT4, DXT5, RXGB
 
     case 0x31495441, 0x55344342:
         return .BC4     // ATI1, BC4U
@@ -54,6 +71,75 @@ func blockFormat(fourCc: u32)->TextureBlocks.Format
     }
 
     return .None
+}
+
+private func fourCcRowLayout(fourCc: u32)->RowLayout
+{
+    switch fourCc
+    {
+    case 0x20203147:
+        return .Bilevel     // G1
+
+    case 0x20203850:
+        return .Palette     // P8
+
+    case 0x32595559:
+        return .Yuy2     // YUY2
+
+    case 0x59565955:
+        return .Uyvy     // UYVY
+
+    default:
+        return .None
+    }
+}
+
+private func dxgiRowLayout(dxgi: u32)->RowLayout
+{
+    switch dxgi
+    {
+    case 66:  return .Bilevel
+    case 107: return .Yuy2
+    default:  return .None
+    }
+}
+
+private func rowLayoutFormat(layout: RowLayout)->PixelFormat
+{
+    switch #complete layout
+    {
+    case .None:        unreachable
+    case .Bilevel:     return .Gray8
+    case .Palette:     return .RGBA8
+    case .Yuy2, .Uyvy: return .RGB8
+    }
+}
+
+private func rowLayoutBytes(layout: RowLayout, width: u64)->u64
+{
+    switch #complete layout
+    {
+    case .None:        unreachable
+    case .Bilevel:     return (width + 7) / 8
+    case .Palette:     return width
+    case .Yuy2, .Uyvy: return (width + 1) / 2 * 4
+    }
+}
+
+// Builds a refusal that names the FourCC when it is readable, and its value otherwise.
+private func fourCcError(fourCc: u32)->UnsupportedFormatError
+{
+    var name: [4] u8
+    for i in 4_u32
+    {
+        name[i] = Math.byteAt(fourCc, i)
+        if name[i] < ' ' or name[i] > '~'
+        {
+            return {Errors.mkString(Format.toString("DDS pixel format code % is not supported", fourCc))}
+        }
+    }
+
+    return {Errors.mkString(Format.toString("DDS pixel format '%' is not supported", cast(string, name)))}
 }
 
 // D3D9 used numeric FourCC fields for these uncompressed pixel formats.
@@ -121,46 +207,46 @@ func dxgiFormat(dxgi: u32, pixelFormat: *PixelFormat, blocks: *TextureBlocks.For
 {
     switch dxgi
     {
-    case 2:      deref pixelFormat = .RGBAF32
-    case 6:      deref pixelFormat = .RGBF32
-    case 10:     deref pixelFormat = .RGBAF16
-    case 11:     deref pixelFormat = .RGBA16
-    case 16:     deref pixelFormat = .GrayAlphaF32
-    case 34:     deref pixelFormat = .GrayAlphaF16
-    case 35:     deref pixelFormat = .GrayAlpha16
-    case 28, 29: deref pixelFormat = .RGBA8
-    case 41:     deref pixelFormat = .GrayF32
-    case 49:     deref pixelFormat = .GrayAlpha8
-    case 54:     deref pixelFormat = .GrayF16
-    case 56:     deref pixelFormat = .Gray16
-    case 61:     deref pixelFormat = .Gray8
-    case 71, 72: deref blocks = .BC1
-    case 74, 75: deref blocks = .BC2
-    case 77, 78: deref blocks = .BC3
-    case 80:     deref blocks = .BC4
-    case 83:     deref blocks = .BC5
-    case 95:     deref blocks = .BC6HUnsigned
-    case 96:     deref blocks = .BC6HSigned
-    case 98, 99: deref blocks = .BC7
-    case 87, 91: deref pixelFormat = .BGRA8
-    case 88, 93: deref pixelFormat = .BGRA8
-    case 81:     deref blocks = .BC4Signed
-    case 84:     deref blocks = .BC5Signed
-    case 13:     deref packed = .Signed16x4
-    case 24:     deref packed = .R10G10B10A2
-    case 26:     deref packed = .R11G11B10Float
-    case 31:     deref packed = .Signed8x4
-    case 37:     deref packed = .Signed16x2
-    case 51:     deref packed = .Signed8x2
-    case 58:     deref packed = .Signed16
-    case 63:     deref packed = .Signed8
-    case 65:     deref packed = .Alpha8
-    case 67:     deref packed = .R9G9B9E5
-    case 85:     deref packed = .B5G6R5
-    case 86:     deref packed = .B5G5R5A1
-    case 115:    deref packed = .B4G4R4A4
-    case 191:    deref packed = .A4B4G4R4
-    default:     return false
+    case 2:          deref pixelFormat = .RGBAF32
+    case 6:          deref pixelFormat = .RGBF32
+    case 10:         deref pixelFormat = .RGBAF16
+    case 11:         deref pixelFormat = .RGBA16
+    case 16:         deref pixelFormat = .GrayAlphaF32
+    case 34:         deref pixelFormat = .GrayAlphaF16
+    case 35:         deref pixelFormat = .GrayAlpha16
+    case 27, 28, 29: deref pixelFormat = .RGBA8
+    case 41:         deref pixelFormat = .GrayF32
+    case 48, 49:     deref pixelFormat = .GrayAlpha8
+    case 54:         deref pixelFormat = .GrayF16
+    case 56:         deref pixelFormat = .Gray16
+    case 60, 61:     deref pixelFormat = .Gray8
+    case 70, 71, 72: deref blocks = .BC1
+    case 73, 74, 75: deref blocks = .BC2
+    case 76, 77, 78: deref blocks = .BC3
+    case 79, 80:     deref blocks = .BC4
+    case 82, 83:     deref blocks = .BC5
+    case 95:         deref blocks = .BC6HUnsigned
+    case 96:         deref blocks = .BC6HSigned
+    case 97, 98, 99: deref blocks = .BC7
+    case 87, 90, 91: deref pixelFormat = .BGRA8
+    case 88, 92, 93: deref pixelFormat = .BGRA8
+    case 81:         deref blocks = .BC4Signed
+    case 84:         deref blocks = .BC5Signed
+    case 13:         deref packed = .Signed16x4
+    case 23, 24:     deref packed = .R10G10B10A2
+    case 26:         deref packed = .R11G11B10Float
+    case 31:         deref packed = .Signed8x4
+    case 37:         deref packed = .Signed16x2
+    case 51:         deref packed = .Signed8x2
+    case 58:         deref packed = .Signed16
+    case 63:         deref packed = .Signed8
+    case 65:         deref packed = .Alpha8
+    case 67:         deref packed = .R9G9B9E5
+    case 85:         deref packed = .B5G6R5
+    case 86:         deref packed = .B5G5R5A1
+    case 115:        deref packed = .B4G4R4A4
+    case 191:        deref packed = .A4B4G4R4
+    default:         return false
     }
 
     return true
@@ -182,9 +268,7 @@ private func prepareField(mask: u32, fallback: u8)->MaskField
     }
 
     let shift = Math.trailingZeros(mask)
-    let bits  = Math.countOnes(mask)
-    let limit = bits == 32 ? Swag.U32.Max : (1_u32 << bits) - 1
-    return {mask, shift, limit, fallback}
+    return {mask, shift, mask >> shift, fallback}
 }
 
 #[Swag.Inline]
@@ -374,6 +458,78 @@ func decodeMasked(image: *Image, buffer: [..] const u8, offset, pitch: u64, bits
     }
 }
 
+private func decodeBilevelRows(image: *Image, source: [*] const u8, pitch: u64)
+{
+    let width = cast(u64, image.width)
+    for y in cast(u64, image.height)
+    {
+        let row    = source + y * pitch
+        var target = image.pixels.storage() + (cast(u64, image.height) - y - 1) * cast(u64, image.rowStride)
+        for x in width
+        {
+            target[x] = (row[x / 8] & (0x80_u8 >> cast(u32, x % 8))) ? 255 : 0
+        }
+    }
+}
+
+private func decodePaletteRows(image: *Image, palette, source: [*] const u8, pitch: u64)
+{
+    let width  = cast(u64, image.width)
+    let colors = cast([*] const u32, palette)
+    for y in cast(u64, image.height)
+    {
+        let row    = source + y * pitch
+        let target = cast([*] u32, image.pixels.storage() + (cast(u64, image.height) - y - 1) * cast(u64, image.rowStride))
+        for x in width
+        {
+            target[x] = colors[row[x]]
+        }
+    }
+}
+
+// Separates the packed samples into planes, which the shared 4:2:2 conversion reads.
+private func decodePackedChroma(image: *Image, source: [*] const u8, pitch: u64, lumaFirst: bool)
+{
+    let width      = cast(u64, image.width)
+    let height     = cast(u64, image.height)
+    let pairs      = (width + 1) / 2
+    let lumaByte   = lumaFirst ? 0_u64 : 1_u64
+    let chromaByte = 1 - lumaByte
+
+    var planes: Array!{u8}
+    planes.resize(pairs * 4 * height)
+    let luma  = planes.storage()
+    let blueD = luma + pairs * 2 * height
+    let redD  = blueD + pairs * height
+    for y in height
+    {
+        let row = source + y * pitch
+        for pair in pairs
+        {
+            let samples = row + pair * 4
+            let target  = y * pairs + pair
+            luma[target * 2]     = samples[lumaByte]
+            luma[target * 2 + 1] = samples[lumaByte + 2]
+            blueD[target]        = samples[chromaByte]
+            redD[target]         = samples[chromaByte + 2]
+        }
+    }
+
+    let view = YuvPlanarView{luma: luma, chromaB: blueD, chromaR: redD, lumaStride: pairs * 2, chromaStride: pairs, width: image.width, height: image.height, fullHeightChroma: true}
+    view.convertToRgb(image)
+}
+
+// RXGB normal maps store red in the alpha block, which is the most precise one.
+private func moveAlphaToRed(image: *Image)
+{
+    let pixels = image.pixels.storage()
+    for i in cast(u64, image.width) * cast(u64, image.height)
+    {
+        pixels[i * 4]     = pixels[i * 4 + 3]
+        pixels[i * 4 + 3] = 255
+    }
+}
+
 func copyRows(image: *Image, buffer: [..] const u8, offset, pitch: u64, forceOpaqueAlpha: bool) fail
 {
     let rowBytes = cast(u64, image.rowStride)
@@ -443,19 +599,34 @@ impl Decoder
         let pfFlags   = Math.readLittleEndian!{u32}(buffer.buffer + 80)
         let fourCc    = Math.readLittleEndian!{u32}(buffer.buffer + 84)
         let bits      = Math.readLittleEndian!{u32}(buffer.buffer + 88)
-        let redMask   = Math.readLittleEndian!{u32}(buffer.buffer + 92)
-        let greenMask = Math.readLittleEndian!{u32}(buffer.buffer + 96)
-        let blueMask  = Math.readLittleEndian!{u32}(buffer.buffer + 100)
+        var redMask   = Math.readLittleEndian!{u32}(buffer.buffer + 92)
+        var greenMask = Math.readLittleEndian!{u32}(buffer.buffer + 96)
+        var blueMask  = Math.readLittleEndian!{u32}(buffer.buffer + 100)
         var alphaMask = Math.readLittleEndian!{u32}(buffer.buffer + 104)
         if (pfFlags & AlphaFlag) == 0
         {
             alphaMask = 0
         }
 
+        // Some writers set the masks of 32-bit pixels whatever the depth is.
+        if bits and bits < 32
+        {
+            let pixelMask = (1_u32 << bits) - 1
+            redMask   &= pixelMask
+            greenMask &= pixelMask
+            blueMask  &= pixelMask
+            alphaMask &= pixelMask
+            if (pfFlags & LumaFlag) != 0 and not redMask
+            {
+                redMask = pixelMask & ~alphaMask
+            }
+        }
+
         var offset    = HeaderSize
         var format    = PixelFormat.RGBA8
         var blocks:           TextureBlocks.Format
         var packed:           PackedTexels.Layout
+        var rows:             RowLayout
         var isSrgb:           bool
         var hasAlpha:         bool
         var directCopy:       bool
@@ -492,12 +663,19 @@ impl Decoder
                 }
 
                 let dxgi      = Math.readLittleEndian!{u32}(buffer.buffer + 128)
-                let dimension = Math.readLittleEndian!{u32}(buffer.buffer + 132)
-                let arraySize = Math.readLittleEndian!{u32}(buffer.buffer + 140)
-                if dimension < 2 or dimension > 4 or arraySize == 0
+                var dimension = Math.readLittleEndian!{u32}(buffer.buffer + 132)
+                if not dimension
                 {
-                    fail InvalidFormatError{"DDS texture dimension or array size is invalid"}
+                    dimension = 3     // Some writers leave the dimension of a plain texture unset.
                 }
+
+                if dimension < 2 or dimension > 4
+                {
+                    fail InvalidFormatError{"DDS texture dimension is invalid"}
+                }
+
+                // Zero stands for a texture that is not an array.
+                let arraySize = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 140), 1_u32)
 
                 layers = arraySize
                 depth  = dimension == 4 ? Math.readLittleEndian!{u32}(buffer.buffer + 24) : 1
@@ -529,9 +707,10 @@ impl Decoder
                     faces.add(0)
                 }
 
-                if not dxgiFormat(dxgi, ref format, ref blocks, ref packed)
+                rows = dxgiRowLayout(dxgi)
+                if rows == .None and not dxgiFormat(dxgi, ref format, ref blocks, ref packed)
                 {
-                    fail UnsupportedFormatError{"DDS DXGI pixel format is not supported"}
+                    fail UnsupportedFormatError{Errors.mkString(Format.toString("DDS DXGI pixel format % is not supported", dxgi))}
                 }
 
                 isSrgb   = dxgi == 72 or dxgi == 75 or dxgi == 78 or dxgi == 99
@@ -543,19 +722,22 @@ impl Decoder
                     alphaMode = .Premultiplied
                 }
 
-                forceOpaqueAlpha = dxgi == 88 or dxgi == 93
-                directCopy       = blocks == .None
+                forceOpaqueAlpha = dxgi == 88 or dxgi == 92 or dxgi == 93
+                directCopy       = blocks == .None and rows == .None
                 offset           = 148
             }
             else
             {
                 blocks   = blockFormat(fourCc)
-                hasAlpha = blocks == .BC2 or blocks == .BC3 or (blocks == .BC1 and (pfFlags & AlphaFlag) != 0)
-                if blocks == .None
+                rows     = fourCcRowLayout(fourCc)
+                hasAlpha = blocks == .BC2 or
+                           (blocks == .BC3 and fourCc != RxgbCode) or
+                           (blocks == .BC1 and (pfFlags & AlphaFlag) != 0)
+                if blocks == .None and rows == .None
                 {
                     if not legacyPackedFormat(fourCc, ref format, ref packed)
                     {
-                        fail UnsupportedFormatError{"DDS FourCC pixel format is not supported"}
+                        fail fourCcError(fourCc)
                     }
 
                     directCopy = true
@@ -575,6 +757,10 @@ impl Decoder
             {
                 fail UnsupportedFormatError{"DDS signed pixel layout is not supported"}
             }
+        }
+        else if pfFlags & PaletteFlag
+        {
+            rows = .Palette
         }
         else if (pfFlags & (AlphaOnlyFlag | RgbFlag | LumaFlag)) == AlphaOnlyFlag and bits == 8
         {
@@ -612,19 +798,45 @@ impl Decoder
         {
             format = PackedTexels.decodedFormat(packed)
         }
+        else if rows != .None
+        {
+            format = rowLayoutFormat(rows)
+        }
+
+        // One table serves every image of the file.
+        let paletteOffset = offset
+        if rows == .Palette
+        {
+            if buffer.count - offset < PaletteBytes
+            {
+                fail InvalidFormatError{"DDS palette is truncated"}
+            }
+
+            offset += PaletteBytes
+        }
 
         if not depth or (depth > 1 and faces.count != 1)
         {
             fail InvalidFormatError{"DDS volume depth is invalid"}
         }
 
-        let levels = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 28), 1_u32)
-        if levels > 32
+        let declaredLevels = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 28), 1_u32)
+        if declaredLevels > 32
         {
             fail InvalidFormatError{"DDS mip count exceeds its dimensions"}
         }
 
+        // Some writers count one level after the single pixel that ends the chain.
+        let largestSide = Math.max(width, height, depth)
+        let levels      = Math.min(declaredLevels, 32 - Math.leadingZeros(largestSide))
+
         try options.checkFrameCount(cast(u64, layers) * faces.count * levels)
+
+        // The field holds the byte count of the whole image when the header says so.
+        let headerFlags = Math.readLittleEndian!{u32}(buffer.buffer + 8)
+        let topPitch    = (headerFlags & (PitchFlag | LinearFlag)) == LinearFlag ? 0_u64 : cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + 20))
+        let topImages   = cast(u64, layers) * faces.count * depth
+
         let baseWidth  = width
         let baseHeight = height
         var cursor     = offset
@@ -648,10 +860,40 @@ impl Decoder
                     let slices      = Math.max(depth >> level, 1_u32)
                     try options.checkFrameCount(current + slices)
                     try options.checkImage(cast(s32, frameWidth), cast(s32, frameHeight), format)
-                    let rowBytes      = packed != .None ? cast(u64, frameWidth) * PackedTexels.texelBytes(packed) : directCopy ? cast(u64, frameWidth) * format.bitsPerPixel() / 8 : (cast(u64, frameWidth) * bits + 7) / 8
-                    let declaredPitch = level == 0 ? cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + 20)) : 0
-                    let pitch         = Math.max(rowBytes, declaredPitch)
-                    let length        = blocks != .None ? TextureBlocks.encodedBytes(blocks, frameWidth, frameHeight) : pitch * frameHeight
+
+                    var pitch: u64
+                    if rows != .None
+                    {
+                        pitch = rowLayoutBytes(rows, frameWidth)
+                    }
+                    else if packed != .None
+                    {
+                        pitch = cast(u64, frameWidth) * PackedTexels.texelBytes(packed)
+                    }
+                    else
+                    {
+                        pitch = (cast(u64, frameWidth) * (directCopy ? format.bitsPerPixel() : bits) + 7) / 8
+                    }
+
+                    // Many writers declare a pitch that their rows do not follow.
+                    if level == 0 and
+                       topPitch > pitch and
+                       topPitch * frameHeight <= (buffer.count - offset) / topImages
+                    {
+                        pitch = topPitch
+                    }
+
+                    let length = blocks != .None ? TextureBlocks.encodedBytes(blocks, frameWidth, frameHeight) : pitch * frameHeight
+
+                    // Some files keep the mip count of a chain that they do not store.
+                    if level != 0 and
+                       layers == 1 and
+                       faces.count == 1 and
+                       length > (buffer.count - cursor) / slices
+                    {
+                        break
+                    }
+
                     for slice in slices
                     {
                         if cursor > buffer.count or length > buffer.count - cursor
@@ -692,7 +934,7 @@ impl Decoder
         if compressedTarget and compressedReady
         {
             var compressedFormat: CompressedTextureFormat
-            if TextureFile.compressedFormat(blocks, ref compressedFormat)
+            if fourCc != RxgbCode and TextureFile.compressedFormat(blocks, ref compressedFormat)
             {
                 try compressedTarget.initialize(compressedFormat,
                                                 selectedFrame,
@@ -717,6 +959,10 @@ impl Decoder
         if blocks != .None
         {
             try TextureBlocks.decode(ref result, buffer[offset until offset + selectedLength], blocks)
+            if fourCc == RxgbCode
+            {
+                moveAlphaToRed(ref result)
+            }
         }
         else if packed != .None
         {
@@ -726,6 +972,19 @@ impl Decoder
             }
 
             PackedTexels.unpack(ref result, buffer.buffer + offset, selectedPitch, packed, true)
+        }
+        else if rows != .None
+        {
+            // The walk over the subresources checked that these rows lie in the file.
+            let source = buffer.buffer + offset
+            switch #complete rows
+            {
+            case .None:    unreachable
+            case .Bilevel: decodeBilevelRows(ref result, source, selectedPitch)
+            case .Palette: decodePaletteRows(ref result, buffer.buffer + paletteOffset, source, selectedPitch)
+            case .Yuy2:    decodePackedChroma(ref result, source, selectedPitch, true)
+            case .Uyvy:    decodePackedChroma(ref result, source, selectedPitch, false)
+            }
         }
         else if directCopy
         {

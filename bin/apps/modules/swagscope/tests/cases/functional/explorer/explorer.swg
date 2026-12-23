@@ -411,11 +411,12 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     const Cases: [2] string = ["epub/sample.epub", "cbz/sample.cbz"]
     for name in Cases
     {
-        window.openExplorer(unwrap Path.directoryName(fixture(name)))
+        let path = fixture(name)
+        window.openExplorer(unwrap Path.directoryName(path))
         completeExplorer(ref host, explorer)
         Swag.require(not window.viewerCaptionButton.isLocallyVisible())
 
-        let fileName = Path.fileName(fixture(name)) orelse ""
+        let fileName = Path.fileName(path) orelse ""
         var selected = Swag.U64.Max
         for ref entry, index in explorer.entries where entry.name == fileName
         {

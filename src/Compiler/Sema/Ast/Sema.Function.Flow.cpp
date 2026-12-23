@@ -1858,6 +1858,9 @@ Result AstErrorManagementExpr::semaPreNodeChild(Sema& sema, const AstNodeRef& ch
 
     if (childRef == nodeFallbackRef)
     {
+        // The error is captured before the fallback runs, so a view the fallback takes is valid.
+        SWC_RESULT(notePersistentCatchMutation(sema, nodeCaptureRef));
+
         auto frame = sema.frame();
         frame.clearBindingScoped();
         // The fallback runs only on failure. Facts proved inside it cannot narrow
@@ -1920,7 +1923,8 @@ Result AstErrorManagementExpr::semaPostNode(Sema& sema) const
     }
 
     sema.copyResolvedCallArguments(sema.curNodeRef(), resolvedExprRef);
-    SWC_RESULT(notePersistentCatchMutation(sema, nodeCaptureRef));
+    if (nodeFallbackRef.isInvalid())
+        SWC_RESULT(notePersistentCatchMutation(sema, nodeCaptureRef));
 
     const bool    isNotNullUnwrap = codeGenPayload && codeGenPayload->notNullUnwrap;
     const TokenId tokenId         = sema.token(codeRef()).id;
@@ -1974,6 +1978,10 @@ Result AstErrorManagementStmt::semaPreNodeChild(Sema& sema, const AstNodeRef& ch
         SWC_RESULT(registerCatchErrCapture(sema, *this, errNameTokRef));
     }
 
+    // The error is captured before the handler runs, so a view the handler takes is valid.
+    if (childRef == nodeHandlerRef)
+        SWC_RESULT(notePersistentCatchMutation(sema, nodeCaptureRef));
+
     if (childRef == nodeBodyRef)
     {
         if (errNameTokRef.isValid())
@@ -1994,7 +2002,7 @@ Result AstErrorManagementStmt::semaPostNode(Sema& sema) const
     }
 
     SWC_RESULT(semaErrorManagementPostNodeCommon(sema, nodeBodyRef));
-    return notePersistentCatchMutation(sema, nodeCaptureRef);
+    return nodeHandlerRef.isValid() ? Result::Continue : notePersistentCatchMutation(sema, nodeCaptureRef);
 }
 
 Result AstFailExpr::semaPostNode(Sema& sema) const
@@ -2004,6 +2012,8 @@ Result AstFailExpr::semaPostNode(Sema& sema) const
 
     if (!canPropagateFallibleResult(sema))
         return reportOutsideFallibleContext(sema, sema.curNodeRef(), DiagnosticId::sema_err_fail_outside_fallible_context);
+
+    SWC_RESULT(SemaEscape::checkRaisedError(sema, sema.curNodeRef(), nodeExprRef));
 
     // A failed value needs concrete storage and runtime type information, just
     // like a constant boxed into 'any'; unsized literals have no runtime size.

@@ -9979,6 +9979,32 @@ namespace
         return changed;
     }
 
+    // Whether a byte tested against zero opens one of the two shapes 'foldBooleanSelectDiamonds'
+    // folds. Both are runs of consecutive instructions, so most functions need no more than this.
+    bool mayHoldBooleanSelect(const MicroStorage& storage, const MicroOperandStorage& operands)
+    {
+        static constexpr std::array K_INCREMENT = {MicroInstrOpcode::JumpCond, MicroInstrOpcode::LoadRegReg, MicroInstrOpcode::OpBinaryRegImm, MicroInstrOpcode::LoadRegReg, MicroInstrOpcode::Label};
+        static constexpr std::array K_SELECT    = {MicroInstrOpcode::JumpCond, MicroInstrOpcode::LoadRegImm, MicroInstrOpcode::JumpCond, MicroInstrOpcode::Label, MicroInstrOpcode::LoadRegImm, MicroInstrOpcode::Label};
+
+        const auto view       = storage.view();
+        const auto endIt      = view.end();
+        const auto isFollowed = [&](auto it, const std::span<const MicroInstrOpcode> opcodes) {
+            return std::ranges::all_of(opcodes, [&](const MicroInstrOpcode opcode) { return ++it != endIt && it->op == opcode; });
+        };
+
+        for (auto it = view.begin(); it != endIt; ++it)
+        {
+            if (it->op != MicroInstrOpcode::CmpRegImm)
+                continue;
+            const MicroInstrOperand* ops = it->ops(operands);
+            if (!ops || ops[1].opBits != MicroOpBits::B8 || ops[2].hasWideImmediateValue() || ops[2].valueU64 != 0)
+                continue;
+            if (isFollowed(it, K_INCREMENT) || isFollowed(it, K_SELECT))
+                return true;
+        }
+        return false;
+    }
+
     // `b ? 1 : 0` on a boolean byte is the byte itself:
     //
     //     cmp  B, 0 ; je .L0
@@ -9994,11 +10020,13 @@ namespace
     // the branchless and single-branch forms of the merge never see it.
     bool foldBooleanSelectDiamonds(MicroStorage& storage, MicroOperandStorage& operands, const Encoder* encoder)
     {
+        if (!mayHoldBooleanSelect(storage, operands))
+            return false;
+
         std::vector<MicroInstrRef>                          order;
         std::unordered_map<uint64_t, uint32_t>              labelUses;
         std::unordered_map<uint32_t, std::vector<uint32_t>> defsOf;
         std::unordered_map<uint32_t, uint32_t>              usesOf;
-        bool                                                hasCandidate = false;
         for (auto it = storage.view().begin(); it != storage.view().end(); ++it)
         {
             const MicroInstr&        inst = *it;
@@ -10007,8 +10035,6 @@ namespace
                 return false;
             if (inst.op == MicroInstrOpcode::JumpCond && ops)
                 ++labelUses[ops[2].valueU64];
-            if (inst.op == MicroInstrOpcode::CmpRegImm && ops && ops[1].opBits == MicroOpBits::B8 && !ops[2].hasWideImmediateValue() && ops[2].valueU64 == 0)
-                hasCandidate = true;
             if (inst.op != MicroInstrOpcode::Label)
             {
                 const MicroInstrUseDef useDef = inst.collectUseDef(operands, encoder);
@@ -10025,8 +10051,6 @@ namespace
             }
             order.push_back(it.current);
         }
-        if (!hasCandidate)
-            return false;
 
         // The left test of an `and` leaves on a zero byte: `cmp S, 0 ; je`.
         std::unordered_set<uint32_t> andLeftTests;

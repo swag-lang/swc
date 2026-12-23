@@ -34,7 +34,7 @@ the source files' licences.
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
 | Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka` |
-| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz` |
+| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz`, `dae/tetrahedron.dae` |
 | Documents | `txt/field-notes.txt`, `csv/sample.csv`, `json/document.json`, `srt/sample.srt`, `txt/comprehensive.txt` |
 | Store root | `md/sample.md` |
 
@@ -281,6 +281,9 @@ repository's licence. SHA-256: `7e5d8d5f74a722f1da434e3f7d5af75b01297e00cad2bac7
 26.11 from a short Python script: a `Mesh` prim with vertex colors, and its package. SHA-256:
 `6d0f80217458fb800f0c595cefdf1929fe5c336bf4b630c70bd5ca8510e862ce` (USDA) and
 `5c0c6130cf43b3f537dcb3f657cb8a846f4d29c5876c19b4f0c7a226e41db6e7` (USDZ).
+`dae/tetrahedron.dae` is the same tetrahedron as a COLLADA 1.4.1 document with vertex colors, written by
+a short Python script and covered by this repository's licence. SHA-256:
+`48364ae279fbcd1b7873a7208c7f8f09420c8735f84196b52c45573c63aa371e`.
 
 `mp4/synthetic-field.mp4` is a generated six-second 320×180 H.264 clip at 25 fps. FFmpeg's
 `lavfi` color source and animated drawboxes create three moving field markers, with synthetic

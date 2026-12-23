@@ -3,6 +3,9 @@
 
 using Core
 
+// Number of variables that a function has room for at first.
+private const FirstLocals = 8_u64
+
 // Checks every source and writes the module, or as much of it as the errors allow.
 func lowerProgram(program: *Program)
 {
@@ -270,6 +273,7 @@ func lowerFunction(program: *Program, index: u32)
         body.builder.trap(.Unreachable)
         body.builder.finish()
         deref ref program.module.functions[targetOf(program, index)] = #move body.builder.target
+        keepMarks(program, targetOf(program, index), ref body.builder.marks)
         program.function(index).bodyState = .Done
         return
     }
@@ -308,10 +312,22 @@ func lowerFunction(program: *Program, index: u32)
     }
 
     program.module.functions[target] = #move body.builder.target
+    keepMarks(program, target, ref body.builder.marks)
 
     // One that only uses what was refused elsewhere has no code and no error of its own.
     let isWhole = program.errors == hadErrors and not program.module.functions[target].code.isEmpty()
     program.function(index).bodyState = isWhole ? .Done : .Failed
+}
+
+// Keeps what the analysis of the values reads beside the code of a function.
+private func keepMarks(program: *Program, target: u32, marks: *FunctionMarks)
+{
+    if program.marks.count <= target
+    {
+        program.marks.resize(program.module.functions.count)
+    }
+
+    program.marks[target] = #move deref marks
 }
 
 // Writes the code of a function, which can be done again with other variables in memory.
@@ -367,6 +383,7 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
 
     // Parameters are the first values: all of them are made before any other instruction.
     let first = body.locals.count
+    body.locals.grow(first + info.paramCount + FirstLocals)
     for i in info.paramCount
     {
         let param = deref ref program.params[info.firstParam + i]
@@ -544,6 +561,12 @@ private func addAddressed(body: *Body, before, last: NodeId, seen: *Array!{u32})
     for i in before + 1 until last
     {
         let node = tree.node(i)
+        switch node.kind
+        {
+        case .CallExpr, .ClosureArgument, .UnaryExpr: break
+        default: continue
+        }
+
         var next = node.kind == .CallExpr ? nextMixin(body, i, 0) : Swag.U64.Max
         while next != Swag.U64.Max
         {

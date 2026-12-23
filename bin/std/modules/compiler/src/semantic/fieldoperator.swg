@@ -91,7 +91,7 @@ private func addOperator(program: *Program, type: TypeId, id: SymbolId, text: st
         token: owner.token,
         index: index,
         isPublic: owner.isPublic})
-    program.function(index).symbol = symbol
+    program.setSymbol(index, symbol)
 }
 
 // Returns where `Swag.Operators` names an operator of a struct.

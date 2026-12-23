@@ -26,6 +26,7 @@ struct LoweringOptions
     public modules:       [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
     public isDevmode:     bool                               // The allocator of the program looks for its mistakes
     public configuration: string        = "devmode"          // Value of `#cfg`
+    public skipsValues:   bool                               // Leave out the analysis of the values, which only finds more mistakes
     public isFile:        bool                               // The program has a process of its own, or shares one that expects it
     public isRuntime:     bool                               // The sources are those of the runtime, which declare all that others find in it
     public context:       u64                                // First argument given to the host functions behind `Swag.print`
@@ -334,6 +335,10 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     program.units[0].base = base
     Semantic.addModules(ref program, options.modules)
     Semantic.lowerProgram(ref program)
+    if not options.skipsValues
+    {
+        Semantic.reportValues(ref program)
+    }
 
     if program.library.contextUnit != 0
     {

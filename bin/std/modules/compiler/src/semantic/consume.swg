@@ -91,7 +91,8 @@ private func findUses(body: *Body, node: NodeId, search: *MoveSearch)
         return
     }
 
-    var children: Array!{NodeId}
+    var children = body.program.takeList()
+    defer body.program.giveList(#move children)
     if kind == .MemberAccessExpr
     {
         // The name after the dot is not the variable.

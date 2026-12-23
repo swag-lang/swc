@@ -34,6 +34,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Diagnostics | `src/diagnostics/` | `DiagnosticList` | Exists |
 | Tree | `src/syntax/parser.swg`, `syntaxtree.swg`, `astkind.swg` | `SyntaxTree` | Exists |
 | Semantic | `src/semantic/` | `LoweredProgram`: an `IrModule` and its entry points | Exists for a core subset; the rest is refused |
+| Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds and domains |
 | IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
@@ -171,6 +172,25 @@ it, so discuss the contract before the code.
 - A construct that is not supported yet reports `sema_err_not_supported`. The errors that could follow
   from the missing part are then left out.
 - What the IR has no operation for, such as printing, is a host function named by `RuntimeCall`.
+
+### Analysis of the values
+
+- It judges the IR of each function after every body is lowered and before the optimizer, so its answer never
+  depends on the optimization level. A function that runs at compile time is judged before it runs.
+- `FunctionMarks` is a table beside each function, for what the IR does not hold: the static checks asked
+  for from an instruction on, and the operands of an operation that a check of the program tests first. The
+  optimizer never sees it.
+- A fact holds on every path to an instruction. Paths that disagree leave nothing, and nothing never gives a
+  message: a missed mistake is a defect of the analysis, a correct program that is refused is a worse one.
+- A path that a known condition excludes is not followed. The check of `0 * x` divides by zero on such a path.
+- A variable whose address goes where the analysis does not follow it is forgotten at each call and at each
+  write to an unknown place.
+- Only the known facts are kept, and only where paths meet. A function of any size is judged: one with loops
+  that settle too slowly loses facts instead.
+- `ValueAnalyzer` owns all its state, so functions can be judged at the same time. `skipsValues` leaves the
+  analysis out.
+- `Swag.Sanity` selects the messages of this analysis. The borrow rules will use the same facts, and are
+  rules of the language: no attribute turns them off.
 
 ### Documentation
 

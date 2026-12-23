@@ -853,6 +853,11 @@ private func computeInteger(body: *Body, operator: TokenKind, modifiers: u16, le
             builder.trapWhen(builder.compare(.Eq, type, b, builder.constant(type, 0)), .DivideByZero)
         }
 
+        if isSigned and not wraps
+        {
+            builder.markValue(.Quotient, type, a, b)
+        }
+
         // The minimum value divided by -1 is one past the maximum.
         let isMinusOne = right.kind == .Constant and
                          program.wideOf(right).isNegative and

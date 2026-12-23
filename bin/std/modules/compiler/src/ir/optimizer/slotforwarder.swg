@@ -48,10 +48,9 @@ impl SlotForwarder
     // Rewrites `function`, and tells whether a copy was removed. `graph` must be built.
     //
     // The source can be another copy, that a next call can forward.
-    mtd run(module: *const IrModule, function: *IrFunction, graph: *const FlowGraph)->bool
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph)->bool
     {
-
-        .definitions.build(function, graph)
+        graph.describeValues(function, ref .definitions)
         .findRoots(function)
         .findAccesses(module, function)
 
@@ -423,7 +422,7 @@ private impl SlotForwarder
                 let slot = inst.op == .MemCopy ? .roots[inst.a] : NoValue
                 if slot == NoValue or .states[slot].copy != at
                 {
-                    .code.add(inst)
+                    deref append(ref .code) = inst
                 }
             }
 

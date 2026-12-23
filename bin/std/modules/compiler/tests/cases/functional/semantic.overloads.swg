@@ -200,3 +200,17 @@
             Swag.print(g(c)) }"""
     expectOutput(source, "2")
 }
+
+#test
+{
+    // Only a pointer to the struct was seen before the call, and its fields decide.
+    expectOutput("""
+        struct Base { a: s32 }
+        struct Derived!{T} { using base: Base; b: T }
+        struct Holder { inner: maybe *Derived!{s32} }
+        func take(p: *Base, n: s32)->s32 => p.a + n
+        func take(p: *Base, s: string)->s32 => p.a + cast(s32, s.count)
+        func use(h: *Holder)->s32 { let p = h.inner; return p ? take(p, 4) + take(p, "x") : 7 }
+        #main { var h: Holder; Swag.print(use(ref h)) }
+        """, "7")
+}

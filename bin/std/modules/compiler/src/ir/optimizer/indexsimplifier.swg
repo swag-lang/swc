@@ -58,7 +58,7 @@ private const Unbounded = Swag.U64.Max
 impl IndexSimplifier
 {
     // Rewrites the addresses, and tells whether there was one. `graph` must know the loops.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
         if graph.loops.count == 0
         {
@@ -69,12 +69,14 @@ impl IndexSimplifier
         var isWidened = .widenIndices(function, graph)
         if isWidened
         {
+            graph.forgetValues()
             .prepare(function, graph)
         }
 
         if .widenCounters(function, graph)
         {
             isWidened = true
+            graph.forgetValues()
             .prepare(function, graph)
         }
 
@@ -84,9 +86,9 @@ impl IndexSimplifier
 
 private impl IndexSimplifier
 {
-    internal mtd prepare(function: *IrFunction, graph: *const FlowGraph)
+    internal mtd prepare(function: *IrFunction, graph: *FlowGraph)
     {
-        .definitions.build(function, graph)
+        graph.describeValues(function, ref .definitions)
         reset(ref .firstWriter, function.values.count, NoValue)
         .writers.clear()
         for ref block, i in function.blocks
@@ -127,8 +129,8 @@ private impl IndexSimplifier
     {
         let value = cast(u32, function.values.count)
         function.values.add(inst.type)
-        .code.add(inst)
-        .code.backPtr().dst = value
+        deref append(ref .code) = inst
+        .code.backPtr().dst     = value
         return value
     }
 
@@ -442,7 +444,7 @@ private impl IndexSimplifier
             }
             else
             {
-                .code.add(inst)
+                deref append(ref .code) = inst
                 if writesValue(ref inst) and
                    .isExtended[inst.dst] and
                    .canSplit(graph, ref inst) and
@@ -603,7 +605,7 @@ private impl IndexSimplifier
                 }
             }
 
-            .code.add(copy)
+            deref append(ref .code) = copy
             if writesValue(ref inst) and .wideOf(inst.dst) != NoValue
             {
                 .code.add(IrInst{.ExtendU, .I64, .wide[inst.dst], inst.dst, NoValue, inst.position, 0})
@@ -693,7 +695,7 @@ private impl IndexSimplifier
                 found  = found or copy.a != inst.a
             }
 
-            .code.add(copy)
+            deref append(ref .code) = copy
         }
 
         return found

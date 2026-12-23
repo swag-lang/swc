@@ -218,11 +218,10 @@ in the `compiler.*` files.
 ### std.compiler.022 — Report the errors that need the values of a program
 
 - Evidence: the C++ compiler has 22 `sanity_err_*` messages, for example a collection that changes while a
-  loop visits it. This module has none of them, and 56 of the 64 sources of `bin/unittests/sanity` are
-  refused, 25 of them for that reason and most others for a runtime function that is not supported yet.
-- Next: choose where the analysis runs. The IR before optimization keeps the source positions and the
-  places of the variables, and serves every engine. Then write the messages that need one function, and
-  after them those that need a summary of the called functions.
+  loop visits it. This module has the six that need the values of one function (null, division, bounds and
+  domains), and 14 of the 64 sources of `bin/unittests/sanity` pass.
+- Next: write the uses of a moved value, then the summaries of the called functions, which the escape,
+  release and invalidation messages need. `docs/design/compiler/README.md` states where the analysis runs.
 - Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
 - Related: std.compiler.004, std.compiler.020
 

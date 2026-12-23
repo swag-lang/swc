@@ -856,6 +856,15 @@ func hasSameSignature(types: *const TypeTable, left, right: TypeId)->bool
 // Returns whether `value` is accepted for a `target`, its constant value included.
 func accepts(program: *Program, value: Operand, target: TypeId, context: CastContext)->bool
 {
+    // Only pointers to a struct can have been seen so far. What it lends then decides, as in [[convert]].
+    let source = deref program.types.get(value.type)
+    if TypeTable.isAddress(source.kind) and
+       program.types.kindOf(source.element) == .Struct and
+       program.types.structOf(source.element).state == .Waiting
+    {
+        completeType(program, source.element)
+    }
+
     let decided = planCast(program, value, target, context)
     if decided.step == .Integer and value.kind == .Constant and not context.wraps
     {

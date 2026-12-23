@@ -407,6 +407,8 @@ private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId)->u32
     let program = body.program
     var best    = NoValue
     var symbol  = first
+    var order   = program.takeList()
+    defer program.giveList(#move order)
     while symbol != 0
     {
         let item = deref ref program.symbols[symbol]
@@ -417,7 +419,6 @@ private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId)->u32
         }
 
         resolveSignature(program, item.index)
-        var order: Array!{u32}
         if not matchArguments(body, site, item.index, ref order)
         {
             continue

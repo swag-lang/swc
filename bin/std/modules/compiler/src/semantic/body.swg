@@ -238,6 +238,7 @@ impl Body
         if .tree().node(node).token != NoToken
         {
             .builder.position = positionOf(.program, .unit, node)
+            .builder.checks   = sanityOf(.checks)
         }
     }
 

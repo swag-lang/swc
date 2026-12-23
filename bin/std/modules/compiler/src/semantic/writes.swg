@@ -224,13 +224,12 @@ private func reaches(program: *Program, function, index: u32, names: [..] const 
 
     let tree = program.treeOf(info.unit)
     let self = program.params[info.firstParam + index].name
-    var nodes: Array!{u32}
-    nodes.add(info.node)
-    while not nodes.isEmpty()
+    var next = findActs(program, function)
+    while program.acts[next] != 0
     {
-        let node = nodes.back()
-        nodes.removeBack()
+        let node = program.acts[next]
         let kind = tree.kindOf(node)
+        next += 1
         if kind == .CompilerInject
         {
             return true
@@ -241,11 +240,11 @@ private func reaches(program: *Program, function, index: u32, names: [..] const 
         {
             written = tree.child(node, Slot.AssignStmt.Left)
         }
-        else if kind == .UnaryExpr and program.tokenKind(info.unit, tree.node(node).token) == .KwdRef
+        else if kind == .UnaryExpr
         {
             written = tree.slot(node, 0)
         }
-        else if kind == .ClosureArgument and tree.node(node).flags & NodeFlag.CaptureAddress != 0
+        else if kind == .ClosureArgument
         {
             written = tree.child(node, Slot.ClosureArgument.Value)
         }
@@ -307,11 +306,50 @@ private func reaches(program: *Program, function, index: u32, names: [..] const 
                 return true
             }
         }
+    }
+
+    return false
+}
+
+// Returns the place in `acts` of the nodes of a function that [[reaches]] looks at.
+private func findActs(program: *Program, function: u32)->u64
+{
+    program.firstActs.growResize(program.functions.count)
+    if program.firstActs[function] != 0
+    {
+        return program.firstActs[function] - 1
+    }
+
+    let start = program.acts.count
+    let info  = program.function(function)
+    let unit  = info.unit
+    let tree  = program.treeOf(unit)
+    var nodes = program.takeList()
+    defer program.giveList(#move nodes)
+    nodes.add(info.node)
+    while not nodes.isEmpty()
+    {
+        let node  = nodes.popBack()
+        var isAct = false
+        switch tree.kindOf(node)
+        {
+        case .CompilerInject, .AssignStmt, .SingleVarDecl, .CallExpr: isAct = true
+        case .UnaryExpr:       isAct = program.tokenKind(unit, tree.node(node).token) == .KwdRef
+        case .ClosureArgument: isAct = tree.node(node).flags & NodeFlag.CaptureAddress != 0
+        default:               break
+        }
+
+        if isAct
+        {
+            program.acts.add(node)
+        }
 
         tree.children(node, ref nodes)
     }
 
-    return false
+    program.acts.add(0)
+    program.firstActs[function] = cast(u32, start) + 1
+    return start
 }
 
 // Returns whether the function that a call names reaches the fields `names` of what its argument `position`
@@ -343,14 +381,12 @@ private func givesReach(program: *Program, unit: u32, call: NodeId, position: u3
 private func anyReaches(program: *Program, name: NameId, position: u32, target: TypeId, names: [..] const NameId, seen: *Array!{u32}, isOn = false)->bool
 {
     var isKnown = false
-    for i in cast(u32, program.functions.count)
+    var next    = program.firstFunction(name)
+    let count   = program.functions.count
+    while next != 0 and next <= count
     {
-        let symbol = program.function(i).symbol
-        if symbol == 0 or program.symbols[symbol].name != name
-        {
-            continue
-        }
-
+        let i = next - 1
+        next = program.nextFunction(i)
         resolveSignature(program, i)
         let info  = deref program.function(i)
         let index = position + (isOn and info.isMethod ? 1 : 0)
@@ -458,8 +494,9 @@ private func namesSelf(program: *Program, unit: u32, root: NodeId, self: NameId)
 // Returns whether an expression reads `self` as a whole.
 private func mentions(program: *Program, unit: u32, root: NodeId, self: NameId)->bool
 {
-    let tree = program.treeOf(unit)
-    var nodes: Array!{u32}
+    let tree  = program.treeOf(unit)
+    var nodes = program.takeList()
+    defer program.giveList(#move nodes)
     nodes.add(root)
     while not nodes.isEmpty()
     {

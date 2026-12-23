@@ -86,8 +86,8 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     window.resize(880, 420)
     window.applyLayout()
     Swag.require(outline.section.text == "Plan" and outline.toggle.toolTip == "Plan")
-    Swag.require(window.outlineCaptionButton.toolTip == Format.toString("Plan (%)",
-                                                                        Input.formatKeyShortcut(Input.KeyModifiers.Control | .Shift, .O)))
+    Swag.require(window.outlineCaptionButton.toolTip == "Plan" and
+                 window.outlineCaptionButton.toolTipShortcut == Input.formatKeyShortcut(Input.KeyModifiers.Control | .Shift, .O))
     Swag.require(outline.list.selectedLine() == outline.rows[0])
     Testing.assertContentFits(outline)
     var french = host.render(window)

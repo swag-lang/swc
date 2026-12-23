@@ -47,3 +47,22 @@ using Swag, Core, Pixel
     let rich = host.renderSettled(ref host.surfaceWnd)
     Pixel.Testing.assertImageGolden(ref rich, "tooltip.rich")
 }
+
+// A tip draws the shortcut of its action after the words, and the other keys it teaches under them.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(460, 240)
+
+    let btn = PushButton.create(ref host.root, "Library", {20, 20, 100, 30})
+    ToolTip.show(btn, {40, 40}, "Full screen", 0_s, "Ctrl Shift F11")
+    let shortcut = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref shortcut, "tooltip.shortcut")
+
+    btn.addToolTipHint("W A S D, Left Up Down Right", "move")
+    btn.addToolTipHint("Shift Page Up", "look around")
+    ToolTip.show(btn, {40, 40}, "Reset the camera", 0_s, "R", btn.toolTipHints.toSlice())
+    let hints = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref hints, "tooltip.hints")
+}

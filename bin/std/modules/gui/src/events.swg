@@ -145,6 +145,7 @@ struct CommandStateEvent
         longName:         String            // Expanded command label when `UpdatedFields.LongName` is set.
         shortcut:         String            // Display-form shortcut when `UpdatedFields.Shortcut` is set.
         toolTip:          String            // Explanatory tooltip when `UpdatedFields.ToolTip` is set.
+        toolTipHints:     Array!{HintLineItem}     // Other keys the tooltip teaches, set with `toolTip`.
         updatedFields:    UpdatedFields     // Identifies which presentation fields contain authoritative values.
         renderingHint:    RenderingHint     // Presenter hints when `UpdatedFields.RenderingHint` is set.
         disabled:         bool              // Disabled state when `UpdatedFields.Disabled` is set.

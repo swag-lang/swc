@@ -19,6 +19,6 @@ SWC_DIAG_DEF(lex_err_empty_hex_escape, Error, "empty hexadecimal escape '{tok}';
 SWC_DIAG_DEF(lex_err_non_ascii_string_escape, Error, "string escape '{tok}' is outside ASCII; [help] use '{value}' for Unicode text, or a 'u8' array for bytes")
 SWC_DIAG_DEF(lex_err_too_many_char_char, Error, "character literal contains {value} characters; [help] use a string literal \"...\" for multiple characters")
 SWC_DIAG_DEF(lex_err_too_many_char_char, Error, "character literal contains more than one character; [help] use a string literal \"...\" for multiple characters")
-SWC_DIAG_DEF(lex_err_invalid_number_suffix, Error, "identifier '{tok}' is attached to a numeric literal; [help] separate it with a space, or use an apostrophe for a literal suffix as in '10'u32'")
+SWC_DIAG_DEF(lex_err_invalid_number_suffix, Error, "identifier '{tok}' is attached to a numeric literal; [help] separate it with a space, or write a literal suffix after '_' as in '10_u32'")
 SWC_DIAG_DEF(lex_err_invalid_char, Error, "character U+{value} is not allowed in source code; [help] remove this character, or enclose it in a comment or literal")
 SWC_DIAG_DEF(lex_err_reserved_identifier, Error, "identifier '{tok}' is reserved; [help] rename it without the '__' prefix, which belongs to compiler and runtime internals")

@@ -22,8 +22,17 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -V --target-env vulkan1.3 -S comp  bitvec.comp   -o bitvec.spv
     glslangValidator -V --target-env vulkan1.3 -S frag  fragment-id.frag -o fragment-id.spv
     glslangValidator -V --target-env vulkan1.3 -S geom  geometry.geom    -o geometry.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  spec-constant.comp -o spec-constant.spv
+    glslangValidator -V --target-env vulkan1.3 -S frag  interpolate.frag -o interpolate.spv
+    glslangValidator -V --target-env vulkan1.3 -S frag  helper.frag      -o helper.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
     glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
+
+GLSL cannot write some instructions. Those fixtures are assembled from a `.spvasm` file with SPIRV-Tools:
+
+    spirv-as --target-env vulkan1.3 spec-constant-fault.spvasm -o spec-constant-fault.spv
+    spirv-as --target-env vulkan1.3 variable-pointers.spvasm   -o variable-pointers.spv
+    spirv-as --target-env vulkan1.3 workgroup-pointer.spvasm   -o workgroup-pointer.spv
 
 The `image-*` fixtures exercise image instructions with small integer texels so the expected values
 are exact. [Image instruction tests](../../cases/functional/softgpu/spirv.image.swg)
@@ -43,6 +52,12 @@ The PBR test stores expected colors from an independent float64 calculation.
 
 The `faults` fixtures run undefined operations, each alone and behind a guard. They keep their debug
 information, so a fault has its line. [Fault tests](../../cases/functional/softgpu/spirv.faults.swg)
+
+`spec-constant` computes constants from specialization constants, which keep their defaults: the interpreter has no
+specialization. [Specialization constant tests](../../cases/functional/softgpu/spirv.specconstant.swg)
+
+`interpolate` reads its inputs at the centroid, at a sample and at an offset. The rasterizer answers through
+`IInterpolator`. [Interpolation tests](../../cases/functional/softgpu/spirv.interpolation.swg)
 
 `fragment-id` writes the primitive, layer and viewport that the rasterizer gives a fragment. `geometry` is only there
 to be refused. [Fragment identifier tests](../../cases/functional/softgpu/spirv.fragmentid.swg)

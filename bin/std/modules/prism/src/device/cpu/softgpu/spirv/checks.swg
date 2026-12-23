@@ -628,10 +628,16 @@ impl Machine
             .checkStore(mod, lane, d, words, rec[6] != 0 ? explicitSize(mod, b, rec[4]) : compact, tmp)
 
         case Ins.PtrAdd:
+            .checkMovedPointer(mod, lane, a, b)
             unset[d]     = unset[a]
             unset[d + 1] = unset[a + 1]
 
         case Ins.PtrMad:
+            if (unset[a + 1] | unset[b]) == 0
+            {
+                .checkMovedPointer(mod, lane, a, mem[b] * rec[4])
+            }
+
             unset[d]     = unset[a]
             unset[d + 1] = spread(unset[a + 1] | unset[b])
 
@@ -747,6 +753,9 @@ impl Machine
         case Ins.Img:
             .checkImage(mod, lane, rec)
 
+        case Ins.IsHelper:
+            unset[d] = 0
+
         default:
             if ins >= Ins.IAdd and ins <= Ins.SMulExt
             {
@@ -830,6 +839,12 @@ impl Machine
         let d     = rec[1]
         let n     = rec[3]
         let args  = rec[4]
+
+        if op >= GlslOp.InterpolateAtCentroid and op <= GlslOp.InterpolateAtOffset
+        {
+            .checkInterpolation(mod, lane, rec)
+            return
+        }
 
         // The second argument of these two is the pointer that takes half of the result.
         if op == GlslOp.Modf or op == GlslOp.Frexp

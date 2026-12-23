@@ -75,6 +75,15 @@ struct CpuFragmentRunner
     bindings: SoftGpu.Spirv.IBindings
     quad:     SoftGpu.Spirv.FragmentQuad
     count:    u32     // Varying locations the shader reads.
+    shaded:   maybe *SoftGpu.FragmentQuad     // The quad being shaded, whose primitive interpolates the varyings.
+}
+
+impl SoftGpu.Spirv.IInterpolator for CpuFragmentRunner
+{
+    mtd impl sampleCount()->u32 => (unwrap .shaded).sampleCount()
+    mtd impl atCentroid(lane, location: u32)->Vector4          => (unwrap .shaded).atCentroid(location, lane)
+    mtd impl atSample(lane, location, sample: u32)->Vector4    => (unwrap .shaded).atSample(location, lane, sample)
+    mtd impl atOffset(lane, location: u32, x, y: f32)->Vector4 => (unwrap .shaded).atOffset(location, lane, x, y)
 }
 
 impl SoftGpu.IFragmentRunner for CpuFragmentRunner
@@ -108,6 +117,8 @@ impl SoftGpu.IFragmentRunner for CpuFragmentRunner
             into.sampleMask    = from.sampleMaskIn
         }
 
+        .shaded = quad
+        .quad.interpolator = me
         .module.runFragmentQuad(.entry, .bindings, ref .quad)
 
         for lane in 4

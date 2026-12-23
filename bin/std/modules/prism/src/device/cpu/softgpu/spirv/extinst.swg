@@ -55,6 +55,9 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     let c   = rec[9]
     switch cast(GlslOp, rec[2])
     {
+    case GlslOp.InterpolateAtCentroid, GlslOp.InterpolateAtSample, GlslOp.InterpolateAtOffset:
+        m.interpolate(mod, lane, rec)
+
     case GlslOp.Round:
         for i in n
         {

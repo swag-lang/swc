@@ -259,6 +259,7 @@ enum SpvOp: u32
     ReadPipe                           = 274
     WritePipe                          = 275
     NoLine                             = 317
+    ExecutionModeId                    = 331
     ImageSparseSampleImplicitLod       = 305
     ImageSparseFetch                   = 313
     ImageSparseRead                    = 320

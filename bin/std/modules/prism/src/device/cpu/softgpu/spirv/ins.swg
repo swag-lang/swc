@@ -196,4 +196,7 @@ enum Ins: u32
 
     // `[op, first, words]`: a variable of a function starts without a value.
     Unset
+
+    // `[op, d]`: whether the lane is a helper, see helper.swg.
+    IsHelper
 }

@@ -66,6 +66,10 @@ struct Machine
     groupMem: [4] u64     // Invocation memory of the lanes that run together.
     lockstep: bool        // The four lanes of the quad may run an instruction together.
 
+    // What a fragment shader that interpolates its inputs itself needs, see interpolation.swg.
+    interpolator: maybe IInterpolator
+    entry:        maybe *const EntryPoint
+
     // Only for a checked module, see checks.swg.
     faults:      Array!{Fault}
     stage:       Stage
@@ -225,7 +229,7 @@ impl Machine
         switch w0 & 15
         {
         case SpaceLocal:
-            if w1 + words <= lane.mem.count
+            if cast(u64, w1) + words <= lane.mem.count
             {
                 Memory.copy(dst, lane.mem.storage() + w1, words * 4)
             }
@@ -235,7 +239,7 @@ impl Machine
             }
 
         case SpaceShared:
-            if w1 + words <= .shared.count
+            if cast(u64, w1) + words <= .shared.count
             {
                 Memory.copy(dst, .shared.storage() + w1, words * 4)
             }
@@ -287,13 +291,13 @@ impl Machine
         switch w0 & 15
         {
         case SpaceLocal:
-            if w1 + words <= lane.mem.count
+            if cast(u64, w1) + words <= lane.mem.count
             {
                 Memory.copy(lane.mem.storage() + w1, src, words * 4)
             }
 
         case SpaceShared:
-            if w1 + words <= .shared.count
+            if cast(u64, w1) + words <= .shared.count
             {
                 Memory.copy(.shared.storage() + w1, src, words * 4)
             }
@@ -348,7 +352,7 @@ impl Machine
         case SpaceBuffer:
             var size = 0_u64
             let base = .bytesOf(w0, ref size)
-            if base != null and (w1 & 3) == 0 and w1 + 4 <= size
+            if base != null and (w1 & 3) == 0 and cast(u64, w1) + 4 <= size
             {
                 return cast(*u32, cast(*void, base + w1))
             }
@@ -2253,7 +2257,7 @@ impl Machine
                     let w0    = mem[p]
                     let w1    = mem[p + 1]
                     let words = code[pc + 3]
-                    if w0 == SpaceLocal and w1 + words <= lane.mem.count
+                    if w0 == SpaceLocal and cast(u64, w1) + words <= lane.mem.count
                     {
                         // The common case: a value of the invocation memory.
                         let d = code[pc + 1]
@@ -3063,6 +3067,16 @@ impl Machine
                 }
 
                 pc += 4
+
+            case Ins.IsHelper:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    groupPtr(me.groupMem[ln])[code[pc + 1]] = lanes[first + ln].helper ? 1 : 0
+                    ln += 1
+                }
+
+                pc += 2
 
             case Ins.Unset:
                 var ln = 0_u32

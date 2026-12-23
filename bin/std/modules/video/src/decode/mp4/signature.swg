@@ -4,7 +4,7 @@
 #global namespace Mp4
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio, Audio.Mp4
 
 // Finds one child without inspecting unrelated box payloads.
 private func findSignatureChild(source: *ByteSource, parent: Box, kind: u32)->Box fail

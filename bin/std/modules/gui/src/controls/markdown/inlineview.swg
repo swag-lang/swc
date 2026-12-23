@@ -365,8 +365,20 @@ impl InlineView
             from = match + text.count
         }
 
-        .searchStart = match
-        .searchEnd   = match + text.count
+        return .highlightRange(match, match + text.count)
+    }
+
+    // Highlights one range of the view's text.
+    mtd highlightRange(start, end: u64)->bool
+    {
+        .clearSearchHighlight()
+        if start >= end or end > .textLength
+        {
+            return false
+        }
+
+        .searchStart = start
+        .searchEnd   = end
         for ref atom in .atoms where atom.textStart < .searchEnd and atom.textStart + atomTextLength(atom) > .searchStart
         {
             atom.searchHit = true

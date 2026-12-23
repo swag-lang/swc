@@ -6,7 +6,7 @@
 #global namespace Mp4
 #global internal
 
-using Core
+using Core, Audio, Audio.Mp4
 
 // How many samples tell whether a track whose samples all last the same stores fields apart.
 private const ProbedSampleCount = 32_u64

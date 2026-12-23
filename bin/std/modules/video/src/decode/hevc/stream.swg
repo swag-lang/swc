@@ -88,6 +88,7 @@ struct HevcStream
     rankOfSample: Array!{u32}             // Display rank of each decode-order sample.
     sampleAtRank: Array!{u32}             // Decode-order sample of each display rank.
     syncFlags:    Array!{u8}
+    lostStarts:   Array!{u32}     // Samples that follow a lost random access point, whose references are not here.
     pending:      Array!{RankedPicture!{Frame}}     // Reconstructed pictures waiting for their display turn.
 
     nextDecode:          u64     // Next sample to decode.
@@ -114,7 +115,7 @@ struct HevcStream
 impl HevcStream
 {
     // Configures the decoder from the stream parameter sets and installs the samples.
-    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: [..] const u32 = []) fail
+    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: [..] const u32 = [], lostStarts: [..] const u32 = []) fail
     {
         if not config.count
         {
@@ -155,6 +156,9 @@ impl HevcStream
         {
             .syncFlags[sample] = HevcCraRestart
         }
+
+        .lostStarts.clear()
+        .lostStarts.add(lostStarts)
     }
 
     // Replaces the container window while keeping the configured decoder.
@@ -258,8 +262,25 @@ impl HevcStream
                 position -= 1
                 if .readsAnnexB and order.count - position > MaxReorderDepth
                 {
-                    fail InvalidFormatError{"H.265 Annex B stream exceeds the picture reorder limit"}
+                    // No buffer keeps so many pictures: one order count is damaged, either of
+                    // this picture or of the one that waits since. It has no place in the
+                    // display order, and can still be a reference.
+                    let last  = cast(u64, order.back())
+                    let isOld = index - last > MaxReorderDepth
+                    .frames[isOld ? last : index].presentationTime = AnnexBNoDisplayPoc
+                    if not isOld
+                    {
+                        break
+                    }
+
+                    order.removeBack()
+                    position = order.count
                 }
+            }
+
+            if .frames[index].presentationTime == AnnexBNoDisplayPoc
+            {
+                continue
             }
 
             if .readsAnnexB and
@@ -508,6 +529,11 @@ impl HevcStream
         if .syncFlags[sample] == HevcCraRestart
         {
             decoder.firstPicture = true
+        }
+
+        if Slice.contains(.lostStarts.toSlice(), cast(u32, sample))
+        {
+            decoder.forgetReferences()
         }
 
         let payload = ref .payloads[lane]

@@ -690,8 +690,8 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(rms <= 0.001_f64)
 }
 
-// MPEG audio object types may describe Layer I frames; reject those through std/audio's header
-// validation instead of opening a misleading packet stream.
+// MPEG audio object types may describe Layer I frames. The header validation of std/audio leaves that
+// sound out instead of opening a misleading packet stream, and the pictures still play.
 #test
 {
     var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-mp3.mp4"))
@@ -710,5 +710,6 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     let path = videoTempPath("mp4-mpeg-layer-one", "mp4")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
-    requireError(try Reader.open(path), UnsupportedFormatError)
+    let reader = expect Reader.open(path)
+    Swag.require(reader.frameCount() != 0 and reader.audioTrackCount() == 0 and not reader.track(1)!.isPlayable)
 }

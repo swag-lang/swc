@@ -3746,9 +3746,10 @@ padding of a laced block to every packet of it, where the Matroska specification
 ### Subtitles stored as pictures
 
 The `fate-` files hold subtitles of the FFmpeg FATE suite, <https://fate-suite.ffmpeg.org/sub/>. FFmpeg
-6.1.1 copied them (`-c:s copy`) beside `testsrc2=s=32x32` encoded with `-c:v mpeg2video -q:v 20`. A
-script compressed the VobSub packets with zlib and stated it in `ContentEncodings`, as Matroska
-writers do; FFmpeg reads the result.
+6.1.1 copied them (`-c:s copy`) beside `testsrc2=s=32x32` encoded with `-c:v mpeg2video -q:v 20`. A script wrote the DVD units of the
+`generated-vobsub` files as `.idx` and `.sub`, which FFmpeg copied into both containers. It then
+compressed the Matroska packets with zlib, stated it in `ContentEncodings` and cut one unit into two
+packets. The checksums of these units come from the colors the script drew.
 
 A script wrote the display sets of the `generated-` PGS files as a `.sup` stream, which FFmpeg
 copied into both containers. They use a palette change alone, an object in three segments, forced
@@ -3766,8 +3767,8 @@ last in their rows.
 | `fate-pgs.mkv` | `sub/pgs_sub.sup`: one display set of 1920x1080, and a second one that lost its end | 50,256 | `18d3f3ffc5242506dd5ecf34a8045a8edcbd0670eea1f037599877317cbafdf9` |
 | `generated-pgs.mkv` | Six display sets of 320x200 beside `testsrc2` | 7,854 | `e2003cf0de3b49da41ef455f8ad1398bd2ddbd2e27cd0378f5740dc28971f231` |
 | `generated-ts-pgs.m2ts` | The same sets, copied with `-mpegts_m2ts_mode 1 -f mpegts` | 24,576 | `55a15b88af9ca77b5a6d6d3b330e67e970c914c2f49868b4b39f3d20a752e99f` |
-| `fate-vobsub-zlib.mkv` | `sub/vobsub.idx` from 183 s for 7.2 s, its packets compressed | 8,386 | `402c8d7f565c16bd3c3cda5661c6701004a5b8ca64a7418163ba754060f11d53` |
-| `fate-vobsub.mp4` | The same track, copied with its pictures (`-map 0 -c copy -bitexact`) | 17,506 | `91c5cec36356fc3ac02bc92f9e8218861a29b90a45b9a138a3d99c72a4c2c209` |
+| `generated-vobsub-zlib.mkv` | Five DVD units of 720x480 beside `testsrc2=s=32x32:r=1:d=9`, compressed with zlib | 4,709 | `43c173858630072c06fe2e9a0a8e42c78f179d474e9161f15d00d39bb942cccf` |
+| `generated-vobsub.mp4` | The same units, copied by FFmpeg from the same `.idx` and `.sub` files | 12,244 | `f6b81b450496b905c39328629e1246e4fc8eca5f04d2172591207fb20eb5a183` |
 | `fate-dvb-subtitles.mkv` | `sub/dvbsubtest_filter.ts`: its subtitles up to 17.6 s | 6,953 | `71bf64d16a63a6c4852b92c1f2035f5e8e6939f105c25052b52ba2f7f5d83136` |
 | `fate-ts-dvb-subtitles.ts` | The same subtitles in a transport stream | 24,628 | `303f744ce8bdc9ca02a2fbe7e0e227455527e7543a56809c498ca26a3d33c3b6` |
 | `generated-dvb-subtitles.mkv` | Six pages with regions of 2, 4 and 8 bits | 8,630 | `5cfc63c43191bbb8a9438283f2de3448b1eb57a56da9bba2b7d8d40a2d0d28c4` |

@@ -131,6 +131,18 @@ func requireVerticesIn(a, b: Array!{Vector3})
     for format in [Usd.FileFormat.Text, .Crate, .Package]
     {
         let read = roundTripUsd(scene, format)
+        Swag.require(read.ignoredExtensions.isEmpty())
+
+        // The three instances are still those of one node.
+        var instancers = 0_u32
+        var placers    = 0_u32
+        for ref node in read.nodes where node.mesh != NoMesh
+        {
+            placers    += 1
+            instancers += node.instances.count == 3 ? 1 : 0
+        }
+
+        Swag.require(instancers == 1 and placers == 2)
         for time in [0_f32, 0.25, 0.51, 1]
         {
             let given  = posedVertices(scene, time)

@@ -380,6 +380,65 @@ func requireOriginals(name: string, bytes: [..] const u8, whole: Array!{PlanarFr
     Swag.require(count != 0)
 }
 
+// A picture that lost the start of its sequence cannot take a reference from the one before, although
+// some picture there has the order count it asks for.
+#test
+{
+    const Name = "ffmpeg-hevc-annexb-radl.hevc"
+    let whole = readPictures(Name)
+    let bytes = expect File.readAllBytes(videoFixturePath(Name))
+    for unit in slicesOf(bytes.toSlice(), isHevc: true)
+    {
+        let damaged = without(bytes.toSlice(), unit.start - 3, unit.end)
+        Swag.require(requireOriginals(Name, damaged.toSlice(), whole) >= 6)
+    }
+}
+
+// A damaged order count can name a place that another picture has, or one far from its neighbors. It
+// takes that picture out of the display order, and no other one that does not need it. One flip is not
+// here: with it the picture finds other references than its own, and nothing in it tells.
+#test
+{
+    const Name = "ffmpeg-hevc-annexb-open-gop.hevc"
+    let whole  = readPictures(Name)
+    let bytes  = expect File.readAllBytes(videoFixturePath(Name))
+    let slices = slicesOf(bytes.toSlice(), isHevc: true)
+    for entry in [{slice: 30_u64, byte: 0_u64}, {slice: 59, byte: 0}, {slice: 1, byte: 1}, {slice: 14, byte: 1}, {slice: 23, byte: 1},
+                  {slice: 31, byte: 1}, {slice: 55, byte: 1}]
+    {
+        for flip in [0x0F_u8, 0xF0, 0xFF, 0x55] where entry.slice != 14 or flip != 0x0F
+        {
+            var damaged = bytes
+            damaged[slices[entry.slice].start + 2 + cast(u64, entry.byte)] ^= flip
+            Swag.require(requireOriginals(Name, damaged.toSlice(), whole) >= 32)
+        }
+    }
+}
+
+// AVI gives its pictures no time. The key picture that waits behind a damaged header is still shown
+// when its own time tells that nothing fits before it.
+#test
+{
+    const Name = "ffmpeg-mpeg4-packed.avi"
+    let whole = readPictures(Name)
+    let bytes = expect File.readAllBytes(videoFixturePath(Name))
+    var index = 0_u64
+    for at in bytes.count - 5 where Slice.equals(bytes[at until at + 4], [0_u8, 0, 1, 0xB6])
+    {
+        // Two pictures lie between those that others predict from.
+        if index < 15 and index % 3 == 1
+        {
+            var damaged = bytes
+            damaged[at + 4] = 0xFF
+            Swag.require(requireOriginals(Name, damaged.toSlice(), whole) == 30 + index)
+        }
+
+        index += 1
+    }
+
+    Swag.require(index == 60)
+}
+
 // The sound goes on where pictures are missing, and playback goes on after them.
 #test
 {

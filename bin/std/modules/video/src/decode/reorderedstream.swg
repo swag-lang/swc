@@ -42,6 +42,9 @@ struct ReorderedStream!{T}
     lowDelay:       bool
     slotTimestamps: bool
     firstRepeatEnd: u64     // End of the initial AVI slots that hold its first picture.
+    lastTime:       s64     // Stream time of the last picture the queue gave up.
+    hasLastTime:    bool
+    pictureStep:    s64     // Shortest time between two pictures given up in a row, or zero.
     width:          s32
     height:         s32
 }
@@ -178,14 +181,33 @@ impl ReorderedStream
 
         if .slotTimestamps
         {
-            // Slots do not give the order. Only a plane that starts a new group of bidirectional
-            // ones is known to follow the anchor that waits.
-            return .decoder.readsAnchor
+            // Slots do not give the order. A plane that starts a new group of bidirectional ones
+            // follows the anchor that waits. Another one does when nothing fits before that anchor.
+            if .decoder.readsAnchor or not .queue.firstRank
+            {
+                return true
+            }
+
+            return .hasLastTime and .pictureStep > 0 and .queue.times[0] - .lastTime <= .pictureStep
         }
 
         return .nextDecode and
                .queue.firstRank < .frames.count and
                .frames[.nextDecode - 1].presentationTime > .IPictureTrack.presentationTimeAtRank(.queue.firstRank)
+    }
+
+    // Gives up the held picture `at`, and learns how closely the pictures follow each other.
+    private mtd givePicture(at: u64, target: maybe *PlanarFrame = null)
+    {
+        let time = .queue.times[at]
+        if .hasLastTime and time > .lastTime and (not .pictureStep or time - .lastTime < .pictureStep)
+        {
+            .pictureStep = time - .lastTime
+        }
+
+        .lastTime    = time
+        .hasLastTime = true
+        .queue.remove(at, target)
     }
 
     // Reads samples until enough pictures are held to know which of them comes first.
@@ -259,7 +281,8 @@ impl ReorderedStream
             .decoder.reset()
             .damage.reset()
             .queue.restart(start)
-            .nextDecode = .sampleIndex(start)
+            .hasLastTime = false
+            .nextDecode  = .sampleIndex(start)
             if not .slotTimestamps or .lowDelay or not start
             {
                 break
@@ -329,7 +352,7 @@ impl ReorderedStream
 
             // A picture shown before the one asked for is decoded for what it anchors, not for
             // itself.
-            .queue.remove(at)
+            .givePicture(at)
             try .raiseDamage()
         }
     }
@@ -424,7 +447,7 @@ internal impl IPictureDecoder for ReorderedStream
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let at = try .nextDisplaySlot(source)
-        .queue.remove(at, target)
+        .givePicture(at, target)
         .nextRank += 1
     }
 
@@ -433,7 +456,7 @@ internal impl IPictureDecoder for ReorderedStream
     {
         let at = try .nextDisplaySlot(source)
         .queue.pictures[at].view().convertToRgb(target)
-        .queue.remove(at)
+        .givePicture(at)
         .nextRank += 1
     }
 }

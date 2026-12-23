@@ -6,7 +6,7 @@
 #global namespace Mp4
 #global export
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio, Audio.Mp4
 
 // Describes one compressed sample without reading its payload.
 //
@@ -67,7 +67,7 @@ impl FragmentedPacketReader
 
         for ref track in result.layout.audioTracks
         {
-            if not track.isAac
+            if track.encoding != .AacLc
             {
                 fail UnsupportedFormatError{"MP4 packet reader needs AAC-LC sound"}
             }
@@ -148,7 +148,7 @@ impl FragmentedPacketReader
 
         let track = ref .layout.audioTracks[trackIndex]
         return FragmentedAudioInfo{track.sampleRate, cast(u16, track.channelCount),
-                                   track.aacConfig.toSlice(), .layout.audioTracks[trackIndex].fragments.count}
+                                   track.soundConfig.toSlice(), .layout.audioTracks[trackIndex].fragments.count}
     }
 
     // Returns one AAC-LC packet's timing and location without reading its payload.

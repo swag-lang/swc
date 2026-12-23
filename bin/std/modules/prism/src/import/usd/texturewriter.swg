@@ -42,11 +42,7 @@ impl SceneWriter
             }
             else
             {
-                let pixels = catch Pixel.Image.decode(bytes.toSlice()) as e
-                {
-                    fail invalidError("USD cannot store image %: \"%\" cannot be decoded: %", image, source.path, Errors.message(e))
-                }
-
+                let pixels = try decodeImageFile(bytes.toSlice(), source, image)
                 extension  = imageExtension(pixels)
                 file.bytes = try encodeImage(pixels, extension, image)
             }
@@ -56,13 +52,19 @@ impl SceneWriter
             return {}
         }
 
-        // Image names are often file names: the extension is the one of the format written.
-        let stem = Path.isValidPathName(givenName) ? Path.fileNameWithoutExtension(givenName) orelse "" : givenName
-        file.path = Format.toString("%/%", .textureDirectory, .claimName("textures", stem, Format.toString("image%", image)))
+        file.path = .texturePath(givenName, image)
         file.path += extension
         let result = file.path
         .textures.add(#move file)
         return result
+    }
+
+    // Returns a new path without extension, named after `name`, for scene image `image`.
+    mtd texturePath(name: string, image: u32)->String
+    {
+        // Image names are often file names: the extension is the one of the format written.
+        let stem = Path.isValidPathName(name) ? Path.fileNameWithoutExtension(name) orelse "" : name
+        return Format.toString("%/%", .textureDirectory, .claimName("textures", stem, Format.toString("image%", image)))
     }
 
     // Encodes the images that [[addTextureFile]] put off, in parallel. When several fail, the
@@ -121,7 +123,7 @@ impl SceneWriter
     mtd const isStored(image: u32)->bool => image < .scene.imageFiles.count and not .scene.imageFiles[image].path.isEmpty()
 }
 
-private func encodeImage(image: Pixel.Image, extension: string, index: u32)->Array!{u8} fail
+func encodeImage(image: Pixel.Image, extension: string, index: u32)->Array!{u8} fail
 {
     return catch image.encodeToBytes(extension) as e
     {
@@ -129,7 +131,15 @@ private func encodeImage(image: Pixel.Image, extension: string, index: u32)->Arr
     }
 }
 
-private func readImageFile(source: ImageFile, index: u32)->Array!{u8} fail
+func decodeImageFile(bytes: [..] const u8, source: ImageFile, index: u32)->Pixel.Image fail
+{
+    return catch Pixel.Image.decode(bytes) as e
+    {
+        fail invalidError("USD cannot store image %: \"%\" cannot be decoded: %", index, source.path, Errors.message(e))
+    }
+}
+
+func readImageFile(source: ImageFile, index: u32)->Array!{u8} fail
 {
     var result: #returntype
     catch
@@ -175,7 +185,7 @@ private func nativeExtension(bytes: [..] const u8)->string
 }
 
 // Returns the extension of the format that keeps the pixels of `image`.
-private func imageExtension(image: Pixel.Image)->string
+func imageExtension(image: Pixel.Image)->string
 {
     switch image.pixelFormat
     {

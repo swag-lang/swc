@@ -355,6 +355,7 @@ internal struct Reader
     joinHold:                 String     // The text of a paragraph whose mark was deleted, joined to the next paragraph.
     joinHoldText:             bool
     plainSince:               bool     // Text outside any change came since the last change closed.
+    equation:                 EquationReader
     alternateDepth:           u32
     alternateSkip:            u32
     alternateTaken:           [8] bool
@@ -830,8 +831,28 @@ private impl Reader
             return
         }
 
+        if .equation.active()
+        {
+            .readEquationToken(token)
+            return
+        }
+
         if .trackChangeToken(token)
         {
+            return
+        }
+
+        if .inParagraph and
+           not .inParagraphProperties and
+           not .inRunProperties and
+           not .inImage and
+           not .skipMergedCell and
+           opensEquation(token)
+        {
+            .directRun = {}
+            .runChange = 0
+            .characterId.clear()
+            .equation.begin(token)
             return
         }
 
@@ -2296,6 +2317,86 @@ private impl Reader
 
         result += "</section>"
         return result
+    }
+
+    // Reads one token of an open formula. Revisions, bookmarks and note references inside it keep their usual meaning.
+    mtd readEquationToken(token: *const Package.Token)
+    {
+        if .equation.inContent()
+        {
+            var kind: ChangeKind
+            if token.kind == .Start and not token.empty and revisionKind(token, false, ref kind)
+            {
+                let change = .openChange(token, kind)
+                .pushChange(change)
+                discard .equation.read(token)
+                if change and not .showMarkup and .document.changes[change - 1].removes()
+                {
+                    .equation.leaveOut()
+                }
+                else if change and .showMarkup
+                {
+                    let removed = .document.changes[change - 1].removes()
+                    .document.usePaperColors = true
+                    .equation.mark(Format.toString("color:#%;text-decoration:%", .document.changes[change - 1].color(), removed ? "line-through" : "underline"))
+                    .paragraph += Format.toString("<a id=\"%\"></a>", changeAnchor(change - 1))
+                }
+
+                return
+            }
+
+            if token.kind == .End and .changeDepth and revisionKind(token, false, ref kind)
+            {
+                .closeChange()
+            }
+            else if token.kind == .Start and
+                    (token.isElement("bookmarkStart") or
+                     token.isElement("commentRangeStart") or
+                     token.isElement("commentRangeEnd") or
+                     (not .textPreview and
+                      (token.isElement("footnoteReference") or
+                       token.isElement("endnoteReference") or
+                       token.isElement("commentReference"))))
+            {
+                .start(token)
+                if token.empty
+                {
+                    return
+                }
+            }
+            else if token.kind == .Text and .equation.inText()
+            {
+                .paragraphHasText = .paragraphHasText or Latin1.trim(token.text).count != 0
+                .noteChangeText(token.text)
+            }
+        }
+        else if .equation.inProperties() and token.kind == .Start and token.isElement("sz")
+        {
+            // The formula takes the size its runs state.
+            .setRunProperty(token)
+        }
+
+        if not .equation.read(token)
+        {
+            return
+        }
+
+        .document.equationsSimplified = .document.equationsSimplified or .equation.limited
+        .document.usePaperColors      = .document.usePaperColors or .equation.colored
+        if .inFieldInstruction()
+        {
+            return
+        }
+
+        if .inRun
+        {
+            .run += .equation.html()
+            return
+        }
+
+        .inRun = true
+        .run   += .equation.html()
+        .finishRun()
     }
 
     // Reads the parts of an anchored DrawingML shape that place and paint a rectangle with a text box.

@@ -2547,7 +2547,7 @@ private impl Emitter
     {
         let target = .floatTarget(inst.dst)
         .load(target, inst.a)
-        .asm.rm(0, 0x157, 0, target, Mem{fix: .Pool, disp: inst.type == .F64 ? NegateF64 : NegateF32})
+        .asm.vex(false, .None, .Op0F, 0x57, target, target, memOperand(Mem{fix: .Pool, disp: inst.type == .F64 ? NegateF64 : NegateF32}))
         .storePlace(inst.dst, target)
     }
 }
@@ -3466,7 +3466,7 @@ private impl Emitter
         {
             let source = .source(inst.a, R10)
             asm.clearFloat(target)
-            asm.op(double ? 0xF2 : 0xF3, 0x12A, from == .I64 ? 0x48 : 0, target, source)
+            asm.toFloat(double, from == .I64, target, source)
             .storePlace(inst.dst, target)
             return
         }
@@ -3484,7 +3484,7 @@ private impl Emitter
         asm.clearFloat(target)
         if from != .I64
         {
-            asm.op(double ? 0xF2 : 0xF3, 0x12A, from == .I32 ? 0x48 : 0, target, regOperand(R10))
+            asm.toFloat(double, from == .I32, target, regOperand(R10))
             .storePlace(inst.dst, target)
             return
         }
@@ -3493,19 +3493,19 @@ private impl Emitter
         // Halve what does not fit a signed integer, keeping the lost bit for the rounding.
         asm.testSelf(3, R10)
         let isLarge = asm.skipIf(.Sign)
-        asm.op(0xF2, 0x12A, 0x48, target, regOperand(R10))
+        asm.toFloat(true, true, target, regOperand(R10))
         let done = asm.skip()
         asm.bind(isLarge)
         asm.mov(true, R11, R10)
         asm.shiftImm(.Shr, true, regOperand(R10), 1)
         asm.aluImm(.And, false, regOperand(R11), 1)
         asm.alu(.Or, true, R10, regOperand(R11))
-        asm.op(0xF2, 0x12A, 0x48, target, regOperand(R10))
-        asm.sse(true, 0x58, target, regOperand(target))
+        asm.toFloat(true, true, target, regOperand(R10))
+        asm.scalar(true, 0x58, target, target, regOperand(target))
         asm.bind(done)
         if not double
         {
-            asm.op(0xF2, 0x15A, 0, target, regOperand(target))
+            asm.scalar(true, 0x5A, target, target, regOperand(target))
         }
 
         .storePlace(inst.dst, target)
@@ -3513,16 +3513,15 @@ private impl Emitter
 
     mtd emitFloatToInt(inst: *const Inst)
     {
-        let asm        = ref .asm
-        let from       = .typeOf(inst.a)
-        let double     = from == .F64
-        let prefix: u8 = double ? 0xF2 : 0xF3
-        let target     = .intTarget(inst.dst)
+        let asm    = ref .asm
+        let from   = .typeOf(inst.a)
+        let double = from == .F64
+        let target = .intTarget(inst.dst)
         if inst.op == .FloatToIntS or inst.type != .I64
         {
             // Every unsigned integer of 32 bits fits a signed one of 64.
             let wide = inst.type == .I64 or (inst.op == .FloatToIntU and inst.type == .I32)
-            asm.op(prefix, 0x12C, wide ? 0x48 : 0, target, .source(inst.a, R11))
+            asm.toInteger(double, wide, target, .source(inst.a, R11))
             .storePlace(inst.dst, target)
             return
         }
@@ -3532,11 +3531,11 @@ private impl Emitter
         .load(scratch, inst.a)
         asm.ucomis(double, scratch, limit)
         let isLarge = asm.skipIf(.AboveEqual)
-        asm.op(prefix, 0x12C, 0x48, target, regOperand(scratch))
+        asm.toInteger(double, true, target, regOperand(scratch))
         let done = asm.skip()
         asm.bind(isLarge)
-        asm.sse(double, 0x5C, scratch, limit)
-        asm.op(prefix, 0x12C, 0x48, target, regOperand(scratch))
+        asm.scalar(double, 0x5C, scratch, scratch, limit)
+        asm.toInteger(double, true, target, regOperand(scratch))
 
         // Flip the highest bit back.
         asm.op(0, 0x1BA, 0x48, 7, regOperand(target), 1)

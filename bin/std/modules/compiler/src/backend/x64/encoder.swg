@@ -773,12 +773,6 @@ impl Assembler
         .code.storage()[from - 1] = cast(u8, .size() - from)
     }
 
-    // Writes a scalar float operation, whose prefix selects the width.
-    mtd sse(double: bool, opcode: u32, dst: Reg, src: Operand)
-    {
-        .op(double ? 0xF2 : 0xF3, 0x100 | opcode, 0, dst, src)
-    }
-
     // Writes `dst = a op b` on scalar floats. The bits of `dst` above the float come from `a`, so
     // that the instruction does not wait for what `dst` held.
     mtd scalar(double: bool, opcode: u8, dst, a: Reg, b: Operand)
@@ -787,34 +781,43 @@ impl Assembler
     }
 
     // `dst = src`, one float.
+    //
+    // This one and the following ones have an older form of the same size, but it keeps the high half of
+    // the register. It has to wait for it once the function has used a vector of 32 bytes.
     mtd movFloat(double: bool, dst: Reg, src: Operand)
     {
         if src.reg == NoReg
         {
-            .rm(double ? 0xF2 : 0xF3, 0x110, 0, dst, src.mem)
+            .vex(false, double ? .PF2 : .PF3, .Op0F, 0x10, dst, NoReg, src)
         }
         else if src.reg != dst
         {
-            .rr(0, 0x128, 0, dst, src.reg)
+            .vex(false, .None, .Op0F, 0x28, dst, NoReg, src)
         }
     }
 
-    mtd storeFloat(double: bool, mem: Mem, src: Reg) { .rm(double ? 0xF2 : 0xF3, 0x111, 0, src, mem) }
+    mtd storeFloat(double: bool, mem: Mem, src: Reg) { .vex(false, double ? .PF2 : .PF3, .Op0F, 0x11, src, NoReg, memOperand(mem)) }
 
-    mtd clearFloat(dst: Reg) { .rr(0, 0x157, 0, dst, dst) }
+    mtd clearFloat(dst: Reg) { .vex(false, .None, .Op0F, 0x57, dst, dst, regOperand(dst)) }
 
     // Compares two floats and sets the flags as for unsigned integers, all three with a NaN.
-    mtd ucomis(double: bool, a: Reg, b: Operand) { .op(double ? 0x66 : 0, 0x12E, 0, a, b) }
+    mtd ucomis(double: bool, a: Reg, b: Operand) { .vex(false, double ? .P66 : .None, .Op0F, 0x2E, a, NoReg, b) }
 
     // Moves the bits of a general register or memory to a vector register.
-    mtd movToFloat(wide: bool, dst: Reg, src: Operand) { .op(0x66, 0x16E, wide ? 0x48 : 0, dst, src) }
+    mtd movToFloat(wide: bool, dst: Reg, src: Operand) { .vex(false, .P66, .Op0F, 0x6E, dst, NoReg, src, w: wide) }
 
     // Moves the bits of a vector register to a general register or memory.
-    mtd movFromFloat(wide: bool, dst: Operand, src: Reg) { .op(0x66, 0x17E, wide ? 0x48 : 0, src, dst) }
+    mtd movFromFloat(wide: bool, dst: Operand, src: Reg) { .vex(false, .P66, .Op0F, 0x7E, src, NoReg, dst, w: wide) }
+
+    // Writes the conversion of an integer to a float. The other bits of `dst` stay as they are.
+    mtd toFloat(double, wide: bool, dst: Reg, src: Operand) { .vex(false, double ? .PF2 : .PF3, .Op0F, 0x2A, dst, dst, src, w: wide) }
+
+    // Writes the conversion of a float to a signed integer, toward zero.
+    mtd toInteger(double, wide: bool, dst: Reg, src: Operand) { .vex(false, double ? .PF2 : .PF3, .Op0F, 0x2C, dst, NoReg, src, w: wide) }
 
     // Moves sixteen bytes that need no alignment.
-    mtd loadVector(dst: Reg, mem: Mem) { .rm(0, 0x110, 0, dst, mem) }
-    mtd storeVector(mem: Mem, src: Reg) { .rm(0, 0x111, 0, src, mem) }
+    mtd loadVector(dst: Reg, mem: Mem) { .vex(false, .None, .Op0F, 0x10, dst, NoReg, memOperand(mem)) }
+    mtd storeVector(mem: Mem, src: Reg) { .vex(false, .None, .Op0F, 0x11, src, NoReg, memOperand(mem)) }
 
     // Writes an instruction on vectors of 32 bytes, or of 16 unless `wide`: `dst = src1 op src2`.
     //

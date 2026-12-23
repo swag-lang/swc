@@ -265,6 +265,7 @@ struct Sps
     strongIntraSmoothing:    bool
     fullRange:               bool
     transferCharacteristics: u8  = 2     // H.273 transfer_characteristics; 2 means unspecified.
+    colourPrimaries:         u8  = 2     // H.273 colour_primaries; 2 means unspecified.
     matrixCoefficients:      u8  = 2     // H.273 matrix_coefficients; 2 means unspecified.
     sampleAspectWidth:       u32 = 1
     sampleAspectHeight:      u32 = 1
@@ -1149,7 +1150,7 @@ func readVuiParameters(reader: *BitReader, maxSubLayersMinus1: u32, sps: *Sps) f
         sps.fullRange = reader.bit() != 0
         if reader.bit()
         {
-            discard reader.read(8)
+            sps.colourPrimaries         = cast(u8, reader.read(8))
             sps.transferCharacteristics = cast(u8, reader.read(8))
             sps.matrixCoefficients      = cast(u8, reader.read(8))
         }

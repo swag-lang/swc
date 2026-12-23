@@ -135,10 +135,7 @@ private func checkSequence(bytes: [..] const u8, configuration: *const Av1.Confi
             continue
         }
 
-        if sequence.transfer == 16 or sequence.transfer == 18
-        {
-            fail UnsupportedFormatError{"HEIF image uses an HDR transfer function"}
-        }
+        try layout.checkCodedTransfer(sequence.transfer)
 
         switch sequence.matrix
         {

@@ -2487,6 +2487,28 @@ and `gray10le` / `main444-10`. The HEIF files store the first MP4 sample and its
 - `edited-hevc-alpha-grid.heic`: 5,187 bytes, SHA-256 `799d37a479871ef7918b631902a859025f687d66ae501e1374715dfbf5a484f3`. Two grids of 40x32 tiles produce a 77x29 raster. The second alpha tile uses the inverted ramp `255-3*X-4*Y`.
 - License: same as this repository.
 
+## HEIF grid of transformed tiles
+
+Two grids of two 64x64 tiles hold a synthetic color gradient and its opacity ramp. Every tile uses
+the same `clap` property, which keeps the whole tile, and the same `irot` property with angle zero.
+The tests change these properties to turn and crop the tiles. libheif 1.23.7 with x265 4.3 encoded
+the 8-bit HEVC pictures, in 4:4:4 for the color and monochrome for the opacity.
+
+- `generated-hevc-transformed-tiles.heic`: 1,784 bytes, SHA-256 `98efece2ff58f2ea1bf62d37f2a5c540bc57568d92cd33a054f382c7a54c8d3e`.
+- License: same as this repository.
+
+## HEIF stills cut from a video
+
+FFmpeg 7.1.5 and libx265 encoded four black 64x64 pictures followed by two of
+`testsrc2=s=64x64:r=1,format=yuv444p`, with `-force_key_frames 4` and
+`-x265-params bframes=0:min-keyint=20:keyint=250:open-gop=0:scenecut=0:rc-lookahead=5`.
+Each file stores one of the last two pictures, which both use the `TRAIL_R` NAL unit type. The first
+holds intra slices only, and the second predicts from the picture that its file omits.
+
+- `generated-hevc-trailing-intra.heic`: 2,353 bytes, SHA-256 `f28439c3d589233c53ceb250be26c4995687480e055d33c6270a66efcb181e2c`.
+- `generated-hevc-trailing-predicted.heic`: 1,737 bytes, SHA-256 `2788606897f8c4c55da999ab0468d10164ad31dc0eeb6041c454095474011e2a`.
+- License: same as this repository.
+
 ## HEIF 4:4:4 stills and grids
 
 These files remux the first 4:4:4 frames of the synthetic 8- and 10-bit HEVC videos documented above.

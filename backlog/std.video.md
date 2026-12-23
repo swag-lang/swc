@@ -274,7 +274,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   H.265 decode higher precision internally and narrow it for the public frame. ProRes does the same with its 10 bits in
   4:2:2 and 12 bits in 4:4:4. `PlanarFrame` has no alpha plane either: the alpha of ProRes 4444
   reaches `Reader.decodeFrame` as 8-bit RGBA, and a player that draws planes shows the picture opaque.
-  The HEIF path rejects PQ and HLG transfer characteristics on color items. The ISO-BMFF AVC reader
+  HEIF and AVIF stills convert PQ and HLG to linear light, but video frames do not. The ISO-BMFF AVC reader
   exposes the initially declared range, primaries, transfer and matrix from the AVC sequence
   parameter set. FFmpeg publishes pixel format, primaries, transfer, matrix, range and coded side
   data in decoded frames.
@@ -393,18 +393,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: the same MP4 opens for metadata, pictures and sound through file, memory and a
   caller source with matched timestamps, predictable ownership and no full-file copy.
 - Related: std.video.002, std.video.047
-
-### std.video.055 — Read fractional HEIF apertures and transformed grid tiles
-
-- Evidence: native HEIF reads HEVC stills, grid and overlay items with whole-pixel apertures.
-  Fractional apertures and transformed grid tiles remain open. The conformance file `C007.heic` is
-  refused because its item does not hold one independently coded picture.
-  [libheif container and codec features](https://github.com/strukturag/libheif/blob/master/README.md)
-- Next: compare fractional clean-aperture and per-tile transforms against independent readers,
-  preserving edge placement when assembling adjacent grid tiles.
-- Done when: transformed and fractionally cropped grid fixtures render with documented sampling,
-  bounds and orientation; existing whole-pixel fixtures preserve their pixels.
-- Related: std.video.046, app.scope.viewers.009
 
 ### std.video.056 — Write HEVC-coded HEIF still images
 

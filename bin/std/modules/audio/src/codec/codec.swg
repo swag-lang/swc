@@ -64,8 +64,8 @@ public func isPacketEncoding(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2, .AdpcmMs,
-         .AdpcmIma, .AdpcmImaQt, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack, .Ape:
+    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2, .AdpcmMs, .AdpcmIma,
+         .AdpcmImaQt, .Alac, .Vorbis, .Opus, .PcmDvd, .PcmAes3, .PcmPlanar, .WavPack, .Ape:
         return true
 
     default: return false
@@ -93,12 +93,13 @@ public func pcmSampleBits(encoding: SoundFileEncoding)->u32
 //
 // That configuration travels beside the stream: the AAC audio-specific config, the FLAC stream
 // information, the ALAC specific configuration, the Vorbis headers, the Opus identification header,
-// the sample description of DVD linear PCM.
+// the sample description of DVD linear PCM, the channels of AES3 elements,
+// the sample encoding of planar PCM.
 public func packetEncodingNeedsConfig(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .Ape: return true
+    case .AacLc, .AacLatm, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .PcmAes3, .PcmPlanar, .Ape: return true
     default: return false
     }
 }

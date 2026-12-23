@@ -94,3 +94,38 @@ using Swag, Core
     assertPixel(image, 4, 5, Color.fromRgb(255, 0, 0))
     Swag.require(image.pixelColor(13, 5).a == 0)
 }
+
+// Without units, a region is a share of the box, and the graph works on linear light.
+#test
+{
+    const Source = """\
+        <svg xmlns='http://www.w3.org/2000/svg' width='60' height='40'>\
+        <filter id='f'><feFlood flood-color='#804020' flood-opacity='.5' result='c'/><feBlend in='SourceGraphic' in2='c'/></filter>\
+        <rect x='10' y='10' width='30' height='20' fill='#4080c0' filter='url(#f)'/>\
+        </svg>"""
+
+    const Expected: [?] ExpectedPixel = [
+        {20, 20, 0xFF4080C0},
+        {12, 20, 0xFF4080C0},
+        {8,  20, 0x80814222},
+        {50, 20, 0x00000000},
+        {40, 20, 0x80814222},
+        {4,  4,  0x00000000}]
+    requirePixels(Source, 60, 40, Expected)
+}
+
+// Percentages of a user-space region measure the view box.
+#test
+{
+    const Source = """\
+        <svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'>\
+        <filter id='f' filterUnits='userSpaceOnUse' x='0%' y='0%' width='50%' height='50%'><feColorMatrix in='SourceGraphic' values='0.5 0 0 0 0 0 0.5 0 0 0 0 0 0.5 0 0 0 0 0 1 0'/></filter>\
+        <rect width='40' height='40' fill='#c08040' filter='url(#f)'/>\
+        </svg>"""
+
+    const Expected: [?] ExpectedPixel = [
+        {10, 10, 0xFF8C5C2C},
+        {30, 10, 0x00000000},
+        {10, 30, 0x00000000}]
+    requirePixels(Source, 40, 40, Expected)
+}

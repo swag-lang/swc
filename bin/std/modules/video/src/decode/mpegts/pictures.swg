@@ -83,6 +83,16 @@ private struct PictureTiming
     isHidden: bool
 }
 
+// A picture left out because it is shown before the first sync picture, and stored after it.
+private struct LostPicture
+{
+    before:  u64     // Rank of the next picture of the index.
+    order:   s64
+    group:   u32
+    hasTime: bool
+    ticks:   s64
+}
+
 #[Swag.NoCopy]
 struct PictureIndex
 {
@@ -103,6 +113,7 @@ struct PictureIndex
     group:     u32
     dropped:   u64     // Pictures left out because they could not be decoded.
     captions:  maybe *Subtitle.CaptionData     // Takes the closed captions of the pictures, when they are wanted.
+    lost:      Array!{LostPicture}
     leftOut:   u32     // Reference pictures among them since the last one of the index, after its sync picture.
 
     delayed: u64 = Swag.U64.Max     // The last picture whose place on screen depends on one to come.
@@ -326,6 +337,7 @@ impl PictureIndex
             {
                 .leftOut += picture.isReference ? 1 : 0
                 .dropped += 1
+                .lost.add({.frames.count, picture.order, .group, timing.isStated, timing.time.ticks})
                 return
             }
 
@@ -612,20 +624,31 @@ impl PictureIndex
     }
 
     // Turns the time stated for each picture, the slot it is stored in, into the slot it is shown
-    // in. The pictures of a group share their slots out in display order.
+    // in. The pictures of a group share their slots out in display order, those left out included.
     //
     // A picture without a time follows the one before it. This replaces `settleTimes` and
     // `resolveTimes` for a container that numbers its pictures.
     mtd placeInSlots()
     {
-        var next = 0_s64
+        const Nobody = Swag.U64.Max
+        var next  = 0_s64
+        var taken = 0_u64
         for ref frame, index in .frames
         {
+            while taken < .lost.count and .lost[taken].before == index
+            {
+                let lost = ref .lost[taken]
+                lost.ticks = Math.max(lost.hasTime ? lost.ticks : next, next)
+                next       = lost.ticks + 1
+                taken      += 1
+            }
+
             frame.presentationTime = Math.max(.timings[index].hasTime ? frame.presentationTime : next, next)
             next = frame.presentationTime + 1
         }
 
-        var first = 0_u64
+        var first  = 0_u64
+        var placed = 0_u64
         while first < .frames.count
         {
             var shown: Array!{{ order: s64, picture: u64 }}
@@ -646,8 +669,20 @@ impl PictureIndex
                 end += 1
             }
 
+            while placed < taken and .lost[placed].group <= .timings[first].group
+            {
+                if .lost[placed].group == .timings[first].group
+                {
+                    shown.add({.lost[placed].order, Nobody})
+                    slots.add(.lost[placed].ticks)
+                }
+
+                placed += 1
+            }
+
+            slots.sort()
             shown.sort(func(a, b) => a.order <=> b.order)
-            for slot, rank in slots
+            for slot, rank in slots where shown[rank].picture != Nobody
             {
                 .frames[shown[rank].picture].presentationTime = slot
             }

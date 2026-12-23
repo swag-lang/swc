@@ -15,37 +15,6 @@ ships; history lives in Git, not here.
 
 ## Entries
 
-### std.pixel.image.008 — Render nonconcentric SVG focal circles
-
-- Evidence: SVG samples offset focal points with zero `fr` and interpolates concentric radial
-  gradients with two radii. A gradient that combines an offset focus with a positive `fr` uses
-  the concentric path. [SVG 2 radial gradients](https://www.w3.org/TR/SVG2/pservers.html#RadialGradients)
-- Next: use both circle centers and both radii to select the covering root, then apply spread
-  and preserve transparency where the gradient cone has no coverage.
-- Done when: nonconcentric focal-radius fixtures match browser rendering on CPU and OpenGL,
-  including nested and intersecting circles, transparent regions, and pad, reflect, and repeat.
-- Related: std.pixel.image.010, std.pixel.001
-
-### std.pixel.image.010 — Render SVG alpha and luminance masks
-
-- Evidence: the Adwaita 51.0 `video-display.svg` applies `mask="url(#j)"` to one clipped
-  group of four white corner marks. A viewBox-sized rectangle has 50% opacity and its
-  filter converts it to white while preserving alpha. At the same viewport size, Chromium
-  composites every mark at half strength. Scope paints the marks white, matching a Chromium
-  diagnostic with only the group mask reference removed.
-  [Adwaita icon package, `scalable/devices/video-display.svg`](https://deb.debian.org/debian/pool/main/a/adwaita-icon-theme/adwaita-icon-theme_51.0-1_all.deb)
-- Evidence: the parser retains nested group paint ranges in flattened order. Named filter
-  graphs and `DstIn` provide primitives for group masking.
-- Next: retain mask definitions and group references. Start with the Adwaita luminance mask,
-  including its alpha-preserving color matrix, default units, and clip. Rasterize the group
-  and mask into bounded tiles, convert luminance and alpha to coverage, then apply `DstIn`
-  once to the completed group. Guard mask reference cycles and add explicit alpha masks,
-  authored units, bounds, and gradient masks.
-- Done when: the four monitor marks match the browser render. Alpha and luminance masks honor
-  their coordinate systems, black hides, white reveals, gradients fade continuously, and CPU
-  and GPU agree on the declared mask subset.
-- Related: std.pixel.image.008, std.pixel.018
-
 ### std.pixel.image.019 — Embedded ICC profiles have limited color management
 
 - Evidence: the opt-in sRGB conversion handles only simple power-curve matrix RGB and D50 gray
@@ -434,3 +403,17 @@ ships; history lives in Git, not here.
 - Next: keep the transform of the painted element with its shape, and sample the tile through it.
 - Done when: fixtures match Chromium for transformed elements, `use` offsets, `patternTransform`,
   both unit systems, inherited patterns and pattern strokes.
+
+### std.pixel.image.097 — SVG masks and filter graphs need an upright view
+
+- Evidence: `Svg.Drawing.paintSvgMaskScope` and `paintSvgFilterScope` rasterize their group on the
+  device grid and give up when the transform turns or mirrors it. The group is then painted
+  without its mask or its filter. A masked or filtered element that is itself turned inside an
+  upright drawing keeps its mask, but not its filter graph. A mask or a filter in box units also
+  needs geometry, so a group that holds text gets the region of the whole drawing for a mask and
+  no filter.
+- Next: rasterize the group in its own axes, then draw the result under the transform. Measure
+  text when the drawing is parsed.
+- Done when: a masked and a filtered group match a browser under 30 and 90 degrees, and box units
+  include the text of the group.
+- Related: std.pixel.018, std.pixel.image.096

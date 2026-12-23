@@ -237,13 +237,14 @@ private func closeFillInterval(path: *LinePath, edges: [..] FillEdge, index: u64
 }
 
 // Decomposes a normalized region into horizontal trapezoids when the constrained sweep
-// cannot follow an edge. A slab contains no contour endpoints, so intersections stay in
+// cannot follow an edge or loses one. A slab contains no contour endpoints, so intersections stay in
 // left-to-right order and successive pairs enclose its filled intervals.
 internal func tessellateFillSlabs(path: *LinePath, paths: [..] const (*LinePath), contours: [..] const u64, outward: f32)
 {
     var edges:   Array!{FillEdge}
     var heights: Array!{f32}
     path.clearTriangleInsetCache()
+    path.triangles.vertices.clear()
     path.triangleOffsets.clear()
     for index in contours
     {
@@ -361,6 +362,44 @@ internal func tessellateFillSlabs(path: *LinePath, paths: [..] const (*LinePath)
     }
 }
 
+// Compares the area of the triangles with the area that the contours enclose.
+//
+// Nearly aligned points can leave an edge of the contour unmarked. The triangles then run through
+// it to the ends of the sweep, or stop short of the region.
+private func coversRegion(vertices: [..] const Vector2, paths: [..] const (*LinePath), contours: [..] const u64)->bool
+{
+    func twiceArea(origin, a, b: Vector2)->f64
+    {
+        let ax = cast(f64, a.x) - origin.x
+        let ay = cast(f64, a.y) - origin.y
+        let bx = cast(f64, b.x) - origin.x
+        let by = cast(f64, b.y) - origin.y
+        return ax * by - bx * ay
+    }
+
+    var expected, extent: f64
+    for index in contours
+    {
+        let points = paths[index].polygon.points.toSlice()
+        for i in points.count
+        {
+            let next = points[i + 1 == points.count ? 0 : i + 1]
+            expected += twiceArea(points[0], points[i], next)
+            extent   += Math.abs(cast(f64, next.x) - points[i].x) + Math.abs(cast(f64, next.y) - points[i].y)
+        }
+    }
+
+    var covered = 0.0_f64
+    for i in vertices.count / 3
+    {
+        covered += Math.abs(twiceArea(vertices[i * 3], vertices[i * 3 + 1], vertices[i * 3 + 2]))
+    }
+
+    // The sweep merges coincident points, which moves the contour by a hair.
+    expected = Math.abs(expected)
+    return Math.abs(covered - expected) <= expected * 0.001 + extent * 0.01
+}
+
 // Triangulates the contours already given to `tess` and caches the result on the region.
 //
 // The tessellation is kept on the last contour of the region rather than on the list, because
@@ -368,10 +407,10 @@ internal func tessellateFillSlabs(path: *LinePath, paths: [..] const (*LinePath)
 private func buildRegionTessellation(tess: *Poly2Tri.Tessellate, directions: *HashTable!{u64, Vector2}, flush: *LinePath, paths: [..] const (*LinePath), contours: [..] const u64, ruled: bool)
 {
     tess.triangulate()
-    let fallback = tess.sweepFailed()
+    let isComplete = not tess.sweepFailed()
     flush.triangles = tess.takeResult()
     let outward = regionOutward(paths, contours, ruled)
-    if fallback
+    if not isComplete or not coversRegion(flush.triangles.vertices.toSlice(), paths, contours)
     {
         tessellateFillSlabs(flush, paths, contours, outward)
     }

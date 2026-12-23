@@ -12,7 +12,7 @@ using Core, Core.Errors, Audio
 const ClockRate = 1000_u64
 
 private const FileHeaderSize = 9_u64
-private const TagHeaderSize  = 11_u64
+const TagHeaderSize          = 11_u64
 private const TrailerSize    = 4_u64
 
 private const SoundTag  = 8_u8
@@ -24,6 +24,9 @@ private const JoinedRecording = 500_s64
 
 // How much of a damaged file is searched for the next tag.
 private const MaxSearchedBytes = 64 * 1024 * 1024_u64
+
+// The most a list of key pictures takes. An hour of them is a hundred times smaller.
+private const MaxListSize = 4 * 1024 * 1024_u64
 
 // What `PacketType` states, for the values that pictures and sound share.
 private const SequenceStart = 0_u8
@@ -107,6 +110,7 @@ struct PictureIndex
     unsupported: String     // Name of a codec that has no decoder here, or empty.
     configs:     Array!{Array!{u8}}     // The different decoder configurations.
     current:     u32        // The one in effect, counted from one.
+    needsKey:    bool       // Nothing decodes before the next key picture.
     packets:     PacketIndex
     others:      Array!{u32}     // Tracks that do not play.
     last:        s64
@@ -131,8 +135,10 @@ struct Index
     pictures:    PictureIndex
     sounds:      Array!{*SoundIndex}
     skipsSounds: bool
+    keyframes:   Array!{Keyframe}     // Where the file says its key pictures are.
     shift:       s64     // Added to the times of a recording joined to the first.
     newest:      s64
+    position:    u64     // Of the first tag that was not read.
 }
 
 // Reads a tag header, or gives a zero type for bytes that are not one.
@@ -190,8 +196,8 @@ impl Index
         }
     }
 
-    // Reads every tag of the file.
-    mtd build(source: *ByteSource) fail
+    // Reads every tag of the file. The last one of a prefix is normally cut.
+    mtd build(source: *ByteSource, isPrefix: bool) fail
     {
         let header = (try source.peek(FileHeaderSize))[until FileHeaderSize]
         if not Utf8.startsWith(header, "FLV")
@@ -200,16 +206,58 @@ impl Index
         }
 
         // The size of the tag before the first one, which is zero, follows the header.
-        var position = Math.max(cast(u64, Math.make32(header[5], header[6], header[7], header[8])), FileHeaderSize) + TrailerSize
-        var searched = 0_u64
-        while position + TagHeaderSize <= source.size()
+        .position = Math.max(cast(u64, Math.make32(header[5], header[6], header[7], header[8])), FileHeaderSize) + TrailerSize
+        try .readTags(source, Swag.S64.Max, isPrefix)
+        if isPrefix and not .pictures.packets.frames.isEmpty()
         {
+            try .pictures.packets.keepWholeGroups()
+        }
+    }
+
+    // Continues the index `known` of the beginning of the file with the tag at `position`, up to the pictures
+    // of the time `last`.
+    mtd buildPart(source: *ByteSource, known: *const Index, position: u64, last: s64) fail
+    {
+        let from = ref known.pictures
+        .skipsSounds       = true
+        .position          = position
+        .shift             = known.shift
+        .newest            = Swag.S64.Min / 2
+        .pictures.last     = .newest
+        .pictures.isFound  = true
+        .pictures.track    = from.track
+        .pictures.kind     = from.kind
+        .pictures.current  = from.current
+        .pictures.needsKey = true
+        for config in from.configs
+        {
+            var copy: Array!{u8}
+            copy.add(config.toSlice())
+            .pictures.configs.add(#move copy)
+        }
+
+        try .readTags(source, last, isPrefix: false)
+        .pictures.dropLeading()
+    }
+
+    // Reads the tags from `position` on, up to the first picture stored later than the time `last`.
+    private mtd readTags(source: *ByteSource, last: s64, isPrefix: bool) fail
+    {
+        var searched = 0_u64
+        while .position + TagHeaderSize <= source.size() and .pictures.last <= last
+        {
+            let position = .position
             try source.seek(position)
             let tag  = readTagHeader(try source.peek(TagHeaderSize))
             let body = position + TagHeaderSize
+            if isPrefix and tag.type and tag.size > source.size() - body
+            {
+                break
+            }
+
             if not tag.type or not try isWhole(source, body, tag.size)
             {
-                position = try findTag(source, position + 1, ref searched)
+                .position = try findTag(source, position + 1, ref searched)
                 continue
             }
 
@@ -229,8 +277,12 @@ impl Index
             {
                 catch .readSoundTag(ref content, tag.time)
             }
+            else if tag.type == ScriptTag and .keyframes.isEmpty() and tag.size <= MaxListSize
+            {
+                .keyframes = catch readKeyframes((try source.peek(tag.size))[until tag.size]) orelse {}
+            }
 
-            position = body + tag.size + TrailerSize
+            .position = body + tag.size + TrailerSize
         }
 
         .pictures.packets.finish()
@@ -238,6 +290,97 @@ impl Index
         {
             .pictures.orderFrames(source)
         }
+    }
+
+    // Returns the position of a tag stored at the time `wanted` or shortly before, past what this index
+    // covers, or zero when nothing tells.
+    mtd const locate(source: *ByteSource, wanted: s64, cancel: maybe *u32)->u64 fail
+    {
+        // The list of the file, when the tag it names is there with the time it states.
+        const MaxListError = 1000_s64
+        let raw   = wanted - .shift
+        var count = 0_u64
+        while count < .keyframes.count and .keyframes[count].time <= raw
+        {
+            count += 1
+        }
+
+        if count
+        {
+            let entry = .keyframes[count - 1]
+            let tag   = try tagAt(source, entry.position)
+            if tag.type == VideoTag and Math.abs(tag.time - entry.time) <= MaxListError
+            {
+                return entry.position
+            }
+        }
+
+        // Tags are stored in the order of their times. Close is where reading what is between costs
+        // less than searching on.
+        const CloseBytes = 256 * 1024_u64
+        const CloseTime  = 500_s64
+        const MaxProbe   = 4 * 1024 * 1024_u64
+        var low     = .position
+        var lowTime = .pictures.last - .shift
+        var high    = source.size()
+        while high - Math.min(low, high) > CloseBytes and raw - lowTime > CloseTime
+        {
+            try checkCancelled(cancel)
+            let middle   = low + (high - low) / 2
+            var searched = MaxSearchedBytes - MaxProbe
+            var place    = try findTag(source, middle, ref searched)
+            var tag      = try tagAt(source, place)
+            while tag.type == ScriptTag and place < high
+            {
+                // It states no time.
+                place += TagHeaderSize + tag.size + TrailerSize
+                tag   = try tagAt(source, place)
+            }
+
+            if place >= high or tag.time > raw or not tag.type
+            {
+                high = middle
+                continue
+            }
+
+            low     = place
+            lowTime = tag.time
+        }
+
+        return low < source.size() ? low : 0
+    }
+
+    // Returns the time of the last tags of the file, or zero when none is found.
+    mtd const lastTime(source: *ByteSource)->s64 fail
+    {
+        const TailBytes = 1024 * 1024_u64
+        var searched = MaxSearchedBytes - 2 * TailBytes
+        var position = try findTag(source, source.size() - Math.min(source.size(), TailBytes), ref searched)
+        var last     = 0_s64
+        while position < source.size()
+        {
+            let tag = try tagAt(source, position)
+            if not tag.type
+            {
+                break
+            }
+
+            last     = tag.type == ScriptTag ? last : tag.time + .shift
+            position += TagHeaderSize + tag.size + TrailerSize
+        }
+
+        return last
+    }
+
+    private func tagAt(source: *ByteSource, position: u64)->TagHeader fail
+    {
+        if position >= source.size() or source.size() - position < TagHeaderSize
+        {
+            return {}
+        }
+
+        try source.seek(position)
+        return readTagHeader(try source.peek(TagHeaderSize))
     }
 
     // Tells whether the tag whose content is at `body` ends where another one or the file does.
@@ -514,10 +657,12 @@ impl Index
         }
 
         let size = body.left()
-        if not size or (reorders and pictures.configs.isEmpty())
+        if not size or (reorders and pictures.configs.isEmpty()) or (pictures.needsKey and not isKey)
         {
             return
         }
+
+        pictures.needsKey = false
 
         let sample = SampleEntry{offset: source.position(), size: size, presentationTime: sampleTime, parameterSets: pictures.current}
         if reorders
@@ -650,6 +795,20 @@ impl Index
 
 impl PictureIndex
 {
+    // Leaves out the pictures shown before the first one, which decode from others that are not there.
+    private mtd dropLeading()
+    {
+        var kept   = 0_u64
+        let frames = ref .packets.frames
+        for index in frames.count where not index or frames[index].presentationTime > frames[0].presentationTime
+        {
+            frames[kept] = frames[index]
+            kept         += 1
+        }
+
+        frames.resize(kept)
+    }
+
     // Places H.264 pictures whose tags state no offset at all: they share the times of the tags out in
     // the order their slices give, group by group.
     private mtd orderFrames(source: *ByteSource)

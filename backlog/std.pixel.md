@@ -227,7 +227,7 @@ ships; history lives in Git, not here.
   bound the input and intermediate targets for cropped SVG rasters.
 - Done when: the v1 node matrix records support, fallback, bounds, and color behavior for CPU
   and GPU, and SVG no longer maintains a separate effect execution model.
-- Related: std.pixel.012, std.pixel.image.010, std.pixel.001
+- Related: std.pixel.012, std.pixel.001
 
 ### std.pixel.019 — Image pipelines always materialize full intermediates
 
@@ -553,7 +553,7 @@ ships; history lives in Git, not here.
   captured when a clip is pushed and behavior when a layer is entered or left.
 - Done when: nested curved intersection and difference render consistently on CPU and GPU,
   and restoring a clip restores its original coverage across layers and transforms.
-- Related: std.pixel.011, std.pixel.044, std.pixel.image.010
+- Related: std.pixel.011, std.pixel.044
 
 ### std.pixel.050 — Update changed texture regions without reuploading the full image
 

@@ -1,6 +1,6 @@
 //! Format: VC-1 access units inside an MPEG-2 transport stream, SMPTE RP 227.
-//! Supported: Pictures of the advanced profile, coded as frames or as fields, with random access at every entry point.
-//! Not supported: Streams without an entry point, and the captions of user data.
+//! Supported: Pictures of the advanced profile, coded as frames or as fields, with random access at every entry point, and the closed captions of their user data.
+//! Not supported: Streams without an entry point, and captions in the user data of a sequence or an entry point.
 //! Role: This file tells the picture index where VC-1 pictures start and how they relate.
 //
 #global namespace MpegTs
@@ -108,8 +108,17 @@ impl IPictureParser for Vc1Parser
         }
     }
 
-    // The user data of the format is left out.
-    mtd impl readCaptions(_: *const CodedUnit, _: *Subtitle.CaptionData) {}
+    // The user data of a frame and of its second field hold captions as that of an MPEG-2 picture does.
+    mtd impl readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+    {
+        let isUserData = unit.head.count > 1 and (unit.head[0] == Vc1.CodeFrameUser or unit.head[0] == Vc1.CodeFieldUser)
+        if isUserData
+        {
+            var bytes: Array!{u8}
+            Vc1.removeEscapes(unit.head[1 until unit.head.count], ref bytes)
+            captions.addUserData(bytes.toSlice())
+        }
+    }
 
     mtd impl acceptPicture() { .isAccepted = true }
 

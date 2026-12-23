@@ -245,6 +245,41 @@ float radialFocalPosition(vec2 point)
     return b < 0.0 ? c / (root - b) : (b + root) / a;
 }
 
+// Position of the last circle painted over a point when both circles have a radius.
+// Returns false where the cone of circles leaves no coverage.
+bool radialConePosition(vec2 point, out float t)
+{
+    vec2  ray    = point / gradientRadius.y - radialFocus.xy;
+    float inner  = gradientRadius.x / gradientRadius.y;
+    float growth = 1.0 - inner;
+    float a      = dot(radialFocus.xy, radialFocus.xy) - growth * growth;
+    float b      = inner * growth - dot(ray, radialFocus.xy);
+    float c      = dot(ray, ray) - inner * inner;
+    t = 0.0;
+    if(abs(a) < 0.000001)
+    {
+        if(b == 0.0)
+            return false;
+
+        t = 0.5 * c / b;
+        return inner + t * growth >= 0.0;
+    }
+
+    float discriminant = b * b - a * c;
+    if(discriminant < 0.0)
+        return false;
+
+    float root   = sqrt(discriminant);
+    float first  = (b + root) / a;
+    float second = (b - root) / a;
+    t = max(first, second);
+    if(inner + t * growth >= 0.0)
+        return true;
+
+    t = min(first, second);
+    return inner + t * growth >= 0.0;
+}
+
 vec4 samplePaint(vec2 paintPos, vec2 uv)
 {
     // A solid brush carries all its color in the vertices; its bound white texture is
@@ -268,7 +303,13 @@ vec4 samplePaint(vec2 paintPos, vec2 uv)
     {
         vec2 delta = paintPos - gradientStart;
         vec2 local = vec2(dot(delta, radialTransform.xy), dot(delta, radialTransform.zw));
-        if(any(notEqual(radialFocus.xy, vec2(0.0))))
+        bool offset = any(notEqual(radialFocus.xy, vec2(0.0)));
+        if(offset && gradientRadius.x > 0.0)
+        {
+            if(!radialConePosition(local, t))
+                return vec4(0.0);
+        }
+        else if(offset)
         {
             t = radialFocalPosition(local);
             if(t < 0.0)
@@ -276,7 +317,10 @@ vec4 samplePaint(vec2 paintPos, vec2 uv)
         }
         else
         {
-            float radius = max(gradientRadius.y - gradientRadius.x, 0.000001);
+            float radius = gradientRadius.y - gradientRadius.x;
+            if(abs(radius) < 0.000001)
+                radius = 0.000001;
+
             t = (length(local) - gradientRadius.x) / radius;
         }
     }

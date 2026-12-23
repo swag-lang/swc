@@ -1006,8 +1006,6 @@ func msdfProcessRow(c: *MsdfRowCtx, py: u32)
 // well above this and is parallelised, while commas/periods stay serial.
 const MsdfParallelMinSamples: u64 = 2000
 
-// Render the current glyph outline as a 3-channel (RGB) multi-channel SDF.
-// The output bitmap has 3 bytes per pixel (pitch = width * 3).
 // Frames the field [[renderCurrentOutlineMsdf]] renders, without evaluating any distance.
 //
 // The frame is empty when the rendering would leave the bitmap empty.
@@ -1025,6 +1023,8 @@ func measureCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32)->PixelFrame fail
     return edges.isEmpty() ? PixelFrame{} : frame
 }
 
+// Render the current glyph outline as a 3-channel (RGB) multi-channel SDF.
+// The output bitmap has 3 bytes per pixel (pitch = width * 3).
 func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
 {
     let faceData   = faceImpl(slot.face)

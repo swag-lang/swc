@@ -59,6 +59,7 @@ internal struct Optimizer
     mover:      LoopInvariantMover
     carrier:    LoadForwarder
     copies:     CopyCoalescer
+    storer:     StoreCarrier
     sinker:     AddressSinker
     ranges:     RangeSplitter
 
@@ -301,6 +302,14 @@ internal impl Optimizer
         {
             .numberValues(module, function)
             discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .storer.run(function, ref .graph, ref .indices)
+        {
+            discard .cfg.run(function)
+            .numberValues(module, function)
         }
     }
 

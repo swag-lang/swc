@@ -62,6 +62,11 @@ func addLibrary(program: *Program, name, text: string, space: SymbolId, isHost =
 private func mathScope(program: *Program)->SymbolId
 {
     let library = ref program.library
+    if program.hasRuntime
+    {
+        return RootSymbol
+    }
+
     if library.mathScope != 0
     {
         return library.mathScope
@@ -83,7 +88,7 @@ private func mathScope(program: *Program)->SymbolId
 func loadReflection(program: *Program)->bool
 {
     let library = ref program.library
-    if library.infoUnit != 0
+    if library.infoUnit != 0 or program.hasRuntime
     {
         return false
     }
@@ -110,6 +115,17 @@ func loadReflection(program: *Program)->bool
     return true
 }
 
+// Finds the declarations that the compiler needs in the runtime, once its sources are collected.
+func bindRuntime(program: *Program)
+{
+    let type = libraryType(program, "TypeInfo")
+    let info = program.symbols[program.types.structOf(type).symbol]
+    program.library.infoUnit = info.unit
+    program.library.infoType = type
+    program.types.infoType   = type
+    completeInfos(program)
+}
+
 // Reads them when a name that was not found in the `Swag` namespace can be one of theirs.
 func loadMissing(program: *Program, place: SymbolId, name: string)->bool
 {
@@ -132,7 +148,7 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
 // Reads the declarations that tell what the processor can do, unless they are already known.
 private func loadCpu(program: *Program)->bool
 {
-    if program.library.hasCpu
+    if program.library.hasCpu or program.hasRuntime
     {
         return false
     }

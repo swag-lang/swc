@@ -273,7 +273,7 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
     held.flags = held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
     body.store(held, low)
 
-    var loop  = openLoop(body, inner)
+    var loop  = openLoop(body, body.tree().slot(node, 2), inner)
     let enter = builder.addBlock()
     let below = isSigned ? IrOp.LtS : IrOp.LtU
     let upTo  = isSigned ? IrOp.LeS : IrOp.LeU
@@ -331,9 +331,11 @@ private func declareCounter(body: *Body, names: [..] const u32, place: u64, coun
         return
     }
 
-    let name = body.program.nameOf(body.unit, names[place])
-    var held = counter
-    if changesName(body, inner, name)
+    let name    = body.program.nameOf(body.unit, names[place])
+    var held    = counter
+    var written = WrittenPlace{isLoose: true}
+    written.names.add(name)
+    if changesPlace(body, inner, ref written)
     {
         held = variableStorage(body, name, counter.type)
         body.store(held, counter)
@@ -406,7 +408,7 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
 
     let index = builder.newValue(.I64)
     builder.copyTo(index, builder.constant(.I64, 0))
-    var loop  = openLoop(body, inner)
+    var loop  = openLoop(body, body.tree().slot(node, 2), inner)
     let enter = builder.addBlock()
     builder.begin(loop.test)
     builder.branch(builder.compare(.LtU, .I64, index, count), enter, loop.after)

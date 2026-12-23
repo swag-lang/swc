@@ -29,14 +29,15 @@ struct SourceProgram
 
     private
     {
-        set:      SourceSet
-        sources:  Array!{LoweringSource}      // Sources without a syntax error, those of the imports first
-        modules:  Array!{LoweringModule}      // The imports, then the module of the sources
-        needs:    Array!{u32}                 // Index of every import
-        expected: Array!{ExpectationList}     // What each source expects, for the test command
-        reported: Array!{u64}                 // Number of diagnostics of each source already written
-        lowered:  LoweredProgram
-        printed:  Printed
+        set:       SourceSet
+        isRuntime: bool                        // The sources are those of the runtime
+        sources:   Array!{LoweringSource}      // Sources without a syntax error, those of the imports first
+        modules:   Array!{LoweringModule}      // The imports, then the module of the sources
+        needs:     Array!{u32}                 // Index of every import
+        expected:  Array!{ExpectationList}     // What each source expects, for the test command
+        reported:  Array!{u64}                 // Number of diagnostics of each source already written
+        lowered:   LoweredProgram
+        printed:   Printed
     }
 }
 
@@ -130,7 +131,8 @@ impl SourceProgram
 
     private mtd load(paths: [..] const String, isTest, isLexed: bool)
     {
-        .set.load(paths, .options.workers, {command: isTest ? Swag.CompilerCommand.Test : .Build}, isLexed)
+        .isRuntime = isRuntimeSource(paths)
+        .set.load(paths, .options.workers, {command: isTest ? Swag.CompilerCommand.Test : .Build, allowReserved: .isRuntime}, isLexed)
         .reported.resize(paths.count)
         .expected.resize(paths.count)
         for i in paths.count
@@ -205,7 +207,7 @@ impl SourceProgram
         .printed.arguments.clear()
         .printed.arguments.append(.sources.isEmpty() ? "" : .sources[0].file.path.toString())
         .printed.arguments.append(0_u8)
-        .lowered = lowerSources(.sources.toSlice(), {safety: .safety(.options.command == .Test), hasTests: .options.command == .Test, modules: .modules.toSlice(), context: cast(u64, ref .printed)})
+        .lowered = lowerSources(.sources.toSlice(), {safety: .safety(.options.command == .Test), hasTests: .options.command == .Test, modules: .modules.toSlice(), isDevmode: .options.configuration != .Release, isRuntime: .isRuntime, context: cast(u64, ref .printed)})
     }
 
     // Writes the diagnostics that are new and that no source expects.

@@ -18,11 +18,30 @@ func actsBetween(body: *Body, before, last: NodeId)->bool
     return false
 }
 
-// Returns whether the code under `node` can change the local variable `name`.
+// A variable, or a field reached from one, that some code may change.
 //
-// It looks at names alone, so another variable of the same name counts too. The name zero stands for
-// whatever a leading dot refers to.
-func changesName(body: *Body, node: NodeId, name: NameId, isWhole = false, depth = 0_u32)->bool
+// Only names are compared, so another variable of the same name counts too.
+struct WrittenPlace
+{
+    names:    Array!{NameId}     // Name of the variable, then those of the fields, `using` ones included
+    holders:  Array!{TypeId}     // Struct that has each of these fields, `Invalid` for the variable
+    root:     TypeId             // Type of the variable
+    type:     TypeId             // Type of the place
+    isCase:   bool               // It is a tagged union, about whose case something is proven
+    isLoose:  bool               // A change of any part of it counts too
+    isShared: bool               // A closure holds the address of the variable
+}
+
+// How the target of a write relates to a place.
+enum TargetMatch
+{
+    None       // It is somewhere else
+    Holder     // It holds the place
+    Same
+}
+
+// Returns whether the code under `node` can change a place.
+func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth = 0_u32)->bool
 {
     let tree = body.tree()
     if node == 0
@@ -38,7 +57,7 @@ func changesName(body: *Body, node: NodeId, name: NameId, isWhole = false, depth
     let kind = tree.kindOf(node)
     if namesCode(body, node)
     {
-        return codeChangesName(body, body.codes[body.locals[body.findLocal(body.nameOf(node)) - 1].value.first], name, isWhole, depth + 1)
+        return codeChangesPlace(body, body.codes[body.locals[body.findLocal(body.nameOf(node)) - 1].value.first], place, depth + 1)
     }
 
     if kind == .CompilerInject and not namesCode(body, tree.slot(node, 0)) or nextMixin(body, node, 0) != Swag.U64.Max
@@ -47,18 +66,44 @@ func changesName(body: *Body, node: NodeId, name: NameId, isWhole = false, depth
         return true
     }
 
-    // An operator that computes the new value of a pointer from the old one never makes it null.
-    let isKept = isWhole and body.operatorOf(node) != .SymEqual
-    if kind == .AssignStmt and not isKept and namesTarget(body, tree.child(node, Slot.AssignStmt.Left), name, isWhole)
+    if kind == .AssignStmt
     {
-        return true
+        // An operator that computes the new value of a pointer from the old one never makes it null.
+        let isKept = not place.isLoose and body.operatorOf(node) != .SymEqual
+        let match  = matchTarget(body, tree.child(node, Slot.AssignStmt.Left), place)
+        if match == .Holder or match == .Same and not isKept
+        {
+            return true
+        }
     }
 
     if kind == .UnaryExpr and
        body.operatorOf(node) == .KwdRef and
-       namesTarget(body, tree.slot(node, 0), name, isWhole)
+       matchTarget(body, tree.slot(node, 0), place) != .None
     {
         return true
+    }
+
+    if (kind == .CallExpr or kind == .IndexExpr) and writesThrough(body, node, place)
+    {
+        return true
+    }
+
+    if kind == .ClosureArgument and
+       tree.node(node).flags & NodeFlag.CaptureAddress != 0 and
+       matchTarget(body, tree.child(node, Slot.ClosureArgument.Value), place) != .None
+    {
+        return true
+    }
+
+    if kind == .Identifier and place.isShared
+    {
+        // The closure can change it when it is called.
+        let local = body.findLocal(body.nameOf(node))
+        if local != 0 and body.kindOf(body.locals[local - 1].value.type) == .Closure
+        {
+            return true
+        }
     }
 
     let layout = kind.layout()
@@ -67,7 +112,7 @@ func changesName(body: *Body, node: NodeId, name: NameId, isWhole = false, depth
         switch layout.slots[i]
         {
         case .Node:
-            if changesName(body, tree.slot(node, i), name, isWhole, depth + 1)
+            if changesPlace(body, tree.slot(node, i), place, depth + 1)
             {
                 return true
             }
@@ -75,7 +120,7 @@ func changesName(body: *Body, node: NodeId, name: NameId, isWhole = false, depth
         case .List:
             for child in tree.listOf(node, i)
             {
-                if changesName(body, child, name, isWhole, depth + 1)
+                if changesPlace(body, child, place, depth + 1)
                 {
                     return true
                 }
@@ -90,46 +135,137 @@ func changesName(body: *Body, node: NodeId, name: NameId, isWhole = false, depth
 }
 
 // Looks in the code given to a macro, whose names are those of its caller.
-private func codeChangesName(body: *Body, code: CodeValue, name: NameId, isWhole: bool, depth: u32)->bool
+private func codeChangesPlace(body: *Body, code: CodeValue, place: *const WrittenPlace, depth: u32)->bool
 {
     let site = siteOf(body)
     enterSite(body, ref code.site)
-    let result = changesName(body, code.node, name, isWhole, depth) or changesName(body, code.condition, name, isWhole, depth)
+    let result = changesPlace(body, code.node, place, depth) or changesPlace(body, code.condition, place, depth)
     enterSite(body, ref site)
     return result
 }
 
-private func namesTarget(body: *Body, node: NodeId, name: NameId, isWhole: bool)->bool
+// Returns how the place that `node` names relates to another one.
+func matchTarget(body: *Body, node: NodeId, place: *const WrittenPlace)->TargetMatch
 {
     let tree = body.tree()
-    switch tree.kindOf(node)
+    if tree.kindOf(node) != .AssignList
     {
-    case .Identifier:
-        return body.nameOf(node) == name
-
-    case .AutoMemberAccessExpr:
-        return name == 0
-
-    case .ParenExpr:
-        return namesTarget(body, tree.slot(node, 0), name, isWhole)
-
-    case .MemberAccessExpr, .IndexExpr, .IndexListExpr:
-        return not isWhole and namesTarget(body, tree.slot(node, 0), name, false)
-
-    case .AssignList:
-        for child in tree.childList(node, Slot.AssignList.Children)
-        {
-            if namesTarget(body, child, name, isWhole)
-            {
-                return true
-            }
-        }
-
-        return false
-
-    default:
-        return false
+        var names: Array!{NameId}
+        return matchNames(body, node, place, ref names)
     }
+
+    for child in tree.childList(node, Slot.AssignList.Children)
+    {
+        let match = matchTarget(body, child, place)
+        if match != .None
+        {
+            return match
+        }
+    }
+
+    return .None
+}
+
+// Compares the place an expression names with another one. `names` receives the names it reads from right to
+// left.
+private func matchNames(body: *Body, node: NodeId, place: *const WrittenPlace, names: *Array!{NameId})->TargetMatch
+{
+    let tree = body.tree()
+    var item = node
+    for
+    {
+        switch tree.kindOf(item)
+        {
+        case .ParenExpr:
+            item = tree.slot(item, 0)
+
+        case .MemberAccessExpr:
+            let name = tree.child(item, Slot.MemberAccessExpr.Name)
+            if tree.kindOf(name) != .Identifier
+            {
+                return .None
+            }
+
+            names.add(body.nameOf(name))
+            item = tree.child(item, Slot.MemberAccessExpr.Left)
+
+        case .IndexExpr, .IndexListExpr where place.isLoose:
+            names.clear()
+            item = tree.slot(item, 0)
+
+        case .UnaryExpr where body.operatorOf(item) == .KwdDeref:
+
+            // What a pointer refers to holds the fields reached from it, not the pointer.
+            let match = matchNames(body, tree.slot(item, 0), place, names)
+            return match == .Same and not place.isLoose ? .None : match
+
+        case .Identifier:
+            names.add(body.nameOf(item))
+            let match = compareNames(body.program, place, 0, names.toSlice())
+            return match == .None ? compareNames(body.program, place, 1, names.toSlice()) : match
+
+        case .AutoMemberAccessExpr:
+
+            // What the leading dot stands for may be the variable, or any field on the way.
+            names.add(body.nameOf(tree.child(item, Slot.AutoMemberAccessExpr.Name)))
+            for start in 1 until place.names.count
+            {
+                let match = compareNames(body.program, place, start, names.toSlice())
+                if match != .None
+                {
+                    return match
+                }
+            }
+
+            return .None
+
+        default:
+            return .None
+        }
+    }
+
+    return .None
+}
+
+// Compares names read from right to left with those of a place, from `start`.
+private func compareNames(program: *const Program, place: *const WrittenPlace, start: u64, read: [..] const NameId)->TargetMatch
+{
+    var order: Array!{NameId}
+    var given: WrittenPlace
+    for name in reversed(read)
+    {
+        order.add(name)
+    }
+
+    if start == 0
+    {
+        given.names.add(order[0])
+        given.holders.add(Native.Invalid)
+        order.removeAt(0)
+    }
+
+    discard addFields(program, start == 0 ? place.root : start < place.holders.count ? place.holders[start] : Native.Invalid, order.toSlice(), ref given)
+    let names = given.names.toSlice()
+    let count = Swag.min(names.count, place.names.count - start)
+    for i in count
+    {
+        if place.names[start + i] != names[i]
+        {
+            return .None
+        }
+    }
+
+    if count == 0
+    {
+        return .None
+    }
+
+    if names.count > count
+    {
+        return place.isLoose ? .Same : .None
+    }
+
+    return start + count == place.names.count ? .Same : .Holder
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -168,6 +304,14 @@ func addPath(body: *Body, parent, name: u32)->u32
 
     body.paths.add({parent, name})
     return cast(u32, body.paths.count)
+}
+
+// Returns the path of a field that an expression reads or changes, or zero when nothing is known.
+//
+// The place can have a proof under another name.
+func pathOfField(body: *Body, parent, name: u32)->u32
+{
+    return body.checked.isEmpty() ? 0_u32 : addPath(body, parent, name)
 }
 
 // Returns the number of the variable a path starts from.
@@ -283,6 +427,8 @@ func forgetPath(body: *Body, path: u32)
     {
         body.checked.removeAt(i)
     }
+
+    forgetAliases(body, path, true)
 }
 
 // Forgets what was known about the fields reached from a path.
@@ -309,6 +455,8 @@ func forgetFields(body: *Body, path: u32)
             body.checked.removeAt(i)
         }
     }
+
+    forgetAliases(body, path, false)
 }
 
 // Adds what the outcome of a condition proves.
@@ -329,7 +477,9 @@ func applyFacts(body: *Body, node: NodeId, isTrue: bool)
     case .LogicalExpr:
         if (body.operatorOf(node) == .KwdAnd) == isTrue
         {
+            // The second part runs after what the first one proves.
             applyFacts(body, tree.slot(node, 0), isTrue)
+            forgetChanged(body, tree.slot(node, 1))
             applyFacts(body, tree.slot(node, 1), isTrue)
         }
 
@@ -383,7 +533,7 @@ func addFact(body: *Body, node: NodeId)
 }
 
 // Name of a path that tells its parent received its first value.
-private const AssignedName = NoValue
+const AssignedName = NoValue
 
 // Remembers that a place declared without a value has one.
 func markAssigned(body: *Body, path: u32)
@@ -476,12 +626,11 @@ func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
     return false
 }
 
-// Forgets what is known about the variables that a loop changes, before it is entered.
+// Forgets what is known about the places that a loop changes, before it is entered.
 func forgetChanged(body: *Body, nodes: NodeId...)
 {
     for i in reversed(body.checked.count)
     {
-        // A block that writes through a leading dot can change any field, but not a local `let`.
         let path = body.checked[i]
         if body.paths[path - 1].name == AssignedName
         {
@@ -489,17 +638,39 @@ func forgetChanged(body: *Body, nodes: NodeId...)
             continue
         }
 
-        let local = body.locals[rootOf(body, path) - 1]
-
-        // Writing through a pointer does not change the variable that holds it.
-        let isWhole = body.paths[path - 1].parent == 0
+        let place = placeOf(body, path)
         for node in nodes
         {
-            if changesName(body, node, local.name, isWhole) or not isWhole and changesName(body, node, 0)
+            if changesPlace(body, node, ref place)
             {
                 body.checked.removeAt(i)
                 break
             }
         }
     }
+}
+
+// Returns the names of a path.
+func placeOf(body: *const Body, path: u32)->WrittenPlace
+{
+    var names: Array!{NameId}
+    var item = path
+    while body.paths[item - 1].parent != 0
+    {
+        names.insertAt(0, body.paths[item - 1].name)
+        item = body.paths[item - 1].parent
+    }
+
+    let local  = ref body.locals[body.paths[item - 1].name - 1]
+    var result = WrittenPlace{root: local.value.type, isShared: local.isShared}
+    result.names.add(local.name)
+    result.holders.add(Native.Invalid)
+    result.isCase = not names.isEmpty() and names.back() & CaseMark != 0
+    if result.isCase
+    {
+        names.removeBack()
+    }
+
+    result.type = addFields(body.program, local.value.type, names.toSlice(), ref result)
+    return result
 }

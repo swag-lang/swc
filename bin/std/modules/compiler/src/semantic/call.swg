@@ -119,8 +119,14 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
 // Adds the arguments that a call writes, without looking at them.
 func addArguments(body: *Body, site: *CallSite, node: NodeId)
 {
+    addValues(body, site, body.tree().childList(node, Slot.CallExpr.Arguments))
+}
+
+// Adds the arguments of a list, without looking at them.
+func addValues(body: *Body, site: *CallSite, list: [..] const u32)
+{
     let tree = body.tree()
-    for child in tree.childList(node, Slot.CallExpr.Arguments)
+    for child in list
     {
         if tree.kindOf(child) == .NamedArgument and tree.node(child).flags & NodeFlag.ArgumentShorthand == 0
         {
@@ -330,7 +336,7 @@ private func findMethod(body: *Body, site: *CallSite, subject: Operand, node: No
         let field = fieldOf(body, target, name, node)
         if field.kind != .Nothing
         {
-            return target.path == 0 ? field : withPath(body, field, findPath(body, target.path, name))
+            return target.path == 0 ? field : withPath(body, field, pathOfField(body, target.path, name))
         }
     }
 
@@ -363,7 +369,9 @@ func lender(body: *Body, subject: Operand, name: NameId)->Operand
         let field = deref ref program.types.fields[layout.firstField + i]
         if field.isUsing and hasCallee(body, field.type, name)
         {
-            return readLate(body, placeOfField(body, subject, ref field), 0)
+            let place = placeOfField(body, subject, ref field)
+            let known = subject.path == 0 ? place : withPath(body, place, pathOfField(body, subject.path, field.name))
+            return readLate(body, known, 0)
         }
     }
 
@@ -448,7 +456,7 @@ private func lacksName(program: *const Program, argument: *const CallArgument, p
            nodeOfUse(program, param.uses, "Named") != 0
 }
 
-private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
+func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
 {
     let program = body.program
     if program.function(program.symbols[first].index).slot != 0 and not site.hasReceiver
@@ -1250,7 +1258,7 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
 
     // What a method does to a temporary value would be lost, unless the value has an end of its own.
     let isLost = value.flags & .Temporary and value.kind != .Data
-    let isKept = isLost and (lifetimeOf(program, value.type) != .Zero or not writesReceiver(program, function))
+    let isKept = isLost and lifetimeOf(program, value.type) != .Zero or (isLost or value.flags & .Let) and not writesReceiver(program, function)
     if not (record.flags & .Const) and not (value.flags & .Mutable) and not isKept
     {
         let source = program.typeName(isLost ? value.type : program.types.pointerTo(value.type, .Const))
@@ -1310,10 +1318,18 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
     if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
     {
-        return expandCall(body, index, site, ref order)
+        let given = site.hasReceiver and site.arguments[0].isEvaluated ? site.arguments[0].value : Operand.nothing()
+        let made  = expandCall(body, index, site, ref order)
+        if info.paramCount != 0
+        {
+            forgetReceiver(body, given, program.params[info.firstParam].type, index)
+        }
+
+        return made
     }
 
     var values, rest: Array!{Operand}
+    var lent:         Array!{u32}
     var isWrong = false
     let count   = info.paramCount
     values.resize(count)
@@ -1380,6 +1396,11 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             {
                 noteParameter(body, param, symbol)
             }
+        }
+
+        if value.path != 0 and i >= (site.hasReceiver ? 1 : 0) and writesTarget(program, param.type)
+        {
+            lent.add(value.path)
         }
 
         value = lendArray(body, passValue(body, value, ref param, argument.node))
@@ -1461,6 +1482,28 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     {
         endWhenNoReturn(body, info)
         return Operand.error()
+    }
+
+    // What it changes is no longer known to be there.
+    if site.hasReceiver and count != 0
+    {
+        forgetReceiver(body, site.arguments[0].value, program.params[info.firstParam].type, index)
+    }
+
+    for path in lent
+    {
+        forgetFields(body, path)
+    }
+
+    var givesClosure = site.target.isValue() and body.kindOf(site.target.type) == .Closure
+    for i in count
+    {
+        givesClosure = givesClosure or body.kindOf(values[i].type) == .Closure
+    }
+
+    if givesClosure
+    {
+        forgetShared(body)
     }
 
     // The table of an interface tells which function its object has.

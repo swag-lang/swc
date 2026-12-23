@@ -14,6 +14,8 @@ struct IfConverter
     {
         kinds:       Array!{Conversion}     // What to do with each block that branches
         definitions: Array!{u32}            // Number of instructions that write each value
+        constants:   Array!{u32}            // Instruction that writes each constant, or `NoValue`
+        tests:       Array!{u32}            // The same, for each comparison
         renamed:     Array!{u32}            // Value that stands for each variable on one side
         yes:         Array!{Result}
         no:          Array!{Result}
@@ -86,9 +88,19 @@ private impl IfConverter
             .definitions[i] = 1
         }
 
-        for ref inst in function.code where writesValue(inst)
+        reset(ref .constants, function.values.count, NoValue)
+        reset(ref .tests, function.values.count, NoValue)
+        for ref inst, at in function.code where writesValue(inst)
         {
             .definitions[inst.dst] += 1
+            if inst.op == .Const
+            {
+                .constants[inst.dst] = cast(u32, at)
+            }
+            else if traitsOf(inst.op) & .Compares
+            {
+                .tests[inst.dst] = cast(u32, at)
+            }
         }
     }
 
@@ -177,6 +189,11 @@ private impl IfConverter
             }
 
             let it = function.blocks[side == 0 ? last.a : last.b]
+            if .isRare(function, last, side == 0) and .hasSlowUpdate(function, it)
+            {
+                return .None
+            }
+
             for at in it.first until it.first + it.count - 1
             {
                 let inst = ref function.code[at]
@@ -206,6 +223,89 @@ private impl IfConverter
         // The machine has no conditional move of floats: only the choice between two values is short.
         let limit = kind == .Both or kind == .Returns ? MaxResults * 2 : MaxResults
         return computed <= (hasFloat ? 0_u32 : MaxComputed) and results <= limit ? kind : Conversion.None
+    }
+
+    // Tells whether few values lead to one side of `branch`: the first one if `isYes`.
+    //
+    // This is a guess: a number is seldom equal to another one, or in a short range.
+    mtd isRare(function: *IrFunction, branch: IrInst, isYes: bool)->bool
+    {
+        const MaxRange = 16_u64
+
+        let at = .tests[branch.dst]
+        if .definitions[branch.dst] != 1 or at == NoValue
+        {
+            return false
+        }
+
+        let test = function.code[at]
+        switch test.op
+        {
+        case .Eq: return isYes
+        case .Ne: return not isYes
+        case .LtU, .LeU:
+            let isLimitLast = .constants[test.b] != NoValue
+            let limit       = isLimitLast ? test.b : test.a
+            return .definitions[limit] == 1 and
+                   .constants[limit] != NoValue and
+                   function.code[.constants[limit]].imm <= MaxRange and
+                   isLimitLast == isYes
+
+        default: return false
+        }
+    }
+
+    // Tells whether `value` is a factor that the machine applies as fast as a sum.
+    mtd isScale(function: *IrFunction, value: u32)->bool
+    {
+        let at = .constants[value]
+        return .definitions[value] == 1 and at != NoValue and (function.code[at].imm == 3 or function.code[at].imm == 5 or function.code[at].imm == 9)
+    }
+
+    // Tells whether `block` multiplies a variable to change it, like `value = value * 10 + digit`.
+    //
+    // In a loop, a selection would wait for this product at every turn. A branch only does when it is taken.
+    mtd hasSlowUpdate(function: *IrFunction, block: IrBlock)->bool
+    {
+        const MaxSize = 10_u32
+
+        var products: [MaxSize] {variable: u32, value: u32}
+        var count = 0_u32
+        if block.count > MaxSize
+        {
+            return false
+        }
+
+        for at in block.first until block.first + block.count - 1
+        {
+            let inst = ref function.code[at]
+            if not writesValue(inst)
+            {
+                continue
+            }
+
+            var variable = inst.op == .Mul and .definitions[inst.a] > 1 and not .isScale(function, inst.b) ? inst.a : NoValue
+            for i in count
+            {
+                let reads = products[i].value == inst.a or (traitsOf(inst.op) & .ReadsB and products[i].value == inst.b)
+                variable = reads ? products[i].variable : variable
+            }
+
+            if variable == NoValue
+            {
+                continue
+            }
+
+            if inst.dst == variable
+            {
+                return true
+            }
+
+            products[count] = {variable, inst.dst}
+            count           += 1
+        }
+
+        return false
     }
 
     // Tells whether `if a and b { x } else { y }` starts at `block`, as two branches with the same `y`,

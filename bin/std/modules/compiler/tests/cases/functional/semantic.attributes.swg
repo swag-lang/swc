@@ -355,3 +355,40 @@
              Swag.print(f("a"), " ", f(none), " ", f(3), " ", f(null)) }"""
     expectOutput(source, "a none wrong wrong")
 }
+
+// What the compiler says about the program it compiles.
+#test
+{
+    let source =
+        """struct Pair
+           {
+               a: u32
+               #static if #hastag("Swag.Endian")
+               {
+                   b: u32 = 5
+               }
+               else
+               {
+                   c: u64
+               }
+           }
+
+           #main
+           {
+               #static if #command == Swag.CompilerCommand.Test { Swag.print("test ") } else { Swag.print("build ") }
+               let pair: Pair
+               Swag.print(#gettag("Swag.Endian", string, "none"), #gettag("Other", u32, 7), pair.b, #sizeof(Pair))
+           }"""
+    expectOutput(source, "test little758")
+}
+
+#test
+{
+    // The tag of the checks of the allocator is there for the configuration that looks for mistakes.
+    let source =
+        """#[Swag.Safety(.Overflow, #hastag("Swag.AllocatorSafety"))]
+           func add(a, b: u8)->u8 => a + b
+           #main { Swag.print(#hastag("Swag.AllocatorSafety"), add(1, 2)) }"""
+    expectOutput(source, "false3")
+    expectOutput(source, "true3", {isDevmode: true})
+}

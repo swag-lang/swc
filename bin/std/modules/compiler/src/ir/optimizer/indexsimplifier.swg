@@ -14,7 +14,7 @@ using Core
 // This pass writes the computations where they are used. [[Compiler.LoopInvariantMover]] moves them.
 struct IndexSimplifier
 {
-    private
+    internal
     {
         definitions: Definitions
         writers:     Array!{Writer}     // Instructions that write each variable, as linked lists
@@ -30,7 +30,7 @@ struct IndexSimplifier
     }
 }
 
-private struct Writer
+struct Writer
 {
     at:    u32
     block: u32
@@ -38,7 +38,7 @@ private struct Writer
 }
 
 // Holds `value * factor`, a part of an address.
-private struct Term
+struct Term
 {
     value:  u32
     depth:  u32     // Loops around the access that change it, counted from the outermost
@@ -104,13 +104,13 @@ private impl IndexSimplifier
     }
 
     // Returns the only instruction that computes `value`, or null.
-    mtd definitionOf(function: *IrFunction, value: u32)->maybe *IrInst
+    internal mtd definitionOf(function: *IrFunction, value: u32)->maybe *IrInst
     {
         let at = .definitions.at[value]
         return .definitions.isVariable[value] or at == NoValue ? null : ref function.code[at]
     }
 
-    mtd isConstant(function: *IrFunction, value: u32, bits: *u64)->bool
+    internal mtd isConstant(function: *IrFunction, value: u32, bits: *u64)->bool
     {
         let def = .definitionOf(function, value)
         if not def or def.op != .Const
@@ -908,6 +908,14 @@ private impl IndexSimplifier
         let isShift = isPowerOfTwo(term.factor)
         let factor  = .constant(function, isShift ? Swag.trailingZeros(term.factor) : term.factor, position)
         return .emit(function, IrInst{isShift ? .Shl : .Mul, .I64, NoValue, term.value, factor, position, 0})
+    }
+
+    // Finds in `terms`, and in `offset` for its constant part, what the address of access `at` adds up.
+    internal mtd splitAddress(function: *IrFunction, at: u32, offset: *u64)->bool
+    {
+        deref offset = 0
+        .terms.clear()
+        return .collect(function, function.code[at].a, 1, MaxSteps, offset, at)
     }
 
     // Adds the parts of `value * factor` to `terms`, and its constant part to `offset`. Access `at` reads them.

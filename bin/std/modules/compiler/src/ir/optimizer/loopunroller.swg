@@ -37,7 +37,7 @@ private const MaxSize         = 384_u32      // Instructions that replace a loop
 private const MaxBranchedSize = 96_u32       // The same, when the loop has tests of its own
 private const MaxNestSize     = 768_u32      // The same, for a loop that contains other ones
 private const MaxGrowth       = 4096_u32     // Instructions added to a function
-private const MinVectorTurns  = 8_u32        // From here on, vectors can do better for a simple loop
+private const MinVectorTurns  = 9_u32        // From here on, vectors can do better for a simple loop
 private const TooLarge        = Swag.U32.Max
 
 // Describes the instructions that count the turns of a loop.
@@ -50,6 +50,7 @@ private struct Counter
     test:       u32               // The one that compares
     latch:      u32               // Block that ends each turn
     stays:      bool              // The loop goes on when the test holds
+    isSwapped:  bool              // The test compares the limit with the counter
 }
 
 private struct Known
@@ -229,7 +230,21 @@ private impl LoopUnroller
             return Counter{}
         }
 
-        let compared = function.code[test].a
+        // The limit can be on either side, and also be a sum. Only one side is a counter.
+        var result = .findSum(function, graph, loop, latch, test, false)
+        if result.value == NoValue
+        {
+            result = .findSum(function, graph, loop, latch, test, true)
+        }
+
+        return result
+    }
+
+    // Finds the counter whose next value is one side of the comparison at `test`: its second one if `isSwapped`.
+    mtd findSum(function: *IrFunction, graph: *const FlowGraph, loop, latch, test: u32, isSwapped: bool)->Counter
+    {
+        let last     = function.terminatorOf(latch)
+        let compared = isSwapped ? function.code[test].b : function.code[test].a
         let range    = function.blocks[latch]
         for at in range.first until range.first + range.count
         {
@@ -255,7 +270,7 @@ private impl LoopUnroller
             let isSum = sum != at and inst.a == compared
             if isSum or inst.dst == compared and at < test and .definitions.block[last.dst] == latch
             {
-                var result = Counter{value: inst.dst, sum: sum, test: test, latch: latch, stays: last.a == header}
+                var result = Counter{value: inst.dst, sum: sum, test: test, latch: latch, stays: last.a == graph.loops[loop].header, isSwapped: isSwapped}
                 return .findStart(function, graph, ref result, loop) ? result : Counter{}
             }
         }
@@ -320,7 +335,7 @@ private impl LoopUnroller
         let test   = function.code[counter.test]
         let growth = function.code[.definitions.at[sum.b]].imm
         let start  = .evaluate(function, graph, counter.start, counter.startBlock, 0)
-        let end    = .valueOf(function, graph, test.b, counter.latch, 0)
+        let end    = .valueOf(function, graph, counter.isSwapped ? test.a : test.b, counter.latch, 0)
         if not start.isKnown or not end.isKnown
         {
             return TooLarge
@@ -347,7 +362,9 @@ private impl LoopUnroller
             }
 
             let next   = foldBinary(.Add, sum.type, .known[index].bits, growth)
-            let result = foldBinary(test.op, test.type, next.bits, end.bits)
+            let left   = counter.isSwapped ? end.bits : next.bits
+            let right  = counter.isSwapped ? next.bits : end.bits
+            let result = foldBinary(test.op, test.type, left, right)
             if not next.isKnown or not result.isKnown
             {
                 break

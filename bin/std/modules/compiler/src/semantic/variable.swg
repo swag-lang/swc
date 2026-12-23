@@ -712,6 +712,14 @@ private func assign(body: *Body, node: NodeId, value: Operand, valueNode: NodeId
 // Remembers what a plain assignment tells about the place it writes.
 private func proveTarget(body: *Body, node: NodeId, target, value: Operand, valueNode: NodeId)
 {
+    let tree = body.tree()
+    if tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .KwdDeref
+    {
+        // The pointer keeps its value.
+        forgetFields(body, target.path)
+        return
+    }
+
     forgetPath(body, target.path)
     if body.program.types.kindOf(target.type) == .Struct
     {
@@ -727,8 +735,9 @@ private func proveTarget(body: *Body, node: NodeId, target, value: Operand, valu
         markAssigned(body, path)
     }
 
-    // Nothing is concluded from a value that was refused.
-    if (value.isError() or isPresent(body, value)) and
+    // Only the type of the value counts: a place does not take over what is proven about another one.
+    let isKnown = value.kind == .Data or value.kind == .Function or not body.program.types.allowsNull(value.type)
+    if (value.isError() or isKnown) and
        (target.flags & .Late or body.program.types.allowsNull(target.type))
     {
         addFact(body, node)

@@ -8,7 +8,7 @@ using Core
 // memory this costs several cycles, since the load waits for the store. The loop keeps the store, reads
 // the element once before the first turn, and hands it from one turn to the next.
 //
-// Only the loops of one block are looked at. Each address is the sum of values that the loop does not
+// Only the loops of one block are looked at: [[Compiler.StoreCarrier]] takes the simplest of the other ones. Each address is the sum of values that the loop does not
 // change, of its counters and of a constant, so that the address of the next turn is known. Every other
 // store must be proved to miss the element between the moment it is written and the moment it is read.
 struct LoadForwarder

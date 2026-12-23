@@ -18,7 +18,7 @@ using Core
 }
 
 // Writes `for i = first; i < limit; i += step`, whose turns have `size` instructions, and maybe a branch or a call.
-private func isUnrolled(first, step, limit: s64, size = 1_u32, isBranched = false, isCalling = false, type = IrType.I32)->bool
+private func isUnrolled(first, step, limit: s64, size = 1_u32, isBranched = false, isCalling = false, type = IrType.I32, isSwapped = false)->bool
 {
     var module: IrModule
     addHost(ref module, "observe", null, .I64, [.I64])
@@ -53,7 +53,16 @@ private func isUnrolled(first, step, limit: s64, size = 1_u32, isBranched = fals
     }
 
     b.copy(counter, b.op(.Add, type, counter, b.integer(type, step)))
-    b.branch(b.op(.LtS, type, counter, limit < 0 ? b.op(.Truncate, type, 3) : b.integer(type, limit)), header, done)
+    let end = limit < 0 ? b.op(.Truncate, type, 3) : b.integer(type, limit)
+    if isSwapped
+    {
+        b.branch(b.op(.LeS, type, end, counter), done, header)
+    }
+    else
+    {
+        b.branch(b.op(.LtS, type, counter, end), header, done)
+    }
+
     b.begin(done)
     b.ret(sum)
     Swag.require(verifyModule(ref module).isValid())
@@ -70,6 +79,11 @@ private func isUnrolled(first, step, limit: s64, size = 1_u32, isBranched = fals
     Swag.require(isUnrolled(9, 1, 3))
     Swag.require(isUnrolled(125, 1, 127, type: .I8))
     Swag.require(isUnrolled(0, 1, 12, isBranched: true))
+
+    // The limit can come first in the test.
+    Swag.require(isUnrolled(0, 1, 4, isSwapped: true))
+    Swag.require(isUnrolled(3, 5, 27, isSwapped: true))
+    Swag.require(not isUnrolled(0, 1, 17, isSwapped: true))
 
     // Too many of them, turns that are too long, and a limit that is not known.
     Swag.require(not isUnrolled(0, 1, 17))

@@ -589,17 +589,27 @@ private func readSafety(program: *Program, unit: u32, list: [..] const u32, resu
 {
     let tree = program.treeOf(unit)
     var what: SafetyChecks
-    if list.count != 2 or
-       tree.kindOf(list[1]) != .BoolLiteral or
-       not readChecks(program, unit, list[0], ref what)
+    if list.count != 2 or not readChecks(program, unit, list[0], ref what)
     {
         return false
     }
 
-    let isEnabled = program.tokenText(unit, tree.node(list[1]).token) == "true"
+    var isEnabled = program.tokenText(unit, tree.node(list[1]).token) == "true"
+    if tree.kindOf(list[1]) != .BoolLiteral
+    {
+        var body  = Body.forConstants(program, unit, program.units[unit].place)
+        let value = convert(ref body, evaluateConstant(ref body, list[1], Native.Bool, 0), Native.Bool, list[1])
+        isEnabled = value.bits != 0
+    }
+
     if isEnabled and what & MissingChecks != .Zero
     {
-        return false
+        if not program.units[unit].isOwn
+        {
+            return false
+        }
+
+        what &= ~MissingChecks
     }
 
     result.checks = isEnabled ? result.checks | what : result.checks & ~what

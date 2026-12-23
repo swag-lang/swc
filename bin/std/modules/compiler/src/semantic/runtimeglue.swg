@@ -1,0 +1,88 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// What `swc` writes itself where a program asks for its context or for what the compiler knows, over the
+// functions of the runtime.
+//
+// The compiler writes the function that ends the global variables, so that the runtime has none to end.
+private const GlueText = """
+namespace Swag
+{
+    var __contextSlot:   u64     // Key of the system that holds the context of each thread plus one
+    var __contextOffset: u64
+    var __process:       ProcessInfo
+
+    #[Swag.NoInline]
+    func __openContextSlot()->u64
+    {
+        let made  = __tlsAlloc()
+        let known = Swag.atomicCompareExchange(ref __contextSlot, 0, made + 1)
+        if known == 0 { return made + 1 }
+        __hostTlsFree(made)
+        return known
+    }
+
+    func __contextOf()->*Context
+    {
+        let known = Swag.atomicLoad(ref __contextSlot)
+        let slot  = known != 0 ? known : __openContextSlot()
+        return cast(*Context, unwrap __tlsGetPtr(slot - 1, ref __contextOffset))
+    }
+
+    func __useContext(context: *const Context)
+    {
+        let known = Swag.atomicLoad(ref __contextSlot)
+        let slot  = known != 0 ? known : __openContextSlot()
+        let used  = cast #unconst (*Context, context)
+        used.runtimeTlsIdPlusOne = slot
+        discard __tlsSetValue(slot - 1, used)
+    }
+
+    func __processOf()->*ProcessInfo => ref __process
+    func __modulesOf()->maybe [..] const Module => null
+    func __globalsOf()->maybe [..] const GlobalToDrop => null
+
+    var __compilerConfig: Build.Config
+    struct __Compiler { unused: u8 }
+    impl ICompiler for __Compiler
+    {
+        mtd impl getBuildCfg()->maybe *Build.Config => ref __compilerConfig
+    }
+    var __compiler: __Compiler
+    func __compilerOf()->ICompiler => Swag.makeInterface(ref __compiler, __Compiler, ICompiler)
+}
+"""
+
+// Returns the source that the compiler adds to the runtime.
+func glueText()->String
+{
+    // The errors in flight have their own type: `Swag.Error` is the one of the runtime.
+    var result = String.from(FailureText)
+    result.replace("*Error", "*__Failure")
+    result.replace(" Error\n", " __Failure\n")
+    result.append(InfoText)
+    result.append(GlueText)
+    return result
+}
+
+// Returns the first function of the runtime that does what an intrinsic asks for, or zero when the compiler
+// writes the operation itself.
+func runtimeFunction(program: *Program, kind: IntrinsicKind, name: string)->SymbolId
+{
+    if not program.hasRuntime
+    {
+        return 0
+    }
+
+    switch kind
+    {
+    case .Args, .Jit, .RtFlags, .Panic, .SafetyPanic, .CompilerError, .CompilerWarning, .StringCmp:
+        let id = program.find(RootSymbol, program.names.intern(name))
+        return id != 0 and program.symbols[id].kind == .Function ? id : 0_u32
+
+    default:
+        return 0
+    }
+}

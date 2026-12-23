@@ -347,7 +347,7 @@ private func lowerAttributed(body: *Body, node: NodeId)
     {
         // The machine code follows one rule in a whole function.
         body.builder.target.isStrictFloat = true
-        body.isStrictFloat                = true
+        body.isStrictFloat = true
     }
 
     lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
@@ -391,7 +391,7 @@ private func lowerDeclaration(body: *Body, node: NodeId)
         captureNames(body, inner, parent)
     }
 
-    let flags  = body.isStrictFloat ? AttributeFlags.StrictFloat : .Zero
+    let flags = body.isStrictFloat ? AttributeFlags.StrictFloat : .Zero
     collectAll(program, body.unit, parent, [node], body.before, {attributes: {flags: flags, checks: body.checks, warnings: body.warnings}})
     flushPostponed(program)
     for i in first until program.symbols.count
@@ -606,6 +606,8 @@ private func lowerIfVariable(body: *Body, node: NodeId)
 
     let after = builder.addBlock()
     lowerStatement(body, tree.child(node, Slot.IfVarDecl.Then))
+    let isThenDead = builder.isDead
+    let thenFacts  = saveFacts(body)
     builder.jump(after)
     if local.isValue()
     {
@@ -614,8 +616,18 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     }
 
     restoreFacts(body, ref facts)
+    forgetChanged(body, constraint)
     builder.begin(no)
     lowerStatement(body, tree.child(node, Slot.IfVarDecl.Else))
+    if builder.isDead
+    {
+        restoreFacts(body, ref thenFacts)
+    }
+    else if not isThenDead
+    {
+        mergeFacts(body, ref thenFacts)
+    }
+
     beginAfter(builder, after)
     closeScope(body, mark)
 }
@@ -684,6 +696,11 @@ private func lowerJump(body: *Body, node: NodeId)
         }
 
         runDefers(body, target.defers, false)
+        if target.kind == .Switch
+        {
+            mergeSection(body, i)
+        }
+
         body.builder.jump(kind == .ContinueStmt ? target.onContinue : target.onBreak)
         return
     }
@@ -1021,6 +1038,24 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
     body.errorStart       = errorStart
     body.builder.position = position
     restoreFacts(body, ref facts)
+    forgetDeferred(body, kept.toSlice())
+}
+
+// Forgets what the statements that ran at the end of a scope can change.
+private func forgetDeferred(body: *Body, items: [..] const Deferred)
+{
+    for ref item in items where item.kind == .Statement
+    {
+        if item.expansion == body.expansion
+        {
+            forgetChanged(body, item.body)
+        }
+        else
+        {
+            // Its names are not those of this code.
+            forgetProofs(body)
+        }
+    }
 }
 
 private func lowerScope(body: *Body, node: NodeId)

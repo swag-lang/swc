@@ -281,6 +281,18 @@ namespace Swag
         return result
     }
 
+    // What `__StopWithPanic` reports: 0 for a panic, 1 for an error of the compiler, 2 for a warning.
+    var __messageKind: u8
+
+    func __compilerMessage(host: u64, kind: u8, message: string, loc: SourceCodeLocation)
+    {
+        if not __jit(host) { return; }
+        let file = loc.fileName orelse ""
+        __messageKind = kind
+        __StopWithPanic(host, cast(u64, message.buffer), message.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart)
+        __messageKind = 0
+    }
+
     // The hook can leave by itself. One that comes back does not stop the panic.
     #[Swag.NoReturn]
     func __panic(host: u64, message: maybe string, loc: SourceCodeLocation)
@@ -312,7 +324,7 @@ struct ThreadStart
 func loadContext(program: *Program)->bool
 {
     let library = ref program.library
-    if library.contextUnit != 0
+    if library.contextUnit != 0 or program.hasRuntime
     {
         return false
     }
@@ -390,6 +402,21 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
     let host = Operand.constant(Native.U64, program.context)
     switch kind
     {
+    case .GetContext where program.hasRuntime:
+        return callLibrary(body, "__contextOf", [], node)
+
+    case .ProcessInfo where program.hasRuntime:
+        return callLibrary(body, "__processOf", [], node)
+
+    case .Compiler:
+        return callLibrary(body, "__compilerOf", [], node)
+
+    case .Modules:
+        return callLibrary(body, "__modulesOf", [], node)
+
+    case .GlobalsToDrop:
+        return callLibrary(body, "__globalsOf", [], node)
+
     case .GetContext:
         return callLibrary(body, "__getContext", [host], node)
 
@@ -415,7 +442,22 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
         }
 
         let context = convert(body, value, type, list[0])
-        return context.isError() ? context : callLibrary(body, "__setContext", [host, context], node)
+        if context.isError()
+        {
+            return context
+        }
+
+        return program.hasRuntime
+               ? callLibrary(body, "__useContext", [context], node)
+               : callLibrary(body, "__setContext", [host, context], node)
+
+    case .CompilerError, .CompilerWarning:
+        let text  = convert(body, values[0], Native.String, list[0])
+        let place = convert(body, values[1], locationType(program), list[1])
+        let rank  = Operand.constant(Native.U8, kind == .CompilerError ? 1 : 2)
+        return text.isError() or place.isError()
+               ? Operand.error()
+               : callLibrary(body, "__compilerMessage", [host, rank, text, place], node)
 
     default:
         let message = convert(body, values[0], program.types.withFlags(Native.String, .Maybe), list[0])
@@ -462,12 +504,20 @@ func checkThreads(program: *Program)
 struct CompilerMemory
 {
     blocks:   Array!{[..] u8}     // Memory of its allocator
-    size:     u64        // Their size
-    message:  String     // Message of the panic that stopped it
-    file:     String     // Place given to the panic
-    line:     u32
-    column:   u32
+    size:     u64     // Their size
+    stop:     CompilerMessage     // What stopped it
+    warnings: Array!{CompilerMessage}
     hasPanic: bool
+}
+
+// Holds a message of the program at compile time and its place.
+struct CompilerMessage
+{
+    text:   String
+    file:   String
+    line:   u32
+    column: u32
+    kind:   u8     // What `__messageKind` says in [[ContextText]]
 }
 
 impl CompilerMemory
@@ -479,6 +529,7 @@ impl CompilerMemory
             Memory.free(cast #unconst ([*] u8, block.buffer), block.count)
         }
 
+        .warnings.clear()
         .blocks.clear()
         .size = 0
     }
@@ -501,7 +552,7 @@ func markCompiler(program: *Program, image: *IrModule)
 }
 
 // Gives the interpreter the functions of [[ContextHostText]].
-func bindContext(program: *const Program, interpreter: *Interpreter, memory: *CompilerMemory)
+func bindContext(program: *Program, interpreter: *Interpreter, memory: *CompilerMemory)
 {
     const MemoryLimit = 1024_u64 * 1024 * 1024
 
@@ -510,6 +561,9 @@ func bindContext(program: *const Program, interpreter: *Interpreter, memory: *Co
         return
     }
 
+    let space  = program.find(RootSymbol, program.names.intern("Swag"))
+    let symbol = ref program.symbols[program.find(space, program.names.intern("__messageKind"))]
+    let kindAt = symbol.state == .Done ? symbol.value.bits : Swag.U64.Max
     for ref host, i in program.module.hosts
     {
         let index = cast(u32, i)
@@ -546,12 +600,25 @@ func bindContext(program: *const Program, interpreter: *Interpreter, memory: *Co
         // The compiler has no arguments to give.
         case "Swag.__ReadArguments": interpreter.bindHost(index, func(_) {})
 
-        case "Swag.__StopWithPanic": interpreter.bindHost(index, func|memory|(call)
+        case "Swag.__StopWithPanic": interpreter.bindHost(index, func|memory, kindAt|(call)
         {
-            memory.message  = readText(call, 1)
-            memory.file     = readText(call, 3)
-            memory.line     = cast(u32, call.arguments[5])
-            memory.column   = cast(u32, call.arguments[6])
+            var message = CompilerMessage{
+                text: readText(call, 1),
+                file: readText(call, 3),
+                line: cast(u32, call.arguments[5]),
+                column: cast(u32, call.arguments[6])}
+            if kindAt != Swag.U64.Max
+            {
+                message.kind = deref cast(*const u8, call.interpreter.dataAddress(kindAt))
+            }
+
+            if message.kind == 2
+            {
+                memory.warnings.add(#move message)
+                return
+            }
+
+            memory.stop     = #move message
             memory.hasPanic = true
             call.stops      = true
         })
@@ -569,22 +636,29 @@ private func readText(call: *const InterpreterHostCall, first: u64)->String
     return text == null ? {} : String.from(Swag.makeString(text, count))
 }
 
-// Reports the panic of an evaluation at the place that the program gave.
+// Reports the panic or the error that stopped an evaluation.
 func reportPanic(body: *Body, memory: *const CompilerMemory, node: NodeId)->Operand
 {
+    reportMessage(body, memory.stop, node)
+    return Operand.error()
+}
+
+// Reports a message of an evaluation at the place that the program gave.
+func reportMessage(body: *Body, message: *const CompilerMessage, node: NodeId)
+{
     let program = body.program
-    for i in program.units.count where program.units[i].source.path == memory.file and not program.units[i].isOwn
+    let problem: DiagnosticId = message.kind == 0 ? .SemaErrCompilerPanic : message.kind == 1 ? .SemaErrCompilerError : .SemaWarnCompilerWarning
+    for i in program.units.count where program.units[i].source.path == message.file and not program.units[i].isOwn
     {
         let unit   = cast(u32, i)
         let tokens = ref program.units[i].syntax.tokens
-        let start  = (cast #unconst (*SourceFile, program.units[i].source)).offsetOf(memory.line, memory.column)
+        let start  = (cast #unconst (*SourceFile, program.units[i].source)).offsetOf(message.line, message.column)
         for ref token, j in tokens.items where token.start == start
         {
-            program.reportToken(unit, .SemaErrCompilerPanic, cast(u32, j), {"because", memory.message})
-            return Operand.error()
+            program.reportToken(unit, problem, cast(u32, j), {"because", message.text})
+            return
         }
     }
 
-    body.report(.SemaErrCompilerPanic, node, {"because", memory.message})
-    return Operand.error()
+    body.report(problem, node, {"because", message.text})
 }

@@ -778,3 +778,17 @@
             Swag.print(a.pick(), b.pick()) }"""
     expectOutput(source, "12")
 }
+
+// A generic struct can be named through its namespace.
+#test
+{
+    let source =
+        """namespace Store
+           {
+               namespace Kind { struct Json { a: s32 } }
+               struct Encoder!{T, N: u32 = 3} { value: T, count: u32 = N }
+           }
+           struct Server { first: Store.Encoder!{Store.Kind.Json}, second: Store.Encoder!{s32, 5} }
+           #main { var s: Server; Swag.print(s.first.count, " ", s.second.count, " ", #typeof(s.second).name) }"""
+    expectOutput(source, "3 5 Encoder!{s32, 5}")
+}

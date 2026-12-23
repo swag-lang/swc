@@ -3490,10 +3490,7 @@ impl Wnd
     // Offers persistent-state serialization to this window, then recursively to children if declined.
     mtd serializeState(ser: *Serialization.Serializer) fail
     {
-        var evt: SerializeStateEvent
-        evt.accepted   = false
-        evt.serializer = ser
-        evt.target     = me
+        var evt = SerializeStateEvent{base: {target: me}, serializer: ser}
         .processEvent(ref evt)
 
         if not evt.accepted

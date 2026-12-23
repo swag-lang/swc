@@ -1801,6 +1801,10 @@ compared with it.
   SHA-256: `5fdb7c02a3c72195ba7fcc3294359dd3255bd63537bf5f503ab9147aedb7b30e`
 - `odt/marks/marks.odt` holds picture bullets, wide labels and two wrapped frames anchored to a
   character. SHA-256: `f9f4e4fd9786aba1b78e6977372812e88f7574b89b3f037792f734fe7f6f0eb1`
+- `odt/tables/complex.odt`, saved by LibreOffice 24.2, holds tables with vertical alignment, shared edges
+  of every style, merges, nested tables, a shaded and a fixed row, turned text, separate borders, a
+  right-to-left table and default cell styles.
+  SHA-256: `a4c15ec4300e048087ddbfba87f37748aa82b7bd3df1a7c78c77b66ed06733b5`
 - License: same as this repository.
 
 ## metafile/

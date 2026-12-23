@@ -341,7 +341,7 @@ are also available.
   charts and wrapped pictures are drawn at their place; commented text is tinted and replies follow
   their comment. Multi-column sections, SmartArt and revisions inside headers, footnotes and comments
   are not reproduced.
-- `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
+- `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.
   Bookmarks and internal links stay within the document. Repeated table cells/rows retain their
@@ -851,9 +851,7 @@ python tools/tool.py apps dm test swagscope --test-file <plan>.swg
 ```
 
 `python tools/tool.py apps build swagscope -bc release` builds one executable containing all viewers
-and the bundled Shaderc compiler on Windows and Linux. The build needs the host C++ linker and
-system development libraries, and does not need the Vulkan SDK. See
-[`datas/shaderc`](datas/shaderc/README.md) for archive provenance and licenses. The
+and the shader compiler of Prism on Windows and Linux. The build does not need the Vulkan SDK. The
 Linux Release executable uses system graphics and C libraries and can open the registered
 fixtures offline from a directory containing only the executable.
 

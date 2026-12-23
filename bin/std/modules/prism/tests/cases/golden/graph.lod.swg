@@ -177,5 +177,5 @@ func lodStream(dag: *MeshClusterDag, view: MeshClusterView, budget: u64)->LodStr
         text += Format.toString("; one cluster of the largest size per plan: % plans, % clusters read, % released\n", slow.steps, slow.loads, slow.releases)
     }
 
-    assertGraph(text.toString(), windowsGoldenName("graph/lod.clusters"))
+    assertGraph(text.toString(), "graph/lod.clusters")
 }

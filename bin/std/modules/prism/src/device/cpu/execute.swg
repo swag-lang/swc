@@ -163,13 +163,13 @@ func cpuParts()->u32 => Math.min(CpuMaxParts, Swag.workerCount() + 1)
 
 // Decodes `words` again into modules until there are `wanted` of them: a module runs one entry
 // point at a time, so each part that runs at the same time as another needs its own.
-func fillModules(modules: *Array!{SoftGpu.Spirv.Module}, words: [..] const u32, wanted: u64) fail
+func fillModules(modules: *Array!{SoftGpu.Spirv.Module}, words: [..] const u32, wanted: u64, checked: bool) fail
 {
     while modules.count < wanted
     {
         let at = modules.count
         modules.resize(at + 1)
-        modules[at] = try SoftGpu.Spirv.Module.parse(words)
+        modules[at] = try SoftGpu.Spirv.Module.parse(words, checked)
     }
 }
 
@@ -1215,7 +1215,7 @@ impl CpuEncoder
     {
         let pipeline = unwrap .pipeline
         let parts    = Math.min(cpuParts(), bands)
-        try fillModules(ref pipeline.fragmentCopies, pipeline.fragmentWords.toSlice(), parts - 1)
+        try fillModules(ref pipeline.fragmentCopies, pipeline.fragmentWords.toSlice(), parts - 1, .device.checkShaders)
 
         // Every band after the first starts on an even row of the window, as the quads do.
         let rows = cast(s32, state.scissor.height)
@@ -1262,7 +1262,7 @@ impl CpuEncoder
         }
 
         let parts = Math.min(cpuParts(), cast(u32, shaded.count / CpuMinParallelVertices) + 1)
-        try fillModules(ref pipeline.vertexCopies, pipeline.vertexWords.toSlice(), parts - 1)
+        try fillModules(ref pipeline.vertexCopies, pipeline.vertexWords.toSlice(), parts - 1, .device.checkShaders)
         var job = CpuVertexJob{encoder: me, shaded: shaded, baseVertex: baseVertex, instance: instance, bindings: bindings,
                                output: vertices.storage(), pipeline: pipeline, parts: parts}
         try parallel for |ref job| part in parts
@@ -1373,7 +1373,7 @@ impl CpuEncoder
         }
 
         let parts = Math.min(cpuParts(), blocks)
-        try fillModules(ref pipeline.compiledCopies, pipeline.compiledWords.toSlice(), parts - 1)
+        try fillModules(ref pipeline.compiledCopies, pipeline.compiledWords.toSlice(), parts - 1, .device.checkShaders)
         var job = CpuSplitDispatch{pipeline: pipeline, bindings: itf, groups: groups, total: total, blocks: blocks, parts: parts}
         parallel for |ref job| part in parts
         {

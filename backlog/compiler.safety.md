@@ -292,20 +292,21 @@ is the current scorecard.
 - Next: load the borrow of the pointed slot for a string or a slice too, then remove the exception.
 - Done when: both functions compile, and the same shapes over a dropped owner are rejected.
 
-### compiler.safety.049 — Freeing a temporary early relies on a rule that misses some views
+### compiler.safety.049 — Free the temporaries behind expect, orelse and conditional views early
 
-- Evidence: 29a2bb7d68 drops the owner behind `try`, `expect`, `orelse` and a conditional at the end of its
-  statement. Before it, code generation kept that owner whenever a stored view could name it. A view that
-  `SemaEscape` does not report now reads freed memory instead of leaking.
-- Evidence: on 2026-12-23 the Core TagBin tests produced wrong bytes, and tests of Prism, Swag Capture and
-  Swag Scope failed on paths that had been freed. Four forms were accepted, and are now reported:
-  `let v = try make().view()`, `let v = tail(make())` where `tail` returns `text[1 to]`,
-  `let v = make().view()[1 to]`, and `let v = make().viewInline()` inside a method.
-- Evidence: the last form also hid older faults in the property grid and the folder icons of `gui`.
-- Impact: every form still missed is silent memory corruption in a program that compiles.
-- Next: cross each kind of view (called, expanded, field, part) with each wrapper (`try`, `expect`,
-  `orelse`, conditional, cast) and each place (free function, method, closure), and check that each is
-  reported. If more forms are missed, revert the code generation part of 29a2bb7d68, which restores the
-  conservative lifetime in `CodeGen::registerTemporaryDrop`, until the rule covers them.
-- Done when: the whole table is in `borrow_escape_temporary.swg`.
+- Evidence: 29a2bb7d68 dropped the owner behind `try`, `expect`, `orelse` and a conditional at the end of
+  its statement, and relied on `SemaEscape` to refuse every view kept longer. On 2026-12-23 the views it
+  missed read freed memory: wrong bytes in the TagBin tests of Core, and failures in Prism, Swag Capture
+  and Swag Scope. The code generation part of the commit is reverted; the semantic rule stays.
+- Evidence: these forms were missed and are now refused: `let v = try make().view()`,
+  `let v = tail(make())` where `tail` returns `text[1 to]`, `let v = make().view()[1 to]`, and
+  `let v = make().viewInline()` inside a method. The last one hid faults in the property grid of `gui`.
+- Evidence: a container of views is still missed. The smoke test of `aoc2017` crashed on
+  `let slice = Tokenize.split(expect File.readAllText(path), ",")`, whose array names the freed text.
+- Impact: with the revert, such an owner is kept, and leaks, whenever a stored value can hold a view.
+- Next: carry the borrow of an argument into a returned container, then cross each kind of view (called,
+  expanded, field, part, container) with each wrapper (`try`, `expect`, `orelse`, conditional, cast) and
+  each place (free function, method, closure). Reapply the change of `CodeGen::registerTemporaryDrop`,
+  and of its two tests in `managedoperand.swg` and `lifecycle_return_narrow.swg`, once all are refused.
+- Done when: the whole table is in `borrow_escape_temporary.swg` and no such owner leaks.
 - Related: compiler.safety.044, compiler.safety.048.

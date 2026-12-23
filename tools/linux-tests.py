@@ -13,7 +13,7 @@ import tempfile
 import time
 
 
-from tool import (SOURCE_SUITES, WORKSPACES, COMPILER_SUITES, Stage, cpp_stage, tagged_modules, prepare_scope_command,
+from tool import (SOURCE_SUITES, WORKSPACES, COMPILER_SUITES, Stage, cpp_stage, tagged_modules,
                   module_names, module_stage, source_stages, workspace_stages)
 
 
@@ -160,7 +160,7 @@ def run_stage(stage, scratch, environment, timeout):
     start = time.monotonic()
     state = 'passed'
     with log.open('wb') as output:
-        process = subprocess.Popen(prepare_scope_command(stage.command), cwd=scratch, env=environment,
+        process = subprocess.Popen(stage.command, cwd=scratch, env=environment,
                                    stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             code = process.wait(timeout=timeout)

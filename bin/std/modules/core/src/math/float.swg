@@ -366,27 +366,16 @@ alias ConstF64 = Const!{f64}
     func tanh(x: f64) => Swag.tanh(x)
 
     // Returns the inverse hyperbolic sine of `x`.
-    func asinh(x: f32)->f32
-    {
-        let magnitude = abs(x)
-        let result    = magnitude > 1e19_f32 ? log(magnitude) + log(2_f32) : log(magnitude + sqrt(magnitude * magnitude + 1))
-        return x < 0 ? -result : result
-    }
-
-    func asinh(x: f64)->f64
-    {
-        let magnitude = abs(x)
-        let result    = magnitude > 1e154_f64 ? log(magnitude) + log(2_f64) : log(magnitude + sqrt(magnitude * magnitude + 1))
-        return x < 0 ? -result : result
-    }
+    func asinh(x: f32) => Swag.asinh(x)
+    func asinh(x: f64) => Swag.asinh(x)
 
     // Returns the inverse hyperbolic cosine of `x`, for `x` greater than or equal to one.
-    func acosh(x: f32)->f32 => x > 1e19_f32 ? log(x) + log(2_f32) : log(x + sqrt(x - 1) * sqrt(x + 1))
-    func acosh(x: f64)->f64 => x > 1e154_f64 ? log(x) + log(2_f64) : log(x + sqrt(x - 1) * sqrt(x + 1))
+    func acosh(x: f32) => Swag.acosh(x)
+    func acosh(x: f64) => Swag.acosh(x)
 
     // Returns the inverse hyperbolic tangent of `x`, for `x` in [-1, 1].
-    func atanh(x: f32)->f32 => 0.5_f32 * log((1_f32 + x) / (1_f32 - x))
-    func atanh(x: f64)->f64 => 0.5_f64 * log((1_f64 + x) / (1_f64 - x))
+    func atanh(x: f32) => Swag.atanh(x)
+    func atanh(x: f64) => Swag.atanh(x)
 
     // Returns the arc sine of `x`, in radians within [-π/2, π/2].
     func asin(x: f32) => Swag.asin(x)
@@ -520,6 +509,24 @@ alias ConstF64 = Const!{f64}
     // Returns `x` raised to the power `y`.
     func pow(x, y: f32) => Swag.pow(x, y)
     func pow(x, y: f64) => Swag.pow(x, y)
+
+    // Returns Euler's number raised to the power `x`, minus one, exact also for a small `x`.
+    func expm1(x: f32) => Swag.expm1(x)
+    func expm1(x: f64) => Swag.expm1(x)
+
+    // Returns the natural logarithm of `1 + x`, exact also for a small `x`.
+    func log1p(x: f32) => Swag.log1p(x)
+    func log1p(x: f64) => Swag.log1p(x)
+
+    // Returns the cube root of `x`, which has the sign of `x`.
+    func cbrt(x: f32) => Swag.cbrt(x)
+    func cbrt(x: f64) => Swag.cbrt(x)
+
+    // Returns the square root of `x * x + y * y`, without the overflow of a square.
+    //
+    // The result is infinite when one number is, even if the other is NaN.
+    func hypot(x, y: f32) => Swag.hypot(x, y)
+    func hypot(x, y: f64) => Swag.hypot(x, y)
 
     // Returns `x * y + z`.
     //

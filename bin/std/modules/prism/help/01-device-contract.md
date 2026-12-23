@@ -147,9 +147,8 @@ the images a graphics pipeline draws into, from [[Prism.AttachmentLayout]].
 
 Vulkan takes SPIR-V. The device cooks it through `Prism.ShaderCache`, as an asset of `Prism.Cook`: it
 looks a stage up in its local tier, in the baked set that ships with a program, built by
-`tools/std/prism/shaders/bake-shaders.swgs`, and in an optional shared tier, then compiles the source with shaderc.
-shaderc is needed only to develop shaders and for permutations no tier holds: a device runs
-without it from the tiers alone. A pipeline that names fallback stages
+`tools/std/prism/shaders/bake-shaders.swgs`, and in an optional shared tier, then compiles the source with the
+compiler of Prism. A device opened with `compileShaders` off runs from the tiers alone. A pipeline that names fallback stages
 ([[Prism.PipelineDesc]]) draws with them while its own stages cook off the frame. Clip depth runs
 from -1 to 1, and row zero of [[Prism.IDevice.readTarget]] is the bottom row, at clip y -1.
 
@@ -238,7 +237,7 @@ places the tables in set 0:
 The device compiles each stage through `Prism.ShaderCache`, so a shader that does not compile fails
 the creation of its pipeline with the compiler log. The integration tests tagged
 `integration.renderer.vulkan` create these pipelines on the device, under the validation layer,
-and bake a shader set that a device without shaderc then draws from.
+and bake a shader set that a device that compiles nothing then draws from.
 
 ## Mapping
 

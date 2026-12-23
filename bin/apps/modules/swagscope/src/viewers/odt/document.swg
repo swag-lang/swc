@@ -48,31 +48,6 @@ private struct Frame
     boxOpen:     bool
 }
 
-private struct ColumnHint
-{
-    css:    String
-    share:  f64
-    count:  u32     // The column definition repeats this many times.
-    points: f64     // The authored width in points, or 0.
-}
-
-// The columns of one open table wait here for the first row, so that relative shares can be
-// resolved against all of them.
-private struct TableColumns
-{
-    hints:      Array!{ColumnHint}
-    columns:    u32
-    flushed:    bool
-    width:      f64             // The authored width in points, or 0.
-    share:      f64             // The authored width as a percentage of the column, or 0.
-    widths:     Array!{f64}     // The estimated width of each column in points, once the first row has laid them out.
-    startAt:    u64             // Where the table starts in the projection.
-    cursor:     u32             // The column the next cell of the open row takes.
-    rowHeight:  f64             // The tallest cell of the open row so far, in points.
-    rowMinimum: f64             // The authored minimum height of the open row.
-    height:     f64             // The estimated height of the rows so far.
-}
-
 // One paragraph or table of a balanced text section, with the height it takes in a column.
 private struct SectionBlock
 {
@@ -413,7 +388,6 @@ private struct OpenList
 
 private struct Repeated
 {
-    start:      u64
     paragraphs: u64
     images:     u64
     omitted:    u64
@@ -450,8 +424,7 @@ private struct Reader
     frames:       Array!{Frame}
     cells:        Array!{Repeated}
     rows:         Array!{Repeated}
-    rowStyles:    Array!{String}     // The style each open row passes to its cells.
-    tables:       Array!{TableColumns}
+    tables:       Array!{Table}
     paused:       Array!{PausedParagraph}
     pageFrames:   Array!{PageFrame}
     floats:       String     // Frames the open paragraph lets text flow around.
@@ -644,11 +617,12 @@ private func scaledHeight(html: string, measure: f64)->f64
 
 private impl Reader
 {
+    mtd const htmlLimit()->u64 => .textPreview ? RichThumbnailHtmlLimit : 32 * 1024 * 1024_u64
+
     mtd checkSize() fail
     {
-        let htmlLimit = .textPreview ? RichThumbnailHtmlLimit : 32 * 1024 * 1024_u64
-        let held      = .heldBytes + .floats.count + .document.html.count + .paragraph.count + .runText.count
-        if held > htmlLimit or .document.paragraphs > 100_000
+        let held = .heldBytes + .floats.count + .document.html.count + .paragraph.count + .runText.count
+        if held > .htmlLimit() or .document.paragraphs > 100_000
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
@@ -1541,26 +1515,26 @@ private impl Reader
     {
         .finishParagraph()
         let repeated = try .repeated(token, "number-columns-repeated")
-        .cells.add(repeated)
-        let properties  = .styles.lookup(token.attribute("style-name") orelse "", .Cell)
-        let columns     = catch StrConv.toU32(token.attribute("number-columns-spanned") orelse "1") orelse 0
-        let rows        = catch StrConv.toU32(token.attribute("number-rows-spanned") orelse "1") orelse 0
-        let spanning    = columns > 1 or rows > 1
-        let repeatedRow = not .rows.isEmpty() and .rows.back().count > 1
+        if .tables.isEmpty() or .tables.backPtr().rows.isEmpty() or .rows.isEmpty()
+        {
+            fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
 
-        // The reading layout supports up to 64 slots per span. Repeating a merge origin needs
-        // a separate placement rule because cloning its markup can overlap adjoining cells.
-        let supported = columns and
-                        columns <= 64 and
-                        rows and
-                        rows <= 64 and
-                        (not spanning or repeated.count == 1) and
-                        (rows <= 1 or not repeatedRow)
+        .cells.add(repeated)
+        let table      = .tables.backPtr()
+        let named      = token.attribute("style-name") orelse ""
+        let look       = named.count ? String.from(named) : table.columnCell(table.cursor)
+        let properties = .styles.lookup(look, .Cell)
+        var columns    = catch StrConv.toU32(token.attribute("number-columns-spanned") orelse "1") orelse 0
+        var rows       = catch StrConv.toU32(token.attribute("number-rows-spanned") orelse "1") orelse 0
+
+        // Repeating a row whose cell also covers the next one needs a separate placement rule, because the
+        // copies overlap the adjoining cells.
+        let supported = columns and columns <= 256 and rows and (rows <= 1 or .rows.back().count <= 1)
         .document.simplified = .document.simplified or properties.limited or not supported
         if .tables.count == 1 and .measuring()
         {
             // The text of the cell is as wide as the columns it spans, less its padding.
-            let table = .tables.backPtr()
             var width = 0.0_f64
             for column in table.cursor until Math.min(table.cursor + Math.max(columns, 1), cast(u32, table.widths.count))
             {
@@ -1571,31 +1545,119 @@ private impl Reader
             .cellPadding = properties.padTop + properties.padBottom + 1
             .cellHeight  = 0
             .cellRows    = rows
-            table.cursor += Math.max(columns, 1) * repeated.count
         }
 
-        .document.html += "<td"
-        if supported
+        if not supported
         {
-            if columns > 1
-            {
-                .document.html += Format.toString(" colspan=\"%\"", columns)
-            }
-
-            if rows > 1
-            {
-                .document.html += Format.toString(" rowspan=\"%\"", rows)
-            }
+            columns = 1
+            rows    = 1
         }
 
-        .document.html += " style=\""
-        Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
-        if not .rowStyles.isEmpty()
+        var cell: TableCell
+        cell.start   = .document.html.count
+        cell.columns = columns
+        cell.rows    = rows
+        cell.count   = repeated.count
+        cell.look    = properties.look
+        cell.css     = properties.cellCss
+        cell.top     = properties.padTop
+        cell.bottom  = properties.padBottom
+        table.cursor += columns * repeated.count
+        table.open   = true
+        table.cells.add(#move cell)
+    }
+
+    mtd startTable(token: *const Package.Token)
+    {
+        .finishParagraph()
+        .syncColumns()
+        let properties = .styles.lookup(token.attribute("style-name") orelse "", .Table)
+        var table: Table
+        table.width      = properties.tableWidth
+        table.share      = properties.tableShare
+        table.startAt    = .document.html.count
+        table.css        = properties.cellCss
+        table.separate   = properties.separate
+        table.rightFirst = properties.rightFirst
+        if not .tables.isEmpty() and .tables.backPtr().open
         {
-            Package.appendHtmlEscaped(ref .document.html, .rowStyles.back().toString())
+            let holder = .tables.backPtr().cells.backPtr()
+            table.inCell = true
+            if token.attribute("is-sub-table") == "true"
+            {
+                table.fills   = true
+                holder.filled = true
+                for ref edge, side in holder.look.edges
+                {
+                    table.outside[side] = edge.kind != .None
+                }
+            }
         }
 
-        .document.html += "\">"
+        .tables.add(#move table)
+        .document.tables     += 1
+        .document.simplified = .document.simplified or properties.limited
+    }
+
+    mtd startRow(token: *const Package.Token) fail
+    {
+        .finishParagraph()
+        .measureColumns()
+        let properties = .styles.lookup(token.attribute("style-name") orelse "", .Row)
+        .rows.add(try .repeated(token, "number-rows-repeated"))
+        if .tables.isEmpty()
+        {
+            fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
+
+        let table = .tables.backPtr()
+        table.cursor     = 0
+        table.rowHeight  = 0
+        table.rowMinimum = properties.rowHeight
+        table.rows.add({first: table.cells.count,
+                        count: .rows.back().count,
+                        header: table.header,
+                        css: properties.cellCss,
+                        fill: properties.look.fill,
+                        minimum: properties.rowHeight,
+                        exact: properties.exact})
+        .document.simplified = .document.simplified or properties.limited
+    }
+
+    // Replaces the contents of the cells by the markup of the table that they form.
+    mtd finishTable() fail
+    {
+        .finishParagraph()
+        .measureColumns()
+        .closeCell()
+        let table = .tables.popBack()
+        let html  = try tableHtml(ref table, .document.html.toString(), .htmlLimit())
+        .document.html.removeBack(.document.html.count - table.startAt)
+        .document.html += html
+        try .checkSize()
+        if .tables.isEmpty() and .measuring()
+        {
+            // The rows give the table its height, and a balanced section takes the whole table as a block.
+            if .section.active
+            {
+                .section.blocks.add({table.startAt, table.height, .section.forced})
+                .section.forced = false
+            }
+            else
+            {
+                .fill += table.height
+            }
+        }
+    }
+
+    mtd closeCell()
+    {
+        let table = .tables.backPtr()
+        if table.open
+        {
+            table.cells.backPtr().end = .document.html.count
+            table.open = false
+        }
     }
 
     // Each column joins the open table's hints, in authored order. The first row lays them out.
@@ -1618,19 +1680,18 @@ private impl Reader
 
         .document.simplified = .document.simplified or properties.limited
         table.columns        += count
-        table.hints.add({properties.cellCss, properties.relWidth, count, properties.columnWidth})
+        table.hints.add({properties.cellCss, properties.relWidth, count, properties.columnWidth, token.attribute("default-cell-style-name") orelse ""})
     }
 
     // Writer lays the columns out by their relative shares when every column has one, and by
     // their saved widths otherwise.
-    mtd flushColumns()
+    mtd measureColumns()
     {
-        if .tables.isEmpty() or .tables.back().flushed
+        if .tables.isEmpty() or .tables.backPtr().flushed
         {
             return
         }
 
-        let numbers: Globalization.NumberFormatInfo
         let table = .tables.backPtr()
         table.flushed = true
         var total  = 0.0_f64
@@ -1675,28 +1736,6 @@ private impl Reader
                     }
                 }
             }
-        }
-
-        for hint in table.hints
-        {
-            .document.html += "<colgroup>"
-            for hint.count
-            {
-                .document.html += "<col style=\""
-                if shared
-                {
-                    .document.html += Format.toString("width:%", numbers.format(hint.share * 100 / total, 3))
-                    .document.html += "%;"
-                }
-                else
-                {
-                    Package.appendHtmlEscaped(ref .document.html, hint.css.toString())
-                }
-
-                .document.html += "\">"
-            }
-
-            .document.html += "</colgroup>"
         }
     }
 
@@ -1942,7 +1981,6 @@ private impl Reader
     mtd repeated(token: *const Package.Token, attribute: string)->Repeated fail
     {
         var result: #returntype
-        result.start      = .document.html.count
         result.paragraphs = .document.paragraphs
         result.images     = .document.images
         result.omitted    = .document.omitted
@@ -1960,6 +1998,7 @@ private impl Reader
         return result
     }
 
+    // Counts what the copies of a cell or a row add. The end of the table writes them.
     mtd repeatContent(item: Repeated) fail
     {
         if item.count <= 1
@@ -1967,16 +2006,10 @@ private impl Reader
             return
         }
 
-        let content = String.from(.document.html.toString()[item.start to])
-        for item.count - 1
-        {
-            .document.html += content
-            try .checkSize()
-        }
-
         .document.paragraphs += (.document.paragraphs - item.paragraphs) * (item.count - 1)
         .document.images     += (.document.images - item.images) * (item.count - 1)
         .document.omitted    += (.document.omitted - item.omitted) * (item.count - 1)
+        try .checkSize()
     }
 
     mtd image(path: string, width, height: u32, description: string)->String
@@ -2714,19 +2747,7 @@ private impl Reader
             }
             else if token.isElement("table")
             {
-                .finishParagraph()
-                .syncColumns()
-                let properties = .styles.lookup(token.attribute("style-name") orelse "", .Table)
-                var entry: TableColumns
-                entry.width    = properties.tableWidth
-                entry.share    = properties.tableShare
-                entry.startAt  = .document.html.count
-                .document.html += "<table style=\""
-                Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
-                .document.html += "\">"
-                .tables.add(#move entry)
-                .document.tables     += 1
-                .document.simplified = .document.simplified or properties.limited
+                .startTable(token)
             }
             else if token.isElement("table-column")
             {
@@ -2734,25 +2755,14 @@ private impl Reader
             }
             else if token.isElement("table-header-rows")
             {
-                .flushColumns()
-                .document.html += "<thead>"
+                if not .tables.isEmpty()
+                {
+                    .tables.backPtr().header = true
+                }
             }
             else if token.isElement("table-row")
             {
-                .finishParagraph()
-                .flushColumns()
-                let properties = .styles.lookup(token.attribute("style-name") orelse "", .Row)
-                .rows.add(try .repeated(token, "number-rows-repeated"))
-                if .tables.count == 1
-                {
-                    .tables.backPtr().cursor     = 0
-                    .tables.backPtr().rowHeight  = 0
-                    .tables.backPtr().rowMinimum = properties.rowHeight
-                }
-
-                .rowStyles.add(properties.cellCss)
-                .document.simplified = .document.simplified or properties.limited
-                .document.html       += "<tr>"
+                try .startRow(token)
             }
             else if token.isElement("table-cell")
             {
@@ -2762,7 +2772,7 @@ private impl Reader
             {
                 // The spanning origin represents the occupied slot. Covered cells may
                 // retain saved content for later editing, which is hidden in Writer.
-                if .tables.count == 1
+                if not .tables.isEmpty()
                 {
                     .tables.backPtr().cursor += catch StrConv.toU32(token.attribute("number-columns-repeated") orelse "1") orelse 1
                 }
@@ -2827,10 +2837,10 @@ private impl Reader
                 .finishParagraph()
                 if .tables.count == 1 and .cellRows <= 1
                 {
-                    .tables.backPtr().rowHeight = Math.max(.tables.back().rowHeight, .cellHeight + .cellPadding)
+                    .tables.backPtr().rowHeight = Math.max(.tables.backPtr().rowHeight, .cellHeight + .cellPadding)
                 }
 
-                .document.html += "</td>"
+                .closeCell()
                 try .repeatContent(.cells.popBack())
             }
             else if token.isElement("table-row") and not .rows.isEmpty()
@@ -2842,33 +2852,18 @@ private impl Reader
                     table.height += Math.max(table.rowHeight, table.rowMinimum) * cast(f64, .rows.back().count)
                 }
 
-                .document.html += "</tr>"
-                discard .rowStyles.popBack()
                 try .repeatContent(.rows.popBack())
             }
             else if token.isElement("table-header-rows")
             {
-                .document.html += "</thead>"
+                if not .tables.isEmpty()
+                {
+                    .tables.backPtr().header = false
+                }
             }
             else if token.isElement("table") and not .tables.isEmpty()
             {
-                .finishParagraph()
-                .flushColumns()
-                let finished = .tables.popBack()
-                .document.html += "</table>"
-                if .tables.isEmpty() and .measuring()
-                {
-                    // The rows give the table its height, and a balanced section takes the whole table as a block.
-                    if .section.active
-                    {
-                        .section.blocks.add({finished.startAt, finished.height, .section.forced})
-                        .section.forced = false
-                    }
-                    else
-                    {
-                        .fill += finished.height
-                    }
-                }
+                try .finishTable()
             }
             else if (token.isElement("list-item") or token.isElement("list-header")) and not .lists.isEmpty()
             {
@@ -2920,6 +2915,11 @@ private impl Reader
                .tag.isEmpty() and
                .paused.isEmpty()
             {
+                while not .tables.isEmpty()
+                {
+                    try .finishTable()
+                }
+
                 .closeSection()
                 .closeColumns()
                 return #move .document

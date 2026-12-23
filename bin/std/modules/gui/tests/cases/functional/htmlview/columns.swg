@@ -82,3 +82,43 @@ private func columnBox(view: *HtmlView, id: string)->Math.Rectangle
                  columnBox(view, "e").width == 100 and
                  columnBox(view, "f").width == 200)
 }
+
+// A fixed layout keeps the declared widths against longer content, and shares the rest between the other columns.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(520, 180)
+    let view = HtmlView.createText(ref host.root, """
+<style>body{margin:0}table{width:400px;table-layout:fixed}</style>
+<table><colgroup><col style="width:20%"><col style="width:60px"><col><col></colgroup>
+<tr><td id=a>an_unbreakable_column_name</td><td id=b>B</td><td id=c>C</td><td id=d>another_unbreakable_name</td></tr></table>
+""")
+    view.resize(520, 180)
+    view.applyLayout()
+    view.rebuild()
+    Swag.require(columnBox(view, "a").width == 80 and columnBox(view, "b").width == 60)
+    Swag.require(columnBox(view, "c").width == 130 and columnBox(view, "d").width == 130)
+}
+
+// A merged cell covers more than 64 rows, and content is centered in a row whose height is written.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(520, 180)
+    var source: String = "<style>body{margin:0}td{padding:0}</style><table><tr><td id=tall rowspan=80>T</td><td>1</td></tr>"
+    for 78
+    {
+        source += "<tr><td>n</td></tr>"
+    }
+
+    source += "<tr><td id=last>80</td></tr><tr><td id=fixed colspan=2 style=\"height:100px;vertical-align:middle\"><div id=text style=\"height:20px\">m</div></td></tr></table>"
+    let view = HtmlView.createText(ref host.root, source.toString())
+    view.resize(520, 180)
+    view.applyLayout()
+    view.rebuild()
+    let tall  = columnBox(view, "tall")
+    let last  = columnBox(view, "last")
+    let fixed = columnBox(view, "fixed")
+    Swag.require(Math.abs(tall.bottom() - last.bottom()) < 0.1 and last.x == tall.right())
+    Swag.require(fixed.height == 100 and columnBox(view, "text").y == fixed.y + 40)
+}

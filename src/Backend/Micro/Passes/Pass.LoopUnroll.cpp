@@ -6477,7 +6477,7 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                         const MicroInstr* inst = storage.ptr(order[o]);
                         if (!inst || !inst->numOperands)
                             continue;
-                        const MicroInstrOperand* ops   = inst->ops(operands);
+                        const MicroInstrOperand* ops = inst->ops(operands);
                         for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
                             if (operand.reads() && operand.reg.isVirtual() &&
                                 operand.reg != counter && potentialRenamable.contains(operand.reg.packed))

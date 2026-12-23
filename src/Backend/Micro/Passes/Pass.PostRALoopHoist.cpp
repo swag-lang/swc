@@ -2592,7 +2592,7 @@ namespace
                 MicroInstrOperand probe[8] = {};
                 for (uint8_t o = 0; o < inst->numOperands; ++o)
                     probe[o] = ops[o];
-                bool       replaced = false;
+                bool replaced = false;
                 for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
                 {
                     if (!operand.reads())
@@ -2602,7 +2602,7 @@ namespace
                     if (operand.mode == MicroInstrRegMode::UseDef)
                         return false;
                     probe[operand.index].reg = held;
-                    replaced     = true;
+                    replaced                 = true;
                 }
                 if (!replaced)
                     return false;
@@ -2803,8 +2803,8 @@ namespace
                     const MicroReg dead = storage.ptr(refs[redirect.load])->ops(operands)[0].reg;
                     for (const uint32_t reader : redirect.readers)
                     {
-                        const MicroInstr*  inst  = storage.ptr(refs[reader]);
-                        MicroInstrOperand* ops   = inst->ops(operands);
+                        const MicroInstr*  inst = storage.ptr(refs[reader]);
+                        MicroInstrOperand* ops  = inst->ops(operands);
                         for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
                         {
                             if (operand.mode == MicroInstrRegMode::Use && operand.reg.isValid() && !operand.reg.isNoBase() && operand.reg == dead)
@@ -2989,8 +2989,8 @@ namespace
 
             for (const uint32_t reader : readers)
             {
-                const MicroInstr*  inst  = storage.ptr(refs[reader]);
-                MicroInstrOperand* ops   = inst->ops(operands);
+                const MicroInstr*  inst = storage.ptr(refs[reader]);
+                MicroInstrOperand* ops  = inst->ops(operands);
                 for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
                 {
                     if (operand.mode == MicroInstrRegMode::Use && operand.reg.isValid() && !operand.reg.isNoBase() && operand.reg == dead)

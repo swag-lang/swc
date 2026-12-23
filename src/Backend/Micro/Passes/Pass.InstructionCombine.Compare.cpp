@@ -894,7 +894,7 @@ namespace InstructionCombine
             const MicroInstrOperand* useOps = useInst->ops(*ctx.operands);
             if (!useOps)
                 return false;
-            bool       found = false;
+            bool found = false;
             for (const auto& operand : MicroInstr::regOperands(useInst->op, useOps))
             {
                 if (operand.reg != result)
@@ -1021,7 +1021,7 @@ namespace InstructionCombine
         {
             if (std::ranges::find(followers, betweenRef) != followers.end())
                 continue;
-            const MicroInstr*        betweenInst = ctx.storage->ptr(betweenRef);
+            const MicroInstr* betweenInst = ctx.storage->ptr(betweenRef);
             for (const auto& operand : betweenInst->regOperands(*ctx.operands))
             {
                 const MicroReg reg = operand.reg;

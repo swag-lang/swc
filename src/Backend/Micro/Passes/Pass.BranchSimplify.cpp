@@ -3298,7 +3298,7 @@ namespace
     {
         for (const MicroInstrRef ref : refs)
         {
-            MicroInstr*        instruction    = storage.ptr(ref);
+            MicroInstr* instruction = storage.ptr(ref);
             for (const auto& operand : instruction->regOperands(operands))
             {
                 if (operand.reg == from)
@@ -3944,7 +3944,7 @@ namespace
             const MicroInstrOperand* thenOps = thenInst->ops(operands);
             if (!thenOps || thenOps[0].reg != result || wholeDefinitionBits(*thenInst, thenOps) < 32)
                 continue;
-            bool       readsResult = false;
+            bool readsResult = false;
             for (const auto& operand : MicroInstr::regOperands(thenInst->op, thenOps))
             {
                 if (operand.reads() && operand.reg == result)
@@ -9560,7 +9560,7 @@ namespace
     {
         FlatKeyMap<MicroReg> renamed;
         const auto           renameInstruction = [&](const MicroInstrRef ref) {
-            MicroInstr*        instruction    = storage.ptr(ref);
+            MicroInstr* instruction = storage.ptr(ref);
             for (const auto& operand : instruction->regOperands(operands))
             {
                 MicroReg& reg = operand.reg;

@@ -238,8 +238,8 @@ namespace
                 if (builder)
                     builder->mergeVirtualRegForbiddenPhysRegs(oldReg, canonicalValue.reg);
 
-                operand.reg      = canonicalValue.reg;
-                changed          = true;
+                operand.reg = canonicalValue.reg;
+                changed     = true;
             }
         }
 

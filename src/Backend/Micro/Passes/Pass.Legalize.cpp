@@ -176,7 +176,7 @@ namespace
 
             if (const MicroInstrOperand* ops = scanInst.ops(*context.operands))
             {
-                uint64_t   defined = 0;
+                uint64_t defined = 0;
                 for (const auto& operand : MicroInstr::regOperands(scanInst.op, ops))
                 {
                     const uint32_t bit = MicroPhysLiveness::bitOf(operand.reg);

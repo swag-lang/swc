@@ -86,8 +86,7 @@ namespace
                 if (runtimeStringCstRef.isInvalid())
                     return false;
 
-                const ConstantValue& runtimeStringCst = codeGen.cstMgr().get(runtimeStringCstRef);
-                builder.emitLoadRegPtrReloc(outPayload.reg, reinterpret_cast<uint64_t>(runtimeStringCst.getStruct().data()), runtimeStringCstRef);
+                CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, outPayload.reg, runtimeStringCstRef);
                 outPayload.setIsValue();
                 return true;
             }
@@ -151,8 +150,7 @@ namespace
                 if (safeCstRef.isInvalid())
                     return false;
 
-                const ConstantValue& safeCst = codeGen.cstMgr().get(safeCstRef);
-                builder.emitLoadRegPtrReloc(outPayload.reg, reinterpret_cast<uint64_t>(safeCst.getStruct().data()), safeCstRef);
+                CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, outPayload.reg, safeCstRef);
                 outPayload.setIsAddress();
                 return true;
             }
@@ -163,8 +161,7 @@ namespace
                 if (safeCstRef.isInvalid())
                     return false;
 
-                const ConstantValue& safeCst = codeGen.cstMgr().get(safeCstRef);
-                builder.emitLoadRegPtrReloc(outPayload.reg, reinterpret_cast<uint64_t>(safeCst.getArray().data()), safeCstRef);
+                CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, outPayload.reg, safeCstRef);
                 outPayload.setIsAddress();
                 return true;
             }
@@ -185,8 +182,7 @@ namespace
                 if (runtimeSliceRef.isInvalid())
                     return false;
 
-                const ConstantValue& runtimeSliceCst = codeGen.cstMgr().get(runtimeSliceRef);
-                builder.emitLoadRegPtrReloc(outPayload.reg, reinterpret_cast<uint64_t>(runtimeSliceCst.getStruct().data()), runtimeSliceRef);
+                CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, outPayload.reg, runtimeSliceRef);
                 outPayload.setIsValue();
                 return true;
             }
@@ -240,12 +236,9 @@ namespace
             const ConstantRef safeCstRef     = CodeGenConstantHelpers::ensureStaticPayloadConstant(codeGen, defaultCstRef, pointeeTypeRef);
             if (safeCstRef.isValid())
             {
-                const ConstantValue&             safeCst = codeGen.cstMgr().get(safeCstRef);
-                const std::span<const std::byte> bytes   = safeCst.isStruct() ? safeCst.getStruct() : safeCst.getArray();
-
                 outPayload.typeRef = targetTypeRef;
                 outPayload.reg     = codeGen.nextVirtualIntRegister();
-                codeGen.builder().emitLoadRegPtrReloc(outPayload.reg, reinterpret_cast<uint64_t>(bytes.data()), safeCstRef);
+                CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, outPayload.reg, safeCstRef);
                 outPayload.setIsValue();
                 outPayload.markMaterializedPointerLikeValue();
                 return true;

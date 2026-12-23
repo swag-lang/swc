@@ -74,7 +74,7 @@ namespace PreRaPeephole
         for (uint8_t idx = 0; idx < consumer.numOperands; ++idx)
             outAction.ops[idx] = ops[idx];
 
-        bool       changed = false;
+        bool changed = false;
         for (const auto& operand : MicroInstr::regOperands(consumer.op, ops))
         {
             if (operand.mode != MicroInstrRegMode::Use)
@@ -83,7 +83,7 @@ namespace PreRaPeephole
                 continue;
 
             outAction.ops[operand.index].reg = toReg;
-            changed                = true;
+            changed                          = true;
         }
 
         return changed;

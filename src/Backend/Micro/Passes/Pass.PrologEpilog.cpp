@@ -557,7 +557,7 @@ namespace
                     continue;
 
                 operand.reg = *mapped;
-                remapped   = true;
+                remapped    = true;
             }
         }
 

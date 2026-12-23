@@ -2958,7 +2958,7 @@ bool MicroRegisterAllocationPass::coalesceSameValueCopies()
             }
         }
 
-        bool       renamed = false;
+        bool renamed = false;
         for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
         {
             MicroReg& reg = operand.reg;

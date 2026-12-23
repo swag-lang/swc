@@ -874,7 +874,7 @@ namespace
             if (!ops)
                 continue;
 
-            const MicroInstrDef&        info  = MicroInstr::info(inst.op);
+            const MicroInstrDef&        info = MicroInstr::info(inst.op);
             MicroPassHelpers::AmcLayout amcLayout;
             const bool                  amc         = MicroPassHelpers::amcLayoutFor(amcLayout, inst.op);
             const bool                  memForm     = info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands);

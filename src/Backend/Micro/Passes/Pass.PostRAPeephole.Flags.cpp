@@ -666,9 +666,9 @@ namespace PostRaPeephole
         if (!loads.match(ctx, steps.copyRef, result, steps.other, bits, MicroOpBits::B32))
             return false;
 
-        const auto widenedAdd             = MicroOperands::with<4>(steps.mergeOps, 0, result, 2, MicroOpBits::B32, 3, MicroOp::Add);
-        const auto widenedShift           = MicroOperands::with<4>(steps.shiftOps, 1, MicroOpBits::B32);
-        const auto increment              = MicroOperands::regOp(result, MicroOpBits::B32, MicroOp::Add);
+        const auto widenedAdd   = MicroOperands::with<4>(steps.mergeOps, 0, result, 2, MicroOpBits::B32, 3, MicroOp::Add);
+        const auto widenedShift = MicroOperands::with<4>(steps.shiftOps, 1, MicroOpBits::B32);
+        const auto increment    = MicroOperands::regOp(result, MicroOpBits::B32, MicroOp::Add);
 
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.resultOps) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.otherOps) ||

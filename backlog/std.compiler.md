@@ -22,9 +22,10 @@ in the `compiler.*` files.
   `lex_err_string_eol`, `parser_err_empty_case` and `parser_err_unexpected_token` on a string of
   several lines. In 18 other sources of the error suites, this module also parses after a lexical
   error, where the C++ compiler stops.
-- Next: decide which range is better in each case and align the other compiler, then run the
-  `swc-expected` comments of `bin/unittests/errors/{lexer,parser}` against this module.
-- Done when: each file of these two directories reports its expected identifiers on their lines.
+- Evidence: every source of `bin/unittests/errors/{lexer,parser}` reports its expected identifiers on
+  their lines.
+- Next: decide which range is better in each case and align the other compiler.
+- Done when: the ranges are the same, or the design document lists the ones that differ.
 - Related: std.compiler.001, std.compiler.003
 
 ### std.compiler.003 — Report where a syntax error came from
@@ -91,8 +92,9 @@ in the `compiler.*` files.
 
 ### std.compiler.009 — Compile the runtime and link modules
 
-- Evidence: a program needs `bin/runtime`, and a real one imports modules. The module reads one source
-  at a time.
+- Evidence: a program needs `bin/runtime`, and a real one imports modules. The driver compiles the
+  sources of a module together, orders the modules of a workspace, and reads literal settings from the
+  `#run` of `module.swg`. It refuses any other setup code and any use of an imported module.
 - Next: compile the sources of `bin/runtime` as part of a program and run a `#main` that prints. Then
   load `module.swg`, its imports and their published interfaces.
 - Done when: `bin/std/modules/core` compiles from its sources, and `bin/unittests/workspace` passes.
@@ -136,9 +138,10 @@ in the `compiler.*` files.
 
 ### std.compiler.013 — Compile the sources of a module in parallel
 
-- Evidence: units share nothing, so sources can be lexed and parsed on any thread today. Nothing does
-  it, and symbols, types and instances will be shared.
-- Next: parse the files of a module on a `Core` job pool and measure the scaling, then design the
+- Evidence: the driver reads, lexes and parses the sources of a module on `Core` jobs, with the same
+  output for any number of workers. Its scaling was only measured on a loaded machine. The semantic
+  pass runs on one thread.
+- Next: measure the scaling of the parsing on a quiet machine, then design the
   semantic tables so that their content does not depend on the order of the jobs.
 - Done when: the build of `bin/std/modules/core` scales with the workers at least as the C++ compiler
   does, and builds with 1 and 8 workers give identical files.

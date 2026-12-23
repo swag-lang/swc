@@ -123,7 +123,7 @@ private impl Session
             return 0
 
         case .Format:
-            .format(paths)
+            formatSources(.options, paths, .writer)
             return 0
 
         default:
@@ -186,46 +186,5 @@ private impl Session
         }
 
         return passed
-    }
-
-    // Lists the sources whose layout changes.
-    mtd format(paths: [..] const String)
-    {
-        var watch: Time.Stopwatch
-        watch.start()
-
-        var changes: Array!{String}
-        changes.resize(paths.count)
-        let root = .options.directory.toString()
-        forEachIndex(paths.count, .options.workers, func|paths, ref changes, root|(index: u64)
-        {
-            let path = paths[index].toString()
-            var file = catch SourceFile.fromFile(path)
-            {
-                changes[index].appendFormat("%: note: the file cannot be read\n", displayPath(root, path))
-                return
-            }
-
-            var formatter: Formatting.Formatter
-            let layout = Formatting.Options{}
-            let text   = formatter.format(ref file, ref layout)
-            if not text
-            {
-                changes[index].appendFormat("%: note: the source has a syntax error\n", displayPath(root, path))
-            }
-            else if text != file.text()
-            {
-                changes[index].appendFormat("%: note: the layout is not the canonical one\n", displayPath(root, path))
-            }
-        })
-
-        var count = 0_u64
-        for change in changes where change.length
-        {
-            count += 1
-            .writer.write(deref change)
-        }
-
-        .writer.stage("format", .Ok, [countText(paths.count, "file").toString(), Format.toString("% to rewrite", count).toString()], watch.elapsedMicroseconds())
     }
 }

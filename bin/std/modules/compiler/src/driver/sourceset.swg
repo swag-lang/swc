@@ -174,9 +174,12 @@ func appendDirectory(result: *Array!{String}, options: *const Options, directory
     }
 
     paths.sort(func(a, b) => comparePaths(a, b))
-    for path in paths
+
+    // Two paths of one directory are never the same.
+    let known = result.count
+    for path in paths where not contains(result.toSlice()[0 until known], path.toString())
     {
-        addPath(result, deref path)
+        result.add(deref path)
     }
 }
 
@@ -212,12 +215,20 @@ func absolutePath(directory, path: string)->String
 
 private func addPath(result: *Array!{String}, path: string)
 {
-    for known in deref result where Path.equals(deref known, path)
+    if not contains(result.toSlice(), path)
     {
-        return
+        result.add(path)
+    }
+}
+
+private func contains(paths: [..] const String, path: string)->bool
+{
+    for known in paths where Path.equals(deref known, path)
+    {
+        return true
     }
 
-    result.add(path)
+    return false
 }
 
 private func isSelected(options: *const Options, path: string)->bool

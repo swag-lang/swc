@@ -66,15 +66,17 @@ struct Options
         workspaceModule: String             // Module of the workspace, with those that it imports from it; all of them when empty
         directory:       String             // Absolute directory that the other paths start from, also left out of the shown ones
 
-        artifact:        Artifact = .Default     // File that `build` writes
-        artifactName:    String                  // Name of the file without its extension, or nothing for the name of the source or of the module
-        outputDirectory: String                  // Directory of the file, or nothing for `.output`
-        configuration:   BuildConfiguration      // Choices about the generated code
-        engines:         Array!{Engine}          // What executes the program, one after the other; the JIT when empty
-        stage:           Stage    = .All         // Last layer of `test` and `suite`
-        workers:         u32                     // Largest number of threads, or zero for one per processor
-        isSilent:        bool                    // Leave out the lines of the stages
-        hasDurations:    bool     = true         // End these lines with a duration
+        artifact:        Artifact         = .Default     // File that `build` writes
+        artifactName:    String                          // Name of the file without its extension, or nothing for the name of the source or of the module
+        outputDirectory: String                          // Directory of the file, or nothing for `.output`
+        configuration:   BuildConfiguration              // Choices about the generated code
+        engines:         Array!{Engine}                  // What executes the program, one after the other; the JIT when empty
+        stage:           Stage            = .All         // Last layer of `test` and `suite`
+        workers:         u32                             // Largest number of threads, or zero for one per processor
+        formatStyle:     Formatting.Style = .Swag        // Layout of `format` before the `.swc-format` files change it
+        isDryRun:        bool                            // Do everything but write the sources, for `format`
+        isSilent:        bool                            // Leave out the lines of the stages
+        hasDurations:    bool             = true         // End these lines with a duration
     }
 }
 
@@ -102,6 +104,8 @@ private enum OptionKind: u8
     OutDir
     NumCores
     Engine
+    FormatStyle
+    DryRun
     Silent
     LexOnly
     SyntaxOnly
@@ -118,10 +122,10 @@ private const CommandHelps = [
     "Run the '#main' function of the sources",
     "Run the '#test' functions of the sources, or check their expected diagnostics",
     "Write an executable, a shared library, an object or a test executable",
-    "List the sources whose layout differs from the canonical one, without changing them",
+    "Write the canonical layout of the sources back to their files",
     "Compile and run each source alone, and report it as passed, refused, rejected or wrong"]
 
-private const Specs: [16] OptionSpec = [
+private const Specs: [18] OptionSpec = [
     {"--directory",        "-d",  .Directory,       "",                                         "",                        "Take every source of a directory and of the directories inside; repeat the option to add more"},
     {"--file",             "-f",  .File,            "",                                         "",                        "Take one source; repeat the option to add more"},
     {"--file-filter",      "-ff", .FileFilter,      "",                                         "",                        "Keep the sources of the directories whose path contains this text"},
@@ -134,6 +138,8 @@ private const Specs: [16] OptionSpec = [
     {"--out-dir",          "-od", .OutDir,          "",                                         "build, run, test, suite", "Set the directory of the written files"},
     {"--num-cores",        "-j",  .NumCores,        "",                                         "",                        "Set the largest number of threads; use 0 for one per processor"},
     {"--engine",           "-e",  .Engine,          "jit, interpreter, native",                 "run, test, suite",        "Execute the program with this engine; repeat the option to use several"},
+    {"--style",            "",    .FormatStyle,     "preserve, swag",                           "format",                  "Set the layout that the .swc-format files change; preserve rewrites nothing"},
+    {"--dry-run",          "-dr", .DryRun,          "",                                         "format",                  "Count the sources to rewrite without writing them"},
     {"--silent",           "-s",  .Silent,          "",                                         "",                        "Leave out the lines of the stages"},
     {"--lex-only",         "",    .LexOnly,         "",                                         "test, suite",             "Stop after the lexer"},
     {"--syntax-only",      "",    .SyntaxOnly,      "",                                         "test, suite",             "Stop after the parser"},
@@ -231,7 +237,7 @@ private impl ArgumentReader
 
         switch spec.kind
         {
-        case .Silent, .LexOnly, .SyntaxOnly, .SemaOnly:
+        case .DryRun, .Silent, .LexOnly, .SyntaxOnly, .SemaOnly:
             if value
             {
                 return .refuse("cmd_err_unexpected_value", "argument '%' does not accept a value", argument)
@@ -262,6 +268,7 @@ private impl ArgumentReader
     {
         switch kind
         {
+        case .DryRun:     .options.isDryRun = true
         case .Silent:     .options.isSilent = true
         case .LexOnly:    .options.stage = .Lex
         case .SyntaxOnly: .options.stage = .Syntax
@@ -314,7 +321,7 @@ private impl ArgumentReader
 
             options.workers = cast(u32, count)
 
-        case .ArtifactKind, .BuildCfg, .Engine:
+        case .ArtifactKind, .BuildCfg, .Engine, .FormatStyle:
             let choices = Tokenize.split(spec.choices, ','_u8)
             var index   = choices.count
             for choice, i in choices where Latin1.trim(choice) == value
@@ -337,6 +344,7 @@ private impl ArgumentReader
             {
             case .ArtifactKind: options.artifact = Artifacts[index]
             case .BuildCfg:     options.configuration = Configurations[index]
+            case .FormatStyle:  options.formatStyle = index ? .Swag : .Preserve
             default:            options.engines.add(Engines[index])
             }
 

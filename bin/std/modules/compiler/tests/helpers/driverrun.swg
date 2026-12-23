@@ -37,6 +37,9 @@ impl DriverWorkspace
         expect File.writeAllText(path, text)
     }
 
+    // Returns the text of a source.
+    mtd text(name: string)->String => expect File.readAllText(Path.combine(.directory, name))
+
     // Runs a command line, whose arguments hold no space, and returns its records and then its exit code.
     mtd run(command: string)->String
     {

@@ -105,13 +105,43 @@ using Core
     Swag.require(Utf8.contains(bytes, "suite error: 1 passed, 0 refused, 1 rejected, 1 wrong, 1 test\n"), actual.toString())
 }
 
-// The format command lists the sources and leaves them as they are.
+// The format command writes the canonical layout, and leaves alone what it cannot parse or must not see.
 #test
 {
     var work: DriverWorkspace
     work.add("a.swg", "func f() {}\n")
     work.add("b.swg", "func   g( ) {}\n")
-    work.require("format -d .", "b.swg: note: the layout is not the canonical one\nformat ok: 2 files, 1 to rewrite\ncommand ok: format .\nexit 0\n")
-    let after = expect File.readAllText(Path.combine(work.directory, "b.swg"))
-    Swag.require(after == "func   g( ) {}\n")
+    work.add("bad.swg", "for }\n")
+    work.add(".hidden/h.swg", "func   h( ) {}\n")
+    work.require("format -d . -dr", "format ok: 3 files, 1 rewritten file, 1 parse-error file\ncommand ok: format .\nexit 0\n")
+    Swag.require(work.text("b.swg") == "func   g( ) {}\n")
+    work.require("format -d . --style preserve", "format ok: 3 files, 1 parse-error file\ncommand ok: format .\nexit 0\n")
+    work.require("format -d .", "format ok: 3 files, 1 rewritten file, 1 parse-error file\ncommand ok: format .\nexit 0\n")
+    Swag.require(work.text("b.swg") == "func g() {}\n")
+    Swag.require(work.text("bad.swg") == "for }\n")
+    Swag.require(work.text(".hidden/h.swg") == "func   h( ) {}\n")
+    work.require("format -d .", "format ok: 3 files, 1 parse-error file\ncommand ok: format .\nexit 0\n")
+}
+
+// A `.swc-format` file changes the options of the directories above it.
+#test
+{
+    var work: DriverWorkspace
+    let text = "func f()\n{\nlet a = 1\n}\n"
+    work.add(".swc-format", "indent-width = 2\n")
+    work.add("x.swg", text)
+    work.add("sub/.swc-format", "end-of-line-style = crlf\n")
+    work.add("sub/y.swg", text)
+    work.add("other/.swc-format", "indent-width = 3\n")
+    work.add("other/deep/z.swg", text)
+    work.require("format -d .", "format ok: 3 files, 3 rewritten files\ncommand ok: format .\nexit 0\n")
+    Swag.require(work.text("x.swg") == "func f()\n{\n  let a = 1\n}\n")
+    Swag.require(work.text("sub/y.swg") == "func f()\r\n{\r\n  let a = 1\r\n}\r\n")
+    Swag.require(work.text("other/deep/z.swg") == "func f()\n{\n   let a = 1\n}\n")
+
+    // A wrong file stops the command before it writes anything.
+    work.add("x.swg", text)
+    work.add("sub/.swc-format", "indent-width = 2\nnope = 1\n")
+    work.require("format -d .", "error[cmd_err_config_invalid_entry]: cannot apply config entry at 'sub/.swc-format:2': unknown option\nformat error\ncommand error: format ., 1 error\nexit 5\n")
+    Swag.require(work.text("x.swg") == text)
 }

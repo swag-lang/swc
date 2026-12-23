@@ -158,9 +158,10 @@ struct Machine
     quad:      bool        // The lanes are a 2 by 2 quad: derivatives are defined.
     // `exec` keeps these as addresses because the published compilers miscompile a local
     // `[4] [*] u32`. Make it that local again once the published compilers are rebuilt.
-    groupMem:  [GroupSize] u64     // Invocation memory of the lanes that run together.
-    meeting:   u32      // Where the paths of the lanes that `exec` left apart meet again.
-    unordered: bool     // The lanes stop at what they must run in order, see lockstep.swg.
+    groupMem:   [GroupSize] u64     // Invocation memory of the lanes that run together.
+    groupUnset: [GroupSize] u64     // Their masks, in a checked module.
+    meeting:    u32                 // Where the paths of the lanes that `exec` left apart meet again.
+    unordered:  bool                // The lanes stop at what they must run in order, see lockstep.swg.
 
     // What a fragment shader that interpolates its inputs itself needs, see interpolation.swg.
     interpolator: maybe IInterpolator
@@ -654,7 +655,8 @@ impl Machine
         var k     = 0_u32
         while k < cnt
         {
-            .groupMem[k] = cast(u64, cast(*void, lanes[index[k]].mem.storage()))
+            .groupMem[k]   = cast(u64, cast(*void, lanes[index[k]].mem.storage()))
+            .groupUnset[k] = cast(u64, cast(*void, lanes[index[k]].unset.storage()))
             k += 1
         }
 
@@ -3169,11 +3171,14 @@ impl Machine
                 pc += 7
 
             case Ins.Check:
-                var ln = 0_u32
-                while ln < cnt
+                if not me.checkFlow(mod, cnt, code + pc + 2)
                 {
-                    me.checkInstruction(mod, lanes + index[ln], code[pc + 1], code + pc + 2)
-                    ln += 1
+                    var ln = 0_u32
+                    while ln < cnt
+                    {
+                        me.checkInstruction(mod, lanes + index[ln], code[pc + 1], code + pc + 2)
+                        ln += 1
+                    }
                 }
 
                 pc += 2

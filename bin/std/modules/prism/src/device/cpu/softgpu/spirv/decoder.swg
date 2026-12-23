@@ -127,9 +127,11 @@ struct EntryDecl
     stage:              Stage
     interfaceIds:       Array!{u32}
     localSize:          [3] u32
+    localSizeIds:       [3] u32     // Constants that hold the workgroup size, zero when `localSize` does.
     depthReplacing:     bool
     earlyFragmentTests: bool
     originUpperLeft:    bool
+    mesh:               MeshModes
 }
 
 // Offset of each word of an image instruction, see imageops.swg.
@@ -161,33 +163,41 @@ const ImgMinLod      = 21
 // The decoder lives only while a [[Prism.SoftGpu.Spirv.Module]] is being parsed.
 struct Decoder
 {
-    words:       [..] const u32
-    mod:         *Module
-    ids:         Array!{IdInfo}
-    decos:       Array!{Deco}
-    decoHead:    Array!{u32}
-    names:       Array!{String}
-    glslSet:     u32 = NoValue
-    entries:     Array!{EntryDecl}
-    functionAt:  Array!{u32}     // Word offset of each OpFunction.
-    hazards:     Array!{Hazard}
-    stores:      Array!{StoreSite}
-    spans:       Array!{Span}
-    phis:        Array!{PhiInfo}
-    phiOps:      Array!{u32}
-    patches:     Array!{Patch}
-    callPatches: Array!{CallPatch}
-    mergeStack:  Array!{u32}
-    curLabel:    u32
-    curFunction: u32
-    curOrd:      u32     // Position of the instruction being emitted in its function.
-    sharedTop:   u32
-    usesDiscard: bool
-    usesDepth:   bool
-    curAt:       u32     // Word position of the instruction being emitted.
-    curSite:     u32 = NoValue     // Its site in a checked module, once a check names it.
-    curLine:     u32
-    curFile:     u32 = NoValue
+    words:         [..] const u32
+    mod:           *Module
+    ids:           Array!{IdInfo}
+    decos:         Array!{Deco}
+    decoHead:      Array!{u32}
+    names:         Array!{String}
+    glslSet:       u32 = NoValue
+    entries:       Array!{EntryDecl}
+    functionAt:    Array!{u32}     // Word offset of each OpFunction.
+    hazards:       Array!{Hazard}
+    stores:        Array!{StoreSite}
+    spans:         Array!{Span}
+    phis:          Array!{PhiInfo}
+    phiOps:        Array!{u32}
+    patches:       Array!{Patch}
+    callPatches:   Array!{CallPatch}
+    mergeStack:    Array!{u32}
+    specWords:     Array!{u32}     // The instruction of the `OpSpecConstantOp` being declared.
+    curLabel:      u32
+    curFunction:   u32
+    curOrd:        u32     // Position of the instruction being emitted in its function.
+    variableSlots: Array!{SlotRange}     // Words of the variables of the invocation.
+    sharedSlots:   Array!{SlotRange}     // Values that a lane reads in the memory of another.
+    sharedTop:     u32
+    usesDiscard:   bool
+    usesDepth:     bool
+    curAt:         u32     // Word position of the instruction being emitted.
+    curSite:       u32 = NoValue     // Its site in a checked module, once a check names it.
+    curLine:       u32
+    physical:      bool     // The module has pointers by device address, see physical.swg.
+    curFile:       u32 = NoValue
+    firstLoop:     u32      // Position in `Module.loops` of the first loop of the function being emitted.
+    loopSlots:     u32      // Counters of its loops.
+    typed:         bool     // The module declares types of 8, 16 or 64 bits, see typed.swg.
+    widened:       bool     // The operands of the instruction being emitted moved to 32-bit words, see half.swg.
 }
 
 // The text of the last rejection. An error carries a view of its message, so a message that is
@@ -214,6 +224,7 @@ const SpaceShared = 1_u32     // Words of the workgroup memory.
 const SpaceBuffer = 2_u32     // Bytes of a resolved buffer, `index` selects the buffer slot.
 const SpacePush   = 3_u32     // Bytes of the push constants.
 const SpaceDesc   = 4_u32     // A descriptor: `index` selects the resource variable, the offset the array element.
+const SpaceImage  = 5_u32     // Bytes of a mip level of a storage image, see texelpointer.swg.
 
 // Returns whether a storage class uses the explicit byte layout.
 // Returns whether a storage class is memory of the invocation alone.
@@ -228,6 +239,7 @@ func isExplicit(storage: u32)->bool
 {
     return storage == cast(u32, SpvStorage.Uniform) or
            storage == cast(u32, SpvStorage.StorageBuffer) or
+           storage == PhysicalStorage or
            storage == cast(u32, SpvStorage.PushConstant)
 }
 
@@ -485,6 +497,7 @@ impl Decoder
         }
 
         try .resolveEntryPoints()
+        .resolveResets()
         .mod.sharedWords = .sharedTop
         if .mod.checked
         {
@@ -593,12 +606,17 @@ impl Decoder
         let info = .typeOf(type)
         switch info.kind
         {
-        case .Bool, .Int, .Float, .Vector:
-            return true
+        case .Bool, .Int, .Float:
+            return info.elemBytes >= 4
+
+        case .Vector:
+
+            // The components of a column of a row-major matrix are one stride apart.
+            return info.elemBytes >= 4 and not rowMajor
 
         case .Matrix:
             let column = .typeOf(info.elem)
-            return not rowMajor and matrixStride == column.words * 4
+            return not rowMajor and column.elemBytes >= 4 and matrixStride == column.words * 4
 
         case .Array:
             let elem = .typeOf(info.elem)
@@ -637,39 +655,45 @@ impl Decoder
             info.bits  = 32
 
         case SpvOp.TypeInt:
-            if .word(at, 2) != 32 and .word(at, 2) != 64
+            if .word(at, 2) != 8 and .word(at, 2) != 16 and .word(at, 2) != 32 and .word(at, 2) != 64
             {
-                fail reject("unsupported SPIR-V integer width (only 32-bit and 64-bit integers are executed)")
+                fail reject("unsupported SPIR-V integer width (only 8, 16, 32 and 64-bit integers are executed)")
             }
 
-            info.kind   = .Int
-            info.bits   = .word(at, 2)
-            info.signed = .word(at, 3) != 0
-            info.words  = info.bits / 32
+            info.kind      = .Int
+            info.bits      = .word(at, 2)
+            info.signed    = .word(at, 3) != 0
+            info.words     = Math.max(info.bits / 32, 1)
+            info.elemBytes = info.bits / 8
+            .typed         = .typed or info.bits != 32
 
         case SpvOp.TypeFloat:
-            if .word(at, 2) != 32
+            if len > 3 or (.word(at, 2) != 16 and .word(at, 2) != 32 and .word(at, 2) != 64)
             {
-                fail reject("unsupported SPIR-V float width (only 32-bit floats are executed)")
+                fail reject("unsupported SPIR-V float (only IEEE 754 floats of 16, 32 and 64 bits are executed)")
             }
 
-            info.kind  = .Float
-            info.bits  = 32
-            info.words = 1
+            info.kind      = .Float
+            info.bits      = .word(at, 2)
+            info.words     = Math.max(info.bits / 32, 1)
+            info.elemBytes = info.bits / 8
+            .typed         = .typed or info.bits != 32
 
         case SpvOp.TypeVector:
             let elem = .ids[.word(at, 2)].type
-            info.kind  = .Vector
-            info.elem  = elem
-            info.count = .word(at, 3)
-            info.words = info.count * .typeOf(elem).words
+            info.kind      = .Vector
+            info.elem      = elem
+            info.count     = .word(at, 3)
+            info.words     = info.count * .typeOf(elem).words
+            info.elemBytes = .typeOf(elem).elemBytes
 
         case SpvOp.TypeMatrix:
             let elem = .ids[.word(at, 2)].type
-            info.kind  = .Matrix
-            info.elem  = elem
-            info.count = .word(at, 3)
-            info.words = info.count * .typeOf(elem).words
+            info.kind      = .Matrix
+            info.elem      = elem
+            info.count     = .word(at, 3)
+            info.words     = info.count * .typeOf(elem).words
+            info.elemBytes = .typeOf(elem).elemBytes
 
         case SpvOp.TypeImage:
             info.kind         = .Image
@@ -681,6 +705,17 @@ impl Decoder
             info.imageMs      = .word(at, 6)
             info.imageSampled = .word(at, 7)
             info.imageFormat  = .word(at, 8)
+            if .isWide(info.sampledType)
+            {
+                fail reject("unsupported image of 64-bit integers")
+            }
+
+            if info.sampledType != NoValue and
+               .typeOf(info.sampledType).kind != .Void and
+               .typeOf(info.sampledType).elemBytes != 4
+            {
+                fail reject("unsupported image whose texels are not 32-bit wide")
+            }
 
         case SpvOp.TypeSampler:
             info.kind  = .Sampler
@@ -690,6 +725,14 @@ impl Decoder
             info.kind  = .SampledImage
             info.words = 4
             info.elem  = .ids[.word(at, 2)].type
+
+        case SpvOp.TypeAccelerationStructureKHR:
+            info.kind  = .AccelerationStructure
+            info.words = StructureWords
+
+        case SpvOp.TypeRayQueryKHR:
+            info.kind  = .RayQuery
+            info.words = 1
 
         case SpvOp.TypeArray:
             let elem   = .ids[.word(at, 2)].type
@@ -728,6 +771,7 @@ impl Decoder
                 member.component     = .memberDecoValue(id, i, .Component)
                 member.flat          = .memberHasDeco(id, i, .Flat)
                 member.noPerspective = .memberHasDeco(id, i, .NoPerspective)
+                member.perPrimitive  = .memberHasDeco(id, i, .PerPrimitiveEXT)
                 offset               += .typeOf(member.type).words
                 .mod.members.add(member)
             }
@@ -736,16 +780,22 @@ impl Decoder
             info.block = .hasDeco(id, .Block) or .hasDeco(id, .BufferBlock)
 
         case SpvOp.TypePointer:
-            info.kind    = .Pointer
-            info.storage = .word(at, 2)
-            info.elem    = .ids[.word(at, 3)].type
-            info.words   = 2
+            info.kind        = .Pointer
+            info.storage     = .word(at, 2)
+            info.elem        = .ids[.word(at, 3)].type
+            info.words       = 2
+            info.arrayStride = .decoValue(id, .ArrayStride)
 
         case SpvOp.TypeFunction:
             info.kind = .Function
 
         default:
             try .unsupportedOp(cast(u32, opcode))
+        }
+
+        if .completePointer(id, info)
+        {
+            return
         }
 
         let index = .addType(id, info)
@@ -755,7 +805,7 @@ impl Decoder
         }
         else if info.kind == .Bool or info.kind == .Int or info.kind == .Float or info.kind == .Vector
         {
-            .mod.types[index].contiguous = true
+            .mod.types[index].contiguous = info.elemBytes >= 4
         }
     }
 
@@ -787,14 +837,14 @@ impl Decoder
                 fail reject("unsupported constant width")
             }
 
-            .mod.template[slot] = .word(at, 3)
+            .mod.template[slot] = .registerWord(type, .word(at, 3))
             if words == 2
             {
                 .mod.template[slot + 1] = .word(at, 4)
             }
 
             .ids[id].constant = true
-            .ids[id].cv       = .word(at, 3)
+            .ids[id].cv       = .mod.template[slot]
 
         case SpvOp.ConstantComposite, SpvOp.SpecConstantComposite:
             var offset = 0_u32
@@ -839,12 +889,12 @@ impl Decoder
 
         var w0 = 0_u32
         var w1 = 0_u32
-        switch cast(SpvStorage, storage)
+        switch try .variableStorage(id, storage, len)
         {
         case SpvStorage.Function, SpvStorage.Private, SpvStorage.Input, SpvStorage.Output:
             let words = .typeOf(pointee).words
             w0 = SpaceLocal
-            w1 = .alloc(words)
+            w1 = .allocVariable(words)
             if len > 4 and not inFunction
             {
                 .copyTemplate(w1, .slotOf(.word(at, 4)), words)
@@ -889,6 +939,7 @@ impl Decoder
             case .Image:        resource.kind = .Image
             case .Sampler:      resource.kind = .Sampler
             case .SampledImage: resource.kind = .SampledImage
+            case .AccelerationStructure: resource.kind = .AccelerationStructure
             default:            fail reject("unsupported resource variable type")
             }
 
@@ -959,7 +1010,10 @@ impl Decoder
             let cap = .word(at, 1)
             switch cap
             {
-            case 2, 3, 4, 5, 6, 9, 10, 22, 39, 4472, 5283, 5345:
+            case 61, 62, 63, 64, 65, 66, 67, 68, 6026:
+                .mod.tangled = true
+
+            case 3, 4, 5, 6, 4429, 4430, 4436, 5345:
                 var message = String.from("unsupported SPIR-V capability ")
                 message += Format.toString("%", cap)
                 fail rejection(message)
@@ -969,9 +1023,10 @@ impl Decoder
             }
 
         case SpvOp.MemoryModel:
-            if .word(at, 1) != 0
+            .physical = .word(at, 1) == PhysicalAddressing
+            if .word(at, 1) != 0 and not .physical
             {
-                fail reject("only the Logical addressing model is supported")
+                fail reject("only the Logical and PhysicalStorageBuffer64 addressing models are supported")
             }
 
         case SpvOp.EntryPoint:
@@ -987,6 +1042,18 @@ impl Decoder
 
             case 5:
                 decl.stage = .Compute
+
+            case 5364:
+                decl.stage = .Task
+
+            case 5365:
+                decl.stage = .Mesh
+
+            case 3:
+
+                // Its capability is accepted: it is also the one of a fragment shader that reads
+                // `gl_PrimitiveID` or `gl_Layer`.
+                fail reject("unsupported SPIR-V execution model Geometry (geometry shaders are not executed)")
 
             default:
                 var message = String.from("unsupported execution model ")
@@ -1010,27 +1077,48 @@ impl Decoder
             {
                 switch .word(at, 2)
                 {
-                case 17:         entry.localSize = [.word(at, 3), .word(at, 4), .word(at, 5)]
-                case 7:          entry.originUpperLeft = true
-                case 9:          entry.earlyFragmentTests = true
-                case 12, 14, 15: entry.depthReplacing = true
-                default:         break
+                case 17:
+                    entry.localSize = [.word(at, 3), .word(at, 4), .word(at, 5)]
+
+                case 7:
+                    entry.originUpperLeft = true
+
+                case 9:
+                    entry.earlyFragmentTests = true
+
+                case 12, 14, 15:
+                    entry.depthReplacing = true
+
+                case 4460, 4463:
+                    if .word(at, 3) != 32
+                    {
+                        fail reject("unsupported float control (16 and 64-bit floats keep subnormals and round to nearest even)")
+                    }
+
+                default:
+                    .meshMode(ref entry.mesh, at)
                 }
             }
 
-        case SpvOp.TypeVoid, SpvOp.TypeBool, SpvOp.TypeInt, SpvOp.TypeFloat,
-             SpvOp.TypeVector, SpvOp.TypeMatrix, SpvOp.TypeImage, SpvOp.TypeSampler,
-             SpvOp.TypeSampledImage, SpvOp.TypeArray, SpvOp.TypeRuntimeArray,
-             SpvOp.TypeStruct, SpvOp.TypePointer, SpvOp.TypeFunction:
+        case SpvOp.ExecutionModeId:
+            .declareLocalSizeId(at)
+
+        case SpvOp.TypeVoid, SpvOp.TypeBool, SpvOp.TypeInt, SpvOp.TypeFloat, SpvOp.TypeVector,
+             SpvOp.TypeMatrix, SpvOp.TypeImage, SpvOp.TypeSampler, SpvOp.TypeSampledImage,
+             SpvOp.TypeArray, SpvOp.TypeRuntimeArray, SpvOp.TypeStruct, SpvOp.TypePointer,
+             SpvOp.TypeFunction, SpvOp.TypeAccelerationStructureKHR, SpvOp.TypeRayQueryKHR:
             try .declareType(at, len, opcode)
 
         case SpvOp.TypeForwardPointer:
-            break
+            try .declareForwardPointer(at)
 
         case SpvOp.ConstantTrue, SpvOp.ConstantFalse, SpvOp.Constant, SpvOp.ConstantComposite,
              SpvOp.ConstantNull, SpvOp.SpecConstantTrue, SpvOp.SpecConstantFalse,
              SpvOp.SpecConstant, SpvOp.SpecConstantComposite, SpvOp.Undef:
             try .declareConstant(at, len, opcode)
+
+        case SpvOp.SpecConstantOp:
+            try .declareSpecOp(at, len)
 
         case SpvOp.Variable:
             try .declareVariable(at, len, false)
@@ -1138,7 +1226,8 @@ func producesValue(opcode: u32)->bool
        opcode == 60 or
        opcode == 61 or
        opcode == 245 or
-       opcode == 400
+       opcode == 400 or
+       (opcode >= 401 and opcode <= 403)
     {
         return true
     }
@@ -1184,6 +1273,21 @@ func producesValue(opcode: u32)->bool
     }
 
     if opcode == 227 or (opcode >= 229 and opcode <= 242)
+    {
+        return true
+    }
+
+    if (opcode >= 305 and opcode <= 316) or opcode == 320
+    {
+        return true
+    }
+
+    if (opcode >= 333 and opcode <= 366) or opcode == 4431
+    {
+        return true
+    }
+
+    if opcode == 4447 or opcode == 4477 or opcode == 4479 or (opcode >= 6016 and opcode <= 6032)
     {
         return true
     }
@@ -1427,6 +1531,17 @@ impl Decoder
         let index = cast(u32, .mod.moves.count)
         .mod.moves.add(cast(u32, count))
         .mod.moves.add(overlap ? 1 : 0)
+        if overlap
+        {
+            var words = 0_u32
+            for i in count
+            {
+                words += entries[i * 3 + 2]
+            }
+
+            .mod.scratchWords = Math.max(.mod.scratchWords, words)
+        }
+
         for value in entries
         {
             .mod.moves.add(value)
@@ -1481,17 +1596,34 @@ impl Decoder
 
         var cur        = ptr.elem
         var curSlot    = base.slot
-        var isStatic   = base.ptrStatic
+        var isStatic   = base.ptrStatic and cast(SpvOp, .words[at] & 0xFFFF) != SpvOp.PtrAccessChain
         var w0         = base.ptrW0
         var w1         = base.ptrW1
         var constOff   = 0_u32
         var mStride    = base.mStride
         var mRow       = base.mRow
-        var rowPending = false
+        var rowPending = base.mRow and .typeOf(cur).kind == .Vector
         var dyn: Array!{u32}
         let dst        = .slotOf(resId)
 
         var pos = 4_u32
+        if cast(SpvOp, .words[at] & 0xFFFF) == SpvOp.PtrAccessChain
+        {
+            // The first index moves the pointer itself, by whole elements.
+            let element = .word(at, pos)
+            let stride  = try .elementStride(ptr)
+            pos += 1
+            if .ids[element].constant
+            {
+                constOff += .ids[element].cv * stride
+            }
+            else
+            {
+                dyn.add(.slotOf(element))
+                dyn.add(stride)
+            }
+        }
+
         if base.descArray
         {
             let indexId  = .word(at, pos)
@@ -1559,9 +1691,13 @@ impl Decoder
                 {
                     stride = .typeOf(info.elem).words
                 }
+                else if mStride == 0
+                {
+                    fail reject("unsupported access to a matrix through a variable pointer")
+                }
                 else if mRow
                 {
-                    stride     = 4
+                    stride     = info.elemBytes
                     rowPending = true
                 }
                 else
@@ -1578,7 +1714,7 @@ impl Decoder
                 }
                 else
                 {
-                    stride     = rowPending ? mStride : .typeOf(info.elem).words * 4
+                    stride     = rowPending ? mStride : info.elemBytes
                     rowPending = false
                 }
 
@@ -1609,7 +1745,7 @@ impl Decoder
 
         let res = ref .ids[resId]
         res.mStride = mStride
-        res.mRow    = mRow
+        res.mRow    = mRow and not isComponent(.typeOf(cur).kind)
         if isStatic and dyn.count == 0
         {
             res.ptrStatic               = true
@@ -1631,7 +1767,7 @@ impl Decoder
 
         if constOff != 0
         {
-            .op(.PtrAdd)
+            .op(ptr.storage == PhysicalStorage ? Ins.AddrAdd : Ins.PtrAdd)
             .emit(dst)
             .emit(source)
             .emit(constOff)
@@ -1640,7 +1776,7 @@ impl Decoder
 
         for i in dyn.count / 2
         {
-            .op(.PtrMad)
+            .op(ptr.storage == PhysicalStorage ? Ins.AddrMad : Ins.PtrMad)
             .emit(dst)
             .emit(source)
             .emit(dyn[i * 2])
@@ -1678,6 +1814,7 @@ impl Decoder
             }
             else
             {
+                try .requireLayout(ref ptr, valueType)
                 .op(.LoadX)
                 .emit(dst)
                 .emit(ptr.slot)
@@ -1720,6 +1857,7 @@ impl Decoder
             }
             else
             {
+                try .requireLayout(ref ptr, valueType)
                 .op(.StoreX)
                 .emit(ptr.slot)
                 .emit(src)
@@ -1947,6 +2085,11 @@ impl Decoder
         {
             let mask = .word(at, operand)
             rec[ImgMask] = mask
+            if (mask & 0x20) != 0 and opcode != SpvOp.ImageGather and opcode != SpvOp.ImageDrefGather
+            {
+                fail reject("the image operand ConstOffsets belongs to a gather")
+            }
+
             var next = operand + 1
             if (mask & 0x1) != 0
             {
@@ -1983,7 +2126,9 @@ impl Decoder
 
             if (mask & 0x20) != 0
             {
-                fail reject("unsupported image operand ConstOffsets")
+                rec[ImgConstOffset] = .slotOf(.word(at, next))
+                rec[ImgOffsetWords] = .wordsOfValue(.word(at, next))
+                next += 1
             }
 
             if (mask & 0x40) != 0
@@ -2005,6 +2150,11 @@ impl Decoder
                        opcode == SpvOp.ImageSampleProjDrefImplicitLod or
                        opcode == SpvOp.ImageQueryLod
         rec[ImgSync] = implicit ? 1 : 0
+        if implicit
+        {
+            .shareValue(rec[ImgCoord], rec[ImgCoordWords])
+        }
+
         .op(.Img)
         for i in 1 until ImgLen
         {
@@ -2024,6 +2174,7 @@ impl Decoder
         .mod.functions[index].entryPc = cast(u32, .mod.code.count)
         .mergeStack.clear()
         .patches.clear()
+        .beginLoops(at)
 
         var pos = at + (.words[at] >> 16)
         while true
@@ -2039,7 +2190,15 @@ impl Decoder
             .curAt   = pos
             .curSite = NoValue
             let start = cast(u32, .mod.code.count)
-            try .emitInstruction(pos, len, opcode)
+            if .physical
+            {
+                try .emitAddressed(pos, len, opcode)
+            }
+            else
+            {
+                try .emitInstruction(pos, len, opcode)
+            }
+
             if producesValue(cast(u32, opcode)) and .mod.code.count > start
             {
                 let first   = cast(Ins, .mod.code[start])
@@ -2071,6 +2230,8 @@ impl Decoder
         {
             .mod.code[patch.at] = .ids[patch.label].index
         }
+
+        try .endLoops()
     }
 
     // Records how the values of a function are used, so that a value that only copies words of
@@ -2171,7 +2332,8 @@ impl Decoder
 
             switch cast(SpvOp, opcode)
             {
-            case SpvOp.AccessChain, SpvOp.InBoundsAccessChain, SpvOp.CopyObject:
+            case SpvOp.AccessChain, SpvOp.InBoundsAccessChain,
+                 SpvOp.PtrAccessChain, SpvOp.CopyObject:
                 .ids[.word(pos, 2)].base = .ids[.word(pos, 3)].base
 
             case SpvOp.Load:
@@ -2194,6 +2356,13 @@ impl Decoder
                     {
                         .ids[base].varEscaped = true
                     }
+                }
+
+            case SpvOp.DemoteToHelperInvocation:
+                let variable = .helperVariable()
+                if variable != NoValue
+                {
+                    .hazards.add({ord, variable, true, false, false, false})
                 }
 
             case SpvOp.ExtInst:
@@ -2619,6 +2788,18 @@ impl Decoder
     // Emits one instruction of a function body.
     mtd emitInstruction(at, len: u32, opcode: SpvOp) fail
     {
+        let typed = try .emitTypedInstruction(at, len, opcode)
+        if typed
+        {
+            return
+        }
+
+        let grouped = try .emitSubgroup(at, len, opcode)
+        if grouped
+        {
+            return
+        }
+
         let wide = try .emitWideInstruction(at, len, opcode)
         if wide
         {
@@ -2675,6 +2856,11 @@ impl Decoder
                 .mergeStack.removeBack()
             }
 
+            if .mod.tangled
+            {
+                .enterLoopBlock(at)
+            }
+
         case SpvOp.SelectionMerge:
             .mergeStack.add(.word(at, 1))
 
@@ -2708,7 +2894,18 @@ impl Decoder
             let dstPtr  = .ids[.word(at, 1)]
             let srcPtr  = .ids[.word(at, 2)]
             let pointee = .typeOf(dstPtr.type).elem
+            if isExplicit(.typeOf(dstPtr.type).storage)
+            {
+                try .requireLayout(ref dstPtr, pointee)
+            }
+
+            if isExplicit(.typeOf(srcPtr.type).storage)
+            {
+                try .requireLayout(ref srcPtr, pointee)
+            }
+
             let effects = .mod.sideEffects
+            .mod.scratchWords = Math.max(.mod.scratchWords, .typeOf(pointee).words)
             .op(.CopyMem)
             .emit(dstPtr.slot)
             .emit(srcPtr.slot)
@@ -2722,8 +2919,11 @@ impl Decoder
                 .mod.sideEffects = effects
             }
 
-        case SpvOp.AccessChain, SpvOp.InBoundsAccessChain:
+        case SpvOp.AccessChain, SpvOp.InBoundsAccessChain, SpvOp.PtrAccessChain:
             try .emitChain(at, len)
+
+        case SpvOp.PtrEqual, SpvOp.PtrNotEqual, SpvOp.PtrDiff:
+            try .emitPointerCompare(at, opcode)
 
         case SpvOp.CopyObject:
             let res = .word(at, 2)
@@ -2970,6 +3170,7 @@ impl Decoder
             default: kind = 5
             }
 
+            .shareValue(.slotOf(.word(at, 3)), .wordsOfValue(.word(at, 3)))
             .op(.Deriv)
             .emit(.slotOf(.word(at, 2)))
             .emit(.slotOf(.word(at, 3)))
@@ -3028,24 +3229,7 @@ impl Decoder
             let glslOp = .word(at, 4)
             if glslOp >= cast(u32, GlslOp.InterpolateAtCentroid) and glslOp <= cast(u32, GlslOp.InterpolateAtOffset)
             {
-                fail reject("unsupported GLSL.std.450 instruction InterpolateAt")
-            }
-
-            if len > 5 and .isWide(.ids[.word(at, 5)].type)
-            {
-                // Only the integer minimum and maximum run on 64-bit operands.
-                var sub = Wide.UMin
-                switch cast(GlslOp, glslOp)
-                {
-                case GlslOp.UMin: sub = .UMin
-                case GlslOp.UMax: sub = .UMax
-                case GlslOp.SMin: sub = .SMin
-                case GlslOp.SMax: sub = .SMax
-                default: fail reject("unsupported GLSL.std.450 instruction on 64-bit integers")
-                }
-
-                .emitWide(sub, .slotOf(.word(at, 2)), .slotOf(.word(at, 5)), .slotOf(.word(at, 6)), .elementCount(.ids[.word(at, 5)].type), 2)
-                return
+                try .checkInterpolant(.word(at, 5), .word(at, 2))
             }
 
             .op(.ExtInst)
@@ -3080,6 +3264,18 @@ impl Decoder
             }
 
             try .emitImage(at, len, opcode)
+
+        case SpvOp.ImageTexelPointer:
+            try .emitTexelPointer(at)
+
+        case SpvOp.ImageSparseSampleImplicitLod, SpvOp.ImageSparseSampleExplicitLod,
+             SpvOp.ImageSparseSampleDrefImplicitLod, SpvOp.ImageSparseSampleDrefExplicitLod,
+             SpvOp.ImageSparseFetch, SpvOp.ImageSparseGather,
+             SpvOp.ImageSparseDrefGather, SpvOp.ImageSparseRead:
+            try .emitSparse(at, len, opcode)
+
+        case SpvOp.ImageSparseTexelsResident:
+            .emitTexelsResident(at)
 
         case SpvOp.FunctionCall:
             let callee = .ids[.word(at, 3)].index
@@ -3140,7 +3336,7 @@ impl Decoder
             for i in cases
             {
                 let target = .word(at, 4 + i * 2)
-                .emit(.word(at, 3 + i * 2))
+                .emit(.registerWord(.ids[.word(at, 1)].type, .word(at, 3 + i * 2)))
                 .patches.add({cast(u32, .mod.code.count), target})
                 .emit(0)
                 .emit(.edge(target))
@@ -3160,12 +3356,25 @@ impl Decoder
 
         case SpvOp.DemoteToHelperInvocation:
             .usesDiscard = true
-            .op(.Demote)
+            .emitDemote()
+
+        case SpvOp.IsHelperInvocationEXT:
+            .op(.IsHelper)
+            .emit(.slotOf(.word(at, 2)))
 
         case SpvOp.Unreachable:
             .op(.Terminate)
 
+        case SpvOp.EmitMeshTasksEXT, SpvOp.SetMeshOutputsEXT:
+            .emitMeshInstruction(at, len, opcode)
+
         default:
+            if isRayOp(cast(u32, opcode))
+            {
+                .emitRay(at, len, opcode)
+                break
+            }
+
             try .unsupportedOp(cast(u32, opcode))
         }
     }
@@ -3183,7 +3392,12 @@ impl Decoder
             return info.count * .locationCount(info.elem)
 
         case .Matrix:
-            return info.count
+            return info.count * .locationCount(info.elem)
+
+        case .Vector:
+
+            // Three or four components of 64 bits take two locations.
+            return info.words > 4 ? 2 : 1
 
         case .Struct:
             var total = 0_u32
@@ -3233,7 +3447,28 @@ impl Decoder
 
             leaf.isFloat = .typeOf(scalar).kind == .Float
             leaf.kind    = .componentKind(scalar)
-            entry.leaves.add(leaf)
+            if .typeOf(scalar).bits == 64
+            {
+                // The words of the components, two for each.
+                leaf.isFloat = false
+                leaf.kind    = leaf.kind == .Float ? .Uint : leaf.kind
+            }
+
+            if builtIn == NoValue and info.words > 4
+            {
+                var rest = leaf
+                leaf.words    = 4
+                rest.words    = info.words - 4
+                rest.slot     += 4
+                rest.location += 1
+                entry.leaves.add(leaf)
+                entry.leaves.add(rest)
+            }
+            else
+            {
+                entry.leaves.add(leaf)
+            }
+
             if builtIn == cast(u32, SpvBuiltIn.FragDepth)
             {
                 entry.writesDepth = true
@@ -3288,7 +3523,7 @@ impl Decoder
                            info.elem,
                            slot + i * column.words,
                            output,
-                           location + i,
+                           location + i * .locationCount(info.elem),
                            component,
                            NoValue,
                            flat,
@@ -3383,6 +3618,10 @@ impl Decoder
                 result.sampledKind = .componentKind(image.sampledType)
             }
 
+        case .AccelerationStructure:
+            result.kind     = .AccelerationStructure
+            result.writable = false
+
         default:
             break
         }
@@ -3398,13 +3637,14 @@ impl Decoder
             var entry: EntryPoint
             entry.name               = decl.name
             entry.stage              = decl.stage
-            entry.localSize          = decl.localSize
+            entry.localSize          = .localSizeOf(decl)
             entry.depthReplacing     = decl.depthReplacing
             entry.earlyFragmentTests = decl.earlyFragmentTests
             entry.originUpperLeft    = decl.originUpperLeft
             entry.id                 = decl.function
             entry.function           = .ids[decl.function].index
             entry.discards           = .usesDiscard
+            .applyMeshModes(ref entry, decl.mesh)
             var seenResources = false
             for id in decl.interfaceIds
             {
@@ -3421,6 +3661,11 @@ impl Decoder
                     continue
                 }
 
+                if try .addMeshInterface(ref entry, id)
+                {
+                    continue
+                }
+
                 let storage = .typeOf(variable.type).storage
                 let output  = storage == cast(u32, SpvStorage.Output)
                 if not output and storage != cast(u32, SpvStorage.Input)
@@ -3428,7 +3673,9 @@ impl Decoder
                     continue
                 }
 
+                let firstLeaf = entry.leaves.count
                 .addLeaves(ref entry, .typeOf(variable.type).elem, variable.ptrW1, output, .decoValue(id, .Location, 0), .decoValue(id, .Component), .decoValue(id, .BuiltIn, NoValue), .hasDeco(id, .Flat), .hasDeco(id, .NoPerspective), .hasDeco(id, .Centroid), .hasDeco(id, .Sample))
+                .markPerPrimitive(ref entry, id, firstLeaf)
             }
 
             if not seenResources and .words[1] < 0x10400
@@ -3451,6 +3698,7 @@ impl Decoder
                 variable.noPerspective = leaf.noPerspective
                 variable.centroid      = leaf.centroid
                 variable.perSample     = leaf.perSample
+                variable.perPrimitive  = leaf.perPrimitive
                 if leaf.output
                 {
                     entry.outputs.add(variable)

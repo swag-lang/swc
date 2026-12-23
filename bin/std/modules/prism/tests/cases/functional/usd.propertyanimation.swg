@@ -873,19 +873,22 @@ func shaderNamed(layer: *const Usd.Layer, name: string)->*const Usd.Prim
     drive(ref scene, 0, .LightRange, moving)
     Swag.require(failure(scene).contains("channel 3 animates LightRange of light 0"))
 
-    // The texture of the opacity is not written.
+    // An unlit surface cannot multiply the texture of the opacity by the alpha of the base color.
     let slide = keyframes(2, [0, 1], [0, 0, 1, 1])
     var painted: Scene
-    let paint = addMaterial(ref painted, {})
+    let paint = addMaterial(ref painted, {unlit: true, alphaMode: .Blend})
+    painted.textures.add({image: NoImage})
+    painted.materials[0].setTexture(.Opacity, {texture: 0})
     drive(ref painted, paint, .SheenRoughness, moving)
     drive(ref painted, paint, .TextureOffset, slide, .Opacity)
     Swag.require(failure(painted).isEmpty())
-    painted.textures.add({image: NoImage})
-    painted.materials[0].setTexture(.Opacity, {texture: 0})
+    painted.images.add(Pixel.Image.create(1, 1, .RGBA8, [255_u8, 255, 255, 128]))
+    painted.textures[0].image = 0
+    painted.materials[0].setTexture(.BaseColor, {texture: 0})
     Swag.require(failure(painted).contains("channel 1 animates TextureOffset of material 0"))
 
-    // Without a clip, nothing is lost.
-    Swag.require((expect Usd.encode(painted, .Text, {animation: NoAnimation})).count > 0)
+    // Without a clip, nothing is refused.
+    Swag.require((expect Usd.encode(painted, .Package, {animation: NoAnimation})).count > 0)
 }
 
 // No damage to animated attributes makes a scene that a clip cannot play.
@@ -951,4 +954,49 @@ func shaderNamed(layer: *const Usd.Layer, name: string)->*const Usd.Prim
     let text = Latin1.trim(Text)
     visit(text)
     forEachDamaged(text, 400, ref visit)
+}
+
+// An opacity texture is kept, alone or multiplied by the alpha of the base color, still or moving.
+#test
+{
+    for hasAlpha in [false, true]
+    {
+        for isMoving in [false, true]
+        {
+            var scene: Scene
+            let paint = addMaterial(ref scene, {baseColor: {1, 1, 1, 0.5}, alphaMode: .Mask, alphaCutoff: 0.25})
+            scene.meshes[0].primitives[0].colors.clear()
+            scene.images.add(hasAlpha ? Pixel.Image.create(1, 1, .RGBA8, [200_u8, 100, 50, 204]) :
+                             Pixel.Image.create(1, 1, .RGB8, [200_u8, 100, 50]))
+            scene.images.add(Pixel.Image.create(2, 1, .RGB8, [51_u8, 51, 51, 255, 255, 255]))
+            scene.textures.add({image: 0})
+            scene.textures.add({image: 1})
+            scene.materials[0].setTexture(.BaseColor, {texture: 0})
+            scene.materials[0].setTexture(.Opacity, {texture: 1, transform: {offset: {0.25, 0}}})
+            if isMoving
+            {
+                drive(ref scene, paint, .TextureOffset, keyframes(2, [0, 2], [0.25, 0, 1.25, 0]), .Opacity)
+                drive(ref scene, paint, .BaseColor, keyframes(4, [0, 2], [1, 1, 1, 0.5, 1, 1, 1, 1]))
+            }
+
+            var read = roundTripUsd(scene, .Package)
+            Swag.require(read.ignoredExtensions.isEmpty())
+            let result = ref read.materials[0]
+            Swag.require(result.alphaMode == .Mask)
+            requireClose(result.alphaCutoff, 0.25)
+            requireClose(result.baseColor.w, 0.5)
+            Swag.require(result.texture(.BaseColor).isPresent() and result.texture(.Opacity).isPresent())
+            requireClose(result.texture(.Opacity).transform.offset.x, 0.25)
+
+            let color = ref read.images[read.imageOf(result.texture(.BaseColor))]
+            Swag.require(color.pixelColor(0, 0).a == (hasAlpha ? 204 : 255))
+            let mask = ref read.images[read.imageOf(result.texture(.Opacity))]
+            Swag.require(mask.pixelColor(0, 0).r == 51 and mask.pixelColor(1, 0).r == 255)
+            if isMoving
+            {
+                requireAt(ref read, 0, .TextureOffset, 1, [0.75, 0], .Opacity)
+                requireAt(ref read, 0, .BaseColor, 1, [1, 1, 1, 0.75])
+            }
+        }
+    }
 }

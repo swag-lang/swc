@@ -1,0 +1,6 @@
+#version 460
+#extension GL_KHR_shader_subgroup_clustered : require
+// A cluster larger than the subgroup of the interpreter.
+layout(local_size_x = 8) in;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+void main() { outb.r[gl_LocalInvocationIndex] = subgroupClusteredAdd(gl_LocalInvocationIndex, 8u); }

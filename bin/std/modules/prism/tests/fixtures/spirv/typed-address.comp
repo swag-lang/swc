@@ -1,0 +1,42 @@
+#version 460
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_8bit_storage : require
+#extension GL_EXT_shader_16bit_storage : require
+
+// Members of 8, 16 and 64 bits in a buffer that is reached by its address.
+layout(local_size_x = 1) in;
+layout(buffer_reference) buffer Mixed;
+layout(buffer_reference, std430, buffer_reference_align = 8) buffer Mixed
+{
+    uint8_t   a;       // 0
+    uint16_t  b;       // 2
+    f16vec2   c;       // 4
+    double    d;       // 8
+    int16_t   list[4]; // 16
+    layout(row_major) dmat2 m;  // 32
+    int64_t   e;       // 64
+    Mixed     next;    // 72
+};
+layout(push_constant) uniform Push { Mixed root; };
+layout(set = 0, binding = 0, std430) buffer Out { uint o[]; };
+
+void main()
+{
+    Mixed other = root.next;
+    o[0] = uint(root.a) + uint(root.b);
+    o[1] = uint(int(root.list[o[0] & 3u]));
+    o[2] = floatBitsToUint(float(root.c.x * root.c.y));
+    o[3] = floatBitsToUint(float(root.d + root.m[1][0]));
+    o[4] = uint(root.e >> 32);
+    other.a    = uint8_t(o[0]);
+    other.b    = uint16_t(o[0] * 1000u);
+    other.c    = root.c.yx;
+    other.d    = root.d * 0.5LF;
+    for (int i = 0; i < 4; i++)
+        other.list[i] = root.list[i];
+    other.m    = root.m;
+    other.e    = -root.e;
+    other.next = root;
+    o[5] = uint(other.next.b);
+}

@@ -5,6 +5,7 @@
 #include "Compiler/Sema/Constant/ConstantIntrinsic.h"
 #include "Compiler/Sema/Core/SemaNodeView.h"
 #include "Compiler/Sema/Helpers/SemaCheck.h"
+#include "Compiler/Sema/Helpers/SemaEscape.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaSpecOp.h"
@@ -14,6 +15,7 @@
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Compiler/Sema/Type/IntrinsicInitType.h"
+#include "Compiler/Sema/Type/TypeGen.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
 #include "Main/CompilerInstance.h"
 #include "Support/Report/Assert.h"
@@ -166,7 +168,12 @@ Result AstIntrinsicDrop::semaPostNode(Sema& sema) const
 {
     SWC_RESULT(semaIntrinsicLifecycleStmt(sema, nodeWhatRef, nodeCountRef));
 
-    return SemaSpecOp::addLifecycleCallDependencies(sema, intrinsicLifecycleTargetTypeRef(sema, sema.viewType(nodeWhatRef).typeRef(), nodeCountRef.isValid()), SpecOpKind::OpDrop);
+    const TypeRef droppedTypeRef = intrinsicLifecycleTargetTypeRef(sema, sema.viewType(nodeWhatRef).typeRef(), nodeCountRef.isValid());
+    SWC_RESULT(SemaSpecOp::addLifecycleCallDependencies(sema, droppedTypeRef, SpecOpKind::OpDrop));
+    if (droppedTypeRef.isValid() && TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), droppedTypeRef).hasDrop)
+        SemaEscape::notePayloadDrop(sema, nodeWhatRef);
+
+    return Result::Continue;
 }
 
 Result AstIntrinsicPostCopy::semaPostNode(Sema& sema) const

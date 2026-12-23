@@ -16,8 +16,8 @@ using Swag
 // and a scalar operand of an operator broadcasts over the other side's lanes. A `cast`
 // reshapes 16 bytes — an array of the exact shape into a vector and back — while
 // `cast #bit` reinterprets one vector shape as another. The element-wise forms of
-// [[Math.min]], [[Math.max]], [[Math.abs]], [[Math.sqrt]], [[Math.mulAdd]], [[Math.floor]],
-// [[Math.ceil]] and [[Math.trunc]] accept the vector types directly, and so do the bit
+// [[Math.min]], [[Math.max]], [[Math.abs]], [[Math.sqrt]], [[Math.mulAdd]], [[Math.fma]],
+// [[Math.floor]], [[Math.ceil]] and [[Math.trunc]] accept the vector types directly, and so do the bit
 // operations [[Math.rol]], [[Math.ror]], [[Math.countOnes]], [[Math.leadingZeros]],
 // [[Math.trailingZeros]], [[Math.byteSwap]] and [[Math.reverse]].
 namespace Simd
@@ -539,6 +539,10 @@ namespace Simd
     // two rounding steps even when the build enables floating-point contraction.
     func mulAdd(x, y, z: Simd.F32x4)->Simd.F32x4 => Swag.mulAdd(x, y, z)
     func mulAdd(x, y, z: Simd.F64x2)->Simd.F64x2 => Swag.mulAdd(x, y, z)
+
+    // Multiplies two values and adds a third with one rounding, per lane.
+    func fma(x, y, z: Simd.F32x4)->Simd.F32x4 => Swag.fusedMulAdd(x, y, z)
+    func fma(x, y, z: Simd.F64x2)->Simd.F64x2 => Swag.fusedMulAdd(x, y, z)
 
     // Rounds downward to an integer-valued number, per lane.
     func floor(x: Simd.F32x4)->Simd.F32x4 => Swag.floor(x)

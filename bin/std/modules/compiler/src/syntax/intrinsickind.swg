@@ -37,6 +37,7 @@ enum IntrinsicKind: u8
     Exp                          // `Swag.exp`
     Exp2                         // `Swag.exp2`
     Floor                        // `Swag.floor`
+    FusedMulAdd                  // `Swag.fusedMulAdd`
     GetContext                   // `Swag.getContext`
     GlobalsToDrop                // `Swag.globalsToDrop`
     Init                         // `Swag.init`
@@ -185,6 +186,7 @@ private const IntrinsicInfos: [?] IntrinsicInfo = [
     {.Exp,                      "exp",                      1, 1},
     {.Exp2,                     "exp2",                     1, 1},
     {.Floor,                    "floor",                    1, 1},
+    {.FusedMulAdd,              "fusedMulAdd",              3, 3},
     {.GetContext,               "getContext",               0, 0},
     {.GlobalsToDrop,            "globalsToDrop",            0, 0},
     {.Init,                     "init",                     1, 2},

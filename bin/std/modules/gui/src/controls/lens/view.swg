@@ -41,7 +41,7 @@ using Core, Pixel
 // of everything: the sections of the rest sources ([[Gui.Lens.View.addRestSource]]) — the actions
 // of the object in hand — then the commands chosen last. An application that declares neither
 // still lists all its commands at rest. Typed into, sections rank by their best match. Declared
-// aliases and family names also find commands without changing their displayed labels.
+// aliases, family names and dotted parts of command names also find commands without changing their labels.
 // Sources keep their own row order, while commands rank from the best answer down. Commands
 // matched only by scattered letters or a typo are left out when usable commands answer precisely.
 //
@@ -141,24 +141,15 @@ const PictureRow = Swag.U64.Max - 1
 // The `entry` of the [[Gui.Lens.Row]] holding every row of an inline section, as segments.
 const InlineRow = Swag.U64.Max - 2
 
-// Starts a paragraph of a section note that says what a command is for.
-const NoteAbout = 1_u8
-
-// Starts a paragraph of a section note that says what the arguments of a command take.
-const NoteArguments = 2_u8
-
-// Starts a paragraph of a section note that spells a command line.
-const NoteCommand = 3_u8
-
-// A wrapped line of a section note, and the role of the paragraph it belongs to.
+// A wrapped line of a section note.
 struct NoteLine
 {
-    text:    string
-    role:    u8       // 0 for a plain line, or the marker that started its paragraph.
-    opening: bool     // Whether it is the first line of its paragraph.
+    text:   string
+    reason: bool     // Whether it says why the command line under it cannot run.
 }
 
-// The `entry` of the [[Gui.Lens.Row]] holding the note of a section, under its label.
+// The `entry` of the [[Gui.Lens.Row]] holding the note of a section, under its label, or under the
+// command line that opens a help page.
 const NoteRow = Swag.U64.Max - 3
 
 // The ring of the picture the keys stand on, in a strip of the lens: its gap and its weight.
@@ -290,7 +281,19 @@ impl IWnd for View
             }
             else
             {
-                .paintEntryRow(painter, rect, ref row.section.entries[row.entry], index == .chosen, aboutLeft)
+                let entry = ref row.section.entries[row.entry]
+                if entry.argument != .None
+                {
+                    .paintArgumentRow(painter, rect, row.section, entry, index == .chosen)
+                }
+                else if .isConsoleRow(entry)
+                {
+                    .paintCommandRow(painter, rect, row.section, entry, index == .chosen)
+                }
+                else
+                {
+                    .paintEntryRow(painter, rect, entry, index == .chosen, aboutLeft)
+                }
             }
         }
 
@@ -984,7 +987,7 @@ impl View
         let overrides = .app().shortcutOverrides.toSlice()
         for section in .results.sections
         {
-            for ref entry in section!.entries where not entry.bindId.isEmpty() and entry.catalogTarget.isEmpty()
+            for ref entry in section!.entries where not entry.bindId.isEmpty() and entry.catalogTarget.isEmpty() and entry.argument == .None
             {
                 if let binding = shortcutOverride(overrides, entry.bindId)
                 {
@@ -994,6 +997,7 @@ impl View
         }
 
         .updateNotice()
+        .spreadConsoleChoices()
         .rankResults()
         .buildRows()
         .buildInlineChoices()
@@ -1563,7 +1567,7 @@ private impl View
                     continue
                 }
 
-                var found = command.find(.results.folded, title)
+                var found = command.find(.results.folded, title, console: .results.prefix == .Action)
                 if not found.matched
                 {
                     if not familyAnswer
@@ -1627,13 +1631,29 @@ private impl View
                 continue
             }
 
-            .rows.add(Row{section, Swag.U64.Max, y, metrics.lens_SectionHeight})
-            y += metrics.lens_SectionHeight
-            if not section.note.isEmpty()
+            // The help page of a command has no label: its command line opens it, over what it is for.
+            if section.page
             {
-                let height = .noteHeight(section)
-                .rows.add(Row{section, NoteRow, y, height})
+                .rows.add(Row{section, 0, y, metrics.lens_RowHeight})
+                y += metrics.lens_RowHeight + metrics.lens_RowInset * 0.5
+            }
+            else
+            {
+                let height = section.table ? metrics.lens_RowInset * 2 : metrics.lens_SectionHeight
+                .rows.add(Row{section, Swag.U64.Max, y, height})
                 y += height
+            }
+
+            let noted = .noteHeight(section)
+            if noted > 0
+            {
+                .rows.add(Row{section, NoteRow, y, noted})
+                y += noted
+            }
+
+            if section.page
+            {
+                continue
             }
 
             if section.inline and not section.order.isEmpty()
@@ -1644,13 +1664,13 @@ private impl View
 
             for i in section.order where not section.inline
             {
-                .rows.add(Row{section, i, y, metrics.lens_RowHeight})
-                y += metrics.lens_RowHeight
-                let entry = ref section.entries[i]
-                if not entry.about.isEmpty() and not entry.paint
+                let entry  = ref section.entries[i]
+                let height = .entryHeight(section, entry)
+                .rows.add(Row{section, i, y, height})
+                y += height
+                if not entry.about.isEmpty() and not entry.paint and not .isConsoleRow(entry)
                 {
-                    let width = Painter.measureString(entry.title, .entryTitleFont(entry)).width
-                    .aboutTitleWidth = Math.max(.aboutTitleWidth, width)
+                    .aboutTitleWidth = Math.max(.aboutTitleWidth, Painter.measureString(entry.title, .entryTitleFont(entry)).width)
                 }
             }
 
@@ -2197,129 +2217,250 @@ private impl View
         return {font, Math.round(font.height * 1.4)}
     }
 
-    // Returns the lines of the note of `section`, wrapped between the insets of the lens.
-    //
-    // A line feed ends a paragraph, so a note may list one item per paragraph. A paragraph that
-    // starts with [[Gui.Lens.NoteAbout]], [[Gui.Lens.NoteArguments]] or [[Gui.Lens.NoteCommand]] gives
-    // its role to its lines and to the paragraphs after it, until another marker. The lines borrow
-    // the note. A word wider than the lens stands alone on its line.
-    mtd noteLines(section: *Section)->Array!{NoteLine}
+    // Returns the lines of the note of `section`, wrapped between the insets of the lens, then the
+    // reason the command line of a help page cannot run. The lines borrow the section.
+    internal mtd noteLines(section: *Section)->Array!{NoteLine}
     {
         var result: #returntype
-        let note   = section.note.toString()
-        let font   = .noteFont().font
-        let metric = .themeMetrics()
-        var role   = 0_u8
-        var first  = 0_u64
-        for stop in 0 to note.count where stop == note.count or note[stop] == '\n'
+        let font  = .noteFont().font
+        let width = .body().width - 2 * .themeMetrics().lens_TextInset
+        for line in wrapText(section.note, font, width)
         {
-            var begin = first
-            if begin < stop and note[begin] >= NoteAbout and note[begin] <= NoteCommand
+            result.add(NoteLine{text: line})
+        }
+
+        if section.page and section.entries[0].disabled
+        {
+            for line in wrapText(section.entries[0].detail, font, width)
             {
-                role  = note[begin]
-                begin += 1
+                result.add(NoteLine{text: line, reason: true})
             }
-
-            var width = .body().width - 2 * metric.lens_TextInset
-            if role != 0
-            {
-                width -= .noteGutter()
-            }
-
-            // One paragraph, from `begin` to `stop`, wrapped at its spaces.
-            var start   = begin
-            var end     = begin
-            var opening = true
-            for i in begin to stop where i == stop or note[i] == ' '
-            {
-                let candidate = Swag.makeString(note.buffer + start, i - start)
-                if end > start and Painter.measureString(candidate, font).width > width
-                {
-                    result.add(NoteLine{Swag.makeString(note.buffer + start, end - start), role, opening})
-                    opening = false
-                    start   = end + 1
-                }
-
-                end = i
-            }
-
-            if end > start
-            {
-                result.add(NoteLine{Swag.makeString(note.buffer + start, end - start), role, opening})
-            }
-
-            first = stop + 1
         }
 
         return result
     }
 
-    // Returns the width taken by the icon that marks the role of a note line, and its air.
-    mtd noteGutter()->f32 => .themeMetrics().menuPopup_IconSize + .themeMetrics().iconText_Margin * 2
-
-    // Returns the air above the first line of a note paragraph, so that the roles read apart.
-    mtd noteGap(lines: [..] const NoteLine, index: u64)->f32
-    {
-        if index == 0 or not lines[index].opening or lines[index - 1].role == lines[index].role
-        {
-            return 0
-        }
-
-        return Math.round(.noteFont().lineHeight * 0.45)
-    }
-
-    // Returns the height of the note of `section`: its lines, the air between roles, and the air under them.
+    // Returns the height of the note of `section`: its lines, and the air under them; zero without one.
     mtd noteHeight(section: *Section)->f32
     {
-        let lines  = .noteLines(section)
-        var result = cast(f32, lines.count) * .noteFont().lineHeight + .themeMetrics().lens_RowInset
-        for index in lines.count
-        {
-            result += .noteGap(lines.toSlice(), index)
-        }
-
-        return result
+        let lines = .noteLines(section)
+        return lines.isEmpty() ? 0 : cast(f32, lines.count) * .noteFont().lineHeight + .themeMetrics().lens_RowInset
     }
 
-    // Paints the note of `section`: what the command is for in the ink of the text, what its
-    // arguments take in the soft ink, the command line in Arc and in mono, each under its own
-    // icon, and any other line in the faint ink, aligned with the label.
+    // Paints the note of `section` from the left edge of the words of the lens, in the soft ink. The
+    // reason its command line cannot run is an error once arguments are typed, a hint before.
     mtd paintNoteRow(painter: *Painter, rect: Math.Rectangle, section: *Section)
     {
-        let metrics = .themeMetrics()
-        let colors  = .themeColors()
-        let note    = .noteFont()
-        let mono    = .theme().createDefaultFontFs(metrics.defaultFontSize)
-        let left    = rect.x + metrics.lens_TextInset
-        let lines   = .noteLines(section)
-        var y       = rect.y
-        for line, index in lines
+        let colors = .themeColors()
+        let note   = .noteFont()
+        let left   = rect.x + .themeMetrics().lens_TextInset
+        let reason = section.page and not section.entries[0].arguments.isEmpty() ? colors.critical : colors.faintText
+        for line, index in .noteLines(section)
         {
-            y += .noteGap(lines.toSlice(), index)
-            let centerY = y + note.lineHeight * 0.5
-            y += note.lineHeight
-            if line.role == 0
+            let centerY = rect.y + (cast(f32, index) + 0.5) * note.lineHeight
+            discard paintTextLine(painter, left, centerY, line.text, note.font, line.reason ? reason : colors.softText)
+        }
+    }
+
+    // Reports whether `entry` is a row of the console, which leads with its command.
+    mtd isConsoleRow(entry: *const Entry)->bool => .results.prefix == .Action and not entry.paint and entry.lead.isEmpty() and entry.argument == .None
+
+    // Returns the height of the row of `entry` in `section`.
+    mtd entryHeight(section: *Section, entry: *const Entry)->f32
+    {
+        let metrics = .themeMetrics()
+        if entry.argument != .None
+        {
+            let lines = Math.max(1_u64, .argumentAbout(section, entry).count)
+            return cast(f32, lines) * .noteFont().lineHeight + metrics.lens_RowInset
+        }
+
+        // In the console, what a command is for stands under its name.
+        if .isConsoleRow(entry) and .rowNote(entry).count
+        {
+            return Math.round(metrics.lens_RowHeight + .noteFont().lineHeight * 0.75)
+        }
+
+        return metrics.lens_RowHeight
+    }
+
+    // Returns the font of the names and values of the arguments of a command.
+    mtd argumentFont()->*Font => .theme().createDefaultFontFs(.themeMetrics().lens_RowFontSize - 1)
+
+    // Returns where the columns of the arguments in `section` start, from the left edge of the
+    // words of the lens: what each takes, then what it does.
+    mtd argumentColumns(section: *Section)->{value: f32, about: f32}
+    {
+        let metrics = .themeMetrics()
+        let font    = .argumentFont()
+        let width   = .body().width - 2 * metrics.lens_TextInset
+        var names:  f32
+        var values: f32
+        for ref entry in section.entries
+        {
+            if entry.argument == .Value
             {
-                discard paintTextLine(painter, left, centerY, line.text, note.font, colors.faintText)
+                values = Math.max(values, Painter.measureString(entry.title, font).width)
                 continue
             }
 
-            let ink = line.role == NoteAbout ? colors.text : (line.role == NoteArguments ? colors.softText : colors.arc)
-            if line.opening
+            names  = Math.max(names, Painter.measureString(entry.title, font).width)
+            values = Math.max(values, Painter.measureString(entry.detail, font).width)
+        }
+
+        let value = Math.min(Math.ceil(names), width * 0.35) + metrics.hintLine_GroupGap
+        return {value, value + Math.min(Math.ceil(values), width * 0.25) + metrics.hintLine_GroupGap}
+    }
+
+    // Returns the lines that say what the argument `entry` does, wrapped to their column.
+    mtd argumentAbout(section: *Section, entry: *const Entry)->Array!{string}
+    {
+        let width = .body().width - 2 * .themeMetrics().lens_TextInset - .argumentColumns(section).about
+        return wrapText(entry.about, .noteFont().font, width)
+    }
+
+    // Paints the ground of a row, tinted when it is chosen.
+    mtd paintChosenGround(painter: *Painter, rect: Math.Rectangle)
+    {
+        let metrics = .themeMetrics()
+        let radius  = metrics.corner_Control
+        painter.setParams(.Antialiased)
+        painter.fillRoundRect({rect.x + metrics.lens_RowInset, rect.y, rect.width - 2 * metrics.lens_RowInset, rect.height}, radius, radius, .themeColors().selection)
+    }
+
+    // Paints an argument of the typed command in the columns it shares with the others: its name,
+    // what it takes, and what it does. One the line gives already shows its value, and fades.
+    mtd paintArgumentRow(painter: *Painter, rect: Math.Rectangle, section: *Section, entry: *const Entry, chosen: bool)
+    {
+        if chosen
+        {
+            .paintChosenGround(painter, rect)
+        }
+
+        let metrics = .themeMetrics()
+        let colors  = .themeColors()
+        let mono    = .argumentFont()
+        let note    = .noteFont()
+        let columns = .argumentColumns(section)
+        let left    = rect.x + metrics.lens_TextInset
+        let centerY = rect.y + (metrics.lens_RowInset + note.lineHeight) * 0.5
+        let room    = columns.about - columns.value - metrics.hintLine_GroupGap
+        if entry.argument == .Value
+        {
+            discard paintTextLine(painter, left + columns.value, centerY, entry.title, mono, colors.text, room)
+            return
+        }
+
+        let given = entry.argument == .Given
+        discard paintTextLine(painter, left, centerY, entry.title, mono, given ? colors.faintText : colors.arc, columns.value - metrics.hintLine_GroupGap)
+        discard paintTextLine(painter, left + columns.value, centerY, entry.detail, mono, given ? colors.text : colors.faintText, room)
+        for line, index in .argumentAbout(section, entry)
+        {
+            discard paintTextLine(painter, left + columns.about, centerY + cast(f32, index) * note.lineHeight, line, note.font, given ? colors.faintText : colors.softText)
+        }
+    }
+
+    // Reports whether a single row can be chosen, which then needs no mark to be told from others.
+    mtd hasOneChoice()->bool
+    {
+        var count = 0
+        for _, index in .rows where .isSelectable(index)
+        {
+            count += 1
+        }
+
+        return count == 1
+    }
+
+    // Paints a row of the console: its command, the arguments it takes, and under them what it is
+    // for. The line that opens a help page is larger, and its help follows as a note.
+    mtd paintCommandRow(painter: *Painter, rect: Math.Rectangle, section: *Section, entry: *const Entry, chosen: bool)
+    {
+        if chosen and not (section.page and .hasOneChoice())
+        {
+            .paintChosenGround(painter, rect)
+        }
+
+        let metrics  = .themeMetrics()
+        let colors   = .themeColors()
+        let theme    = .theme()
+        let left     = rect.x + metrics.lens_TextInset
+        let right    = rect.right() - metrics.lens_TextInset
+        let small    = theme.createDefaultFont(metrics.defaultFontSize - 1)
+        let about    = section.page ? "" : .rowNote(entry)
+        let half     = about.count ? .noteFont().lineHeight * 0.5 : 0
+        let centerY  = rect.vertCenter() - half
+        var trailing = right
+        if entry.checked
+        {
+            let check = "✓"
+            trailing -= Painter.measureString(check, small).width
+            discard paintTextLine(painter, trailing, centerY, check, small, entry.disabled ? colors.disabled : colors.arc)
+            trailing -= metrics.hintLine_GroupGap
+        }
+
+        // The reason a help page cannot run its line stands with its note.
+        if not entry.detail.isEmpty() and not (section.page and entry.disabled)
+        {
+            let font  = entry.monoDetail ? theme.createDefaultFontFs(metrics.defaultFontSize - 2) : small
+            let width = Math.min(Painter.measureString(entry.detail, font).width, (trailing - left) * 0.5)
+            trailing -= width
+            discard paintTextLine(painter, trailing, centerY, entry.detail, font, colors.faintText, width + 1)
+            trailing -= metrics.hintLine_GroupGap
+        }
+
+        // A row that names no command, such as one a source runs itself, keeps its words.
+        let command = .consoleTitle(entry)
+        let named   = not command.isEmpty()
+        let text    = named ? command.toString() : entry.title.toString()
+        let size    = metrics.lens_RowFontSize
+        let font    = named or entry.monoTitle ? theme.createDefaultFontFs(section.page ? size + 1 : size - 1) : theme.createDefaultFont(size)
+        let fitted  = fitText(text, font, trailing - left)
+        let title   = fitted.toString()
+        let top     = font.opticalLineTop(centerY)
+        if not section.page and title == text
+        {
+            var found: Match
+            var spans = entry.spans.toSlice()
+            if named
             {
-                let size = metrics.menuPopup_IconSize
-                var icon = .theme().icon(line.role == NoteAbout ? .Information : (line.role == NoteArguments ? .Options : .ChevronRight), size)
-                icon.sizeX, icon.sizeY = size
-                icon.paint(painter, left, Math.round(centerY - size * 0.5), line.role == NoteAbout ? colors.softText : (line.role == NoteArguments ? colors.faintText : colors.arc))
+                found = match(.results.folded, text)
+                spans = found.matched and
+                        found.score >= ClearMatchScore and
+                        Latin1.trim(.results.query) != text ? found.spans.toSlice() : []
             }
 
-            discard paintTextLine(painter, left + .noteGutter(), centerY, line.text, line.role == NoteCommand ? mono : note.font, ink)
+            let mark = entry.disabled ? fadeColor(colors.highlight, 0.4) : colors.highlight
+            for span in spans where span.start < text.count and span.count <= text.count - span.start
+            {
+                let before = Painter.measureString(text[until span.start], font).width
+                let after  = Painter.measureString(text[until span.start + span.count], font).width
+                painter.fillRect(Math.Rectangle{Math.round(left + before), top, Math.round(after - before), font.height}, mark)
+            }
         }
+
+        let ink = entry.critical ? colors.critical : colors.text
+        painter.drawString(left, top, title, font, entry.disabled and not section.page ? colors.disabled : ink)
+        if not entry.signature.isEmpty()
+        {
+            let start     = Painter.measureString(title, font).width + metrics.hintLine_KeyGap
+            let signature = fitText(entry.signature, font, trailing - left - start)
+            painter.drawString(left + start, top, signature, font, section.page ? colors.arc : colors.faintText)
+        }
+
+        discard paintTextLine(painter, left, rect.vertCenter() + half, about, small, entry.disabled ? colors.disabled : colors.softText, right - left)
     }
 
     mtd paintSectionRow(painter: *Painter, rect: Math.Rectangle, section: *Section)
     {
-        let metrics       = .themeMetrics()
+        let metrics = .themeMetrics()
+        if section.table
+        {
+            let width = rect.width - 2 * metrics.lens_TextInset
+            painter.fillRect(Math.Rectangle{rect.x + metrics.lens_TextInset, Math.round(rect.vertCenter()), width, metrics.separator_HairlineSize}, .themeColors().line)
+            return
+        }
+
         var label: String = section.label
         if section.count > 0
         {
@@ -2425,8 +2566,86 @@ private impl View
         let metrics = .themeMetrics()
         let left    = rect.x + metrics.lens_TextInset + metrics.lens_LeadWidth
         let width   = Math.max(rect.right() - metrics.lens_RowInset - metrics.lens_TextInset - left, 0)
-        let offset  = Math.clamp(.aboutTitleWidth + metrics.hintLine_GroupGap, width * 0.4, width * 0.55)
+        let offset  = Math.clamp(Math.ceil(.aboutTitleWidth) + 1 + metrics.hintLine_GroupGap, width * 0.4, width * 0.55)
         return Math.round(left + offset)
+    }
+
+    // Returns the command line a row stands for after `>`, where the lens is a console: the stable
+    // name of its command, then its arguments. Returns an empty text everywhere else, and for a row
+    // that names no command or already spells one.
+    mtd consoleTitle(entry: *const Entry)->String
+    {
+        if .results.prefix != .Action or entry.monoTitle or entry.paint
+        {
+            return String{}
+        }
+
+        let id = entry.commandId() orelse entry.bindId.toString()
+        return isStableName(id) ? commandLineText(id, entry.arguments.toSlice()) : String{}
+    }
+
+    // Returns what a row of the console says under its command: what it is for, or the title the
+    // command has elsewhere when it says nothing more. A line with its arguments stands alone.
+    mtd rowNote(entry: *const Entry)->string
+    {
+        let titled = entry.about.isEmpty() and entry.arguments.isEmpty() and not .consoleTitle(entry).isEmpty()
+        return titled ? entry.title.toString() : entry.about.toString()
+    }
+
+    // Spreads the choices drawn as one control over rows in the console, one command to a row.
+    //
+    // Only the choices the query answers stay, unless it answers none and named their section.
+    mtd spreadConsoleChoices()
+    {
+        for section in .results.sections where section!.inline
+        {
+            var named = true
+            for ref entry in section.entries where .consoleTitle(entry).isEmpty()
+            {
+                named = false
+                break
+            }
+
+            if not named
+            {
+                continue
+            }
+
+            section.inline = false
+            var answers: u64
+            for ref entry in section.entries
+            {
+                entry.checkable = true
+                if .results.query.isEmpty()
+                {
+                    continue
+                }
+
+                let title   = match(.results.folded, entry.title)
+                let command = match(.results.folded, .consoleTitle(entry))
+                entry.answered = true
+                entry.score    = Math.max(title.matched ? title.score : 0, command.matched ? command.score : 0)
+                if entry.score >= ClearMatchScore
+                {
+                    answers += 1
+                }
+            }
+
+            if answers == 0
+            {
+                continue
+            }
+
+            var index = section.entries.count
+            while index > 0
+            {
+                index -= 1
+                if section.entries[index].score < ClearMatchScore
+                {
+                    section.entries.removeAtOrdered(index)
+                }
+            }
+        }
     }
 
     mtd paintEntryRow(painter: *Painter, rect: Math.Rectangle, entry: *Entry, chosen: bool, aboutLeft: f32)
@@ -2700,7 +2919,8 @@ private impl View
     }
 }
 
-private const FooterPrefixes = [Prefix.Action, Prefix.File, Prefix.Line]
+// `:` needs no link: it goes to a line, and the row of the line says so as the number is typed.
+private const FooterPrefixes = [Prefix.Action, Prefix.File]
 
 // Returns what the queries of `prefix` look for, as the foot of the lens words it.
 private func prefixWords(prefix: Prefix)->string
@@ -2708,10 +2928,44 @@ private func prefixWords(prefix: Prefix)->string
     switch #complete prefix
     {
     case .None:   return ""
-    case .Line:   return strings().lens_Line
+    case .Line:   return ""
     case .File:   return strings().lens_Files
-    case .Action: return strings().lens_Actions
+    case .Action: return strings().lens_Console
     }
+}
+
+// Returns the lines of `text` set in `font` and wrapped at its spaces to `width`, borrowing `text`.
+//
+// A line feed ends a paragraph. A word wider than `width` stands alone on its line.
+private func wrapText(text: string, font: *Font, width: f32)->Array!{string}
+{
+    var result: #returntype
+    var first = 0_u64
+    for stop in 0 to text.count where stop == text.count or text[stop] == '\n'
+    {
+        // One paragraph, from `first` to `stop`.
+        var start = first
+        var end   = first
+        for i in first to stop where i == stop or text[i] == ' '
+        {
+            if end > start and Painter.measureString(text[start until i], font).width > width
+            {
+                result.add(text[start until end])
+                start = end + 1
+            }
+
+            end = i
+        }
+
+        if end > start
+        {
+            result.add(text[start until end])
+        }
+
+        first = stop + 1
+    }
+
+    return result
 }
 
 // Returns `text` cut short, and ended by an ellipsis, so that it fits in `width` set in `font`.
@@ -2760,6 +3014,15 @@ private func addCommandEntry(section: *Section, id: WndId, title: string, state:
         .checkable  = state.updatedFields.has(.Checked)
         .critical   = state.updatedFields.has(.RenderingHint) and state.renderingHint.has(.Critical)
         .monoDetail = true
+        if let type = state.argumentType
+        {
+            .signature = ArgumentResolution.resolve([], type).hint
+        }
+        else if not state.argumentHelp.isEmpty()
+        {
+            .signature = "…"
+        }
+
         if state.updatedFields.has(.Icon)
         {
             .glyph = state.icon
@@ -2965,9 +3228,29 @@ private const MaxRankScore = 1000000_s32
 
 private impl Command
 {
-    mtd const find(query: Query, title: string)->Match
+    mtd const find(query: Query, title: string, console: bool)->Match
     {
         var best = match(query, title, tolerateTypos: true)
+
+        // The name a tool or the command line uses finds its command as well: any clear part of it
+        // in the console, a dotted part in the search.
+        if console
+        {
+            var named = match(query, .commandId)
+            if named.matched and
+               named.score >= ClearMatchScore and
+               (not best.matched or named.score > best.score)
+            {
+                named.spans.clear()
+                best = #move named
+            }
+        }
+        else if not best.matched and namesCommand(query, .commandId)
+        {
+            best.matched = true
+            best.score   = 8500
+        }
+
         if query.runes.isEmpty() or not .aliases
         {
             return best
@@ -2993,6 +3276,22 @@ private impl Command
 
         return best
     }
+}
+
+// Reports whether `query` holds a part of the command name `id`, such as `file.back`.
+//
+// The dot sets a name apart from ordinary words, which many names contain.
+private func namesCommand(query: Query, id: string)->bool
+{
+    var text:   String
+    var dotted: bool
+    for one in query.runes
+    {
+        text.append(one.folded)
+        dotted = dotted or one.folded == '.'
+    }
+
+    return dotted and text.length > 1 and Utf8.indexOf(id, text, 0, .Latin1NoCase) != Swag.U64.Max
 }
 
 // Lens rows can bind contextual operations directly, such as selecting a search result.

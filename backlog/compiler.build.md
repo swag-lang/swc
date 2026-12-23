@@ -439,3 +439,17 @@ backends are the supported architecture. Refresh measurements before using them 
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.
 - Related: compiler.build.003, compiler.build.030.
+
+### compiler.build.126 — A second `sema` of an unchanged executable module fails
+
+- Evidence: `swc sema -w bin/apps -m swagscope -bc release` succeeds once, then answers
+  `cmd_err_native_artifact_missing` in under a second on every later run, until a source changes or
+  `--rebuild-module` is given. Swag Vault and Swag Capture do not fail.
+- Lead: the module is judged up to date from the manifest the first `sema` wrote, and
+  `NativeBackendBuilder::publishExistingArtifact` then requires the executable, which `sema` never
+  builds. Only a module that publishes its dependencies takes that path.
+- Impact: a type check repeated without a change reports an error that has nothing to do with the
+  source.
+- Next: skip the publication for commands that produce no artifact.
+- Done when: two `sema` runs in a row succeed on an executable that publishes its dependencies, with
+  a workspace test.

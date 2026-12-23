@@ -113,6 +113,7 @@ private struct TablePaintState
     styleId:       String
     reader:        TablePaintReader
     resolved:      TablePaint
+    paragraph:     ParagraphFormat     // The paragraph properties of the table's style.
     tagCloseAt:    u64
     mirrorFrom:    u64      // Where the table starts in the section HTML that is still open.
     bidi:          bool     // `w:bidiVisual`: the first stored column is the rightmost.
@@ -131,7 +132,8 @@ private struct TablePaintState
     rowQualified:  bool
     rowHeight:     u32     // Twips of the authored minimum height.
     look:          TableLook
-    widthCss:      String     // The `w:tblW` and `w:tblInd` of the table as style declarations.
+    widthCss:      String          // The `w:tblW` and `w:tblInd` of the table as style declarations.
+    align:         string = ""     // The declarations that center the table or put it at the right.
     widthSet:      bool
     widthPx:       f64          // The width the table is known to have in pixels, which percentage cells resolve against.
     gridTwips:     u64          // The sum of the `w:gridCol` widths.
@@ -168,44 +170,16 @@ impl TablePaintState
     }
 }
 
-// The DrawingML shape of a `wp:anchor` that a text box or a filled rectangle is drawn from.
-private struct AnchoredShape
+// The paragraph that was written last. The next one closes the space between them and shares its box when it touches it.
+private struct WrittenParagraph
 {
-    isAnchor:        bool
-    isShape:         bool     // A `wps:wsp` inside the drawing.
-    behind:          bool
-    axis:            u8     // 1 inside `wp:positionH` and 2 inside `wp:positionV`.
-    field:           u8     // 1 for the `wp:posOffset` and 2 for the `wp:align` text that follows.
-    horizontalFrom:  String
-    verticalFrom:    String
-    horizontalAlign: String
-    verticalAlign:   String
-    horizontal:      s64     // EMU.
-    vertical:        s64
-    geometry:        String     // The preset geometry, which is a rectangle when absent.
-    fill:            String
-    fillAlpha:       u32 = 100000
-    fillNone:        bool
-    inLine:          bool
-    inFill:          bool
-    lineColor:       String
-    lineWidth:       u32     // EMU.
-    insetLeft:       s32 = 91440
-    insetTop:        s32 = 45720
-    insetRight:      s32 = 91440
-    insetBottom:     s32 = 45720
-    textAnchor:      String
-    boxDepth:        u64     // Nesting of `w:txbxContent`, whose markup is not read as part of the drawing.
-    boxStart:        u64
-    html:            String
-    limited:         bool
-}
-
-// The pixels of a length in English metric units.
-private func emuPixels(emu: s64)->String
-{
-    let numbers: Globalization.NumberFormatInfo
-    return numbers.format(cast(f64, emu) / 9525, 2)
+    end:         u64     // Where its markup ends in the section, or zero.
+    style:       String
+    format:      ParagraphFormat
+    afterAt:     u64     // The declaration of its bottom margin, which can be blanked out in place.
+    afterCount:  u64
+    bottomAt:    u64     // The declaration of its bottom border.
+    bottomCount: u64
 }
 
 // A paragraph and its formatted runs are assembled before their HTML tags are chosen.
@@ -219,6 +193,7 @@ internal struct Reader
     comments:                 CommentCatalog
     externalRelationships:    Array!{Package.ExternalRelationship}
     sectionLayout:            PageLayout
+    sectionLayouts:           Array!{PageLayout}     // The pages of the sections in order, known before the body is read.
     sectionHtml:              String
     bodyBlockEnds:            Array!{u64}
     footnoteContinuation:     FootnoteContinuation
@@ -262,7 +237,6 @@ internal struct Reader
     tablePaint:               [8] TablePaintState
     tableShapes:              Array!{TableShape}
     defaultTabStop:           s32 = 709
-    tablesSeen:               u64
     cellPaint:                TablePaintReader
     cellRuns:                 [8] RunFormat
     skipMergedCell:           bool
@@ -276,7 +250,18 @@ internal struct Reader
     imageWidth:               u32
     imageHeight:              u32
     shape:                    AnchoredShape
-    sourceText:               String     // The document part being read, for the markup of a text box.
+    sourceText:               String     // The markup being read: the document part, or the content of a text box.
+    sourceBase:               u64        // Where that markup starts in the document part.
+    textBoxDepth:             u32
+    pendingDrawings:          Array!{PendingDrawing}     // Drawings anchored in the open paragraph that stand outside its lines.
+    paragraphHasDrawing:      bool
+    slideTheme:               Pptx.SlideTheme     // The theme as the DrawingML shapes read it.
+    charts:                   Array!{Pptx.SlideChart}
+    pendingAnchors:           String     // Anchors found between paragraphs, which the next paragraph carries.
+    lastBlock:                WrittenParagraph
+    drawingGap:               f64             // Pixels between the block before the open paragraph and its text.
+    inMarkProperties:         bool            // Inside the character properties of a paragraph mark.
+    activeComments:           Array!{s32}     // The comments whose range is open.
     headerId:                 String
     footerId:                 String
     currentSectionRefs:       SectionReferences
@@ -363,7 +348,7 @@ internal struct Reader
 }
 
 // Markup Compatibility extension namespaces whose content this reader treats as the plain content it enhances.
-private const UnderstoodExtensions: [7] string = ["w14", "w15", "wp14", "a14", "w16se", "w16cid", "wps"]
+private const UnderstoodExtensions: [9] string = ["w14", "w15", "wp14", "a14", "w16se", "w16cid", "wps", "wpg", "wpc"]
 
 // Whether every namespace prefix of an `mc:Choice` `Requires` attribute names an extension that this reader reads.
 private func understandsRequirements(requires: string)->bool
@@ -444,7 +429,7 @@ private impl Reader
         {
             if token.kind == .Start
             {
-                if token.isElement("drawing") or token.isElement("pict")
+                if token.isElement("drawing") or token.isElement("pict") or token.isElement("object")
                 {
                     .alternateImage[.alternateDepth - 1] = true
                 }
@@ -496,7 +481,8 @@ private impl Reader
             if level < 8 and not .alternateTaken[level] and .alternateImage[level]
             {
                 .inImage = true
-                .finishImage()
+                .shape   = {}
+                .finishImage(0)
             }
 
             .alternateDepth -= 1
@@ -963,7 +949,8 @@ private impl Reader
             {
                 if let style = .styles.lookup(id, .Table)
                 {
-                    table.resolved = style.table
+                    table.resolved  = style.table
+                    table.paragraph = style.paragraph
                     .document.stylesSimplified = .document.stylesSimplified or style.limited
                 }
                 else
@@ -984,6 +971,7 @@ private impl Reader
                 table.widthCss += "max-width:100%;"
             }
 
+            table.widthCss += table.align
             if table.widthCss.count
             {
                 .sectionHtml.insert(table.tagCloseAt, Format.toString(" style=\"%\"", table.widthCss))
@@ -1480,18 +1468,18 @@ private impl Reader
         }
     }
 
-    // The width of the text area of the first section in pixels, which is known before the body is read.
-    // Zero tells that it is not: the section is a later one, whose page is only read where it ends.
+    // The width of the text area of the section being read in pixels, or zero when its page is not declared.
     mtd const textWidthPx()->f64
     {
-        if .sectionIndex != 0 or .sectionLayout.width <= 0
+        let layout = .sectionIndex < .sectionLayouts.count ? .sectionLayouts[.sectionIndex] : .sectionLayout
+        if layout.width <= 0
         {
             return 0
         }
 
-        let left  = .sectionLayout.marginMask & 8 ? .sectionLayout.marginLeft : 1440
-        let right = .sectionLayout.marginMask & 2 ? .sectionLayout.marginRight : 1440
-        return cast(f64, Math.max(.sectionLayout.width - left - right, 0)) / 15
+        let left  = layout.marginMask & 8 ? layout.marginLeft : 1440
+        let right = layout.marginMask & 2 ? layout.marginRight : 1440
+        return cast(f64, Math.max(layout.width - left - right, 0)) / 15
     }
 
     mtd flushSection() => .flushSectionWithFootnotes(.pageFootnoteIds.count - .pageFootnoteCursor)
@@ -1512,6 +1500,7 @@ private impl Reader
     mtd flushSectionWithFootnotes(noteCount: u64, keepSectionEnd = false)
     {
         .closeLists()
+        .lastBlock = {}
         let freshNotes = .collectPageFootnotes(noteCount)
         if not .footnoteContinuation.parts.isEmpty() and
            not .footnoteContinuation.matches(ref .sectionLayout, .document.usePaperColors)
@@ -1677,7 +1666,8 @@ private impl Reader
             .document.html += body
         }
 
-        .document.html += "</div>"
+        // A page holds the drawings that its text runs beside.
+        .document.html += Utf8.contains(body, "float:") ? "<div style=\"clear:both;\"></div></div>" : "</div>"
         .document.html += footnotes
         .document.html += Format.toString("<!--swagscope:docx-footer:%:%:%-->", .sectionIndex, .sectionPageIndex, .pageIndex)
         .document.html += "</div>"
@@ -1796,6 +1786,11 @@ private impl Reader
 
     mtd appendPageBreak()
     {
+        if .textBoxDepth
+        {
+            return
+        }
+
         if .inRun and (.run.count or .runMarks.count)
         {
             .appendRunFragment()
@@ -1803,6 +1798,26 @@ private impl Reader
 
         .pageBreakFootnoteCounts.add(.pageFootnoteIds.count)
         .paragraph += PageBreakMarker
+    }
+
+    // A tab to the center or the right end of the text, whatever the tab stops say.
+    mtd readMarginTab(token: *const Package.Token)
+    {
+        let alignment = token.attribute("alignment") orelse "left"
+        let width     = .textWidthPx()
+        if alignment == "left" or width <= 0 or .tableDepth or .textBoxDepth
+        {
+            .document.stylesSimplified = .document.stylesSimplified or alignment != "left"
+        }
+        else
+        {
+            .prepareParagraph()
+            let full = cast(s32, Math.round(width * 15))
+            var stop = TabStop{alignment == "center" ? full / 2 : full, alignment, token.attribute("leader") orelse "none"}
+            .paragraphFormat.setTabStop(ref stop)
+        }
+
+        .appendInline(ParagraphTabMarker)
     }
 
     mtd readFootnoteReference(token: *const Package.Token)
@@ -1970,11 +1985,15 @@ private impl Reader
             return
         }
 
-        .appendInline(Format.toString("<sup class=\"docx-comment-reference\"><a href=\"#docx-comment-%\">", id))
-        .appendInline(id.toString())
-        .appendInline("</a>")
-        .appendInline("</sup>")
-        .document.commentsSimplified = true
+        // A reply is listed under the comment it answers, whose mark leads to both.
+        if comment.parent.isEmpty()
+        {
+            .appendInline(Format.toString("<sup class=\"docx-comment-reference\"><a href=\"#docx-comment-%\">", id))
+            .appendInline(id.toString())
+            .appendInline("</a>")
+            .appendInline("</sup>")
+        }
+
         if comment.limited or .commentsLimited
         {
             .document.commentsSimplified = true
@@ -1991,6 +2010,28 @@ private impl Reader
         }
 
         .commentReferences.add(id)
+    }
+
+    // Places an anchor in the text, or keeps it for the next paragraph when it stands between two.
+    mtd appendAnchor(anchor: string)
+    {
+        if .inParagraph
+        {
+            .appendInline(anchor)
+        }
+        else
+        {
+            .pendingAnchors += anchor
+        }
+    }
+
+    // Writes the text of the open run so far, whose comment ranges end here.
+    mtd splitRun()
+    {
+        if .inRun and .run.count
+        {
+            .appendRunFragment()
+        }
     }
 
     mtd readCommentRange(token: *const Package.Token, start: bool)
@@ -2018,8 +2059,15 @@ private impl Reader
                 return
             }
 
+            .splitRun()
             .commentRangeStarts.add(numericId)
-            .appendInline(Format.toString("<a id=\"docx-comment-range-%\"></a>", numericId))
+            if .comments.lookup(token.attribute("id") orelse "").parent.isEmpty()
+            {
+                // A reply covers the range of the comment it answers.
+                .activeComments.add(numericId)
+            }
+
+            .appendAnchor(Format.toString("<a id=\"docx-comment-range-%\"></a>", numericId))
             return
         }
 
@@ -2041,7 +2089,13 @@ private impl Reader
             return
         }
 
+        .splitRun()
         .commentRangeEnds.add(numericId)
+        for active, index in .activeComments where active == numericId
+        {
+            .activeComments.removeAt(index)
+            break
+        }
     }
 
     mtd readBookmark(token: *const Package.Token)
@@ -2067,7 +2121,7 @@ private impl Reader
         }
 
         .bookmarkNames.add(name)
-        .appendInline(Format.toString("<a id=\"%\"></a>", fragment))
+        .appendAnchor(Format.toString("<a id=\"%\"></a>", fragment))
     }
 
     mtd startHyperlink(token: *const Package.Token)
@@ -2265,6 +2319,35 @@ private impl Reader
         return result
     }
 
+    // Writes a comment, or a reply below it. The block of a comment stays open for its replies.
+    mtd appendComment(output: *String, id: string, comment: *const CommentResult, reply: bool)
+    {
+        deref output += Format.toString("<div id=\"docx-comment-%\"", id)
+        deref output += reply ? " style=\"margin-left:24px;\">" : ">"
+        deref output += "<p class=\"docx-comment-author\"><strong>"
+        Package.appendHtmlEscaped(output, comment.author.toString())
+        deref output += "</strong>"
+        if not comment.date.isEmpty()
+        {
+            deref output += " · "
+            Package.appendHtmlEscaped(output, comment.date.toString())
+        }
+
+        if comment.resolved
+        {
+            deref output += " · "
+            deref output += texts().ui_CommentResolved
+        }
+
+        deref output += "</p>"
+        deref output += comment.html
+        deref output += reply ? "</div>" : ""
+        if comment.limited or .commentsLimited
+        {
+            .document.commentsSimplified = true
+        }
+    }
+
     internal mtd commentsHtml()->String
     {
         if not .commentReferences.count
@@ -2279,35 +2362,29 @@ private impl Reader
         for id in .commentReferences
         {
             let comment = .comments.lookup(id.toString())
-            if not comment.found
+            if not comment.found or not comment.parent.isEmpty()
             {
                 continue
             }
 
             rendered = true
-            result   += Format.toString("<div id=\"docx-comment-%\"><p class=\"docx-comment-author\"><strong>", id)
-            Package.appendHtmlEscaped(ref result, comment.author.toString())
-            result += "</strong></p>"
-            result += comment.html
-            var hasRange  = false
-            let numericId = catch StrConv.toS32(id.toString()) orelse -1
-            for start in .commentRangeStarts where start == numericId
+            .appendComment(ref result, id.toString(), ref comment, false)
+            for reply in .comments.replies(id.toString())
             {
-                hasRange = true
+                let answer = .comments.lookup(reply.toString())
+                .appendComment(ref result, reply.toString(), ref answer, true)
             }
 
-            if hasRange
+            let numericId = catch StrConv.toS32(id.toString()) orelse -1
+            for start in .commentRangeStarts where start == numericId
             {
                 result += Format.toString("<p><a href=\"#docx-comment-range-%\">", id)
                 result += texts().ui_CommentReturn
                 result += "</a></p>"
+                break
             }
 
             result += "</div>"
-            if comment.limited or .commentsLimited
-            {
-                .document.commentsSimplified = true
-            }
         }
 
         if not rendered
@@ -2399,393 +2476,6 @@ private impl Reader
         .finishRun()
     }
 
-    // Reads the parts of an anchored DrawingML shape that place and paint a rectangle with a text box.
-    // Returns whether the token is consumed, which is the case for all the markup of the text box.
-    mtd readShapeToken(token: *const Package.Token)->bool
-    {
-        let shape = ref .shape
-        if token.kind == .Text
-        {
-            if shape.boxDepth
-            {
-                return true
-            }
-
-            if shape.field == 1
-            {
-                let value = catch StrConv.toS32(Latin1.trim(token.text.toString())) orelse 0
-                if shape.axis == 1
-                {
-                    shape.horizontal = value
-                }
-                else
-                {
-                    shape.vertical = value
-                }
-            }
-            else if shape.field == 2
-            {
-                if shape.axis == 1
-                {
-                    shape.horizontalAlign = Latin1.trim(token.text.toString())
-                }
-                else
-                {
-                    shape.verticalAlign = Latin1.trim(token.text.toString())
-                }
-            }
-
-            return false
-        }
-
-        if token.kind == .End
-        {
-            if token.isElement("txbxContent") and shape.boxDepth
-            {
-                shape.boxDepth -= 1
-                if not shape.boxDepth
-                {
-                    .readTextBox(token.nameStart)
-                }
-
-                return true
-            }
-
-            if shape.boxDepth
-            {
-                return true
-            }
-
-            if token.isElement("positionH") or token.isElement("positionV")
-            {
-                shape.axis = 0
-            }
-            else if token.isElement("posOffset") or token.isElement("align")
-            {
-                shape.field = 0
-            }
-            else if token.isElement("ln")
-            {
-                shape.inLine = false
-            }
-            else if token.isElement("solidFill")
-            {
-                shape.inFill = false
-            }
-
-            return false
-        }
-
-        if token.isElement("txbxContent")
-        {
-            if not token.empty
-            {
-                if not shape.boxDepth
-                {
-                    // The markup of the text box is the source between its start tag and its end tag.
-                    shape.boxStart = Utf8.indexOf(.sourceText.toString(), '>'_rune, token.nameStart) + 1
-                }
-
-                shape.boxDepth += 1
-            }
-
-            return true
-        }
-
-        if shape.boxDepth
-        {
-            return true
-        }
-
-        if token.isElement("anchor")
-        {
-            shape.isAnchor = true
-            let behind = token.attribute("behindDoc") orelse "0"
-            shape.behind = behind == "1" or behind == "true"
-        }
-        else if token.isElement("wsp")
-        {
-            shape.isShape = true
-        }
-        else if token.isElement("positionH") or token.isElement("positionV")
-        {
-            shape.axis = token.isElement("positionH") ? 1 : 2
-            let from = token.attribute("relativeFrom") orelse ""
-            if shape.axis == 1
-            {
-                shape.horizontalFrom = from
-            }
-            else
-            {
-                shape.verticalFrom = from
-            }
-        }
-        else if shape.axis and (token.isElement("posOffset") or token.isElement("align"))
-        {
-            shape.field = token.isElement("posOffset") ? 1 : 2
-        }
-        else if token.isElement("prstGeom")
-        {
-            shape.geometry = token.attribute("prst") orelse ""
-        }
-        else if token.isElement("ln")
-        {
-            shape.inLine    = not token.empty
-            shape.lineWidth = catch StrConv.toU32(token.attribute("w") orelse "") orelse 0
-        }
-        else if token.isElement("noFill")
-        {
-            if not shape.inLine
-            {
-                shape.fillNone = true
-            }
-        }
-        else if token.isElement("solidFill")
-        {
-            shape.inFill = not token.empty
-        }
-        else if token.isElement("gradFill") or token.isElement("blipFill") or token.isElement("pattFill")
-        {
-            shape.limited = true
-        }
-        else if shape.inFill and (token.isElement("srgbClr") or token.isElement("schemeClr"))
-        {
-            var color = token.attribute("val") orelse ""
-            if token.isElement("schemeClr")
-            {
-                color = .theme.color(color).toString()
-            }
-
-            if Package.isRgbHex(color)
-            {
-                if shape.inLine
-                {
-                    shape.lineColor = color
-                }
-                else
-                {
-                    shape.fill = color
-                }
-            }
-            else
-            {
-                shape.limited = true
-            }
-        }
-        else if shape.inFill and not shape.inLine and token.isElement("alpha")
-        {
-            shape.fillAlpha = catch StrConv.toU32(token.attribute("val") orelse "") orelse 100000
-        }
-        else if token.isElement("bodyPr")
-        {
-            shape.insetLeft   = catch StrConv.toS32(token.attribute("lIns") orelse "") orelse 91440
-            shape.insetTop    = catch StrConv.toS32(token.attribute("tIns") orelse "") orelse 45720
-            shape.insetRight  = catch StrConv.toS32(token.attribute("rIns") orelse "") orelse 91440
-            shape.insetBottom = catch StrConv.toS32(token.attribute("bIns") orelse "") orelse 45720
-            shape.textAnchor  = token.attribute("anchor") orelse ""
-        }
-
-        return false
-    }
-
-    // Reads the paragraphs of the text box that ended at `end`, with the tables they sit in read cell by cell.
-    mtd readTextBox(end: u64)
-    {
-        let start  = .shape.boxStart
-        let source = .sourceText.toString()
-        if end < start + 2 or end > source.count
-        {
-            .shape.limited = true
-            return
-        }
-
-        // The end tag begins two bytes before its name.
-        let markup = Format.toString("<w:hdr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">%</w:hdr>",
-                                     source[start until end - 2])
-        var parseError: Swag.Error
-        var content = catch HeaderFooterReader.parseWithStyles(markup.toString(), ref .styles, true) into parseError orelse {}
-        if parseError.value() != null
-        {
-            .shape.limited = true
-            return
-        }
-
-        // A paragraph is not allowed to open inside the paragraph that holds the drawing.
-        content.html.replace("<p>", "<div>")
-        content.html.replace("<p style=", "<div style=")
-        content.html.replace("</p>", "</div>")
-        .shape.html    += content.html
-        .shape.limited = .shape.limited or content.limited
-    }
-
-    // The absolutely positioned rectangle that an anchored shape draws, with the paragraphs of its text box.
-    mtd shapeHtml()->String
-    {
-        var result:  String
-        let shape  = ref .shape
-        let numbers: Globalization.NumberFormatInfo
-        let width  = cast(f64, .imageWidth)
-        let height = cast(f64, .imageHeight)
-        var css    = String.from("position:absolute;")
-        if shape.textAnchor == "ctr" or shape.textAnchor == "b"
-        {
-            let alignment = shape.textAnchor == "ctr" ? "center" : "flex-end"
-            css += Format.toString("display:flex;flex-direction:column;justify-content:%;", alignment)
-        }
-        else
-        {
-            css += "display:block;"
-        }
-
-        css += "box-sizing:border-box;"
-        css += shape.behind ? "z-index:-1;" : "z-index:1;"
-        if .imageWidth
-        {
-            css += Format.toString("width:%px;height:%px;", numbers.format(width, 2), numbers.format(height, 2))
-        }
-
-        // Writer anchors against the page or the paragraph the drawing sits in. The page is the positioned section;
-        // the paragraph is where the flow puts the drawing, which an automatic inset keeps.
-        let pageLeft = shape.horizontalFrom == "page"
-        if pageLeft
-        {
-            if shape.horizontalAlign == "left"
-            {
-                css += "left:0px;"
-            }
-            else if shape.horizontalAlign == "right"
-            {
-                css += "right:0px;"
-            }
-            else if shape.horizontalAlign == "center"
-            {
-                css += Format.toString("left:50%;margin-left:-%px;", numbers.format(width / 2, 2))
-            }
-            else
-            {
-                css += Format.toString("left:%px;", emuPixels(shape.horizontal))
-            }
-        }
-        else
-        {
-            if shape.horizontalAlign.count and shape.horizontalAlign != "left"
-            {
-                shape.limited = true
-            }
-
-            css += Format.toString("margin-left:%px;", emuPixels(shape.horizontal))
-        }
-
-        let pageTop = shape.verticalFrom == "page"
-        if pageTop or shape.verticalFrom == "margin" or shape.verticalFrom == "topMargin"
-        {
-            let origin = pageTop ? "0px" : "{{SWAGSCOPE_MARGIN_TOP}}"
-            if shape.verticalAlign == "top"
-            {
-                css += Format.toString("top:%;", origin)
-            }
-            else if shape.verticalAlign.count
-            {
-                shape.limited = true
-            }
-            else
-            {
-                css += pageTop ? Format.toString("top:%px;", emuPixels(shape.vertical)) : Format.toString("top:calc(% + %px);", origin, emuPixels(shape.vertical))
-            }
-        }
-        else
-        {
-            if shape.verticalAlign.count and shape.verticalAlign != "top"
-            {
-                shape.limited = true
-            }
-
-            css += Format.toString("margin-top:%px;", emuPixels(shape.vertical))
-        }
-
-        if shape.fill.count and not shape.fillNone
-        {
-            let rgb = catch StrConv.toU32(Format.toString("0x%", shape.fill)) orelse 0
-            css += Format.toString("background-color:rgba(%,%,%,%);",
-                                   (rgb >> 16) & 255,
-                                   (rgb >> 8) & 255,
-                                   rgb & 255,
-                                   numbers.format(cast(f64, Math.min(shape.fillAlpha, 100000)) / 100000, 2))
-        }
-
-        if shape.lineColor.count
-        {
-            css += Format.toString("border:%px solid #%;", emuPixels(Math.max(cast(s64, shape.lineWidth), 9525)), shape.lineColor)
-        }
-
-        css    += Format.toString("padding:%px %px %px %px;", emuPixels(shape.insetTop), emuPixels(shape.insetRight), emuPixels(shape.insetBottom), emuPixels(shape.insetLeft))
-        result += Format.toString("<div style=\"%\">%</div>", css, shape.html)
-        if shape.limited or
-           (shape.textAnchor.count and
-            shape.textAnchor != "t" and
-            shape.textAnchor != "ctr" and
-            shape.textAnchor != "b")
-        {
-            .document.stylesSimplified = true
-        }
-
-        return result
-    }
-
-    mtd finishImage()
-    {
-        if not .inImage
-        {
-            return
-        }
-
-        .inImage = false
-        if .textPreview
-        {
-            return
-        }
-
-        // A rectangle anchored in the page is drawn with the text box it holds; other shapes stay an omitted object.
-        if .shape.isAnchor and
-           .shape.isShape and
-           (not .shape.geometry.count or .shape.geometry == "rect") and
-           not .imageId.count
-        {
-            .appendInline(.shapeHtml())
-            .shape = {}
-            .imageDescription.clear()
-            .imageWidth  = 0
-            .imageHeight = 0
-            return
-        }
-
-        .shape = {}
-
-        let image = .images.html(.imageId, .imageWidth, .imageHeight, .imageDescription)
-        if image.isEmpty()
-        {
-            .document.omittedImages += 1
-            var notice: String
-            Package.appendHtmlEscaped(ref notice, texts().ui_ImageOmitted)
-            if not .imageDescription.isEmpty()
-            {
-                notice += ": "
-                Package.appendHtmlEscaped(ref notice, .imageDescription)
-            }
-
-            .appendInline(notice)
-        }
-        else
-        {
-            .appendInline(image)
-        }
-
-        .imageId.clear()
-        .imageDescription.clear()
-        .imageWidth  = 0
-        .imageHeight = 0
-    }
-
     // Whether the reading leaves out the row that ends: an accepted reading of a deleted row of the outermost table that
     // no cell of a later row merges into.
     mtd deletesRow()->bool
@@ -2818,6 +2508,7 @@ private impl Reader
         .paragraphHasText     = false
         .paragraphHeadingSize = 0
         .paragraphHasNumPr    = false
+        .paragraphHasDrawing  = false
         .directParagraph      = {}
         .paragraphReady       = false
         .paragraphChange      = 0
@@ -2862,6 +2553,12 @@ private impl Reader
             {
                 .baseRun.italic = .Off
             }
+        }
+
+        // The style of a table gives its paragraphs the spacing that their own style leaves open.
+        if .tableDepth and .tableDepth <= 8
+        {
+            .paragraphFormat.overlay(ref .tablePaint[.tableDepth - 1].paragraph)
         }
 
         let id = .paragraphId.isEmpty() ? .styles.defaultParagraphId : .paragraphId
@@ -2950,13 +2647,34 @@ private impl Reader
         }
 
         .markRun(ref format)
-        if not format.color.isEmpty() or not format.highlight.isEmpty()
+        if not format.color.isEmpty() or not format.highlight.isEmpty() or not format.shade.isEmpty()
         {
             .document.usePaperColors = true
         }
 
+        // The mark of a note is already raised, and its style asks for it again.
+        if Utf8.contains(.run, "<sup")
+        {
+            format.script = .Baseline
+            format.raise  = 0
+        }
+
         format.resolveComplex(ref .theme)
+        let commented = .activeComments.count and .run.count
+        if commented
+        {
+            // Text under several comments is darker, and a highlight of its own stays.
+            .document.usePaperColors = true
+            format.shade = .activeComments.count > 1 ? "F6D98B" : "FFEFC2"
+            .paragraph   += "<span class=\"docx-comment-range\">"
+        }
+
         format.appendHtml(ref .paragraph, .run)
+        if commented
+        {
+            .paragraph += "</span>"
+        }
+
         if not .runMarks.isEmpty()
         {
             .paragraph += .runMarks
@@ -3019,7 +2737,8 @@ private impl Reader
         }
 
         .prepareParagraph()
-        let isList = not .paragraphNumId.isEmpty()
+        let isList  = not .paragraphNumId.isEmpty()
+        let touches = .lastBlock.end != 0 and .lastBlock.end == .sectionHtml.count
         var listStyle: ListStyle
         if isList
         {
@@ -3221,11 +2940,19 @@ private impl Reader
             }
         }
 
+        css += .joinLastParagraph(touches)
+
         if not .paragraphHasText
         {
             // Empty Word paragraphs still occupy a line. Keep their height so title
             // pages and deliberately spaced sections do not collapse into the next text.
             css += "min-height:1em;"
+        }
+
+        if not .pendingAnchors.isEmpty() and (not .paragraphEndsSection or .paragraphHasText)
+        {
+            .paragraph.insert(0, .pendingAnchors)
+            .pendingAnchors.clear()
         }
 
         var breakAt = Utf8.indexOf(.paragraph.toSlice(), PageBreakMarker)
@@ -3256,7 +2983,10 @@ private impl Reader
             breakAt = Swag.U64.Max
         }
 
-        if .paragraphEndsSection and not .paragraphHasText and not isList
+        if .paragraphEndsSection and
+           not .paragraphHasText and
+           not .paragraphHasDrawing and
+           not isList
         {
             // Word stores the next section's properties on its final paragraph. An
             // empty carrier paragraph must not become a blank page of its own.
@@ -3316,7 +3046,7 @@ private impl Reader
 
         .paragraph.clear()
         .document.paragraphs      += 1
-        .sectionHasVisibleContent = .sectionHasVisibleContent or .paragraphHasText or isList
+        .sectionHasVisibleContent = .sectionHasVisibleContent or .paragraphHasText or .paragraphHasDrawing or isList
         .paragraphHasText         = false
         if isList
         {
@@ -3330,11 +3060,68 @@ private impl Reader
             .flushSection()
             if .sectionEndPending
             {
-                .sectionIndex      += 1
-                .sectionPageIndex  = 0
-                .sectionEndPending = false
+                .openSection()
             }
         }
+    }
+
+    // Closes the space to the paragraph before, which `touches` this one, when both ask for that, and joins their boxes.
+    // Returns the declarations that this takes on the open paragraph.
+    mtd joinLastParagraph(touches: bool)->String
+    {
+        // Overwrites a declaration in place, so that no recorded offset moves.
+        func blank(html: *String, at, count: u64, value: string)
+        {
+            if count >= value.count
+            {
+                let slice = html.toSlice()
+                for index in count
+                {
+                    slice[at + index] = index < value.count ? value[index] : ' '_u8
+                }
+            }
+        }
+
+        var result: String
+        let last   = ref .lastBlock
+        let format = ref .paragraphFormat
+        .drawingGap = .sectionHtml.isEmpty() ? 0.0 : cast(f64, Math.max(format.before, 0)) / 15
+        if not touches
+        {
+            return result
+        }
+
+        var after  = Math.max(last.format.after, 0)
+        var before = Math.max(format.before, 0)
+        if last.style == .paragraphId and (last.format.contextual == .On or format.contextual == .On)
+        {
+            if last.format.contextual == .On and after
+            {
+                blank(ref .sectionHtml, last.afterAt, last.afterCount, "margin-bottom:0;")
+                after = 0
+            }
+
+            if format.contextual == .On and before
+            {
+                result += "margin-top:0;"
+                before = 0
+            }
+        }
+
+        .drawingGap = cast(f64, Math.max(after, before)) / 15
+        if format.sharesBox(ref last.format)
+        {
+            // One box surrounds both paragraphs, and the space between them is inside it.
+            let numbers: Globalization.NumberFormatInfo
+            blank(ref .sectionHtml, last.afterAt, last.afterCount, "margin-bottom:0;")
+            blank(ref .sectionHtml, last.bottomAt, last.bottomCount, "")
+            result += Format.toString("margin-top:0;padding-top:%pt;", numbers.format(cast(f64, Math.max(after, before)) / 20, 2))
+            let between = ref format.borders[cast(u32, ParagraphSide.Between)]
+            result += between.set and between.style != "none" ? Format.toString("border-top:%pt % %;", numbers.format(cast(f64, between.size) / 8, 2), between.style, between.color) :
+                      String.from("border-top:none;")
+        }
+
+        return result
     }
 
     mtd appendParagraphFragment(tag: string, css: String, content: string)
@@ -3362,6 +3149,8 @@ private impl Reader
         }
 
         plainContent.replace(ParagraphTabMarker, "\t")
+        .writePendingDrawings(.drawingGap)
+        let opened = .sectionHtml.count
         .sectionHtml += "<"
         .sectionHtml += tag
         if not blockCss.isEmpty()
@@ -3376,6 +3165,27 @@ private impl Reader
         .sectionHtml += "</"
         .sectionHtml += tag
         .sectionHtml += ">"
+        .lastBlock   = {end: .sectionHtml.count, style: .paragraphId, format: .paragraphFormat}
+        if not blockCss.isEmpty()
+        {
+            // The declarations follow the tag as they are: their characters need no escape.
+            let written = .sectionHtml[opened to]
+            let limit   = Utf8.indexOf(written, "\">")
+            let after   = Utf8.indexOf(written, "margin-bottom:")
+            let bottom  = Utf8.indexOf(written, "border-bottom:")
+            if after < limit
+            {
+                .lastBlock.afterAt    = opened + after
+                .lastBlock.afterCount = Utf8.indexOf(written, ';'_rune, after) + 1 - after
+            }
+
+            if bottom < limit
+            {
+                .lastBlock.bottomAt    = opened + bottom
+                .lastBlock.bottomCount = Utf8.indexOf(written, ';'_rune, bottom) + 1 - bottom
+            }
+        }
+
         if not .tableDepth and .openListLevels.isEmpty()
         {
             .recordBodyBlock()
@@ -3715,11 +3525,13 @@ private impl Reader
                 return
             }
 
-            if token.isElement("extent") and not .imageWidth
+            if token.isElement("extent") and not .imageWidth and not .imageHeight
             {
                 let cx = catch StrConv.toU64(token.attribute("cx") orelse "") { return; }
                 let cy = catch StrConv.toU64(token.attribute("cy") orelse "") { return; }
-                if cx >= 9525 and cy >= 9525 and cx <= 39_014_400 and cy <= 39_014_400
+
+                // A straight line has no width or no height.
+                if (cx >= 9525 or cy >= 9525) and cx <= 39_014_400 and cy <= 39_014_400
                 {
                     .imageWidth  = cast(u32, (cx + 4762) / 9525)
                     .imageHeight = cast(u32, (cy + 4762) / 9525)
@@ -3750,13 +3562,13 @@ private impl Reader
             return
         }
 
-        if token.isElement("drawing") or token.isElement("pict")
+        if token.isElement("drawing") or token.isElement("pict") or token.isElement("object")
         {
             .inImage = true
-            .shape   = {}
+            .shape   = {start: Math.max(token.nameStart, 1) - 1, isLegacy: not token.isElement("drawing")}
             if token.empty
             {
-                .finishImage()
+                .finishImage(0)
             }
 
             return
@@ -3783,10 +3595,8 @@ private impl Reader
             .tableDepth += 1
             if .tableDepth <= 8
             {
-                .tablePaint[.tableDepth - 1] = {tagCloseAt: .sectionHtml.count - 1, mirrorFrom: .sectionHtml.count - 7, ordinal: .tablesSeen}
+                .tablePaint[.tableDepth - 1] = {tagCloseAt: .sectionHtml.count - 1, mirrorFrom: .sectionHtml.count - 7, ordinal: tableShapeAt(.tableShapes.toSlice(), .sourceBase + token.nameStart)}
             }
-
-            .tablesSeen += 1
         }
         else if token.isElement("tblPr") and .tableDepth and .tableDepth <= 8
         {
@@ -3825,7 +3635,7 @@ private impl Reader
                 }
                 else if kind == "pct" and width > 0 and width <= 50000
                 {
-                    // A table of the first section in the body is a share of its text width.
+                    // A table in the body is a share of the text width of its section.
                     if .tableDepth == 1
                     {
                         table.widthPx = .textWidthPx() * cast(f64, width) / 5000
@@ -3855,6 +3665,17 @@ private impl Reader
                     let numbers: Globalization.NumberFormatInfo
                     table.widthCss += Format.toString("margin-left:%px;", numbers.format(cast(f64, width) / 15, 2))
                 }
+            }
+            else if token.isElement("jc")
+            {
+                // An aligned table has no indent.
+                let side = token.attribute("val") orelse ""
+                table.align = side == "center" ? "margin-left:auto;margin-right:auto;" : side == "right" or side == "end" ? "margin-left:auto;margin-right:0;" : ""
+            }
+            else if token.isElement("tblpPr")
+            {
+                // A table that the text runs around stands in the flow.
+                .document.stylesSimplified = true
             }
             else
             {
@@ -4036,7 +3857,8 @@ private impl Reader
         }
         else if .inCellProperties and token.isElement("tcW")
         {
-            let width = catch StrConv.toS32(token.attribute("w") orelse "") orelse 0
+            // Word writes fractional twips for some measures.
+            let width = cast(s32, Math.round(Math.clamp(catch StrConv.toF64(token.attribute("w") orelse "") orelse 0.0, -1.0, 100_000)))
             let kind  = token.attribute("type") orelse "dxa"
             if .cellWidthSet
             {
@@ -4122,19 +3944,27 @@ private impl Reader
                 .document.stylesSimplified = true
             }
         }
+        else if .inParagraphProperties and token.isElement("rPr")
+        {
+            .inMarkProperties = not token.empty
+        }
         else if .inParagraphProperties
         {
-            .setParagraphProperty(token)
+            // The properties of the paragraph mark are not those of the paragraph.
+            if not .inMarkProperties
+            {
+                .setParagraphProperty(token)
+            }
         }
-        else if .inParagraph and token.isElement("bookmarkStart")
+        else if token.isElement("bookmarkStart")
         {
             .readBookmark(token)
         }
-        else if .inParagraph and token.isElement("commentRangeStart")
+        else if token.isElement("commentRangeStart")
         {
             .readCommentRange(token, true)
         }
-        else if .inParagraph and token.isElement("commentRangeEnd")
+        else if token.isElement("commentRangeEnd")
         {
             .readCommentRange(token, false)
         }
@@ -4239,10 +4069,34 @@ private impl Reader
                 .appendInline("<br>")
             }
         }
+        else if token.isElement("cr")
+        {
+            .appendInline("<br>")
+        }
+        else if token.isElement("noBreakHyphen")
+        {
+            .paragraphHasText = true
+            .appendInline("&#8209;")
+        }
+        else if token.isElement("softHyphen")
+        {
+            .appendInline("&shy;")
+        }
+        else if .inRun and token.isElement("sym")
+        {
+            let code   = catch StrConv.toU32(Format.toString("0x%", token.attribute("char") orelse "")) orelse 0
+            let symbol = symbolText(token.attribute("font") orelse "", code)
+            .paragraphHasText = true
+            .document.stylesSimplified = .document.stylesSimplified or symbol.isEmpty()
+            .appendInline(symbol.isEmpty() ? "&#9633;" : symbol)
+        }
+        else if .inRun and token.isElement("ptab")
+        {
+            .readMarginTab(token)
+        }
         else if token.isElement("tab")
         {
-            .finishRun()
-            .paragraph += ParagraphTabMarker
+            .appendInline(ParagraphTabMarker)
         }
         else if token.isElement("lastRenderedPageBreak")
         {
@@ -4274,9 +4128,19 @@ private impl Reader
         if not .inParagraph
         {
             .flushSection()
-            .sectionIndex      += 1
-            .sectionPageIndex  = 0
-            .sectionEndPending = false
+            .openSection()
+        }
+    }
+
+    // Goes on to the next section on its own page, whose properties the document states only at its end.
+    mtd openSection()
+    {
+        .sectionIndex      += 1
+        .sectionPageIndex  = 0
+        .sectionEndPending = false
+        if .sectionIndex < .sectionLayouts.count
+        {
+            .sectionLayout = .sectionLayouts[.sectionIndex]
         }
     }
 
@@ -4299,6 +4163,8 @@ private impl Reader
         {
             .flushJoinHold()
             .closeLists()
+            .sectionHtml += .pendingAnchors
+            .pendingAnchors.clear()
             .flushSection()
             .inBody = false
             return
@@ -4317,9 +4183,10 @@ private impl Reader
 
         if .inImage
         {
-            if token.isElement("drawing") or token.isElement("pict")
+            if token.isElement("drawing") or token.isElement("pict") or token.isElement("object")
             {
-                .finishImage()
+                // The end tag begins two bytes before its name.
+                .finishImage(token.nameStart - 2)
             }
 
             return
@@ -4360,7 +4227,8 @@ private impl Reader
         }
         else if token.isElement("rPr")
         {
-            .inRunProperties = false
+            .inRunProperties  = false
+            .inMarkProperties = false
         }
         else if token.isElement("r")
         {

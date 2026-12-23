@@ -25,7 +25,7 @@ struct ArgumentResolution
     {
         tokens:  Array!{String}     // The tokens, each option with its value attached as `--name=value`.
         problem: String             // The typed option name that starts several options, or empty.
-        hint:    String             // What the line can still go on with, as `[column:u32] [descending]`, or empty.
+        hint:    String             // What the line can still go on with, as `[column] [descending]`, or empty.
     }
 }
 
@@ -49,7 +49,13 @@ impl ArgumentResolution
                 if isBool ? isBoolWord(word) : not isOptionLike(word)
                 {
                     result.tokens.add(token)
-                    waiting = NoOption
+
+                    // A list goes on until the next option.
+                    if not Reflection.isDynamicArray(options[waiting].type)
+                    {
+                        waiting = NoOption
+                    }
+
                     continue
                 }
 
@@ -163,7 +169,7 @@ impl ArgumentResolution
             result.tokens.add(spellOption(options[taker].name, enumSpelling(options[taker].type, word)))
         }
 
-        // The options the line has not given yet, the bool ones by their name alone.
+        // The options the line has not given yet, by their name.
         var shown = 0
         for option, index in options where (given & bit(index)) == 0
         {
@@ -180,12 +186,6 @@ impl ArgumentResolution
 
             result.hint.append('['_u8)
             result.hint.append(option.name)
-            if not Reflection.isBool(option.type)
-            {
-                result.hint.append(':'_u8)
-                result.hint.append(option.type == #typeof(Core.String) ? String.from("text") : valueHint(option.type))
-            }
-
             result.hint.append(']'_u8)
             shown += 1
         }
@@ -196,9 +196,6 @@ impl ArgumentResolution
 
 // Most options a hint names before it ends with an ellipsis.
 private const MaxHints = 5
-
-// Writes the type of an option as a hint: the values of an enum, else the name of its type.
-private func valueHint(type: typeinfo)->String => CommandLine.valueHelp(type)
 
 // What kind of option a name may designate.
 private enum OptionKind
@@ -344,8 +341,8 @@ private func takesValue(type: typeinfo, word: string)->bool
     return ok and rest.count == 0
 }
 
-// Returns the part of the option name `name` after its last dot.
-private func lastSegment(name: string)->string
+// Returns the part of `name` after its last dot, or all of it without one.
+internal func lastSegment(name: string)->string
 {
     var at = name.count
     while at > 0 and name[at - 1] != '.'

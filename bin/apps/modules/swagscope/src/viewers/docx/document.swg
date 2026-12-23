@@ -114,7 +114,8 @@ private func readPageElement(id,
                              kind: string,
                              parts: *const Package.PartReader,
                              relationships: [..] const Package.Relationship,
-                             styles: *const StyleCatalog)->HeaderFooterContent
+                             styles: *const StyleCatalog,
+                             tabStop: s32)->HeaderFooterContent
 {
     var result: #returntype
     if not id.count
@@ -138,7 +139,7 @@ private func readPageElement(id,
     }
 
     var parseError: Swag.Error
-    let content = catch HeaderFooterReader.parseWithStyles(source, styles) into parseError orelse {}
+    let content = catch HeaderFooterReader.parseWithStyles(source, styles, tabStop) into parseError orelse {}
     if parseError.value() != null
     {
         result.limited = true
@@ -420,6 +421,50 @@ impl PageLayout
         if scan.damaged
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
+
+        return result
+    }
+
+    // The pages of the sections in order. A section takes over what it does not state from the one before.
+    func sections(source: string)->Array!{PageLayout}
+    {
+        var result: #returntype
+        var layout: PageLayout
+        var scan      = Package.Scanner.create(source)
+        var token:  Package.Token
+        var inSection = false
+        var inFormer  = false     // Inside the properties a tracked change replaced.
+        while scan.next(ref token)
+        {
+            if token.kind != .Text and token.isElement("sectPrChange")
+            {
+                inFormer = token.kind == .Start and not token.empty
+            }
+            else if inFormer
+            {
+                continue
+            }
+            else if token.isElement("sectPr") and token.kind != .Text
+            {
+                inSection = token.kind == .Start and not token.empty
+                if not inSection
+                {
+                    result.add(layout)
+                }
+            }
+            else if inSection and token.kind == .Start and token.isElement("pgSz")
+            {
+                discard layout.readSize(ref token)
+            }
+            else if inSection and token.kind == .Start and token.isElement("pgMar")
+            {
+                discard layout.readMargins(ref token)
+            }
+            else if inSection and token.kind == .Start and token.isElement("docGrid")
+            {
+                discard layout.readGrid(ref token)
+            }
         }
 
         return result
@@ -860,7 +905,7 @@ impl Document
                 {
                     // An explicit part replaces its variant even when the new part is empty.
                     let kind = slot < cast(u64, PageElementSlot.FooterDefault) ? "header" : "footer"
-                    let part = readPageElement(id, kind, parts, relationships, ref reader.styles)
+                    let part = readPageElement(id, kind, parts, relationships, ref reader.styles, reader.defaultTabStop)
                     elements.markup[slot] = #move part.html
                     sourceSections[slot]  = sectionIndex + 1
                     reader.document.pageElementsSimplified = reader.document.pageElementsSimplified or part.limited
@@ -952,13 +997,14 @@ impl Document
             footnotesPath = "word/footnotes.xml"
         }
 
+        let settingsPath    = Package.relationshipPath(relations.toSlice(), "/settings")
         var footnotesReadError:         Swag.Error
         let footnotesSource = catch parts.text(footnotesPath, required: false, limit: 4 * 1024 * 1024) into footnotesReadError orelse {}
         var footnoteRelationshipsError: Swag.Error
         var footnoteRelationships:      Array!{Package.ExternalRelationship}
         footnoteRelationships = catch parts.externalRelationships(footnotesPath) into footnoteRelationshipsError orelse footnoteRelationships
         var footnotesParseError: Swag.Error
-        var footnotes    = catch FootnoteCatalog.parseWithStyles(footnotesSource, styles, footnoteRelationships.toSlice()) into footnotesParseError orelse {}
+        var footnotes    = catch FootnoteCatalog.parseWithStyles(footnotesSource, styles, footnoteRelationships.toSlice(), defaultTabStop(settingsPath, ref parts)) into footnotesParseError orelse {}
         var endnotesPath = Package.relationshipPath(relations.toSlice(), "/endnotes")
         if endnotesPath.isEmpty()
         {
@@ -979,15 +1025,32 @@ impl Document
         let commentsSource = catch parts.text(commentsPath, required: false, limit: 4 * 1024 * 1024) into commentsReadError orelse {}
         var commentsParseError: Swag.Error
         var comments       = catch CommentCatalog.parse(commentsSource) into commentsParseError orelse {}
-        var images         = try Package.ImageCatalog.load(fileName,
-                                                           ref archive,
-                                                           "word",
-                                                           "word/_rels/document.xml.rels",
-                                                           texts().err_Invalid,
-                                                           texts().err_TooLarge)
+
+        // The threads live in a part of their own. Without it each reply is a comment like the others.
+        var threadsError: Swag.Error
+        let threadsPath   = Package.relationshipPath(relations.toSlice(), "/commentsExtended")
+        let threadsSource = threadsPath.isEmpty() ? String{} : catch parts.text(threadsPath, required: false, limit: 4 * 1024 * 1024) into threadsError orelse {}
+        var threadError:  Swag.Error
+        catch comments.readThreads(threadsSource) into threadError
+        var slideTheme = Pptx.SlideTheme.defaults()
+        if not themePath.isEmpty()
+        {
+            slideTheme.read(catch parts.text(themePath, required: false) orelse {})
+        }
+
+        // A chart that cannot be read is named where it stands.
+        var charts = catch Pptx.chartsForSlide(source, ref parts, "word/document.xml", ref slideTheme) orelse {}
+        var images = try Package.ImageCatalog.load(fileName,
+                                                   ref archive,
+                                                   "word",
+                                                   "word/_rels/document.xml.rels",
+                                                   texts().err_Invalid,
+                                                   texts().err_TooLarge)
         let firstLayout = try PageLayout.firstSection(source)
         var reader      = Reader{showMarkup: showMarkup,
                                  sectionLayout: firstLayout,
+                                 sectionLayouts: PageLayout.sections(source),
+                                 slideTheme: #move slideTheme, charts: #move charts,
                                  document: Document{usePaperColors: styles.loaded, stylesSimplified: limited},
                                  images: #move images, numbering: #move numbering, footnotes: #move footnotes, endnotes: #move endnotes, comments: #move comments,
                                  externalRelationships: #move externalRelationships,
@@ -997,7 +1060,10 @@ impl Document
                                                    footnotesParseError.value() != null or
                                                    footnoteRelationshipsError.value() != null,
                                  endnotesLimited: endnotesReadError.value() != null or endnotesParseError.value() != null,
-                                 commentsLimited: commentsReadError.value() != null or commentsParseError.value() != null}
+                                 commentsLimited: commentsReadError.value() != null or
+                                                  commentsParseError.value() != null or
+                                                  threadsError.value() != null or
+                                                  threadError.value() != null}
         try finishProjection(ref reader, source, ref parts, relations.toSlice())
         reader.document.properties = Package.DocumentProperties.read(fileName, ref archive)
         return #move reader.document

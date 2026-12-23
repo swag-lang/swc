@@ -1,5 +1,5 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Sequential, progressive and lossless grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Supported: Sequential, progressive and lossless grayscale, YCbCr, RGB, and CMYK or YCCK images.
 //! Not supported: Arithmetic-coded lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns scan parsing, entropy decode, sampling, and color conversion.
 //
@@ -483,25 +483,10 @@ impl Decoder
                              .compIdent[0] == 'R' and
                              .compIdent[1] == 'G' and
                              .compIdent[2] == 'B')
-            if .decOptions.keepJpegRgbSamples and not .hasAdobeMarker
+            if directRgb or (.decOptions.keepJpegRgbSamples and not .hasAdobeMarker)
             {
                 try .initThreeComponentGrid()
                 .scanType = .maxMcuSizeX == 8 and .maxMcuSizeY == 8 ? RGBH1V1 : RgbGeneric
-            }
-            else if directRgb
-            {
-                for i in 3
-                {
-                    if .compSampH[i] != 1 or .compSampV[i] != 1
-                    {
-                        fail UnsupportedFormatError{"JPEG direct RGB only supports 1x1 component sampling"}
-                    }
-                }
-
-                .scanType        = RGBH1V1
-                .maxBlocksPerMcu = 3
-                .maxMcuSizeX     = 8
-                .maxMcuSizeY     = 8
             }
             else
             {
@@ -924,7 +909,8 @@ impl Decoder
 
         for i in MaxHuffTables where .huffNum[i].count and not .h[i].ready
         {
-            // Only a lossless scan has differences of sixteen bits.
+            // Only a lossless scan has differences of sixteen bits, but the usual table of
+            // twelve-bit images also holds their category.
             var used: u64
             for count in .huffNum[i]
             {
@@ -933,6 +919,7 @@ impl Decoder
 
             if i < MaxHuffTables / 2 and
                not .losslessFlag and
+               .precision == 8 and
                Slice.contains(.huffVal[i].toSlice()[until used], cast(u8, MaxLosslessCategory))
             {
                 fail InvalidFormatError{"invalid JPEG DC Huffman symbol"}

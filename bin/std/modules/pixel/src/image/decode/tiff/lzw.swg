@@ -196,6 +196,12 @@ private func unpackLzwStrip!{MODE: LzwMode}(dst: [*] u8, expected: u64, src: [*]
             }
         }
 
+        // Some writers leave the end code out of a complete strip.
+        if reader.available < width and output == expected and reader.source == reader.end
+        {
+            return
+        }
+
         let code = try reader.read(width, mask)
         if (code & ~1_u32) == LZW_CLEAR_CODE
         {

@@ -766,7 +766,8 @@ private impl Panel
                                        }
                                    },
                                    list: false,
-                                   argumentHelp: "Use --column with a one-based column number. Use --descending=true or --descending=false to specify the direction.")
+                                   argumentHelp: "Use --column with a one-based column number. Use --descending=true or --descending=false to specify the direction.",
+                                   argumentType: Viewer.SortOptions)
 
         if entries.prefix == .Action or entries.query.count
         {

@@ -101,7 +101,7 @@ private func subSat32(a, b: s32)->s32 => cast(s32, Math.clamp(cast(s64, a) - cas
 private func lshiftSat32(a: s32, shift: u32)->s32 =>
     Math.clamp(a, Swag.S32.Min >> shift, Swag.S32.Max >> shift) << shift
 
-private func clz32(value: s32)->s32 => cast(s32, (32 - ilog(cast #bit (u32, value))))
+private func clz32(value: s32)->s32 => cast(s32, (32 - Math.bitWidth(cast #bit (u32, value))))
 
 #[Swag.Safety(.Overflow, false)]
 #[Swag.Inline]

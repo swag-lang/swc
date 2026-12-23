@@ -10,29 +10,47 @@ struct TabStop
     leader:    String
 }
 
+// The sides of a paragraph's box, in the order of `ParagraphFormat.borders`. `Between` separates the paragraphs that
+// share one box.
+enum ParagraphSide: u32
+{
+    Top
+    Right
+    Bottom
+    Left
+    Between
+}
+
+struct ParagraphBorder
+{
+    set:   bool
+    style: String
+    size:  u32     // Eighths of a point.
+    color: String
+    space: s32     // Points between the text and the line.
+}
+
 // Paragraph geometry in Word's twips, with explicit presence for zero and negative indents.
 struct ParagraphFormat
 {
-    alignment:         String
-    bidi:              FormatSwitch
-    outline:           s32 = -1
-    before:            s32 = -1
-    after:             s32 = -1
-    left:              s32
-    right:             s32
-    first:             s32
-    indentMask:        u8
-    line:              s32 = -1
-    lineRule:          String
-    pageBefore:        FormatSwitch
-    borderBottomSet:   bool
-    borderBottomStyle: String
-    borderBottomSize:  u32
-    borderBottomColor: String
-    borderBottomSpace: s32
-    tabs:              [8]TabStop
-    tabCount:          u8
-    limited:           bool
+    alignment:  String
+    bidi:       FormatSwitch
+    outline:    s32 = -1
+    before:     s32 = -1
+    after:      s32 = -1
+    left:       s32
+    right:      s32
+    first:      s32
+    indentMask: u8
+    line:       s32 = -1
+    lineRule:   String
+    pageBefore: FormatSwitch
+    contextual: FormatSwitch     // `w:contextualSpacing`: no space between paragraphs of one style.
+    borders:    [ParagraphSide.count] ParagraphBorder
+    fill:       String     // `w:shd`: an `RRGGBB` value, or `none` for a direct reset.
+    tabs:       [8]TabStop
+    tabCount:   u8
+    limited:    bool
 }
 
 impl ParagraphFormat
@@ -95,13 +113,19 @@ impl ParagraphFormat
             .pageBefore = other.pageBefore
         }
 
-        if other.borderBottomSet
+        if other.contextual != .Inherit
         {
-            .borderBottomSet   = true
-            .borderBottomStyle = other.borderBottomStyle
-            .borderBottomSize  = other.borderBottomSize
-            .borderBottomColor = other.borderBottomColor
-            .borderBottomSpace = other.borderBottomSpace
+            .contextual = other.contextual
+        }
+
+        if not other.fill.isEmpty()
+        {
+            .fill = other.fill
+        }
+
+        for ref border, side in other.borders where border.set
+        {
+            .borders[side] = deref border
         }
 
         for index in other.tabCount
@@ -340,86 +364,40 @@ impl ParagraphFormat
         {
             .pageBefore = value == "0" or value == "false" or value == "off" ? .Off : .On
         }
+        else if token.isElement("contextualSpacing")
+        {
+            .contextual = value == "0" or value == "false" or value == "off" ? .Off : .On
+        }
+        else if token.isElement("shd")
+        {
+            let {color, limited} = readTableFill(token)
+            .fill    = color.isEmpty() ? String.from("none") : color
+            .limited = .limited or limited
+        }
+        else if token.isElement("framePr")
+        {
+            // A frame, such as a dropped capital, is read in the flow.
+            .limited = true
+        }
+        else if token.isElement("top")
+        {
+            .readBorder(.Top, token)
+        }
+        else if token.isElement("right") or token.isElement("end")
+        {
+            .readBorder(.Right, token)
+        }
         else if token.isElement("bottom")
         {
-            .borderBottomSet = true
-            let borderValue = token.attribute("val") orelse "single"
-            switch borderValue
-            {
-            case "single":
-                .borderBottomStyle = "solid"
-
-            case "double":
-                .borderBottomStyle = "double"
-
-            case "dotted":
-                .borderBottomStyle = "dotted"
-
-            case "dash", "dashed", "dotDash", "dashDotStroked", "dashSmallGap":
-                .borderBottomStyle = "dashed"
-
-            case "nil", "none":
-                .borderBottomStyle = "none"
-
-            default:
-                .borderBottomStyle = "solid"
-                .limited = true
-            }
-
-            let size = catch StrConv.toS32(token.attribute("sz") orelse "8") orelse -1
-            if size > 0 and size <= 96
-            {
-                .borderBottomSize = cast(u32, size)
-            }
-            else
-            {
-                .borderBottomSize = 8
-                .limited = true
-            }
-
-            let color = token.attribute("color") orelse "auto"
-            if color == "auto"
-            {
-                .borderBottomColor = "currentColor"
-            }
-            else if color.count == 6
-            {
-                var valid = true
-                for byte in color
-                {
-                    if not Latin1.isHexDigit(byte)
-                    {
-                        valid = false
-                        break
-                    }
-                }
-
-                if valid
-                {
-                    .borderBottomColor = Format.toString("#%", color)
-                }
-                else
-                {
-                    .borderBottomColor = "currentColor"
-                    .limited = true
-                }
-            }
-            else
-            {
-                .borderBottomColor = "currentColor"
-                .limited = true
-            }
-
-            let space = catch StrConv.toS32(token.attribute("space") orelse "0") orelse -1
-            if space >= 0 and space <= 31
-            {
-                .borderBottomSpace = space
-            }
-            else
-            {
-                .borderBottomSpace = 0
-                .limited = true
-            }
+            .readBorder(.Bottom, token)
+        }
+        else if token.isElement("left") or token.isElement("start")
+        {
+            .readBorder(.Left, token)
+        }
+        else if token.isElement("between")
+        {
+            .readBorder(.Between, token)
         }
         else if token.isElement("tab")
         {
@@ -444,6 +422,109 @@ impl ParagraphFormat
                 .setTabStop(ref stop)
             }
         }
+    }
+
+    // Reads one line of `w:pBdr`.
+    private mtd readBorder(side: ParagraphSide, token: *const Package.Token)
+    {
+        let border = ref .borders[cast(u32, side)]
+        border.set = true
+        let borderValue = token.attribute("val") orelse "single"
+        switch borderValue
+        {
+        case "single":
+            border.style = "solid"
+
+        case "double":
+            border.style = "double"
+
+        case "dotted":
+            border.style = "dotted"
+
+        case "dash", "dashed", "dotDash", "dashDotStroked", "dashSmallGap":
+            border.style = "dashed"
+
+        case "nil", "none":
+            border.style = "none"
+
+        default:
+            border.style = "solid"
+            .limited     = true
+        }
+
+        let size = catch StrConv.toS32(token.attribute("sz") orelse "8") orelse -1
+        if size > 0 and size <= 96
+        {
+            border.size = cast(u32, size)
+        }
+        else
+        {
+            border.size = 8
+            .limited    = .limited or border.style != "none"
+        }
+
+        let color = token.attribute("color") orelse "auto"
+        border.color = "currentColor"
+        if Package.isRgbHex(color)
+        {
+            border.color = Format.toString("#%", color)
+        }
+        else if color != "auto"
+        {
+            .limited = true
+        }
+
+        let space = catch StrConv.toS32(token.attribute("space") orelse "0") orelse -1
+        border.space = space >= 0 and space <= 31 ? space : 0
+        .limited     = .limited or space != border.space
+    }
+
+    // Whether the paragraph has a box of its own: a fill or at least one border.
+    mtd const isBoxed()->bool
+    {
+        if not .fill.isEmpty() and .fill != "none"
+        {
+            return true
+        }
+
+        for ref border in .borders where border.set and border.style != "none"
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Whether Word draws one box around this paragraph and the `other` one that touches it.
+    mtd const sharesBox(other: *const ParagraphFormat)->bool
+    {
+        for ref border, side in .borders
+        {
+            let same  = ref other.borders[side]
+            let drawn = border.set and border.style != "none"
+            if drawn != (same.set and same.style != "none") or
+               drawn and
+               (border.style != same.style or
+                border.size != same.size or
+                border.color != same.color or
+                border.space != same.space)
+            {
+                return false
+            }
+        }
+
+        return .isBoxed() and
+               .fill == other.fill and
+               .left == other.left and
+               .right == other.right and
+               Math.min(.first, 0) == Math.min(other.first, 0)
+    }
+
+    // The points a border and its distance to the text take on one side.
+    private mtd const borderReach(side: ParagraphSide)->f64
+    {
+        let border = ref .borders[cast(u32, side)]
+        return border.set and border.style != "none" ? cast(f64, border.size) / 8 + border.space : 0.0
     }
 
     mtd const heading()->u32 => .outline >= 0 and .outline < 9 ? cast(u32, Math.min(.outline + 1, 6)) : 0
@@ -483,14 +564,17 @@ impl ParagraphFormat
             result += Format.toString("margin-bottom:%pt;", numbers.format(cast(f64, .after) / 20, 2))
         }
 
-        if .indentMask & 1
+        // The side borders stand outside the indents, so the text keeps its place.
+        let reachLeft  = .borderReach(.Left)
+        let reachRight = .borderReach(.Right)
+        if .indentMask & 1 or reachLeft > 0
         {
-            result += Format.toString("margin-%:%pt;", mirrored ? "right" : "left", numbers.format(cast(f64, .left) / 20, 2))
+            result += Format.toString("margin-%:%pt;", mirrored ? "right" : "left", numbers.format(cast(f64, .left) / 20 - reachLeft, 2))
         }
 
-        if .indentMask & 2
+        if .indentMask & 2 or reachRight > 0
         {
-            result += Format.toString("margin-%:%pt;", mirrored ? "left" : "right", numbers.format(cast(f64, .right) / 20, 2))
+            result += Format.toString("margin-%:%pt;", mirrored ? "left" : "right", numbers.format(cast(f64, .right) / 20 - reachRight, 2))
         }
 
         if .indentMask & 4
@@ -514,20 +598,26 @@ impl ParagraphFormat
             }
         }
 
-        if .borderBottomSet
+        let names: [4] string = ["top", "right", "bottom", "left"]
+        for name, side in names where .borders[side].set
         {
-            if .borderBottomStyle == "none"
+            let border = ref .borders[side]
+            if border.style == "none"
             {
-                result += "border-bottom:none;"
+                result += Format.toString("border-%:none;", name)
+                continue
             }
-            else
+
+            result += Format.toString("border-%:%pt % %;", name, numbers.format(cast(f64, border.size) / 8, 2), border.style, border.color)
+            if border.space
             {
-                result += Format.toString("border-bottom:%pt % %;", numbers.format(cast(f64, .borderBottomSize) / 8, 2), .borderBottomStyle, .borderBottomColor)
-                if .borderBottomSpace
-                {
-                    result += Format.toString("padding-bottom:%pt;", numbers.format(cast(f64, .borderBottomSpace), 2))
-                }
+                result += Format.toString("padding-%:%pt;", name, numbers.format(cast(f64, border.space), 2))
             }
+        }
+
+        if not .fill.isEmpty() and .fill != "none"
+        {
+            result += Format.toString("background-color:#%;", .fill)
         }
 
         return result

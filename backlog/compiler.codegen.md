@@ -634,7 +634,37 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   the System V path has, or refuse the signature with a diagnostic.
 - Done when: a Windows case holds the count of such a result, or the declaration is rejected.
 
-### compiler.codegen.046 — Accept an integer literal cast to a pointer as a field default
+### compiler.codegen.046 — Leave a local alone when the `catch` that initializes it returns
+
+- Evidence: a local that is initialized by `catch` and returned later is dropped on the path where the
+  handler returns, although it was never initialized. `opDrop` then reads garbage and can free a random
+  address: Swag Scope crashed on every workbook with an EMF or WMF picture. Reproduced on Linux in
+  release and devmode; it was not run on Windows. The first line that this script prints is
+  `drop <garbage>`, where only the last one, `drop 0`, is expected:
+
+  ```swag
+  struct Res { ptr: u64; on: bool }
+  impl Res { mtd opDrop() { Console.print("drop ", .ptr, "\n") } }
+  func bad(p: string)->Res fail { if p.count { fail Errors.InvalidFormatError{"x"} }
+   return {} }
+  func load(p: string)->Res { var image = catch bad(p) { return {} }
+   return image }
+  func smash(n: u64)->u64 { var a: [64] u64
+   for i in 64 { a[i] = i + n }
+   return a[n % 64] }
+  #main { discard smash(3)
+   let i = load("a.emf")
+   Console.print("got ", i.ptr, "\n") }
+  ```
+- Evidence: the likely cause, not confirmed, is that the local shares the caller's return storage
+  (`CodeGenMoveElision::selectReturnStorageLocals`) while its drop is already scheduled. `catch …
+  orelse` is not affected; Scope's `decodeWorksheetImage` and `ImageCatalog.encoded` and core's
+  `fileindex.win32.swg` use it to avoid the defect.
+- Next: schedule the drop only once the initializer has completed, then cover a handler that returns a
+  value, `break` and `continue` in a handler, a local moved out by its `return`, and an inlined function.
+- Done when: no handler drops the local it was meant to initialize, in JIT and native code.
+
+### compiler.codegen.047 — Accept an integer literal cast to a pointer as a field default
 
 - Evidence: the program below ends with "internal compiler error: job 'CodeGen' returned an error
   without a diagnostic".

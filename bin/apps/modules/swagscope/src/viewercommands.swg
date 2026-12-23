@@ -26,6 +26,8 @@ namespace ViewerCommands
     const PreviousFile      = "scope.previousFile"
     const NextFile          = "scope.nextFile"
     const OpenLink          = "scope.file.openLink"
+    const DocumentBack      = "scope.file.goBack"
+    const DocumentForward   = "scope.file.goForward"
     const OpenDefault       = "scope.file.openDefault"
     const OpenWith          = "scope.file.openWith"
     const ExploreContents   = "scope.file.exploreContents"
@@ -370,8 +372,12 @@ impl ViewerWindow
                 }
 
                 window.lens.addCommandRows(section,
-                                           [ViewerCommands.Open, ViewerCommands.Explore, ViewerCommands.ReturnToExplorer, ViewerCommands.Print, ViewerCommands.Close],
+                                           [ViewerCommands.Open, ViewerCommands.Explore,
+                                            ViewerCommands.ReturnToExplorer, ViewerCommands.Print, ViewerCommands.Close],
                                            enabledOnly: true)
+
+                // A search names them at any time; at rest they take room only while they lead somewhere.
+                window.lens.addCommandRows(section, [ViewerCommands.DocumentBack, ViewerCommands.DocumentForward], enabledOnly: true)
             })
             .addRestSource(func|window = me|(results)
             {
@@ -399,6 +405,8 @@ impl ViewerWindow
                          inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.Explore, func()->string => appStrings().search_Browse)
             .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.Close, ViewerCommands.ReturnToExplorer, ViewerCommands.Reload, ViewerCommands.Print])
+            .addCommand(func()->string => appStrings().lens_File, ViewerCommands.DocumentBack, func()->string => appStrings().search_Back, menuFamily: func()->string => appStrings().lens_Find, menuSection: 3)
+            .addCommand(func()->string => appStrings().lens_File, ViewerCommands.DocumentForward, func()->string => appStrings().search_Forward, menuFamily: func()->string => appStrings().lens_Find, menuSection: 3)
             .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.PreviousFile, ViewerCommands.NextFile], menuSection: 1)
             .addCommands(func()->string => appStrings().lens_File,
                          [ViewerCommands.ComputeSha256, ViewerCommands.CancelSha256, ViewerCommands.CopySha256],
@@ -583,6 +591,7 @@ impl ViewerWindow
                     with let entry = viewers.addEntry(name, #move found)
                     {
                         .checked = choice.key == "archive"
+                        .glyph   = me.pluginIcon(plugin)
                         .id      = ViewerCommands.ChooseViewer
                         .arguments.add(Format.toString("--viewer=%", choice.key))
                     }
@@ -616,6 +625,7 @@ impl ViewerWindow
             with let entry = section.addEntry(name, #move found)
             {
                 .checked = index == me.activeChoiceIndex
+                .glyph   = me.pluginIcon(ref me.index.plugins[choice.pluginIndex])
                 .id      = ViewerCommands.ChooseViewer
                 .arguments.add(Format.toString("--viewer=%", choice.key))
             }
@@ -1397,12 +1407,14 @@ impl ViewerWindow
 
         case ViewerCommands.Open, ViewerCommands.OpenSibling:
             evt.argumentHelp     = "Use --path with a file path. With no arguments, scope.open opens the file picker."
+            evt.argumentType     = PathOptions
             evt.argumentRequired = evt.id == ViewerCommands.OpenSibling
             name                 = texts.cmd_Open
             icon                 = .commandGlyph(.OpenFile)
 
         case ViewerCommands.ChooseViewer:
             evt.argumentHelp     = "Use --viewer with one of the viewer keys shown for the current file."
+            evt.argumentType     = ViewerOptions
             evt.argumentRequired = true
             name                 = texts.lens_ViewAs
             icon                 = .commandGlyph(.Duplicate)
@@ -1410,6 +1422,7 @@ impl ViewerWindow
 
         case ViewerCommands.RevealOffset:
             evt.argumentHelp     = "Use --offset and optional --length in bytes in the active file."
+            evt.argumentType     = OffsetOptions
             evt.argumentRequired = true
             name                 = texts.cmd_GoToLine
             icon                 = .commandGlyph(.GoTo)
@@ -1417,6 +1430,7 @@ impl ViewerWindow
 
         case ViewerCommands.Explore:
             evt.argumentHelp = "Use --path with an existing folder. With no arguments, Scope opens the current file's folder or the folder picker."
+            evt.argumentType = PathOptions
             name = texts.cmd_Explore
             icon = .commandGlyph(.ExploreFolder)
 
@@ -1469,7 +1483,8 @@ impl ViewerWindow
             name                 = texts.cmd_OpenLink
             icon                 = .commandGlyph(.OpenExternal)
             hidden               = not hasFile or exploring
-            evt.argumentHelp     = "Use --url with the web address from the document."
+            evt.argumentHelp     = "Use --url with the web address from the document, or --path with a file and an optional --section."
+            evt.argumentType     = LinkOptions
             evt.argumentRequired = true
 
         case ViewerCommands.ExploreContents:
@@ -1532,6 +1547,7 @@ impl ViewerWindow
             name                 = texts.cmd_OpenViewerRecent
             icon                 = .commandGlyph(.History)
             evt.argumentHelp     = texts.help_OpenViewerRecentArgument
+            evt.argumentType     = PathOptions
             evt.argumentRequired = true
             hidden               = .recentViewerKey().count == 0
             disabled             = .recentViewerPrivate()
@@ -1548,6 +1564,7 @@ impl ViewerWindow
             hidden           = .recentViewerKey().count == 0
             disabled         = .recentViewerPrivate()
             evt.argumentHelp = texts.help_KeepViewerRecentArgument
+            evt.argumentType = RecentRetentionOptions
             toggle           = true
             checked          = .historyWindow().keepViewerRecent
 
@@ -1558,6 +1575,7 @@ impl ViewerWindow
 
         case ViewerCommands.GoToLine:
             evt.argumentHelp = "Use --position with line or line:column, both starting at one. With no arguments, Scope opens the line-search lens."
+            evt.argumentType = Viewer.PositionOptions
             name   = texts.cmd_GoToLine
             icon   = .commandGlyph(.GoTo)
             hidden = not .canGoToLine()
@@ -1583,6 +1601,7 @@ impl ViewerWindow
 
         case ViewerCommands.SearchMatch:
             evt.argumentHelp     = "Use --match with the one-based match number in the current search results."
+            evt.argumentType     = SearchMatchOptions
             evt.argumentRequired = true
             name                 = texts.cmd_GoToSearchMatch
             icon                 = .commandGlyph(.GoTo)
@@ -1590,6 +1609,7 @@ impl ViewerWindow
 
         case ViewerSearchResults.ContextCommand:
             evt.argumentHelp = "Use --radius with 12, 24 or 48 characters per side."
+            evt.argumentType = SearchContextOptions
             name   = .searchResults.isContextExpanded() ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext
             icon   = .commandGlyph(.Information)
             hidden = not .searchResults.canShowContext()
@@ -1656,6 +1676,7 @@ impl ViewerWindow
 
         case OutlineHeadingCommand:
             evt.argumentHelp     = "Use a heading's --target value from the active document outline."
+            evt.argumentType     = OutlineHeadingOptions
             evt.argumentRequired = true
             let outline = .activeDocumentOutline()
             name   = outlineTitle()
@@ -1709,6 +1730,20 @@ impl ViewerWindow
             hidden   = not browsing
             disabled = browsing and not .explorer!.history.canGoForward()
 
+        case ViewerCommands.DocumentBack, ViewerCommands.DocumentForward:
+            let back = evt.id == ViewerCommands.DocumentBack
+            name         = back ? texts.cmd_DocumentBack : texts.cmd_DocumentForward
+            icon         = .commandGlyph(back ? .ChevronLeft : .ChevronRight)
+            hidden       = not hasFile or browsing
+            disabled     = not .canStepReading(back ? -1 : 1)
+            evt.shortcut = .keyShortcutName(back ? ViewerCommands.Back : ViewerCommands.Forward)
+            evt.updatedFields.add(.Shortcut)
+            if disabled
+            {
+                evt.reason = back ? texts.lens_NoEarlierPlace : texts.lens_NoLaterPlace
+                evt.updatedFields.add(.Reason)
+            }
+
         case ViewerCommands.Up:
             name     = texts.explore_Up
             icon     = .commandGlyph(.ParentFolder)
@@ -1722,6 +1757,7 @@ impl ViewerWindow
 
         case ViewerCommands.SearchBelow:
             evt.argumentHelp = "Use --query with the names and facts to look for, or omit it to keep the query in force."
+            evt.argumentType = QueryOptions
             name    = texts.explore_SearchBelow
             icon    = .commandGlyph(.Search)
             hidden  = not exploring or not .explorer!.canSearchBelow()
@@ -1749,6 +1785,7 @@ impl ViewerWindow
 
         case ViewerCommands.ShowInItsFolder:
             evt.argumentHelp = "Use --path with a file or folder, or omit it to use the chosen search result."
+            evt.argumentType = PathOptions
             name             = texts.explore_ShowInItsFolder
             icon             = .commandGlyph(.ParentFolder)
             hidden           = not exploring
@@ -1764,6 +1801,7 @@ impl ViewerWindow
 
         case ViewerCommands.RemoveCriterion:
             evt.argumentHelp = "Use --criterion with one criterion as the query writes it, such as ext:md, or omit it to remove the last one."
+            evt.argumentType = CriterionOptions
             name             = texts.explore_RemoveCriterion
             icon             = .commandGlyph(.Remove)
             hidden           = not exploring
@@ -1789,6 +1827,7 @@ impl ViewerWindow
             icon    = .commandGlyph(pinned ? .StarFilled : .Star)
             hidden  = not eligible
             evt.argumentHelp = "Use --path with a folder to toggle its pin, or omit it to use the current folder."
+            evt.argumentType = PathOptions
             checked = pinned
             toggle  = true
 
@@ -1798,6 +1837,7 @@ impl ViewerWindow
             icon                 = .commandGlyph(up ? .ChevronUp : .ChevronDown)
             disabled             = .historyWindow().pinnedFolders.count < 2
             evt.argumentHelp     = "Use --path with a pinned folder."
+            evt.argumentType     = PathOptions
             evt.argumentRequired = true
 
         case ViewerCommands.EditLocation:
@@ -1836,6 +1876,7 @@ impl ViewerWindow
             icon                 = .commandGlyph(.ChevronRight)
             disabled             = .historyWindow().pinnedFolders.count < 2
             evt.argumentHelp     = "Use --path with a pinned folder and --position with its new place, from 1."
+            evt.argumentType     = PinPlaceOptions
             evt.argumentRequired = true
 
         case ViewerCommands.ToggleSection:
@@ -1843,6 +1884,7 @@ impl ViewerWindow
             icon                 = .commandGlyph(.ChevronDown)
             hidden               = not .placesTree()
             evt.argumentHelp     = "Use --section with Pinned, Folders, Drives or Recent."
+            evt.argumentType     = PlaceSectionOptions
             evt.argumentRequired = true
 
         case ViewerCommands.TreeMode:
@@ -1856,6 +1898,7 @@ impl ViewerWindow
             name                 = texts.home_Places
             icon                 = .commandGlyph(.PlacePin)
             evt.argumentHelp     = "Use --path with a folder."
+            evt.argumentType     = PathOptions
             evt.argumentRequired = true
 
         case ViewerCommands.CopyLocation:
@@ -2355,6 +2398,18 @@ impl ViewerWindow
 
         case ViewerCommands.Print:
             .printCurrentView()
+
+        case ViewerCommands.Back where not .isExploring():
+            .stepReading(-1)
+
+        case ViewerCommands.Forward where not .isExploring():
+            .stepReading(1)
+
+        case ViewerCommands.DocumentBack:
+            .stepReading(-1)
+
+        case ViewerCommands.DocumentForward:
+            .stepReading(1)
 
         case ViewerCommands.PreviousFile:
             .navigate(-1)
@@ -2963,17 +3018,69 @@ func sortCommandName(column: u32)->string
 }
 
 private struct PathOptions { path: String }
-private struct PlaceSectionOptions { section: ViewerHomePlaceGroup }
-private struct PinPlaceOptions { path: String, position: u64 }
-private struct QueryOptions { query: String }
-private struct CriterionOptions { criterion: String }
-private struct LinkOptions { url: String }
+private struct PlaceSectionOptions
+{
+    #[CommandLine.ArgParams(help: "Section of places to fold or unfold.")]
+    section: ViewerHomePlaceGroup
+}
+private struct PinPlaceOptions
+{
+    #[CommandLine.ArgParams(help: "Pinned folder to move.")]
+    path: String
+
+    #[CommandLine.ArgParams(help: "New place in the list, from 1.")]
+    position: u64
+}
+private struct QueryOptions
+{
+    #[CommandLine.ArgParams(help: "Names and facts to look for. Without it, the current query is kept.")]
+    query: String
+}
+private struct CriterionOptions
+{
+    #[CommandLine.ArgParams(help: "Criterion to remove, as the query writes it, such as ext:md. Without it, the last one is removed.")]
+    criterion: String
+}
+private struct LinkOptions
+{
+    #[CommandLine.ArgParams(help: "Web address to open in the browser.")]
+    url: String
+
+    #[CommandLine.ArgParams(help: "File to open in this window.")]
+    path: String
+
+    #[CommandLine.ArgParams(help: "Heading to show in that file.")]
+    section: String
+}
 private struct RecentRetentionOptions { enabled: bool }
-private struct ViewerOptions { viewer: String }
-private struct OffsetOptions { offset, length: u64 }
-private struct TabOptions { tab: u64 }
-private struct SearchMatchOptions { match: u64 }
-private struct SearchContextOptions { radius: u64 }
+private struct ViewerOptions
+{
+    #[CommandLine.ArgParams(help: "Key of a viewer that can show the current file.")]
+    viewer: String
+}
+private struct OffsetOptions
+{
+    #[CommandLine.ArgParams(help: "Position of the first byte, from 0.")]
+    offset: u64
+
+    #[CommandLine.ArgParams(help: "Number of bytes to highlight.")]
+    length: u64
+}
+struct TabOptions
+{
+    #[CommandLine.ArgParams(help: "Number of the tab, from 1.")]
+    tab: u64
+}
+private struct SearchMatchOptions
+{
+    #[CommandLine.ArgParams(help: "Number of the match in the search results, from 1.")]
+    match: u64
+}
+private struct SearchContextOptions
+{
+    #[CommandLine.ArgParams(help: "Characters to show on each side of a match: 12, 24 or 48.")]
+    radius: u64
+}
 
 impl ViewerWindow
 {
@@ -3052,6 +3159,10 @@ impl ViewerWindow
             if Env.isWebUrl(options.url)
             {
                 discard Env.openUrl(options.url)
+            }
+            else if File.exists(options.path)
+            {
+                .followDocumentLink(options.path, options.section)
             }
 
         case ViewerCommands.SearchBelow:

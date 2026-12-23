@@ -85,7 +85,18 @@ struct Entry
     answered:        bool       // The row was matched as it was added, and `score` and `spans` hold that answer.
     score:           s32        // How well the query answered the title; the lens ranks the rows by it.
     catalogTarget:   String     // Catalog target that runs the command `bindId` names, for a row of a module command.
+    signature:       String     // Arguments the command takes, shown after its name in the console.
     completesOption: bool       // The row names an option of the typed command line, which it completes rather than runs.
+    argument:        ArgumentRole     // Part the row plays in the arguments of the typed command line.
+}
+
+// What a row stands for among the arguments of the command line typed in the console.
+internal enum ArgumentRole
+{
+    None        // The row is not one of them.
+    Offered     // An option the line can still be given; `detail` says what it takes.
+    Given       // An option the line gives; `detail` is its value.
+    Value       // A value the option being typed can take.
 }
 
 impl Entry
@@ -144,6 +155,8 @@ struct Section
     best:       s32             // Score of the best row shown.
     ranked:     bool            // Whether the lens ranks the rows, as it does the commands of a family.
     invocation: bool            // Whether the rows are command lines, run by name and kept in the history of the lens.
+    page:       bool            // Whether the section opens the help page of the typed command: its line, then what it is for.
+    table:      bool            // Whether the rows are the arguments of the typed command, set in columns under a rule.
 }
 
 impl Section

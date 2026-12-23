@@ -13,9 +13,14 @@ internal const ReadingThemes = [ReadingTheme.App, .GitHub, .Newsprint, .Night, .
 
 private struct ReadingOptions
 {
+    #[CommandLine.ArgParams(help: "Width of the text.")]
     width: ReadingWidth
+
+    #[CommandLine.ArgParams(help: "Look of the document.")]
     theme: ReadingTheme
-    zoom:  u32
+
+    #[CommandLine.ArgParams(help: "Zoom, in whole percent.")]
+    zoom: u32
 }
 
 impl ZoomButton
@@ -55,7 +60,7 @@ impl ZoomButton
 
     mtd describeReadingCommands(entries: *Viewer.LensEntries)
     {
-        entries.addArgumentCommand(ConfigureReading, appStrings().cmd_Options, .Options, func|zoom = me|(args) { zoom.applyReadingOptions(args) }, list: false, argumentHelp: "Use --width (Narrow, Medium, Wide or Fluid), --theme (App, GitHub, Newsprint, Night, Pixyll or Whitey), or --zoom with a whole percentage.")
+        entries.addArgumentCommand(ConfigureReading, appStrings().cmd_Options, .Options, func|zoom = me|(args) { zoom.applyReadingOptions(args) }, list: false, argumentHelp: "Use --width (Narrow, Medium, Wide or Fluid), --theme (App, GitHub, Newsprint, Night, Pixyll or Whitey), or --zoom with a whole percentage.", argumentType: ReadingOptions)
         if entries.query.isEmpty() and entries.prefix == .None
         {
             return

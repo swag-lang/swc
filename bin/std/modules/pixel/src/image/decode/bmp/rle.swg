@@ -29,11 +29,8 @@ func decodeRle8(result: *Image, src, last: [*] const u8, palette: [*] const u8, 
 
         if count
         {
-            let runBytes = cast(u64, count) * 3
-            if runBytes > rowEnd - offset
-            {
-                fail InvalidFormatError{"invalid source buffer"}
-            }
+            // Some encoders pad the last run of a row, which must not reach the next row.
+            let visible = Math.min(cast(u64, count), (rowEnd - offset) / 3)
 
             if value >= paletteCount
             {
@@ -41,21 +38,21 @@ func decodeRle8(result: *Image, src, last: [*] const u8, palette: [*] const u8, 
             }
 
             let dst = pixels + offset
-            if count < 4
+            if visible < 4
             {
                 let color = colors[value]
-                for i in count
+                for i in visible
                 {
-                    writePackedBgr(dst + cast(u64, i) * 3, color)
+                    writePackedBgr(dst + i * 3, color)
                 }
             }
             else
             {
                 let entry = palette + cast(u64, value) * paletteEntrySize
-                PackedPixel.fillBgr24Row(entry, dst, count)
+                PackedPixel.fillBgr24Row(entry, dst, visible)
             }
 
-            offset += runBytes
+            offset += visible * 3
             continue
         }
 
@@ -75,7 +72,7 @@ func decodeRle8(result: *Image, src, last: [*] const u8, palette: [*] const u8, 
             let dy         = p[1]
             if horizontal > rowEnd - offset or dy > height - y
             {
-                fail InvalidFormatError{"invalid source buffer"}
+                fail InvalidFormatError{"BMP run-length offset leaves the image"}
             }
 
             let vertical = cast(u64, dy) * stride
@@ -88,29 +85,26 @@ func decodeRle8(result: *Image, src, last: [*] const u8, palette: [*] const u8, 
             let absoluteCount = cast(u32, value)
             let padding       = absoluteCount & 1
             try checkBuffer(p, last, absoluteCount + padding)
-            let runBytes = cast(u64, absoluteCount) * 3
-            if runBytes > rowEnd - offset
-            {
-                fail InvalidFormatError{"invalid source buffer"}
-            }
-
             if paletteCount < 256 and not palette8RowFits(p, absoluteCount, paletteCount)
             {
                 fail InvalidFormatError{"BMP RLE8 index exceeds its palette"}
             }
 
-            let dst = pixels + offset
-            decodePalette8Row(p, dst, absoluteCount, colors)
+            let visible = Math.min(cast(u64, absoluteCount), (rowEnd - offset) / 3)
+            if visible
+            {
+                decodePalette8Row(p, pixels + offset, visible, colors)
+            }
 
             p      += absoluteCount + padding
-            offset += runBytes
+            offset += visible * 3
         }
     }
 
     // The compressed bitmap is not complete until its explicit end marker is present.
     if p >= commandEnd or p[0] != 0 or p[1] != FILL_RLE_ENDOFBITMAP
     {
-        fail InvalidFormatError{"invalid source buffer"}
+        fail InvalidFormatError{"BMP run-length data ends before its end marker"}
     }
 }
 
@@ -157,11 +151,8 @@ func decodeRle4(result: *Image, src, last: [*] const u8, palette: [*] const u8, 
 
         if count
         {
-            let runBytes = cast(u64, count) * 3
-            if runBytes > rowEnd - offset
-            {
-                fail InvalidFormatError{"invalid source buffer"}
-            }
+            // Some encoders pad the last run of a row, which must not reach the next row.
+            let visible = Math.min(cast(u64, count), (rowEnd - offset) / 3)
 
             if rle4Index(value, 0) >= paletteCount or
                (count > 1 and rle4Index(value, 1) >= paletteCount)
@@ -170,9 +161,8 @@ func decodeRle4(result: *Image, src, last: [*] const u8, palette: [*] const u8, 
             }
 
             let dst = pixels + offset
-            fillPalettePair(dst, count, pairs[value])
-
-            offset += runBytes
+            fillPalettePair(dst, visible, pairs[value])
+            offset += visible * 3
             continue
         }
 
@@ -192,7 +182,7 @@ func decodeRle4(result: *Image, src, last: [*] const u8, palette: [*] const u8, 
             let dy         = p[1]
             if horizontal > rowEnd - offset or dy > height - y
             {
-                fail InvalidFormatError{"invalid source buffer"}
+                fail InvalidFormatError{"BMP run-length offset leaves the image"}
             }
 
             let vertical = cast(u64, dy) * stride
@@ -206,28 +196,22 @@ func decodeRle4(result: *Image, src, last: [*] const u8, palette: [*] const u8, 
             let byteCount  = (pixelCount + 1) / 2
             let padding    = byteCount & 1
             try checkBuffer(p, last, byteCount + padding)
-            let runBytes = cast(u64, pixelCount) * 3
-            if runBytes > rowEnd - offset
-            {
-                fail InvalidFormatError{"invalid source buffer"}
-            }
-
             if paletteCount < 16 and not palette4RowFits(p, pixelCount, paletteCount)
             {
                 fail InvalidFormatError{"BMP RLE4 index exceeds its palette"}
             }
 
-            let dst = pixels + offset
-            decodePalette4Row(p, dst, pixelCount, colors, cast([*] const u64, ref pairs[0]))
+            let visible = Math.min(cast(u64, pixelCount), (rowEnd - offset) / 3)
+            decodePalette4Row(p, pixels + offset, visible, colors, cast([*] const u64, ref pairs[0]))
 
             p      += byteCount + padding
-            offset += runBytes
+            offset += visible * 3
         }
     }
 
     // The compressed bitmap is not complete until its explicit end marker is present.
     if p >= commandEnd or p[0] != 0 or p[1] != FILL_RLE_ENDOFBITMAP
     {
-        fail InvalidFormatError{"invalid source buffer"}
+        fail InvalidFormatError{"BMP run-length data ends before its end marker"}
     }
 }

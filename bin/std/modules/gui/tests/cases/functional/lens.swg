@@ -867,7 +867,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 }
 
 // Typed after `>`, the stable name of a command makes the query a command line: its arguments are
-// read as tokens, the argument help stands under it, and Enter runs it through the MCP route.
+// read as tokens, its help stands under it, and Enter runs it through the MCP route.
 #test
 {
     var received: Array!{String}
@@ -882,11 +882,16 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     lens.open(">test.open")
     let line = unwrap lens.results.sections[0]
     Swag.require(lens.results.sections.count == 1)
-    Swag.require(line.label == strings().lens_CommandLine and line.invocation)
+    Swag.require(line.page and line.invocation)
     Swag.require(Utf8.contains(line.note, "Open a document in this window.") and Utf8.contains(line.note, "Use the absolute document path"))
     Swag.require(line.entries.count == 1 and line.entries[0].title == "Open Document")
     Swag.require(line.entries[0].disabled and line.entries[0].detail == strings().lens_NeedsArguments)
+    
+    // The help page opens on the command, then says what it is for and why it cannot run yet.
+    Swag.require(lens.rows.count == 2 and lens.rows[0].entry == 0)
     Swag.require(lens.rows[1].entry == Lens.NoteRow and lens.rows[1].height > 0)
+    let lines = lens.noteLines(line)
+    Swag.require(lines[lines.count - 1].reason and lines[lines.count - 1].text == strings().lens_NeedsArguments)
 
     // A quoted path stays one token; Enter closes the lens and queues the command.
     lens.setQuery(">test.open \"/tmp/my file.txt\" --read-only")
@@ -1012,7 +1017,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     // Typed by name, the command becomes a command line with its argument help.
     lens.setQuery(">test.view.zoom --zoom 150")
     let line = unwrap lens.results.sections[0]
-    Swag.require(line.label == strings().lens_CommandLine and Utf8.contains(line.note, "Use --zoom"))
+    Swag.require(line.page and Utf8.contains(line.note, "Use --zoom"))
     Swag.require(not line.entries[0].disabled and line.entries[0].arguments.count == 2)
     lens.runChosen()
     Swag.require(zoom == 150 and not lens.isOpen())
@@ -1078,9 +1083,13 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     // With its name alone, the line offers every option, each with what it takes.
     lens.open(">test.settings.set ")
     let options = unwrap lens.results.sections[1]
-    Swag.require(options.label == strings().lens_Options and options.entries.count == 4)
-    Swag.require(options.entries[2].title == "--render.volumetricFog" and options.entries[2].detail == "true|false")
-    Swag.require(options.entries[3].detail == "Low|High")
+    Swag.require(options.table and options.entries.count == 4)
+    Swag.require(options.entries[2].title == "--render.volumetricFog" and options.entries[2].detail == "true | false")
+    Swag.require(options.entries[3].detail == "Low | High")
+
+    // The table says what each option does, so the sentence on all of them is left out.
+    Swag.require(options.entries[0].about == "Whether the grid shows.")
+    Swag.require(not Utf8.contains(lens.results.sections[0]!.note, "--"))
 
     // A typed part that starts no option narrows the options, scattered letters included; the line
     // names no option yet, so the keys stand on the first one, which Enter writes into the line.
@@ -1091,20 +1100,26 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     lens.runChosen()
     Swag.require(lens.isOpen() and lens.query() == ">test.settings.set --render.volumetricFog ")
 
-    // After a bool or an enum option, its values.
+    // Under a bool or an enum option being typed, its values.
     let values = unwrap lens.results.sections[1]
-    Swag.require(values.label == strings().lens_Values and
-                 values.entries.count == 2 and
-                 values.entries[0].title == "true")
+    Swag.require(values.entries.count == 6 and values.entries[2].title == "--render.volumetricFog")
+    Swag.require(values.entries[3].argument == .Value and
+                 values.entries[3].title == "true" and
+                 values.entries[4].title == "false")
     lens.setQuery(">test.settings.set --render.fogQuality h")
     Swag.require(lens.chosenEntry()!.title == "High")
     lens.runChosen()
     Swag.require(owner.adopted == 1 and owner.settings.render.fogQuality == .High and not lens.isOpen())
 
-    // The options given already are not offered again.
-    lens.open(">test.settings.set --render.volumetricFog true ")
+    // An option that waits for its value holds the others back.
+    lens.open(">test.settings.set --render.fogQuality ")
+    Swag.require(lens.chosenEntry()!.title == "Low")
+
+    // The options given already show their value and cannot be chosen again.
+    lens.setQuery(">test.settings.set --render.volumetricFog true ")
     let rest = unwrap lens.results.sections[1]
-    Swag.require(rest.entries.count == 3)
+    Swag.require(rest.entries.count == 4 and rest.entries[2].argument == .Given)
+    Swag.require(rest.entries[2].detail == "true" and rest.entries[2].disabled and not rest.entries[0].disabled)
     lens.runChosen()
     Swag.require(owner.adopted == 2 and
                  owner.settings.render.volumetricFog and
@@ -1151,6 +1166,12 @@ struct LensSortArguments
     delay:      u32
     mode:       LensSortMode
     title:      String
+}
+
+struct LensListArguments
+{
+    title: String
+    paths: Array!{String}
 }
 
 enum LensSortMode
@@ -1221,6 +1242,14 @@ enum LensSortMode
     let ambiguous = read(["--d"])
     Swag.require(ambiguous.problem == "--d" and ambiguous.tokens[0] == "--d")
 
+    // A list takes every word up to the next option.
+    var list: Array!{String}
+    list.add(String.from("--paths"))
+    list.add(String.from("a"))
+    list.add(String.from("b"))
+    let listed = Lens.ArgumentResolution.resolve(list.toSlice(), #typeof(LensListArguments))
+    Swag.require(listed.tokens.count == 3 and listed.tokens[2] == "b" and listed.hint == "[title]")
+
     // A canonical line stays as it is, and a word nothing takes is kept.
     Swag.require(read(["--column=2", "--descending=true"]).tokens[1] == "--descending=true")
     Swag.require(read(["--column=2", "stray"]).tokens[1] == "--title=stray")
@@ -1278,7 +1307,7 @@ enum LensSortMode
     lens.setQuery(">settings set grid")
     let line = unwrap lens.chosenEntry()
     Swag.require(not line.disabled)
-    Swag.require(Utf8.contains(lens.results.sections[0]!.note, "test.settings.set --gridVisible=true\n[render.globalIllumination] [render.volumetricFog] [render.fogQuality:Low|High]"))
+    Swag.require(line.signature == "[render.globalIllumination] [render.volumetricFog] [render.fogQuality]")
     Swag.require(lens.completeCommandLine() and lens.query() == ">test.settings.set --gridVisible=true")
     Swag.require(lens.completeCommandLine() and Utf8.startsWith(lens.query(), ">test.settings.set --gridVisible=true --render."))
 }
@@ -1313,4 +1342,27 @@ enum LensSortMode
     Swag.require(names.count == 3 and names[0] == "test.view.zoom")
     let report = Lens.HandleReport.audit(CommandLine.argumentViews(names.toSlice()).toSlice())
     Swag.require(report[0].handle == "zoom" and report[2].handle == "reset")
+}
+
+// `>` is a console: a part of a stable name finds its command and `Tab` writes the whole name,
+// while a plain search reads titles alone.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 560)
+    let lens = lensSetup(ref host)
+    lens.open(">lens.sa")
+    Swag.require(lens.chosenEntry()!.commandId() == LensSave)
+    Swag.require(lens.completeCommandLine())
+    Swag.require(Latin1.trim(lens.query()) == Format.toString(">%", LensSave))
+    Swag.require(lens.chosenEntry()!.commandId() == LensSave)
+
+    lens.setQuery("test")
+    for section in lens.results.sections
+    {
+        for ref entry in section!.entries
+        {
+            Swag.require(entry.commandId() != LensSave)
+        }
+    }
 }

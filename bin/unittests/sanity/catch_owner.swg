@@ -218,3 +218,46 @@ func returnIndependentJoinedText(secondBranch: bool)->string
     }
     return selected.text
 }
+
+struct CatchOwnerError
+{
+    code: s32
+}
+
+func failWithCode(value: s32) fail
+{
+    fail CatchOwnerError{code: value}
+}
+
+// The handler runs after the capture, so its views read the error that was just captured.
+func readCaptureInHandler()->s32
+{
+    var error: Swag.Error
+    catch failWithCode(4) into error
+    {
+        if error.value() is CatchOwnerError as captured
+        {
+            return captured.code
+        }
+    }
+
+    return 0
+}
+
+func readOldCaptureInHandler()->s32
+{
+    var error: Swag.Error
+    catch failWithCode(4) into error
+    let old = error.value()
+    catch failWithCode(5) into error     // swc-expected-error {{sanity_err_borrow_invalidated}}
+    {
+        return old == null ? 1 : 2
+    }
+
+    return 0
+}
+
+#test
+{
+    Swag.require(readCaptureInHandler() == 4)
+}

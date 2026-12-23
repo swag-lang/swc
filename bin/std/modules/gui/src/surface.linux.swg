@@ -473,24 +473,6 @@ impl Surface
         .sendResizeEvent(next.width, next.height)
     }
 
-    // Enables placement above ordinary windows, subject to the window manager's policy.
-    mtd setTopMost(enabled = true)
-    {
-        if enabled
-        {
-            .flags.add(.TopMost)
-        }
-        else
-        {
-            .flags.remove(.TopMost)
-        }
-
-        .applyNativeSurfaceFlags()
-    }
-
-    // Reports the requested topmost state.
-    mtd const isTopMost()->bool => .topMost
-
     // Raises this surface within its current native stacking group.
     mtd bringToFront()
     {

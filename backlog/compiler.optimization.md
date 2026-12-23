@@ -1159,8 +1159,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   Setting `cfg.backend.math.*` in `module.swg` is overridden by `-bc release`. `Prism.SoftGpu`
   keeps determinism only through `Swag.mulAdd`, bit-level NaN tests and a guard test
   (`det.compiler.swg`); one missed product-plus-sum changes a rendered pixel.
-- Next: decide whether a module may pin the floating-point policy it needs, and document the
-  Release defaults in the language reference.
+- State: `#global #[Swag.StrictFloat]` withdraws every permission for the functions of one file, and
+  `Swag.fusedMulAdd` fuses where the source says so. A module still has no single switch.
+- Next: decide whether a module may pin the floating-point policy it needs, move `Prism.SoftGpu` to
+  `Swag.StrictFloat`, and document the Release defaults in the language reference.
 - Done when: a module can build with unfused arithmetic or the reference states exactly what
   Release does.
 - Related: std.softgpu.007
@@ -1190,3 +1192,27 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `import/polygon.swg`, which exist for this reason only.
 - Done when: both forms above compile to direct stores and the importers keep their speed without
   the field-by-field writes.
+
+### compiler.optimization.181 — Keep the frame in registers when a conditional chooses between two structs
+
+- Evidence: `up ? Pair{x, 1} : Pair{-x, 2}`, inlined in a caller, joins the two temporaries by address:
+  each branch leaves a frame pointer in `rax` and the block after reads through it. Every later local
+  of the function then stays on the stack, dead stores included: `ternary` in the example keeps 0x60 bytes of
+  frame, and choosing each field in its own conditional leaves none. `sinLarge32` in
+  `bin/runtime/math.single.swg` went from 47 to 20 cycles when its conditional was rewritten that way.
+
+  ```swag
+  struct Pair { a, b: f64 }
+  #[Swag.Inline]
+  func pick(x: f64, up: bool)->Pair => up ? Pair{x, 1} : Pair{-x, 2}
+  #[Swag.NoInline]
+  func ternary(x: f64, up: bool)->f64
+  {
+      let p = pick(x, up)
+      let y = p.a * p.a + p.b
+      return y * p.a + y
+  }
+  ```
+- Next: build both branches in one shared temporary, or let the frame promotion follow a pointer joined
+  from known frame addresses.
+- Done when: the example compiles without a stack frame.

@@ -261,3 +261,11 @@ using Core, Gui, Viewers
     discard catch Docx.HeaderFooterReader.parse("<w:document><w:p/></w:document>") into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
+
+// The ruler of a header takes the default tab stop of the document.
+#test
+{
+    var styles: Docx.StyleCatalog
+    let header = expect Docx.HeaderFooterReader.parseWithStyles("""<w:hdr><w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="2000"/></w:tabs></w:pPr><w:r><w:t>A</w:t><w:tab/><w:t>B</w:t></w:r></w:p></w:hdr>""", ref styles, 1000)
+    Swag.require(Utf8.contains(header.html, "tab-size:50.00pt;"), header.html)
+}

@@ -14,6 +14,7 @@ private const BookmarkRenameCommand  = "scope.text.bookmark.rename"
 
 private struct RenameBookmarkOptions
 {
+    #[CommandLine.ArgParams(help: "Number of the bookmark, from 1.")]
     bookmark: u64
 }
 
@@ -1966,7 +1967,8 @@ impl Panel
                                    },
                                    disabled: .bookmarks.isEmpty(),
                                    list: false,
-                                   argumentHelp: "Use --bookmark with the one-based number of the bookmark to rename.")
+                                   argumentHelp: "Use --bookmark with the one-based number of the bookmark to rename.",
+                                   argumentType: RenameBookmarkOptions)
         for bookmark, index in .bookmarks
         {
             let name        = bookmark.label

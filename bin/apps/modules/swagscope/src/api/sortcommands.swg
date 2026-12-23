@@ -3,9 +3,13 @@
 
 using Core, Gui
 
-private struct SortOptions
+// Named values a command that sorts by a column reads.
+struct SortOptions
 {
-    column:     u32
+    #[CommandLine.ArgParams(help: "Number of the column, from 1.")]
+    column: u32
+
+    #[CommandLine.ArgParams(help: "Sort from the largest to the smallest. Without it, the order of a sorted column is reversed.")]
     descending: bool
 }
 

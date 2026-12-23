@@ -213,6 +213,7 @@ struct ViewerWindow
     privacyTimer:            maybe *Timer
     fileWatchTimer:          maybe *Timer
     readingState:            ViewerReadingState
+    linkHistory:             Viewer.History!{LinkVisit}     // Documents left by following links.
     applyingReadingRestore:  bool
     reloading:               bool
     currentFile:             String

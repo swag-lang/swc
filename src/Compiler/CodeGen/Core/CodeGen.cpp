@@ -720,6 +720,9 @@ Result CodeGen::exec(SymbolFunction& symbolFunc, AstNodeRef root)
                 backendBuildCfg.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
         }
 
+        if (attributes.strictFloat)
+            backendBuildCfg.math = {};
+
         builder_->setBackendBuildCfg(backendBuildCfg);
         builder_->setFlags(builderFlags);
         builder_->setCurrentDebugSourceCodeRef(SourceCodeRef::invalid());

@@ -3,6 +3,24 @@
 
 using Core, Gui, Pixel
 
+enum ArrowHead
+{
+    Triangle
+    Stealth
+    Diamond
+    Oval
+    Open
+}
+
+// One paragraph of a text whose paragraphs differ in size, alignment or face.
+struct WorksheetParagraph
+{
+    text:       RichString
+    fontName:   String
+    size:       f32
+    horizontal: StringHorzAlignment
+}
+
 struct WorksheetShape
 {
     text:        RichString
@@ -27,15 +45,23 @@ struct WorksheetShape
     segment:     bool     // A straight line from `ends[0]` to `ends[1]`, in fractions of the box.
     ends:        [2] Math.Vector2
     arrows:      [2] f32     // The width of the arrow head at each end, or 0 for a bare end.
+    heads:       [2] ArrowHead
+    headLengths: [2] f32         // The length of each head, or 0 for the usual one.
+    dashes:      Array!{f32}     // Marks and gaps of the stroke, in line widths.
+    roundDashes: bool
+    bitmap:      ShapeBitmap     // A picture or pattern over the fill.
+    paragraphs:  Array!{WorksheetParagraph}     // Replaces `text` while painting when its paragraphs differ.
+    turn:        f32             // The rotation of the text inside its box, in degrees.
     horizontal:  StringHorzAlignment
     vertical:    StringVertAlignment
     link:        String
     outline:     Pptx.ShapeGeometry     // The paths of any other preset or custom outline, in pixels of `outlineSize`.
     outlineSize: Math.Vector2
 
-    present:  bool
-    limited:  bool     // Part of the drawing is left out or approximated.
-    textRuns: u32
+    present:   bool
+    isPicture: bool     // The drawing is a picture, and its bitmap fills the frame.
+    limited:   bool     // Part of the drawing is left out or approximated.
+    textRuns:  u32
 }
 
 // Reads the corners of a CSS polygon such as `50% 0,100% 100%,0 100%` as fractions of the box.
@@ -132,6 +158,27 @@ func shapeHexColor(source: string)->u32
     return drawingHexColor(source)
 }
 
+// The marks and gaps of a preset dash, in line widths, as Excel and Calc draw them.
+private func presetDashes(name: string)->Array!{f32}
+{
+    var result: #returntype
+    switch name
+    {
+    case "dash":          result = [4, 3]
+    case "dot":           result = [1, 3]
+    case "sysDash":       result = [3, 1]
+    case "sysDot":        result = [1, 1]
+    case "dashDot":       result = [4, 3, 1, 3]
+    case "lgDash":        result = [8, 3]
+    case "lgDashDot":     result = [8, 3, 1, 3]
+    case "lgDashDotDot":  result = [8, 3, 1, 3, 1, 3]
+    case "sysDashDot":    result = [3, 1, 1, 1]
+    case "sysDashDotDot": result = [3, 1, 1, 1, 1, 1]
+    }
+
+    return result
+}
+
 func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links: [..] const Package.Relationship)->WorksheetShape
 {
     var result: #returntype
@@ -144,12 +191,12 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
     }
 
     result.readOutline(ref shape)
-    result.round     = shape.round
-    result.ellipse   = shape.ellipse
-    result.fill      = shapeHexColor(shape.fill)
-    result.line      = shapeHexColor(shape.line)
-    result.lineWidth = shape.lineWidth
-    result.rotation  = shape.rotation
+    result.readPaint(source, ref shape, theme)
+    result.round    = shape.round
+    result.ellipse  = shape.ellipse
+    result.fill     = shapeHexColor(shape.fill)
+    result.line     = shapeHexColor(shape.line)
+    result.rotation = shape.rotation
     if shape.hasOffset and shape.hasExtent
     {
         result.savedBounds = shape.bounds
@@ -172,14 +219,19 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
     }
 
     var scan             = Package.Scanner.create(source)
-    var token:     Package.Token
-    var run:       RichStyle
-    var paragraph: RichStyle
+    var token:      Package.Token
+    var run:        RichStyle
+    var paragraph:  RichStyle
     var insideBody       = false
     var insideText       = false
     var insideProperties = false
     var haveSize         = false
     var haveAlignment    = false
+    var paragraphs: Array!{WorksheetParagraph}
+    var runFace:    String
+    var runSize          = 0.0_f32
+    var sizeScale        = 1.0_f32
+    let baseAlignment    = result.horizontal
     while scan.next(ref token)
     {
         if token.kind == .Start
@@ -196,15 +248,19 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
             else if not insideBody and token.isElement("spPr") and not token.empty
             {
                 var paint = readDrawingPaint(ref scan, theme)
-                if paint.fill or paint.noFill
+                if result.bitmap.wanted() and (not paint.fill or not result.bitmap.pattern.isEmpty())
+                {
+                    // The bitmap replaces the fill of the shape's style.
+                    result.fill = 0
+                }
+                else if paint.fill or paint.noFill
                 {
                     result.fill = paint.fill
                 }
 
                 if paint.line or paint.noLine
                 {
-                    result.line      = paint.line
-                    result.lineWidth = paint.lineWidth
+                    result.line = paint.line
                 }
 
                 result.gradient = #move paint.gradient
@@ -215,15 +271,48 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
             }
             else if insideBody and token.isElement("bodyPr")
             {
+                switch token.attribute("vert") orelse "horz"
+                {
+                case "horz":           break
+                case "vert", "eaVert": result.turn = 90
+                case "vert270":        result.turn = 270
+                default:               result.limited = true
+                }
+
                 result.wrap = token.attribute("wrap") != "none"
             }
-            else if insideBody and token.isElement("pPr") and not haveAlignment
+            else if insideBody and token.isElement("normAutofit")
+            {
+                let scale = catch StrConv.toU32(token.attribute("fontScale") orelse "") orelse 100_000
+                sizeScale = cast(f32, Math.clamp(scale, 10_000, 100_000)) / 100_000
+            }
+            else if insideBody and token.isElement("pPr")
             {
                 if let alignment = token.attribute("algn")
                 {
-                    result.horizontal = alignment == "ctr" ? .Center : alignment == "r" ? .Right : .Left
-                    haveAlignment     = true
+                    let side: StringHorzAlignment = alignment == "ctr" ? .Center : alignment == "r" ? .Right : .Left
+                    result.limited = result.limited or alignment == "just" or alignment == "dist"
+                    if not haveAlignment
+                    {
+                        result.horizontal = side
+                        haveAlignment     = true
+                    }
+
+                    if not paragraphs.isEmpty()
+                    {
+                        paragraphs[paragraphs.count - 1].horizontal = side
+                    }
                 }
+            }
+            else if insideBody and token.isElement("buChar") and not paragraphs.isEmpty()
+            {
+                let mark = Format.toString("% ", token.attribute("char") orelse "•")
+                result.text.append(mark)
+                paragraphs[paragraphs.count - 1].text.append(mark)
+            }
+            else if insideBody and (token.isElement("buAutoNum") or token.isElement("buBlip"))
+            {
+                result.limited = true
             }
             else if insideBody and token.isElement("p")
             {
@@ -234,13 +323,34 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
 
                 paragraph = {}
                 run       = paragraph
+                runSize   = 0
+                runFace.clear()
+                paragraphs.add(WorksheetParagraph{horizontal: baseAlignment})
             }
             else if insideBody and token.isElement("r")
             {
-                run = paragraph
+                run     = paragraph
+                runSize = 0
+                runFace.clear()
             }
-            else if insideBody and (token.isElement("rPr") or token.isElement("defRPr"))
+            else if insideBody and (token.isElement("rPr") or token.isElement("defRPr") or token.isElement("endParaRPr"))
             {
+                if let size = token.attribute("sz")
+                {
+                    runSize = cast(f32, catch StrConv.toU32(size) orelse 0) / 100
+                }
+
+                if token.isElement("endParaRPr")
+                {
+                    // The size of the paragraph mark holds the height of an empty line.
+                    if not paragraphs.isEmpty() and paragraphs[paragraphs.count - 1].text.isEmpty()
+                    {
+                        paragraphs[paragraphs.count - 1].size = runSize
+                    }
+
+                    continue
+                }
+
                 insideProperties = not token.empty
                 if let bold = token.attribute("b")
                 {
@@ -275,9 +385,13 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                     }
                 }
             }
-            else if insideProperties and token.isElement("latin") and result.fontName.isEmpty()
+            else if insideProperties and token.isElement("latin")
             {
-                result.fontName = style.fontFamily(token.attribute("typeface") orelse "")
+                runFace = style.fontFamily(token.attribute("typeface") orelse "")
+                if result.fontName.isEmpty()
+                {
+                    result.fontName = runFace
+                }
             }
             else if insideProperties and token.isElement("solidFill") and not token.empty
             {
@@ -298,6 +412,10 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
             else if insideBody and token.isElement("br")
             {
                 result.text.append("\n")
+                if not paragraphs.isEmpty()
+                {
+                    paragraphs[paragraphs.count - 1].text.append("\n")
+                }
             }
         }
         else if token.kind == .End
@@ -324,7 +442,41 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
         {
             result.text.append(token.text, run)
             result.textRuns += 1
+            if not paragraphs.isEmpty()
+            {
+                let item = ref paragraphs[paragraphs.count - 1]
+                if item.text.text.count == 0 or item.size == 0
+                {
+                    item.size     = runSize
+                    item.fontName = runFace
+                }
+                else if runSize and
+                        Latin1.trim(token.text).count and
+                        (runSize != item.size or runFace != item.fontName)
+                {
+                    // One paragraph takes the size and the face of its first run.
+                    result.limited = true
+                }
+
+                item.text.append(token.text, run)
+            }
         }
+    }
+
+    result.size *= sizeScale
+    var mixed = false
+    for ref item in paragraphs
+    {
+        item.size = item.size ? item.size * sizeScale : result.size
+        mixed     = mixed or
+                    item.size != result.size or
+                    item.horizontal != result.horizontal or
+                    (not item.fontName.isEmpty() and item.fontName != result.fontName)
+    }
+
+    if mixed
+    {
+        result.paragraphs = #move paragraphs
     }
 
     if result.fontName.isEmpty()
@@ -336,7 +488,8 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                      not result.gradient.stops.isEmpty() or
                      result.line != 0 or
                      not result.text.isEmpty() or
-                     not result.equation.isEmpty()
+                     not result.equation.isEmpty() or
+                     result.bitmap.wanted()
     result.mirror(shape.flipHorizontal, shape.flipVertical)
     return result
 }
@@ -346,10 +499,7 @@ impl WorksheetShape
     // Keeps the paths of an outline that a rectangle, a rounded rectangle or an ellipse does not draw.
     private mtd readOutline(shape: *const Pptx.SlideShape)
     {
-        // A stroke keeps its color when its pattern is left out, and a picture fill leaves the shape empty.
-        .limited = shape.lineStyle != "solid" or
-                   not shape.blipId.isEmpty() or
-                   (shape.omissions & Pptx.SlideOmission.Paint) != 0
+        .limited     = (shape.omissions & Pptx.SlideOmission.Paint) != 0
         .outlineSize = {shape.bounds.width, shape.bounds.height}
         if shape.connector or shape.lineShape
         {
@@ -367,8 +517,6 @@ impl WorksheetShape
             }
 
             .outline.paths.add(#move path)
-            let head = Math.max(shape.lineWidth * 3, 6)
-            .arrows  = [shape.lineHead ? head : 0, shape.lineTail ? head : 0]
             .limited = .limited or
                        (shape.connector and
                         not shape.connectorLine and
@@ -379,7 +527,7 @@ impl WorksheetShape
 
         let boxed = shape.geometryKind == "rect" or
                     shape.geometryKind == "ellipse" or
-                    shape.geometryKind == "roundRect"
+                    (shape.geometryKind == "roundRect" and shape.adjustments.isEmpty())
         if boxed or (shape.geometryKind.isEmpty() and shape.customOutline.isEmpty())
         {
             return
@@ -405,11 +553,159 @@ impl WorksheetShape
         }
     }
 
+    // Reads the stroke, the heads and the bitmap of the drawing, and notes the effects that are left out.
+    private mtd readPaint(source: string, shape: *const Pptx.SlideShape, theme: *const Package.OfficeTheme)
+    {
+        // The size of a head in line widths.
+        func reach(value: maybe string)->f32
+        {
+            let size = value orelse "med"
+            return size == "sm" ? 2 : size == "lg" ? 5 : 3
+        }
+
+        .isPicture = shape.picture
+        .lineWidth = Math.clamp(shape.lineWidth, 0.25, 48)
+        if not shape.blipId.isEmpty()
+        {
+            .bitmap.link   = shape.blipId
+            .bitmap.crop   = shape.blipCrop
+            .bitmap.inset  = shape.fillRect
+            .bitmap.alpha  = shape.blipAlpha
+            .bitmap.tiled  = shape.blipTile
+            .bitmap.offset = shape.tileOffset
+            .bitmap.scale  = shape.tileScale
+            .bitmap.mirror = shape.tileFlip
+            .bitmap.align  = shape.tileAlign
+        }
+
+        var scan      = Package.Scanner.create(source)
+        var token: Package.Token
+        var heads: [2] Math.Vector2
+        var inside    = false
+        var inBlip    = false
+        var inLine    = false
+        var inEffects = false
+        while scan.next(ref token)
+        {
+            if token.isElement("spPr")
+            {
+                inside = token.kind == .Start and not token.empty
+            }
+            else if token.isElement("txBody") or token.isElement("style")
+            {
+                break
+            }
+            else if token.isElement("ln") and inside
+            {
+                inLine = token.kind == .Start and not token.empty
+                if token.kind == .Start
+                {
+                    if let width = token.attribute("w")
+                    {
+                        .lineWidth = Math.clamp(cast(f32, catch StrConv.toU32(width) orelse 9525) / 9525, 0.25, 48)
+                    }
+
+                    .roundDashes = token.attribute("cap") == "rnd"
+                    .limited     = .limited or (token.attribute("cmpd") orelse "sng") != "sng"
+                }
+            }
+            else if token.isElement("blip")
+            {
+                inBlip = token.kind == .Start and not token.empty
+            }
+            else if token.isElement("effectLst")
+            {
+                inEffects = token.kind == .Start and not token.empty
+            }
+            else if token.kind != .Start
+            {
+                continue
+            }
+            else if inEffects or token.isElement("effectDag") or token.isElement("grpFill")
+            {
+                .limited = true
+            }
+            else if token.isElement("bevelT") or
+                    token.isElement("bevelB") or
+                    (token.isElement("sp3d") and token.attribute("extrusionH") != null)
+            {
+                .limited = true
+            }
+            else if inBlip
+            {
+                .limited = .limited or
+                           token.isElement("duotone") or
+                           token.isElement("grayscl") or
+                           token.isElement("biLevel") or
+                           token.isElement("clrChange") or
+                           (token.isElement("lum") and not token.attributes.isEmpty())
+            }
+            else if inside and not inLine and token.isElement("pattFill") and not token.empty
+            {
+                .bitmap = readPatternFill(ref scan, theme, token.attribute("prst") orelse "pct50")
+            }
+            else if not inLine
+            {
+                continue
+            }
+            else if token.isElement("prstDash")
+            {
+                .dashes = presetDashes(token.attribute("val") orelse "")
+            }
+            else if token.isElement("ds")
+            {
+                let mark = catch StrConv.toU32(token.attribute("d") orelse "") orelse 100_000
+                let gap  = catch StrConv.toU32(token.attribute("sp") orelse "") orelse 100_000
+                if .dashes.count < 32
+                {
+                    .dashes.add(Math.clamp(cast(f32, mark) / 100_000, 0.05, 1000))
+                    .dashes.add(Math.clamp(cast(f32, gap) / 100_000, 0.05, 1000))
+                }
+            }
+            else if token.isElement("gradFill") or token.isElement("pattFill")
+            {
+                .limited = true
+            }
+            else if token.isElement("headEnd") or token.isElement("tailEnd")
+            {
+                let end  = token.isElement("tailEnd") ? 1_u64 : 0
+                let kind = token.attribute("type") orelse "none"
+                if kind != "none"
+                {
+                    heads[end]  = {reach(token.attribute("w")), reach(token.attribute("len"))}
+                    .heads[end] = kind == "stealth" ? .Stealth :
+                                  kind == "diamond" ? .Diamond :
+                                  kind == "oval" ? .Oval :
+                                  kind == "arrow" ? .Open :
+                                  .Triangle
+                }
+            }
+        }
+
+        if .roundDashes
+        {
+            // A round cap reaches half a line width past each end of its mark.
+            for index in .dashes.count
+            {
+                .dashes[index] = (index & 1) == 0 ? Math.max(.dashes[index] - 1, 0.05) : .dashes[index] + 1
+            }
+        }
+
+        // Heads keep a readable size on a thin line.
+        let unit = Math.max(.lineWidth, 2)
+        for head, index in heads
+        {
+            .arrows[index]      = head.x * unit
+            .headLengths[index] = head.y * unit
+        }
+    }
+
     // Reflects the drawing inside its box, before its rotation. Text keeps its reading direction.
     mtd mirror(horizontal, vertical: bool)
     {
         for direction in 2 where direction ? vertical : horizontal
         {
+            .bitmap.flipped[direction] = not .bitmap.flipped[direction]
             .outline.flip(.outlineSize.x, .outlineSize.y, horizontal: not direction)
             if direction
             {
@@ -444,7 +740,8 @@ impl WorksheetShape
     mtd const readingBytes()->u64
     {
         return #sizeof(WorksheetShape) + 2 * (.text.text.count + .fontName.count + .link.count + .textRuns * #sizeof(RichSpan)) + .corners.count * #sizeof(Math.Vector2) +
-               .outlineBytes() + .gradient.stops.count * #sizeof(GradientStop) + .equation.retainedBytes()
+               .outlineBytes() + .gradient.stops.count * #sizeof(GradientStop) + .equation.retainedBytes() +
+               .paragraphs.count * (#sizeof(WorksheetParagraph) + #sizeof(RichSpan)) + 2 * (.paragraphs.isEmpty() ? 0 : .text.text.count)
     }
 
     private mtd const outlineBytes()->u64
@@ -519,6 +816,88 @@ impl WorksheetShape
         return rect.contains(Math.Point{rect.horzCenter() + x * cos + y * sin, rect.vertCenter() - x * sin + y * cos})
     }
 
+    private mtd const strokePen(zoom: f32)->Pen
+    {
+        var pen = Pen.createSolid(Color.fromArgb(.line), Math.max(.lineWidth * zoom, 0.5))
+        pen.begCapStyle = .roundDashes ? .Round : .None
+        pen.endCapStyle = pen.begCapStyle
+        if not .dashes.isEmpty()
+        {
+            pen.dashStyle = .Pattern
+            pen.pattern   = .dashes
+            if .roundDashes
+            {
+                pen.dashBegCapStyle = .Round
+                pen.dashEndCapStyle = .Round
+            }
+        }
+
+        return pen
+    }
+
+    // Draws a head whose tip points along `along`, and returns how much of the stroke it replaces.
+    private mtd const paintHead(painter: *Painter, tip, along: Math.Vector2, index: u64, zoom: f32)->f32
+    {
+        let ink   = Brush.createSolid(Color.fromArgb(.line))
+        let half  = .arrows[index] * zoom / 2
+        let depth = (.headLengths[index] ? .headLengths[index] : .arrows[index]) * zoom
+        func place(tip, along: Math.Vector2, back, side: f32)->Math.Vector2 => {tip.x - along.x * back - along.y * side, tip.y - along.y * back + along.x * side}
+
+        switch .heads[index]
+        {
+        case .Triangle:
+            var head = [tip, place(tip, along, depth, half), place(tip, along, depth, -half)]
+            painter.fillPolygon(head[until head.count], ink)
+            return depth * 0.8
+
+        case .Stealth:
+            var path: LinePath
+            for corner, at in [tip, place(tip, along, depth, half), place(tip, along, depth * 0.6, 0), place(tip, along, depth, -half)]
+            {
+                if at
+                {
+                    path.lineTo(corner.x, corner.y)
+                }
+                else
+                {
+                    path.start(corner.x, corner.y)
+                }
+            }
+
+            path.close()
+            painter.fillPath(ref path, ink)
+            return depth * 0.5
+
+        case .Diamond:
+            var head = [place(tip, along, -depth / 2, 0), place(tip, along, 0, half), place(tip, along, depth / 2, 0), place(tip, along, 0, -half)]
+            painter.fillPolygon(head[until head.count], ink)
+            return 0
+
+        case .Oval:
+            painter.pushTransform()
+            let pivot = painter.transform().transformPoint(tip)
+            painter.rotateTransform(Math.Angle.fromRadians(Math.atan2(along.y, along.x)), pivot.x, pivot.y)
+            painter.fillEllipse(tip.x, tip.y, depth / 2, half, ink)
+            painter.popTransform()
+            return 0
+
+        case .Open:
+            let width = Math.max(.lineWidth * zoom, 0.5)
+            var pen   = Pen.createSolid(Color.fromArgb(.line), width)
+            pen.begCapStyle = .None
+            pen.endCapStyle = .None
+            var path: LinePath
+            let inner = place(tip, along, width * 0.6, 0)
+            let first = place(tip, along, depth, half)
+            let last  = place(tip, along, depth, -half)
+            path.start(first.x, first.y)
+            path.lineTo(inner.x, inner.y)
+            path.lineTo(last.x, last.y)
+            painter.drawPath(ref path, pen)
+            return width
+        }
+    }
+
     private mtd const paintSegment(painter: *Painter, rect: Math.Rectangle, zoom: f32)
     {
         let ink = Color.fromArgb(.line)
@@ -553,20 +932,46 @@ impl WorksheetShape
             stroke[index] = {tip.x - along.x * depth * 0.7, tip.y - along.y * depth * 0.7}
         }
 
-        painter.drawLine(stroke[0].x, stroke[0].y, stroke[1].x, stroke[1].y, ink, Math.max(.lineWidth, 0.5))
+        painter.drawLine(stroke[0].x, stroke[0].y, stroke[1].x, stroke[1].y, ink, Math.max(.lineWidth * zoom, 0.5))
     }
 
-    private mtd const paintOutline(painter: *Painter, rect: Math.Rectangle, zoom: f32)
+    private mtd const inkBrush(rect: Math.Rectangle)->Brush => .gradient.stops.isEmpty() ? Brush.createSolid(Color.fromArgb(.fill)) : .gradient.brush(rect)
+
+    private mtd const paintOutline(painter: *Painter, rect: Math.Rectangle, zoom: f32, texture: Texture)
     {
         let scale = .outlineScale(rect)
         for ref path in .outline.paths
         {
+            // The stroke stops inside each head, whose tip stays on the saved end.
+            let stroked = path.stroked and .line != 0 and .lineWidth > 0
+            var cuts: [2] Math.Vector2
+            for width, index in .arrows where width > 0 and stroked
+            {
+                let end = path.strokeEnd(index != 0)
+                if not end.open
+                {
+                    continue
+                }
+
+                let tip    = Math.Vector2{rect.x + end.at.x * scale.x, rect.y + end.at.y * scale.y}
+                let deltaX = tip.x - rect.x - end.from.x * scale.x
+                let deltaY = tip.y - rect.y - end.from.y * scale.y
+                let length = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
+                if length > 0
+                {
+                    let along = Math.Vector2{deltaX / length, deltaY / length}
+                    let cut   = Math.min(.paintHead(painter, tip, along, index, zoom), length)
+                    cuts[index] = {-along.x * cut, -along.y * cut}
+                }
+            }
+
             var contours: LinePathList
             var contour:  maybe *LinePath
-            for ref command in path.commands
+            for ref command, at in path.commands
             {
-                let x = rect.x + command.target.x * scale.x
-                let y = rect.y + command.target.y * scale.y
+                let last = at + 1 == path.commands.count
+                let x    = rect.x + command.target.x * scale.x + (at ? 0 : cuts[0].x) + (last ? cuts[1].x : 0)
+                let y    = rect.y + command.target.y * scale.y + (at ? 0 : cuts[0].y) + (last ? cuts[1].y : 0)
                 if command.kind == .Move
                 {
                     contour = contours.newPath()
@@ -595,10 +1000,18 @@ impl WorksheetShape
                 }
             }
 
-            if path.fill != .None and (.fill or not .gradient.stops.isEmpty())
+            if path.fill != .None and (.fill or not .gradient.stops.isEmpty() or .bitmap.shown)
             {
-                let ink = .gradient.stops.isEmpty() ? Brush.createSolid(Color.fromArgb(.fill)) : .gradient.brush(rect)
-                painter.fillPath(ref contours, ink, .EvenOdd)
+                if .fill or not .gradient.stops.isEmpty()
+                {
+                    painter.fillPath(ref contours, .inkBrush(rect), .EvenOdd)
+                }
+
+                if .bitmap.shown
+                {
+                    painter.fillPath(ref contours, .bitmap.brush(texture, rect), .EvenOdd)
+                }
+
                 if path.fill != .Normal
                 {
                     // A shaded face of a solid preset mixes black or white into the same fill.
@@ -608,37 +1021,9 @@ impl WorksheetShape
                 }
             }
 
-            if not path.stroked or not .line or .lineWidth <= 0
+            if stroked
             {
-                continue
-            }
-
-            let ink = Color.fromArgb(.line)
-            painter.drawPath(ref contours, Pen.createSolid(ink, .lineWidth))
-            for width, index in .arrows where width > 0
-            {
-                let end = path.strokeEnd(index != 0)
-                if not end.open
-                {
-                    continue
-                }
-
-                let tip    = Math.Vector2{rect.x + end.at.x * scale.x, rect.y + end.at.y * scale.y}
-                let deltaX = tip.x - rect.x - end.from.x * scale.x
-                let deltaY = tip.y - rect.y - end.from.y * scale.y
-                let length = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
-                if length <= 0
-                {
-                    continue
-                }
-
-                let along = Math.Vector2{deltaX / length, deltaY / length}
-                let depth = width * zoom
-                let foot  = Math.Vector2{tip.x - along.x * depth, tip.y - along.y * depth}
-                var head  = [tip,
-                             Math.Vector2{foot.x - along.y * depth / 2, foot.y + along.x * depth / 2},
-                             Math.Vector2{foot.x + along.y * depth / 2, foot.y - along.x * depth / 2}]
-                painter.fillPolygon(head[until head.count], Brush.createSolid(ink))
+                painter.drawPath(ref contours, .strokePen(zoom))
             }
         }
     }
@@ -652,13 +1037,15 @@ impl WorksheetShape
                 .textArea.height * rect.height}
     }
 
-    mtd paint(painter: *Painter, bounds: Math.Rectangle, theme: *Theme, zoom = 1.0_f32)
+    mtd paint(painter: *Painter, bounds: Math.Rectangle, theme: *Theme, zoom = 1.0_f32, texture = Texture{})
     {
         let rect = bounds
         if .rotation
         {
             let pivot = painter.transform().transformPoint(Math.Vector2{rect.horzCenter(), rect.vertCenter()})
-            painter.pushClippingRect(.visualBounds(rect))
+            let reach = .line ? .lineWidth * zoom : 0
+            let clip  = .visualBounds(rect)
+            painter.pushClippingRect({clip.x - reach, clip.y - reach, clip.width + 2 * reach, clip.height + 2 * reach})
             painter.pushTransform()
             painter.rotateTransform(Math.Angle.fromDegrees(.rotation), pivot.x, pivot.y)
         }
@@ -680,7 +1067,7 @@ impl WorksheetShape
 
         if not .outline.paths.isEmpty()
         {
-            .paintOutline(painter, rect, zoom)
+            .paintOutline(painter, rect, zoom, texture)
             .paintText(painter, rect, theme, zoom)
             return
         }
@@ -705,9 +1092,9 @@ impl WorksheetShape
         }
 
         let radius = Math.min(rect.width, rect.height) / 6
-        if .fill or not .gradient.stops.isEmpty()
+        for layer in 2 where layer ? .bitmap.shown : .fill != 0 or not .gradient.stops.isEmpty()
         {
-            let ink = .gradient.stops.isEmpty() ? Brush.createSolid(Color.fromArgb(.fill)) : .gradient.brush(rect)
+            let ink = layer ? .bitmap.brush(texture, rect) : .inkBrush(rect)
             if not .corners.isEmpty()
             {
                 painter.fillPath(ref outline, ink)
@@ -728,22 +1115,22 @@ impl WorksheetShape
 
         if .line and .lineWidth > 0
         {
-            let ink = Color.fromArgb(.line)
+            let pen = .strokePen(zoom)
             if not .corners.isEmpty()
             {
-                painter.drawPath(ref outline, ink, .lineWidth)
+                painter.drawPath(ref outline, pen)
             }
             else if .ellipse
             {
-                painter.drawEllipse(rect.horzCenter(), rect.vertCenter(), rect.width / 2, rect.height / 2, ink, .lineWidth)
+                painter.drawEllipse(rect.horzCenter(), rect.vertCenter(), rect.width / 2, rect.height / 2, pen)
             }
             else if .round
             {
-                painter.drawRoundRect(rect, radius, radius, ink, .lineWidth)
+                painter.drawRoundRect(rect, radius, radius, pen)
             }
             else
             {
-                painter.drawRect(rect, ink, .lineWidth)
+                painter.drawRect(rect, pen)
             }
         }
 
@@ -752,7 +1139,25 @@ impl WorksheetShape
 
     private mtd paintText(painter: *Painter, bounds: Math.Rectangle, theme: *Theme, zoom: f32)
     {
-        let rect = .textBounds(bounds)
+        var rect = .textBounds(bounds)
+        if .turn
+        {
+            // The text lies along the other side of its box.
+            let pivot = painter.transform().transformPoint(Math.Vector2{rect.horzCenter(), rect.vertCenter()})
+            painter.pushTransform()
+            painter.rotateTransform(Math.Angle.fromDegrees(.turn), pivot.x, pivot.y)
+            rect = {rect.horzCenter() - rect.height / 2, rect.vertCenter() - rect.width / 2, rect.height, rect.width}
+        }
+
+        defer
+        {
+            if .turn
+            {
+                painter.popTransform()
+            }
+        }
+
+        let turned = .rotation != 0 or .turn != 0
         if .text.isEmpty()
         {
             if not .equation.isEmpty()
@@ -760,7 +1165,7 @@ impl WorksheetShape
                 var box = rect
                 box.applyPadding(.inset * zoom)
                 let size = Math.clamp(.size, 1, 160) * 4 / 3 * zoom
-                .equation.paint(painter, box, theme, size, Color.fromArgb(.color), clip: not .rotation)
+                .equation.paint(painter, box, theme, size, Color.fromArgb(.color), clip: not turned)
             }
 
             return
@@ -779,7 +1184,7 @@ impl WorksheetShape
         format.horzAlignment = .horizontal
         format.vertAlignment = .vertical
         format.flags         = .wrap ? .WordWrap : .Default
-        if not .rotation and .wrap
+        if not turned and .wrap
         {
             format.flags |= .Clip
         }
@@ -812,13 +1217,71 @@ impl WorksheetShape
                 }
             }
 
-            format.flags = .rotation or not .wrap ? .Default : .Clip
+            format.flags = turned or not .wrap ? .Default : .Clip
         }
 
         let box = Math.Rectangle{rect.x + left, rect.y + top, rect.width - left - right, rect.height - top - bottom}
-        if not box.isEmpty()
+        if not .paragraphs.isEmpty()
+        {
+            .paintParagraphs(painter, box, theme, zoom, format)
+        }
+        else if not box.isEmpty()
         {
             painter.drawRichString(box, ref .text, format, forceCompute: true)
+        }
+    }
+
+    // Stacks paragraphs that each have their own size, face and alignment.
+    private mtd paintParagraphs(painter: *Painter, box: Math.Rectangle, theme: *Theme, zoom: f32, base: RichStringFormat)
+    {
+        if box.isEmpty()
+        {
+            return
+        }
+
+        var formats: Array!{RichStringFormat}
+        var heights: Array!{f32}
+        var total = 0.0_f32
+        for ref item in .paragraphs
+        {
+            var font = CellFont{size: Math.clamp(item.size, 1, 160)}
+            font.resolveFamily(item.fontName.isEmpty() ? .fontName : item.fontName)
+            var format = base
+            format.font          = cellRunFamily(ref font, theme, zoom)
+            format.horzAlignment = item.horizontal
+            format.vertAlignment = .Top
+            format.flags         = .wrap ? .WordWrap : .Default
+            var height = format.font.regular!.height
+            if not item.text.isEmpty()
+            {
+                item.text.compute()
+                Painter.computeLayout({0, 0, box.width, 16384}, ref item.text, format)
+                height = Math.max(item.text.boundRect.height, height)
+            }
+
+            formats.add(format)
+            heights.add(height)
+            total += height
+        }
+
+        var top = box.y
+        if .vertical == .Center
+        {
+            top += (box.height - total) / 2
+        }
+        else if .vertical == .Bottom
+        {
+            top += box.height - total
+        }
+
+        for ref item, index in .paragraphs
+        {
+            if not item.text.isEmpty()
+            {
+                painter.drawRichString({box.x, top, box.width, heights[index]}, ref item.text, formats[index], forceCompute: true)
+            }
+
+            top += heights[index]
         }
     }
 }

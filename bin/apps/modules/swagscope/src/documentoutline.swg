@@ -21,8 +21,9 @@ private var g_DocumentOutlineStrings: DocumentOutlineStrings
 const OutlineToggleId       = "scope.outline.toggle"
 const OutlineHeadingCommand = "scope.outline.goToHeading"
 
-private struct OutlineHeadingOptions
+struct OutlineHeadingOptions
 {
+    #[CommandLine.ArgParams(help: "Target of the heading, as the outline lists it.")]
     target: u64
 }
 
@@ -80,6 +81,7 @@ struct DocumentOutline
     headings:     Array!{DocumentHeading}
     sigSelected:  SigArray!{func||(*Wnd, u64)}
     sigPublished: SigArray!{func||(*DocumentOutline)}     // Emitted after the headings listed changed.
+    sigRead:      SigArray!{func||(*DocumentOutline)}     // Emitted once the headings of a file were read, even when it has none.
 }
 
 impl DocumentOutline
@@ -669,6 +671,7 @@ impl IWnd for DocumentOutline
         .failure = .load.finish(ref headings)
         .loaded  = true
         .publish(headings.toSlice())
+        .sigRead.call(me)
     }
 
     mtd impl onNotifyEvent(evt: *NotifyEvent)

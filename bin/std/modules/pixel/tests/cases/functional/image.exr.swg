@@ -687,6 +687,50 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     }
 }
 
+// Zeros left in an offset table by an interrupted writer are replaced by the positions of the chunks.
+#test
+{
+    const Samples: [15] u16 = [0x3C00, 0x4000, 0x4200, 0x4400, 0x4500,
+                               0x4600, 0x4700, 0x4800, 0x4900, 0x4A00,
+                               0x4B00, 0x4C00, 0x4D00, 0x4E00, 0x4F00]
+    const MipUp: [3] ExrFixtureLevel = [{3, 2, 1, 1}, {2, 1, 2, 2}, {1, 1, 3, 3}]
+    var tableOffset: u64
+    var tiled = exrTiledFixture(5, 3, 3, 2, Samples, mode: 0x11, tableOffset: ref tableOffset, lowerLevels: MipUp).moveToArray()
+    let start = Math.readLittleEndian!{u64}(tiled.storage() + tableOffset)
+    Memory.clear(tiled.storage() + tableOffset, start - tableOffset)
+    let image = expect Image.decode("zero-table.exr", tiled.toSlice())
+    assertImage(image, 5, 3, .GrayF16)
+    Swag.require(Memory.compare(ref Samples[0], image.pixels.storage(), Samples.count * 2) == 0)
+
+    // A missing chunk leaves a hole that decoding still refuses.
+    tiled.resize(start + 8)
+    requireError(try Image.decode("zero-table.exr", tiled.toSlice()), Errors.InvalidFormatError)
+
+    // The first entry of a scanline table points right after the table.
+    var source = Image.create(2, 40, .RGBF16)
+    source.fill(Color.fromRgb(255, 0, 0))
+    var encoded = (expect source.encode("table.exr")).moveToArray()
+    let intact  = expect Image.decode("table.exr", encoded.toSlice())
+    var table   = 0_u64
+    for offset in 8 until encoded.count - 8
+    {
+        let first = Math.readLittleEndian!{u64}(encoded.storage() + offset)
+        if first > offset and
+           first - offset <= 40 * 8 and
+           (first - offset) % 8 == 0 and
+           Math.readLittleEndian!{u32}(encoded.storage() + first) == 0
+        {
+            table = offset
+            break
+        }
+    }
+
+    Swag.require(table != 0)
+    Memory.clear(encoded.storage() + table, Math.readLittleEndian!{u64}(encoded.storage() + table) - table)
+    let rebuilt = expect Image.decode("table.exr", encoded.toSlice())
+    Swag.require(Memory.compare(intact.pixels.storage(), rebuilt.pixels.storage(), intact.byteCount) == 0)
+}
+
 // Invalid mode and rounding values are rejected independently of the tile payload.
 #test
 {

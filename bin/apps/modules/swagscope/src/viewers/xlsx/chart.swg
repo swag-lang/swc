@@ -38,6 +38,8 @@ struct WorksheetChartSeries
     secondary:      bool
     labelPlace:     u8
     labelFormat:    NumberFormat
+    labelLook:      ChartLabelLook
+    hiddenLabels:   Array!{u32}     // The points whose own label is deleted.
     smooth:         bool
 }
 
@@ -48,6 +50,10 @@ const ChartKindArea    = 4_u32
 const ChartKindScatter = 8_u32
 const ChartKindPie     = 16_u32
 const ChartKindOther   = 32_u32
+
+// Parts of a drawn series that are left out, in the same set of bits.
+const ChartPartTrendline = 64_u32
+const ChartPartErrorBars = 128_u32
 
 private func chartGroupKind(token: *const Package.Token)->u32
 {
@@ -306,11 +312,13 @@ struct WorksheetChart
     stack:                    ChartStack
     calcScale:                bool           // Calc leaves an automatic axis a margin of 5 percent of the data span beyond the data.
     callouts:                 Array!{ChartCallout}     // Lines and text frames Calc floats over the chart.
-    shiftedCategories:        bool           // Calc puts the points of a line chart at the centers of their category slots, as columns sit.
+    shiftedCategories:        bool           // The points of a line chart sit at the centers of their category slots, as columns do.
     secondaryStack:           ChartStack     // Stacking of a column group on the secondary axes, which clusters on its own.
     omittedKinds:             u32            // The ChartKind bits of the groups with series this chart cannot draw.
     pivot:                    bool
     plotFill:                 u32
+    plotGradient:             ChartGradient
+    backgroundGradient:       ChartGradient
     pie:                      PieKind
     pieRotation:              u32
     depthAngle:               f32 = 30
@@ -572,6 +580,11 @@ func readDrawingPaint(scan: *Package.Scanner, theme: *const Package.OfficeTheme)
                     depth += 1
                 }
             }
+            else if depth == 1 and not token.empty and token.isElement("pattFill")
+            {
+                let bitmap = readPatternFill(scan, theme, token.attribute("prst") orelse "pct50")
+                style.fill = patternShade(bitmap.pattern, bitmap.ink, bitmap.paper)
+            }
             else if depth == 1 and not token.empty and token.isElement("gradFill")
             {
                 style.gradient = readChartGradient(scan, theme)
@@ -658,6 +671,10 @@ private struct ChartReferences
     pieLabels:      PieLabels
     labelPlace:     u8
     labelFormat:    String
+    labelLook:      ChartLabelLook
+    hiddenLabels:   Array!{u32}
+    trendline:      bool
+    errorBars:      bool
     smooth:         bool
 }
 
@@ -720,6 +737,88 @@ private func readChartMarker(scan: *Package.Scanner, theme: *const Package.Offic
     return mark
 }
 
+// Moves past the children of the element that was just opened.
+private func skipChartElement(scan: *Package.Scanner)
+{
+    var depth = 1_u32
+    var token: Package.Token
+    while depth and scan.next(ref token)
+    {
+        if token.kind == .End
+        {
+            depth -= 1
+        }
+        else if token.kind == .Start and not token.empty
+        {
+            depth += 1
+        }
+    }
+}
+
+// Reads the labels of a series that is not a pie. The look of a label never touches the look of its series.
+private func readChartLabels(scan: *Package.Scanner, theme: *const Package.OfficeTheme, result: *ChartReferences)
+{
+    var inPoint = false
+    var point   = 0_u32
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .End and token.isElement("dLbls")
+        {
+            break
+        }
+
+        if token.isElement("dLbl")
+        {
+            inPoint = token.kind == .Start and not token.empty
+        }
+        else if token.kind != .Start
+        {
+            continue
+        }
+        else if inPoint
+        {
+            if token.isElement("idx")
+            {
+                point = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
+            }
+            else if token.isElement("delete") and
+                    token.attribute("val") != "0" and
+                    result.hiddenLabels.count < MaxChartPoints
+            {
+                result.hiddenLabels.add(point)
+            }
+        }
+        else if token.isElement("extLst")
+        {
+            if not token.empty
+            {
+                skipChartElement(scan)
+            }
+        }
+        else if result.labelLook.read(scan, ref token, theme)
+        {
+            continue
+        }
+        else if token.isElement("showVal")
+        {
+            result.labels = (token.attribute("val") orelse "1") != "0"
+        }
+        else if token.isElement("numFmt")
+        {
+            let linked = token.attribute("sourceLinked") orelse "0"
+            if linked != "1" and linked != "true"
+            {
+                result.labelFormat = token.attribute("formatCode") orelse ""
+            }
+        }
+        else if token.isElement("dLblPos")
+        {
+            result.labelPlace = chartLabelPlace(token.attribute("val") orelse "")
+        }
+    }
+}
+
 private func readChartSeries(scan: *Package.Scanner, theme: *const Package.OfficeTheme, pie: bool)->ChartReferences
 {
     var result: ChartReferences
@@ -766,32 +865,26 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
         }
         else if pie and token.isElement("dLbls") and not token.empty
         {
-            result.pieLabels = readPieLabels(scan)
+            result.pieLabels = readPieLabels(scan, theme)
+        }
+        else if token.isElement("dLbls") and not token.empty
+        {
+            readChartLabels(scan, theme, ref result)
+        }
+        else if (token.isElement("trendline") or token.isElement("errBars") or token.isElement("extLst")) and not token.empty
+        {
+            result.trendline = result.trendline or token.isElement("trendline")
+            result.errorBars = result.errorBars or token.isElement("errBars")
+            skipChartElement(scan)
         }
         else if pie and token.isElement("explosion")
         {
             result.explosion = Math.min(100, catch StrConv.toU32(token.attribute("val") orelse "") orelse 0)
         }
-        else if token.isElement("showVal")
-        {
-            result.labels = (token.attribute("val") orelse "1") != "0"
-        }
         else if token.isElement("smooth")
         {
             let value = token.attribute("val") orelse "1"
             result.smooth = value != "0" and value != "false"
-        }
-        else if not pie and token.isElement("numFmt")
-        {
-            let linked = token.attribute("sourceLinked") orelse "0"
-            if linked != "1" and linked != "true"
-            {
-                result.labelFormat = token.attribute("formatCode") orelse ""
-            }
-        }
-        else if token.isElement("dLblPos")
-        {
-            result.labelPlace = chartLabelPlace(token.attribute("val") orelse "")
         }
         else if token.isElement("spPr") and not token.empty
         {
@@ -888,6 +981,9 @@ impl WorksheetChart
     {
         var entry = WorksheetChartSeries{labels: references.labels, asLine: asLine, labelPlace: references.labelPlace, smooth: references.smooth}
         entry.labelFormat.code = references.labelFormat
+        entry.labelLook        = references.labelLook
+        entry.hiddenLabels     = #move references.hiddenLabels
+        .omittedKinds          |= (references.trendline ? ChartPartTrendline : 0) | (references.errorBars ? ChartPartErrorBars : 0)
         let themeIndex = references.themeIndex == Swag.U64.Max ? .series.count : references.themeIndex
         entry.pointColors = #move references.pointColors
         if .pie != .None
@@ -941,7 +1037,13 @@ impl WorksheetChart
         }
         else if .columns or .horizontal or .area
         {
-            entry.color = references.paintStyle.fill
+            entry.color    = references.paintStyle.fill
+            entry.gradient = #move references.paintStyle.gradient
+            if not entry.gradient.stops.isEmpty()
+            {
+                entry.color = entry.gradient.stops[0].color.argb
+            }
+
             if (.stack != .None or .area) and not references.paintStyle.noLine
             {
                 entry.outline      = references.paintStyle.line
@@ -1189,7 +1291,7 @@ impl WorksheetChart
                 }
                 else if pie and token.isElement("dLbls") and not token.empty
                 {
-                    result.pieLabels = readPieLabels(ref scan)
+                    result.pieLabels = readPieLabels(ref scan, theme)
                 }
                 else if token.isElement("scatterChart") and not token.empty and result.series.isEmpty()
                 {
@@ -1402,6 +1504,11 @@ impl WorksheetChart
                         result.axisFormat.code = code
                     }
                 }
+                else if valueAxis and not secondaryAxis and token.isElement("crossBetween")
+                {
+                    // The points of a line sit at the centers of their category slots, or on the ticks.
+                    result.shiftedCategories = result.line and not result.area and token.attribute("val") == "between"
+                }
                 else if valueAxis and token.isElement("tickLblPos")
                 {
                     let hidden = token.attribute("val") == "none"
@@ -1428,14 +1535,17 @@ impl WorksheetChart
                         token.isElement("spPr") and
                         not token.empty
                 {
-                    result.plotFill = readDrawingPaint(ref scan, theme).fill
+                    var paint = readDrawingPaint(ref scan, theme)
+                    result.plotFill     = paint.fill
+                    result.plotGradient = #move paint.gradient
                 }
                 else if afterChart and token.isElement("spPr") and not token.empty
                 {
-                    let paint = readDrawingPaint(ref scan, theme)
-                    afterChart         = false
-                    result.transparent = paint.noFill
-                    result.background  = paint.fill
+                    var paint = readDrawingPaint(ref scan, theme)
+                    afterChart                = false
+                    result.transparent        = paint.noFill
+                    result.background         = paint.fill
+                    result.backgroundGradient = #move paint.gradient
                     if paint.line
                     {
                         result.frame      = paint.line
@@ -1699,8 +1809,21 @@ impl WorksheetChart
             names += chartKindName(kind)
         }
 
-        let text = Format.toString(texts().ui_ChartGroupsOmitted, names)
-        let z    = .zoom
+        var text = names.isEmpty() ? String{} : Format.toString(texts().ui_ChartGroupsOmitted, names)
+        names.clear()
+        for part in [ChartPartTrendline, ChartPartErrorBars] where (.omittedKinds & part) != 0
+        {
+            names += names.isEmpty() ? "" : ", "
+            names += part == ChartPartTrendline ? texts().ui_ChartTrendlines : texts().ui_ChartErrorBars
+        }
+
+        if not names.isEmpty()
+        {
+            text += text.isEmpty() ? "" : " · "
+            text += Format.toString(texts().ui_ChartPartsOmitted, names)
+        }
+
+        let z = .zoom
         painter.pushClippingRect(outer)
         painter.drawString(outer.x + 8 * z, font.opticalLineTop(outer.y + 10 * z), text, font, Color.fromArgb(0xFF8A8A8A))
         painter.popClippingRect()
@@ -1728,6 +1851,11 @@ impl WorksheetChart
         if not .transparent
         {
             painter.fillRect(bounds, Color.fromArgb(.background ? .background : 0xFFFFFFFF_u32))
+            if not .backgroundGradient.stops.isEmpty()
+            {
+                painter.fillRect(bounds, .backgroundGradient.brush(bounds))
+            }
+
             if .frame
             {
                 painter.drawRect(bounds, Color.fromArgb(.frame), .frameWidth)
@@ -1888,6 +2016,10 @@ impl WorksheetChart
         if .plotFill
         {
             painter.fillRect(plot, Color.fromArgb(.plotFill))
+        }
+        else if not .plotGradient.stops.isEmpty()
+        {
+            painter.fillRect(plot, .plotGradient.brush(plot))
         }
 
         let axis = .columns ? Color.fromArgb(0xFFA3ADC0) : border
@@ -2078,16 +2210,16 @@ impl WorksheetChart
                         let segment  = series.secondary ? secondaryStack.segment(index, value) : stack.segment(index, value)
                         let top      = plot.y + plot.height * cast(f32, ((seriesHigh - segment.end) / (seriesHigh - seriesLow)))
                         let baseline = plot.y + plot.height * cast(f32, ((seriesHigh - segment.start) / (seriesHigh - seriesLow)))
-                        let fill     = index < series.pointColors.count and series.pointColors[index] ?
-                                       Color.fromArgb(series.pointColors[index]) : color
-                        let bar = Math.Rectangle{x, Math.min(top, baseline), barWidth, Math.abs(top - baseline)}
-                        painter.fillRect(bar, fill)
+                        let authored = index < series.pointColors.count and series.pointColors[index] != 0
+                        let fill     = authored ? Color.fromArgb(series.pointColors[index]) : color
+                        let bar      = Math.Rectangle{x, Math.min(top, baseline), barWidth, Math.abs(top - baseline)}
+                        painter.fillRect(bar, authored or series.gradient.stops.isEmpty() ? Brush.createSolid(fill) : series.gradient.brush(bar))
                         if series.outline and not bar.isEmpty()
                         {
                             painter.drawRect(bar, Color.fromArgb(series.outline), series.outlineWidth)
                         }
 
-                        if series.labels
+                        if series.labels and not series.hiddenLabels.contains(cast(u32, index))
                         {
                             // A stacked segment is labelled at its center, a clustered bar above its end.
                             let place  = series.labelPlace ? series.labelPlace : stacked ? 'c'_u8 : 'o'_u8
@@ -2105,7 +2237,7 @@ impl WorksheetChart
                                 labelY = baseline + (value < 0 ? 11 * z : -11 * z)
                             }
 
-                            painter.drawStringCenter(x + barWidth * 0.5, labelY, .seriesLabel(series, value, true), labelFont, ink)
+                            series.labelLook.paint(painter, {x + barWidth * 0.5, labelY}, .seriesLabel(series, value, true), labelFont, ink, z)
                         }
 
                         continue
@@ -2130,9 +2262,9 @@ impl WorksheetChart
                     }
 
                     drawChartMarker(painter, series.curveMarker, point, color)
-                    if series.labels
+                    if series.labels and not series.hiddenLabels.contains(cast(u32, index))
                     {
-                        painter.drawStringCenter(point.x, point.y - 11 * z, .seriesLabel(series, value, false), labelFont, ink)
+                        series.labelLook.paint(painter, {point.x, point.y - 11 * z}, .seriesLabel(series, value, false), labelFont, ink, z)
                     }
 
                     previous    = point
@@ -2270,6 +2402,10 @@ impl WorksheetChart
         {
             painter.fillRect(plot, Color.fromArgb(.plotFill))
         }
+        else if not .plotGradient.stops.isEmpty()
+        {
+            painter.fillRect(plot, .plotGradient.brush(plot))
+        }
 
         let divisions = cast(u32, Math.max(Math.min(24.0, Math.round((high - low) / step)), 1.0))
         let labelY    = .valueAxisTop ? plot.y - 12 * z : plot.bottom() + 13 * z
@@ -2325,16 +2461,16 @@ impl WorksheetChart
                 let start    = cast(f32, ((segment.start - low) / (high - low)))
                 let x        = plot.x + plot.width * (.reverseValues ? 1 - end : end)
                 let baseline = plot.x + plot.width * (.reverseValues ? 1 - start : start)
-                let fill     = index < series.pointColors.count and series.pointColors[index] ?
-                               Color.fromArgb(series.pointColors[index]) : color
-                let bar = Math.Rectangle{Math.min(x, baseline), y, Math.abs(x - baseline), thickness}
-                painter.fillRect(bar, fill)
+                let authored = index < series.pointColors.count and series.pointColors[index] != 0
+                let fill     = authored ? Color.fromArgb(series.pointColors[index]) : color
+                let bar      = Math.Rectangle{Math.min(x, baseline), y, Math.abs(x - baseline), thickness}
+                painter.fillRect(bar, authored or series.gradient.stops.isEmpty() ? Brush.createSolid(fill) : series.gradient.brush(bar))
                 if series.outline and not bar.isEmpty()
                 {
                     painter.drawRect(bar, Color.fromArgb(series.outline), series.outlineWidth)
                 }
 
-                if series.labels
+                if series.labels and not series.hiddenLabels.contains(cast(u32, index))
                 {
                     let label  = .seriesLabel(series, value, true)
                     let width  = Painter.measureStringSnapped(label, labelFont)
@@ -2353,7 +2489,7 @@ impl WorksheetChart
                         labelX = x >= baseline ? baseline + 3 : baseline - width - 3
                     }
 
-                    painter.drawString(labelX, labelFont.opticalLineTop(y + thickness * 0.5), label, labelFont, ink)
+                    series.labelLook.paint(painter, {labelX + width / 2, y + thickness * 0.5}, label, labelFont, ink, z)
                 }
             }
 

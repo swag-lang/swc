@@ -37,3 +37,38 @@ func hexBytes(text: string)->Array!{u8}
 
     return result
 }
+
+// Fills `buffer` with bytes whose period is the full 256 when `factor` is odd.
+func fillBytePattern(buffer: [..] u8, factor = 37_u64, start = 11_u64)
+{
+    for index in buffer.count
+    {
+        buffer[index] = cast(u8, (index * factor + start) & 0xFF)
+    }
+}
+
+// Returns the bytes of the words of a digest, most significant first, as its specification prints them.
+func digestBytes!{W}(words: [..] const W)->Array!{u8}
+{
+    var result: #returntype
+    for word in words
+    {
+        for byte in #sizeof(W)
+        {
+            result.add(Math.byteAt(word, #sizeof(W) - 1 - byte))
+        }
+    }
+
+    return result
+}
+
+// Returns whether `value` equals `expected` through its operator, its count, and its views.
+func isExactString(value: String, expected: string)->bool
+{
+    let text = value.toString()
+    return value == expected and
+           value.count == expected.count and
+           value.toSlice().count == expected.count and
+           text.count == expected.count and
+           Memory.compare(text.buffer, expected.buffer, expected.count) == 0
+}

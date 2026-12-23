@@ -296,6 +296,7 @@ func lowerFunction(program: *Program, index: u32)
     body.builder.finish()
     let target = targetOf(program, index)
     body.builder.target.isKept    = info.attributes.flags & .NoInline != .Zero
+    body.builder.target.isOpening = body.builder.target.name == "Swag.__openContext"
     body.builder.target.isInlined = info.attributes.flags & .Inline != .Zero
     if info.attributes.flags & .StrictFloat
     {

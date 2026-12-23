@@ -170,6 +170,7 @@ struct IrFunction
     public arguments:     Array!{IrValue}     // Arguments of the calls
     public isKept:        bool                // The optimizer does not copy the code in its callers
     public isInlined:     bool                // The optimizer copies the code in its callers, unless it is really large
+    public isOpening:     bool                // It only writes memory that the program could not address before
     public isLocal:       bool                // Only the direct calls of the module run it; [[Compiler.removeUnusedFunctions]] finds it out
     public hasNewResult:  bool                // The first parameter is the address of a result that no other parameter is an address in
     public isStrictFloat: bool                // Floats round after each operation, whatever the options of the backend allow

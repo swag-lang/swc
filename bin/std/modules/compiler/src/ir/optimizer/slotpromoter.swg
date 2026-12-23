@@ -350,7 +350,7 @@ private impl SlotPromoter
         }
     }
 
-    // Splits the source of a copy as its destination is, until nothing changes.
+    // Splits the source of a copy as its destination is, and the other way round, until nothing changes.
     mtd shareScalars(function: *IrFunction)
     {
         const MaxTurns = 8
@@ -367,20 +367,12 @@ private impl SlotPromoter
                     continue
                 }
 
-                var at = .slots[target.slot].firstPiece
-                while at != NoValue
-                {
-                    let piece = .pieces[at]
-                    if piece.offset >= target.offset and piece.offset < target.offset + inst.imm
-                    {
-                        let offset = piece.offset - target.offset + source.offset
-                        if .addPiece(source.slot, cast(u32, offset), piece.type)
-                        {
-                            changed = true
-                        }
-                    }
+                changed = .shareRange(target, source, inst.imm) or changed
 
-                    at = piece.next
+                // Writing the fields of a destination in memory only to read it as a whole makes the reader wait.
+                if not .slots[source.slot].isKept
+                {
+                    changed = .shareRange(source, target, inst.imm) or changed
                 }
 
                 .checkBorders(inst.a, inst.imm)
@@ -407,6 +399,26 @@ private impl SlotPromoter
                 .checkBorders(inst.b, inst.imm)
             }
         }
+    }
+
+    // Splits `size` bytes of `into` as the ones of `from` are, and tells whether that adds a scalar.
+    mtd shareRange(from, into: SlotOrigin, size: u64)->bool
+    {
+        var changed = false
+        var at      = .slots[from.slot].firstPiece
+        while at != NoValue
+        {
+            let piece = .pieces[at]
+            if piece.offset >= from.offset and piece.offset < from.offset + size
+            {
+                let offset = piece.offset - from.offset + into.offset
+                changed = .addPiece(into.slot, cast(u32, offset), piece.type) or changed
+            }
+
+            at = piece.next
+        }
+
+        return changed
     }
 
     // Keeps the slots that a copy exchanges with memory in a way the scalars do not cover.

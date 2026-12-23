@@ -9,6 +9,8 @@ enum CopyShape: u8
     WriteBefore       // Writes to the source before the copy
     WriteAfter        // Writes to the source once the copy is read for the last time
     Private           // Writes to another stack variable, which nothing else can reach
+    Shared            // Writes to one that a function received, which the source cannot be
+    Opening           // Calls a function that only writes what the program did not know
     WriteBetween      // Writes to memory between the copy and a read
     WriteInLoop       // The same, for the read of the next turn
     CallBetween       // Calls a function between the copy and a read
@@ -19,6 +21,7 @@ enum CopyShape: u8
     Moved             // The address of the source changes after the copy
 }
 
+const ByteZeros      = [0_u8, 0, 0, 0, 0, 0, 0, 0]
 const FirstKeptShape = CopyShape.WriteBetween
 
 // Writes a function that copies the 80 bytes at its first parameter, then reads the copy at the index
@@ -88,7 +91,11 @@ func addCopyShape(module: *IrModule, shape: CopyShape)
             b.store(.I64, around, ten)
         }
 
-        b.emit(mark)
+        if shape != .Shared
+        {
+            b.emit(mark)
+        }
+
         switch shape
         {
         case .WriteBetween:
@@ -96,6 +103,14 @@ func addCopyShape(module: *IrModule, shape: CopyShape)
 
         case .CallBetween:
             discard b.call(.Call, .Void, 0, [around])
+
+        case .Shared:
+            discard b.call(.Call, .Void, 0, [b.op(.SlotAddress, .I64, other)])
+            b.emit(mark)
+            b.store(.I64, b.op(.Add, .I64, b.op(.SlotAddress, .I64, other), offset), ten)
+
+        case .Opening:
+            discard b.call(.Call, .Void, 2, [])
 
         case .Expose:
             discard b.call(.Call, .Void, 0, [place])
@@ -133,6 +148,12 @@ func addCopyShape(module: *IrModule, shape: CopyShape)
         touch.emit({op: .Return, type: .Void, dst: NoValue, a: NoValue})
         module.functions[0].isKept = true
         addCopyShape(ref module, shape)
+        var open = IrWriter.start(ref module, "open", .Void, [])
+        open.store(.I64, open.op(.GlobalAddress, .I64), open.integer(.I64, 5))
+        open.retVoid()
+        module.data.add(ByteZeros)
+        module.functions[2].isKept    = true
+        module.functions[2].isOpening = true
         let original = module
         optimizeModule(ref module)
         let check = verifyModule(ref module)

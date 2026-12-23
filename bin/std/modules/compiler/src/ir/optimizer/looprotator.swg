@@ -17,6 +17,7 @@ struct LoopRotator
         nextOf:    Array!{u32}
         stack:     Array!{u32}
         newIndex:  Array!{u32}
+        writes:    Array!{u32}     // Number of definitions of each value
         code:      Array!{IrInst}
         blocks:    Array!{IrBlock}
     }
@@ -94,6 +95,12 @@ private impl LoopRotator
     mtd rebuild(function: *IrFunction, graph: *const FlowGraph)
     {
         .placeBlocks(function)
+        reset(ref .writes, function.values.count, 0)
+        for ref inst in function.code where writesValue(inst)
+        {
+            .writes[inst.dst] += 1
+        }
+
         .code.clear()
         for ref it in .blocks
         {
@@ -102,8 +109,18 @@ private impl LoopRotator
             let isGuard = it.count != 0
             let block   = function.blocks[old]
             let first   = cast(u32, .code.count)
-            .code.add(function.code[block.first until block.first + block.count])
-            deref it = IrBlock{first, block.count}
+            for at in block.first until block.first + block.count
+            {
+                // The guard comes before everything else: a second definition of a constant would
+                // make a variable of it.
+                let inst = function.code[at]
+                if inst.op != .Const or isGuard or .guards[old] == NoValue or .writes[inst.dst] != 1
+                {
+                    .code.add(inst)
+                }
+            }
+
+            deref it = IrBlock{first, cast(u32, .code.count) - first}
 
             let last = .code.backPtr()
             if last.op == .Jump or last.op == .Branch

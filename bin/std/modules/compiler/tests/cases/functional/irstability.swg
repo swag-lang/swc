@@ -7,12 +7,7 @@ using Core
 // Optimizes `module` with `optimizer`, and returns it as text.
 private func optimizedText(optimizer: *Optimizer, module: *IrModule)->String
 {
-    optimizer.calls.build(module)
-    for function in optimizer.calls.order
-    {
-        optimizer.optimizeFunction(module, function, .Full)
-    }
-
+    optimizer.optimize(module, .Full)
     return printModule(module)
 }
 

@@ -19,6 +19,9 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -V --target-env vulkan1.3 -S frag  image-uint.frag        -o image-uint.spv
     glslangValidator -V --target-env vulkan1.3 -S frag  image-bindless.frag    -o image-bindless.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  image-storage.comp     -o image-storage.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  bitvec.comp   -o bitvec.spv
+    glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
+    glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
 
 The `image-*` fixtures exercise image instructions with small integer texels so the expected values
 are exact. [Image instruction tests](../../cases/functional/softgpu/spirv.image.swg)
@@ -35,5 +38,8 @@ The PBR test stores expected colors from an independent float64 calculation.
 
 `int64` covers 64-bit integer arithmetic, shifts, comparisons, conversions, `u64vec2` and
 64-bit buffer atomics.
+
+The `faults` fixtures run undefined operations, each alone and behind a guard. They keep their debug
+information, so a fault has its line. [Fault tests](../../cases/functional/softgpu/spirv.faults.swg)
 
 Known rejections: ray query compute shaders (capability RayQueryKHR) and mesh/task stages.

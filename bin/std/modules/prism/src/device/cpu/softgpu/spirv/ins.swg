@@ -188,4 +188,12 @@ enum Ins: u32
     // 64-bit integers, see int64.swg: `[op, sub, d, a, b, lanes, bStride]` and `[op, kind, d, p, a, b]`.
     Int64
     Atomic64
+
+    // Only in a checked program, see checks.swg. A check covers the instruction that follows it.
+    // `[op, site]`, `[op, site, index, count]`.
+    Check
+    CheckIndex
+
+    // `[op, first, words]`: a variable of a function starts without a value.
+    Unset
 }

@@ -9,6 +9,7 @@ const CpuMaxLocations = 16_u32
 // state of its description.
 struct CpuPipeline
 {
+    name:       String     // Name of the shaders in errors.
     live:       bool
     generation: u32
     slot:       u32
@@ -110,12 +111,12 @@ impl CpuDevice
     }
 
     // Parses the words of a stage into a module and finds its entry point.
-    func parseStage(words: [..] const u32, module: *SoftGpu.Spirv.Module, entry: *u32, counters: *CpuDeviceStats) fail
+    func parseStage(words: [..] const u32, module: *SoftGpu.Spirv.Module, entry: *u32, counters: *CpuDeviceStats, checked: bool) fail
     {
         var clock: Time.Stopwatch
         clock.start()
         defer counters.parseMicros += clock.elapsedMicroseconds()
-        deref module = try SoftGpu.Spirv.Module.parse(words)
+        deref module = try SoftGpu.Spirv.Module.parse(words, checked)
         for point, index in module.entryPoints
         {
             if point.name == "main"
@@ -126,6 +127,60 @@ impl CpuDevice
         }
 
         fail Errors.BadParameterError{"a shader stage has no entry point named main"}
+    }
+
+    // Fails when a shader did something undefined since the last call, with every fault it met.
+    mtd failOnFaults() fail
+    {
+        var text: String
+        for pipeline in .pipelines.live()
+        {
+            takeFaults(ref text, pipeline.name, ref pipeline.vertex)
+            takeFaults(ref text, pipeline.name, ref pipeline.fragment)
+            takeFaults(ref text, pipeline.name, ref pipeline.compiled)
+            for ref module in pipeline.vertexCopies
+            {
+                takeFaults(ref text, pipeline.name, module)
+            }
+
+            for ref module in pipeline.fragmentCopies
+            {
+                takeFaults(ref text, pipeline.name, module)
+            }
+
+            for ref module in pipeline.compiledCopies
+            {
+                takeFaults(ref text, pipeline.name, module)
+            }
+        }
+
+        if not text.isEmpty()
+        {
+            fail ShaderFaultError{Errors.mkString(text)}
+        }
+    }
+
+    // Appends the faults of `module` to `text`, one per line, and forgets them. The modules that share
+    // the work of a stage often meet the same one: a line that `text` holds is not repeated.
+    func takeFaults(text: *String, name: string, module: *SoftGpu.Spirv.Module)
+    {
+        for ref fault in module.faults()
+        {
+            let line = Format.toString("shader '%' (%): %", name, fault.stage, fault.message())
+            if text.contains(line.toString())
+            {
+                continue
+            }
+
+            if not text.isEmpty()
+            {
+                text.append("\n")
+            }
+
+            text.append(line.toString())
+        }
+
+        module.clearFaults()
     }
 
     // Reads what a stage does besides computing its outputs: whether it writes shared memory or
@@ -277,6 +332,7 @@ impl CpuDevice
         let result = .pipelines.take()
         with result
         {
+            .name            = desc.shaders.name
             .cullMode        = desc.cullMode
             .frontFace       = desc.frontFace
             .depthTest       = desc.depthTest
@@ -342,11 +398,11 @@ impl CpuDevice
 
         let result = try .makePipeline(desc)
         defer #fail .pipelines.release(result)
-        try parseStage(vertexWords, ref result.vertex, ref result.vertexEntry, ref .counters)
+        try parseStage(vertexWords, ref result.vertex, ref result.vertexEntry, ref .counters, .checkShaders)
         let vertexTraits = scanStage(vertexWords)
         result.vertexPure = not vertexTraits.stores and not vertexTraits.atomics
         result.vertexWords.add(vertexWords)
-        try parseStage(fragmentWords, ref result.fragment, ref result.fragmentEntry, ref .counters)
+        try parseStage(fragmentWords, ref result.fragment, ref result.fragmentEntry, ref .counters, .checkShaders)
         let traits = scanStage(fragmentWords)
         result.fragmentPure = not traits.stores and not traits.atomics
         result.fragmentWords.add(fragmentWords)
@@ -372,9 +428,10 @@ impl CpuDevice
 
         let result = .pipelines.take()
         defer #fail .pipelines.release(result)
+        result.name      = desc.shaders.name
         result.compute   = true
         result.pushBytes = desc.pushConstantBytes
-        try parseStage(stageWords, ref result.compiled, ref result.compiledEntry, ref .counters)
+        try parseStage(stageWords, ref result.compiled, ref result.compiledEntry, ref .counters, .checkShaders)
         result.compiledSplits = not scanStage(stageWords).atomics
         result.compiledWords.add(stageWords)
         return {.pipelines.idOf(result)}

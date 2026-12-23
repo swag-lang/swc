@@ -59,15 +59,6 @@ const Etc2Options: DecodeOptions = {transcodeTarget: .ETC2}
 #test
 {
     var state = 0x2545F491_u32
-
-    func next(state: *u32)->u32
-    {
-        deref state ^= deref state << 13
-        deref state ^= deref state >> 17
-        deref state ^= deref state << 5
-        return deref state
-    }
-
     const Limits: [2] DecodeOptions = [{transcodeTarget: .ASTC4x4, maxPixels: 1 << 16, maxFrames: 64}, {transcodeTarget: .ETC2, maxPixels: 1 << 16, maxFrames: 64}]
     var decoded, rejected: u32
     for name in ["metalparts", "rubberwood"]
@@ -79,13 +70,13 @@ const Etc2Options: DecodeOptions = {transcodeTarget: .ETC2}
             var count = bytes.count
             if trial % 8 == 7
             {
-                count = 80 + next(ref state) % cast(u32, bytes.count - 80)
+                count = 80 + nextRandom(ref state) % cast(u32, bytes.count - 80)
             }
             else
             {
-                for 1 + next(ref state) % 4
+                for 1 + nextRandom(ref state) % 4
                 {
-                    bytes[next(ref state) % cast(u32, bytes.count)] ^= cast(u8, 1 + next(ref state) % 255)
+                    bytes[nextRandom(ref state) % cast(u32, bytes.count)] ^= cast(u8, 1 + nextRandom(ref state) % 255)
                 }
             }
 

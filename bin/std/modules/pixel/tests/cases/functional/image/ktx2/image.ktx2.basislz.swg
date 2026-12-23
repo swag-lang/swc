@@ -94,14 +94,6 @@ const HelmetTextures: [5] HelmetTexture = [
 {
     var state = 0x9E3779B9_u32
 
-    func next(state: *u32)->u32
-    {
-        deref state ^= deref state << 13
-        deref state ^= deref state >> 17
-        deref state ^= deref state << 5
-        return deref state
-    }
-
     // Small limits keep a corrupted size from allocating a large image.
     const Limits: DecodeOptions = {maxPixels: 1 << 16, maxFrames: 64}
     var decoded, rejected: u32
@@ -114,13 +106,13 @@ const HelmetTextures: [5] HelmetTexture = [
             var count = bytes.count
             if trial % 8 == 7
             {
-                count = 80 + next(ref state) % cast(u32, bytes.count - 80)
+                count = 80 + nextRandom(ref state) % cast(u32, bytes.count - 80)
             }
             else
             {
-                for 1 + next(ref state) % 4
+                for 1 + nextRandom(ref state) % 4
                 {
-                    bytes[next(ref state) % cast(u32, bytes.count)] ^= cast(u8, 1 + next(ref state) % 255)
+                    bytes[nextRandom(ref state) % cast(u32, bytes.count)] ^= cast(u8, 1 + nextRandom(ref state) % 255)
                 }
             }
 

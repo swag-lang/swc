@@ -104,43 +104,6 @@ func assertEncodedPngRoundtrip(src: Image, expectedPf: PixelFormat, options: may
     Swag.require(Memory.compare(src.pixels.storage(), img.pixels.storage(), src.pixels.count) == 0)
 }
 
-func fillSolidPngImage(img: *Image, r, g, b, a: u8)
-{
-    var pix = img.pixels.storage()
-    for img.width * img.height
-    {
-        switch img.pixelFormat
-        {
-        case .BGR8:
-            pix[0] = b
-            pix[1] = g
-            pix[2] = r
-
-        case .RGB8:
-            pix[0] = r
-            pix[1] = g
-            pix[2] = b
-
-        case .BGRA8:
-            pix[0] = b
-            pix[1] = g
-            pix[2] = r
-            pix[3] = a
-
-        case .RGBA8:
-            pix[0] = r
-            pix[1] = g
-            pix[2] = b
-            pix[3] = a
-
-        default:
-            break
-        }
-
-        pix += img.bytesPerPixel
-    }
-}
-
 #test
 {
     // SIMD strides and scalar fallbacks agree for every vector/tail boundary,
@@ -2260,7 +2223,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     let path = makeTempPngPath()
     defer discard catch File.delete(path.toString())
     var src = Image.create(2, 1, .RGB8)
-    fillSolidPngImage(ref src, 1_u8, 2_u8, 3_u8, 255_u8)
+    src.fill(Color.fromRgb(1, 2, 3))
 
     var md: ImageMetadata
     md.tag   = "Editor.SourceFile"
@@ -2482,7 +2445,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     let path = makeTempPngPath()
     defer discard catch File.delete(path.toString())
     var src = Image.create(3, 2, .RGB8)
-    fillSolidPngImage(ref src, 24_u8, 48_u8, 96_u8, 255_u8)
+    src.fill(Color.fromRgb(24, 48, 96))
 
     var opts: Png.EncodeOptions
     opts.filtering        = false
@@ -2502,7 +2465,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
 #test
 {
     var src = Image.create(64, 64, .RGB8)
-    fillSolidPngImage(ref src, 24_u8, 48_u8, 96_u8, 255_u8)
+    src.fill(Color.fromRgb(24, 48, 96))
 
     let sourceChecksum = Hash.Crc64.compute(src.pixels.toSlice())
     let compressed     = expect src.encode("memory.png")

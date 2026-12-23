@@ -836,10 +836,7 @@ func checkTextureWorkers(dxgiFormat, blockBytes, width, height: u32)
     var seed = 0x2545F491_u32
     for ref value in blocks
     {
-        seed        ^= seed << 13
-        seed        ^= seed >> 17
-        seed        ^= seed << 5
-        deref value = cast(u8, seed >> 24)
+        deref value = cast(u8, nextRandom(ref seed) >> 24)
     }
 
     let fixture = ddsDxgiBlockFixture(dxgiFormat, blocks.toSlice(), width, height).toArray()

@@ -51,3 +51,20 @@ func putBigEndianWord(buffer: [*] u8, offset: u64, value: u32)
 {
     deref cast(*u32, buffer + offset) = Math.nativeToBigEndian(value)
 }
+
+// Checks that decoding `bytes` as `name` fails because they do not follow the format.
+func requireInvalidImage(name: string, bytes: [..] const u8)
+{
+    var error: Swag.Error
+    discard catch Image.decode(name, bytes) into error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+}
+
+// Steps a xorshift generator, which places reproducible corruptions.
+func nextRandom(state: *u32)->u32
+{
+    deref state ^= deref state << 13
+    deref state ^= deref state >> 17
+    deref state ^= deref state << 5
+    return deref state
+}

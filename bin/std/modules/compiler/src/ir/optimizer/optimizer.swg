@@ -165,6 +165,8 @@ internal impl Optimizer
             discard .cfg.run(function)
         }
 
+        // The numbering can leave blocks that nothing reaches.
+        discard .cfg.run(function)
         .graph.build(function)
         if .inliner.unfold(function, index, ref .graph)
         {

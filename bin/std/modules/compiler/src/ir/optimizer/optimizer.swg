@@ -161,9 +161,10 @@ internal impl Optimizer
             .separateArguments(function)
             discard .cfg.run(function)
             .numberValues(module, function)
-            discard .cfg.run(function)
         }
 
+        // The graph has no place for the blocks that a known condition leaves unreachable.
+        discard .cfg.run(function)
         .graph.build(function)
         if .inliner.unfold(function, index, ref .graph)
         {

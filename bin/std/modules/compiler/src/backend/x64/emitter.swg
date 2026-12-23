@@ -1174,7 +1174,9 @@ private impl Emitter
             .tableAt.add(start)
             for k in table.entryCount
             {
-                .asm.dword(.labels[.body.tableEntries[table.firstEntry + k]] - #wrap start)
+                let target = .labels[.body.tableEntries[table.firstEntry + k]]
+                Swag.assert(target != NoLabel)
+                .asm.dword(target - #wrap start)
             }
         }
 
@@ -1223,6 +1225,7 @@ private impl Emitter
         for jump, i in .jumps
         {
             let target = .labels[jump.block]
+            Swag.assert(target != NoLabel)
             if not jump.isShort
             {
                 .patch(jump.end, target)

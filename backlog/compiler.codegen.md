@@ -677,3 +677,50 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: find how the default value of the struct is materialized, and emit the address as plain data
   without a relocation.
 - Done when: the program runs, and a native case covers it beside a null default.
+
+### compiler.codegen.048 — Copy a five-byte struct chosen by a conditional without writing past it
+
+- Evidence: this program prints `bad` with `-bc release` and `ok` with `-bc devmode`. `known` takes five
+  bytes, the release code copies eight, and the write reaches the saved return address.
+
+  ```swag
+  struct Five { a, b, c, d, e: bool }
+  struct Holder { mask: u16, isPlain: bool, isOn: bool }
+  #[Swag.NoInline]
+  func make(on, last: bool)->Five => {on, on, on, on, on or last}
+  impl Holder
+  {
+      #[Swag.NoInline]
+      mtd const get(last: bool)->Five
+      {
+          let known = .isPlain ? Five{false, false, false, false, last} : make(.isOn, last)
+          return {
+              a: known.a or .mask & 1,
+              b: known.b or .mask & 2,
+              c: known.c or .mask & 4,
+              d: known.d or .mask & 8,
+              e: known.e or .mask & 16}
+      }
+  }
+  #main
+  {
+      var h: Holder
+      h.isOn = true
+      let r = h.get(false)
+      Swag.print(r.a and r.e ? "ok\n" : "bad\n")
+  }
+  ```
+
+- Next: find the pass that widens the copy, and check the sizes 3, 5, 6 and 7 for both arms of a
+  conditional and for a returned struct.
+- Done when: the program prints `ok` in both configurations, and a native case covers each size.
+- Related: compiler.optimization.181
+
+### compiler.codegen.049 — Keep the width of an atomic addition whose result is converted
+
+- Evidence: `func f(p: *u8, v: u8)->u64 { return Swag.atomicAdd(p, v) }` also changes the byte after `p`.
+  With the bytes 250 and 1 and `v` equal to 10, the memory becomes 4 and 2 in place of 4 and 1, in devmode
+  and in release. The same function with a `u8` result is right.
+- Next: take the width of the memory access from the pointed type, not from the type that the result is
+  converted to. Check the other atomic intrinsics and the widths 16 and 32.
+- Done when: a native case checks the bytes around the target for every atomic intrinsic and width.

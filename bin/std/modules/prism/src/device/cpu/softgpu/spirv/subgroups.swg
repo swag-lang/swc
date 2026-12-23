@@ -395,6 +395,9 @@ impl Machine
     }
 
     // Executes the subgroup operation at `pc` for the lanes that wait at it.
+    //
+    // They read each other's operand and no other lane: each has computed it in this invocation, so the
+    // decoder does not declare it with [[Prism.SoftGpu.Spirv.Decoder.shareValue]].
     mtd execSubgroups(mod: *const Module, pc: u32)
     {
         var first = 0_u32

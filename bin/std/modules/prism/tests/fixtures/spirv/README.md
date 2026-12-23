@@ -21,6 +21,11 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -V --target-env vulkan1.3 -S comp  image-storage.comp     -o image-storage.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  bitvec.comp   -o bitvec.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  lanestart.comp -o lanestart.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  lanestart-rayquery.comp -o lanestart-rayquery.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  typed-address.comp -o typed-address.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  spec-constant-typed.comp -o spec-constant-typed.spv
+    glslangValidator -V --target-env vulkan1.3 -S task  mesh-subgroups.glsl -o mesh-subgroups-task.spv
+    glslangValidator -DMESH -V --target-env vulkan1.3 -S mesh  mesh-subgroups.glsl -o mesh-subgroups-mesh.spv
     glslangValidator -V --target-env vulkan1.3 -S frag  fragment-id.frag -o fragment-id.spv
     glslangValidator -V --target-env vulkan1.3 -S geom  geometry.geom    -o geometry.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  spec-constant.comp -o spec-constant.spv
@@ -151,6 +156,13 @@ specialization. [Specialization constant tests](../../cases/functional/softgpu/s
 
 `fragment-id` writes the primitive, layer and viewport that the rasterizer gives a fragment. `geometry` is only there
 to be refused. [Fragment identifier tests](../../cases/functional/softgpu/spirv.fragmentid.swg)
+
+The `lanestart` fixtures depend on the initial state of an invocation: variables, a loop, and a ray
+query that is not started or lies outside its array.
+[Lane start tests](../../cases/functional/softgpu/spirv.lanestart.swg)
+
+The `typed-address`, `spec-constant-typed` and `mesh-subgroups` fixtures join the 8, 16 and 64-bit types
+and the subgroups to device addresses, specialization constants and the task and mesh stages.
 
 Known rejections: the vertex positions of a hit triangle (`GL_EXT_ray_tracing_position_fetch`), the
 stages of ray tracing pipelines, the task and mesh stages of SPV_NV_mesh_shader, geometry stages,

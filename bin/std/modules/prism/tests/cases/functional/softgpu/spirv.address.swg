@@ -113,3 +113,46 @@ func runAddressFault(address: u64, which: u32, result: *u32)->SoftGpu.Spirv.Modu
     Swag.require(module.faults().count == 1)
     Swag.require(module.faults()[0].message().contains("address 40000104 is not a multiple of 8"))
 }
+
+// The members of 8, 16 and 64 bits of a buffer that is reached by its address.
+#test
+{
+    func halves(low, high: u32)->u32 => (low & 0xFFFF) | (high << 16)
+
+    func members(a, b, c0, c1: u32, d: f64, e: s64, next: u64)->[20] u32
+    {
+        let dBits  = cast #bit (u64, d)
+        let eBits  = cast #bit (u64, e)
+        let matrix = [cast #bit (u64, 1.0_f64), cast #bit (u64, 2.5_f64), cast #bit (u64, 3.0_f64), cast #bit (u64, 4.0_f64)]
+        return [halves(a, b), halves(c0, c1), low(dBits), high(dBits),
+                halves(0xFFFF, 0xFFFE), halves(0xFED4, 4), 0, 0,
+                low(matrix[0]), high(matrix[0]), low(matrix[1]), high(matrix[1]),
+                low(matrix[2]), high(matrix[2]), low(matrix[3]), high(matrix[3]),
+                low(eBits), high(eBits), low(next), high(next)]
+    }
+
+    for checked in [false, true]
+    {
+        var module = checked ? loadCheckedModule("typed-address.spv") : loadModule("typed-address.spv")
+        var binds  = TestBindings{}
+        let out    = binds.addZeroBuffer(0, 0, 0, 6)
+        let root   = binds.addBuffer(0, 1, 0, members(3, 7, 0x3E00, 0x4000, 1.25, -5000000000, ShapesAddress))
+        let other  = binds.addZeroBuffer(0, 2, 0, 20)
+        binds.setAddress(root, NodesAddress)
+        binds.setAddress(other, ShapesAddress)
+        binds.setPush([low(NodesAddress), high(NodesAddress)])
+        module.runCompute(unwrap module.entry("main"), ref binds, [1, 1, 1])
+        requireNoFault(ref module)
+        let results: [6] u32 = [10, 0xFFFF_FED4, bits(3), bits(3.75), 0xFFFF_FFFE, 7]
+        for i in 6_u32
+        {
+            Swag.require(binds.word(out, i) == results[i])
+        }
+
+        let left = members(10, 10000, 0x4000, 0x3E00, 0.625, 5000000000, NodesAddress)
+        for i in 20_u32
+        {
+            Swag.require(binds.word(other, i) == left[i])
+        }
+    }
+}

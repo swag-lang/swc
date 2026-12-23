@@ -99,6 +99,9 @@ which are the only words that an invocation can read before it writes them. An i
 a result in the memory of another lane must declare it with `Decoder.shareValue`, and a pointer never
 reaches a word outside the variables. See `softgpu/spirv/lanestart.swg`.
 
+A subgroup operation has nothing to declare: it reads only the lanes that wait at the same instance of
+it, and each of them has computed its operand in this invocation.
+
 ## Undefined operations
 
 A GPU may give any result for an operation that SPIR-V leaves undefined, so a CPU picture that rests

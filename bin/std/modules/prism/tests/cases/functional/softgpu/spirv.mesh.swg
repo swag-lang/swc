@@ -208,3 +208,43 @@ func varying(varyings: [..] const u32, location, c: u32)->f32 => cast #bit (f32,
     words.insertAt(at + 4, words[at + 2])
     Swag.require(parseFailure(words.toSlice()) == "unsupported initial value of a mesh shader output")
 }
+
+// The invocations of a task or mesh workgroup form subgroups as those of a compute shader do, the last
+// one partial.
+#test
+{
+    for stage in 2
+    {
+        for checked in [false, true]
+        {
+            let name   = stage ? "mesh-subgroups-mesh.spv" : "mesh-subgroups-task.spv"
+            var module = checked ? loadCheckedModule(name) : loadModule(name)
+            var binds  = TestBindings{}
+            let out    = binds.addZeroBuffer(0, 0, 0, 48)
+            let entry  = unwrap module.entry("main")
+            if stage
+            {
+                var mesh: SoftGpu.Spirv.MeshOutputs
+                module.runMesh(entry, ref binds, {}, null, ref mesh)
+            }
+            else
+            {
+                var task: SoftGpu.Spirv.TaskOutputs
+                module.runTask(entry, ref binds, {}, ref task)
+            }
+
+            requireNoFault(ref module)
+            for i in 6_u32
+            {
+                let id     = i % 4
+                let below  = (1_u32 << id) - 1
+                let ballot = i % 2 ? 0_u32 : (i < 4 ? 5_u32 : 1)
+                let expected: [8] u32 = [id, i / 4, 2, 4, below, 15 - below, i < 4 ? 10 : 11, ballot]
+                for word in 8_u32
+                {
+                    Swag.require(binds.word(out, i * 8 + word) == expected[word])
+                }
+            }
+        }
+    }
+}

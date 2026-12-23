@@ -61,3 +61,21 @@ using Swag, Core
 
     Swag.require(parseFailure(words.toSlice()).contains("FDiv in OpSpecConstantOp"))
 }
+
+// Constants of 8, 16 and 64 bits wrap to their width.
+#test
+{
+    let expected: [7] s32 = [-900, 5536, 4, 1, -25536, -1794967296, 1]
+    for checked in [false, true]
+    {
+        var module = checked ? loadCheckedModule("spec-constant-typed.spv") : loadModule("spec-constant-typed.spv")
+        var binds  = TestBindings{}
+        let out    = binds.addZeroBuffer(0, 0, 0, 7)
+        module.runCompute(unwrap module.entry("main"), ref binds, [1, 1, 1])
+        requireNoFault(ref module)
+        for i in 7_u32
+        {
+            Swag.require(binds.word(out, i) == cast #bit (u32, expected[i]))
+        }
+    }
+}

@@ -513,7 +513,16 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
         }
     }
 
-    declareCounter(body, names, 1, Operand.value(Native.U64, index), inner)
+    var place = Operand.value(Native.U64, index)
+    let indexer = isArray ? types.get(value.type).index : 0_u32
+    if indexer != 0
+    {
+        // The values of an enum index this array.
+        let stored = body.irType(indexer)
+        place = Operand.value(indexer, stored == .I64 ? index : builder.compute(.Truncate, stored, index))
+    }
+
+    declareCounter(body, names, 1, place, inner)
     lowerInside(body, node, ref loop)
     beginStep(builder, loop.step)
     advance(body, index, .I64)

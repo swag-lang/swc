@@ -53,6 +53,53 @@ func __tlsVarPtr(slot: *u64, size: u64, alignment: u32, initial: *const void)->m
 }
 """
 
+// The same on Windows, where a block of the system is only aligned to 16. The key keeps the start of the block,
+// which the system releases with the thread, and the variable is at the next aligned address.
+private const WindowsThreadText = """
+#[Swag.Foreign("kernel32.dll", callconv: Swag.CallConv.C)]
+{
+    func FlsAlloc(release: u64)->u32;
+    func FlsFree(key: u32)->s32;
+    func FlsGetValue(key: u32)->u64;
+    func FlsSetValue(key: u32, value: u64)->s32;
+    func LocalAlloc(flags: u32, size: u64)->u64;
+    func LocalFree(address: u64)->u64;
+}
+
+func __tlsVarPtr(slot: *u64, size: u64, alignment: u32, initial: *const void)->maybe *void
+{
+    if Swag.__isInterpreted != 0 { return cast(*void, cast(u64, initial)) }
+
+    var key = Swag.atomicLoad(slot)
+    if key == 0
+    {
+        let released = ref LocalFree
+        let made     = FlsAlloc(cast(u64, released))
+        if made == 0xFFFFFFFF { return null }
+        let known = Swag.atomicCompareExchange(slot, 0, cast(u64, made) + 1)
+        if known != 0 { discard FlsFree(made) }
+        key = known != 0 ? known : cast(u64, made) + 1
+    }
+
+    let index = cast(u32, key - 1)
+    let last  = cast(u64, alignment) - 1
+    let known = FlsGetValue(index)
+    if known != 0 { return cast(*void, (known + last) & ~last) }
+
+    let block = LocalAlloc(0, size + last)
+    if block == 0 { return null }
+    let created = cast(*void, (block + last) & ~last)
+    Swag.memcpy(created, initial, size)
+    if FlsSetValue(index, block) == 0
+    {
+        discard LocalFree(block)
+        return null
+    }
+
+    return created
+}
+"""
+
 // Prepares a `tls` variable, whose initial value is at `offset`, and returns what the variable keeps to find
 // its key, or zero after an error.
 func reserveThreadLocal(program: *Program, symbol: Symbol, type: TypeId)->u64
@@ -84,7 +131,7 @@ func threadLocalPlace(body: *Body, value: Operand, node: NodeId)->Operand
     let program = body.program
     let builder = ref body.builder
     let record  = deref body.typeOf(value.type)
-    let index   = runtimeOr(program, ref program.library.threadScope, "thread", ThreadText, "__tlsVarPtr")
+    let index   = runtimeOr(program, ref program.library.threadScope, "thread", program.system == .Windows ? WindowsThreadText : ThreadText, "__tlsVarPtr")
     let result  = program.function(index).returnType
     noteInterpreted(program)
     let address = Operand.value(program.types.pointerTo(Native.U64), builder.compute(.GlobalAddress, .I64, imm: value.count - 1))

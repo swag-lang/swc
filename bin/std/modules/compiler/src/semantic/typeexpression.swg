@@ -196,7 +196,9 @@ private func resolveQualified(body: *Body, node: NodeId)->TypeId
                  TypeTable.isDynamic(kind)
     if isConst ? isView or kind == .Array : TypeTable.acceptsMaybe(kind)
     {
-        return types.withFlags(inner, isConst ? .Const : .Maybe)
+        // The type that a strict alias stands for changes, and it is no longer this alias.
+        let isPlain = isConst and types.get(inner).strict != 0 and (kind == .Pointer or kind == .BlockPointer or kind == .Slice)
+        return types.withFlags(isPlain ? types.plainOf(inner) : inner, isConst ? .Const : .Maybe)
     }
 
     let word = isConst ? "const" : "maybe"

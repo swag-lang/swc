@@ -1445,7 +1445,7 @@
     const Types = """struct C { hits: s32 }
            struct D { part: C }
            impl C { mtd look()->s32 => .hits; mtd bump()->s32 { .hits += 1; return .hits; } }
-           impl D { mtd copy()->C => {.part.hits} }
+           impl D { mtd copy()->C => {.part.hits}; func start()->C => {5} }
            func make()->C => {4}
 """
     let accepted = Format.toString("%#main { var d = D{{6}}; Swag.print(d.copy().look(), (d.copy()).look()) }", Types)
@@ -1454,5 +1454,7 @@
     let written  = Format.toString("%#main { var d = D{{6}};    discard d.copy().bump() }", Types)
     let function = Format.toString("%#main {                    discard make().look() }", Types)
     expectMessages(written.toString(), Format.toString(Refused, "bump").toString())
+    let ofType   = Format.toString("%#main {                    discard D.start().look() }", Types)
     expectMessages(function.toString(), Format.toString(Refused, "look").toString())
+    expectMessages(ofType.toString(), Format.toString(Refused, "look").toString())
 }

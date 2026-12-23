@@ -66,6 +66,20 @@ func expectTrap(source: string, trap: IrTrap, line, column: u32, options: Loweri
     }
 }
 
+// Checks that a program reads or writes at null at a position. Machine code does not test the addresses that it uses.
+func expectNullAccess(source: string, line, column: u32, caller = #callerlocation)
+{
+    for mode in [RunMode.Interpreted, .InterpretedOptimized]
+    {
+        let report  = runProgram(source, mode, {skipsValues: true}, caller)
+        let isThere = report.location.line == line and report.location.column == column
+        if report.isEnded or report.trap != .NullAddress or not isThere
+        {
+            Swag.panic(Format.toString("%: trap % at %:%, printed `%`", mode, report.trap, report.location.line, report.location.column, report.output), caller)
+        }
+    }
+}
+
 // Checks that a program stops for a reason as machine code.
 func expectCompiledTrap(source: string, trap: IrTrap, caller = #callerlocation)
 {

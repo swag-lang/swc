@@ -22,7 +22,7 @@ enum SafetyChecks: u32
     Null        = 0x0100     // Uses of a null pointer
     Memory      = 0x0200     // Uses of memory that was released
     Expect      = 0x0400     // `!` and `unwrap` applied to `null`
-    Lifecycle   = 0x0800     // Uses of a value that was moved
+    Lifecycle   = 0x0800     // Uses of a value that was moved or dropped, whose bytes are then replaced
     Assert      = 0x1000     // `Swag.assert`
     Assume      = 0x2000     // `assume`
     ValueBorrow = 0x4000     // Writes to a value that a call is using
@@ -30,7 +30,7 @@ enum SafetyChecks: u32
 }
 
 // The checks this compiler never generates, which a source cannot ask for.
-private const MissingChecks: SafetyChecks = .Lifecycle | .ValueBorrow
+private const MissingChecks: SafetyChecks = .ValueBorrow
 
 // Returns the static checks that `checks` holds, or places them where it does.
 #[Swag.Inline]
@@ -69,6 +69,7 @@ enum AttributeFlags: u32
     Compare      = 0x400000      // `Swag.Operators(opCompare)`
     Signal       = 0x1000000     // `Swag.Signal`, with `NoCopy`
     Windows      = 0x800000      // `Swag.CallingConvention(.WindowsX64)`, with `Native`, for a program of another system
+    Compiler     = 0x2000000     // `Swag.Compiler`
 }
 
 // Names a calling convention.
@@ -182,7 +183,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"Opaque", .Struct, .None},
         {"ExportType", .Struct, .Export},
         {"ReflectPublic", .Struct, .Flag, .Reflect},
-        {"Compiler", .Function | .Constant, .None},
+        {"Compiler", .Function | .Constant, .Flag, .Compiler},
         {"Named", .Parameter, .None},
         {"Using", .All, .None},
         {"Compiler", .Global, .Unsupported},

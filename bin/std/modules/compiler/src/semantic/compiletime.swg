@@ -1181,14 +1181,14 @@ impl ResultReader
                 return true
             }
 
-            // What is not an address of the interpreter is a plain number.
-            if address < 4096
+            // What is not an address of the evaluation is a plain number.
+            if .run.readable(address, 0) != null
             {
-                .program.writeData(target, 8, address)
-                return true
+                return false
             }
 
-            return false
+            .program.writeData(target, 8, address)
+            return true
         }
 
         // Copies a string or a slice with its elements.

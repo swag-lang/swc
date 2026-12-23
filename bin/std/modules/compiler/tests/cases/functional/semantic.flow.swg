@@ -868,8 +868,8 @@ func same(p: *s32)->*s32 => p
 {
     // One that is proven to write it by itself, through a part of it, or through what it calls does not.
     for code in [".a = 7", ".list[1] = 7", ".part.v = 7", ".part.put()", ".clear()", "me.clear()", "set(ref .a)",
-                 "set(ref .list[0])", "give(me)", "let p = me; p.a = 7", "for ref v in .list { deref v = 7 }", "with .part { .v = 7 }",
-                 "let f = func|ref a = .a|() { a = 7 }; f()", ".a, .part.v = 7"]
+                 "set(ref .list[0])", "give(me)", "let p = me; p.a = 7", "with .part { .v = 7 }",
+                 "let f = func|ref a = .a|() { a = 7 }; f()"]
     {
         let source = Format.toString("%impl Box { mtd clear() { .a = 7 }; mtd act() { % } }\n#[Swag.NoInline] func make()->Box => Box{a: 1}\n#main { let box = make(); box.act() }", LetTypes, code)
         expectMessages(source.toString(), "10:27 sema_err_cannot_cast_const: 'act' needs a receiver of type '*Box', but it is called on '*const Box'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver")

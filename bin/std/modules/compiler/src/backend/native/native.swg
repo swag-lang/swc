@@ -14,6 +14,7 @@ enum NativeOutput: u8
 enum NativeFormat: u8
 {
     Elf     // Linux on x86-64
+    Pe      // Windows on x86-64
 }
 
 // Tells where a host function comes from.
@@ -46,16 +47,19 @@ struct NativeExport
 struct NativeOptions
 {
     public output: NativeOutput     // Kind of file
-    public format: NativeFormat     // Format of the file
+    public format: NativeFormat = #os == Swag.TargetOs.Windows ? .Pe : .Elf     // Format of the file
 
     // Function that the process runs, or [[Compiler.NoValue]] for an object that another file starts.
     //
-    // It returns nothing or an integer, whose low bits are the exit code. It takes no parameter, or an
+    // It returns nothing or an integer, whose low bits are the exit code. On Windows it takes no parameter, as
+    // the system gives the arguments to whoever asks for them. On Linux it takes no parameter, or an
     // `I32`, the number of arguments of the process, or this number then an `I64`, the address of the
     // argument addresses. An object with an entry defines `_start`.
     public entry: u32 = NoValue
 
     // Host function that ends the process, or [[Compiler.NoValue]] to ask the system directly.
+    //
+    // Without it, a Windows process lasts until its other threads end too.
     //
     // It receives the exit code as an `I32` and must not return. Name the `exit` of the C library here
     // when the program writes through its streams: nothing else flushes them.
@@ -65,12 +69,13 @@ struct NativeOptions
     //
     // It receives three `I32`: the [[Compiler.IrTrap]], the [[Compiler.IrInst.position]] and the index
     // of the function that stopped. If it returns, or without it, the program runs an invalid
-    // instruction, which Linux reports as the signal `SIGILL`.
+    // instruction, which Linux reports as the signal `SIGILL` and Windows as the exception `0xC000001D`.
     public trap: u32 = NoValue
 
     // Functions that run when a shared library is loaded and unloaded, or [[Compiler.NoValue]].
     //
-    // They take no parameter, and what they return is ignored. Only a shared library accepts them.
+    // They take no parameter, and what they return is ignored. Only a shared library accepts them. Windows runs
+    // them while no other library can be loaded: they must not wait for another thread.
     public initialize: u32 = NoValue
     public finalize:   u32 = NoValue
 
@@ -85,13 +90,16 @@ struct NativeOptions
 
     // Let the system choose the address of an executable. A shared library always does.
     //
-    // Without imports, the program needs no loader: it writes its own addresses when it starts.
+    // Without imports, the program needs no loader: it writes its own addresses when it starts. Windows always
+    // chooses.
     public isPositionIndependent: bool
 
-    // Name of a shared library for the programs linked with it, such as `libscene.so.1`, or none.
+    // Name of a shared library for the programs linked with it, such as `libscene.so.1` or `scene.dll`, or none.
     public libraryName: string = ""
 
-    public loader: string = "/lib64/ld-linux-x86-64.so.2"     // Program that loads the libraries of an executable
+    public loader:    string = "/lib64/ld-linux-x86-64.so.2"     // Program that loads the libraries of a Linux executable
+    public hasWindow: bool     // Windows gives no console to the executable
+
     // Sources of the module, for a debugger to show their lines, or none for no debug information.
     //
     // They are the ones that [[Compiler.IrInst.position]] counts from: the first byte of the first one
@@ -139,7 +147,7 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
     try checkOptions(module, options)
 
     let isRelocatable = options.isPositionIndependent or options.output == .SharedLibrary
-    let start         = X64.ProcessStart{options.entry, options.exit, isRelocatable}
+    let start         = X64.ProcessStart{options.entry, options.exit, options.initialize, options.finalize, isRelocatable}
     var program       = Native.Program{
         module: module,
         loader: options.loader,
@@ -150,17 +158,20 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
         isRelocatable: isRelocatable,
         hasUnwind: options.hasUnwind,
         sources: options.sources}
-    let systemCalls = try collectSystemCalls(module, options.imports)
-    program.code         = try X64.generateNative(module, X64.abiOf(.SystemV), options.trap, options.entry == NoValue ? null : ref start, systemCalls.toSlice(), options.contractFloats, workers)
+    let systemCalls = try collectSystemCalls(module, options)
+    let isWindows   = options.format == .Pe
+    let hasStart    = options.entry != NoValue or (isWindows and options.output == .SharedLibrary)
+    program.code         = try X64.generateNative(module, X64.abiOf(isWindows ? .Windows : .SystemV), options.trap, hasStart ? ref start : null, systemCalls.toSlice(), options.contractFloats, workers)
     program.constantSize = options.constantSize
     program.hasSymbols   = options.hasSymbols
+    program.hasWindow    = options.hasWindow
     try collectSymbols(ref program, options)
     if options.output == .Object
     {
-        return Elf.writeObject(ref program)
+        return isWindows ? try Pe.writeObject(ref program) : Elf.writeObject(ref program)
     }
 
-    return try Elf.writeImage(ref program)
+    return isWindows ? try Pe.writeImage(ref program) : try Elf.writeImage(ref program)
 }
 
 private func refuse(message: String) fail
@@ -188,7 +199,7 @@ private func checkOptions(module: *const IrModule, options: NativeOptions) fail
 
         let function = ref module.functions[options.entry]
         let count    = function.paramCount
-        if count > 2 or
+        if count > (options.format == .Pe ? 0_u32 : 2) or
            (count > 0 and function.values[0] != .I32) or
            (count > 1 and function.values[1] != .I64) or
            X64.isFloat(function.returnType)
@@ -278,10 +289,11 @@ private func checkOptions(module: *const IrModule, options: NativeOptions) fail
 }
 
 // Returns the system call that each host function is, if any.
-private func collectSystemCalls(module: *const IrModule, imports: [..] const NativeImport)->Array!{u32} fail
+private func collectSystemCalls(module: *const IrModule, options: NativeOptions)->Array!{u32} fail
 {
     const MaxParameters = 6
 
+    let imports = options.imports
     var result: #returntype
     result.resize(module.hosts.count)
     result.fill(NoValue)
@@ -291,6 +303,11 @@ private func collectSystemCalls(module: *const IrModule, imports: [..] const Nat
         if number == NoValue
         {
             continue
+        }
+
+        if options.format == .Pe
+        {
+            try refuse(Format.toString("the host function `%` is a system call, which Windows programs cannot make", host.name))
         }
 
         var isValid = host.params.count <= MaxParameters and not X64.isFloat(host.returnType)
@@ -308,6 +325,19 @@ private func collectSystemCalls(module: *const IrModule, imports: [..] const Nat
     }
 
     return result
+}
+
+// Tells whether two names are those of one Windows library. The case has no meaning there, nor the extension.
+private func isSameLibrary(first, second: string)->bool
+{
+    func stem(name: string)->[..] const u8
+    {
+        const Extension = ".dll"
+        let bytes = cast([..] const u8, name)
+        return Utf8.endsWith(bytes, Extension, .Latin1NoCase) ? bytes[until name.count - Extension.count] : bytes
+    }
+
+    return Latin1.compare(stem(first), stem(second), ignoreCase: true) == 0
 }
 
 // Names the imports and the exports of the program, and makes the code refer to its imports.
@@ -353,7 +383,12 @@ private func collectSymbols(program: *Native.Program, options: NativeOptions) fa
     {
         let origin  = i < origins.count ? origins[i] : NativeImport{}
         let symbol  = origin.symbol orelse host.name.toString()
-        let library = origin.library orelse ""
+        var library = origin.library orelse ""
+        for other in program.libraries where options.format == .Pe and isSameLibrary(library, other)
+        {
+            library = other
+        }
+
         try checkName(symbol)
         let known = names.tryFind(symbol)
         if known

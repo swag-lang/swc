@@ -22,6 +22,26 @@ struct ValueMark
     name:     string     // Name of the function in the source
 }
 
+// Holds a value given away by its variable, which no longer has one.
+struct MoveMark
+{
+    at:             u32         // Index of the instruction that follows the copy
+    source, target: IrValue     // Addresses it is copied from and to
+    sourceOffset:   u64
+    targetOffset:   u64
+    size:           u32        // Bytes that are abandoned
+    position:       u32        // Byte offset in the source, as in [[Compiler.IrInst]]
+    name:           string     // Name of the variable, or nothing
+}
+
+// Holds a variable that can point to another one.
+struct ViewMark
+{
+    value:    IrValue
+    position: u32     // Where it takes its value first
+    name:     string
+}
+
 // Holds the static checks asked for from an instruction on.
 struct CheckRange
 {
@@ -36,6 +56,8 @@ struct FunctionMarks
 {
     ranges:     Array!{CheckRange}     // In the order of the instructions; everything is checked before the first one
     values:     Array!{ValueMark}      // In the order of the instructions
+    moves:      Array!{MoveMark}       // In the order of the instructions
+    views:      Array!{ViewMark}
     isAnalyzed: bool     // The function was judged, and nothing is left to report
 }
 
@@ -45,6 +67,8 @@ impl FunctionMarks
     {
         .ranges.clear()
         .values.clear()
+        .moves.clear()
+        .views.clear()
         .isAnalyzed = false
     }
 
@@ -59,6 +83,11 @@ impl FunctionMarks
         while .values.count != 0 and .values.back().at >= count
         {
             .values.removeBack()
+        }
+
+        while .moves.count != 0 and .moves.back().at >= count
+        {
+            .moves.removeBack()
         }
     }
 }

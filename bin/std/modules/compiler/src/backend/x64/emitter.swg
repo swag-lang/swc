@@ -131,6 +131,9 @@ struct Emitter
         block:      u32      // Block being written
         longJumps:  bool     // Write every forward jump with a 32-bit displacement
         jumpsFit:   bool
+        reach:      Array!{u32}     // Bytes that the code before each instruction should take
+        farJumps:   Array!{u32}     // Jumps that did not reach with a short displacement, in order
+        nextFar:    u32             // First of them that is not written yet
         isCopying:  bool     // The code of another block is being written
 
         regionFirst: u32              // Blocks of the loop whose values are in registers for now
@@ -195,13 +198,18 @@ impl Emitter
         let lines  = .map.lines.count
         .functions[index] = start
         .longJumps        = false
+        .farJumps.clear()
+        .guessSizes()
         .emitBody()
-        if not .jumpsFit
+
+        // Write the few jumps that go too far with a longer displacement, then all of them.
+        const MaxTries = 3
+        for i in MaxTries where not .jumpsFit
         {
             .asm.truncate(start, fixups)
             .map.truncate(frames, lines)
             .sites.count = sites
-            .longJumps   = true
+            .longJumps   = i == MaxTries - 1
             .emitBody()
         }
 
@@ -454,6 +462,7 @@ private impl Emitter
     mtd emitBody()
     {
         .jumpsFit = true
+        .nextFar  = 0
         .jumps.clear()
         .cold.clear()
         .tableUses.clear()
@@ -982,7 +991,7 @@ private impl Emitter
 
     mtd bindJumps()
     {
-        for jump in .jumps
+        for jump, i in .jumps
         {
             let target = .labels[jump.block]
             if not jump.isShort
@@ -992,12 +1001,17 @@ private impl Emitter
             else if target - jump.end > 127
             {
                 .jumpsFit = false
-                return
+                .farJumps.add(cast(u32, i))
             }
             else
             {
                 .asm.code.storage()[jump.end - 1] = cast(u8, target - jump.end)
             }
+        }
+
+        if not .jumpsFit
+        {
+            .farJumps.sort()
         }
     }
 }
@@ -2833,10 +2847,59 @@ private impl Emitter
     }
 
     // Guesses whether `block`, not written yet, is close enough for a short jump.
-    mtd const isNear(block, at: u32)->bool
+    mtd isNear(block, at: u32)->bool
     {
-        const NearInstructions = 10_u32
-        return not .longJumps and .body.blocks[block].first - at <= NearInstructions
+        const NearBytes = 112_u32
+        if .longJumps
+        {
+            return false
+        }
+
+        // The jumps keep their order when the function is written again.
+        if .nextFar < .farJumps.count and .farJumps[.nextFar] == .jumps.count
+        {
+            .nextFar += 1
+            return false
+        }
+
+        return .reach[.body.blocks[block].first] - .reach[at] <= NearBytes
+    }
+
+    // Guesses the size of the code, to know which jumps are short.
+    mtd guessSizes()
+    {
+        .reach.clear()
+        .reach.resize(.body.insts.count + 1)
+        var total = 0_u32
+        for ref inst, i in .body.insts
+        {
+            .reach[i] = total
+            total     += .guessSize(inst)
+        }
+
+        .reach[.body.insts.count] = total
+    }
+
+    mtd const guessSize(inst: *const Inst)->u32
+    {
+        switch inst.op
+        {
+        case .Nop:                                                    return (inst.flags & .Vector) ? 160 : 0
+        case .Select:                                                 return 12
+        case .Branch:                                                 return 7
+        case .Return:                                                 return 12
+        case .Store:                                                  return (inst.flags & .ImmB) ? 7 : 4
+        case .Call, .CallHost, .CallIndirect:                         return 5 + 3 * cast(u32, inst.imm)
+        case .MemCopy:                                                return inst.imm > MaxInlineBytes ? 24 : 6 + cast(u32, inst.imm)
+        case .MemZero:                                                return inst.imm > MaxInlineBytes ? 24 : 8 + cast(u32, inst.imm / 2)
+        case .MemEqual:                                               return 20
+        case .DivS, .DivU, .RemS, .RemU:                              return 16
+        case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:       return 20
+        case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU, .EqF, .NeF, .LtF, .LeF: return (inst.flags & .Fused) ? 0 : 10
+        default:                                                      break
+        }
+
+        return (inst.flags & .Fused) ? 0 : 4
     }
 }
 
@@ -3655,7 +3718,12 @@ private impl Emitter
                 continue
             }
 
-            if isRemat or .regOf(value) == NoReg
+            if isRemat and .body.definition(value).op == .Const and not isFloat(type)
+            {
+                // No call reads the flags.
+                .asm.movImm(reg, .body.definition(value).imm)
+            }
+            else if isRemat or .regOf(value) == NoReg
             {
                 .load(reg, value)
             }

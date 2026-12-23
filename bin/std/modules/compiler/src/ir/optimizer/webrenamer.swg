@@ -23,6 +23,8 @@ struct WebRenamer
         inputs:   Array!{Merge}     // Versions that reach each merge, as linked lists
         mergeOf:  Array!{u32}       // Version of each merge of the placer
         work:     Array!{u32}
+        touching: Array!{u32}     // Instructions that read or write a variable, in the order of the code
+        touched:  Array!{u32}     // Where the ones of each block start in `touching`
         walk:     TreeWalk
     }
 }
@@ -76,30 +78,46 @@ private impl WebRenamer
     {
         .placer.start(function.blocks.count, function.values.count)
         reset(ref .current, function.values.count, NoValue)
-        var found = false
+        .touching.clear()
+        let touched    = emplace(ref .touched, function.blocks.count + 1)
+        let isVariable = .definitions.isVariable.storage()
+        var found      = false
         for ref block, i in function.blocks
         {
+            touched[i] = cast(u32, .touching.count)
             for at in block.first until block.first + block.count
             {
-                let inst = ref function.code[at]
+                let inst    = ref function.code[at]
+                var touches = false
                 visitReads(function, inst)
                 {
                     // `current` holds the last block that writes each variable for now.
-                    if .definitions.isVariable[deref operand] and .current[deref operand] != i
+                    if isVariable[deref operand]
                     {
-                        .placer.addRead(deref operand, cast(u32, i))
+                        touches = true
+                        if .current[deref operand] != i
+                        {
+                            .placer.addRead(deref operand, cast(u32, i))
+                        }
                     }
                 }
 
-                if writesValue(inst) and .definitions.isVariable[inst.dst]
+                if writesValue(inst) and isVariable[inst.dst]
                 {
+                    touches = true
                     .current[inst.dst] = cast(u32, i)
                     .placer.addDefinition(inst.dst, cast(u32, i))
                     found = true
                 }
+
+                if touches
+                {
+                    .touching.add(at)
+                }
             }
         }
 
+        touched[function.blocks.count] = cast(u32, .touching.count)
         if not found
         {
             return false
@@ -160,10 +178,9 @@ private impl WebRenamer
             merge = .placer.merges[merge].next
         }
 
-        let block = function.blocks[index]
-        for at in block.first until block.first + block.count
+        for i in .touched[index] until .touched[index + 1]
         {
-            let inst = ref function.code[at]
+            let inst = ref function.code[.touching[i]]
             visitReads(function, inst)
             {
                 let variable = deref operand
@@ -283,8 +300,9 @@ private impl WebRenamer
             .current[i] = 0
         }
 
-        for ref inst in function.code
+        for at in .touching
         {
+            let inst = ref function.code[at]
             visitReads(function, inst)
             {
                 if deref operand >= base

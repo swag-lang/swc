@@ -530,6 +530,19 @@ func emplace!{T}(array: *Array!{T}, count: u64)->[*] T
     return array.emplaceAddress(cast(u32, count))
 }
 
+// Adds one element to `array`, that the caller must write before it reads it.
+#[Swag.Inline]
+func append!{T}(array: *Array!{T})->*T
+{
+    if array.count == array.capacity
+    {
+        array.grow(array.count + 1)
+    }
+
+    array.count += 1
+    return unwrap array.buffer + array.count - 1
+}
+
 // Gives `array` `count` elements equal to `value`.
 #[Swag.Inline]
 func reset!{T}(array: *Array!{T}, count: u64, value: T)

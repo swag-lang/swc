@@ -936,10 +936,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   0.703x paired CPU when the prefix aligns all three. Aligning only the destination
   leaves the time flat. Preserve the runtime alias checks and compare scalar, aligned,
   and mixed-phase inputs before enabling the prefix.
-- Next. Widen elementwise results as well as sums. Storing bytes into `u32` elements takes 2.9x
-  the time of Clang and the weighted sum of interleaved RGB bytes 4x that of GCC, both over
-  65,536 elements: the first needs stores wider than the loads, the second loads three elements
-  apart. The sums of squared differences, of `u32` into `u64` and of `u16` products into `u64`
+- Next. Convert floats to bytes on lanes: clamping, scaling and storing 65,536 `f32` as `u8`
+  takes 8.5x the time of Clang, since the clamp still reaches the vectorizer as branches. An
+  average of `s32` elements takes 3.7x that of GCC: it needs a signed high product per lane and
+  sums of `s32` into `s64`. The sums of squared differences, of `u32` into `u64` and of `u16` products into `u64`
   in `native/optimizer/widened_sums.swg` still run scalar.
 - Done when: the byte kernel's remaining gap is measured or removed, and supported additional
   reduction widths and conversions vectorize with proven memory behavior and scalar-equivalent

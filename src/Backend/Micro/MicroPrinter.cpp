@@ -363,6 +363,8 @@ namespace
                 return "vec.unpackhi32";
             case MicroOp::VecUnpackHi64:
                 return "vec.unpackhi64";
+            case MicroOp::VecPermute32:
+                return "vec.permute32";
             case MicroOp::VecPermB:
                 return "vec.permb";
             case MicroOp::VecPermD32:
@@ -451,6 +453,10 @@ namespace
                 return "vec.widenlou16";
             case MicroOp::VecWidenLoU32:
                 return "vec.widenlou32";
+            case MicroOp::VecWidenLoS8To32:
+                return "vec.widenlos8to32";
+            case MicroOp::VecWidenLoU8To32:
+                return "vec.widenlou8to32";
             case MicroOp::VecSqrtF32:
                 return "vec.sqrtf32";
             case MicroOp::VecSqrtF64:

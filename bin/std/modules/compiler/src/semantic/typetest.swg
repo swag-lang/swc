@@ -10,6 +10,7 @@ using Core
 struct ViewPath
 {
     offsets: Array!{u64}
+    seen:    HashSet!{TypeId}     // Structs already looked into
     type:    TypeId     // The part
     isConst: bool       // One of the pointers only lets its target be read
 }
@@ -21,11 +22,13 @@ private const MaxSteps = 8_u32
 func findThrough(program: *Program, type, goal: TypeId, path: *ViewPath, distance = 0_u64, depth = 0_u32)->bool
 {
     completeType(program, type)
-    if program.types.kindOf(type) != .Struct or depth > MaxSteps
+    if program.types.kindOf(type) != .Struct or depth > MaxSteps or path.seen.contains(type)
     {
         return false
     }
 
+    // Two structs can lend each other, and many ways can lead to the same one.
+    path.seen.add(type)
     let isShape = program.types.kindOf(goal) == .Interface
     if type == goal or isShape and implementationFor(program, type, goal) != 0
     {

@@ -7,7 +7,7 @@ using Core
 struct DriverWorkspace
 {
     directory: String
-    root:      String     // Directory of `runtime` and `std` in this one, or nothing
+    root:      String     // Directory of `runtime` and `std`, from this one, or nothing
 }
 
 impl DriverWorkspace
@@ -57,7 +57,7 @@ impl DriverWorkspace
         options.hasDurations = false
         if .root.length
         {
-            options.root = Path.combine(.directory, .root)
+            options.root = Path.isRooted(.root) ? String.from(.root) : Path.combine(.directory, .root)
         }
 
         if isReady

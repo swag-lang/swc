@@ -13,6 +13,16 @@ func reportValues(program: *Program)
     }
 }
 
+// Shows where a variable takes part in the mistake just reported, unless what the source names has no name.
+private func noteAt(program: *Program, id: DiagnosticId, position: u32, name: string)
+{
+    let place = stopPlace(program, position)
+    if place.token != NoToken and name.count != 0
+    {
+        program.reportToken(place.unit, id, place.token, {"sym", name})
+    }
+}
+
 // Reports the mistakes of one function, the first time that it is asked for. Returns whether it has some.
 //
 // The code of a function with an error is not complete, so nothing can be said of it.
@@ -45,6 +55,15 @@ func reportFunctionValues(program: *Program, index: u32, analyzer: *ValueAnalyze
         if place.token != NoToken
         {
             program.reportToken(place.unit, finding.id, place.token, {"sym", finding.name}, {"what", finding.what})
+            if finding.view != NoValue
+            {
+                noteAt(program, .SemaNoteBorrowTakenHere, marks.views[finding.view].position, marks.views[finding.view].name)
+            }
+
+            if finding.move != NoValue
+            {
+                noteAt(program, .SanityNoteMoveOrigin, marks.moves[finding.move].position, marks.moves[finding.move].name)
+            }
         }
     }
 

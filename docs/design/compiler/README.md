@@ -34,15 +34,15 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Diagnostics | `src/diagnostics/` | `DiagnosticList` | Exists |
 | Tree | `src/syntax/parser.swg`, `syntaxtree.swg`, `astkind.swg` | `SyntaxTree` | Exists |
 | Semantic | `src/semantic/` | `LoweredProgram`: an `IrModule` and its entry points | Exists for a core subset; the rest is refused |
-| Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds and domains |
+| Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds, domains and moved values |
 | IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
-| x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
-| Native | `src/backend/native/` | ELF object, executable or shared library, from an `IrModule` | Exists for Linux on x86-64 |
+| x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux and Windows, checked under Wine only |
+| Native | `src/backend/native/` | ELF or PE executable, shared library or object, from an `IrModule` | Exists for Linux and Windows on x86-64, from either host |
 | Driver | `src/driver/` | The commands of `swc` as a library: options in, records out | Exists for sources, modules and workspaces |
 | Formatter | `src/format/` | The formatted text of a source | Exists |
 | Documentation | `src/doc/` | `Model`: the public API of a module. Then the pages, as names and bytes | Exists |
-| Runtime | `src/runtime/` | What a program needs without a host: printing and the report of a trap | Exists for Linux |
+| Runtime | `src/runtime/` | What a program needs without a host: printing and the report of a trap | Exists for Linux and Windows |
 
 The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
 it runs on every target, and a program that behaves differently in the two shows a defect of one.
@@ -146,7 +146,17 @@ it, so discuss the contract before the code.
 
 - `buildNative` returns the bytes of a file and calls no other tool. The code comes from the emitter of
   the JIT, and `code.swg` is all that a file format sees of it.
-- A host function becomes an imported symbol. A program that needs none is a static executable.
+- `NativeFormat` chooses the system and the calling convention, never the host: `swcs build --os windows` writes
+  the same file on Linux and on Windows.
+- A Windows program asks everything from `kernel32.dll`, since the numbers of the system calls change there. The
+  process ends with `ExitProcess`, also when other threads still run.
+- The convention of C is that of the target system. The IR has no structure, so `foreign.swg` turns each one into
+  words: on Linux in the registers that its parts choose, on Windows in one integer register for 1, 2, 4 or 8
+  bytes and by the address of a copy for the rest. The backend only sees integers and floats.
+- A program reads the sources of the runtime of its target: `os.win32.swg` or the `os.linux.*.swg` ones.
+- Windows finds how to leave a function from its prologue: pushes, one move of the stack pointer, then the vector
+  registers. The epilogue is read from its instructions, so it must stay `add rsp`, `pop`, `ret`.
+- A host function becomes an imported symbol. A Linux program that needs none is a static executable.
 - `contractFloats` rounds a product and the sum that follows once instead of twice. The library leaves it
   off. The driver sets it for what it builds in `release`, as `swc` does, so a release executable can
   differ in the last digit from the interpreter, the JIT, `run`, and the code run at compile time. A function
@@ -159,7 +169,7 @@ it, so discuss the contract before the code.
   them when the rest of the data changes.
 
 - Every change of the stack pointer and every source line is recorded while the code is emitted, and
-  becomes unwind tables and DWARF lines. A new way to move the stack pointer must call `noteFrame`.
+  becomes unwind tables, and DWARF lines on Linux. A new way to move the stack pointer must call `noteFrame`.
 - The runtime is a Swag source lowered with the program. `compileProgram` adds it; a host that provides
   its own functions leaves it out.
 
@@ -185,6 +195,10 @@ it, so discuss the contract before the code.
 - A path that a known condition excludes is not followed. The check of `0 * x` divides by zero on such a path.
 - A variable whose address goes where the analysis does not follow it is forgotten at each call and at each
   write to an unknown place.
+- A moved value is a mask of abandoned bytes for each word of its variable. A write gives them a value again,
+  and a call can do so for all of them. A pointer older than the move cannot write there, a new one can.
+- `Swag.Safety(.Lifecycle)` fills what is moved or dropped with `0xDD`, except a value that holds the identity
+  of its place. A build has it only where the source asks for it, while `swc` puts it in `devmode`.
 - Only the known facts are kept, and only where paths meet. A function of any size is judged: one with loops
   that settle too slowly loses facts instead.
 - `ValueAnalyzer` owns all its state, so functions can be judged at the same time. `skipsValues` leaves the

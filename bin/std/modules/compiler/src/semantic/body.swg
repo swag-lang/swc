@@ -18,6 +18,8 @@ struct Local
     isUnset:    bool                         // Declared without a value that its type needs
     isOuter:    bool                         // Belongs to the function around, which this one cannot reach
     isExpanded: bool                         // Parameter of a macro or of a mixin
+    isMixed:    bool                         // Declared by a macro or by a mixin, which other uses can need
+    isTyped:    bool                         // Its declaration states its type
     isMany:     bool                         // Selected code declares another one of the same name in the same block
     isFresh:    bool                         // Nothing can have given a value to its `late` fields yet
     jumpCount:  u32                          // Number of statements that can be left around the declaration
@@ -102,6 +104,7 @@ struct Body
     isInferring:    bool                         // The first returned value gives the return type
     openNode:       NodeId                       // Array type whose initial value gives the size, or zero
     isConstant:     bool                         // Only compile-time values are accepted
+    isAssumed:      bool                         // An `unreachable` that is not checked tells that a path is never taken
     isLooking:      bool                         // The value of the expression is not needed, only its type
     isPattern:      bool                         // The signature is that of a generic function, whose types are not known
     readsGlobals:   bool                         // The code runs at compile time, with the variables of the program
@@ -149,6 +152,9 @@ struct Body
     checked:        Array!{u32}                  // Paths that are proven not to be null here
     slotNode:       NodeId                       // Expression whose place is asked for, whether it has a value or not
     keepsParts:     bool                         // The values built by the next condition live until the end of the statement
+    written:        Array!{NameId}               // Parameters that something can write, which need their own copy
+    isCapturing:    bool                         // A closure takes the value, which can still be none
+    compared:       NodeId                       // Place whose address is only compared
     lendsLets:      bool                         // The arrays declared with `let` need a place, since something can write in one
     statements:     [..] const u32 = []          // Statements of the current block
     returnedName:   NameId                       // Variable that every `return` names, or zero
@@ -311,7 +317,7 @@ impl Body
             }
         }
 
-        .locals.add(Local{name: name, token: token, value: value})
+        .locals.add(Local{name: name, token: token, value: value, isMixed: .expansion != 0})
         let local = .locals.backPtr()
         local.value.local = cast(u32, .locals.count)
         return local
@@ -364,7 +370,7 @@ impl Body
 
             // What an instance does not use can depend on its arguments.
             // An error can hide a use. The runtime leaves names unused in some configurations.
-            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0 or .program.units[.unit].isOwn
+            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0 or local.isMixed or .program.units[.unit].isOwn
             {
                 continue
             }

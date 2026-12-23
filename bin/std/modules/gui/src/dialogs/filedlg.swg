@@ -238,9 +238,10 @@ impl FileDlg
                 return false
             }
 
+            let surface = unwrap dlg.surface
             if not Path.isValidFileName(folderName)
             {
-                MessageDlg.error(unwrap dlg.surface, strings().fileDlg_ErrFolderName)
+                MessageDlg.error(surface, strings().fileDlg_ErrFolderName)
                 edit.selectAll()
                 edit.setFocus()
                 return false
@@ -249,7 +250,7 @@ impl FileDlg
             let path = Path.combine(folder, folderName.toString())
             if Directory.exists(path)
             {
-                MessageDlg.error(dlg.surface, strings().fileDlg_ErrFolderExists)
+                MessageDlg.error(surface, strings().fileDlg_ErrFolderExists)
                 edit.selectAll()
                 edit.setFocus()
                 return false

@@ -619,8 +619,7 @@
             var b: Box!{s8} = {1}
             a = b }"""
     let expected =
-        """4:6 sema_err_cannot_cast: cannot cast from 'Box!{s8}' to 'Box!{u8}'
-           4:6 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+        """4:6 sema_err_struct_cast_field_type: cannot cast from 'Box!{s8}' to 'Box!{u8}'; field 'v' has type 's8', but 'Box!{u8}' needs 'u8'"""
     expectMessages(source, expected)
 }
 

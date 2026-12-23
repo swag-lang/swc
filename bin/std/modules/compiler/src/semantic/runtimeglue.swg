@@ -46,6 +46,13 @@ namespace Swag
         discard __tlsSetValue(slot - 1, used)
     }
 
+    // Gives a failed assertion to the innermost `catchPanic`, when there is one.
+    #[Swag.NoInline]
+    func __failAssertion(message: maybe string, loc: SourceCodeLocation)
+    {
+        if Swag.getContext().panicCatch { Swag.panic(message, loc) }
+    }
+
     func __errorOfRecord(record: *ErrorRecord)->any => unwrap record.value
 
     // Copies an error, whose texts are beside it on the stack. They go first where the runtime keeps those of

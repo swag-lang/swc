@@ -34,11 +34,34 @@ struct ModuleSetup
     isUnguarded:  bool                // The checks of the configuration are left out
     isIgnored:    bool                // The commands on the workspace leave the module out
     isExternal:   bool                // Only read because another module needs it
+    isScript:     bool                // `directory` is the path of a script, which has its own imports
     dependencies: Array!{u32}         // Modules of its imports in the [[Compiler.Driver.ModuleSet]]
 }
 
 impl ModuleSetup
 {
+    // Reads the imports of the script, and returns whether they are accepted.
+    //
+    // The compilation of the script reports the errors of its syntax and those of its other declarations.
+    mtd loadScript(options: *const Options, writer: *RecordWriter)->bool
+    {
+        .file = catch SourceFile.fromFile(.directory) { return true }
+        .unit.parse(ref .file)
+        if .unit.diagnostics.hasErrors()
+        {
+            return true
+        }
+
+        var reader = SetupReader{setup: me, os: options.os, isTest: options.command == .Test}
+        let isRead = reader.readImports()
+        if not isRead
+        {
+            .refuse(options, writer, reader.index, "cmd_err_module_setup_not_supported", "this import is not supported yet by this compiler")
+        }
+
+        return isRead
+    }
+
     // Reads the `module.swg` of a directory, and returns whether it is accepted.
     mtd load(directory: string, options: *const Options, writer: *RecordWriter)->bool
     {
@@ -86,6 +109,9 @@ impl ModuleSetup
 
         return true
     }
+
+    // Returns the directory that the locations of the imports start from.
+    mtd const place()->string => .isScript ? Path.directoryName(.directory) orelse "" : .directory.toString()
 
     // Lists the sources of the module: those of `src`, then those of `tests` for the test command.
     //
@@ -149,6 +175,24 @@ private impl SetupReader
         while .kind() != .EndOfFile
         {
             if not .readItem()
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Reads the imports, and skips everything else.
+    mtd readImports()->bool
+    {
+        while .kind() != .EndOfFile
+        {
+            if .kind() != .CompilerImport
+            {
+                .index += 1
+            }
+            else if not .readImport()
             {
                 return false
             }

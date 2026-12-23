@@ -83,9 +83,13 @@ struct NamedFunction
 struct Program
 {
     units:           Array!{SourceUnit}                 // Sources
+    scanned:         u64                                // Number of them that were searched for `catchPanic`
+    catchesPanics:   bool                               // One of them names it
     types:           TypeTable                          // Types
     names:           NameTable                          // Names
     symbols:         Array!{Symbol}                     // Declarations; the first one means none, the second one is the root
+    erased:          HashSet!{SymbolId}                 // What stands for the erased parameters in the code that calls share
+    hasErased:       bool                               // One of the sources has an erased parameter
     functions:       Array!{FunctionInfo}               // Functions, in the order they were met
     params:          Array!{Parameter}                  // Parameters of every function
     pending:         Array!{u32}                        // Functions whose body must be lowered
@@ -100,6 +104,7 @@ struct Program
     library:         Library                            // Sources of the runtime that something needed
     isFile:          bool                               // The program does not run inside the compiler
     hasTests:        bool                               // `#test` functions are checked and written
+    testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
     configuration:   String                             // Value of `#cfg`
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
     hasRuntime:      bool                               // Its sources include those of the runtime
@@ -161,21 +166,18 @@ struct Program
     isApplying:      bool                               // The `using` declarations that wait are being applied
     expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
     lastExpansion:   u32                                // Number of the last one
-    acts:            Array!{NodeId}                     // Nodes of functions that can change what a parameter points to, each list ending with zero
     provided:        Array!{Provision}                  // Whether the compiler provides what each name of the runtime tells
-    firstActs:       Array!{u32}                        // Place in `acts` of the first one of each function plus one, or zero
     compared:        WrittenPlace                       // Storage of the last place compared with another one
     constrained:     Array!{u32}                        // Functions that have a `where`
     optimized:       OptimizedFunctions                 // Functions that the long evaluations already optimized
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
+    globalDrop:      u32                                // Function that ends the global variables, once one of them needs it
+    droppedGlobals:  u32                                // Number of variables that it ends
 
     private
     {
         tokenNames:  Array!{Array!{NameId}}           // For each source, the name that each token spells once it was asked for, or zero
         nameScopes:  Array!{u64}                      // For each name, one bit for the scopes that declare it, by the end of their number
-        firstByName:  Array!{u32}                      // For each name, its first function plus one, or zero
-        lastByName:   Array!{u32}                      // For each name, its last function
-        nextByName:   Array!{u32}                      // For each function, the next one of the same name plus one, or zero
         lookup:      HashTable!{u64, SymbolId}        // First declaration of a scope and a name
         relocated:   Array!{u32}                      // For each 8 bytes of the data, the relocation of the address that starts there plus one, or zero
         literals:    NameTable                        // Texts of the string constants
@@ -224,12 +226,7 @@ impl Program
         .waitingUsings.clear()
         .tokenNames.clear()
         .nameScopes.clear()
-        .firstByName.clear()
-        .acts.clear()
-        .firstActs.clear()
         .provided.clear()
-        .lastByName.clear()
-        .nextByName.clear()
         .messages.clear()
         .lookup.clear()
         .nameHeads.clear()
@@ -747,33 +744,6 @@ impl Program
     // Returns a function record.
     #[Swag.Inline]
     mtd function(index: u32)->*FunctionInfo => ref .functions[index]
-
-    // Gives a function its symbol, whose name finds it afterwards. Functions receive theirs in ascending order.
-    mtd setSymbol(index: u32, symbol: SymbolId)
-    {
-        let name = .symbols[symbol].name
-        .functions[index].symbol = symbol
-        .firstByName.growResize(cast(u64, name) + 1)
-        .lastByName.growResize(cast(u64, name) + 1)
-        .nextByName.growResize(cast(u64, index) + 1)
-        if .firstByName[name] == 0
-        {
-            .firstByName[name] = index + 1
-        }
-        else
-        {
-            Swag.assert(.lastByName[name] < index)
-            .nextByName[.lastByName[name]] = index + 1
-        }
-
-        .lastByName[name] = index
-    }
-
-    // Returns the first function of a name plus one, or zero. The others follow in ascending order.
-    mtd const firstFunction(name: NameId)->u32 => name < .firstByName.count ? .firstByName[name] : 0_u32
-
-    // Returns the function of the same name that follows another one plus one, or zero.
-    mtd const nextFunction(index: u32)->u32 => .nextByName[index]
 
     // Returns the parameters of a function.
     mtd const paramsOf(index: u32)->[..] const Parameter

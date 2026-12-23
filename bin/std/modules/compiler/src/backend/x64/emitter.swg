@@ -783,14 +783,21 @@ private impl Emitter
             }
         }
 
-        .saved    = .allocator.used & .abi.calleeSaved
-        size      = (size + 7) & ~7_s32
+        .saved = .allocator.used & .abi.calleeSaved
+        size   = (size + 7) & ~7_s32
+        if .abi.kind == .Windows and .saved >> 16 != 0
+        {
+            // The descriptions of the frames count these places in blocks of 16 bytes.
+            align = Math.max(align, 16)
+            size  = (size + 15) & ~15_s32
+        }
+
         .saveBase = size
         size      += cast(s32, Math.countOnes(.saved >> 16)) * 16
 
         // The return address and the saved registers are above the frame.
         let above = 8 + cast(s32, Math.countOnes(.saved & 0xFFFF)) * 8
-        if align == 16 and (size + above) & 15
+        if align >= 16 and (size + above) & 15
         {
             size += 8
         }
@@ -844,7 +851,19 @@ private impl Emitter
         if .moved
         {
             // Touch each page in order: the system only grows the stack one page at a time.
-            if .frame >= PageSize
+            if .frame >= PageSize and .abi.kind == .Windows
+            {
+                // Windows describes a frame by a single move of the stack pointer, which comes after.
+                asm.mov(true, R10, Rsp)
+                asm.lea(true, R11, Mem{base: Rsp, disp: -(.frame & ~(PageSize - 1))})
+                let loop = asm.size()
+                asm.aluImm(.Sub, true, regOperand(R10), PageSize)
+                asm.rm(0, 0x85, 0, R10, Mem{base: R10})
+                asm.alu(.Cmp, true, R10, regOperand(R11))
+                asm.byte(0x75)
+                asm.byte(cast #wrap(u8, loop - #wrap (asm.size() + 1)))
+            }
+            else if .frame >= PageSize
             {
                 asm.lea(true, R11, Mem{base: Rsp, disp: -(.frame & ~(PageSize - 1))})
                 offset += .frame & ~(PageSize - 1)
@@ -858,7 +877,7 @@ private impl Emitter
                 .noteFrame(offset)
             }
 
-            let rest = .frame >= PageSize ? .frame & (PageSize - 1) : .frame
+            let rest = .frame >= PageSize and .abi.kind != .Windows ? .frame & (PageSize - 1) : .frame
             if rest
             {
                 asm.aluImm(.Sub, true, regOperand(Rsp), rest)
@@ -897,7 +916,7 @@ private impl Emitter
     }
 
     // Records where the return address is from here on: `offset` bytes above `base`. `saved` is the
-    // register that was just pushed, if any.
+    // register that was just pushed, if any. A vector register was rather copied `offset` bytes above `base`.
     mtd noteFrame(offset: s32, saved = NoReg, base = Rsp)
     {
         if .isNative
@@ -939,6 +958,10 @@ private impl Emitter
             if isSave
             {
                 .asm.storeVector(mem, reg)
+                if .abi.kind == .Windows
+                {
+                    .noteFrame(disp, saved: reg)
+                }
             }
             else
             {

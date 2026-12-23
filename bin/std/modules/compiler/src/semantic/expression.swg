@@ -194,7 +194,7 @@ func evaluatePlace(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 func evaluateValue(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 {
     var value = evaluate(body, node, expected)
-    if value.kind == .Type and expected != Native.Invalid and acceptsInfo(body.program, expected)
+    if (value.kind == .Type or value.kind == .Generic) and expected != Native.Invalid and acceptsInfo(body.program, expected)
     {
         value = valueOfType(body, value)
     }
@@ -456,6 +456,12 @@ func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
     if local.isOuter and local.shared != 0
     {
         return symbolOperand(body, local.shared, node)
+    }
+
+    if local.isOuter and node != 0 and body.isLooking and local.value.isValue()
+    {
+        // Only its type matters.
+        return Operand.place(local.value.type, body.builder.constant(.I64, 0))
     }
 
     if local.isOuter and node != 0
@@ -994,9 +1000,14 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             }
 
             var part = readLate(body, placeOfField(body, subject, ref field), 0)
-            part.path = subject.path == 0 ? 0 : findPath(body, subject.path, field.name)
+            part = subject.path == 0 ? part : withPath(body, part, findPath(body, subject.path, field.name))
             let inner = followPointer(body, part, node)
-            let kind  = inner.isError() ? TypeKind.Invalid : body.kindOf(inner.type)
+            if inner.isError()
+            {
+                return inner
+            }
+
+            let kind = body.kindOf(inner.type)
             if kind == .Struct or kind == .Record
             {
                 let found = fieldOf(body, inner, name, node)
@@ -1126,7 +1137,7 @@ private func typeMember(body: *Body, type: TypeId, node: NodeId)->Operand
     if kind == .Enum
     {
         completeType(program, type)
-        let value = enumValue(program, type, name)
+        let value = enumValue(program, program.types.plainOf(type), name)
         if value.kind != .Nothing
         {
             return value
@@ -1332,8 +1343,12 @@ func hasMember(body: *Body, subject: Operand, name: NameId)->bool
         return true
     }
 
-    let layout = deref program.types.structOf(type)
-    return layout.symbol != 0 and (findOwned(body, layout.symbol, name) != 0 or hasImplementation(program, type, name))
+    if program.types.structOf(type).symbol == 0
+    {
+        return false
+    }
+
+    return hasCallee(body, type, name) or hasImplementation(program, type, name)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2005,9 +2020,11 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
 
     let result = body.program.types.withoutFlags(value.type, .Maybe)
     body.locate(node)
-    if value.kind == .Constant and body.isConstant
+    if value.kind == .Constant and (body.isConstant or value.type != Native.Null and value.bits != 0)
     {
-        return body.reject(.SemaErrExprNotConst, node)
+        var present = value
+        present.type = result
+        return present
     }
 
     var held = body.detach(value)
@@ -2185,6 +2202,43 @@ private func giveArm(body: *Body, target, value: Operand, node: NodeId, isTaken:
 
 private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
+    return evaluateArms(body, node, expected != 0 ? expected : typeOfLists(body, node))
+}
+
+// Returns the type for the arms of a `?:` when both are array literals and the elements of one are only numbers
+// without type, which then take the type of the others, or `Invalid`.
+private func typeOfLists(body: *Body, node: NodeId)->TypeId
+{
+    let tree   = body.tree()
+    let first  = insideParens(tree, tree.child(node, Slot.ConditionalExpr.Then))
+    let second = insideParens(tree, tree.child(node, Slot.ConditionalExpr.Else))
+    if tree.kindOf(first) != .ArrayLiteral or tree.kindOf(second) != .ArrayLiteral
+    {
+        return Native.Invalid
+    }
+
+    let types = ref body.program.types
+    var lowLeft, lowRight: Operand
+    let left   = elementOfLiteral(body, first, ref lowLeft)
+    let right  = elementOfLiteral(body, second, ref lowRight)
+    let isOpen = TypeTable.isLiteral(types.kindOf(left.type))
+    if not left.isValue() or not right.isValue() or isOpen == TypeTable.isLiteral(types.kindOf(right.type))
+    {
+        return Native.Invalid
+    }
+
+    let type  = isOpen ? right.type : left.type
+    let far   = isOpen ? left : right
+    let low   = isOpen ? lowLeft : lowRight
+    let count = tree.childList(first, Slot.ArrayLiteral.Children).count
+    let isFit = accepts(body.program, far, type, {}) and (not low.isValue() or accepts(body.program, low, type, {}))
+    return isFit and count == tree.childList(second, Slot.ArrayLiteral.Children).count
+           ? body.program.types.arrayOf(type, count)
+           : Native.Invalid
+}
+
+private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
+{
     let tree     = body.tree()
     let types    = ref body.program.types
     let builder  = ref body.builder
@@ -2276,7 +2330,10 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
                : convert(body, known.bits != 0 ? left : right, type, node, joinRole(body, type))
     }
 
-    var type = expected
+    // A choice between two values that are there is never null.
+    let present  = types.allowsNull(expected) ? types.withoutFlags(expected, .Maybe) : expected
+    let isWhole  = present != expected and accepts(body.program, left, present, {}) and accepts(body.program, right, present, {})
+    var type     = isWhole ? present : expected
     if expected == 0 or
        not accepts(body.program, left, expected, {}) or
        not accepts(body.program, right, expected, {})
@@ -2484,6 +2541,24 @@ private func commonType(body: *Body, left, right: *Operand, leftNode, rightNode:
 // ------------------------------------------------------------------------------------------------
 // Compiler words
 
+// Returns whether an expression is an array literal, or an array that a literal holds.
+private func isPartOfLiteral(body: *const Body, node: NodeId, type: TypeId)->bool
+{
+    let tree = body.tree()
+    if tree.kindOf(node) == .ArrayLiteral
+    {
+        return true
+    }
+
+    var item = node
+    while tree.kindOf(item) == .MemberAccessExpr
+    {
+        item = tree.slot(item, 0)
+    }
+
+    return item != node and tree.kindOf(item) == .StructLiteral and body.kindOf(type) == .Array
+}
+
 private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
 {
     let program  = body.program
@@ -2631,6 +2706,12 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
         return type == Native.Invalid ? Operand.error() : {kind: .Type, type: type, first: 1}
     }
 
+    if value.kind == .Generic and word == .CompilerTypeOf
+    {
+        value = genericType(body, value)
+        return value.kind == .Type ? {kind: .Type, type: value.type, first: 1} : rejectNonValue(body, value, argument)
+    }
+
     if value.kind == .Type and value.first != 0 and word == .CompilerTypeOf
     {
         value = infoOf(program, value.type)
@@ -2639,7 +2720,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     if value.isValue()
     {
         value = settle(body, value, argument)
-        if body.tree().kindOf(argument) == .ArrayLiteral
+        if isPartOfLiteral(body, argument, value.type)
         {
             // The literal itself cannot be written.
             value.type = program.types.withFlags(value.type, .Const)
@@ -2818,6 +2899,7 @@ func lookQuietly(body: *Body, node: NodeId)->Operand
 {
     let mark        = body.builder.mark()
     let ends        = body.defers.count
+    let facts       = saveFacts(body)
     let wasConstant = body.isConstant
     let wasLooking  = body.isLooking
     let tried       = beginAttempt(body.program)
@@ -2829,6 +2911,7 @@ func lookQuietly(body: *Body, node: NodeId)->Operand
     body.builder.rewind(mark)
     body.defers.resize(ends)
     endAttempt(body.program, tried)
+    restoreFacts(body, ref facts)
     return value
 }
 

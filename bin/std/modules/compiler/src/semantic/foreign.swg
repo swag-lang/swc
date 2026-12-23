@@ -248,11 +248,12 @@ private func holdsVector(program: *const Program, type: TypeId)->bool
     return false
 }
 
-// Calls a function that follows the C convention of Linux on x86-64: the foreign `function`, or the
+// Calls a function that follows the C convention of the system on x86-64: the foreign `function`, or the
 // one at `address` when it is `NoValue`.
 //
-// The values after the first `fixedCount` ones are for a variable number of arguments.
-func emitNativeCall(body: *Body, function: u32, address: IrValue, values: [..] const Operand, fixedCount: u64, result: TypeId, destination: Operand, node: NodeId)->Operand
+// The values after the first `fixedCount` ones are for a variable number of arguments. With `isWindows`, the
+// convention is that of Windows, whatever the system.
+func emitNativeCall(body: *Body, function: u32, address: IrValue, values: [..] const Operand, fixedCount: u64, result: TypeId, destination: Operand, node: NodeId, isWindows = false)->Operand
 {
     let program = body.program
     let builder = ref body.builder
@@ -269,6 +270,11 @@ func emitNativeCall(body: *Body, function: u32, address: IrValue, values: [..] c
     if hasVector
     {
         return body.unsupported(node, "a vector in the call of a C function")
+    }
+
+    if isWindows or program.system == .Windows
+    {
+        return emitWindowsCall(body, function, address, values, fixedCount, result, destination, node)
     }
 
     let isStored = returnsInMemory(program, result)
@@ -378,21 +384,8 @@ private func addValue(body: *Body, arguments: *NativeArguments, value: Operand, 
 
     if not body.isAggregate(value.type)
     {
-        var type = body.irType(value.type)
-        var word = body.scalar(value)
-        if type == .I8 or type == .I16
-        {
-            let isSigned = TypeTable.isSigned(body.program.types.storageKind(value.type))
-            type = .I32
-            word = builder.compute(isSigned ? .ExtendS : .ExtendU, type, word)
-        }
-        else if type == .F32 and isExtra
-        {
-            type = .F64
-            word = builder.compute(.FloatToFloat, type, word)
-        }
-
-        arguments.add(type, word)
+        let word = passedScalar(body, value, isExtra)
+        arguments.add(builder.target.values[word], word)
         return true
     }
 
@@ -446,54 +439,151 @@ private func addValue(body: *Body, arguments: *NativeArguments, value: Operand, 
     return true
 }
 
-// Returns the place in the hosts of a foreign function called with these arguments.
-// Calls the function at `address`, which follows the x64 convention of Windows, in a program for
-// another system.
-func emitWindowsCall(body: *Body, address: IrValue, values: [..] const Operand, result: TypeId, node: NodeId)->Operand
+// Returns the value that C receives for one that takes a register: an integer has 32 bits at least, and an extra
+// float has 64.
+private func passedScalar(body: *Body, value: Operand, isExtra: bool)->IrValue
+{
+    let builder = ref body.builder
+    let type    = body.irType(value.type)
+    let word    = body.scalar(value)
+    if type == .I8 or type == .I16
+    {
+        let isSigned = TypeTable.isSigned(body.program.types.storageKind(value.type))
+        return builder.compute(isSigned ? .ExtendS : .ExtendU, .I32, word)
+    }
+
+    return type == .F32 and isExtra ? builder.compute(.FloatToFloat, .F64, word) : word
+}
+
+// Tells whether the convention of Windows gives a structure to one integer register, whatever it holds.
+private func fitsWindowsRegister(size: u64)->bool => size == 1 or size == 2 or size == 4 or size == 8
+
+// Returns the argument of a value for the x64 convention of Windows.
+//
+// A structure that does not fit a register goes by the address of a copy, which the function can write.
+private func passWindows(body: *Body, value: Operand, isExtra: bool)->IrValue
+{
+    let builder     = ref body.builder
+    let isAggregate = body.isPair(value.type) or body.isAggregate(value.type)
+    if body.kindOf(value.type) == .Array
+    {
+        return body.addressOf(value)
+    }
+
+    if not isAggregate
+    {
+        // A function reads its extra arguments from the integer registers.
+        let word = passedScalar(body, value, isExtra)
+        return isExtra and isFloat(builder.target.values[word]) ? builder.compute(.BitCast, .I64, word) : word
+    }
+
+    if body.isPair(value.type)
+    {
+        let parts = body.pair(value)
+        let copy  = builder.addSlot(16, 16)
+        builder.store(.I64, copy, 0, parts.first)
+        builder.store(.I64, copy, 8, parts.second)
+        return copy
+    }
+
+    let size = body.sizeOf(value.type)
+    let copy = builder.addSlot(Math.max(size, 8), Math.max(body.typeOf(value.type).align, 16))
+    builder.copyMemory(copy, 0, body.addressOf(value), 0, size)
+    return fitsWindowsRegister(size) ? builder.load(.I64, copy, 0) : copy
+}
+
+// Calls a function that follows the x64 convention of Windows: the foreign `function`, or the one at `address`
+// when it is `NoValue`. The program can be for another system.
+//
+// The values after the first `fixedCount` ones are for a variable number of arguments.
+private func emitWindowsCall(body: *Body, function: u32, address: IrValue, values: [..] const Operand, fixedCount: u64, result: TypeId, destination: Operand, node: NodeId)->Operand
 {
     let program  = body.program
-    var isSimple = result == Native.Void or isPlain(program, result)
+    let builder  = ref body.builder
+    let isStored = returnsInMemory(program, result)
+    let isWord   = isStored and fitsWindowsRegister(body.sizeOf(result))
+    var storage:   Operand
     var arguments: Array!{IrValue}
-    var params:    Array!{IrType}
-    for ref value in values
+    body.locate(node)
+    if isStored
     {
-        isSimple = isSimple and isPlain(program, value.type)
-        if isSimple
+        // The address of the result goes first.
+        storage = destination.kind == .Place and destination.type == result ? destination : body.addStorage(result)
+        if not isWord
         {
-            arguments.add(body.scalar(value))
-            params.add(body.irType(value.type))
+            arguments.add(body.addressOf(storage))
         }
     }
 
-    if not isSimple
+    for ref value, i in values
     {
-        return body.unsupported(node, "a structure in a call with the convention of Windows")
+        arguments.add(passWindows(body, deref value, i >= fixedCount))
     }
 
-    // The host that makes the call receives the address after the arguments.
-    arguments.add(address)
-    params.add(.I64)
-    let type = result == Native.Void ? IrType.Void : body.irType(result)
-    var host = cast(u32, program.module.hosts.count)
-    for ref known, i in program.module.hosts
+    body.locate(node)
+    let type  = isWord ? IrType.I64 : isStored or result == Native.Void ? .Void : body.irType(result)
+    var first = NoValue
+    if function != NoValue
+    {
+        let host = hostFor(body, function, arguments.toSlice(), type, [.Void, .Void])
+        first = builder.call(.CallHost, type, host, arguments.toSlice())
+    }
+    else if program.system == .Windows
+    {
+        first = builder.call(.CallIndirect, type, address, arguments.toSlice())
+    }
+    else
+    {
+        // The host that makes the call receives the address after the arguments.
+        arguments.add(address)
+        let host = windowsHostFor(body, arguments.toSlice(), type)
+        first = builder.call(.CallHost, type, host, arguments.toSlice())
+    }
+
+    if result == Native.Void
+    {
+        return Operand.nothing()
+    }
+
+    if not isStored
+    {
+        return Operand.value(result, first)
+    }
+
+    if isWord
+    {
+        let word = builder.addSlot(8, 8)
+        builder.store(.I64, word, 0, first)
+        builder.copyMemory(body.addressOf(storage), 0, word, 0, body.sizeOf(result))
+    }
+
+    return body.isPair(result) ? body.detach(storage) : own(body, storage)
+}
+
+// Returns the place in the hosts of the one that calls an address with these arguments and the convention of
+// Windows, in a program for another system.
+private func windowsHostFor(body: *Body, arguments: [..] const IrValue, type: IrType)->u32
+{
+    var params: Array!{IrType}
+    for value in arguments
+    {
+        params.add(body.builder.target.values[value])
+    }
+
+    let hosts = ref body.program.module.hosts
+    for ref known, i in hosts
         where known.isWindows and
               known.returnType == type and
               Slice.equals(known.params.toSlice(), params.toSlice())
     {
-        host = cast(u32, i)
-        break
+        return cast(u32, i)
     }
 
-    if host == program.module.hosts.count
-    {
-        program.module.hosts.add(IrHostFunction{returnType: type, params: params, isWindows: true})
-    }
-
-    body.locate(node)
-    let first = body.builder.call(.CallHost, type, host, arguments.toSlice())
-    return result == Native.Void ? Operand.nothing() : Operand.value(result, first)
+    hosts.add(IrHostFunction{returnType: type, params: params, isWindows: true})
+    return cast(u32, hosts.count - 1)
 }
 
+// Returns the place in the hosts of a foreign function called with these arguments.
 private func hostFor(body: *Body, function: u32, arguments: [..] const IrValue, type: IrType, words: [2] const IrType)->u32
 {
     var params: Array!{IrType}

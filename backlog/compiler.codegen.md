@@ -787,3 +787,23 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 - Next: flip the sign bit of each lane in place of a subtraction from zero, for `f32` and `f64`.
 - Done when: both numbers are equal, and a native case covers zero, infinity and a NaN in each lane type.
+
+### compiler.codegen.053 — Give a field of a struct literal its value through `opSet`
+
+- Evidence: this program stops the compiler with an internal error (`CodeGen.Constant.cpp:895`, `hasLayout`).
+  With `var b: A = [1, 2]` the same conversion works.
+
+  ```swag
+  struct A { v: [2] s32 }
+  impl A { mtd opSet(s: [..] const s32) { .v[0] = s[0]; .v[1] = s[1] } }
+  struct C { b: A }
+  #main
+  {
+      let c = C{b: [1, 2]}
+      Swag.print(c.b.v[0], c.b.v[1], "\n")
+  }
+  ```
+
+- Next: build the slice of the array literal before the call, as the initialization of a variable does.
+- Done when: the program prints `12`, and a native case covers an `opSet` for a slice, an array and a string
+  in a struct literal.

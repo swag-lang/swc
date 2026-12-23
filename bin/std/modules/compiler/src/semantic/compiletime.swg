@@ -19,6 +19,7 @@ private struct Image
     sources:  Array!{u32}     // Function of the program each one comes from
     places:   HashTable!{u32, u32}     // The opposite
     dataSize: u64             // Bytes of the module data that belong to the program
+    isPlain:  bool            // The result holds no address of a function
 }
 
 // Reads the result of an evaluation from the memory of the interpreter.
@@ -76,8 +77,12 @@ func openConstant(outer: *Body)->Body
     body.subjects     = outer.subjects
     body.openNode     = outer.openNode
     body.before       = outer.before
-    body.hiddenFirst  = outer.hiddenFirst
-    body.hiddenLast   = outer.hiddenLast
+    body.views        = outer.views
+    body.view         = outer.view
+    body.expansions   = outer.expansions
+    body.expansion    = outer.expansion
+    body.codes        = outer.codes
+    body.sites        = outer.sites
     body.readsGlobals = outer.readsGlobals
     for ref known in outer.locals
     {
@@ -211,6 +216,8 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     image.sources.add(NoValue)
     image.module.functions.add(#move body.builder.target)
     body.builder.start("", .Void)
+    let kind = program.types.storageKind(value.type)
+    image.isPlain = TypeTable.isNumeric(kind) or kind == .Bool or kind == .Rune or kind == .String or kind == .Enum
     if not gather(body, ref image, node)
     {
         return Operand.error()
@@ -228,7 +235,8 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     let check = interpreter.load(ref image.module)
     if not check.isValid()
     {
-        return body.unsupported(node, "this compile-time evaluation")
+        // The code that uses a declaration already reported is not complete.
+        return program.errors != 0 ? Operand.error() : body.unsupported(node, "this compile-time evaluation")
     }
 
     for i in program.module.hosts.count
@@ -264,8 +272,80 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
 {
     let program = body.program
     var i       = 0_u64
+    var needed  = Swag.U64.Max
+    var isPlain = image.isPlain
     while i < image.module.functions.count
     {
+        for j in image.module.functions[i].code.count
+        {
+            let inst = image.module.functions[i].code[j]
+            isPlain = isPlain and inst.op != .CallIndirect
+            if inst.op == .Call or inst.op == .FuncAddress
+            {
+                // What only the data refers to is not expected to run.
+                if i >= needed and not isIncludable(program, inst.a)
+                {
+                    disable(ref image.module.functions[i])
+                    break
+                }
+
+                let place = include(body, image, inst.a, node)
+                if place == NoValue
+                {
+                    return false
+                }
+
+                image.module.functions[i].code[j].a = place
+            }
+        }
+
+        i += 1
+        if i == image.module.functions.count and not isPlain
+        {
+            if not updateLate(body, image, node)
+            {
+                return false
+            }
+
+            // Data can hold the address of any function.
+            needed = Math.min(needed, i)
+            for j in program.module.relocations.count
+            {
+                let relocation = program.module.relocations[j]
+                if relocation.isFunction and
+                   isIncludable(program, cast(u32, relocation.target)) and
+                   include(body, image, cast(u32, relocation.target), node) == NoValue
+                {
+                    return false
+                }
+            }
+        }
+    }
+
+    return true
+}
+
+// Writes again what looks for a type in others, which depends on all those that were met.
+private func updateLate(body: *Body, image: *Image, node: NodeId)->bool
+{
+    let program = body.program
+    let count   = image.sources.count
+    for i in count
+    {
+        let target = image.sources[i]
+        if target == NoValue
+        {
+            continue
+        }
+
+        let index = program.owners[target]
+        if program.function(index).kind != .View and program.texts != index + 1
+        {
+            continue
+        }
+
+        writeFunction(program, index)
+        image.module.functions[i] = #copy program.module.functions[target]
         for j in image.module.functions[i].code.count
         {
             let inst = image.module.functions[i].code[j]
@@ -280,43 +360,41 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
                 image.module.functions[i].code[j].a = place
             }
         }
-
-        i += 1
-        if i == image.module.functions.count
-        {
-            // Data can hold the address of any function.
-            for j in program.module.relocations.count
-            {
-                let relocation = program.module.relocations[j]
-                if relocation.isFunction and
-                   isIncludable(program, cast(u32, relocation.target)) and
-                   include(body, image, cast(u32, relocation.target), node) == NoValue
-                {
-                    return false
-                }
-            }
-        }
-    }
-
-    // What looks for a type in others was written before all of them were met.
-    for target, i in image.sources where target != NoValue
-    {
-        let index  = program.owners[target]
-        let isView = program.function(index).kind == .View
-        if isView or program.texts == index + 1
-        {
-            writeFunction(program, index)
-            image.module.functions[i] = #copy program.module.functions[target]
-        }
     }
 
     return true
 }
 
-// Returns whether the address of a function can be in the data without a cycle.
+// Replaces the code of a function that cannot be called by a trap.
+private func disable(function: *IrFunction)
+{
+    let first = function.code[0]
+    function.code.clear()
+    function.blocks.clear()
+    function.arguments.clear()
+    let block = function.addBlock()
+    function.beginBlock(block)
+    function.emit(block, {
+        op: .Trap,
+        dst: NoValue,
+        a: NoValue,
+        b: NoValue,
+        position: first.position,
+        imm: trapNumber(.Unreachable)})
+}
+
+// Returns whether a function whose address is in the data can be called: it needs no value being
+// computed, and has no error.
 private func isIncludable(program: *Program, target: u32)->bool
 {
-    return program.function(program.owners[target]).bodyState != .Running
+    let index = program.owners[target]
+    if program.function(index).bodyState == .Running
+    {
+        return false
+    }
+
+    writeFunction(program, index)
+    return program.function(index).bodyState != .Failed
 }
 
 // Returns the place of a function of the program in an image, or `NoValue` after an error.
@@ -511,7 +589,23 @@ impl ResultReader
         case .Any:
             return .readDynamic(source, target)
 
-        case .Function, .Pointer, .BlockPointer:
+        case .Interface:
+            return .readAddress(.word(source), target) and .readAddress(.word(source + 8), target + 8)
+
+        case .Closure:
+
+            // The captured addresses have no meaning that something states.
+            for i in ClosureCaptureSize / 8
+            {
+                if .word(source + 8 + i * 8) != 0
+                {
+                    return false
+                }
+            }
+
+            return .readAddress(.word(source), target)
+
+        case .Function, .Pointer, .BlockPointer, .CString:
             return .readAddress(.word(source), target)
 
         default:

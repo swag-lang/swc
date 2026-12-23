@@ -244,26 +244,22 @@ func require(asm: *X64.Assembler, expected: string)
     require(ref asm, "49 D1 E5")     // shl r13,1
     asm.shiftImm(.Shl, false, regOperand(Rdx), 31)
     require(ref asm, "C1 E2 1F")     // shl edx,31
-    asm.shiftCl(.Shl, true, regOperand(R8))
-    require(ref asm, "49 D3 E0")     // shl r8,cl
-    asm.shiftCl(.Shl, false, memOperand(Mem{base: Rsp, disp: 8}))
-    require(ref asm, "D3 64 24 08")     // shl dword ptr [rsp+8],cl
     asm.shiftImm(.Shr, true, regOperand(R13), 1)
     require(ref asm, "49 D1 ED")     // shr r13,1
     asm.shiftImm(.Shr, false, regOperand(Rdx), 31)
     require(ref asm, "C1 EA 1F")     // shr edx,31
-    asm.shiftCl(.Shr, true, regOperand(R8))
-    require(ref asm, "49 D3 E8")     // shr r8,cl
-    asm.shiftCl(.Shr, false, memOperand(Mem{base: Rsp, disp: 8}))
-    require(ref asm, "D3 6C 24 08")     // shr dword ptr [rsp+8],cl
     asm.shiftImm(.Sar, true, regOperand(R13), 1)
     require(ref asm, "49 D1 FD")     // sar r13,1
     asm.shiftImm(.Sar, false, regOperand(Rdx), 31)
     require(ref asm, "C1 FA 1F")     // sar edx,31
-    asm.shiftCl(.Sar, true, regOperand(R8))
-    require(ref asm, "49 D3 F8")     // sar r8,cl
-    asm.shiftCl(.Sar, false, memOperand(Mem{base: Rsp, disp: 8}))
-    require(ref asm, "D3 7C 24 08")     // sar dword ptr [rsp+8],cl
+    asm.shiftBy(.Shl, true, R8, regOperand(R9), R11)
+    require(ref asm, "C4 42 A1 F7 C1")     // shlx r8,r9,r11
+    asm.shiftBy(.Shl, false, Rbx, memOperand(Mem{base: Rsp, disp: 8}), Rsi)
+    require(ref asm, "C4 E2 49 F7 5C 24 08")     // shlx ebx,dword ptr [rsp+8],esi
+    asm.shiftBy(.Shr, true, R13, regOperand(Rdi), R9)
+    require(ref asm, "C4 62 B3 F7 EF")     // shrx r13,rdi,r9
+    asm.shiftBy(.Sar, false, Rax, regOperand(R10), Rcx)
+    require(ref asm, "C4 C2 72 F7 C2")     // sarx eax,r10d,ecx
 }
 
 // Comparisons. The bytes of `rsp` to `rdi` need a prefix.
@@ -336,6 +332,32 @@ func require(asm: *X64.Assembler, expected: string)
     require(ref asm, "4D 85 E4")     // test r12,r12
     asm.test(true, Rax, R8)
     require(ref asm, "4C 85 C0")     // test rax,r8
+    asm.compareStore(0, Mem{base: Rsp, disp: 8}, Rsi)
+    require(ref asm, "40 38 74 24 08")     // cmp [rsp+8],sil
+    asm.compareStore(1, Mem{base: Rsp, disp: 8}, R9)
+    require(ref asm, "66 44 39 4C 24 08")     // cmp [rsp+8],r9w
+    asm.compareStore(2, Mem{base: Rsp, disp: 8}, Rdi)
+    require(ref asm, "39 7C 24 08")     // cmp [rsp+8],edi
+    asm.compareStore(3, Mem{base: R12}, R9)
+    require(ref asm, "4D 39 0C 24")     // cmp [r12],r9
+    asm.testImm(0, Rsi, 0x20)
+    require(ref asm, "40 F6 C6 20")     // test sil,0x20
+    asm.testImm(0, R12, -128)
+    require(ref asm, "41 F7 C4 80 00 00 00")     // test r12d,0x80
+    asm.testImm(2, Rbx, 0x1000)
+    require(ref asm, "F7 C3 00 10 00 00")     // test ebx,0x1000
+    asm.testImm(2, R9, -256)
+    require(ref asm, "41 F7 C1 00 FF FF FF")     // test r9d,0xFFFFFF00
+    asm.testImm(3, Rdi, -16)
+    require(ref asm, "48 F7 C7 F0 FF FF FF")     // test rdi,-16
+    asm.testBoth(0, Rdi, Rbx)
+    require(ref asm, "40 84 DF")     // test dil,bl
+    asm.testBoth(1, Rsi, R9)
+    require(ref asm, "66 44 85 CE")     // test si,r9w
+    asm.testBoth(2, R8, Rax)
+    require(ref asm, "41 85 C0")     // test r8d,eax
+    asm.testBoth(3, Rbx, R12)
+    require(ref asm, "4C 85 E3")     // test rbx,r12
 }
 
 // Loads, stores and extensions of every width.

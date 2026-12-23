@@ -39,6 +39,11 @@ func lowerSwitch(body: *Body, node: NodeId)
         {
             return
         }
+
+        if body.kindOf(state.value.type) == .Interface
+        {
+            state.value = boxObject(body, state.value)
+        }
     }
 
     state.after = builder.addBlock()
@@ -113,7 +118,7 @@ private func isSwitchable(body: *Body, type: TypeId)->bool
     return TypeTable.isNumeric(kind) or
            kind == .Enum or
            kind == .String or
-           kind == .Any or
+           TypeTable.isDynamic(kind) or
            kind == .Bool or
            TypeTable.isAddress(kind)
 }
@@ -179,8 +184,9 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
     let matched    = constraint != 0 ? builder.addBlock() : entry
     for label in values
     {
-        let other = builder.addBlock()
-        if state.value.isValue() and body.kindOf(state.value.type) == .Any
+        let other  = builder.addBlock()
+        let isLink = isDynamicPointer(body.program, state.value.type) and tree.kindOf(label) == .AsCastExpr
+        if state.value.isValue() and (isLink or body.kindOf(state.value.type) == .Any)
         {
             matchType(body, state, label, matched, other, constraint != 0, values.count == 1 and not isEntered)
             beginAfter(builder, other)
@@ -263,7 +269,10 @@ private func matchType(body: *Body, state: *SwitchState, label: NodeId, matched,
     }
 
     body.locate(label)
-    let place   = testDynamic(body, state.value, found.type, isBound)
+    let isLink  = isDynamicPointer(body.program, state.value.type)
+    let isInfo  = isLink and isDynamicPointer(body.program, found.type)
+    let held    = isLink ? boxWhole(body, state.value, label) : state.value
+    let place   = testDynamic(body, held, isInfo ? body.typeOf(found.type).element : found.type, isBound)
     let present = testNonZero(body, place)
     builder.branch(body.scalar(present), matched, other)
     if isBound

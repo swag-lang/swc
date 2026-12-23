@@ -11,7 +11,7 @@ enum InterpreterStatus: u8
     Finished          // The function returned
     Trapped           // The program stopped itself, for the reason in [[Compiler.InterpreterResult.trap]]
     BadAddress        // It accessed memory it does not own and that the host did not allow
-    BadCall           // It called an address that is not a function of that signature
+    BadCall           // It called an address that is not a function of that signature, or gave one of its functions to the host
     HostMissing       // It called a host function with no address, or with more arguments than a native call takes
     HostStopped       // A host function asked to stop
     StackOverflow     // The calls are too deep or need too much stack
@@ -97,13 +97,15 @@ struct Interpreter
     {
         options: InterpreterOptions
 
-        code:       Array!{ByteInst}
-        positions:  Array!{u32}
-        lists:      Array!{u32}
-        functions:  Array!{ByteFunction}
-        paramTypes: Array!{IrType}     // Types of the parameters of the hosts
-        hosts:      Array!{Host}
-        ranges:     Array!{MemoryRange}
+        code:         Array!{ByteInst}
+        positions:    Array!{u32}
+        lists:        Array!{u32}
+        functions:    Array!{ByteFunction}
+        paramTypes:   Array!{IrType}     // Types of the parameters of the hosts
+        shorter:      Array!{u32}        // Signature without the last address of each one, or `NoValue`
+        hosts:        Array!{Host}
+        foreignHosts: u32     // First of the ones that `addForeignHosts` made
+        ranges:       Array!{MemoryRange}
 
         // One block: an address for each function, the module data, then the stack.
         memory:     maybe [*] u8
@@ -124,6 +126,8 @@ private struct Host
     address:    maybe *const void
     body:       maybe InterpreterHostBody
     returnType: IrType
+    words:      [2] IrType
+    isIndirect: bool
     firstParam: u32
     paramCount: u32
     signature:  u32
@@ -189,6 +193,7 @@ impl Interpreter
         .lists.clear()
         .functions.clear()
         .paramTypes.clear()
+        .shorter.clear()
         .hosts.clear()
     }
 
@@ -221,13 +226,16 @@ impl Interpreter
             code: ref .code,
             positions: ref .positions,
             lists: ref .lists,
-            functions: ref .functions}
+            functions: ref .functions,
+            shorter: ref .shorter}
 
         for ref host in module.hosts
         {
             var copy: Host
             copy.address    = host.address
             copy.returnType = host.returnType
+            copy.words      = host.words
+            copy.isIndirect = host.isIndirect
             copy.firstParam = cast(u32, .paramTypes.count)
             copy.paramCount = cast(u32, host.params.count)
             copy.signature  = decoder.signatureOf(host.returnType, host.params.toSlice())
@@ -246,8 +254,33 @@ impl Interpreter
             }
         }
 
+        if options.trustsAddresses
+        {
+            .addForeignHosts(ref decoder)
+        }
+
         .relocate(module)
         return check
+    }
+
+    // Adds a host function for each signature, which stands for any function at an address that the
+    // program received.
+    private mtd addForeignHosts(decoder: *const Decoder)
+    {
+        .foreignHosts = cast(u32, .hosts.count)
+        .hosts.resize(.hosts.count + decoder.signatures.count)
+        for key, index in decoder.signatures
+        {
+            let host = ref .hosts[.foreignHosts + index]
+            host.returnType = Decoder.typeOf(key[0])
+            host.firstParam = cast(u32, .paramTypes.count)
+            host.paramCount = cast(u32, key.length - 1)
+            host.signature  = index
+            for i in 1 until key.length
+            {
+                .paramTypes.add(Decoder.typeOf(key[i]))
+            }
+        }
     }
 
     // Lets the program access the `size` bytes of the host at `address`.
@@ -403,12 +436,20 @@ private impl Interpreter
     }
 
     // Finds the function or the host function that the program calls by its address.
-    mtd const findCallee(address: u64, signature: u32)->{function: u32, host: u32}
+    mtd findCallee(address: u64, signature: u32)->{function: u32, host: u32}
     {
         let index = .functionAt(address)
         if index != NoValue
         {
-            return {.functions[index].signature == signature ? index : NoValue, NoValue}
+            // A function ignores the last addresses that a call gives when it does not take them.
+            let known = .functions[index].signature
+            var given = signature
+            while given != known and given != NoValue
+            {
+                given = .shorter[given]
+            }
+
+            return {given == known ? index : NoValue, NoValue}
         }
 
         for ref host, i in .hosts
@@ -417,6 +458,13 @@ private impl Interpreter
             {
                 return {NoValue, cast(u32, i)}
             }
+        }
+
+        if .options.trustsAddresses and address >= NullPageSize
+        {
+            let place = .foreignHosts + signature
+            .hosts[place].address = cast(*const void, address)
+            return {NoValue, place}
         }
 
         return {NoValue, NoValue}
@@ -435,13 +483,20 @@ private impl Interpreter
             return call.stops ? .HostStopped : .Finished
         }
 
-        if not host.address
+        let address = host.isIndirect ? cast(*const void, arguments[count - 2]) : host.address
+        if not address
         {
             return .HostMissing
         }
 
+        // The address of an interpreted function means nothing outside of the interpreter.
         let params = rangeOf(ref .paramTypes, host.firstParam, host.paramCount)
-        return callNative(host.address, host.returnType, params, arguments, result) ? .Finished : .HostMissing
+        for i in count where params[i] == .I64 and .functionAt(arguments[i]) != NoValue
+        {
+            return .BadCall
+        }
+
+        return callNative(address, host.returnType, host.words, params, arguments, result) ? .Finished : .HostMissing
     }
 
     // Runs `entry`, whose arguments are in `firstRegisters`, until it returns.
@@ -1009,6 +1064,32 @@ private impl Interpreter
                 }
 
                 registers[inst.d] = runAtomic(inst.extra, inst.size, address, registers[inst.b], registers[inst[1].a])
+                inst += 1
+
+            case .Vector:
+                let detail = inst[1].d
+                let type   = deref cast(*const IrType, ref inst.size)
+                let target = registers[inst.a]
+                let first  = registers[inst.b]
+                let second = registers[inst[1].a]
+                let bytes  = isWideVector(detail) ? 32_u64 : 16
+                let op     = vectorOpOf(detail)
+                if not .canAccess(target, op == .SignMask or op == .ReadXcr0 ? 4 : bytes)
+                {
+                    return .stopOnAddress(target, inst, function)
+                }
+
+                if op < .CpuId and not .canAccess(first, op == .Splat ? sizeOf(type) : bytes)
+                {
+                    return .stopOnAddress(first, inst, function)
+                }
+
+                if not isUnary(op) and not .canAccess(second, op >= .Shl and op <= .ShrS ? 16 : bytes)
+                {
+                    return .stopOnAddress(second, inst, function)
+                }
+
+                runVector(detail, type, target, first, second)
                 inst += 1
 
             // Calls

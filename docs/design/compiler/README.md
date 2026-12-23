@@ -114,7 +114,19 @@ it, so discuss the contract before the code.
 - A variable whose address is taken is a stack slot. Module data is one block of bytes, with the
   addresses to write in it listed as relocations.
 - Host functions are declared by the host with their machine types. A module calls nothing else
-  outside itself.
+  outside itself. One with a library is a foreign function: the driver looks it up, and the native writer
+  imports it.
+- The IR has no structure, so `src/semantic/foreign.swg` places the arguments of a C call: one word per
+  register, zeros in the registers that a structure on the stack must not take, then the stack. The two
+  registers of a structure that comes back are written at the address that is the last stack word.
+- A function receives the address of a result that needs memory, its arguments, the address where an
+  error goes, then the captures of a closure. A call by address always gives what the function type
+  announces, and the function ignores the addresses at the end that it does not know: a function that
+  cannot fail fits a type that can, and a plain function fits a closure type, without a wrapper.
+- A closure is 72 bytes, as `Swag.ClosureValue` describes them: the address of the function and 64 bytes
+  of captures, zero where nothing is captured. It is passed by address, and is null when its first word is.
+- A call out of the module always states how many float registers it uses, as a variadic C function needs.
+  Each list of argument types of such a function is a host function of its own.
 - An instruction holds the source offset it comes from.
 
 ### Native
@@ -122,6 +134,14 @@ it, so discuss the contract before the code.
 - `buildNative` returns the bytes of a file and calls no other tool. The code comes from the emitter of
   the JIT, and `code.swg` is all that a file format sees of it.
 - A host function becomes an imported symbol. A program that needs none is a static executable.
+- `contractFloats` rounds a product and the sum that follows once instead of twice. The library leaves it
+  off. The driver sets it for what it builds in `release`, as `swc` does, so a release executable can
+  differ in the last digit from the interpreter, the JIT, `run`, and the code run at compile time. A function
+  under `Swag.StrictFloat` always rounds twice, and the inliner never copies its products and sums in a
+  caller that is not strict.
+- `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
+  gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
+  result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
 - A module states which bytes at the start of its data never change. Only an executable can protect
   them when the rest of the data changes.
 
@@ -210,6 +230,17 @@ The semantic layer differs on purpose in these cases:
 - A method that changes its receiver is refused on a `let` value. `swc` accepts the call, and the
   program stops with an invalid memory access.
 - The name of a function without a call is an error where its value would be dropped.
+- A struct literal that a function returns is built in the place that receives it, also when the function
+  is expanded in its caller. No `opPostMove` runs. `native/operators/fresh_aggregate_ownership.swg` counts
+  the one that the C++ compiler runs, so it fails here.
+- The address of a parameter that is passed by value is not the address of the argument, even when the
+  function is expanded. `native/functions/value_borrow_injection.swg` compares the two, so it fails here.
+- A `const` method cannot write a field of its receiver, as the reference says. The C++ compiler accepts it.
+- `ref p` on a struct parameter gives a `*const`, and `func|ref p|` a capture that cannot be written. With
+  `swc` the write goes to a copy of the argument, and the caller never sees it.
+- A function value that reads a variable around it without capturing it is refused. `swc` accepts it, and
+  the program reads something else.
+- A function value without captures is a constant, also as the default value of a field.
 
 ## Defects not to repeat
 

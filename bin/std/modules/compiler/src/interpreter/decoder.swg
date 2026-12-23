@@ -30,6 +30,7 @@ struct Decoder
     lists:        *Array!{u32}     // Registers of the call arguments
     functions:    *Array!{ByteFunction}
     signatures:   HashTable!{String, u32}     // Index of each signature, by its types
+    shorter:      *Array!{u32}     // Signature without the last parameter of each one, when that is an address
 
     private
     {
@@ -60,9 +61,23 @@ impl Decoder
             return known.value
         }
 
-        let index = cast(u32, .signatures.count)
+        let hasLast = params.count != 0 and params[params.count - 1] == .I64
+        let less    = hasLast ? .signatureOf(returnType, params.count == 1 ? [] : params[0 until params.count - 1]) : NoValue
+        let index   = cast(u32, .signatures.count)
         .signatures.add(#move key, index)
+        .shorter.add(less)
         return index
+    }
+
+    // Returns the type that a byte of the key of a signature stands for.
+    func typeOf(letter: u8)->IrType
+    {
+        for type in IrType where cast(u8, type) + '0'_u8 == letter
+        {
+            return type
+        }
+
+        return .Void
     }
 
     // Adds function `index` to the decoded code. Returns false when its frame is too large.
@@ -614,6 +629,10 @@ private impl Decoder
         case .MemCopy:
             .emit(.MemCopy, 0, inst.a, inst.b)
             .emitConstant(0, inst.imm)
+
+        case .Vector:
+            .emit(.Vector, 0, inst.a, inst.b, cast(u8, type))
+            .emit(.Move, inst.detail, cast(u32, inst.imm))
 
         case .MemEqual:
             .emit(.MemEqual, d, inst.a, inst.b)

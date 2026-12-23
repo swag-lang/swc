@@ -217,7 +217,7 @@ private func openNamespaces(program: *Program, unit: u32, parent: SymbolId, name
 }
 
 // Adds a declaration whose name must be free in its scope.
-private func declareUnique(program: *Program, symbol: Symbol)->SymbolId
+func declareUnique(program: *Program, symbol: Symbol)->SymbolId
 {
     var known = program.find(symbol.parent, symbol.name)
     while known != 0 and symbol.name != 0
@@ -348,7 +348,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         program.report(unit, .SemaErrNotSupported, node, {"what", "a union"})
 
     case .InterfaceDecl:
-        program.report(unit, .SemaErrNotSupported, node, {"what", "an interface"})
+        collectInterface(program, item, before, traits)
 
     default:
         program.report(unit, .SemaErrNotSupported, node, {"what", "this declaration"})
@@ -374,7 +374,7 @@ func collectBody(program: *Program, id: SymbolId, traits: Traits)
     let content = tree.child(symbol.node, Slot.StructDecl.Body)
     if content != 0
     {
-        let inner = Traits{traits.isPublic, traits.isPrivate, {flags: traits.attributes.flags & .StrictFloat, checks: traits.attributes.checks, warnings: traits.attributes.warnings}, traits.isLazy}
+        let inner = Traits{traits.isPublic, traits.isPrivate, {flags: traits.attributes.flags & (AttributeFlags.StrictFloat | .Native), checks: traits.attributes.checks, warnings: traits.attributes.warnings}, traits.isLazy}
         collectMembers(program, symbol.unit, id, tree.childList(content, Slot.AggregateBody.Children), symbol.node, inner)
     }
 }
@@ -386,7 +386,7 @@ private func collectMembers(program: *Program, unit: u32, parent: SymbolId, chil
     {
         switch tree.kindOf(child)
         {
-        case .StructDecl, .EnumDecl, .AliasDecl, .CompilerDiagnostic:
+        case .StructDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .CompilerDiagnostic:
             collect(program, unit, parent, child, before, traits)
 
         case .SingleVarDecl, .MultiVarDecl:
@@ -421,7 +421,7 @@ private func collectMembers(program: *Program, unit: u32, parent: SymbolId, chil
 private func isNested(program: *Program, unit: u32, node: NodeId)->bool
 {
     let tree = program.treeOf(unit)
-    if tree.kindOf(node) == .CompilerDiagnostic
+    if tree.kindOf(node) == .CompilerDiagnostic or tree.kindOf(node) == .InterfaceDecl
     {
         return true
     }
@@ -479,7 +479,7 @@ private func collectVariable(program: *Program, item: Symbol, token: TokenId)
 {
     let node  = program.treeOf(item.unit).node(item.node)
     var added = item
-    if node.modifiers & (NodeModifier.StoreLate | NodeModifier.StoreTls) != 0
+    if node.modifiers & NodeModifier.StoreTls != 0
     {
         program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "this storage"})
     }
@@ -499,9 +499,9 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
         added.target = cast(u32, program.module.hosts.count)
         program.module.hosts.add(IrHostFunction{})
     }
-    else if info.isLazy and info.kind == .Normal
+    else if info.kind == .Foreign or info.kind == .Prototype or (info.isLazy and info.kind == .Normal)
     {
-        // Its first call gives it one.
+        // Its first call gives it one, or its calls give one to each list of argument types.
         added.target = NoValue
     }
     else
@@ -520,28 +520,42 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     let tree  = program.treeOf(item.unit)
     let flags = tree.node(item.node).flags
 
-    // These would run by themselves or give a meaning to an operator, and nothing calls them yet.
+    // These run by themselves or give a meaning to an operator.
     let name      = program.tokenText(item.unit, tree.slot(item.node, 0))
     let place     = program.symbols[item.parent].kind
-    let isSpecial = name.count > 2 and name[0 to 1] == "op" and name[2] >= 'A' and name[2] <= 'Z'
+    let isSpecial = isSpecialName(name)
     if isSpecial and (place == .Namespace or place == .Block)
     {
         program.reportToken(item.unit, .SemaErrSpecOpOutsideImpl, tree.slot(item.node, 0), {"tok", name})
         return
     }
 
-    if isSpecial and not isLifetimeName(name) and (place == .Struct or place == .Enum)
+    if isSpecial and (place == .Interface or place == .Implementation or place == .Enum)
     {
-        let what = Format.toString("the special function '%'", name)
-        program.reportToken(item.unit, .SemaErrNotSupported, tree.slot(item.node, 0), {"what", what})
+        let id: DiagnosticId = place == .Implementation ? .SemaErrSpecOpInImplFor : .SemaErrSpecOpOutsideImpl
+        program.reportToken(item.unit, id, tree.slot(item.node, 0), {"tok", name})
+        return
+    }
+
+    if flags & NodeFlag.FuncImpl != 0 and place != .Implementation
+    {
+        program.reportToken(item.unit, .SemaErrMethodImplOutsideInterface, tree.slot(item.node, 0) - 1)
+        return
+    }
+
+    if isSpecial and not isLifetimeName(name) and not isReserved(name)
+    {
+        program.reportToken(item.unit, .SemaErrSpecOpUnknown, tree.slot(item.node, 0), {"tok", name})
+        program.reportToken(item.unit, .SemaNoteSpecOpReserved, tree.slot(item.node, 0))
         return
     }
 
     let owner    = ref program.symbols[item.parent]
-    let isInType = owner.kind == .Struct or owner.kind == .Enum
+    let isShape  = owner.kind == .Interface
+    let isInType = owner.kind == .Struct or owner.kind == .Enum or isShape or owner.kind == .Implementation
     let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
     var info     = FunctionInfo{
-        kind: hasBody ? .Normal : .Host,
+        kind: hasBody ? .Normal : isShape ? .Prototype : item.attributes.foreign != 0 ? .Foreign : .Host,
         isMethod: flags & NodeFlag.FuncMethod != 0,
         isFallible: flags & NodeFlag.FuncFallible != 0,
         isLazy: traits.isLazy,
@@ -559,8 +573,34 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         return
     }
 
-    if not hasBody and not program.units[item.unit].isHost
+    if item.attributes.foreign != 0
     {
+        if hasBody
+        {
+            program.reportToken(item.unit, .SemaErrForeignCannotHaveBody, tree.child(item.node, Slot.FunctionDecl.Name))
+            return
+        }
+
+        if program.origins[item.attributes.foreign - 1].library == 0
+        {
+            program.reportToken(item.unit, .SemaErrForeignNeedsModule, tree.child(item.node, Slot.FunctionDecl.Name))
+            return
+        }
+
+        if info.isFallible or tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
+        {
+            program.report(item.unit, .SemaErrNotSupported, item.node, {"what", info.isFallible ? "a foreign function that can fail" : "a generic foreign function"})
+            return
+        }
+    }
+    else if not hasBody and not isShape and not program.units[item.unit].isHost
+    {
+        if program.units[item.unit].isOwn and name[0] == '_'
+        {
+            // The declaration of an operation of the compiler.
+            return
+        }
+
         program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "a function without a body"})
         return
     }
@@ -570,6 +610,13 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     added.state = .Done
     added.token = tree.child(item.node, Slot.FunctionDecl.Name)
     added.name  = program.nameOf(item.unit, added.token)
+    if item.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+    {
+        // Its code only exists where it is called.
+        info.isLazy = true
+        program.mixins.add({added.name, cast(u32, program.functions.count)})
+    }
+
     if tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
     {
         // Only its instances have code.
@@ -646,18 +693,31 @@ private func collectEntry(program: *Program, item: Symbol, before: NodeId)
 private func collectImpl(program: *Program, item: Postponed)
 {
     let tree = program.treeOf(item.unit)
-    let name = tree.child(item.node, Slot.Impl.Name)
-    if tree.child(item.node, Slot.Impl.For) != 0
-    {
-        program.report(item.unit, .SemaErrNotSupported, name, {"what", "an interface"})
-        return
-    }
+    let last = tree.child(item.node, Slot.Impl.For)
+    let name = last != 0 ? last : tree.child(item.node, Slot.Impl.Name)
 
     var body  = Body.forConstants(program, item.unit, item.parent)
     let found = evaluate(ref body, name)
     if found.kind == .Generic
     {
         addGenericImpl(program, found.first, item)
+        return
+    }
+
+    if found.kind == .Scope
+    {
+        // An implementation of what is no interface says so first.
+        let goal    = last == 0 ? Operand{} : evaluate(ref body, tree.child(item.node, Slot.Impl.Name))
+        let isShape = goal.kind == .Type and program.types.kindOf(goal.type) == .Interface
+        if last == 0 or isShape
+        {
+            program.report(item.unit, .SemaErrImplNotStruct, name, {"sym", program.names.get(program.symbols[found.first].name)}, {"a-sym-fam", "a namespace"})
+            return
+        }
+    }
+
+    if last != 0 and not isInterfaceNamed(ref body, tree.child(item.node, Slot.Impl.Name))
+    {
         return
     }
 
@@ -668,16 +728,22 @@ private func collectImpl(program: *Program, item: Postponed)
         return
     }
 
-    if kind != .Struct and kind != .Enum
+    if kind != .Struct and (kind != .Enum or last != 0)
     {
-        let family = "not a struct or an enum"
+        let family = kind == .Enum ? "an enum" : "not a struct or an enum"
         program.report(item.unit, .SemaErrImplNotStruct, name, {"sym", program.typeName(type)}, {"a-sym-fam", family})
         return
     }
 
     let owner = kind == .Struct ? program.types.structOf(type).symbol : program.types.enumOf(type).symbol
     addImplementation(program, owner, item.unit)
-    collectAll(program, item.unit, owner, tree.childList(item.node, Slot.Impl.Children), item.before, item.traits)
+    let place = last != 0 ? addInterfaceImpl(program, owner, item) : owner
+    if place == 0
+    {
+        return
+    }
+
+    collectAll(program, item.unit, place, tree.childList(item.node, Slot.Impl.Children), item.before, item.traits)
 }
 
 // Applies a top-level `#static if` or `#assert`.
@@ -769,6 +835,12 @@ func resolveSymbol(program: *Program, id: SymbolId)
         // struct can hold pointers to itself.
         break
 
+    case .Interface:
+        discard interfaceBase(program, program.symbols[id].type)
+
+    case .Implementation:
+        checkImplementation(program, id)
+
     case .Alias:
         var body   = Body.forConstants(program, unit, parent)
         let target = program.treeOf(unit).child(node, Slot.AliasDecl.Target)
@@ -785,6 +857,7 @@ func resolveSymbol(program: *Program, id: SymbolId)
             return
         }
 
+        body.isNative = cast(bool, program.symbols[id].attributes.flags & .Native)
         var meaning = resolveType(ref body, target)
         if program.symbols[id].attributes.flags & .Strict != .Zero and meaning != Native.Invalid
         {
@@ -838,7 +911,7 @@ private func aliasedSymbol(body: *Body, node: NodeId)->SymbolId
 
         let member = body.nameOf(tree.child(name, Slot.MemberAccessExpr.Name))
         found = findVisible(program, body.unit, owner, member)
-        if found == 0 and loadMissing(program, owner)
+        if found == 0 and loadMissing(program, owner, program.names.get(member))
         {
             found = findVisible(program, body.unit, owner, member)
         }
@@ -875,6 +948,30 @@ private func reportCycle(program: *Program, id: SymbolId)
     symbol.type  = Native.Invalid
     symbol.value = Operand.error()
     program.reportToken(symbol.unit, .SemaErrCyclicDependency, symbol.token, {"sym", program.names.get(symbol.name)})
+}
+
+// Returns whether a declaration can be `late`: its type needs a null address to tell that it has no value.
+private func acceptsLate(body: *Body, type: TypeId, typeNode, init: NodeId)->bool
+{
+    if init != 0
+    {
+        body.report(.SemaErrLateWithInitializer, init)
+        return false
+    }
+
+    if type == Native.Invalid
+    {
+        return false
+    }
+
+    let record = body.typeOf(type)
+    if record.flags & .Maybe or not TypeTable.acceptsMaybe(record.kind)
+    {
+        body.report(.SemaErrLateBadType, typeNode, {"type", body.program.typeName(type)})
+        return false
+    }
+
+    return true
 }
 
 private func resolveVariable(program: *Program, id: SymbolId)
@@ -928,6 +1025,14 @@ private func resolveVariable(program: *Program, id: SymbolId)
     completeType(program, type)
     let record = deref program.types.get(type)
     let offset = program.addData(record.size, record.align)
+    let isLate = tree.node(symbol.node).modifiers & NodeModifier.StoreLate != 0 and acceptsLate(ref body, type, typeNode, init)
+    if isLate
+    {
+        program.symbols[id].type  = type
+        program.symbols[id].value = {kind: .Place, flags: .Mutable | .Late, type: program.types.withFlags(type, .Maybe), bits: offset}
+        return
+    }
+
     if not value.isError()
     {
         body.storeData(offset, value)
@@ -984,7 +1089,8 @@ private func resolveStruct(program: *Program, index: u32)
     let tree = program.treeOf(symbol.unit)
     let list = tree.child(symbol.node, Slot.StructDecl.Body)
     var body = Body.forConstants(program, symbol.unit, layout.symbol)
-    body.checks = symbol.attributes.checks
+    body.checks   = symbol.attributes.checks
+    body.isNative = cast(bool, symbol.attributes.flags & .Native)
 
     // The types of the fields can lay out other structs, so the fields are gathered on the side.
     var fields: Array!{Field}
@@ -1080,9 +1186,10 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             field.init    = tree.slot(child, 2)
             body.openNode = field.init != 0 ? typeNode : 0
             field.type    = typeNode != 0 ? resolveType(body, typeNode) : Native.Invalid
-            if tree.node(child).modifiers != 0
+            field.isLate  = tree.node(child).modifiers & NodeModifier.StoreLate != 0
+            if tree.node(child).modifiers & NodeModifier.StoreTls != 0
             {
-                discard body.unsupported(child, "a 'late' field")
+                discard body.unsupported(child, "this storage")
             }
 
             if field.type != Native.Invalid and program.types.get(field.type).count == OpenCount
@@ -1103,6 +1210,7 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             }
 
             completeType(program, field.type)
+            field.isLate = field.isLate and acceptsLate(body, field.type, typeNode, field.init)
             if isSingle
             {
                 field.token = tree.slot(child, 0)
@@ -1160,7 +1268,7 @@ private func buildDefault(body: *Body, index: u32)
     let program = body.program
     let layout  = deref ref program.types.structs[index]
     let last    = layout.firstField + layout.fieldCount
-    var isZero  = true
+    var isZero  = not layout.isDynamic
     for i in layout.firstField until last
     {
         let field         = deref ref program.types.fields[i]
@@ -1196,6 +1304,11 @@ private func buildDefault(body: *Body, index: u32)
         {
             body.storeData(offset + field.offset, value)
         }
+    }
+
+    if layout.isDynamic
+    {
+        writeWhole(program, offset, layout)
     }
 }
 
@@ -1286,6 +1399,7 @@ private func resolveEnum(program: *Program, index: u32)
     let typeNode   = tree.child(symbol.node, Slot.EnumDecl.Type)
     var body       = Body.forConstants(program, symbol.unit, symbol.parent)
     var underlying = layout.isFlags ? Native.U32 : Native.S32
+    var isRefused  = false
     if typeNode != 0
     {
         underlying = resolveType(ref body, typeNode)
@@ -1306,6 +1420,7 @@ private func resolveEnum(program: *Program, index: u32)
                            typeNode,
                            {"type", program.typeName(underlying)},
                            {"what", "an enum of strings"})
+            isRefused  = true
             underlying = Native.S32
         }
     }
@@ -1325,7 +1440,7 @@ private func resolveEnum(program: *Program, index: u32)
     let children = tree.childList(tree.child(symbol.node, Slot.EnumDecl.Body), Slot.EnumBody.Children)
     var members: Array!{EnumMember}
     var next     = Operand.constant(underlying, layout.isFlags ? 1 : 0)
-    if children.count == 0
+    if children.count == 0 and not isRefused
     {
         program.reportToken(symbol.unit, .SemaErrEmptyEnum, symbol.token)
     }
@@ -1342,7 +1457,14 @@ private func resolveEnum(program: *Program, index: u32)
         let init = tree.child(child, Slot.EnumValue.Init)
         if init != 0
         {
-            next = requireKnown(ref body, evaluateInitial(ref body, init, underlying, 0), init)
+            var value = evaluate(ref body, init, underlying)
+            if value.type == layout.type and value.isValue()
+            {
+                // The members read by their names, and what joins them, have the type of the enum.
+                value.type = underlying
+            }
+
+            next = requireKnown(ref body, convert(ref body, value, underlying, init, {role: .Initial}), init)
         }
 
         var member = EnumMember{token: tree.node(child).token, bits: next.bits}
@@ -1408,17 +1530,23 @@ func resolveSignature(program: *Program, index: u32)
         program.quiet = outer.quiet
     }
 
+    let expansion = program.expansion
+    defer program.expansion = expansion
+    program.expansion = expansionAround(program, info)
     let hadErrors = program.errors
     let tree      = program.treeOf(info.unit)
     let flags     = tree.node(info.node).flags
     var body      = Body.forConstants(program, info.unit, info.container)
     body.receiver  = info.receiver
     body.isPattern = info.generic != 0
+    body.takesCode = info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+    body.isNative  = cast(bool, info.attributes.flags & .Native)
     var params: Array!{Parameter}
     if info.isMethod
     {
         let type = receiverType(program, info.receiver, flags & NodeFlag.FuncConst != 0)
-        params.add(Parameter{name: program.names.intern("me"), token: NoToken, type: type, isMe: true})
+        let name = program.types.kindOf(info.receiver) == .Interface ? 0_u32 : program.names.intern("me")
+        params.add(Parameter{name: name, token: NoToken, type: type, isMe: true})
     }
 
     let list = tree.child(info.node, Slot.FunctionDecl.Params)
@@ -1440,6 +1568,10 @@ func resolveSignature(program: *Program, index: u32)
     {
         result = resolveType(ref body, resultNode)
         completeType(program, result)
+        if info.attributes.flags & .NoReturn and result != Native.Void and result != Native.Invalid
+        {
+            program.report(info.unit, .SemaErrNoreturnReturnType, resultNode, {"type", program.typeName(result)})
+        }
     }
 
     let first = cast(u32, program.params.count)
@@ -1462,10 +1594,17 @@ func resolveSignature(program: *Program, index: u32)
     }
 
     checkLifetimeFunction(program, index)
+    checkImplMethod(program, index)
+    checkSpecialFunction(program, index)
 }
 
 private func receiverType(program: *Program, type: TypeId, isConst: bool)->TypeId
 {
+    if program.types.kindOf(type) == .Interface
+    {
+        return program.types.pointerTo(Native.Void)
+    }
+
     // An enum is passed as a value, which nothing can change.
     if program.types.kindOf(type) == .Enum
     {
@@ -1487,7 +1626,7 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
         switch kind
         {
         case .FunctionParamMe:
-            if body.receiver == Native.Invalid
+            if body.receiver == Native.Invalid or body.program.types.kindOf(body.receiver) == .Interface
             {
                 body.report(.SemaErrTokOutsideImpl, child, {"tok", "me"})
                 continue
@@ -1501,6 +1640,11 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
 
         case .SingleVarDecl, .MultiVarDecl:
             var typeNode = tree.slot(child, 1)
+            if tree.node(child).modifiers & NodeModifier.StoreLate != 0
+            {
+                body.report(.SemaErrLateNotField, typeNode != 0 ? typeNode : child)
+            }
+
             if tree.kindOf(typeNode) == .MoveRefType
             {
                 param.isMove = true
@@ -1518,9 +1662,13 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             {
                 param.type = resolveType(body, typeNode)
             }
+            else if isCallerLocation(program, body.unit, param.init)
+            {
+                param.type = locationType(program)
+            }
             else if param.init != 0
             {
-                param.type = settle(body, evaluate(body, param.init), param.init).type
+                param.type = settle(body, valueOfType(body, evaluate(body, param.init)), param.init).type
             }
 
             completeType(program, param.type)
@@ -1529,7 +1677,7 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             {
                 hasDefault = true
             }
-            else if hasDefault and not param.isVariadic
+            else if hasDefault and not param.isVariadic and not isCodeParam(program, body.unit, ref param)
             {
                 body.report(.SemaErrParameterDefaultValueNotLast, child)
             }
@@ -1559,7 +1707,7 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
     }
 }
 
-private func parameterName(body: *Body, token: TokenId)->NameId
+func parameterName(body: *Body, token: TokenId)->NameId
 {
     let isUnnamed = body.program.tokenKind(body.unit, token) == .KwdUnnamed
     return isUnnamed ? 0 : body.program.nameOf(body.unit, token)
@@ -1601,7 +1749,11 @@ private func reportSameSignature(program: *Program, index: u32)
                      left[i].type != Native.Invalid
         }
 
-        if isSame
+        // Conversions differ by what they give.
+        let isCast = program.names.get(symbol.name) == "opCast" and
+                     info.receiver != Native.Invalid and
+                     program.function(known.index).returnType != info.returnType
+        if isSame and not isCast
         {
             program.reportToken(symbol.unit, .SemaErrAlreadyDefined, symbol.token, {"tok", program.names.get(symbol.name)})
             if known.unit == symbol.unit

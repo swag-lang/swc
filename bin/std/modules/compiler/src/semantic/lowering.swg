@@ -101,11 +101,30 @@ namespace Swag
         NaN = 0x0040, Unreachable = 0x0080, Null = 0x0100, Memory = 0x0200, Expect = 0x0400, Lifecycle = 0x0800
         Assert = 0x1000, Assume = 0x2000, ValueBorrow = 0x4000, None = 0x0000, All = 0xFFFF
     }
+    enum Operator
+    {
+        Add, Sub, Mul, Div, Mod, BitAnd, BitOr, BitXor, Shl, Shr, Not, Pos, Neg, BitNot, AddAssign, SubAssign
+        MulAssign, DivAssign, ModAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign
+    }
+    impl Operator
+    {
+        mtd symbol()->string
+        {
+            const Symbols = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "not", "+", "-", "~",
+                             "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="]
+            return Symbols[cast(u32, deref me)]
+        }
+    }
     struct BaseError { message: maybe string }
     struct SystemError
     {
         using base: BaseError
         errorID:    u64
+    }
+    struct SourceCodeLocation
+    {
+        fileName, funcName: maybe string
+        lineStart, colStart, lineEnd, colEnd: u32
     }
     struct Error
     {
@@ -133,6 +152,12 @@ namespace Swag
             else { keepError(me, error) }
         }
         mtd const raise() fail { if .kind != 0 { fail unwrap .value() } }
+    }
+    func lengthOf(text: maybe [*] const u8)->u64
+    {
+        var count = 0_u64
+        if text != null { while text[count] != 0 { count += 1 } }
+        return count
     }
     func multiplyWide(left, right, first, second: u64, high: *u64)->u64
     {
@@ -282,7 +307,10 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Main: result.entries.add(LoweredEntry{.Main, info.target})
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
-        case .Normal, .Host, .Drop, .Equal, .Preset, .View, .Hook, .Globals, .Compute: break
+
+        case .Normal, .Host, .Foreign, .Drop, .Equal, .Preset,
+             .View, .Hook, .Globals, .Compute, .Prototype:
+            break
         }
     }
 

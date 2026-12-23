@@ -262,6 +262,11 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         return Operand.error()
     }
 
+    if body.typeOf(type).flags & .Union and children.count != 0
+    {
+        return body.unsupported(node, "the value of a union")
+    }
+
     if children.count > layout.fieldCount
     {
         let count = Format.toString("%", children.count)
@@ -270,7 +275,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     }
 
     // Everything that keeps its default value must be known before the first element is written.
-    writer.isPartial = children.count < layout.fieldCount or layout.fieldCount == 0
+    writer.isPartial = children.count < layout.fieldCount or layout.fieldCount == 0 or layout.isDynamic
     for child in children
     {
         let isNamed     = tree.kindOf(child) == .NamedArgument
@@ -330,7 +335,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     for i in layout.fieldCount
     {
         let field = deref ref program.types.fields[layout.firstField + i]
-        if not isGiven[i] and field.init == 0 and needsValue(body, field.type)
+        if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
         {
             let name = program.names.get(field.name)
             body.report(.SemaErrStructCastMissingFieldNoDefault, node, {"what", "struct literal"}, {"requested-type", typeName}, {"value", name})
@@ -352,7 +357,7 @@ func needsValue(body: *Body, type: TypeId)->bool
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
             let field = deref ref body.program.types.fields[i]
-            if field.init == 0 and needsValue(body, field.type)
+            if field.init == 0 and not field.isLate and needsValue(body, field.type)
             {
                 return true
             }
@@ -442,6 +447,13 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
         return body.reject(.SemaErrEmptyArrayLiteral, node)
     }
 
+    if isArray and wanted.flags & .Simd and children.count != wanted.count
+    {
+        let given = Format.toString("%", children.count)
+        let count = Format.toString("%", wanted.count)
+        return body.reject(.SemaErrSimdLaneCount, node, {"requested-type", program.typeName(expected)}, {"value", count}, {"count", given})
+    }
+
     if isArray and wanted.count != OpenCount
     {
         if children.count > wanted.count
@@ -453,12 +465,6 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
                                {"requested-type", program.typeName(expected)},
                                {"count", Format.toString("%", children.count)},
                                {"value", Format.toString("%", wanted.count)})
-        }
-
-        if children.count < wanted.count
-        {
-            let source = Format.toString("[%] %", children.count, program.typeName(element).toString())
-            return body.reject(.SemaErrCannotCast, node, {"type", source}, {"requested-type", program.typeName(expected)})
         }
 
         count = wanted.count
@@ -486,12 +492,12 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
                   ? expected
                   : types.arrayOf(element, count, isSlice ? .Zero : wanted.flags & (TypeFlags.Const | .Joined))
     let size   = types.sizeOf(element)
-    var writer = AggregateWriter{type: type}
+    var writer = AggregateWriter{type: type, isPartial: children.count < count}
     for child, i in children
     {
         let offset = i * size
         let value  = evaluateElement(body, ref writer, child, element, offset)
-        writer.add(body, offset, convert(body, value, element, child), child, placed)
+        writer.add(body, offset, convert(body, value, element, child, {isGiven: true}), child, placed)
     }
 
     var result = writer.finish(body)

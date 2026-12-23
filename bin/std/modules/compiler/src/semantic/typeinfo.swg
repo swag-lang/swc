@@ -57,6 +57,52 @@ namespace Swag
         let words = [cast(u64, object) + place - slot.offset, cast(u64, slot.type)]
         return deref cast(*const maybe const any, ref words)
     }
+    func tableOf(type, goal: typeinfo)->maybe *const void
+    {
+        if type.kind != .Struct { return null }
+        let known = cast(*const TypeInfoStruct, cast(*const void, type)).interfaces
+        if known == null { return null }
+        for i in known.count
+        {
+            if known[i].pointedType == goal { return known[i].value }
+        }
+        return null
+    }
+    func findInterface(object: u64, type, goal: typeinfo, view: [*] u64, depth = 0)
+    {
+        if type.kind != .Struct or depth > 8 { return; }
+        let record = cast(*const TypeInfoStruct, cast(*const void, type))
+        let known  = record.interfaces
+        if known != null
+        {
+            for i in known.count
+            {
+                let table = known[i].value
+                if known[i].pointedType == goal and table != null
+                {
+                    view[0] = object
+                    view[1] = cast(u64, table)
+                    return;
+                }
+            }
+        }
+        let lent = record.usingFields
+        if lent == null or object == 0 { return; }
+        for i in lent.count
+        {
+            let inner = lent[i].pointedType()
+            if inner == null or view[1] != 0 { continue }
+            var place = object + lent[i].offset
+            var held  = inner
+            if inner.kind == .Pointer
+            {
+                place = deref cast(*const u64, place)
+                held  = cast(*const TypeInfoPointer, cast(*const void, inner)).pointedType
+                if place == 0 { continue }
+            }
+            findInterface(place, held, goal, view, depth + 1)
+        }
+    }
     func plainOf(type: typeinfo)->typeinfo
     {
         if type.kind != .Alias or type.flags & .Strict != .Zero { return type }
@@ -124,6 +170,9 @@ namespace Swag
         case .Bool:   Swag.print(deref cast(*const bool, data))
         case .Rune:   Swag.print(deref cast(*const rune, data))
         case .String: Swag.print(deref cast(*const string, data))
+        case .CString:
+            let text = deref cast(*const maybe const cstring, data)
+            if text != null { Swag.print(cast(string, text)) }
         default:      Swag.print("?")
         }
     }
@@ -154,11 +203,17 @@ private func shapeOf(types: *const TypeTable, type: TypeId)->InfoShape
     case .Slice:
         return {.Slice, #sizeof(Swag.TypeInfoSlice), "TypeInfoSlice"}
 
+    case .Array where record.flags & .Simd:
+        return {.Simd, #sizeof(Swag.TypeInfoSimd), "TypeInfoSimd"}
+
     case .Array:
         return {.Array, #sizeof(Swag.TypeInfoArray), "TypeInfoArray"}
 
     case .Struct, .Record:
         return {.Struct, #sizeof(Swag.TypeInfoStruct), "TypeInfoStruct"}
+
+    case .Interface:
+        return {.Interface, #sizeof(Swag.TypeInfo), "TypeInfo"}
 
     case .Variadic:
         let kind = record.flags & .Open ? Swag.TypeInfoKind.Variadic : .TypedVariadic
@@ -167,7 +222,7 @@ private func shapeOf(types: *const TypeTable, type: TypeId)->InfoShape
     case .Enum:
         return {.Enum, #sizeof(Swag.TypeInfoEnum), "TypeInfoEnum"}
 
-    case .Function:
+    case .Function, .Closure:
         return {.Func, #sizeof(Swag.TypeInfoFunc), "TypeInfoFunc"}
 
     default:
@@ -179,21 +234,22 @@ private func nativeKindOf(kind: TypeKind)->Swag.TypeInfoNativeKind
 {
     switch kind
     {
-    case .Bool:   return .Bool
-    case .Rune:   return .Rune
-    case .S8:     return .S8
-    case .S16:    return .S16
-    case .S32:    return .S32
-    case .S64:    return .S64
-    case .U8:     return .U8
-    case .U16:    return .U16
-    case .U32:    return .U32
-    case .U64:    return .U64
-    case .F32:    return .F32
-    case .F64:    return .F64
-    case .String: return .String
-    case .Any:    return .Any
-    default:      return .Void
+    case .Bool:    return .Bool
+    case .Rune:    return .Rune
+    case .S8:      return .S8
+    case .S16:     return .S16
+    case .S32:     return .S32
+    case .S64:     return .S64
+    case .U8:      return .U8
+    case .U16:     return .U16
+    case .U32:     return .U32
+    case .U64:     return .U64
+    case .F32:     return .F32
+    case .F64:     return .F64
+    case .String:  return .String
+    case .CString: return .CString
+    case .Any:     return .Any
+    default:       return .Void
     }
 }
 
@@ -353,11 +409,11 @@ func completeInfos(program: *Program)
 }
 
 // Completes the descriptions that waited for the fields of their type, once every type is known. Returns
-// whether this added functions to the program.
+// whether this gives the program functions to write.
 func completeWaiting(program: *Program)->bool
 {
     let table = ref program.infos
-    let count = program.functions.count
+    let count = program.functions.count + program.needed.count
     var i     = 0_u64
     while i < table.waiting.count
     {
@@ -374,7 +430,7 @@ func completeWaiting(program: *Program)->bool
 
     table.waiting.clear()
     completeInfos(program)
-    return program.functions.count != count
+    return program.functions.count + program.needed.count != count
 }
 
 // Writes the description of a type. Those it refers to are only reserved.
@@ -457,6 +513,10 @@ private func completeInfo(program: *Program, key: u64)
     case .Variadic:
         program.relocate(offset + #offsetof(Swag.TypeInfoVariadic.rawType), describe(program, record.element))
 
+    case .Array where record.flags & .Simd:
+        program.relocate(offset + #offsetof(Swag.TypeInfoSimd.laneType), describe(program, record.element))
+        program.writeData(offset + #offsetof(Swag.TypeInfoSimd.count), 8, record.count)
+
     case .Array:
         let last = types.leafOf(type)
         program.relocate(offset + #offsetof(Swag.TypeInfoArray.pointedType), describe(program, record.element))
@@ -470,7 +530,7 @@ private func completeInfo(program: *Program, key: u64)
     case .Enum:
         writeEnum(program, offset, type)
 
-    case .Function:
+    case .Function, .Closure:
         writeFunctionType(program, offset, type)
 
     default:
@@ -511,6 +571,16 @@ private func writeIdentity(program: *Program, offset: u64, record: string)
     program.writeData(identity + #offsetof(Swag.DynamicStructInfo.offset), 8, place)
     program.relocate(identity + #offsetof(Swag.DynamicStructInfo.runtimeType), offset)
     program.relocate(offset + place, identity)
+}
+
+// Tells in the default value of a struct which type the whole of its first part has.
+func writeWhole(program: *Program, offset: u64, layout: StructLayout)
+{
+    discard loadReflection(program)
+    let whole = program.addData(#sizeof(Swag.DynamicStructInfo), 8)
+    program.relocate(offset + layout.identity, whole)
+    program.relocate(whole + #offsetof(Swag.DynamicStructInfo.type), describe(program, layout.type))
+    program.writeData(whole + #offsetof(Swag.DynamicStructInfo.offset), 8, layout.identity)
 }
 
 // Writes in a field the distance from its end to `target`, which stays right wherever the data is.
@@ -558,6 +628,11 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
         program.relocate(offset + #offsetof(Swag.TypeInfoStruct.opInit), program.function(index).target, true)
     }
 
+    if layout.symbol != 0
+    {
+        writeInterfaces(program, offset, type, layout.symbol)
+    }
+
     const Hooks: [?] LifetimeFlags = [.Drop, .PostCopy, .PostMove]
     let lifetime = lifetimeOf(program, type)
     for hook, i in Hooks where lifetime & hook
@@ -598,6 +673,25 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
     }
 }
 
+// Writes the interfaces that a struct implements, with the table of each.
+private func writeInterfaces(program: *Program, offset: u64, type: TypeId, symbol: SymbolId)
+{
+    const Size = cast(u64, #sizeof(Swag.TypeValue))
+    let goals = implementedBy(program, symbol)
+    let list  = reserveList(program, offset + #offsetof(Swag.TypeInfoStruct.interfaces), goals.count, Size)
+    for goal, i in goals
+    {
+        let place = list + i * Size
+        let table = tableOf(program, type, goal, true)
+        writeText(program, place + #offsetof(Swag.TypeValue.name), program.typeName(goal).toString())
+        program.relocate(place + #offsetof(Swag.TypeValue.pointedType), describe(program, goal))
+        if table != 0
+        {
+            program.relocate(place + #offsetof(Swag.TypeValue.value), table)
+        }
+    }
+}
+
 // Places of the first fields of `Swag.TypeField`, which are private.
 private const NameReference = 0_u64
 private const TypeReference = 4_u64
@@ -615,6 +709,7 @@ private func writeField(program: *Program, offset: u64, field: *const Field, isB
     }
 
     var flags = field.isUsing ? Swag.TypeValueFlags.HasUsing : .Zero
+    flags |= field.isLate ? .LateInit : .Zero
     if not isBrief
     {
         flags |= field.isPrivate ? .Private : not field.isPublic and not isOpenField ? .Internal : .Zero
@@ -1040,6 +1135,20 @@ func boxedType(program: *const Program, value: Operand)->TypeId
     return known == null ? Native.Invalid : cast #wrap (u32, known.value)
 }
 
+// Returns whether the description of a type is what a pointer type points at.
+func isDescribedAs(program: *Program, type, goal: TypeId)->bool
+{
+    let record = deref program.types.get(goal)
+    completeType(program, record.element)
+    if record.strict != 0 or not isDynamicPointer(program, goal)
+    {
+        return false
+    }
+
+    let shape = runtimeType(program, shapeOf(ref program.types, type).record)
+    return record.element == shape or record.element == runtimeType(program, "TypeInfo")
+}
+
 // Returns whether a type is a pointer to a struct whose values tell the type of the whole they are in.
 func isDynamicPointer(program: *const Program, type: TypeId)->bool
 {
@@ -1056,6 +1165,13 @@ func boxWhole(body: *Body, value: Operand, node: NodeId)->Operand
     let record  = deref body.typeOf(value.type)
     let place   = Operand.constant(Native.U64, program.types.structOf(record.element).identity)
     discard loadReflection(program)
+    if not isDynamicPointer(program, value.type)
+    {
+        let info = body.builder.compute(.GlobalAddress, .I64, imm: describe(program, record.element))
+        let held = body.detach(value)
+        return Operand.value(program.types.withFlags(Native.Any, record.flags & .Const | .Maybe), body.scalar(held), info)
+    }
+
     var result = callLibrary(body, "completeOf", [value, place], node)
     result.type = program.types.withFlags(Native.Any, record.flags & .Const | .Maybe)
     return result
@@ -1068,6 +1184,13 @@ func lowerKindOf(body: *Body, value: Operand, node: NodeId)->Operand
     if value.isError()
     {
         return value
+    }
+
+    if body.kindOf(value.type) == .Interface
+    {
+        let isKnown = not program.types.allowsNull(value.type) or cast(bool, value.flags & .Checked)
+        let info    = infoPointer(program)
+        return Operand.value(isKnown ? info : program.types.withFlags(info, .Maybe), describeObject(body, value))
     }
 
     if body.kindOf(value.type) != .Any

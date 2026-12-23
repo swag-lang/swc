@@ -63,7 +63,7 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
 {
     let program = body.program
     let types   = ref program.types
-    let value   = evaluate(body, operand)
+    let value   = openSlot(body, evaluateSlot(body, operand), operand)
     if value.isError()
     {
         return value
@@ -81,7 +81,7 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
         return rejectNonValue(body, value, operand)
     }
 
-    let isArray = body.kindOf(value.type) == .Array
+    let isArray = body.kindOf(value.type) == .Array and not isVector(program, value.type)
     if value.kind == .Data and body.isAggregate(value.type)
     {
         let type = isArray ? types.blockPointerTo(value.type, .Const) : types.pointerTo(value.type, .Const)
@@ -102,7 +102,14 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
     }
 
     body.locate(node)
-    let isWritable = isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable)
+
+    // A parameter has its own copy of what is not shared with the caller.
+    let isOwn = value.flags & .Parameter and
+                value.local != 0 and
+                not body.locals[value.local - 1].isFixed and
+                body.tree().kindOf(operand) == .Identifier and
+                not body.isAggregate(value.type)
+    let isWritable = isOwn or (isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable))
     let flags      = isWritable ? TypeFlags.Zero : .Const
     let type       = isArray ? types.blockPointerTo(value.type, flags) : types.pointerTo(value.type, flags)
     return Operand.value(type, body.addressOf(value))
@@ -126,6 +133,24 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
     if operator == .KwdNot
     {
         let value = evaluateValue(body, operand)
+        let told  = value.isError() ? value : applySpecialUnary(body, operator, value, node)
+        if told.kind != .Nothing
+        {
+            return told
+        }
+
+        let kind   = body.kindOf(value.type)
+        let isTest = kind != .Array and
+                     kind != .Record and
+                     kind != .Struct and
+                     (kind != .Enum or program.types.enumOf(value.type).isFlags)
+        if value.isValue() and
+           not isTest and
+           (kind != .Struct or findCast(program, value, Native.Bool, {}) == NoValue)
+        {
+            return body.reject(.SemaErrUnaryOperandType, node, {"tok", "not"}, {"type", program.typeName(value.type)})
+        }
+
         let truth = conditionOf(body, value, operand)
         body.locate(node)
         return truth.isError() ? truth : invert(body, truth)
@@ -141,6 +166,17 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
     if value.isError()
     {
         return value
+    }
+
+    let told = operator == .KwdDeref ? Operand.nothing() : applySpecialUnary(body, operator, value, node)
+    if told.kind != .Nothing
+    {
+        return told
+    }
+
+    if isVector(program, value.type) and operator != .KwdDeref
+    {
+        return applyUnaryVector(body, operator, value, node)
     }
 
     let type = value.type
@@ -366,8 +402,10 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
     let leftNode  = tree.child(node, Slot.BinaryExpr.Left)
     let rightNode = tree.child(node, Slot.BinaryExpr.Right)
     let hint      = body.kindOf(expected) == .Enum ? expected : 0_u32
-    let left      = evaluateValue(body, leftNode, hint)
-    let isEnum    = not left.isError() and body.kindOf(left.type) == .Enum
+    var left      = evaluateValue(body, leftNode, hint)
+    keepLeftVector(body, ref left, leftNode, rightNode)
+
+    let isEnum = not left.isError() and body.kindOf(left.type) == .Enum
 
     // Two literals between which a condition chooses adapt to the other operand as one would.
     let isLoose = not left.isError() and
@@ -411,6 +449,15 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
         return Operand.error()
     }
 
+    if modifiers == 0
+    {
+        let told = applySpecialBinary(body, operator, left, right, node, leftNode, rightNode)
+        if told.kind != .Nothing
+        {
+            return told
+        }
+    }
+
     // A strict alias keeps its type through an operation on what it stands for.
     let isStrict = body.typeOf(left.type).strict != 0
     if isStrict or body.typeOf(right.type).strict != 0
@@ -428,6 +475,11 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
         }
 
         return result
+    }
+
+    if isVector(program, left.type) or isVector(program, right.type)
+    {
+        return applyVector(body, operator, left, right, node, leftNode, rightNode)
     }
 
     let leftKind  = body.kindOf(left.type)
@@ -596,7 +648,7 @@ private func foldLiterals(body: *Body, operator: TokenKind, left, right: Operand
     return literalOf(result)
 }
 
-private func rejectDivision(body: *Body, node, rightNode: NodeId)->Operand
+func rejectDivision(body: *Body, node, rightNode: NodeId)->Operand
 {
     body.program.reportToken(body.unit, .SafetyErrDivisionZero, body.tree().node(node).token)
     body.report(.SemaNoteZeroDivisorHere, rightNode)
@@ -926,13 +978,16 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
         return compareValues(body, body.operatorOf(node), left, evaluate(body, rightNode, left.type), node, leftNode, rightNode)
     }
 
-    let left = evaluate(body, leftNode)
+    // Whether a `late` value was given can be asked without reading it.
+    let left = tree.kindOf(rightNode) == .NullLiteral ? evaluateSlot(body, leftNode, false) : evaluate(body, leftNode)
     if left.isError() and tree.kindOf(rightNode) == .AutoMemberAccessExpr
     {
         return left
     }
 
-    let right = evaluate(body, rightNode, left.isValue() ? left.type : 0)
+    let right = tree.kindOf(leftNode) == .NullLiteral
+                ? evaluateSlot(body, rightNode, false)
+                : evaluate(body, rightNode, left.isValue() ? left.type : 0)
     return compareValues(body, body.operatorOf(node), left, right, node, leftNode, rightNode)
 }
 
@@ -996,6 +1051,17 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
     if not right.isValue()
     {
         return rejectNonValue(body, right, rightNode)
+    }
+
+    let told = compareSpecial(body, operator, left, right, node, leftNode, rightNode)
+    if told.kind != .Nothing
+    {
+        return told
+    }
+
+    if isVector(program, left.type) or isVector(program, right.type)
+    {
+        return compareVectors(body, operator, left, right, node, leftNode, rightNode)
     }
 
     let leftKind  = body.kindOf(left.type)
@@ -1077,6 +1143,15 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
         return Operand.value(Native.Bool, body.builder.compare(compare, .I64, swaps ? second : first, swaps ? first : second))
     }
 
+    if leftKind == .Closure and
+       rightKind == .Closure and
+       hasSameSignature(ref program.types, left.type, right.type)
+    {
+        body.locate(node)
+        let equal = Operand.value(Native.Bool, equalClosures(body, left, right))
+        return isSame ? equal : invert(body, equal)
+    }
+
     if leftKind == .Any and rightKind == .Any
     {
         // They are the same when they refer to the same value.
@@ -1115,6 +1190,13 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
     return isSame ? equal : invert(body, equal)
 }
 
+// Two closures are equal when they run the same function on the same captured bytes.
+private func equalClosures(body: *Body, left, right: Operand)->IrValue
+{
+    let size = body.builder.constant(.I64, body.sizeOf(left.type))
+    return body.builder.compute(.MemEqual, .I8, body.addressOf(left), body.addressOf(right), size)
+}
+
 // Returns whether two types only differ by qualifiers that do not change their content.
 private func canCompareContent(body: *Body, left, right: TypeId)->bool
 {
@@ -1125,6 +1207,12 @@ private func canCompareContent(body: *Body, left, right: TypeId)->bool
     if isFirst and isSecond
     {
         return hasSameFields(body, left, right)
+    }
+
+    // A string has the content of a slice of bytes.
+    if a.kind == .String and b.kind == .Slice or a.kind == .Slice and b.kind == .String
+    {
+        return (a.kind == .String ? b : a).element == Native.U8
     }
 
     return a.kind == b.kind and
@@ -1305,9 +1393,13 @@ private func isComparable(body: *Body, type: TypeId, met: *Array!{TypeId})->bool
         return isComparable(body, record.element, met)
 
     case .Struct, .Record:
+        if record.flags & .Union
+        {
+            return false
+        }
 
         // A struct can hold a slice of itself.
-        if met.contains(type)
+        if met.contains(type) or equalsOf(body.program, type) != NoValue
         {
             return true
         }
@@ -1340,7 +1432,11 @@ private func isBitwise(body: *Body, type: TypeId)->bool
     let kind   = body.program.types.storageKind(type)
     return record.kind == .Array
            ? isBitwise(body, record.element)
-           : TypeTable.isInteger(kind) or kind == .Bool or kind == .Rune or TypeTable.isAddress(kind)
+           : TypeTable.isInteger(kind) or
+             kind == .Closure or
+             kind == .Bool or
+             kind == .Rune or
+             TypeTable.isAddress(kind)
 }
 
 // Returns the place in the module of the function that compares two values of a struct.
@@ -1409,6 +1505,11 @@ private func compareData(body: *Body, left, right: Operand)->Operand
         return Operand.boolean(true)
 
     case .Struct, .Record:
+        if left.type == right.type and equalsOf(program, left.type) != NoValue
+        {
+            return Operand.error()
+        }
+
         let layout = deref program.types.structOf(left.type)
         for i in layout.fieldCount
         {
@@ -1472,8 +1573,14 @@ private func equalValues(body: *Body, left, right: Operand)->IrValue
         return equalElements(body, record.element, body.addressOf(left), body.addressOf(right), count)
 
     case .Struct, .Record:
-        let a      = body.placeOf(left)
-        let b      = body.placeOf(right)
+        let a    = body.placeOf(left)
+        let b    = body.placeOf(right)
+        let hook = left.type == right.type ? equalsOf(program, left.type) : NoValue
+        if hook != NoValue
+        {
+            return body.scalar(emitCall(body, .Call, targetOf(program, hook), [a, b], Native.Bool, {}, 0))
+        }
+
         let layout = deref program.types.structOf(left.type)
         var result = builder.constant(.I8, 1)
         for i in layout.fieldCount
@@ -1486,6 +1593,14 @@ private func equalValues(body: *Body, left, right: Operand)->IrValue
         }
 
         return result
+
+    case .Closure:
+        return equalClosures(body, left, right)
+
+    case .Interface:
+        let a = body.pair(left)
+        let b = body.pair(right)
+        return builder.compute(.And, .I8, builder.compare(.Eq, .I64, a.first, b.first), builder.compare(.Eq, .I64, a.second, b.second))
 
     default:
         let type    = body.irType(left.type)
@@ -1561,9 +1676,14 @@ func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
         return result
     }
 
-    let isPointer = TypeTable.isAddress(kind)
+    let isPointer = TypeTable.isAddress(kind) or kind == .Closure
     if (isPointer or TypeTable.isPair(kind)) and not program.types.allowsNull(value.type)
     {
+        if isLateSlot(body, node)
+        {
+            return body.reject(.SemaErrBoolTestLateSlot, node, {"type", name})
+        }
+
         if isPointer
         {
             return body.reject(.SemaErrBoolTestNotNullable, node, {"type", name})
@@ -1579,6 +1699,11 @@ func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
         var stored = value
         stored.type = isFlags ? body.typeOf(value.type).element : value.type
         return kind == .FloatLiteral ? Operand.boolean(value.toFloat() != 0) : testNonZero(body, stored)
+    }
+
+    if kind == .Struct and findCast(program, value, Native.Bool, {}) != NoValue
+    {
+        return convert(body, value, Native.Bool, node)
     }
 
     return body.reject(.SemaErrCannotCast, node, {"type", name}, {"requested-type", "bool"})

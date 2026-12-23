@@ -89,6 +89,28 @@ func requireRefused(sources: [..] const LoweringSource, options: ProgramOptions,
     requireRefused(parsed.sources.toSlice(), {isTest: true, hosts: Libc}, "the host function `Libc.mine` has no library")
 }
 
+// A program calls the shared libraries that its foreign functions name, and what it writes through
+// the streams of the C library leaves them when it ends.
+#test
+{
+    let parsed    = ParsedSources.from(["""
+        #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
+        func printf(format: [*] const u8, args: ...)->s32
+        #[Swag.Foreign(module: "libm.so.6", callconv: .C)]
+        func hypot(x, y: f64)->f64
+        #main { discard printf("%d %.1f %s".buffer, 7, hypot(3, 4), "end".buffer) }
+        """])
+    let directory = ElfDirectory.create()
+    for level in OptimizationLevel
+    {
+        let program = expect compileProgram(parsed.sources.toSlice(), {level: level})
+        Swag.require(program.errorCount == 0)
+        let process = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        Swag.require(process.exitCode() == 0)
+        Swag.require(process.standardOutput() == "7 5.0 end", process.standardOutput())
+    }
+}
+
 // The errors of the sources go to their units, and a program needs a `#main`.
 #test
 {

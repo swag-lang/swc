@@ -360,8 +360,9 @@ impl Layer
         }
 
         try reader.marker()
-        .timeResolution   = reader.read(16)
-        .statedResolution = 0
+        let fittedResolution = .timeResolution
+        let fittedBits       = .timeIncrementBits
+        .timeResolution = reader.read(16)
         try reader.marker()
         if not .timeResolution
         {
@@ -378,6 +379,17 @@ impl Layer
         if reader.bit() != 0
         {
             discard reader.read(.timeIncrementBits)     // fixed_vop_time_increment
+        }
+
+        // A layer that is stated again keeps what its planes were found to use.
+        if .statedResolution == .timeResolution
+        {
+            .timeResolution    = fittedResolution
+            .timeIncrementBits = fittedBits
+        }
+        else
+        {
+            .statedResolution = 0
         }
 
         try reader.marker()

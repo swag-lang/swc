@@ -30,6 +30,72 @@ internal func x11Pixel(source: [*] const u8, offset: u64, byteCount, imageByteOr
     return pixel
 }
 
+// How the X server lays out the pixels of one image reply.
+private struct X11PixelLayout
+{
+    stride:     u64     // Bytes from one row to the next.
+    pixelBytes: u32
+    byteOrder:  u32     // Zero when the least significant byte comes first.
+    redMask:    u32
+    greenMask:  u32
+    blueMask:   u32
+}
+
+impl X11PixelLayout
+{
+    // Returns whether a pixel already holds its B, G and R bytes in BGRA order.
+    private mtd const isBgrx()->bool
+    {
+        return .pixelBytes == 4 and
+               .byteOrder == 0 and
+               .blueMask == 0x000000FF and
+               .greenMask == 0x0000FF00 and
+               .redMask == 0x00FF0000
+    }
+
+    // Converts `width` pixels to opaque BGRA.
+    #[Swag.Inline]
+    private mtd const copyRow(input: [*] const u8, output: [*] u8, width: u64, isBgrx: bool)
+    {
+        if isBgrx
+        {
+            copyX11BgraRow(input, output, width, Math.Simd.splat(0xFF000000_u32))
+            return
+        }
+
+        for column in width
+        {
+            let pixel       = x11Pixel(input, column * .pixelBytes, .pixelBytes, .byteOrder)
+            let destination = output + column * 4
+            destination[0] = x11Channel(pixel, .blueMask)
+            destination[1] = x11Channel(pixel, .greenMask)
+            destination[2] = x11Channel(pixel, .redMask)
+            destination[3] = 255
+        }
+    }
+
+    // Converts the top-down rows of `source` to the bottom-up BGRA rows of `target`.
+    internal mtd const copyTo(target: *Image, source: [*] const u8)
+    {
+        let width        = cast(u64, target.width)
+        let height       = cast(u64, target.height)
+        let output       = target.pixels.storage()
+        let outputStride = cast(u64, target.rowStride)
+        let isBgrx       = .isBgrx()
+        let layout       = me
+
+        // Each band reads and writes disjoint rows; a single one stays on this thread.
+        let bands = width >= 3840 and height >= 2160 ? 8_u64 : 1_u64
+        parallel for |layout, source, output, outputStride, width, height, bands, isBgrx| band in bands
+        {
+            for row in band * height / bands until (band + 1) * height / bands
+            {
+                layout.copyRow(source + row * layout.stride, output + (height - row - 1) * outputStride, width, isBgrx)
+            }
+        }
+    }
+}
+
 #[Swag.Inline]
 private func copyX11BgraRow(input: [*] const u8, output: [*] u8, width: u64, opaque: Math.Simd.U32x4)
 {
@@ -48,6 +114,15 @@ private func copyX11BgraRow(input: [*] const u8, output: [*] u8, width: u64, opa
     }
 }
 
+// The pixels of one server reply, which stay valid until the reply is freed or the shared
+// segment receives another image.
+private struct X11Pixels
+{
+    reply:     maybe *Linux.xcb_get_image_reply_t
+    bytes:     maybe [*] const u8
+    byteCount: u64
+}
+
 // XFixes request headers are filled by xcb_send_request. The remaining words
 // are the protocol payload; both requests fit in one iovec.
 private struct XfixesVersionRequest
@@ -61,6 +136,9 @@ private struct XfixesCursorRequest
 {
     header: u32
 }
+
+// The GetImage format that packs each pixel in one unit, as opposed to one bit per plane.
+private const ZPixmap = 2_u8
 
 #assert(#sizeof(XfixesVersionRequest) == 12)
 #assert(#sizeof(XfixesCursorRequest) == 4)
@@ -76,7 +154,6 @@ struct X11Capture
     shmExtension:         Linux.xcb_extension_t
     shmData:              maybe *void
     shmSize:              u64
-    shmId:                s32
     shmSegment:           u32
     shmDisabled:          bool
     connection:           maybe *void
@@ -98,6 +175,21 @@ struct X11Capture
     late getProperty:     Linux.xcb_get_property_fn
     late propertyReply:   Linux.xcb_get_property_reply_fn
     late propertyValue:   Linux.xcb_get_property_value_fn
+    late getImage:        Linux.xcb_get_image_fn
+    late imageReply:      Linux.xcb_get_image_reply_fn
+    late imageData:       Linux.xcb_get_image_data_fn
+    late imageDataLength: Linux.xcb_get_image_data_length_fn
+    late pixmapFormats:   Linux.xcb_setup_pixmap_formats_iterator_fn
+    late nextFormat:      Linux.xcb_format_next_fn
+    late allowedDepths:   Linux.xcb_screen_allowed_depths_iterator_fn
+    late nextDepth:       Linux.xcb_depth_next_fn
+    late depthVisuals:    Linux.xcb_depth_visuals_iterator_fn
+    late nextVisual:      Linux.xcb_visualtype_next_fn
+    late extensionData:   Linux.xcb_get_extension_data_fn
+    late generateId:      Linux.xcb_generate_id_fn
+    late checkRequest:    Linux.xcb_request_check_fn
+    late sendRequest:     Linux.xcb_send_request_fn
+    late waitForReply:    Linux.xcb_wait_for_reply_fn
 }
 
 impl X11Capture
@@ -177,6 +269,21 @@ impl X11Capture
         result.getProperty     = try symbol!{Linux.xcb_get_property_fn}(library, "xcb_get_property")
         result.propertyReply   = try symbol!{Linux.xcb_get_property_reply_fn}(library, "xcb_get_property_reply")
         result.propertyValue   = try symbol!{Linux.xcb_get_property_value_fn}(library, "xcb_get_property_value")
+        result.getImage        = try symbol!{Linux.xcb_get_image_fn}(library, "xcb_get_image")
+        result.imageReply      = try symbol!{Linux.xcb_get_image_reply_fn}(library, "xcb_get_image_reply")
+        result.imageData       = try symbol!{Linux.xcb_get_image_data_fn}(library, "xcb_get_image_data")
+        result.imageDataLength = try symbol!{Linux.xcb_get_image_data_length_fn}(library, "xcb_get_image_data_length")
+        result.pixmapFormats   = try symbol!{Linux.xcb_setup_pixmap_formats_iterator_fn}(library, "xcb_setup_pixmap_formats_iterator")
+        result.nextFormat      = try symbol!{Linux.xcb_format_next_fn}(library, "xcb_format_next")
+        result.allowedDepths   = try symbol!{Linux.xcb_screen_allowed_depths_iterator_fn}(library, "xcb_screen_allowed_depths_iterator")
+        result.nextDepth       = try symbol!{Linux.xcb_depth_next_fn}(library, "xcb_depth_next")
+        result.depthVisuals    = try symbol!{Linux.xcb_depth_visuals_iterator_fn}(library, "xcb_depth_visuals_iterator")
+        result.nextVisual      = try symbol!{Linux.xcb_visualtype_next_fn}(library, "xcb_visualtype_next")
+        result.extensionData   = try symbol!{Linux.xcb_get_extension_data_fn}(library, "xcb_get_extension_data")
+        result.generateId      = try symbol!{Linux.xcb_generate_id_fn}(library, "xcb_generate_id")
+        result.checkRequest    = try symbol!{Linux.xcb_request_check_fn}(library, "xcb_request_check")
+        result.sendRequest     = try symbol!{Linux.xcb_send_request_fn}(library, "xcb_send_request")
+        result.waitForReply    = try symbol!{Linux.xcb_wait_for_reply_fn}(library, "xcb_wait_for_reply")
         return result
     }
 
@@ -316,81 +423,38 @@ impl X11Capture
             return false
         }
 
-        let visible = attrs.map_state == 2
-        Linux.free(attrs)
-        return visible
+        defer Linux.free(attrs)
+        return attrs.map_state == Linux.XCB_MAP_STATE_VIEWABLE
     }
 
+    // Returns the topmost viewable window under a desktop point, or zero; `ignore` is never chosen.
     mtd windowAt(ignore: u32, x, y: f32)->u32
     {
-        let connection = unwrap .connection
-        func contains(rect: Math.Rectangle, x, y: f32)->bool =>
-            not rect.isEmpty() and
-            x >= rect.x and
-            y >= rect.y and
-            x < rect.right() and
-            y < rect.bottom()
-
-        // EWMH clients are bottom-to-top, independent of decoration/reparenting frames.
+        // A window manager lists its clients independently of decoration and reparenting frames.
         let clients = .property(.screen.root, "_NET_CLIENT_LIST_STACKING", 32, 262144)
         if clients.count % 4 == 0 and clients.count != 0
         {
-            var index = clients.count / 4
-            while index
-            {
-                index -= 1
-                var window: u32
-                Memory.copy(ref window, ref clients[index * 4], 4)
-                if window == ignore
-                {
-                    continue
-                }
-
-                let attrs = .attributesReply(connection, .getAttributes(connection, window), null)
-                if not attrs
-                {
-                    continue
-                }
-
-                let visible = attrs.map_state == 2
-                Linux.free(attrs)
-                if visible and contains(.windowRect(window), x, y)
-                {
-                    return window
-                }
-            }
-
-            return 0
+            return .topmostAt(Swag.makeSlice(cast([*] const u32, clients.storage()), clients.count / 4), ignore, x, y)
         }
 
-        // Unmanaged X servers (including Xvfb) have no EWMH list.
-        let tree = .treeReply(connection, .queryTree(connection, .screen.root), null)
+        // Unmanaged X servers (including Xvfb) have no such list.
+        let connection = unwrap .connection
+        let tree       = .treeReply(connection, .queryTree(connection, .screen.root), null)
         if not tree
         {
             return 0
         }
 
         defer Linux.free(tree)
-        let children = .treeChildren(tree)
-        var index    = cast(u32, tree.children_len)
-        while index
+        return .topmostAt(Swag.makeSlice(cast([*] const u32, .treeChildren(tree)), cast(u64, tree.children_len)), ignore, x, y)
+    }
+
+    // Returns the last viewable window of `windows`, ordered from bottom to top, under a point.
+    private mtd topmostAt(windows: [..] const u32, ignore: u32, x, y: f32)->u32
+    {
+        for window in reversed(windows)
         {
-            index -= 1
-            let window = children[index]
-            if window == ignore
-            {
-                continue
-            }
-
-            let attrs = .attributesReply(connection, .getAttributes(connection, window), null)
-            if not attrs
-            {
-                continue
-            }
-
-            let visible = attrs.map_state == 2
-            Linux.free(attrs)
-            if visible and contains(.windowRect(window), x, y)
+            if window != ignore and .windowIsViewable(window) and .windowRect(window).contains(x, y)
             {
                 return window
             }
@@ -462,10 +526,8 @@ impl X11Capture
 
     // libxcb fills the four-byte X11 header and routes the request through the
     // selected extension descriptor. Each wire request below is otherwise Swag data.
-    private mtd extensionRequest(extension: *Linux.xcb_extension_t, wire: *void, size: u64, opcode: u8, isvoid, checked: bool)->u32
+    private mtd extensionRequest(extension: *Linux.xcb_extension_t, wire: *void, size: u64, opcode: u8, hasReply, checked: bool)->u32
     {
-        let send = cast(Linux.xcb_send_request_fn, unwrap Linux.dlsym(unwrap .library, "xcb_send_request".buffer))
-
         // xcb_send_request writes its request header into the two reserved slots
         // immediately before the payload vectors, so leave those slots at [0..2).
         var vectors: [4] Linux.xcb_iovec_t
@@ -476,12 +538,20 @@ impl X11Capture
         descriptor.count  = 2
         descriptor.ext    = extension
         descriptor.opcode = opcode
-        descriptor.isvoid = isvoid ? 1 : 0
-        return send(unwrap .connection, checked ? 1 : 0, ref vectors[2], ref descriptor)
+        descriptor.isvoid = hasReply ? 0 : 1
+        return .sendRequest(unwrap .connection, checked ? 1 : 0, ref vectors[2], ref descriptor)
     }
 
-    private mtd sharedRequest(wire: *void, size: u64, opcode: u8, isvoid, checked: bool)->u32 =>
-        .extensionRequest(ref .shmExtension, wire, size, opcode, isvoid, checked)
+    // Sends an extension request and waits for its reply, which the caller frees. Returns null
+    // when the server answers with an error.
+    private mtd extensionReply(extension: *Linux.xcb_extension_t, wire: *void, size: u64, opcode: u8)->maybe *Linux.xcb_get_image_reply_t
+    {
+        let sequence = .extensionRequest(extension, wire, size, opcode, hasReply: true, checked: true)
+        var error: maybe *Linux.xcb_generic_error_t
+        let reply    = .waitForReply(unwrap .connection, sequence, ref error)
+        Linux.free(error)
+        return reply
+    }
 
     // Keep one segment across frames. A failed MIT-SHM attach disables the optional
     // path for this connection, so remote X servers continue through GetImage.
@@ -499,9 +569,8 @@ impl X11Capture
         }
 
         .releaseSharedMemory()
-        let library   = unwrap .library
-        let extension = cast(Linux.xcb_get_extension_data_fn, unwrap Linux.dlsym(library, "xcb_get_extension_data".buffer))
-        let available = extension(unwrap .connection, ref .shmExtension)
+        let connection = unwrap .connection
+        let available  = .extensionData(connection, ref .shmExtension)
         if not available or not available.present
         {
             .disableSharedMemory()
@@ -523,15 +592,12 @@ impl X11Capture
             return false
         }
 
-        let generate   = cast(Linux.xcb_generate_id_fn, unwrap Linux.dlsym(library, "xcb_generate_id".buffer))
-        let check      = cast(Linux.xcb_request_check_fn, unwrap Linux.dlsym(library, "xcb_request_check".buffer))
-        let connection = .connection
-        let segment    = generate(connection)
+        let segment = .generateId(connection)
         var wire: Linux.xcb_shm_attach_request_t
         wire.segment = segment
         wire.shmid   = cast(u32, id)
-        let sequence = .sharedRequest(ref wire, #sizeof(wire), 1, true, true)
-        let error    = check(connection, {sequence})
+        let sequence = .extensionRequest(ref .shmExtension, ref wire, #sizeof(wire), 1, hasReply: false, checked: true)
+        let error    = .checkRequest(connection, {sequence})
         if error
         {
             Linux.free(error)
@@ -543,7 +609,6 @@ impl X11Capture
 
         .shmData    = address
         .shmSize    = needed
-        .shmId      = id
         .shmSegment = segment
 
         // The segment is reclaimed after both X11 and this process detach.
@@ -571,120 +636,123 @@ impl X11Capture
 
         var wire: Linux.xcb_shm_detach_request_t
         wire.segment = .shmSegment
-        discard .sharedRequest(ref wire, #sizeof(wire), 2, true, false)
+        discard .extensionRequest(ref .shmExtension, ref wire, #sizeof(wire), 2, hasReply: false, checked: false)
         discard Linux.shmdt(.shmData)
-        discard Linux.shmctl(.shmId, 0, null)
         .shmData = null
         .shmSize = 0
     }
 
-    // Reuses `target` storage across captures of the same rectangle.
-    mtd imageInto(target: *Image, drawCursor: bool, x, y, width, height: s32)->
-    {readbackMicroseconds: u64, copyMicroseconds: u64, composeMicroseconds: u64,
-        copiedPixels: u64} fail
+    // Reads one image into the shared segment. The result holds no reply when the server refuses,
+    // or answers with pixels of another kind than the screen's.
+    private mtd readSharedPixels(area: SourceOptions)->X11Pixels
     {
-        var result: #returntype
+        var wire: Linux.xcb_shm_get_image_request_t
+        wire.drawable   = .screen.root
+        wire.x          = cast(s16, area.x)
+        wire.y          = cast(s16, area.y)
+        wire.width      = cast(u16, area.width)
+        wire.height     = cast(u16, area.height)
+        wire.plane_mask = Swag.U32.Max
+        wire.format     = ZPixmap
+        wire.segment    = .shmSegment
+        let reply = .extensionReply(ref .shmExtension, ref wire, #sizeof(wire), 4)
+        if not reply
+        {
+            return {}
+        }
+
+        var byteCount: u32
+        Memory.copy(ref byteCount, ref reply.pad0[0], #sizeof(byteCount))
+        if reply.depth != .screen.root_depth or
+           reply.visual != .screen.root_visual or
+           byteCount > .shmSize
+        {
+            Linux.free(reply)
+            return {}
+        }
+
+        return {reply, cast(maybe [*] const u8, .shmData), byteCount}
+    }
+
+    // Reads one desktop area, through shared memory when the server supports it. The caller
+    // frees the reply.
+    private mtd readPixels(area: SourceOptions)->X11Pixels fail
+    {
+        if .ensureSharedMemory(area.width, area.height)
+        {
+            let shared = .readSharedPixels(area)
+            if shared.reply
+            {
+                return shared
+            }
+
+            .disableSharedMemory()
+        }
+
         let connection = unwrap .connection
-        try validateCaptureRect({x, y, width, height, drawCursor},
-                                .screen.width_in_pixels,
-                                .screen.height_in_pixels)
-        let library       = unwrap .library
-        let get           = try symbol!{Linux.xcb_get_image_fn}(library, "xcb_get_image")
-        let reply         = try symbol!{Linux.xcb_get_image_reply_fn}(library, "xcb_get_image_reply")
-        let data          = try symbol!{Linux.xcb_get_image_data_fn}(library, "xcb_get_image_data")
-        let dataLength    = try symbol!{Linux.xcb_get_image_data_length_fn}(library, "xcb_get_image_data_length")
-        let formats       = try symbol!{Linux.xcb_setup_pixmap_formats_iterator_fn}(library, "xcb_setup_pixmap_formats_iterator")
-        let formatNext    = try symbol!{Linux.xcb_format_next_fn}(library, "xcb_format_next")
-        let depths        = try symbol!{Linux.xcb_screen_allowed_depths_iterator_fn}(library, "xcb_screen_allowed_depths_iterator")
-        let depthNext     = try symbol!{Linux.xcb_depth_next_fn}(library, "xcb_depth_next")
-        let visuals       = try symbol!{Linux.xcb_depth_visuals_iterator_fn}(library, "xcb_depth_visuals_iterator")
-        let visualNext    = try symbol!{Linux.xcb_visualtype_next_fn}(library, "xcb_visualtype_next")
-        var captured:   maybe *Linux.xcb_get_image_reply_t
-        var sharedSize: u64
-        var shared        = .ensureSharedMemory(width, height)
-        let readbackStart = Time.monotonicMicroseconds()
-        if shared
-        {
-            var wire: Linux.xcb_shm_get_image_request_t
-            wire.drawable   = .screen.root
-            wire.x          = cast(s16, x)
-            wire.y          = cast(s16, y)
-            wire.width      = cast(u16, width)
-            wire.height     = cast(u16, height)
-            wire.plane_mask = Swag.U32.Max
-            wire.format     = 2
-            wire.segment    = .shmSegment
-            let sequence    = .sharedRequest(ref wire, #sizeof(wire), 4, false, true)
-            let wait        = cast(Linux.xcb_wait_for_reply_fn, unwrap Linux.dlsym(library, "xcb_wait_for_reply".buffer))
-            let sharedReply = wait(connection, sequence, null)
-            var replySize: u32
-            if sharedReply
-            {
-                Memory.copy(ref replySize, ref sharedReply.pad0[0], #sizeof(replySize))
-            }
-
-            if sharedReply and
-               sharedReply.depth == .screen.root_depth and
-               sharedReply.visual == .screen.root_visual and
-               replySize <= .shmSize
-            {
-                sharedSize = replySize
-                captured   = sharedReply
-            }
-            else
-            {
-                Linux.free(sharedReply)
-                .disableSharedMemory()
-                shared = false
-            }
-        }
-
-        if not shared
-        {
-            captured = reply(connection,
-                             get(connection, 2, .screen.root, cast(s16, x), cast(s16, y), cast(u16, width), cast(u16, height), Swag.U32.Max),
-                             null)
-        }
-
-        if not captured
+        let request    = .getImage(connection,
+                                   ZPixmap,
+                                   .screen.root,
+                                   cast(s16, area.x),
+                                   cast(s16, area.y),
+                                   cast(u16, area.width),
+                                   cast(u16, area.height),
+                                   Swag.U32.Max)
+        let reply = .imageReply(connection, request, null)
+        if not reply
         {
             fail Swag.SystemError{"X11 cannot read the requested desktop pixels"}
         }
 
-        result.readbackMicroseconds = Time.monotonicMicroseconds() - readbackStart
-        defer Linux.free(captured)
-        var format: Linux.xcb_format_t
-        var fi = formats(unwrap .setup)
-        while fi.rem > 0 and fi.data
+        return {reply, .imageData(reply), cast(u64, Math.max(.imageDataLength(reply), 0))}
+    }
+
+    // Returns the pixmap format of `depth`, or a zero one when the server lists none.
+    private mtd formatOfDepth(depth: u8)->Linux.xcb_format_t
+    {
+        var formats = .pixmapFormats(unwrap .setup)
+        while formats.rem > 0 and formats.data
         {
-            if fi.data.depth == captured.depth
+            if formats.data.depth == depth
             {
-                format = deref fi.data
-                break
+                return deref formats.data
             }
 
-            formatNext(ref fi)
+            .nextFormat(ref formats)
         }
 
-        var visual: Linux.xcb_visualtype_t
-        var di = depths(unwrap .screenPointer)
-        while di.rem > 0 and di.data
+        return {}
+    }
+
+    // Returns the visual `id`, or a zero one when the screen lists none.
+    private mtd visualOfId(id: u32)->Linux.xcb_visualtype_t
+    {
+        var depths = .allowedDepths(unwrap .screenPointer)
+        while depths.rem > 0 and depths.data
         {
-            var vi = visuals(di.data)
-            while vi.rem > 0 and vi.data
+            var visuals = .depthVisuals(depths.data)
+            while visuals.rem > 0 and visuals.data
             {
-                if vi.data.visual_id == captured.visual
+                if visuals.data.visual_id == id
                 {
-                    visual = deref vi.data
+                    return deref visuals.data
                 }
 
-                visualNext(ref vi)
+                .nextVisual(ref visuals)
             }
 
-            depthNext(ref di)
+            .nextDepth(ref depths)
         }
 
-        if visual._class != 4 or
+        return {}
+    }
+
+    private mtd pixelLayout(reply: *const Linux.xcb_get_image_reply_t, width: s32)->X11PixelLayout fail
+    {
+        const TrueColor = 4_u8
+        let format = .formatOfDepth(reply.depth)
+        let visual = .visualOfId(reply.visual)
+        if visual._class != TrueColor or
            not visual.red_mask or
            not visual.green_mask or
            not visual.blue_mask or
@@ -697,94 +765,43 @@ impl X11Capture
         }
 
         let rowBits = cast(u64, width) * format.bits_per_pixel
-        let stride  = ((rowBits + format.scanline_pad - 1) / format.scanline_pad) * (format.scanline_pad / 8)
-        let count   = shared ? cast(s64, sharedSize) : cast(s64, dataLength(captured))
-        if count < 0 or cast(u64, count) < stride * cast(u64, height)
+        return {stride: (rowBits + format.scanline_pad - 1) / format.scanline_pad * (format.scanline_pad / 8),
+                pixelBytes: format.bits_per_pixel / 8,
+                byteOrder: .setup!.image_byte_order,
+                redMask: visual.red_mask,
+                greenMask: visual.green_mask,
+                blueMask: visual.blue_mask}
+    }
+
+    // Reuses `target` storage across captures of the same rectangle.
+    mtd imageInto(target: *Image, drawCursor: bool, x, y, width, height: s32)->
+    {readbackMicroseconds: u64, copyMicroseconds: u64, composeMicroseconds: u64,
+        copiedPixels: u64} fail
+    {
+        let area = SourceOptions{x, y, width, height, drawCursor}
+        try validateCaptureRect(area, .screen.width_in_pixels, .screen.height_in_pixels)
+        var result: #returntype
+
+        let readbackStart = Time.monotonicMicroseconds()
+        let pixels        = try .readPixels(area)
+        defer Linux.free(pixels.reply)
+        result.readbackMicroseconds = Time.monotonicMicroseconds() - readbackStart
+
+        let layout = try .pixelLayout(unwrap pixels.reply, width)
+        if pixels.byteCount < layout.stride * cast(u64, height)
         {
             fail Swag.SystemError{"X11 returned an incomplete desktop image"}
         }
 
-        if target.width != width or target.height != height or target.pixelFormat != .BGRA8
+        if not hasCaptureLayout(target, width, height)
         {
             deref target = Image.create(width, height, .BGRA8)
         }
 
-        let source      = shared ? cast([*] u8, unwrap .shmData) : data(captured)
-        let bytes       = format.bits_per_pixel / 8
-        let imageHeight = cast(u64, height)
-        let imageWidth  = cast(u64, width)
-
-        // A little-endian 32-bit TrueColor reply already stores B, G and R in BGRA order.
-        // Reverse its rows and make alpha opaque without per-pixel mask scaling.
-        if format.bits_per_pixel == 32 and
-           .setup.image_byte_order == 0 and
-           visual.blue_mask == 0x000000FF and
-           visual.green_mask == 0x0000FF00 and
-           visual.red_mask == 0x00FF0000
-        {
-            let copyStart    = Time.monotonicMicroseconds()
-            let opaque       = Math.Simd.splat(0xFF000000_u32)
-            let outputBase   = target.pixels.storage()
-            let outputStride = cast(u64, target.rowStride)
-            if imageWidth >= 3840 and imageHeight >= 2160
-            {
-                // Each band reads and writes disjoint rows of the shared image.
-                const Bands = 8_u64
-                parallel for |source, outputBase, stride, outputStride, imageHeight, imageWidth, opaque| band in Bands
-                {
-                    let first = band * imageHeight / Bands
-                    let last  = (band + 1) * imageHeight / Bands
-                    for row in first until last
-                    {
-                        copyX11BgraRow(source + row * stride,
-                                       outputBase + (imageHeight - row - 1) * outputStride,
-                                       imageWidth,
-                                       opaque)
-                    }
-                }
-            }
-            else
-            {
-                for row in imageHeight
-                {
-                    copyX11BgraRow(source + row * stride,
-                                   outputBase + (imageHeight - row - 1) * outputStride,
-                                   imageWidth,
-                                   opaque)
-                }
-            }
-
-            result.copyMicroseconds = Time.monotonicMicroseconds() - copyStart
-            result.copiedPixels     = imageWidth * imageHeight
-            if drawCursor
-            {
-                let composeStart = Time.monotonicMicroseconds()
-                try .drawCursor(target, x, y)
-                result.composeMicroseconds = Time.monotonicMicroseconds() - composeStart
-            }
-
-            return result
-        }
-
         let copyStart = Time.monotonicMicroseconds()
-        for row in cast(u64, height)
-        {
-            for column in cast(u64, width)
-            {
-                let offset = row * stride + column * bytes
-                let pixel  = x11Pixel(source, offset, bytes, cast(u32, .setup.image_byte_order))
-
-                let destination = (cast(u64, height) - row - 1) * cast(u64, target.rowStride) + column * 4
-                target.pixels[destination]     = x11Channel(pixel, visual.blue_mask)
-                target.pixels[destination + 1] = x11Channel(pixel, visual.green_mask)
-                target.pixels[destination + 2] = x11Channel(pixel, visual.red_mask)
-                target.pixels[destination + 3] = 255
-            }
-        }
-
+        layout.copyTo(target, unwrap pixels.bytes)
         result.copyMicroseconds = Time.monotonicMicroseconds() - copyStart
         result.copiedPixels     = cast(u64, width) * cast(u64, height)
-
         if drawCursor
         {
             let composeStart = Time.monotonicMicroseconds()
@@ -795,48 +812,43 @@ impl X11Capture
         return result
     }
 
-    private mtd drawCursor(image: *Image, x, y: s32) fail
+    // Negotiates the XFixes extension once per connection.
+    private mtd ensureCursorExtension() fail
     {
-        let connection = unwrap .connection
-        let library    = unwrap .library
-        let extension  = try symbol!{Linux.xcb_get_extension_data_fn}(library, "xcb_get_extension_data")
-        let wait       = try symbol!{Linux.xcb_wait_for_reply_fn}(library, "xcb_wait_for_reply")
-        if not .fixesReady
+        if .fixesReady
         {
-            let available = extension(connection, ref .fixesExtension)
-            if not available or not available.present
-            {
-                fail Swag.SystemError{"cursor capture needs the XFixes display extension"}
-            }
-
-            var wire: XfixesVersionRequest
-            wire.major = 4
-            wire.minor = 0
-            var error: maybe *Linux.xcb_generic_error_t
-            let sequence = .extensionRequest(ref .fixesExtension, ref wire, #sizeof(wire), 0, false, true)
-            let raw      = wait(connection, sequence, ref error)
-            defer Linux.free(error)
-            if error or not raw
-            {
-                fail Swag.SystemError{"cursor capture cannot negotiate XFixes"}
-            }
-
-            defer Linux.free(raw)
-            let negotiated = cast(*Linux.xcb_xfixes_query_version_reply_t, cast(*void, raw))
-            if negotiated.major_version < 2
-            {
-                fail Swag.SystemError{"XFixes cursor capture requires version 2"}
-            }
-
-            .fixesReady = true
+            return
         }
 
-        var wire:  XfixesCursorRequest
-        var error: maybe *Linux.xcb_generic_error_t
-        let sequence = .extensionRequest(ref .fixesExtension, ref wire, #sizeof(wire), 4, false, true)
-        let raw      = wait(connection, sequence, ref error)
-        defer Linux.free(error)
-        if error or not raw
+        let available = .extensionData(unwrap .connection, ref .fixesExtension)
+        if not available or not available.present
+        {
+            fail Swag.SystemError{"cursor capture needs the XFixes display extension"}
+        }
+
+        var wire = XfixesVersionRequest{major: 4}
+        let raw  = .extensionReply(ref .fixesExtension, ref wire, #sizeof(wire), 0)
+        if not raw
+        {
+            fail Swag.SystemError{"cursor capture cannot negotiate XFixes"}
+        }
+
+        defer Linux.free(raw)
+        let negotiated = cast(*Linux.xcb_xfixes_query_version_reply_t, cast(*void, raw))
+        if negotiated.major_version < 2
+        {
+            fail Swag.SystemError{"XFixes cursor capture requires version 2"}
+        }
+
+        .fixesReady = true
+    }
+
+    private mtd drawCursor(image: *Image, x, y: s32) fail
+    {
+        try .ensureCursorExtension()
+        var wire: XfixesCursorRequest
+        let raw = .extensionReply(ref .fixesExtension, ref wire, #sizeof(wire), 4)
+        if not raw
         {
             fail Swag.SystemError{"X11 cannot read the cursor image"}
         }

@@ -114,6 +114,7 @@ enum InstForm: u8
     Mask          // `Eq` and `Ne`: compares `a & b` with zero
     Carry         // `Eq` and `Ne`: compares with zero the last bit that the shift before threw away
     SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
+    Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }
 
 // Holds one instruction being compiled.
@@ -221,6 +222,9 @@ struct Body
     vectorLoops: Array!{VectorLoop}     // The packs too, whose operations are in `packOps`
     packOps:     Array!{PackOp}
 
+    tables:       Array!{JumpTable}
+    tableEntries: Array!{u32}     // Blocks that the tables lead to
+
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
 
     private
@@ -228,6 +232,7 @@ struct Body
         vectorizer: Vectorizer
         unroller:   Unroller
         packer:     Packer
+        switcher:   Switcher
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
@@ -257,6 +262,8 @@ impl Body
         .vectorOps.clear()
         .vectorLoops.clear()
         .packOps.clear()
+        .tables.clear()
+        .tableEntries.clear()
         .lastWrite = 0
 
         .arguments.add(function.arguments.toSlice())
@@ -287,6 +294,7 @@ impl Body
         .vectorizer.run(me)
         .packer.run(me, function.hasNewResult)
         .unroller.run(me)
+        .switcher.run(me)
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()
@@ -301,8 +309,14 @@ impl Body
         switch inst.op
         {
         case .Nop, .Const, .GlobalAddress, .FuncAddress,
-             .HostAddress, .Jump, .Trap, .Call, .CallHost:
+             .HostAddress, .Trap, .Call, .CallHost:
             return
+
+        case .Jump:
+            if inst.form == .Table
+            {
+                uses.add(inst.c)
+            }
 
         case .Load, .SlotAddress, .MemZero:
             .addressUses(inst.c, uses)
@@ -951,7 +965,7 @@ private impl Body
     }
 
     // Takes one use away from `value`, and its instruction when nothing uses it any more.
-    mtd release(value: u32)
+    internal mtd release(value: u32)
     {
         let info = ref .values[value]
         info.uses -= 1

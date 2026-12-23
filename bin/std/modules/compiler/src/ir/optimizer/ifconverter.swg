@@ -101,7 +101,66 @@ private impl IfConverter
     mtd conversionOf(function: *IrFunction, graph: *const FlowGraph, block: u32)->Conversion
     {
         let last = deref function.terminatorOf(block)
-        return .weigh(function, last, .shapeOf(function, graph, block, last))
+        let kind = .shapeOf(function, graph, block, last)
+        if kind != .None and .endsSwitch(function, graph, block)
+        {
+            return .None
+        }
+
+        return .weigh(function, last, kind)
+    }
+
+    // Tells whether `block` is the last of several tests of one integer against constants, which one
+    // jump through a table can replace.
+    mtd endsSwitch(function: *IrFunction, graph: *const FlowGraph, block: u32)->bool
+    {
+        const MinTests = 4
+
+        var value = NoValue
+        var it    = block
+        for i in MinTests
+        {
+            let last = function.terminatorOf(it)
+            let test = last.op == .Branch ? .testedBefore(function, it, last.dst) : NoValue
+            if test == NoValue or (i and test != value)
+            {
+                return false
+            }
+
+            value = test
+            if i + 1 < MinTests
+            {
+                let before = graph.predecessorsOf(it)
+                if before.count != 1
+                {
+                    return false
+                }
+
+                it = before[0]
+            }
+        }
+
+        return true
+    }
+
+    // Returns the integer whose equality with something gives `condition` in `block`, or `NoValue`.
+    mtd testedBefore(function: *IrFunction, block, condition: u32)->u32
+    {
+        const MaxDistance = 6_u32
+
+        let it = function.blocks[block]
+        var at = it.first + it.count - 1
+        for Swag.min(it.count - 1, MaxDistance)
+        {
+            at -= 1
+            let inst = ref function.code[at]
+            if inst.op != .Nop and inst.dst == condition
+            {
+                return inst.op == .Eq or inst.op == .Ne ? inst.a : NoValue
+            }
+        }
+
+        return NoValue
     }
 
     // Returns `kind`, or nothing when it would make too much code run each time.

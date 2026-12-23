@@ -305,6 +305,78 @@ func cpuCasters(renderer: *const Renderer)->u64
     Swag.require(biasedMesh.pixels.toSlice() != image.pixels.toSlice())
 }
 
+// A streamed scene whose shadow views are retained keeps the image of one that draws them every
+// frame, over several times the frames a cluster nothing asks for stays resident: the views drawn
+// again now and then keep the clusters of their casters, and the clusters of a finer cut draw their
+// views again as they arrive.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.06)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard world.addLight({kind: .Directional, intensity: 2}, Matrix4x4.createLookAt({0, 0, 0}, {0.4, -1, 0.2}, {0, 1, 0}).inverted())
+    var camera: OrbitCamera
+    camera.distance    = 1.5
+    camera.sceneRadius = 2
+    camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
+
+    var redrawing = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
+    var retaining = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
+    retaining.retainShadowAtlas = true
+    let draws = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0
+    for error in [1_f32, 0.25]
+    {
+        redrawing.setMeshShadowLevelError(error)
+        retaining.setMeshShadowLevelError(error)
+        let expected = drawSettledShadows(gpu, ref redrawing, ref world, camera, target, draws)
+        let image    = drawSettledShadows(gpu, ref retaining, ref world, camera, target, draws)
+        Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the retained shadows differ from those drawn every frame")
+
+        // What the settling loaded and no view needs any more leaves within one retention. A needed
+        // cluster that left would be loaded again when its views renew their demand.
+        let loaded   = retaining.meshStreamingStats().loadedRegions
+        var released = 0_u64
+        var retained = 0_u32
+        const Frames = 3 * MeshStreaming.RetainedPlans
+        for frame in Frames
+        {
+            expect retaining.render(ref world, camera, target, {0, 0, 0, 1})
+            let stats = retaining.meshStreamingStats()
+            Swag.require(stats.loadedRegions == loaded, "a cluster of the retained casters left and came back")
+            Swag.require(frame <= MeshStreaming.RetainedPlans + 8 or stats.releasedRegions == released, "the clusters of the retained casters leave")
+            released = stats.releasedRegions
+            retained += retaining.shadows.retainsViews() ? 1 : 0
+            let next = expect gpu.readTarget(target)
+            Swag.require(next.pixels.toSlice() == expected.pixels.toSlice(), "a retained shadow changes with nothing else")
+        }
+
+        Swag.require(retained > Frames * 9 / 10 and retained < Frames, "the settled shadow views are not retained, or never renew their demand")
+    }
+
+    // An instance that moves draws its shadows again.
+    let still = expect gpu.readTarget(target)
+    world.setTransform(world.instancesOf(0)[0], Matrix4x4.createTranslation({0.1, 0.05, 0}))
+    retaining.dropRetainedShadows = true
+    let expected = drawSettledShadows(gpu, ref redrawing, ref world, camera, target, draws)
+    let moved    = drawSettledShadows(gpu, ref retaining, ref world, camera, target, draws)
+    Swag.require(moved.pixels.toSlice() == expected.pixels.toSlice() and moved.pixels.toSlice() != still.pixels.toSlice(), "the retained shadows of a moved instance differ")
+}
+
 // Returns a world of `scene` with 144 more instances of its first mesh in 12 rows and columns 3
 // units apart, none over the first one, lit by a low sun.
 func shadowGrid(scene: *Scene)->RenderWorld

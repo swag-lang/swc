@@ -1601,6 +1601,11 @@ internal impl Renderer
             .materialTable[material].maps[slot].texture    = entry
             .materialTable[material].textures[slot].row1.w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
             .markMaterial(material)
+            if .materials[material].filtersLight or ShaderKey{.materials[material].key}.alphaMode() != .Opaque
+            {
+                discard .retexturedCasters.add(material)
+            }
+
             if .rayScene.uploaded
             {
                 .rayScene.retexture(material, slot, entry, .materialTable[material].textures[slot].row1.w)

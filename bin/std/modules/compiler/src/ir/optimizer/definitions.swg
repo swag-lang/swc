@@ -9,6 +9,8 @@ using Core
 // the first kind too. A variable needs merges, the places where its value depends on the path taken.
 struct Definitions
 {
+    hasVariables: bool     // Tells whether a value is a variable
+
     isVariable: Array!{bool}
     writes:     Array!{u32}     // Number of definitions of each value, a parameter having one
     at:         Array!{u32}     // Index of the last definition in the code, `NoValue` for a parameter
@@ -20,6 +22,7 @@ impl Definitions
     // Classes every value of `function`. `graph` must be built.
     mtd build(function: *IrFunction, graph: *const FlowGraph)
     {
+        .hasVariables = false
         let count = function.values.count
         reset(ref .isVariable, count, false)
         reset(ref .writes, count, 0)
@@ -47,6 +50,7 @@ impl Definitions
         for value in count where .writes[value] > 1
         {
             .isVariable[value] = true
+            .hasVariables      = true
         }
 
         for ref block, i in function.blocks
@@ -58,6 +62,7 @@ impl Definitions
                     if not .isAvailable(graph, deref operand, cast(u32, i), at)
                     {
                         .isVariable[deref operand] = true
+                        .hasVariables = true
                     }
                 }
             }
@@ -146,7 +151,7 @@ impl MergePlacer
     // Places a merge wherever two definitions meet. `graph` must know its frontiers.
     //
     // The entry block implicitly defines every variable, with the value of a parameter or with none.
-    // `onlyLive` leaves out the blocks from which no read added before can be reached.
+    // `onlyLive` leaves out most of the blocks from which no read added before can be reached.
     mtd place(graph: *const FlowGraph, onlyLive: bool)
     {
         for variable in .variables
@@ -161,16 +166,14 @@ impl MergePlacer
                 definition = .definitions[definition].next
             }
 
-            if onlyLive
-            {
-                .findLive(graph, variable)
-            }
+            // A merge that nothing needs only takes some room, so the search can give up.
+            let isPruned = onlyLive and .findLive(graph, variable)
 
             while .work.count != 0
             {
                 graph.visitFrontier(.work.popBack())
                 {
-                    if .placed[target] != variable and (not onlyLive or .live[target] == variable)
+                    if .placed[target] != variable and (not isPruned or .live[target] == variable)
                     {
                         .placed[target] = variable
                         .merges.add(Merge{variable, .head[target]})
@@ -187,19 +190,33 @@ impl MergePlacer
     }
 
     // Marks the blocks that need `variable` when they start. The ones that define it are queued.
-    private mtd findLive(graph: *const FlowGraph, variable: u32)
+    //
+    // Returns false when there are too many of them to be worth finding.
+    private mtd findLive(graph: *const FlowGraph, variable: u32)->bool
     {
-        let first = .work.count
-        var read  = .readHead[variable]
+        const MinVisits     = 256
+        const VisitsForRead = 8
+
+        let first  = .work.count
+        var visits = MinVisits
+        var read   = .readHead[variable]
         while read != NoValue
         {
             .live[.reads[read].value] = variable
             .work.add(.reads[read].value)
-            read = .reads[read].next
+            read   = .reads[read].next
+            visits += VisitsForRead
         }
 
         while .work.count > first
         {
+            if visits == 0
+            {
+                .work.resize(first)
+                return false
+            }
+
+            visits -= 1
             for block in graph.predecessorsOf(.work.popBack())
             {
                 if .live[block] != variable and .queued[block] != variable
@@ -209,5 +226,7 @@ impl MergePlacer
                 }
             }
         }
+
+        return true
     }
 }

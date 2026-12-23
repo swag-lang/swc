@@ -69,6 +69,7 @@ enum AttributeFlags: u32
     Compare      = 0x400000      // `Swag.Operators(opCompare)`
     Signal       = 0x1000000     // `Swag.Signal`, with `NoCopy`
     Windows      = 0x800000      // `Swag.CallingConvention(.WindowsX64)`, with `Native`, for a program of another system
+    Compiler     = 0x2000000     // `Swag.Compiler`
 }
 
 // Names a calling convention.
@@ -182,7 +183,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"Opaque", .Struct, .None},
         {"ExportType", .Struct, .Export},
         {"ReflectPublic", .Struct, .Flag, .Reflect},
-        {"Compiler", .Function | .Constant, .None},
+        {"Compiler", .Function | .Constant, .Flag, .Compiler},
         {"Named", .Parameter, .None},
         {"Using", .All, .None},
         {"Compiler", .Global, .Unsupported},

@@ -105,6 +105,7 @@ func resolveAll(program: *Program)
         if instanceOf(program, program.functions[j].container) == 0 and not program.units[program.functions[j].unit].isLazy
         {
             resolveSignature(program, cast(u32, j))
+            checkErased(program, cast(u32, j))
         }
 
         j += 1
@@ -789,7 +790,14 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         return
     }
 
-    let owner    = ref program.symbols[item.parent]
+    // A method declared in a function belongs to the type around it.
+    var holder = item.parent
+    while flags & NodeFlag.FuncMethod and program.symbols[holder].kind == .Block and program.symbols[holder].parent != 0
+    {
+        holder = program.symbols[holder].parent
+    }
+
+    let owner    = ref program.symbols[holder]
     let isShape  = owner.kind == .Interface
     let isInType = owner.kind == .Struct or owner.kind == .Enum or isShape or owner.kind == .Implementation
     let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
@@ -882,6 +890,11 @@ private func receiverAround(program: *Program, parent: SymbolId)->TypeId
 func targetOf(program: *Program, index: u32)->u32
 {
     let info = program.function(index)
+    if info.shared != 0
+    {
+        return targetOf(program, info.shared - 1)
+    }
+
     if info.target == NoValue
     {
         info.target = cast(u32, program.module.functions.count)
@@ -1777,7 +1790,7 @@ func writeDefault(body: *Body, type: TypeId, offset: u64, token: TokenId)
     if record.kind == .Array
     {
         let kind = program.types.kindOf(record.element)
-        if kind == .Struct or kind == .Array
+        if kind == .Struct or kind == .Record or kind == .Array
         {
             let size = program.types.sizeOf(record.element)
             for i in record.count

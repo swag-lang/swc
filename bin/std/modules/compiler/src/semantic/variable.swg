@@ -54,6 +54,12 @@ func lowerVariables(body: *Body, node: NodeId)
         return
     }
 
+    let outer    = body.locals.count
+    defer for i in outer until body.locals.count
+    {
+        body.locals[i].isTyped = typeNode != 0
+    }
+
     body.openNode = init != 0 ? typeNode : 0
     let type = typeNode == 0 ? Native.Invalid : resolveType(body, typeNode)
     completeType(body.program, type)
@@ -81,7 +87,8 @@ func lowerVariables(body: *Body, node: NodeId)
     let name = tokens.count != 0 ? body.program.nameOf(body.unit, tokens[0]) : 0_u32
     if flags & NodeFlag.VarConst != 0
     {
-        let value = evaluateConstant(body, init, type, name)
+        let given = evaluateConstant(body, init, type, name)
+        let value = given.type == Native.FloatLiteral ? settle(body, given, init) : given
         for token in tokens
         {
             declareConstant(body, token, value)
@@ -718,7 +725,12 @@ func lowerAssignment(body: *Body, node: NodeId)
         body.bareEnum = previous
         body.locate(node)
         write(body, target, value, left, right, isDropped)
-        proveTarget(body, left, target, value, right)
+
+        // The address of the first element of a slice tells nothing, since there may be none.
+        let isBuffer = value.kind == .Value and
+                       tree.kindOf(right) == .MemberAccessExpr and
+                       body.program.names.get(body.nameOf(tree.child(right, Slot.MemberAccessExpr.Name))) == "buffer"
+        proveTarget(body, left, target, isBuffer ? Operand{kind: .Value, type: target.type} : value, right)
         return
     }
 

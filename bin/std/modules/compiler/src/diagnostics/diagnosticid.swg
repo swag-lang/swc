@@ -453,6 +453,13 @@ enum DiagnosticId: u16
     SemaErrDowncastDynamic
     SemaErrDynamicLayout
     SemaErrSwitchBindingHasExpr
+    SemaErrErasedParamBoundNotStruct
+    SemaErrErasedParamForged
+    SemaErrErasedParamInStruct
+    SemaErrErasedParamNotBound
+    SemaErrErasedParamNotStruct
+    SemaErrSwitchCaseEnumValueRequiresDot
+    SemaErrStructCastFieldType
 }
 
 // Holds the English text of one message.
@@ -1005,4 +1012,12 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrMissingEnumValue,                     "sema_err_missing_enum_value",                       .Error,   "enum value '{tok}' needs an explicit initializer for underlying type '{type}'; [help] assign a value to '{tok}'"},
     {.SemaErrDowncastDynamic,                      "sema_err_downcast_dynamic",                         .Error,   "cannot downcast a pointer to '{type}' because it has no dynamic identity; [help] mark that struct or a by-value 'using' parent with '#[Swag.DynCast]'"},
     {.SemaErrDynamicLayout,                        "sema_err_dynamic_layout",                           .Error,   "cannot overlap storage containing a '#[Swag.DynCast]' struct; [help] keep those fields in separate storage"},
-    {.SemaErrSwitchBindingHasExpr,                 "sema_err_switch_binding_has_expr",                  .Error,   "a case binding needs a switch without an expression; [help] put the value in the case condition"}]
+    {.SemaErrErasedParamBoundNotStruct, "sema_err_erased_param_bound_not_struct", .Error, "the bound of erased generic parameter '{value}' needs a struct, found '{type}'"},
+    {.SemaErrErasedParamForged, "sema_err_erased_param_forged", .Error, "cannot convert '{type}' to '{requested-type}', because an erased parameter can only hold an object its caller passed; [help] use a value the function received with that type, or write an explicit 'cast' if this object is the caller's"},
+    {.SemaErrErasedParamInStruct, "sema_err_erased_param_in_struct", .Error, "erased generic parameter '{value}' can only be declared by a function; [help] declare '{value}' without 'is', or move the erasure to the functions that use the struct"},
+    {.SemaErrErasedParamNotBound, "sema_err_erased_param_not_bound", .Error, "erased generic parameter '{value}' needs a struct that starts with '{requested-type}', found '{type}'; [help] embed '{requested-type}' as the first field of '{type}' with 'using'"},
+    {.SemaErrErasedParamNotStruct, "sema_err_erased_param_not_struct", .Error, "erased generic parameter '{value}' needs a struct that starts with '{requested-type}', found '{type}'"},
+    {.SemaErrSwitchCaseEnumValueRequiresDot, "sema_err_switch_case_enum_value_requires_dot", .Error, "enum value '{sym}' needs a leading '.' in a switch case; [help] write '.{sym}'"},
+    {.SemaErrStructCastFieldType, "sema_err_struct_cast_field_type", .Error, "argument {index} for call to '{sym}' cannot cast from '{type}' to '{requested-type}'; field '{value}' has type '{opt-type}', but '{requested-type}' needs '{field-type}'"},
+    {.SemaErrStructCastFieldType, "sema_err_struct_cast_field_type", .Error, "cannot cast from '{type}' to '{requested-type}'; field '{value}' has type '{opt-type}', but '{requested-type}' needs '{field-type}'"},
+    {.SemaErrSwitchBindingHasExpr, "sema_err_switch_binding_has_expr", .Error, "a case binding needs a switch without an expression; [help] put the value in the case condition"}]

@@ -503,7 +503,7 @@
             a, b = make(4)
             discard [a.id, b.id]
             Swag.print("|") }"""
-    expectOutput(source, "c3 c3 ~3 |c4 ~3 c4 ~3 ~4 |~4 ~4 ")
+    expectOutput(source, "c3 c3 ~3 |~3 c4 ~3 c4 ~4 |~4 ~4 ")
 }
 
 #test
@@ -902,7 +902,7 @@
             let (m, n) = (R{20}, R{21})
             discard [m.id, n.id]
             Swag.print("|") }"""
-    expectOutput(source, "~0 |c0 c1 c2 c3 c9 |c2 c3 |c2 c3 ~0 ~1 ||~21 ~20 ~2 ~3 ~9 ~2 ~3 ~2 ~3 ~9 ~0 ~1 ~2 ~3 ")
+    expectOutput(source, "~0 |c0 c1 c2 c3 c9 |c2 c3 |~0 ~1 c2 c3 ||~21 ~20 ~2 ~3 ~9 ~2 ~3 ~2 ~3 ~9 ~0 ~1 ~2 ~3 ")
 }
 
 #test

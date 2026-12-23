@@ -74,9 +74,13 @@ struct NamedFunction
 struct Program
 {
     units:           Array!{SourceUnit}                 // Sources
+    scanned:         u64                                // Number of them that were searched for `catchPanic`
+    catchesPanics:   bool                               // One of them names it
     types:           TypeTable                          // Types
     names:           NameTable                          // Names
     symbols:         Array!{Symbol}                     // Declarations; the first one means none, the second one is the root
+    erased:          HashSet!{SymbolId}                 // What stands for the erased parameters in the code that calls share
+    hasErased:       bool                               // One of the sources has an erased parameter
     functions:       Array!{FunctionInfo}               // Functions, in the order they were met
     params:          Array!{Parameter}                  // Parameters of every function
     pending:         Array!{u32}                        // Functions whose body must be lowered

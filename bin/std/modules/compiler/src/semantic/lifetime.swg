@@ -865,12 +865,6 @@ private func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole =
         return body.unsupported(node, "moving a value that the caller keeps")
     }
 
-    let isOwned = value.flags & (OperandFlags.Mutable | .Let)
-    if not isOwned and lifetimeOf(body.program, value.type) != .Zero
-    {
-        return body.unsupported(node, "moving a value that cannot be changed")
-    }
-
     value.flags &= ~OperandFlags.Mutable
     value.flags |= .Moved
     return value
@@ -1116,25 +1110,13 @@ private func replaceKept(body: *Body, target, value: Operand, node: NodeId, isDr
 
     builder.begin(different)
     source.flags |= value.flags & (OperandFlags.Moved | .Relocated)
-    var isDone = true
-    if isKept or flags & .PostMove
+    if not isKept
     {
-        // Moving it twice would show.
-        if not isKept
-        {
-            emitHook(body, .Drop, goal)
-        }
-
-        isDone = give(body, goal, source, node)
-    }
-    else
-    {
-        let held = body.addStorage(target.type)
-        isDone = give(body, held, source, node)
+        // The language ends the previous value first, even when the other one is reached through it.
         emitHook(body, .Drop, goal)
-        body.store(goal, held)
     }
 
+    let isDone = give(body, goal, source, node)
     builder.begin(after)
     return isDone
 }

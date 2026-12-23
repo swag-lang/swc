@@ -610,6 +610,14 @@ impl TypeTable
         return .intern(record)
     }
 
+    // Returns the type of the same pointers to another type.
+    mtd pointingAt(type, element: TypeId)->TypeId
+    {
+        var record = deref .get(type)
+        record.element = element
+        return .intern(record)
+    }
+
     // Returns the type that a strict alias stands for, or `type` when it is not one.
     mtd const plainOf(type: TypeId)->TypeId
     {
@@ -745,6 +753,12 @@ impl TypeTable
     // Adds the name of `type`, as the source would write it, to `text`.
     //
     // With `owner`, a declared type is named with the scopes that hold it.
+    private mtd const isInfo(type: TypeId)->bool
+    {
+        let record = .get(type)
+        return record.kind == .Pointer and record.element == .infoType and .infoType != Native.Invalid
+    }
+
     mtd const appendName(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program = null)
     {
         let record = .get(type)
@@ -796,7 +810,7 @@ impl TypeTable
 
         case .Array:
             text.append(record.flags & .Simd ? "#simd " : "")
-            .appendDimensions(text, type)
+            .appendDimensions(text, type, names, owner)
             var element = record.element
             if record.flags & .Joined
             {
@@ -846,7 +860,13 @@ impl TypeTable
             text.append("const ")
         }
 
+        // Without these, `const` would also seem to be about what the inner type points at.
+        let inner     = .get(record.element)
+        let isPlain   = inner.strict == 0 and not (inner.flags & (TypeFlags.Const | .Maybe)) and not .isInfo(record.element)
+        let isWrapped = record.flags & .Const and isPlain and (inner.kind == .Pointer or inner.kind == .BlockPointer or inner.kind == .Slice or inner.kind == .Array)
+        text.append(isWrapped ? "(" : "")
         .appendName(text, record.element, names, owner)
+        text.append(isWrapped ? ")" : "")
     }
 
     private func appendDeclared(text: *String, name: NameId, symbol: u32, names: *const NameTable, owner: maybe *const Program)
@@ -856,13 +876,26 @@ impl TypeTable
 
     private mtd const nativeIndex(kind: TypeKind)->u64 => cast(u64, cast(u8, kind))
 
-    private mtd const appendDimensions(text: *String, type: TypeId)
+    private mtd const appendDimension(text: *String, record: *const TypeRecord, names: *const NameTable, owner: maybe *const Program)
+    {
+        if record.index != 0
+        {
+            .appendName(text, record.index, names, owner)
+            return
+        }
+
+        text.append(Format.toString("%", record.count))
+    }
+
+    private mtd const appendDimensions(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program)
     {
         let record = .get(type)
-        text.append(Format.toString("[%", record.count))
+        text.append("[")
+        .appendDimension(text, record, names, owner)
         if record.flags & .Joined
         {
-            text.append(Format.toString(", %", .get(record.element).count))
+            text.append(", ")
+            .appendDimension(text, .get(record.element), names, owner)
         }
 
         text.append("]")

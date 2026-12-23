@@ -93,6 +93,18 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     if target.kind == .Functions
     {
+        let isPlain = site.hasReceiver and not body.program.function(body.program.symbols[target.first].index).isMethod
+        if isPlain and
+           tree.kindOf(callee) == .AutoMemberAccessExpr and
+           body.program.symbols[target.first].parent != 0 and
+           evaluateArguments(body, ref site) and
+           not canTake(body, ref site, target.first)
+        {
+            // A function of the module, which does not take the receiver, can be called with a dot too.
+            site.arguments.removeAtOrdered(0)
+            site.hasReceiver = false
+        }
+
         return callFunctions(body, target.first, target.second, ref site)
     }
 
@@ -264,12 +276,36 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
     return body.reject(.SemaErrCannotComputeAutoScope, name, {"value", program.names.get(id)})
 }
 
-func hasCallee(body: *Body, type: TypeId, name: NameId)->bool
+// Returns whether a type has a function of this name, its own or one of what it lends with `using`.
+func hasCallee(body: *Body, type: TypeId, name: NameId, depth = 0_u32)->bool
 {
     let record = body.typeOf(type)
     let target = TypeTable.isAddress(record.kind) ? record.element : type
     let owner  = ownerOf(body.program, target)
-    return owner != 0 and findOwned(body, owner, name) != 0
+    if owner == 0 or findOwned(body, owner, name) != 0
+    {
+        return owner != 0
+    }
+
+    if body.kindOf(target) != .Struct or
+       body.program.types.structOf(target).state == .Running or
+       depth == 8
+    {
+        return false
+    }
+
+    completeType(body.program, target)
+    let layout = deref body.program.types.structOf(target)
+    for i in layout.fieldCount
+    {
+        let field = deref ref body.program.types.fields[layout.firstField + i]
+        if field.isUsing and hasCallee(body, field.type, name, depth + 1)
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Returns the scope that holds the functions of a type, or zero.
@@ -644,6 +680,11 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
+    if next != 0 and fitting.count != 0 and suitsBetter(body, site, next, fitting.toSlice())
+    {
+        return callFunctions(body, next, 0, site)
+    }
+
     // One function that has the right parameters is the one, unless its name is known to have others.
     let name     = program.symbols[first].name
     let isSingle = candidates.count == 1 and fitting.count == 1 and not isSharedName(program, name)
@@ -892,6 +933,11 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
             continue
         }
 
+        if namesKnown(body, site, argument.node)
+        {
+            continue
+        }
+
         switch body.tree().kindOf(insideParens(body.tree(), argument.node))
         {
         case .AutoMemberAccessExpr where not isAroundMember(body, argument.node):
@@ -926,6 +972,43 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
     }
 
     return isRight
+}
+
+// Returns whether an argument is a `.Name`, or some that are joined, of the enum of an argument before it.
+//
+// The parameter gives it its type, whatever has that name around the call.
+private func namesKnown(body: *Body, site: *CallSite, node: NodeId)->bool
+{
+    let tree = body.tree()
+    var item = insideParens(tree, node)
+    while tree.kindOf(item) == .BinaryExpr
+    {
+        if not namesKnown(body, site, tree.child(item, Slot.BinaryExpr.Right))
+        {
+            return false
+        }
+
+        item = insideParens(tree, tree.child(item, Slot.BinaryExpr.Left))
+    }
+
+    if tree.kindOf(item) != .AutoMemberAccessExpr
+    {
+        return false
+    }
+
+    let types = ref body.program.types
+    let name  = body.nameOf(tree.child(item, Slot.AutoMemberAccessExpr.Name))
+    for ref argument in site.arguments where argument.isEvaluated and argument.value.isValue()
+    {
+        let isLink = types.kindOf(argument.value.type) == .Pointer
+        let type   = types.plainOf(isLink ? types.get(argument.value.type).element : argument.value.type)
+        if types.kindOf(type) == .Enum and enumValue(body.program, type, name).kind != .Nothing
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Returns whether an expression chooses between names whose enum is not told.
@@ -984,6 +1067,50 @@ private func canTake(body: *Body, site: *CallSite, first: SymbolId)->bool
     }
 
     return hasAccepted(body, site, fitting.toSlice())
+}
+
+// Returns whether one of the functions that start at `first` takes the arguments more directly than all of `known`.
+private func suitsBetter(body: *Body, site: *CallSite, first: SymbolId, known: [..] const u32)->bool
+{
+    let program = body.program
+    var symbol  = first
+    while symbol != 0
+    {
+        let item = deref ref program.symbols[symbol]
+        symbol = item.next
+        if item.kind != .Function or
+           program.function(item.index).generic != 0 or
+           program.function(item.index).hasConstraints or
+           not canTakeOne(body, site, item.index)
+        {
+            continue
+        }
+
+        var isBest = true
+        for other in known where isBest and acceptsArguments(body, site, other)
+        {
+            var leftOrder, rightOrder: Array!{u32}
+            discard matchArguments(body, site, item.index, ref leftOrder)
+            discard matchArguments(body, site, other, ref rightOrder)
+            isBest = compareArguments(body, site, item.index, other, ref leftOrder, ref rightOrder) > 0
+        }
+
+        if isBest
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+private func canTakeOne(body: *Body, site: *CallSite, function: u32)->bool
+{
+    var order: Array!{u32}
+    resolveSignature(body.program, function)
+    return matchArguments(body, site, function, ref order) and
+           evaluateArguments(body, site) and
+           acceptsArguments(body, site, function)
 }
 
 // Returns whether one of the functions accepts the arguments, which are only looked at.
@@ -1197,15 +1324,57 @@ private func fitsChoice(body: *Body, node: NodeId, type: TypeId)->bool
 func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
 {
     let program = body.program
-    let start   = site.hasReceiver ? 1_u64 : 0_u64
     var leftOrder, rightOrder: Array!{u32}
     discard matchArguments(body, site, left, ref leftOrder)
     discard matchArguments(body, site, right, ref rightOrder)
+    let isBetter = compareArguments(body, site, left, right, ref leftOrder, ref rightOrder)
+    if isBetter != 0
+    {
+        return isBetter
+    }
+
+    let leftDefaults  = usesDefaults(program, left, ref leftOrder)
+    let rightDefaults = usesDefaults(program, right, ref rightOrder)
+    if leftDefaults != rightDefaults
+    {
+        return rightDefaults ? 1 : -1
+    }
+
+    let isLeftPlain  = program.function(left).bindings == 0
+    let isRightPlain = program.function(right).bindings == 0
+    if isLeftPlain != isRightPlain
+    {
+        return isLeftPlain ? 1 : -1
+    }
+
+    // A method is preferred on a value, and a function without `me` on a type.
+    let isLeftMethod  = program.function(left).isMethod
+    let isRightMethod = program.function(right).isMethod
+    if isLeftMethod != isRightMethod
+    {
+        return isLeftMethod == site.hasReceiver ? 1 : -1
+    }
+
+    if not site.hasReceiver
+    {
+        return 0
+    }
+
+    let first  = fitOf(body, ref site.arguments[0], paramFor(body, left, ref leftOrder, 0))
+    let second = fitOf(body, ref site.arguments[0], paramFor(body, right, ref rightOrder, 0))
+    return first == second ? 0 : first > second ? 1 : -1
+}
+
+// Tells which of two functions takes the arguments of a call more directly, as [[compareFunctions]] does.
+private func compareArguments(body: *Body, site: *const CallSite, left, right: u32, leftOrder, rightOrder: *const Array!{u32})->s32
+{
+    let program = body.program
+    let start   = site.hasReceiver ? 1_u64 : 0_u64
     for i in start until site.arguments.count
     {
         let argument   = ref site.arguments[i]
-        let leftParam  = paramFor(body, left, ref leftOrder, i)
-        let rightParam = paramFor(body, right, ref rightOrder, i)
+        let leftParam  = paramFor(body, left, leftOrder, i)
+        let rightParam = paramFor(body, right, rightOrder, i)
         let first      = fitOf(body, argument, leftParam)
         let second     = fitOf(body, argument, rightParam)
         if first != second
@@ -1241,42 +1410,13 @@ func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
         }
     }
 
-    let leftDefaults  = usesDefaults(program, left, ref leftOrder)
-    let rightDefaults = usesDefaults(program, right, ref rightOrder)
-    if leftDefaults != rightDefaults
-    {
-        return rightDefaults ? 1 : -1
-    }
-
-    let isLeftPlain  = program.function(left).bindings == 0
-    let isRightPlain = program.function(right).bindings == 0
-    if isLeftPlain != isRightPlain
-    {
-        return isLeftPlain ? 1 : -1
-    }
-
-    // A method is preferred on a value, and a function without `me` on a type.
-    let isLeftMethod  = program.function(left).isMethod
-    let isRightMethod = program.function(right).isMethod
-    if isLeftMethod != isRightMethod
-    {
-        return isLeftMethod == site.hasReceiver ? 1 : -1
-    }
-
-    if not site.hasReceiver
-    {
-        return 0
-    }
-
-    let first  = fitOf(body, ref site.arguments[0], paramFor(body, left, ref leftOrder, 0))
-    let second = fitOf(body, ref site.arguments[0], paramFor(body, right, ref rightOrder, 0))
-    return first == second ? 0 : first > second ? 1 : -1
+    return 0
 }
 
 // Returns whether [[rankOf]] tells all that [[compareFunctions]] looks at: a literal is compared by pairs.
 private func hasRanks(body: *Body, site: *const CallSite)->bool
 {
-    const MaxArguments = 24_u64
+    const MaxArguments = 18_u64
     if site.arguments.count > MaxArguments
     {
         return false
@@ -1312,13 +1452,13 @@ private func rankOf(body: *Body, site: *const CallSite, function: u32, order: *A
             return NoRank
         }
 
-        result = result << 2 | fitOf(body, ref site.arguments[i], param)
+        result = result << 3 | fitOf(body, ref site.arguments[i], param)
     }
 
     result = result << 1 | (usesDefaults(program, function, order) ? 0_u64 : 1_u64)
     result = result << 1 | (info.bindings == 0 ? 1_u64 : 0_u64)
     result = result << 1 | (info.isMethod == site.hasReceiver ? 1_u64 : 0_u64)
-    return result << 2 | (site.hasReceiver ? fitOf(body, ref site.arguments[0], paramFor(body, function, order, 0)) : 0_u32)
+    return result << 3 | (site.hasReceiver ? fitOf(body, ref site.arguments[0], paramFor(body, function, order, 0)) : 0_u32)
 }
 
 private func usesDefaults(program: *const Program, function: u32, order: *const Array!{u32})->bool
@@ -1359,7 +1499,23 @@ private func fitOf(body: *Body, argument: *const CallArgument, param: Parameter)
                   : argument.isLiteral
                   ? isExact(body, argument.element, body.typeOf(param.type).element)
                   : isExactLambda(body, argument.node, param.type)
-    return isAsked ? isSame ? 3 : 2 : isSame ? 1 : 0
+    let isNear = not isSame and isNearest(body, argument, param.type)
+    return (isAsked ? isSame ? 6_u32 : 4 : isSame ? 2 : 0) + (isNear ? 1 : 0)
+}
+
+// Returns whether a parameter is the natural one for an argument that has another type, or none: the elements of an
+// array that can be written stay so, and a name after a dot is first one of the enum around it.
+private func isNearest(body: *Body, argument: *const CallArgument, type: TypeId)->bool
+{
+    if not argument.isEvaluated
+    {
+        return body.openEnums.contains(type) and body.tree().kindOf(insideParens(body.tree(), argument.node)) == .AutoMemberAccessExpr
+    }
+
+    return argument.value.type != 0 and
+           body.kindOf(argument.value.type) == .Array and
+           body.kindOf(type) == .Slice and
+           not (body.typeOf(type).flags & .Const)
 }
 
 func isExact(body: *Body, value: Operand, type: TypeId)->bool
@@ -1534,7 +1690,10 @@ private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
 
     if record.kind == .Pointer and record.element == value.type
     {
-        return cast(bool, record.flags & .Const) or cast(bool, value.flags & .Mutable) or isHeldByLet(value)
+        return cast(bool, record.flags & .Const) or
+               cast(bool, value.flags & .Mutable) or
+               isHeldByLet(value) or
+               value.kind == .Data
     }
 
     return accepts(body.program, value, type, {})
@@ -1599,16 +1758,24 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
 
     // As in `swc`, a `let` takes any method, and so does a part of the receiver around the call when a dot comes
     // first, as in `.part.act()`, and the result of another method. One that is proven to change the value is refused.
-    let isKnown = isLost ? isFromMethod(body, node) : cast(bool, value.flags & (OperandFlags.Let | .Dotted))
-    let isHeld  = isKnown and not writesReceiver(program, function)
-    if not (record.flags & .Const) and not (value.flags & .Mutable) and not isKept and not isHeld
+    //
+    // What the code given to a macro does cannot be read in the macro: it works on a copy of a known value.
+    let isMacro    = program.function(function).attributes.flags & .Macro != .Zero
+    let isExpanded = value.kind == .Data and isMacro and not (record.flags & .Const)
+    let isKnown    = isLost ? isFromMethod(body, node) : cast(bool, value.flags & (OperandFlags.Let | .Dotted)) or value.kind == .Data
+    let isHeld     = isKnown and not writesReceiver(program, function)
+    if not (record.flags & .Const) and
+       not (value.flags & .Mutable) and
+       not isKept and
+       not isHeld and
+       not isExpanded
     {
         let source = program.typeName(isLost ? value.type : program.types.pointerTo(value.type, .Const))
         let name   = program.names.get(callee)
         return body.reject(.SemaErrCannotCastConst, node, {"type", source}, {"requested-type", program.typeName(type)}, {"receiver-fn", name})
     }
 
-    if value.kind == .Data
+    if value.kind == .Data and not isExpanded
     {
         return Operand.data(type, value.bits)
     }
@@ -1619,6 +1786,7 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     }
 
     // A value without an address is copied to the stack.
+    boxLocal(body, value)
     let copy = body.addStorage(value.type)
     body.store(copy, value)
     return Operand.value(type, body.addressOf(copy))
@@ -1660,18 +1828,10 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
     if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
     {
-        let given = site.hasReceiver and site.arguments[0].isEvaluated ? site.arguments[0].value : Operand.nothing()
-        let made  = expandCall(body, index, site, ref order)
-        if info.paramCount != 0
-        {
-            forgetArgument(body, given, program.params[info.firstParam].type, index)
-        }
-
-        return made
+        return expandCall(body, index, site, ref order)
     }
 
     var values, rest: Array!{Operand}
-    var lent:         Array!{Lent}
     var isWrong = false
     let count   = info.paramCount
     let owner   = signalOwner(body, site, index)
@@ -1736,6 +1896,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             let isNative  = info.kind == .Foreign or info.attributes.flags & .Native != .Zero
             let context   = CastContext{role: .Argument, isOpen: isOpen, isNative: isNative, name: param.name, callee: symbol.name, index: number}
             let hadErrors = program.errors
+            value = info.shared != 0 ? fitErased(program, value, param.type) : value
             value = param.isMove and lendsAddress(body, value, param.type)
                     ? rejectLent(body, value, param.type, argument.node, context)
                     : convert(body, value, param.type, argument.node, context)
@@ -1753,11 +1914,6 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             {
                 noteParameter(body, param, symbol)
             }
-        }
-
-        if value.path != 0 and i >= (site.hasReceiver ? 1 : 0) and writesTarget(program, param.type)
-        {
-            lent.add({value, param.type, place})
         }
 
         value = lendArray(body, passValue(body, value, ref param, argument.node))
@@ -1839,17 +1995,6 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     {
         endWhenNoReturn(body, info)
         return Operand.error()
-    }
-
-    // What it changes is no longer known to be there.
-    if site.hasReceiver and count != 0
-    {
-        forgetArgument(body, site.arguments[0].value, program.params[info.firstParam].type, index)
-    }
-
-    for ref item in lent
-    {
-        forgetArgument(body, item.value, item.type, index, item.param)
     }
 
     var givesClosure = site.target.isValue() and body.kindOf(site.target.type) == .Closure

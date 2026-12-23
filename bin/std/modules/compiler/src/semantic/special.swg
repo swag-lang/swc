@@ -749,6 +749,13 @@ func setSpecial(body: *Body, target, value: Operand, operator: TokenKind, node, 
         return false
     }
 
+    if choice.function == NoValue and not choice.isWrong and not isPlain
+    {
+        let given = value.kind == .Nothing ? settle(body, evaluate(body, valueNode), valueNode) : value
+        discard given.isError() or rejectOperands(body, target, given, node, node, valueNode).isError()
+        return true
+    }
+
     discard callSpecial(body, ref site, name, choice)
     return true
 }

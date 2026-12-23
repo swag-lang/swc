@@ -60,8 +60,9 @@ impl Emitter
                 last.a = .wayOf(last.a)
                 last.b = .wayOf(last.b)
             }
-            else if last.op == .Jump and last.form != .Table
+            else if last.op == .Jump
             {
+                // One through a table leads there for the other values.
                 last.a = .wayOf(last.a)
             }
         }
@@ -70,6 +71,18 @@ impl Emitter
         {
             deref entry = .wayOf(deref entry)
         }
+    }
+
+    // Returns how many blocks of the function that was prepared are left out.
+    mtd const skippedCount()->u32
+    {
+        var count = 0_u32
+        for isSkipped in .isSkipped where isSkipped
+        {
+            count += 1
+        }
+
+        return count
     }
 
     // Returns the block that is written after the current one.

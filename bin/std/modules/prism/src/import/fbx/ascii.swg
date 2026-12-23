@@ -145,6 +145,30 @@ private impl AsciiReader
         }
     }
 
+    // Moves back to the comment that holds the current character, and returns whether there is one from
+    // `first` on.
+    mtd backToComment(first: u64)->bool
+    {
+        var start = .offset
+        while start > first and .bytes[start - 1] != '\n'
+        {
+            start -= 1
+        }
+
+        while start < .offset and .bytes[start] != ';'
+        {
+            start += 1
+        }
+
+        if start == .offset
+        {
+            return false
+        }
+
+        .offset = start
+        return true
+    }
+
     // Reads elements up to the end of the file, or the brace that closes `parent`.
     mtd readChildren(parent, depth: u32) fail
     {
@@ -184,18 +208,32 @@ private impl AsciiReader
         }
     }
 
-    // Reads an element name and the colon after it.
+    // Reads an element name, which can be quoted, and the colon after it.
     mtd readName()->string fail
     {
+        let isQuoted = .peek() == '"'
+        if isQuoted
+        {
+            .offset += 1
+        }
+
         let start = .offset
         while .offset < .bytes.count and
               .offset - start <= MaxNameBytes and
-              (Latin1.isWord(.bytes[.offset]) or .bytes[.offset] == '|' or .bytes[.offset] == '-')
+              ((isQuoted and .bytes[.offset] != '"' and .bytes[.offset] != '\n') or
+               Latin1.isWord(.bytes[.offset]) or
+               .bytes[.offset] == '|' or
+               .bytes[.offset] == '-')
         {
             .offset += 1
         }
 
         let end = .offset
+        if isQuoted and .peek() == '"'
+        {
+            .offset += 1
+        }
+
         .skip(lines: false)
         if start == end or .peek() != ':'
         {
@@ -336,6 +374,11 @@ private impl AsciiReader
 
         let first = .offset
         .skipTo('}')
+        while .offset < .bytes.count and .backToComment(first)
+        {
+            .skip(lines: true)
+            .skipTo('}')
+        }
 
         if .offset == .bytes.count
         {

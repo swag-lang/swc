@@ -536,3 +536,29 @@ func smoothed(layer: string)->Array!{Vector3}
     Swag.require(marks.kind == .Lines and marks.indices.toSlice() == [0_u32, 1, 1, 2, 3, 4])
     Swag.require(marks.positions[2] == Vector3{1, 1, 0} and scene.materials[marks.material].name == "Red")
 }
+
+// Comments can sit between the numbers of an array, and names can be quoted, as MotionBuilder writes
+// those of its settings.
+#test
+{
+    const Objects = """Geometry: 10, "Geometry::G", "Mesh" {
+                           Vertices: *9 {
+                               a: 0,0,0, ; the origin }
+                               1,0,0 ;0,1
+                               ;5,6
+                               ,0,1,0
+                           }
+                           PolygonVertexIndex: *3 {
+                               a: 0,1,-3 ; one face
+                           }
+                       }
+                       Model: 20, "Model::M", "Mesh" {
+                       }
+                       "Transport Tool Settings":  {
+                           "Take 001":  {
+                           }
+                       }
+                       """
+    let scene = expect decode(Objects, PlaceOne)
+    Swag.require(scene.triangleCount() == 1 and scene.meshes[0].primitives[0].positions[1].x == 1)
+}

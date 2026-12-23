@@ -288,9 +288,7 @@ namespace
 
                         if (localBoundary->decl())
                         {
-                            diag.addNote(DiagnosticId::sema_note_function_declared_here);
-                            diag.last().addArgument(Diagnostic::ARG_SYM, localBoundary->name(sema.ctx()));
-                            diag.last().addSpan(localBoundary->codeRange(sema.ctx()));
+                            SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_function_declared_here, *localBoundary);
                         }
 
                         if (symVar.decl())

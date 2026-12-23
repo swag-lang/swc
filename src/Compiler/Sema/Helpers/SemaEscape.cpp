@@ -3411,9 +3411,7 @@ namespace
         if (info.typeRef.isValid())
             diag.addArgument(Diagnostic::ARG_TYPE, info.typeRef);
 
-        diag.addNote(DiagnosticId::sema_note_borrow_source_declared_here);
-        diag.last().addArgument(Diagnostic::ARG_SYM, info.sourceVar->name(sema.ctx()));
-        diag.last().addSpan(info.sourceVar->codeRange(sema.ctx()));
+        SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_borrow_source_declared_here, *info.sourceVar);
 
         diag.report(sema.ctx());
         return Result::Error;
@@ -3428,9 +3426,7 @@ namespace
         diag.addArgument(Diagnostic::ARG_SYM, info.sourceVar->name(sema.ctx()));
         diag.addArgument(Diagnostic::ARG_VALUE, dstVar.name(sema.ctx()));
 
-        diag.addNote(DiagnosticId::sema_note_borrow_source_declared_here);
-        diag.last().addArgument(Diagnostic::ARG_SYM, info.sourceVar->name(sema.ctx()));
-        diag.last().addSpan(info.sourceVar->codeRange(sema.ctx()));
+        SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_borrow_source_declared_here, *info.sourceVar);
 
         SourceCodeRange destinationRange;
         if (dstVar.decl() && sema.compiler().tryTokenCodeRange(sema.ctx(), destinationRange, dstVar.codeRef()))
@@ -6157,9 +6153,7 @@ namespace SemaEscape
 
         auto diag = SemaError::report(sema, DiagnosticId::sanity_err_context_escape, intrinsicRef);
         diag.addArgument(Diagnostic::ARG_SYM, root->name(sema.ctx()));
-        diag.addNote(DiagnosticId::sema_note_borrow_source_declared_here);
-        diag.last().addArgument(Diagnostic::ARG_SYM, root->name(sema.ctx()));
-        diag.last().addSpan(root->codeRange(sema.ctx()));
+        SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_borrow_source_declared_here, *root);
 
         diag.report(sema.ctx());
         return Result::Error;
@@ -7355,9 +7349,7 @@ namespace SemaEscape
                 if (!guard.callee)
                     continue;
 
-                diag.addNote(DiagnosticId::sema_note_borrow_propagated_through);
-                diag.last().addArgument(Diagnostic::ARG_SYM, guard.callee->name(ctx));
-                diag.last().addSpan(guard.callee->codeRange(ctx));
+                SemaError::addSymbolNote(ctx, diag, DiagnosticId::sema_note_borrow_propagated_through, *guard.callee);
             }
 
             diag.report(ctx);

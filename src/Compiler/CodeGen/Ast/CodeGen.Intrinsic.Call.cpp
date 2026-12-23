@@ -672,6 +672,16 @@ namespace
         return Result::Continue;
     }
 
+    // The width of the integer an atomic operation reads or writes.
+    MicroOpBits atomicBits(CodeGen& codeGen, TypeRef typeRef)
+    {
+        const TypeInfo& type = codeGen.typeMgr().get(typeRef).unwrapAliasEnumTypeOrSelf(codeGen.ctx());
+        SWC_ASSERT(type.isIntLike());
+        const MicroOpBits opBits = CodeGenTypeHelpers::numericBits(type);
+        SWC_ASSERT(opBits != MicroOpBits::Zero);
+        return opBits;
+    }
+
     struct AtomicRmwOperands
     {
         MicroReg    ptrReg        = MicroReg::invalid();
@@ -686,19 +696,14 @@ namespace
         const auto children = codeGen.ast().nodeRefs(node.spanChildrenRef);
         SWC_ASSERT(children.size() == 2);
 
-        const AstNodeRef          ptrRef         = children[0];
-        const AstNodeRef          valueRef       = children[1];
-        const CodeGenNodePayload& ptrPayload     = codeGen.payload(ptrRef);
-        const SemaNodeView        resultView     = codeGen.curViewType();
-        const TypeRef             resultTypeRef  = resultView.typeRef();
-        const TypeInfo&           resultTypeInfo = resultView.type()->unwrapAliasEnumTypeOrSelf(codeGen.ctx());
-        const MicroOpBits         opBits         = CodeGenTypeHelpers::numericBits(resultTypeInfo);
-
-        SWC_ASSERT(resultTypeInfo.isIntLike());
-        SWC_ASSERT(opBits != MicroOpBits::Zero);
+        const AstNodeRef          ptrRef        = children[0];
+        const AstNodeRef          valueRef      = children[1];
+        const CodeGenNodePayload& ptrPayload    = codeGen.payload(ptrRef);
+        const TypeRef             resultTypeRef = codeGen.curViewType().typeRef();
+        const MicroOpBits         opBits        = atomicBits(codeGen, resultTypeRef);
 
         const MicroReg ptrReg = codeGen.copyValueReg(ptrPayload);
-        SWC_RESULT(emitIntrinsicBorrowWrite(codeGen, ptrReg, resultTypeInfo.sizeOf(codeGen.ctx())));
+        SWC_RESULT(emitIntrinsicBorrowWrite(codeGen, ptrReg, getNumBytes(opBits)));
 
         const MicroReg valueReg = CodeGenScalarConversion::materializeOperand(codeGen, valueRef, resultTypeRef);
 
@@ -764,18 +769,13 @@ namespace
         const auto children = codeGen.ast().nodeRefs(node.spanChildrenRef);
         SWC_ASSERT(children.size() == 3);
 
-        const AstNodeRef          ptrRef         = children[0];
-        const AstNodeRef          compareRef     = children[1];
-        const AstNodeRef          exchangeRef    = children[2];
-        const CodeGenNodePayload& ptrPayload     = codeGen.payload(ptrRef);
-        const SemaNodeView        resultView     = codeGen.curViewType();
-        const TypeRef             resultTypeRef  = resultView.typeRef();
-        const TypeInfo&           resultTypeInfo = resultView.type()->unwrapAliasEnumTypeOrSelf(codeGen.ctx());
-        const MicroOpBits         opBits         = CodeGenTypeHelpers::numericBits(resultTypeInfo);
-        MicroBuilder&             builder        = codeGen.builder();
-
-        SWC_ASSERT(resultTypeInfo.isIntLike());
-        SWC_ASSERT(opBits != MicroOpBits::Zero);
+        const AstNodeRef          ptrRef        = children[0];
+        const AstNodeRef          compareRef    = children[1];
+        const AstNodeRef          exchangeRef   = children[2];
+        const CodeGenNodePayload& ptrPayload    = codeGen.payload(ptrRef);
+        const TypeRef             resultTypeRef = codeGen.curViewType().typeRef();
+        const MicroOpBits         opBits        = atomicBits(codeGen, resultTypeRef);
+        MicroBuilder&             builder       = codeGen.builder();
 
         const MicroReg ptrReg = codeGen.copyValueReg(ptrPayload);
 
@@ -795,7 +795,7 @@ namespace
             builder.emitLoadRegReg(compareReg, observed, opBits);
             builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
             builder.placeLabel(mayWrite);
-            SWC_RESULT(emitIntrinsicBorrowWrite(codeGen, ptrReg, resultTypeInfo.sizeOf(codeGen.ctx())));
+            SWC_RESULT(emitIntrinsicBorrowWrite(codeGen, ptrReg, getNumBytes(opBits)));
         }
         builder.emitCompareExchangeRegMemReg(compareReg, ptrReg, 0, exchangeReg, opBits);
         if (done.isValid())
@@ -811,15 +811,10 @@ namespace
     // the compare-exchange form paid for is not needed to read a value another thread writes.
     Result codeGenAtomicLoad(CodeGen& codeGen, const AstIntrinsicCallExpr& node)
     {
-        const AstNodeRef          ptrRef         = codeGen.ast().oneNode(node.spanChildrenRef);
-        const CodeGenNodePayload& ptrPayload     = codeGen.payload(ptrRef);
-        const SemaNodeView        ptrView        = codeGen.viewType(ptrRef);
-        const TypeRef             resultTypeRef  = ptrView.type()->payloadTypeRef();
-        const TypeInfo&           resultTypeInfo = codeGen.typeMgr().get(resultTypeRef).unwrapAliasEnumTypeOrSelf(codeGen.ctx());
-        const MicroOpBits         opBits         = CodeGenTypeHelpers::numericBits(resultTypeInfo);
-
-        SWC_ASSERT(resultTypeInfo.isIntLike());
-        SWC_ASSERT(opBits != MicroOpBits::Zero);
+        const AstNodeRef          ptrRef        = codeGen.ast().oneNode(node.spanChildrenRef);
+        const CodeGenNodePayload& ptrPayload    = codeGen.payload(ptrRef);
+        const TypeRef             resultTypeRef = codeGen.viewType(ptrRef).type()->payloadTypeRef();
+        const MicroOpBits         opBits        = atomicBits(codeGen, resultTypeRef);
 
         const MicroReg ptrReg   = codeGen.copyValueReg(ptrPayload);
         const MicroReg valueReg = codeGen.nextVirtualIntRegister();
@@ -843,16 +838,12 @@ namespace
         const CodeGenNodePayload& ptrPayload     = codeGen.payload(ptrRef);
         const SemaNodeView        ptrView        = codeGen.viewType(ptrRef);
         const TypeRef             storageTypeRef = codeGen.typeMgr().unwrapAliasEnum(codeGen.ctx(), ptrView.type()->payloadTypeRef());
-        const TypeInfo&           storageType    = codeGen.typeMgr().get(storageTypeRef);
-        const MicroOpBits         opBits         = CodeGenTypeHelpers::numericBits(storageType);
-
-        SWC_ASSERT(storageType.isIntLike());
-        SWC_ASSERT(opBits != MicroOpBits::Zero);
+        const MicroOpBits         opBits         = atomicBits(codeGen, storageTypeRef);
 
         const MicroReg ptrReg = codeGen.copyValueReg(ptrPayload);
 
         const MicroReg valueReg = CodeGenScalarConversion::materializeOperand(codeGen, valueRef, storageTypeRef);
-        SWC_RESULT(emitIntrinsicBorrowWrite(codeGen, ptrReg, storageType.sizeOf(codeGen.ctx())));
+        SWC_RESULT(emitIntrinsicBorrowWrite(codeGen, ptrReg, getNumBytes(opBits)));
         codeGen.builder().emitStoreVolatileMemReg(ptrReg, 0, valueReg, opBits);
         return Result::Continue;
     }
@@ -1009,6 +1000,26 @@ namespace
         return Result::Continue;
     }
 
+    // Checks the byte count of a block write against the fixed arrays it names, and records the write
+    // for borrow safety. `srcRef` is invalid when nothing is read.
+    Result emitMemBlockWriteChecks(CodeGen& codeGen, AstNodeRef dstRef, AstNodeRef srcRef, AstNodeRef sizeRef)
+    {
+        const auto      dstCheck      = fixedArrayByteCheck(codeGen, dstRef, sizeRef);
+        const auto      srcCheck      = srcRef.isValid() ? fixedArrayByteCheck(codeGen, srcRef, sizeRef) : std::nullopt;
+        SymbolFunction* panicFunction = nullptr;
+        if (dstCheck || srcCheck)
+            SWC_RESULT(waitFixedArrayPanic(codeGen, panicFunction));
+
+        const MicroReg destination = codeGen.copyValueReg(codeGen.payload(dstRef));
+        const MicroReg size        = codeGen.copyValueReg(codeGen.payload(sizeRef));
+        SWC_RESULT(emitIntrinsicBorrowWrite(codeGen, destination, size));
+        if (dstCheck)
+            SWC_RESULT(emitFixedArrayByteCheck(codeGen, *panicFunction, *dstCheck, size));
+        if (srcCheck)
+            SWC_RESULT(emitFixedArrayByteCheck(codeGen, *panicFunction, *srcCheck, size));
+        return Result::Continue;
+    }
+
     // 'Swag.memcpy' and 'Swag.memmove' lower to an inline block copy only when the size is a constant;
     // otherwise the runtime call stands. They differ solely in overlap handling.
     Result codeGenMemBlockIntrinsic(CodeGen& codeGen, const AstIntrinsicCallExpr& node, bool mayOverlap)
@@ -1022,19 +1033,7 @@ namespace
         const CodeGenNodePayload& dstPayload = codeGen.payload(dstRef);
         const CodeGenNodePayload& srcPayload = codeGen.payload(srcRef);
 
-        const auto      dstCheck      = fixedArrayByteCheck(codeGen, dstRef, sizeRef);
-        const auto      srcCheck      = fixedArrayByteCheck(codeGen, srcRef, sizeRef);
-        SymbolFunction* panicFunction = nullptr;
-        if (dstCheck || srcCheck)
-            SWC_RESULT(waitFixedArrayPanic(codeGen, panicFunction));
-
-        const MicroReg checkedDestination = codeGen.copyValueReg(dstPayload);
-        const MicroReg checkedSize        = codeGen.copyValueReg(codeGen.payload(sizeRef));
-        SWC_RESULT(emitIntrinsicBorrowWrite(codeGen, checkedDestination, checkedSize));
-        if (dstCheck)
-            SWC_RESULT(emitFixedArrayByteCheck(codeGen, *panicFunction, *dstCheck, checkedSize));
-        if (srcCheck)
-            SWC_RESULT(emitFixedArrayByteCheck(codeGen, *panicFunction, *srcCheck, checkedSize));
+        SWC_RESULT(emitMemBlockWriteChecks(codeGen, dstRef, srcRef, sizeRef));
 
         uint32_t sizeInBytes = 0;
         if (!tryGetIntrinsicMemSizeConst(codeGen, sizeRef, sizeInBytes))
@@ -1060,16 +1059,7 @@ namespace
         const CodeGenNodePayload& dstPayload   = codeGen.payload(dstRef);
         const CodeGenNodePayload& valuePayload = codeGen.payload(valueRef);
 
-        const auto      dstCheck      = fixedArrayByteCheck(codeGen, dstRef, sizeRef);
-        SymbolFunction* panicFunction = nullptr;
-        if (dstCheck)
-            SWC_RESULT(waitFixedArrayPanic(codeGen, panicFunction));
-
-        const MicroReg checkedDestination = codeGen.copyValueReg(dstPayload);
-        const MicroReg checkedSize        = codeGen.copyValueReg(codeGen.payload(sizeRef));
-        SWC_RESULT(emitIntrinsicBorrowWrite(codeGen, checkedDestination, checkedSize));
-        if (dstCheck)
-            SWC_RESULT(emitFixedArrayByteCheck(codeGen, *panicFunction, *dstCheck, checkedSize));
+        SWC_RESULT(emitMemBlockWriteChecks(codeGen, dstRef, AstNodeRef::invalid(), sizeRef));
 
         uint32_t sizeInBytes = 0;
         if (!tryGetIntrinsicMemSizeConst(codeGen, sizeRef, sizeInBytes))

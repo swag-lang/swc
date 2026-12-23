@@ -223,6 +223,20 @@ impl SourceProgram
             return
         }
 
+        // What nothing runs is not worth compiling.
+        let other = isTest ? EntryKind.Main : .Test
+        var kept: Array!{u32}
+        for ref entry in .lowered.entries where entry.kind != other
+        {
+            kept.add(entry.function)
+        }
+
+        let moved = removeUnusedFunctions(ref .lowered.module, kept.toSlice())
+        for ref entry in .lowered.entries where entry.kind != other
+        {
+            entry.function = moved[entry.function]
+        }
+
         optimizeModule(ref .lowered.module, levelOf(.options.configuration))
         var runner: ProgramRunner
         let reason = runner.load(ref .lowered.module, engine)

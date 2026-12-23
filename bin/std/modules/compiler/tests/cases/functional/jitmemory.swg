@@ -70,9 +70,21 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
 // Copies and clears blocks of every size, without touching the bytes around them.
 #test
 {
-    const MaxSize = 220_u64
+    const MaxSize = 2200_u64
+    var sizes: Array!{u64}
+    for i in 530_u64
+    {
+        sizes.add(i)
+    }
+
+    for i in 2040_u64 until 2060
+    {
+        sizes.add(i)
+    }
+
+    sizes.add([1023, 1024, 1025, 1500, 1920, 1921, 1951, 1952, 2176, MaxSize])
     var b: IrBuilder
-    for size in MaxSize
+    for size in sizes
     {
         discard b.begin("copy", .I64, [IrType.I64, IrType.I64])
         b.raw(.MemCopy, .Void, NoValue, 0, 1, size)
@@ -85,18 +97,18 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
     for v in VariantCount
     {
         let variant = compileVariant(ref b.module, v)
-        for size in MaxSize
+        for size, k in sizes
         {
             var source, target: [MaxSize + 16] u8
             for i in source.count
             {
-                source[i] = cast(u8, i | 1)
+                source[i] = cast(u8, ((i * 0x9E37) >> 8) & 0xFF) | 1
                 target[i] = 0xEE
             }
 
             let from  = cast(u64, ref source[8])
             let into  = cast(u64, ref target[8])
-            let index = cast(u32, size) * 2
+            let index = cast(u32, k) * 2
             Swag.require(variant.call(index, into, from, 0, 0) == into + from)
             for i in target.count
             {

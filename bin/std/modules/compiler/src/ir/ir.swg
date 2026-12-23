@@ -201,6 +201,17 @@ struct IrRelocation
     public target:     u64      // Function index or byte offset
 }
 
+// Tells where a variable is in the module data.
+//
+// An address that the module names belongs to the variable when it is one of these bytes, which
+// [[Compiler.moveZeros]] relies on. The byte after the variable is one of them, for the address of its
+// end, and the byte before the first one belongs to nothing.
+struct IrVariable
+{
+    public offset: u64     // Index of its first byte in [[Compiler.IrModule.data]]
+    public size:   u64     // Number of bytes, with the one after it
+}
+
 // Holds the code and the data of one program.
 struct IrModule
 {
@@ -208,4 +219,5 @@ struct IrModule
     public hosts:       Array!{IrHostFunction}     // Functions provided by the host
     public data:        Array!{u8}                 // Constants and global variables, 16-byte aligned
     public relocations: Array!{IrRelocation}       // Addresses to write in `data`
+    public variables:   Array!{IrVariable}         // The ones that can move in `data`, in the order of their offsets
 }

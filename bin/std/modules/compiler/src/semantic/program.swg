@@ -488,14 +488,22 @@ impl Program
 
     // Reserves zeroed bytes in the module data.
     //
-    // A value of at least one cache line starts on one, as `swc` guarantees for the globals.
+    // A value of at least one cache line starts on one, as `swc` guarantees for the globals. It can move,
+    // so the bytes around it belong to no other: the address of an end stays apart from a start.
     mtd addData(size: u64, align: u64)->u64
     {
         const CacheLine = 64_u64
-        let start  = size >= CacheLine ? Math.max(align, CacheLine) : align
-        let offset = Memory.align(.module.data.count, cast(u32, start))
-        .module.data.resize(offset + size)
-        return offset
+        if size < CacheLine
+        {
+            let offset = Memory.align(.module.data.count, cast(u32, align))
+            .module.data.resize(offset + size)
+            return offset
+        }
+
+        let start = Memory.align(.module.data.count + 1, cast(u32, Math.max(align, CacheLine)))
+        .module.data.resize(start + size + 1)
+        .module.variables.add(IrVariable{start, size + 1})
+        return start
     }
 
     // Writes the low `size` bytes of `bits` in zeroed data. A null string or slice is longer than them.

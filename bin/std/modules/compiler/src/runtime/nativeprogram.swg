@@ -132,6 +132,7 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
     }
 
     dropUnused(module, ref native, ref exports)
+    moveZeros(module)
     optimizeModule(module, options.level)
     if options.level != .None
     {

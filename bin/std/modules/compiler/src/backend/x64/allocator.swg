@@ -11,8 +11,11 @@ const NoPlace      = Swag.U32.Max
 const SpillBase    = 0x100_u32
 const IncomingBase = 0x4000_0000_u32
 
-// The largest copy or clear written as plain moves. Past it, a string instruction does the work.
+// The largest copy or clear written as plain moves, then as a loop of vector moves. Past it, a string
+// instruction does the work.
 const MaxInlineBytes = 192_u64
+const MaxVectorBytes = 2048_u64
+const MoveBlockBytes = 128_u64     // Bytes that one turn of this loop moves
 
 // Returns whether dividing by the immediate of `inst` takes the high half of a 128-bit product.
 func dividesByWideProduct(inst: *const Inst)->bool

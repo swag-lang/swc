@@ -2574,6 +2574,53 @@ private impl Emitter
         }
     }
 
+    // Copies or clears `size` bytes, more than one block, 32 at a time: the string instructions take long
+    // to start. `Rdi` holds the end of the blocks to write, and `Rsi` of the ones to read.
+    mtd emitVectorMove(size: u64, isCopy: bool)
+    {
+        let asm     = ref .asm
+        let scratch = .abi.floatScratch
+
+        #[Swag.Macro]
+        func move(asm: *Assembler, scratch: Reg, isCopy: bool, index: Reg, disp: s32)
+        {
+            if isCopy
+            {
+                asm.vex(true, .None, .Op0F, 0x10, scratch, NoReg, memOperand(Mem{base: Rsi, index: index, disp: disp}))
+            }
+
+            asm.vex(true, .None, .Op0F, 0x11, scratch, NoReg, memOperand(Mem{base: Rdi, index: index, disp: disp}))
+        }
+
+        if not isCopy
+        {
+            .clearVector(scratch)
+        }
+
+        let blocks = cast(s64, size / MoveBlockBytes * MoveBlockBytes)
+        asm.movImm(Rcx, cast #bit (u64, -blocks))
+        let start = asm.size()
+        for i in 4
+        {
+            move(asm, scratch, isCopy, Rcx, cast(s32, i * VectorBytes))
+        }
+
+        asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, MoveBlockBytes))
+        let end = asm.skipIf(.NotEqual)
+        asm.code.storage()[end - 1] = cast #bit (u8, cast(s8, cast(s32, start) - cast(s32, end)))
+
+        // The last vector overlaps what is already done.
+        let rest = cast(s32, cast(s64, size) - blocks)
+        var at   = 0
+        while at < rest
+        {
+            move(asm, scratch, isCopy, NoReg, Swag.min(at, rest - cast(s32, VectorBytes)))
+            at += cast(s32, VectorBytes)
+        }
+
+        asm.clearHighVectors()
+    }
+
     mtd emitLargeCopy(inst: *const Inst)
     {
         let asm     = ref .asm
@@ -2582,6 +2629,15 @@ private impl Emitter
         asm.movToFloat(true, scratch, regOperand(R10))
         asm.lea(true, Rsi, .addressOf(inst.a))
         asm.movFromFloat(true, regOperand(Rdi), scratch)
+        if inst.imm <= MaxVectorBytes
+        {
+            let blocks = cast(s32, inst.imm / MoveBlockBytes * MoveBlockBytes)
+            asm.lea(true, Rsi, Mem{base: Rsi, disp: blocks})
+            asm.lea(true, Rdi, Mem{base: Rdi, disp: blocks})
+            .emitVectorMove(inst.imm, true)
+            return
+        }
+
         asm.movImm(Rcx, inst.imm / 8)
         asm.byte(0xF3)
         asm.byte(0x48)
@@ -2599,6 +2655,14 @@ private impl Emitter
     {
         let asm = ref .asm
         var mem = .addressOf(inst.c)
+        if inst.imm > MaxInlineBytes and inst.imm <= MaxVectorBytes
+        {
+            mem.disp += cast(s32, inst.imm / MoveBlockBytes * MoveBlockBytes)
+            asm.lea(true, Rdi, mem)
+            .emitVectorMove(inst.imm, false)
+            return
+        }
+
         if inst.imm > MaxInlineBytes
         {
             asm.lea(true, Rdi, mem)

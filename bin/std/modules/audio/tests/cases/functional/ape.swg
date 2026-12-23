@@ -51,7 +51,6 @@ func closeBytes()
 {
     let sound = expect SoundFile.load(audioGetTestFixturePath("fate-24bit-mono-older.ape"), preloadData: false)
     let whole = expect audioDecodeSoundPcm16(sound)
-    Swag.require(sound.packetCount() > 2)
     var part: [1500] s16
     for first in [0_u64, 1, 4607, 4608, 9000, 11_730]
     {
@@ -61,8 +60,9 @@ func closeBytes()
 
     let frames  = expect SoundFile.load(audioGetTestFixturePath("ape-normal-stereo-44100.ape"), preloadData: false)
     let samples = expect audioDecodeSoundPcm16(frames)
+    Swag.require(frames.packetCount() == 6)
     var pair: [2 * 1500] s16
-    for first in [0_u64, 5002, 5003, 8000, 10_500]
+    for first in [0_u64, 4700, 5002, 5003, 8000, 9700, 10_500]
     {
         expect frames.decodePcm16(first, pair)
         Swag.require(Slice.equals(pair, samples.toSlice()[first * 2 until (first + 1500) * 2]))

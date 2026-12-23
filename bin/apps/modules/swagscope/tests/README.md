@@ -1803,6 +1803,23 @@ compared with it.
   character. SHA-256: `f9f4e4fd9786aba1b78e6977372812e88f7574b89b3f037792f734fe7f6f0eb1`
 - License: same as this repository.
 
+## metafile/
+
+Original drawings written record by record by a script, and three packages that embed them.
+
+- `metafile/shapes.wmf` covers a placeable header, pens, hatch and bitmap brushes, polygons, text, a mask
+  and paint pair, clipping and an inverting raster operation.
+  SHA-256: `060fde4ec0023dc7b67a80597b4f57634854418b9ce6da455280c4a4298e45ae`
+- `metafile/shapes.emf` covers paths, a world transform, a gradient, a clip region, UTF-16 text and
+  translucent bitmaps. SHA-256: `28ace13e2caa98bd62f30fba03996ad3dd0834c7a9bd9a0efe1106461dc2e047`
+- `metafile/metafiles.pptx` also embeds a cut copy and an EMF without a drawing.
+  SHA-256: `f9b0e8e532a8f7e92f9e5bbe84f7aa4be013defc75f0b2b1261a9161c0b85a34`
+- `metafile/metafiles.docx` embeds both drawings.
+  SHA-256: `345d7be8495f13bd070b96966559f8baebda393108edf4f49ecae94de2be16e2`
+- `metafile/metafiles.xlsx` embeds the same pictures as the presentation.
+  SHA-256: `a57d5e64fe89ccf601af81c444d20e11ddf6a5b6976f029e9e6c3e4d8c8bbd93`
+- License: same as this repository.
+
 ## odt/lists.odt
 
 `odt/lists.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and

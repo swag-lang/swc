@@ -334,6 +334,11 @@ impl SlidePage
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
+        if images and images.simplified
+        {
+            result.simplify(SlideOmission.Picture)
+        }
+
         result.updateFittedWithOmissions()
         return result
     }

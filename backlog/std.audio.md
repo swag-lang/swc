@@ -218,17 +218,17 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   conversion, and supports direct seek in preloaded and streamed operation.
 - Related: app.scope.audio.008, std.audio.026
 
-### std.audio.022 — Decode HE-AAC spectral band replication and parametric stereo
+### std.audio.022 — Decode the low-delay and xHE-AAC profiles
 
-- Evidence: `Audio.Aac` and the indexed packet source handle AAC-LC. FFmpeg resolves explicit
-  and implicit spectral band replication and parametric stereo to the actual output rate and layout.
+- Evidence: `Audio.Aac` decodes AAC-LC and HE-AAC, versions 1 and 2, but refuses the error-resilient
+  low-delay profiles (LD, ELD) and xHE-AAC (USAC). It also refuses pulse data, 960-sample frames and
+  channel configuration 0, which describes its channels in a program element. The `aac` folder of the
+  FATE suite holds reference streams for all of them.
   [FFmpeg AAC decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/aac/aacdec.c)
-  The `aac` folder of the FATE suite holds reference streams for both, and for the low-delay (ELD)
-  and xHE-AAC (USAC) profiles, which are not decoded either.
-- Next: preserve the MPEG-4 audio configuration through packet opening and add an HE-AAC v1
-  reference fixture before implementing extension reconstruction and HE-AAC v2 stereo.
-- Done when: ADTS and MP4 fixtures decode at the correct output rate and channel count, native
-  playback and seek preserve priming and duration, and sample error stays within a declared tolerance.
+- Next: read the program configuration element and pulse data, which files of the profiles already
+  supported can carry, then add the ELD filterbank.
+- Done when: the FATE streams of each added profile decode at the correct output rate and channel
+  count, within a declared tolerance of the reference.
 
 ### std.audio.023 — Assemble dependent E-AC-3 substreams
 

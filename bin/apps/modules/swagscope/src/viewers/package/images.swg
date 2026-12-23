@@ -16,6 +16,7 @@ struct ImageCatalog
     fileName:     string = ""
     archive:      maybe *const Archive.Zip
     encodedBytes: u64
+    simplified:   bool     // A metafile given to a page leaves something out.
 }
 
 impl ImageCatalog
@@ -105,7 +106,7 @@ impl ImageCatalog
             deref mediaType = kind.mediaType
             if kind.converted or (bytes.count > EmbeddedPictureBytes and kind.mediaType != "image/svg+xml")
             {
-                bytes = reducedPicture(bytes.toSlice(), kind.mediaType, mediaType, natural)
+                bytes = reducedPicture(bytes.toSlice(), kind.mediaType, mediaType, natural, ref .simplified)
             }
 
             if bytes.count > EmbeddedPictureBytes or .encodedBytes + bytes.count > CatalogBytes
@@ -159,13 +160,31 @@ private func pictureKind(path: string)->PictureKind
     case ".svg":          return {"image/svg+xml", false}
     case ".bmp", ".dib":  return {"image/bmp", true}
     case ".tif", ".tiff": return {"image/tiff", true}
+    case ".wmf", ".emf":  return {Metafile.MediaType, true}
     default:              return {}
     }
 }
 
 // Decodes a picture within bounds, limits its longest side and encodes it for a page.
-private func reducedPicture(bytes: [..] const u8, sourceType: string, mediaType: *string, natural: maybe *Math.Vector2)->Array!{u8}
+private func reducedPicture(bytes: [..] const u8, sourceType: string, mediaType: *string, natural: maybe *Math.Vector2, simplified: *bool)->Array!{u8}
 {
+    if sourceType == Metafile.MediaType
+    {
+        var picture = Metafile.draw(bytes)
+        if not picture.image.isValid()
+        {
+            return {}
+        }
+
+        if let size = natural
+        {
+            deref size = picture.natural
+        }
+
+        deref simplified = deref simplified or picture.approximate
+        return encodedPicture(ref picture.image, true, mediaType)
+    }
+
     var decoder: ImageFileDecoder
     switch sourceType
     {
@@ -200,22 +219,28 @@ private func reducedPicture(bytes: [..] const u8, sourceType: string, mediaType:
         image.resize(Math.max(cast(s32, Math.round(image.width * scale)), 1), Math.max(cast(s32, Math.round(image.height * scale)), 1), .Bilinear)
     }
 
-    if sourceType != "image/jpeg"
+    return encodedPicture(ref image, sourceType != "image/jpeg", mediaType)
+}
+
+// Encodes the pixels of a picture for a page, exactly when `exact` asks for it and the result is not too large.
+private func encodedPicture(image: *Image, exact: bool, mediaType: *string)->Array!{u8}
+{
+    if exact
     {
         // Keep exact pixels when they fit. Transparency has no other format, so such a picture shrinks until it fits.
-        let opaque = isOpaquePicture(ref image)
+        let opaque = isOpaquePicture(image)
         while true
         {
-            let exact = catch Png.encodeToBytes(image) orelse Array!{u8}{}
-            if exact.isEmpty()
+            let bytes = catch Png.encodeToBytes(deref image) orelse Array!{u8}{}
+            if bytes.isEmpty()
             {
                 return {}
             }
 
-            if exact.count <= EmbeddedPictureBytes
+            if bytes.count <= EmbeddedPictureBytes
             {
                 deref mediaType = "image/png"
-                return exact
+                return bytes
             }
 
             if opaque or image.width < 64 or image.height < 64

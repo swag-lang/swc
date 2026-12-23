@@ -154,8 +154,12 @@ impl MaterialAssembly
             work.isRemasked = work.isRemasked or other.material.alphaMode != rest.material.alphaMode
             for ref reference, slot in other.material.textures
             {
-                let turn = reference.transform.rotation.radians - rest.material.textures[slot].transform.rotation.radians
-                work.turned[slot] = work.turned[slot] or Math.abs(turn) > TurnTolerance
+                let start = rest.material.textures[slot].transform
+                let turn  = reference.transform.rotation.radians - start.rotation.radians
+                let skew  = reference.transform.skew - start.skew
+                work.turned[slot] = work.turned[slot] or
+                                    Math.abs(turn) > TurnTolerance or
+                                    Math.abs(skew) > TurnTolerance
             }
 
             evaluate(work.properties, ref other.material, values)

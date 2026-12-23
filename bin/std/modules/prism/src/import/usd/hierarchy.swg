@@ -211,7 +211,7 @@ impl SceneReader
             try .placeInstances(index, prim)
 
         case "DomeLight", "DomeLight_1":
-            .reportAnimation(prim, "UsdLuxDomeLight.timeSamples")
+            .reportDome(prim, inside)
             if inside.isVisible
             {
                 .addDome(prim, inside.world)
@@ -298,14 +298,36 @@ impl SceneReader
         return matrix
     }
 
-    // Names `feature` as ignored when a property of `prim` changes over time, besides those that
-    // place and show it.
-    private mtd reportAnimation(prim: u32, feature: string)
+    // Names as ignored the animation of the dome light `prim`, which the still environment of the scene
+    // cannot follow: that of its properties, of its place or of its visibility.
+    private mtd reportDome(prim: u32, inside: Surroundings)
     {
-        for ref property in .builder.stage.prims[prim].properties where property.sampleCount() > 1 and not isPlacing(property.name)
+        let builder    = .builder
+        var isAnimated = inside.blinks
+        for ref property in builder.stage.prims[prim].properties where property.name != "visibility" and property.varies()
         {
-            .builder.ignore(feature)
+            isAnimated = true
         }
+
+        for ancestor in builder.primStack
+        {
+            for ref property in builder.stage.prims[ancestor].properties where Utf8.startsWith(property.name, "xformOp:") and property.varies()
+            {
+                isAnimated = true
+            }
+        }
+
+        if isAnimated
+        {
+            builder.ignore("UsdLuxDomeLight.timeSamples")
+        }
+    }
+
+    // Drives the property `path` of node `node` with the keyframes `sampler`.
+    mtd addTrack(node: u32, path: AnimationPath, sampler: *AnimationSampler)
+    {
+        .animation.channels.add({node, path, cast(u32, .animation.samplers.count)})
+        .animation.samplers.add(#move deref sampler)
     }
 
     // Adds the channel that shows and hides node `index` as `prim` does.
@@ -412,6 +434,7 @@ impl SceneReader
         }
 
         try .splitTiles(source, ref primitives)
+        .reportFrozen(source)
         var result = NoMesh
         if not primitives.isEmpty()
         {
@@ -426,6 +449,29 @@ impl SceneReader
 
         .meshes.add(key, result)
         return result
+    }
+
+    // Names as ignored what changes the shape of the gprim `prim` over time and stays as it starts:
+    // the size of a solid, or how the points of a mesh or of curves connect.
+    private mtd reportFrozen(prim: u32)
+    {
+        const Names: [..] const string = ["axis", "basis", "cornerIndices", "cornerSharpnesses", "creaseIndices", "creaseLengths",
+                                          "creaseSharpnesses", "curveVertexCounts", "doubleSided", "faceVertexCounts", "faceVertexIndices",
+                                          "height", "holeIndices", "knots", "length", "order", "orientation", "pointWeights", "radius",
+                                          "radiusBottom", "radiusTop", "size", "surfaceFaceVertexIndices", "tetVertexIndices", "type",
+                                          "uKnots", "uOrder", "uVertexCount", "vKnots", "vOrder", "vVertexCount", "width", "wrap"]
+        let element = ref .builder.stage.prims[prim]
+
+        // `readFrames` lists the points that move while their faces change.
+        if let points = element.property("points") where points.sampleCount() > 1
+        {
+            return
+        }
+
+        for ref property in element.properties where Slice.contains(Names, property.name.toString()) and property.varies()
+        {
+            .builder.ignore(Format.toString("UsdGeom%.%.timeSamples", element.typeName, property.name))
+        }
     }
 
     // Returns the prim that holds the geometry of the gprim `prim`: its prototype when it is an

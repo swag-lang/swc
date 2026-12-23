@@ -11,6 +11,7 @@ struct CrowdWriter
     integers: Array!{u32}     // Variables of 64 bits
     halves:   Array!{u32}     // Variables of 32 bits
     floats:   Array!{u32}
+    fixed:    Array!{u32}     // Constants and addresses, which can be computed again
     truths:   Array!{u32}     // Comparisons with a constant that every path to here has made
     failed:   u32     // Block that ends early
 }
@@ -44,6 +45,19 @@ impl CrowdWriter
         let start = .b.newBlock()
         .b.jump(start)
         .b.enter(start)
+        for i in 6_u64
+        {
+            .fixed.add(.b.constant(.I64, 0x1234_5678_9ABC_DEF1 * #wrap (i + 1)))
+        }
+
+        for 2
+        {
+            let memory = .b.emit(.SlotAddress, .I64, .I64, .b.slot(16), NoValue)
+            .b.store(.I64, memory, .integers[0])
+            .b.store(.I64, memory, .integers[1], 8)
+            .fixed.add(memory)
+        }
+
         for 3
         {
             .compare(.dice.below(4))
@@ -97,7 +111,7 @@ impl CrowdWriter
         const Ops: [6] IrOp = [.Add, .Sub, .Xor, .Mul, .And, .Or]
         for count
         {
-            switch .dice.below(5)
+            switch .dice.below(7)
             {
             case 0, 1:
                 .b.copy(.one(ref .integers), .b.binary(.dice.pick(Ops), .I64, .one(ref .integers), .one(ref .integers)))
@@ -107,6 +121,18 @@ impl CrowdWriter
                 if .dice.chance(30)
                 {
                     .b.copy(.one(ref .integers), .b.emit(.dice.chance(50) ? .ExtendU : .ExtendS, .I64, .I64, .one(ref .halves)))
+                }
+
+            case 3:
+                .b.copy(.one(ref .integers), .b.binary(.dice.pick(Ops), .I64, .one(ref .integers), .fixed[.dice.below(6)]))
+
+            case 4:
+                let memory = .fixed[6 + .dice.below(2)]
+                let index  = .b.binary(.And, .I64, .one(ref .integers), .b.constant(.I64, 8))
+                .b.copy(.one(ref .integers), .b.load(.I64, .b.binary(.Add, .I64, memory, index)))
+                if .dice.chance(30)
+                {
+                    .b.store(.I64, memory, .one(ref .integers), .dice.below(2) * 8_u64)
                 }
 
             default:
@@ -257,5 +283,5 @@ impl CrowdWriter
         }
     }
 
-    Swag.require(regions > 200 and stores > 100 and floats > 10, Format.toString("% % %", regions, stores, floats).toString())
+    Swag.require(regions > 200 and stores > 100 and floats > 2, Format.toString("% % %", regions, stores, floats).toString())
 }

@@ -116,7 +116,7 @@ struct Allocator
 impl Allocator
 {
     // Finds a place for the values of `body`.
-    mtd run(body: *const Body, abi: *const Abi)
+    mtd run(body: *Body, abi: *const Abi)
     {
         .reset(body)
         .findCrossing(body, abi)
@@ -127,6 +127,7 @@ impl Allocator
         .scan(body, abi)
         .retrySpilled(body, abi)
         .splitAtLoops(body, abi)
+        .recomputeSpilled(body)
         .assignSlots(body, abi)
         .placeMerged()
     }
@@ -1150,6 +1151,39 @@ private impl Allocator
             if checks > MaxChecks
             {
                 break
+            }
+        }
+    }
+
+    // Computes again, where they are used, the spilled addresses and constants.
+    mtd recomputeSpilled(body: *Body)
+    {
+        for value in .spilled
+        {
+            if .places[value] != SpillBase or .intervals[value].isShared
+            {
+                continue
+            }
+
+            let def = body.onlyDef(value)
+            if not def or not (traits(def.op) & .Address) or not body.isRecomputable(def)
+            {
+                continue
+            }
+
+            // The loops that have it in a register read it from the stack first.
+            var isLocal = false
+            for ref local in .locals where local.value == value
+            {
+                isLocal = true
+                break
+            }
+
+            if not isLocal
+            {
+                body.values[value].remat = true
+                .places[value]           = NoPlace
+                def.flags                |= .Fused
             }
         }
     }

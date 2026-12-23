@@ -64,7 +64,7 @@ impl LoopInvariantMover
                     certain = false
                 }
 
-                if loop != NoValue
+                if loop != NoValue and not .isFreeTest(function, inst, block)
                 {
                     .move(graph, inst, loop)
                 }
@@ -270,6 +270,32 @@ private impl LoopInvariantMover
 
         let target = .outermostLoop(function, graph, ref sum, block, false)
         .move(graph, ref sum, target)
+    }
+
+    // Tells whether `inst` is a comparison that only the end of its block reads.
+    //
+    // The machine compares and jumps in one operation, as it does for a truth value. Before the loop, the
+    // comparison would hold one more register, unless its operands are of no other use.
+    mtd isFreeTest(function: *IrFunction, inst: *const IrInst, block: u32)->bool
+    {
+        if not (traitsOf(inst.op) & .Compares)
+        {
+            return false
+        }
+
+        let last = function.terminatorOf(block)
+        if last.op != .Branch or last.dst != inst.dst or .countReads(function, inst.dst) != 1
+        {
+            return false
+        }
+
+        let at = .definitions.at[inst.b]
+        if .definitions.writes[inst.b] == 1 and at != NoValue and function.code[at].op == .Const
+        {
+            return true
+        }
+
+        return .countReads(function, inst.a) > 1 and .countReads(function, inst.b) > 1
     }
 
     mtd countReads(function: *IrFunction, value: u32)->u32

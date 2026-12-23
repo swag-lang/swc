@@ -21,7 +21,7 @@ enum VectorShape: u8
     Load            // Reads `from` lanes at address `address`, extended to `type`
     Fetch           // Reads at address `address` the bytes that several `Pick` share, up to `offset` bytes further
     Pick            // Reads one of `imm` elements of type `from`, extended to `type` without a sign, or takes it from `Fetch` `a`, `offset` bytes further
-    Store           // Writes `a` at address `address`, the low `from` of each lane; `b` is the mask of these bits
+    Store           // Writes `a` at address `address`, the low `from` of each lane; `b` is the mask of these bits; with `imm`, only the three low bytes
     Unary           // `code` on `a`
     Binary          // `code` on `a` and `b`
     Compare         // `code` on `a` and `b` with predicate `imm`
@@ -71,6 +71,7 @@ struct VectorOp
     isMax:    bool       // `Accumulator` of a search: the greatest element wins
     isLast:   bool       // `Accumulator` of a search: the last of equal elements wins
     isMask:   bool       // Each lane is all ones or all zeros
+    isPooled: bool       // `Constant`: the operations read it from memory
 
     // `Widen` and `Narrow`: a wide value keeps the halves of each register apart. `Widen` then takes the
     // high half of its lanes from `b`.
@@ -96,7 +97,7 @@ impl VectorOp
 {
     // Returns the number of registers that hold its result.
     #[Swag.Inline]
-    mtd const registers(copies: u32)->u32 => .shape.isShared() ? 1_u32 : copies << .level
+    mtd const registers(copies: u32)->u32 => .shape.isShared() ? (.isPooled ? 0_u32 : 1) : copies << .level
 
     // Returns the register that holds part `k` of its result.
     #[Swag.Inline]
@@ -220,6 +221,35 @@ func extremumCodeOf(type: IrType, isSigned, isMax: bool)->VectorCode
     }
 }
 
+// Returns whether operation `code` on integers of `type` gives the same result when its operands trade places.
+func isCommutative(code: VectorCode, type: IrType)->bool
+{
+    func isSame(a, b: VectorCode)->bool => a.opcode == b.opcode and a.map == b.map
+
+    if isFloat(type) or not code.opcode
+    {
+        return false
+    }
+
+    for op in [IrOp.Add, .And, .Or, .Xor, .Eq, .Mul]
+    {
+        if isSame(code, vectorCodeOf(op, type))
+        {
+            return true
+        }
+    }
+
+    for isMax in [false, true]
+    {
+        if isSame(code, extremumCodeOf(type, false, isMax)) or isSame(code, extremumCodeOf(type, true, isMax))
+        {
+            return true
+        }
+    }
+
+    return code.opcode == PairSumWords and code.map == .Op0F
+}
+
 // Returns the opcode of a fused operation on vectors, `dst = a * dst + b`. The scalar one is next.
 func mulAddCodeOf(form: InstForm)->u16
 {
@@ -321,6 +351,20 @@ private struct ExtendGuard
     source:   u32
     step:     s64
     isSigned: bool
+}
+
+// Holds the neighbor elements that a loop writes one by one at each iteration.
+private struct Weave
+{
+    group:   u32
+    stride:  u32     // Elements
+    type:    IrType
+    count:   u32     // Those found
+    first:   u32                 // Instruction that writes the first one
+    disps:   [MaxFields] s64     // Offset of each from the address of the group
+    places:  [MaxFields] u32     // Address of each
+    values:  [MaxFields] u32     // Value that each takes, or `NoValue` for `imm`
+    imms:    [MaxFields] u64
 }
 
 // Tells what a value carried from one iteration to the next holds in the end.
@@ -460,6 +504,7 @@ struct Vectorizer
         addends:   Array!{Addend}
         stale:     Array!{StalePhases}
         searches:  Array!{Search}
+        weaves:    Array!{Weave}
         lowering:  VectorLowering
         flattener: LoopFlattener
         insts:     Array!{Inst}        // The new instructions
@@ -474,6 +519,8 @@ struct Vectorizer
         latch:     u32                 // Its last block
         isFlat:    bool                // The analysis reads a copy made by `flattener`
         isTwice:   bool                // The loop writes the same value several times
+        isWoven:   bool                // Neighbor elements can be written together
+        hasWeave:  bool                // The loop writes elements apart from each other
         mask:      u32                 // Truth value on which the current instruction depends, or `NoValue`
         first:     u32                 // Its instructions
         end:       u32
@@ -690,8 +737,10 @@ private impl Vectorizer
     // Tries each way to analyze the loop from `block` to `latch`.
     mtd analyzeAny()->bool
     {
-        .isTwice = false
-        .stride  = 0
+        .isTwice  = false
+        .isWoven  = false
+        .hasWeave = false
+        .stride   = 0
         if .analyzeLoop(1) or (not .isFlat and .stride and .analyzeLoop(.stride))
         {
             return true
@@ -699,7 +748,13 @@ private impl Vectorizer
 
         // The copy gives each write its own name.
         .isFlat = .isFlat or .isTwice
-        return .isTwice and .analyzeLoop(1)
+        if .isTwice and .analyzeLoop(1)
+        {
+            return true
+        }
+
+        .isWoven = .hasWeave
+        return .isWoven and .analyzeLoop(1)
     }
 
     // Analyzes the loop from `block` to `latch`. Its copy, if any, stays on success.
@@ -742,6 +797,7 @@ private impl Vectorizer
         .addends.clear()
         .stale.clear()
         .searches.clear()
+        .weaves.clear()
         .facts.resize(.body().values.count)
         .first       = first
         .end         = end
@@ -1566,7 +1622,7 @@ private impl Vectorizer
     {
         // The address must move by one element at each iteration.
         let isStore = op.shape == .Store
-        let size    = 1_u32 << sizeLog2(op.from)
+        let size    = op.shape == .Store and op.imm ? cast(u32, op.imm) : 1_u32 << sizeLog2(op.from)
         let step    = .addressStep(index, at)
         var added   = op
         if step != size * .fields
@@ -1766,8 +1822,144 @@ private impl Vectorizer
         return VectorOp{shape: .Pick, type: type, from: op.from, imm: stride}
     }
 
+    // Returns the elements between two that `inst` writes, or zero when they are neighbors, or too far.
+    mtd strideOf(inst: *const Inst, at: u32)->u32
+    {
+        let size = 1_u32 << sizeLog2(inst.type)
+        let step = .addressStep(inst.c, at)
+        if .fields > 1 or size > 2 or .mask != NoValue or step <= size or step > 4 or (step & (size - 1))
+        {
+            return 0
+        }
+
+        return cast(u32, step) / size
+    }
+
+    // Keeps one of the neighbor elements that the loop writes one by one, and writes them after the last.
+    // The other accesses know the place of the first: none of the same elements comes in between.
+    mtd classifyWeave(inst: *const Inst, stride, at: u32)->bool
+    {
+        let address = .body().addresses[inst.c]
+        let size    = 1_u32 << sizeLog2(inst.type)
+        let group   = .groupOf(address, stride * size)
+        let disp    = address.disp - .groups[group].address.disp
+        var found: maybe *Weave
+        for ref weave in .weaves
+        {
+            if weave.group == group and
+               weave.type == inst.type and
+               weave.count < weave.stride and
+               Math.abs(weave.disps[0] - disp) < stride * size
+            {
+                found = weave
+            }
+        }
+
+        if not found
+        {
+            .weaves.add(Weave{group: group, stride: stride, type: inst.type, first: at})
+            found = .weaves.backPtr()
+        }
+
+        // Each one once.
+        let weave = found
+        for i in weave.count where weave.disps[i] == disp or (Math.abs(weave.disps[i] - disp) & (size - 1))
+        {
+            return false
+        }
+
+        // Read the value here, since a later instruction can have the same name.
+        var value = NoValue
+        let lanes = stride * size == 2 ? IrType.I16 : .I32
+        if not (inst.flags & .ImmB)
+        {
+            value = .elementOf(inst, lanes, at)
+            if value == NoValue
+            {
+                return false
+            }
+        }
+
+        let last = weave.count
+        weave.disps[last]  = disp
+        weave.places[last] = inst.c
+        weave.values[last] = value
+        weave.imms[last]   = zeroExtend(inst.type, inst.imm)
+        weave.count        += 1
+        return weave.count < stride or .writeWeave(weave, lanes)
+    }
+
+    // Returns what `inst` writes, extended with zeros to lanes of type `lanes`, or repeated.
+    mtd elementOf(inst: *const Inst, lanes: IrType, at: u32)->u32
+    {
+        let fact = .factOf(inst.b, at)
+        if fact.kind != .Vector or not .setField(fact.field)
+        {
+            return fact.kind == .Invariant ? .broadcastOp(inst.type, inst.b) : NoValue
+        }
+
+        .body().vectorOps[fact.index].isRead = true
+        return fact.isMask ? .numberOf(fact, lanes) : .extendLow(fact.index, inst.type, lanes, false)
+    }
+
+    // Writes the neighbor elements of `weave`, joined in lanes of type `lanes`.
+    mtd writeWeave(weave: *const Weave, lanes: IrType)->bool
+    {
+        let bits = 8_u32 << sizeLog2(weave.type)
+        var least = 0_u32
+        for i in 1 until weave.stride where weave.disps[i] < weave.disps[least]
+        {
+            least = i
+        }
+
+        var joined = NoValue
+        var number = 0_u64
+        for i in weave.stride
+        {
+            // Each is there once, so that the farthest one tells whether they are neighbors.
+            let rank = cast(u32, weave.disps[i] - weave.disps[least]) >> sizeLog2(weave.type)
+            if rank >= weave.stride
+            {
+                return false
+            }
+
+            var part = weave.values[i]
+            if part == NoValue
+            {
+                number |= weave.imms[i] << (rank * bits)
+                continue
+            }
+
+            if .body().vectorOps[part].shape == .Broadcast
+            {
+                part = .binaryOp(.And, lanes, part, .constantOp(lanes, zeroExtend(weave.type, Swag.U64.Max) << (rank * bits)))
+            }
+            else
+            {
+                part = .shiftOp(.Shl, lanes, part, rank * bits)
+            }
+
+            joined = joined == NoValue ? part : .binaryOp(.Or, lanes, joined, part)
+        }
+
+        let constants = joined == NoValue or number != 0 ? .constantOp(lanes, number) : NoValue
+        joined = joined == NoValue ? constants : constants == NoValue ? joined : .binaryOp(.Or, lanes, joined, constants)
+        let store  = VectorOp{shape: .Store, type: lanes, from: lanes, a: joined, imm: weave.stride == 3 ? 3_u64 : 0}
+        return .accessOp(store, weave.places[least], weave.first) != NoValue
+    }
+
     mtd classifyStore(inst: *const Inst, at: u32)->bool
     {
+        let stride = .strideOf(inst, at)
+        if stride
+        {
+            .hasWeave = true
+            if .isWoven
+            {
+                return .classifyWeave(inst, stride, at)
+            }
+        }
+
         var value = NoValue
         if inst.flags & .ImmB
         {
@@ -3656,6 +3848,11 @@ private impl Vectorizer
     // Checks what the loop leaves behind.
     mtd checkResults()->bool
     {
+        for ref weave in .weaves where weave.count != weave.stride
+        {
+            return false
+        }
+
         for total in .totals
         {
             // The accumulator must hold in the end what the next iteration starts from.
@@ -3734,9 +3931,53 @@ private impl Vectorizer
 // Registers.
 private impl Vectorizer
 {
-    // Gives a register to each of the results of each operation. Returns false when there are not enough.
-    mtd assign(copies: u32, clobbers: *u32)->bool
+    // Leaves in memory the constants that an instruction can read there, when `isShort`, to free their
+    // registers.
+    mtd poolConstants(isShort: bool)
     {
+        let ops   = .body().vectorOps.storage()
+        let count = cast(u32, .body().vectorOps.count)
+        for i in .firstOp until count
+        {
+            ops[i].isPooled = isShort and ops[i].shape == .Constant and ops[i].scalar == NoValue
+        }
+
+        for i in .firstOp until count where isShort
+        {
+            // Only one operand can be in memory.
+            let op = ref ops[i]
+            if op.shape == .Binary and ops[op.a].isPooled and not ops[op.b].isPooled and isCommutative(op.code, op.type)
+            {
+                exchange(ref op.a, ref op.b)
+            }
+
+            var pooled = NoValue
+            switch op.shape
+            {
+            case .Binary, .Compare: pooled = op.b
+            case .Blend:            pooled = op.a
+            case .Store:            pooled = op.from != op.type ? op.b : NoValue
+            case .Widen:            pooled = op.isInterleaved ? op.b : NoValue
+            default:                break
+            }
+
+            var isMet: bool
+            for operand in operandsOf(op) where operand != NoValue
+            {
+                if operand != pooled or isMet
+                {
+                    ops[operand].isPooled = false
+                }
+
+                isMet = isMet or operand == pooled
+            }
+        }
+    }
+
+    // Gives a register to each of the results of each operation. Returns false when there are not enough.
+    mtd assign(copies: u32, clobbers: *u32, isShort: bool)->bool
+    {
+        .poolConstants(isShort)
         let ops   = .body().vectorOps.storage()
         let count = cast(u32, .body().vectorOps.count)
         for i in .firstOp until count
@@ -3766,7 +4007,7 @@ private impl Vectorizer
 
             // Merging the partial results takes two registers.
             op.last = NoValue
-            for c in Math.max(op.registers(copies), op.shape == .Accumulator ? 2 : 1)
+            for c in Math.max(op.registers(copies), op.shape == .Accumulator ? 2 : 0)
             {
                 if not .take(op, c, ref free, ref used)
                 {
@@ -3795,7 +4036,7 @@ private impl Vectorizer
         for i in .firstOp until count
         {
             let op = ref ops[i]
-            if op.shape == .Store and op.from != op.type
+            if op.shape == .Store and (op.from != op.type or op.imm)
             {
                 // Packing takes two registers, only here.
                 for c in 2
@@ -4406,7 +4647,7 @@ private impl Vectorizer
         let addresses = .body().addresses.count
         let arguments = .body().arguments.count
         var clobbers: u32
-        if .assign(copies, ref clobbers) and .buildLoop(copies, clobbers)
+        if (.assign(copies, ref clobbers, false) or .assign(copies, ref clobbers, true)) and .buildLoop(copies, clobbers)
         {
             return true
         }

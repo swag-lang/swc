@@ -124,7 +124,13 @@ impl FlowGraph
     // ones of the previous call.
     mtd build(function: *IrFunction)
     {
-        if .hasDefinitions or not .readSuccessors(function)
+        if .hasDefinitions
+        {
+            Swag.assert(not .readSuccessors(function), "a pass changed the blocks without a call to forgetValues")
+            return
+        }
+
+        if not .readSuccessors(function)
         {
             return
         }
@@ -160,6 +166,14 @@ impl FlowGraph
         {
             .definitions.build(function, me)
             .hasDefinitions = true
+        }
+        else
+        {
+            #static if #safety(Swag.SafetyWhat.Assert)
+            {
+                result.build(function, me)
+                Swag.assert(result.isSame(ref .definitions), "a pass changed the code without a call to forgetValues")
+            }
         }
 
         result.copy(ref .definitions)

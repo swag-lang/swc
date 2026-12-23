@@ -29,6 +29,8 @@ struct ValueNumbering
         memory:      u32     // Number that stands for the content of the memory
         recentLoads: [RecentLoadCount] u32     // Last loads and stores of the block, by number
         recentCount: u32
+        unread:      [RecentStoreCount] UnreadStore     // Stores of the block that nothing read yet
+        unreadCount: u32
 
         code:     Array!{IrInst}     // New code, in the order of the walk
         blocks:   Array!{IrBlock}
@@ -96,7 +98,17 @@ private struct Undo
     old:   u32
 }
 
-private const RecentLoadCount = 8
+// Holds a store that nothing could read since: the next one at the same place makes it useless.
+private struct UnreadStore
+{
+    at:     u32     // Its instruction in the new code
+    base:   u32     // Number of the address, without `offset`
+    offset: u64
+    size:   u32
+}
+
+private const RecentLoadCount  = 16
+private const RecentStoreCount = 16
 
 impl ValueNumbering
 {
@@ -398,6 +410,7 @@ private impl ValueNumbering
     mtd enterBlock(graph: *const FlowGraph, block: u32)
     {
         .recentCount = 0
+        .unreadCount = 0
         var merge = .placer.head[block]
         while merge != NoValue
         {
@@ -473,6 +486,12 @@ private impl ValueNumbering
             {
                 deref operand = holder
             }
+            else if .facts[number].op == .Const
+            {
+                // A merge gives its constant to a variable that one of the ways may not have written, and the
+                // operands of a selection are read whatever its condition: the constant itself is always there.
+                deref operand = .materialize(number)
+            }
             else
             {
                 .offerHolder(number, deref operand)
@@ -501,6 +520,7 @@ private impl ValueNumbering
             {
                 .emit(deref inst)
                 .forgetMemory()
+                .unreadCount = 0
             }
 
         case .MemEqual:
@@ -549,6 +569,7 @@ private impl ValueNumbering
         }
 
         .emit(deref inst)
+        .unreadCount = 0
         .defineUnknown(inst.dst)
     }
 
@@ -562,6 +583,7 @@ private impl ValueNumbering
     {
         .emit(deref inst)
         .forgetMemory()
+        .unreadCount = 0
         if inst.dst != NoValue
         {
             .defineUnknown(inst.dst)
@@ -639,14 +661,10 @@ private impl ValueNumbering
     // Makes `value` hold `number`, which another value may already hold.
     mtd define(value, number: u32)
     {
+        // Every read of a variable that only a merge gives this constant to reads the constant instead.
         if .current[value] == number and .isVariable(value)
         {
-            // A merge gives its constant to a variable that one of the ways may not have written, so only
-            // a variable that can be read here has no need of this definition.
-            if not .definitions!.isConstant[value] or .holderOf(number) == value
-            {
-                return
-            }
+            return
         }
 
         let holder = .materialize(number)
@@ -675,6 +693,16 @@ private impl ValueNumbering
         {
             .define(inst.dst, found)
             return
+        }
+
+        // A division can stop the program, and what it wrote before must be there.
+        if traitsOf(inst.op) & .Divides
+        {
+            let divisor = .constantOf(.numberOf(inst.b))
+            if not divisor.isKnown or divisor.bits == 0
+            {
+                .unreadCount = 0
+            }
         }
 
         .emit(deref inst)
@@ -798,6 +826,43 @@ private impl ValueNumbering
         .setCurrent(inst.dst, known)
         .offerHolder(known, inst.dst)
         .remember(number)
+
+        // The stores that this load can read must stay.
+        let size = sizeOf(inst.type)
+        var kept = 0_u32
+        for i in .unreadCount
+        {
+            let store = .unread[i]
+            if .areDisjoint(store.base, store.offset, store.size, address.base, address.offset, size)
+            {
+                .unread[kept] = store
+                kept += 1
+            }
+        }
+
+        .unreadCount = kept
+    }
+
+    // Removes the store that the last one writes over, and waits for the next one there.
+    mtd replaceStore(base: u32, offset: u64, size: u32)
+    {
+        let store = UnreadStore{cast(u32, .code.count - 1), base, offset, size}
+        for i in .unreadCount
+        {
+            let old = .unread[i]
+            if old.base == base and old.offset == offset and old.size <= size
+            {
+                .code[old.at] = IrInst{op: .Nop, dst: NoValue}
+                .unread[i]    = store
+                return
+            }
+        }
+
+        if .unreadCount < RecentStoreCount
+        {
+            .unread[.unreadCount] = store
+            .unreadCount += 1
+        }
     }
 
     mtd canMaterialize(number: u32)->bool => .facts[number].op == .Const or .holderOf(number) != NoValue
@@ -840,6 +905,7 @@ private impl ValueNumbering
         let written = .numberInMemory(inst.type, address.base, address.offset)
         .facts[written].stored = value
         .remember(written)
+        .replaceStore(address.base, address.offset, sizeOf(inst.type))
     }
 
     // Tells whether two accesses are known not to share a byte.

@@ -148,20 +148,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   and a stale file is refused.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.
 
-### compiler.frontend.024 — An inlined receiver is resolved again in the caller in devmode
-
-- Evidence: in the devmode configuration, `if not .state.grid.at(column, 1).usesReferences()`, where
-  both methods are inline and `at` returns `.blocks.storage() + index`, reports
-  `sema_err_auto_scope_missing_struct_member: struct 'Tile' has no field 'blocks'` when the enclosing
-  loop variable is an argument of `at`. The release configuration accepts it, and `-j 1` changes
-  nothing. Small copies of the shape pass. A trace shows the receiver bound as an implicit cast around
-  the already inlined `at` in both failing calls of the AV1 decoder. The decoder stores the result of
-  `at` in a local first.
-- Next: in the receiver branch of the argument binding of `SemaInline.cpp`, rebuild the cast around the
-  original call as `bindingInlineArgumentRef` does for the other arguments, and check that the
-  receiver is still evaluated once. Reduce the AV1 shape to a test under `bin/unittests/native/inline`.
-- Done when: a chained inline call compiles alike in both configurations.
-
 ### compiler.frontend.027 — An inlined argument is sometimes not a value
 
 - Evidence: on 2026-12-22 one Release build of Prism on Windows, with four other builds running, stopped on
@@ -176,4 +162,3 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: make the diagnostic of this case print the payload kind and flags of the node, then repeat
   `sema --rebuild-module` on Prism with several `--num-cores` values until it occurs again.
 - Done when: the cause is found and a test forces the job order that exposes it.
-- Related: compiler.frontend.024.

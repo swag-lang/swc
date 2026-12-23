@@ -2804,9 +2804,18 @@ namespace
 
         if (context.ufcsArg.isValid())
         {
-            const AstNodeRef ufcsRef = bindingArgumentRef(sema, *params[0], context.ufcsArg);
+            AstNodeRef ufcsRef = bindingArgumentRef(sema, *params[0], context.ufcsArg);
             if (numFixed > 0)
             {
+                // A conversion of an expanded call holds an expansion that belongs to its place.
+                // Bind the call again, as any other argument does.
+                if (sema.node(ufcsRef).is(AstNodeId::CastExpr) && !params[0]->type(sema.ctx()).isReference())
+                {
+                    const AstNodeRef inlinedSourceRef = castInlinedValueSourceRef(sema, ufcsRef);
+                    if (inlinedSourceRef.isValid() && params[0]->typeRef().isValid())
+                        ufcsRef = Cast::createCastNode(sema, params[0]->typeRef(), inlinedSourceRef);
+                }
+
                 assignInlineBindingExpr(sema, bound[0], *params[0], ufcsRef);
                 // UFCS receivers are consumed through implicit `.member` accesses, so clone-time
                 // identifier scans cannot see every use of `me`, and the use counts driving the

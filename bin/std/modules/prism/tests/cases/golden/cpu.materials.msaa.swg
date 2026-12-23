@@ -20,5 +20,5 @@ using Core, Core.Math
     settings.samples = 1
     var single = expect renderFixture(gpu, ref renderer, target, "pbr-material-gallery.glb", settings, yawDegrees: 40, pitchDegrees: 30)
     Swag.require(not sameBytes(msaa, single))
-    assertGolden(ref msaa, windowsGoldenName("cpu/materials/msaa4"))
+    assertGolden(ref msaa, "cpu/materials/msaa4")
 }

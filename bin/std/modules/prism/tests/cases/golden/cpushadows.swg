@@ -45,5 +45,5 @@ using Core, Core.Math
     var lampHard                 = expect renderImage(gpu, ref renderer, ref lampScene, lightingCamera(), hard)
     var lampSoft                 = expect renderImage(gpu, ref renderer, ref lampScene, lightingCamera(), soft)
     Swag.require(differ(ref lampSoft, ref lampHard), "the soft local shadow is inert")
-    Pixel.Testing.assertImageGolden(ref lampSoft, windowsGoldenName("cpu/lights/shadow-point-soft"))
+    Pixel.Testing.assertImageGolden(ref lampSoft, "cpu/lights/shadow-point-soft")
 }

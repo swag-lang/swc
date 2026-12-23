@@ -18,15 +18,16 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-UNARY = 'sin cos tan sinh cosh tanh asin acos atan log log2 log10 exp exp2 asinh acosh atanh'.split()
-BINARY = ['pow', 'atan2']
+UNARY = 'sin cos tan sinh cosh tanh asin acos atan log log2 log10 exp exp2 asinh acosh atanh expm1 log1p cbrt'.split()
+BINARY = ['pow', 'atan2', 'hypot']
 FUNCTIONS = UNARY + BINARY
 # The arguments of the speed run, then more cases: another range takes another path of the function.
 RANGES = {
     'sin': (-3, 3), 'cos': (-3, 3), 'tan': (-3, 3), 'sinh': (-10, 10), 'cosh': (-10, 10), 'tanh': (-5, 5),
     'asin': (-1, 1), 'acos': (-1, 1), 'atan': (-10, 10), 'log': (0.01, 100), 'log2': (0.01, 100),
     'log10': (0.01, 100), 'exp': (-20, 20), 'exp2': (-20, 20),
-    'asinh': (-10, 10), 'acosh': (1, 20), 'atanh': (-1, 1), 'pow': (0.01, 100), 'atan2': (-10, 10),
+    'asinh': (-10, 10), 'acosh': (1, 20), 'atanh': (-1, 1),
+    'expm1': (-20, 20), 'log1p': (-1, 100), 'cbrt': (-100, 100), 'hypot': (-10, 10), 'pow': (0.01, 100), 'atan2': (-10, 10),
 }
 CASES = [(name, name, *RANGES[name]) for name in FUNCTIONS]
 CASES += [('sin-1e5', 'sin', -1e5, 1e5), ('sin-1e20', 'sin', 1e15, 1e20), ('cos-small', 'cos', -0.7, 0.7)]

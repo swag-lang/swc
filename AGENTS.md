@@ -75,18 +75,7 @@ ordinary compiler changes. Change it only for an explicit release or cache-ident
 Because it participates in compiler cache identity, isolate or clear affected caches before
 validating changed compiler behavior against artifacts from an older binary.
 
-Commit Release executables only when the user requests artifact publication. Every Prompt 1
-repository-health campaign publishes the current Release compilers as `bin/published/windows/swc.exe`
-and `bin/published/linux/swc`. Publish each shipped application in the same directory as the compiler
-for its platform, using `<technical-stem>.exe` for Windows and `<technical-stem>` for Linux. Prefix
-required app-specific sidecars with the stem,
-such as `swagvault-winfsp-x64.dll`; exclude build metadata, test executables, caches and installer
-archives. Build both hosts from the same committed sources and verify every artifact before
-publication. Publish the complete compiler-and-app artifact set in one commit after both hosts are
-ready; never push a partial platform set. If a later source fix changes compiler or app outputs,
-rebuild the affected outputs on both hosts before publishing the replacement set together. Include
-`bin/published/release-manifest.json` with the validated source revision, `SWC_BUILD_NUM`, and the
-checkout-relative path, size and SHA-256 of every published executable and required sidecar.
+Do not commit built executables: neither compilers nor applications are stored in the repository.
 
 Before changing code, tests, examples, or build files, read and follow
 [modify-swag-codebase](.agents/skills/modify-swag-codebase/SKILL.md).

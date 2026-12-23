@@ -58,6 +58,7 @@ FUNCTIONS = {
     'asin': m.asin, 'acos': m.acos, 'atan': m.atan, 'asinh': m.asinh, 'acosh': m.acosh, 'atanh': m.atanh,
     'log': m.log, 'log2': lambda x: m.log(x) / m.log(2), 'log10': lambda x: m.log(x) / m.log(10),
     'exp': m.exp, 'exp2': lambda x: mpf(2) ** x, 'pow': lambda x, y: x ** y, 'atan2': m.atan2,
+    'expm1': m.expm1, 'log1p': m.log1p, 'cbrt': lambda x: m.sign(x) * m.cbrt(abs(x)), 'hypot': m.hypot,
 }
 
 
@@ -108,6 +109,13 @@ def arguments(name, size, source):
         top, bottom = scale * (last + 1), scale * (first - 1)
         found = list(neighbours([1, 0.5, 2 ** -54], size)) + between(-2, 2, 16) + between(bottom + 1, top - 1, 30)
         found += between(bottom, scale * (first + FORMATS[size][2] - 1), 16)
+    elif name == 'expm1':
+        found = list(neighbours([0.1875, 0.25, 1, 2 ** -54, 64], size)) + between(-0.3, 0.3, 24) + between(-40, last * 0.69, 24) + powers(first, 0, 8)
+    elif name == 'log1p':
+        found = list(neighbours([1, 2 ** -36, 2 ** -25, 2 ** -53], size)) + [number(bits(-1.0, size) - 1, size)]
+        found += between(-0.99, 1, 30) + powers(first, last, 24)
+    elif name == 'cbrt':
+        found = list(neighbours([1, 8, 27, 1000], size)) + between(-100, 100, 16) + powers(first, last, 32) + [number(1, size)]
     elif name == 'pow':
         found = []
         for _ in range(48):
@@ -141,7 +149,7 @@ def source():
     for size in (64, 32):
         width = size // 4
         for name, function in FUNCTIONS.items():
-            pairs = name in ('pow', 'atan2')
+            pairs = name in ('pow', 'atan2', 'hypot')
             rows = []
             for argument in arguments(name, size, generator):
                 values = argument if pairs else (argument,)
@@ -166,7 +174,7 @@ def source():
             '{',
         ]
         for name in FUNCTIONS:
-            pairs = name in ('pow', 'atan2')
+            pairs = name in ('pow', 'atan2', 'hypot')
             columns = 3 if pairs else 2
             table = f'{name.capitalize()}{size}'
             read = [f'cast #bit (f{size}, {table}[i * {columns}{f" + {k}" if k else ""}])' for k in range(columns)]

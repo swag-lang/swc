@@ -851,9 +851,7 @@ python tools/tool.py apps dm test swagscope --test-file <plan>.swg
 ```
 
 `python tools/tool.py apps build swagscope -bc release` builds one executable containing all viewers
-and the bundled Shaderc compiler on Windows and Linux. The build needs the host C++ linker and
-system development libraries, and does not need the Vulkan SDK. See
-[`datas/shaderc`](datas/shaderc/README.md) for archive provenance and licenses. The
+and the shader compiler of Prism on Windows and Linux. The build does not need the Vulkan SDK. The
 Linux Release executable uses system graphics and C libraries and can open the registered
 fixtures offline from a directory containing only the executable.
 

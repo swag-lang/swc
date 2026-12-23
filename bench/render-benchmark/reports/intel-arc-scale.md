@@ -327,13 +327,13 @@ and the last 120 completed frames retained. Each cell gives median / p95 in mill
 | Position-only deformation, 1,000 Fox | Forward | 0.6641 / 0.8039 | 0.6363 / 2.7115 | 0.6795 / 2.7161 | 0.7162 / 2.5377 |
 | Position-only deformation, 400 Fox with directional shadow | Shadow | 0.2480 / 0.3002 | 0.2500 / 2.1857 | 0.2562 / 0.6413 | 0.2524 / 0.2689 |
 
-Unrolling the four joint influences preserved accumulation order and increased shaderc SPIR-V
+Unrolling the four joint influences preserved accumulation order and increased the SPIR-V
 size by 21% for depth and forward and 31% for the G-buffer. The smaller GPU span medians for
 1,000 Fox did not carry over to a consistent frame or G-buffer gain.
 
 Skipping normal and tangent deformation under `PASS_DEPTH` removed the matrix inverse and cut
-depth vertex SPIR-V from 9,220 to 8,080 bytes. The opaque forward and G-buffer binaries from
-shaderc matched the control byte for byte. Forward and prepass timings varied together in the
+depth vertex SPIR-V from 9,220 to 8,080 bytes. The opaque forward and G-buffer binaries
+matched the control byte for byte. Forward and prepass timings varied together in the
 depth-only trial. The directional shadow pass took slightly longer. Both variants stayed experimental.
 
 All nine eight-frame Vulkan capture pairs matched byte for byte without validation messages.

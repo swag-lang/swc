@@ -71,7 +71,7 @@ struct CpuStageTraits
 // Where the CPU device turns GLSL into the modules SoftGpu runs.
 //
 // The stages are the Prism GLSL of the Vulkan device, with the same version line and prelude, and
-// the same SPIR-V: compiled by shaderc, or found in a cook tier. The set and binding numbers
+// the same SPIR-V: compiled from the GLSL, or found in a cook tier. The set and binding numbers
 // come from the SPIR-V, and are those of the prelude: set zero, binding zero for the texture
 // table, one for the samplers, two for the storage buffers, three for the storage images. This
 // file and `bindings.swg` are the only ones that know it.

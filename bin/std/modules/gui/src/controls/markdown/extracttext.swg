@@ -3,7 +3,7 @@
 
 using Core
 
-private func extractTableText(source: string)->String
+private func extractTableText(source, cellSeparator: string)->String
 {
     var result: String
     var inline: InlineView
@@ -20,7 +20,7 @@ private func extractTableText(source: string)->String
         {
             if column
             {
-                result += " "
+                result += cellSeparator
             }
 
             inline.parse(renderInline(cell.toString()).toString())
@@ -35,7 +35,8 @@ private func extractTableText(source: string)->String
 //
 // The projection follows source order and uses the reader's syntax for prose, code, formulas
 // and tables. Links contribute their labels, and images contribute their alternative text.
-func extractText(source: string)->String
+// `cellSeparator` stands between the cells of a table row.
+func extractText(source: string, cellSeparator = " ")->String
 {
     var result: String
     var inline: InlineView
@@ -52,7 +53,7 @@ func extractText(source: string)->String
             text = block.text
 
         case .Table:
-            text = extractTableText(block.text.toString())
+            text = extractTableText(block.text.toString(), cellSeparator)
 
         default:
             inline.parse(block.text.toString())

@@ -3001,14 +3001,25 @@ private impl Emitter
             .load(R11, inst.a)
         }
 
-        .passArguments(inst, count)
+        let floats = .passArguments(inst, count)
+        if inst.op != .Call and .abi.kind == .SystemV
+        {
+            // A C function with a variable number of arguments reads the number of float registers there.
+            asm.movImm(Rax, floats)
+        }
+
         switch inst.op
         {
         case .Call:
             asm.callTo(.Function, inst.a)
 
         case .CallHost:
-            asm.callOperand(memOperand(.hostMem(inst.a)))
+
+            // The address of a function that only the program knows waits before that of the result.
+            let isIndirect = .module.hosts[inst.a].isIndirect
+            let target     = isIndirect ? .lastWord(inst, count) : Mem{}
+            asm.callOperand(memOperand(isIndirect ? Mem{base: Rsp, disp: target.disp - 8} : .hostMem(inst.a)))
+            .storeWords(inst, count)
             .checkPending()
 
         default:
@@ -3038,6 +3049,47 @@ private impl Emitter
         }
     }
 
+    // Writes the two registers of the structure that a host function returned, at the address that is
+    // its last stack argument.
+    mtd storeWords(inst: *const Inst, count: u32)
+    {
+        let host = ref .module.hosts[inst.a]
+        if host.words[0] == .Void
+        {
+            return
+        }
+
+        .asm.need(4 * MaxInstruction)
+        .asm.loadZero(3, R10, .lastWord(inst, count))
+        var ints, floats: u8
+        for type, i in host.words
+        {
+            let mem = Mem{base: R10, disp: cast(s32, i * 8)}
+            if type == .F64
+            {
+                .asm.storeFloat(true, mem, Xmm0 + floats)
+                floats += 1
+            }
+            else
+            {
+                .asm.store(3, mem, ints ? Rdx : Rax)
+                ints += 1
+            }
+        }
+    }
+
+    // Returns the place of the last stack argument of a call.
+    mtd const lastWord(inst: *const Inst, count: u32)->Mem
+    {
+        var cursor: ArgumentCursor
+        for i in count
+        {
+            discard cursor.next(ref .abi, .typeOf(.body.arguments[inst.b + i]))
+        }
+
+        return {base: Rsp, disp: cast(s32, .abi.shadow + (cursor.stack - 1) * 8)}
+    }
+
     // Goes back to the host when the program was stopped during a call out of it.
     mtd checkPending()
     {
@@ -3050,7 +3102,8 @@ private impl Emitter
         .asm.jumpTo(.NotEqual, .Label, cast(u8, Routine.Unwind))
     }
 
-    mtd passArguments(inst: *const Inst, count: u32)
+    // Puts each argument in its place, and returns how many are in float registers.
+    mtd passArguments(inst: *const Inst, count: u32)->u32
     {
         // The arguments on the stack come first, while every register still holds its value.
         var cursor: ArgumentCursor
@@ -3110,6 +3163,8 @@ private impl Emitter
                 .asm.extend(false, sizeLog2(type), false, reg, regOperand(reg))
             }
         }
+
+        return Math.min(cursor.floats, .abi.floatArgCount)
     }
 }
 

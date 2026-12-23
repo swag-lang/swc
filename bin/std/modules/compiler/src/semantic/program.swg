@@ -61,55 +61,57 @@ struct Traits
 // Holds what is known about the whole program while it is analyzed and lowered.
 struct Program
 {
-    units:         Array!{SourceUnit}                 // Sources
-    types:         TypeTable                          // Types
-    names:         NameTable                          // Names
-    symbols:       Array!{Symbol}                     // Declarations; the first one means none, the second one is the root
-    functions:     Array!{FunctionInfo}               // Functions, in the order they were met
-    params:        Array!{Parameter}                  // Parameters of every function
-    pending:       Array!{u32}                        // Functions whose body must be lowered
-    postponed:     Array!{Postponed}                  // Declarations that need the others to be known
-    usings:        Array!{Using}                      // Scopes whose names can be used from another one
-    waitingUsings: Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
-    modules:       Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
-    library:       Library                            // Sources of the runtime that something needed
-    hasTests:      bool                               // `#test` functions are checked and written
-    system:        Swag.TargetOs                      // System the program is made for
-    runtimeHosts:  [RuntimeCall] u32                  // Place of each one in the hosts plus one
-    context:       u64                                // First argument of the printing functions
-    checks:        SafetyChecks                       // Checks to generate, unless a source changes them
-    module:        IrModule                           // Result
-    owners:        Array!{u32}                        // Record of each function of the module
-    steps:         s64                                // Instructions that compile-time evaluations can still run
-    depth:         u32                                // Weight of the expressions and declarations under way
-    isTooDeep:     bool                               // An expression that nests too deeply was reported
-    isPartial:     bool                               // Something unsupported was reported, and left out
-    errors:        u32                                // Number of errors reported by the analysis
-    equalities:    HashTable!{u32, u32}               // Function that compares two values of each type that needs one
-    views:         HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
-    infos:         TypeInfoTable                      // Descriptions of the types that the program can look at
-    lifetimes:     HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
-    hooks:         HashTable!{u64, u32}               // Function that runs a part of the lifetime of the values of a type
-    implementers:  HashTable!{u64, bool}              // Sources that implement each type
-    needed:        Array!{u32}                        // Functions that are only written because something calls them
-    generics:      Array!{GenericDecl}                // Generic declarations
-    mixins:        Array!{MixinName}                  // Macros and mixins
-    captures:      Array!{Capture}                    // Names around the functions declared in others
-    expansionCalls: Array!{ExpansionCall}             // Calls replaced by the code of a macro, by number
-    genericParams: Array!{GenericParam}               // Parameters of every generic declaration
-    genericArgs:   Array!{Operand}                    // Arguments of every instance
-    instances:     Array!{GenericInstance}            // Instances, in the order they were asked for
-    instanceKeys:  HashTable!{String, u32}            // Place of the instance for a declaration and its arguments, plus one
-    instance:      u32                                // Instance being checked plus one, or zero
-    quiet:         u32                                // Number of attempts under way, whose errors only count
-    hushed:        u32                                // Number of errors that were not shown
-    lastHushed:    DiagnosticId                       // The last of them
-    wasReported:   bool                               // The last error was added to the messages
-    isFlushing:    bool                               // The statements that wait for every name are being handled
-    isApplying:    bool                               // The `using` declarations that wait are being applied
-    expansion:     u32                                // Number of the macro being expanded, for its `#uniq` names
-    lastExpansion: u32                                // Number of the last one
-    texts:         u32                                // Function that finds the texts of an error plus one, or zero
+    units:          Array!{SourceUnit}                 // Sources
+    types:          TypeTable                          // Types
+    names:          NameTable                          // Names
+    symbols:        Array!{Symbol}                     // Declarations; the first one means none, the second one is the root
+    functions:      Array!{FunctionInfo}               // Functions, in the order they were met
+    params:         Array!{Parameter}                  // Parameters of every function
+    pending:        Array!{u32}                        // Functions whose body must be lowered
+    postponed:      Array!{Postponed}                  // Declarations that need the others to be known
+    usings:         Array!{Using}                      // Scopes whose names can be used from another one
+    waitingUsings:  Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
+    modules:        Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
+    library:        Library                            // Sources of the runtime that something needed
+    hasTests:       bool                               // `#test` functions are checked and written
+    system:         Swag.TargetOs                      // System the program is made for
+    runtimeHosts:   [RuntimeCall] u32                  // Place of each one in the hosts plus one
+    context:        u64                                // First argument of the printing functions
+    checks:         SafetyChecks                       // Checks to generate, unless a source changes them
+    module:         IrModule                           // Result
+    owners:         Array!{u32}                        // Record of each function of the module
+    steps:          s64                                // Instructions that compile-time evaluations can still run
+    depth:          u32                                // Weight of the expressions and declarations under way
+    isTooDeep:      bool                               // An expression that nests too deeply was reported
+    isPartial:      bool                               // Something unsupported was reported, and left out
+    errors:         u32                                // Number of errors reported by the analysis
+    equalities:     HashTable!{u32, u32}               // Function that compares two values of each type that needs one
+    views:          HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
+    infos:          TypeInfoTable                      // Descriptions of the types that the program can look at
+    lifetimes:      HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
+    hooks:          HashTable!{u64, u32}               // Function that runs a part of the lifetime of the values of a type
+    implementers:   HashTable!{u64, bool}              // Sources that implement each type
+    needed:         Array!{u32}                        // Functions that are only written because something calls them
+    origins:        Array!{ForeignOrigin}              // Where the functions without a body come from
+    foreignHosts:   Array!{ForeignHost}                // Places of these functions in the hosts, one for each way they are called
+    generics:       Array!{GenericDecl}                // Generic declarations
+    mixins:         Array!{MixinName}                  // Macros and mixins
+    captures:       Array!{Capture}                    // Names around the functions declared in others
+    expansionCalls: Array!{ExpansionCall}              // Calls replaced by the code of a macro, by number
+    genericParams:  Array!{GenericParam}               // Parameters of every generic declaration
+    genericArgs:    Array!{Operand}                    // Arguments of every instance
+    instances:      Array!{GenericInstance}            // Instances, in the order they were asked for
+    instanceKeys:   HashTable!{String, u32}            // Place of the instance for a declaration and its arguments, plus one
+    instance:       u32                                // Instance being checked plus one, or zero
+    quiet:          u32                                // Number of attempts under way, whose errors only count
+    hushed:         u32                                // Number of errors that were not shown
+    lastHushed:     DiagnosticId                       // The last of them
+    wasReported:    bool                               // The last error was added to the messages
+    isFlushing:     bool                               // The statements that wait for every name are being handled
+    isApplying:     bool                               // The `using` declarations that wait are being applied
+    expansion:      u32                                // Number of the macro being expanded, for its `#uniq` names
+    lastExpansion:  u32                                // Number of the last one
+    texts:          u32                                // Function that finds the texts of an error plus one, or zero
 
     private
     {
@@ -160,6 +162,8 @@ impl Program
         .hooks.clear()
         .implementers.clear()
         .needed.clear()
+        .origins.clear()
+        .foreignHosts.clear()
         .generics.clear()
         .mixins.clear()
         .captures.clear()
@@ -169,8 +173,8 @@ impl Program
         .instances.clear()
         .instanceKeys.clear()
         .instance            = 0
-        .expansion         = 0
-        .lastExpansion     = 0
+        .expansion           = 0
+        .lastExpansion       = 0
         .quiet               = 0
         .hushed              = 0
         .texts               = 0

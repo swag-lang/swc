@@ -65,6 +65,17 @@ impl Decoder
         return index
     }
 
+    // Returns the type that a byte of the key of a signature stands for.
+    func typeOf(letter: u8)->IrType
+    {
+        for type in IrType where cast(u8, type) + '0'_u8 == letter
+        {
+            return type
+        }
+
+        return .Void
+    }
+
     // Adds function `index` to the decoded code. Returns false when its frame is too large.
     mtd decodeFunction(index: u32)->bool
     {

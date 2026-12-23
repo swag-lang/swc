@@ -1305,6 +1305,10 @@ private func isComparable(body: *Body, type: TypeId, met: *Array!{TypeId})->bool
         return isComparable(body, record.element, met)
 
     case .Struct, .Record:
+        if record.flags & .Union
+        {
+            return false
+        }
 
         // A struct can hold a slice of itself.
         if met.contains(type)

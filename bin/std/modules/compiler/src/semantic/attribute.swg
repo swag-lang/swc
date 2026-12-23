@@ -31,25 +31,44 @@ private const MissingChecks: SafetyChecks = .DynCast | .Switch | .Bool | .NaN | 
 
 // States what the attributes of a declaration change.
 #[Swag.EnumFlags]
-enum AttributeFlags: u16
+enum AttributeFlags: u32
 {
-    Zero        = 0x00
-    Flags       = 0x01      // `Swag.EnumFlags`
-    Strict      = 0x02      // `Swag.Strict`
-    Discardable = 0x04      // `Swag.Discardable`
-    Distinct    = 0x08      // `Swag.NoDuplicate`
-    Open        = 0x10      // `Swag.Incomplete`
-    Propagate   = 0x20      // `Swag.Propagate`
-    NoInline    = 0x40      // `Swag.NoInline`
-    NoCopy      = 0x80      // `Swag.NoCopy`
-    Inline      = 0x100     // `Swag.Inline`
-    StrictFloat = 0x200     // `Swag.StrictFloat`, which the declarations inside inherit
-    DynCast     = 0x400     // `Swag.DynCast`
-    Methods     = 0x800     // `Swag.ExportType` with the methods
-    Reflect     = 0x1000    // `Swag.ReflectPublic`
-    Macro       = 0x2000    // `Swag.Macro`
-    Mixin       = 0x4000    // `Swag.Mixin`
-    CalleeReturn = 0x8000   // `Swag.CalleeReturn`
+    Zero         = 0x00
+    Flags        = 0x01        // `Swag.EnumFlags`
+    Strict       = 0x02        // `Swag.Strict`
+    Discardable  = 0x04        // `Swag.Discardable`
+    Distinct     = 0x08        // `Swag.NoDuplicate`
+    Open         = 0x10        // `Swag.Incomplete`
+    Propagate    = 0x20        // `Swag.Propagate`
+    NoInline     = 0x40        // `Swag.NoInline`
+    NoCopy       = 0x80        // `Swag.NoCopy`
+    Inline       = 0x100       // `Swag.Inline`
+    StrictFloat  = 0x200       // `Swag.StrictFloat`, which the declarations inside inherit
+    DynCast      = 0x400       // `Swag.DynCast`
+    Methods      = 0x800       // `Swag.ExportType` with the methods
+    Reflect      = 0x1000      // `Swag.ReflectPublic`
+    Macro        = 0x2000      // `Swag.Macro`
+    Mixin        = 0x4000      // `Swag.Mixin`
+    CalleeReturn = 0x8000      // `Swag.CalleeReturn`
+    Native       = 0x10000     // `Swag.CallingConvention(.C)`, which the declarations inside inherit
+    NoReturn     = 0x20000     // `Swag.NoReturn`
+}
+
+// Names a calling convention.
+enum Convention: u8
+{
+    Swag        // That of the functions of the program
+    C           // That of the C library of the system
+    Windows     // Microsoft x64
+    Unknown     // None of them
+}
+
+// Tells where a function without a body comes from, as `Swag.Foreign` states it.
+struct ForeignOrigin
+{
+    library:    NameId         // Shared library that holds it, or zero
+    symbol:     NameId         // Name in the library, or zero for the name of the function
+    convention: Convention     // How it is called
 }
 
 // Holds the attributes of a declaration.
@@ -61,6 +80,7 @@ struct Attributes
     pack:     u32                // Largest alignment of the fields, or zero
     shares:   NameId             // Field whose place a field takes, or zero
     warnings: WarningLevels      // Levels of the warnings, which the declarations inside inherit
+    foreign:  u32                // Place of the origin in [[Compiler.Semantic.Program.origins]] plus one, or zero
 }
 
 // Names what an attribute can be written in front of.
@@ -97,6 +117,7 @@ private enum AttributeEffect: u8
     Warning         // Changes the level of a warning
     Export          // Adds to the description of a type
     Convention      // Chooses how the machine code is called
+    Foreign         // Tells where a function without a body comes from
     Unsupported     // Has a meaning that this compiler does not implement
 }
 
@@ -142,9 +163,9 @@ private const KnownAttributes: [?] KnownAttribute =
         {"Macro", .Function, .Flag, .Macro},
         {"Mixin", .Function, .Flag, .Mixin},
         {"CalleeReturn", .Function, .Flag, .CalleeReturn},
-        {"NoReturn", .Function, .Unsupported},
-        {"Foreign", .Function, .Unsupported},
-        {"BorrowSummary", .Function, .Unsupported},
+        {"NoReturn", .Function, .Flag, .NoReturn},
+        {"Foreign", .Function, .Foreign},
+        {"BorrowSummary", .Function, .None},
         {"Propagate", .Function, .Flag, .Propagate},
         {"Deprecated", .Function | .Struct | .Enum | .EnumValue, .Unsupported},
         {"NoCopy", .Struct, .Flag, .NoCopy},
@@ -274,14 +295,16 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
     case .Flag:
         result.flags |= known.flag
         const Expanded = AttributeFlags.Inline | .Macro | .Mixin
-        let modes      = result.flags & Expanded
+        let modes = result.flags & Expanded
         if known.flag & Expanded != .Zero and modes != known.flag
         {
             program.report(unit, .SemaErrAttributeInlineMacroMixinConflict, item)
         }
 
         const Written = AttributeFlags.Macro | .Mixin | .Propagate
-        if known.flag & Written != .Zero and result.flags & .Propagate and result.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+        if known.flag & Written != .Zero and
+           result.flags & .Propagate and
+           result.flags & (AttributeFlags.Macro | .Mixin) != .Zero
         {
             program.report(unit, .SemaErrAttributePropagateMacroMixinConflict, item)
         }
@@ -314,7 +337,18 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         }
 
     case .Convention:
-        isRead = list.count == 1 and program.tokenText(unit, lastToken(program, unit, list[0])) == "Swag"
+        let convention = list.count == 1 ? readConvention(program, unit, list[0]) : Convention.Swag
+        if convention == .Unknown
+        {
+            program.report(unit, .SemaErrCallingConventionInvalidCallconv, list[0])
+            return
+        }
+
+        isRead       = list.count == 1 and convention != .Windows
+        result.flags = convention == .C ? result.flags | .Native : result.flags & ~.Native
+
+    case .Foreign:
+        isRead = readForeign(program, unit, list, result)
 
     case .Align, .Pack:
         let value = list.count == 1 ? readNumber(program, unit, list[0]) : 0_u32
@@ -348,6 +382,69 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         let what = Format.toString(list.count != 0 ? "the attribute '%' with these arguments" : "the attribute '%'", full)
         program.report(unit, .SemaErrNotSupported, item, {"what", what})
     }
+}
+
+// Reads the name of a value of `Swag.CallConv`.
+private func readConvention(program: *Program, unit: u32, node: NodeId)->Convention
+{
+    switch program.tokenText(unit, lastToken(program, unit, node))
+    {
+    case "Swag":       return .Swag
+    case "C":          return .C
+    case "WindowsX64": return .Windows
+    default:           return .Unknown
+    }
+}
+
+// Reads the arguments of `Swag.Foreign`, and returns whether this compiler understands them.
+private func readForeign(program: *Program, unit: u32, list: [..] const u32, result: *Attributes)->bool
+{
+    let tree   = program.treeOf(unit)
+    var origin = ForeignOrigin{convention: cast(bool, result.flags & .Native) ? .C : .Swag}
+    for argument, i in list
+    {
+        const Names = ["module", "function", "link", "callconv", "fwdMoveFunction"]
+        let isNamed = tree.kindOf(argument) == .NamedArgument
+        let value   = isNamed ? tree.child(argument, Slot.NamedArgument.Value) : argument
+        if not isNamed and i >= Names.count
+        {
+            return false
+        }
+
+        let name = isNamed ? program.tokenText(unit, tree.node(argument).token) : Names[i]
+        if name == "callconv"
+        {
+            origin.convention = readConvention(program, unit, value)
+            if origin.convention == .Unknown
+            {
+                program.report(unit, .SemaErrForeignInvalidCallconv, value)
+                origin.convention = .Swag
+            }
+
+            continue
+        }
+
+        if tree.kindOf(value) != .StringLiteral
+        {
+            return false
+        }
+
+        let quoted = program.tokenText(unit, tree.node(value).token)
+        let text   = quoted[1 until quoted.count - 1]
+        switch name
+        {
+        case "module":   origin.library = text.count ? program.names.intern(text) : 0
+        case "function": origin.symbol = text.count ? program.names.intern(text) : 0
+
+        // Nothing here gives a program to a linker, which alone uses the name of an import library.
+        case "link": break
+        default:     return false
+        }
+    }
+
+    program.origins.add(origin)
+    result.foreign = cast(u32, program.origins.count)
+    return true
 }
 
 private func nameOfTarget(target: AttributeTarget)->string

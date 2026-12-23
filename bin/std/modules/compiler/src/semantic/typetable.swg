@@ -81,6 +81,8 @@ enum TypeFlags: u16
     Open    = 0x40      // Remaining arguments of any type, written `...`
     Generic = 0x100     // Struct that waits for its generic arguments, which only has a description
     Named   = 0x80      // Type of a declared function, with the names of its parameters
+    Native  = 0x200     // Function type that follows the C convention
+    Union   = 0x400     // Record whose fields all start at the same place
 }
 
 // Holds one type.
@@ -372,7 +374,8 @@ impl TypeTable
         layout.state      = .Done
         for i in count
         {
-            .fields.add(Field{name: .lists[first + i * 2], type: .lists[first + i * 2 + 1]})
+            let shares = i != 0 and flags & .Union != .Zero ? 1_u32 : 0
+            .fields.add(Field{name: .lists[first + i * 2], type: .lists[first + i * 2 + 1], shares: shares})
         }
 
         .structs.add(layout)
@@ -733,7 +736,7 @@ impl TypeTable
     {
         let record  = .get(type)
         let isTuple = record.flags & .Tuple
-        text.append(isTuple ? "(" : "{")
+        text.append(isTuple ? "(" : record.flags & .Union ? "union {" : "{")
         for i in record.count
         {
             if i != 0

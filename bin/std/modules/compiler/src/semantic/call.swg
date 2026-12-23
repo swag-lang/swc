@@ -40,7 +40,7 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
     var callee = tree.child(node, Slot.CallExpr.Callee)
     var site   = CallSite{node: node, calleeNode: callee}
     let after  = body.trailingCall == node ? body.trailing : 0_u32
-    body.trailing = after != 0 ? 0 : body.trailing
+    body.trailing    = after != 0 ? 0 : body.trailing
     site.destination = body.destination
     body.destination = {}
     if tree.kindOf(callee) == .GenericArgListExpr
@@ -125,12 +125,15 @@ func evaluateQuietly(body: *Body, node: NodeId)->Operand
 {
     switch body.tree().kindOf(node)
     {
-    case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr: return Operand.error()
+    case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr:
+        return Operand.error()
+
     case .CompilerCodeBlock, .CompilerCodeExpr, .EmbeddedBlock:
         markNames(body, node)
         return Operand.error()
 
-    default: return evaluate(body, node)
+    default:
+        return evaluate(body, node)
     }
 }
 
@@ -1149,6 +1152,15 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         let isAlone = param.isVariadic and not isPassed and order[place] == i and i + 1 == site.arguments.count
         let isName  = isAlone and body.tree().kindOf(argument.node) == .Identifier
         var value   = argument.isEvaluated ? argument.value : evaluateGiven(body, argument.node, param.type)
+        if isOpen and info.kind == .Foreign
+        {
+            // C receives each one as it is, and not in an `any`.
+            value   = passExtra(body, value, argument.node)
+            isWrong = isWrong or value.isError()
+            rest.add(value)
+            continue
+        }
+
         if isName and body.kindOf(value.type) == .Variadic
         {
             argument.value       = value
@@ -1226,6 +1238,16 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     for i in count
     {
         let param = deref ref program.params[info.firstParam + i]
+        if info.kind == .Foreign and param.isVariadic
+        {
+            if order[i] != NoValue and isForwarded(site, order[i], param)
+            {
+                return body.unsupported(site.node, "the arguments a function received as those of a foreign function")
+            }
+
+            continue
+        }
+
         if param.isVariadic and (order[i] == NoValue or not isForwarded(site, order[i], param))
         {
             values[i] = packArguments(body, param.type, rest.toSlice())
@@ -1244,17 +1266,69 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     body.isDiscardable = info.attributes.flags & .Discardable != .Zero
+    if info.kind == .Foreign
+    {
+        return callForeign(body, index, ref values, rest.toSlice(), result, site)
+    }
+
     let op = info.kind == .Host ? IrOp.CallHost : IrOp.Call
     if not info.isFallible
     {
-        return emitCall(body, op, targetOf(program, index), values.toSlice(), result, site.destination, site.node)
+        let value = emitCall(body, op, targetOf(program, index), values.toSlice(), result, site.destination, site.node)
+        endWhenNoReturn(body, info)
+        return value
     }
 
     // What the call fails to give must not reach the place its result is for.
     let state = requireHandler(body, info, site.node) ? errorState(body) : NoValue
-    return state == NoValue
-           ? Operand.error()
-           : emitCall(body, op, targetOf(program, index), values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state)
+    if state == NoValue
+    {
+        return Operand.error()
+    }
+
+    let value = emitCall(body, op, targetOf(program, index), values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state)
+    endWhenNoReturn(body, info)
+    return value
+}
+
+// Tells that nothing runs after the call of a function that does not come back.
+private func endWhenNoReturn(body: *Body, info: FunctionInfo)
+{
+    if info.attributes.flags & .NoReturn
+    {
+        body.builder.trap(.Unreachable)
+    }
+}
+
+// Calls a function of a shared library, whose extra arguments are `rest`.
+private func callForeign(body: *Body, function: u32, values: *Array!{Operand}, rest: [..] const Operand, result: TypeId, site: *const CallSite)->Operand
+{
+    let program = body.program
+    let info    = deref program.function(function)
+    let origin  = program.origins[info.attributes.foreign - 1]
+    if origin.convention != .C
+    {
+        return body.unsupported(site.node, "the call of a foreign function that does not follow the C convention")
+    }
+
+    let params = program.paramsOf(function)
+    var named  = params.count
+    if named != 0 and params[named - 1].isVariadic
+    {
+        named -= 1
+        values.resize(named)
+        values.add(rest)
+    }
+
+    let value = emitNativeCall(body, function, NoValue, values.toSlice(), named, result, site.destination, site.node)
+    endWhenNoReturn(body, info)
+    return value
+}
+
+// Reads an extra argument of a C function, which no parameter gives a type to.
+private func passExtra(body: *Body, given: Operand, node: NodeId)->Operand
+{
+    return body.detach(lendArray(body, settleMove(body, settle(body, given, node), node)))
 }
 
 // Evaluates the arguments of a call to a macro or to a mixin, then writes its code.
@@ -1266,7 +1340,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
     let info    = deref program.function(index)
     let symbol  = deref ref program.symbols[info.symbol]
     let count   = info.paramCount
-    var values:  Array!{Operand}
+    var values: Array!{Operand}
     var isWrong = false
     values.resize(count)
     for ref argument, i in site.arguments
@@ -1538,8 +1612,12 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
         return body.reject(.SemaErrNullableCall, site.calleeNode, {"type", program.typeName(target.type)})
     }
 
-    let given = Format.toString("%", site.arguments.count)
-    if site.arguments.count != record.count
+    let given      = Format.toString("%", site.arguments.count)
+    let isNative   = record.flags & .Native != .Zero and target.kind != .Function
+    let last       = record.count != 0 ? program.types.paramOf(target.type, record.count - 1) : Native.Void
+    let isVariadic = isNative and body.typeOf(last).flags & .Open != .Zero
+    let isAccepted = isVariadic ? site.arguments.count + 1 >= record.count : site.arguments.count == record.count
+    if not isAccepted
     {
         let id = site.arguments.count > record.count
                  ? DiagnosticId.SemaErrTooManyArguments
@@ -1551,6 +1629,13 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
     var isWrong = false
     for ref argument, i in site.arguments
     {
+        if isVariadic and i + 1 >= record.count
+        {
+            values.add(passExtra(body, evaluateGiven(body, argument.node), argument.node))
+            isWrong = isWrong or values.back().isError()
+            continue
+        }
+
         let type  = program.types.paramOf(target.type, i)
         let value = lendArray(body, settleMove(body, convert(body, evaluateGiven(body, argument.node, type), type, argument.node), argument.node))
         isWrong = isWrong or value.isError()
@@ -1566,6 +1651,11 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
     if target.kind == .Function
     {
         return emitCall(body, .Call, target.first, values.toSlice(), record.element, site.destination, site.node)
+    }
+
+    if isNative
+    {
+        return emitNativeCall(body, NoValue, body.scalar(target), values.toSlice(), isVariadic ? record.count - 1 : record.count, record.element, site.destination, site.node)
     }
 
     return emitCall(body, .CallIndirect, body.scalar(target), values.toSlice(), record.element, site.destination, site.node)
@@ -1655,7 +1745,7 @@ func typeOfFunction(body: *Body, first: Symbol, node: NodeId)->TypeId
 
     var types: Array!{TypeId}
     var names: Array!{NameId}
-    var flags: TypeFlags
+    var flags: TypeFlags = isNative(program, first.index) ? .Native : .Zero
     for ref param in program.paramsOf(first.index)
     {
         types.add(param.type)
@@ -1716,7 +1806,8 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
             params.add(param.type)
         }
 
-        let itemType = program.types.functionOf(params.toSlice(), result)
+        let flags    = isNative(program, item.index) ? TypeFlags.Native : .Zero
+        let itemType = program.types.functionOf(params.toSlice(), result, flags)
         let isWanted = body.kindOf(expected) == .Function and
                        itemType == program.types.withoutFlags(expected, .Maybe)
         if found == NoValue or isWanted
@@ -1741,6 +1832,22 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
     if program.function(found).kind == .Host
     {
         return body.unsupported(node, "the address of a function of the host")
+    }
+
+    if program.function(found).kind == .Foreign
+    {
+        if body.isConstant
+        {
+            return body.unsupported(node, "the address of a foreign function in a constant")
+        }
+
+        let host = addressedHost(program, found)
+        return Operand.value(type, body.builder.compute(.HostAddress, .I64, host))
+    }
+
+    if program.function(found).attributes.flags & .Native and not hasPlainSignature(program, found)
+    {
+        return body.unsupported(node, "the address of a C function that takes or returns a structure")
     }
 
     if program.function(found).isFallible

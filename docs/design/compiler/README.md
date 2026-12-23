@@ -114,7 +114,13 @@ it, so discuss the contract before the code.
 - A variable whose address is taken is a stack slot. Module data is one block of bytes, with the
   addresses to write in it listed as relocations.
 - Host functions are declared by the host with their machine types. A module calls nothing else
-  outside itself.
+  outside itself. One with a library is a foreign function: the driver looks it up, and the native writer
+  imports it.
+- The IR has no structure, so `src/semantic/foreign.swg` places the arguments of a C call: one word per
+  register, zeros in the registers that a structure on the stack must not take, then the stack. The two
+  registers of a structure that comes back are written at the address that is the last stack word.
+- A call out of the module always states how many float registers it uses, as a variadic C function needs.
+  Each list of argument types of such a function is a host function of its own.
 - An instruction holds the source offset it comes from.
 
 ### Native

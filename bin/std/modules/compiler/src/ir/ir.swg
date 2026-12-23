@@ -203,6 +203,17 @@ struct IrHostFunction
     public address:    maybe *const void     // Entry point, with the C calling convention
     public returnType: IrType                // Type of the result
     public params:     Array!{IrType}        // Type of each parameter
+    public library:    String                // Shared library that holds it, such as `libc.so.6`, or nothing when the caller of the compiler provides it
+
+    // Types of the two registers of a structure that it returns, `I64` or `F64`, or `Void` for none.
+    //
+    // `returnType` is then `Void`, and the last parameter, which goes on the stack, is not one of the
+    // function: it is the address where the caller writes both registers.
+    public words: [2] IrType
+
+    // The parameter before the address of `words` is that of the function to call, which only the program
+    // knows. `address`, `library` and `name` then mean nothing.
+    public isIndirect: bool
 }
 
 // Asks for the address of a function or of module data to be written in the module data.

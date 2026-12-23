@@ -27,6 +27,12 @@ func printModule(module: *const IrModule)->String
             buffer.addBytes(nameOf(type))
         }
 
+        if host.words[0] != .Void
+        {
+            Format.append(ref buffer, ")->{%, %}\n", nameOf(host.words[0]), nameOf(host.words[1]))
+            continue
+        }
+
         Format.append(ref buffer, ")->%\n", nameOf(host.returnType))
     }
 

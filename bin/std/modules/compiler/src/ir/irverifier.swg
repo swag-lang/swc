@@ -79,6 +79,18 @@ private func moduleDefect(module: *const IrModule)->String
                 return Format.toString("host function % `%`: parameter % has no type", i, host.name, p)
             }
         }
+
+        let hasWords = host.words[0] != .Void
+        let isRight  = (host.words[0] == .I64 or host.words[0] == .F64) and
+                       (host.words[1] == .I64 or host.words[1] == .F64) and
+                       host.returnType == .Void and
+                       not host.params.isEmpty() and
+                       host.params.back() == .I64 and
+                       (not host.isIndirect or host.params.count > 1 and host.params[host.params.count - 2] == .I64)
+        if (hasWords and not isRight) or (not hasWords and (host.words[1] != .Void or host.isIndirect))
+        {
+            return Format.toString("host function % `%`: the registers of its result are not valid", i, host.name)
+        }
     }
 
     return ""

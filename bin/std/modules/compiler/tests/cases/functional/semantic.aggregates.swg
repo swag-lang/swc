@@ -1076,3 +1076,23 @@
            #main { Swag.print(fill(255), " ", look(1)) }"""
     expectOutput(source, "16320 3")
 }
+
+// The fields of an unnamed union share their place, and it is as large as the largest one.
+#test
+{
+    expectOutput("""
+        struct Packet { kind: u8, value: union { word: u32; half: [2] u16; wide: u64; }, last: u8 }
+        #main
+        {
+            var packet: Packet
+            Swag.print(packet.value.wide, " ")
+            packet.value.word = 0x00020001
+            packet.last       = 9
+            let copy = packet
+            Swag.print(copy.value.half[0], copy.value.half[1], copy.last, " ")
+            Swag.print(#sizeof(Packet), " ", #offsetof(Packet.value), " ", #offsetof(Packet.last))
+        }
+        """, "0 129 24 8 16")
+    expectMessages("struct S { value: union { a: s32; b: f32; } }\n#main { let s: S = {{1}} }",
+                   "2:21 sema_err_not_supported: the value of a union is not supported yet by this compiler")
+}

@@ -46,6 +46,7 @@ enum FunctionKind: u8
 {
     Normal      // Called by name
     Host        // Provided by the program that embeds the engine
+    Foreign     // Held by a shared library
     Test        // `#test`
     Main        // `#main`
     Run         // `#run`
@@ -97,7 +98,7 @@ struct FunctionInfo
     firstParam:     u32               // First parameter in [[Compiler.Semantic.Program.params]]
     paramCount:     u32               // Number of parameters
     returnType:     TypeId            // Type of its result
-    target:         u32               // Index in the functions of the module, or in its hosts
+    target:         u32               // Index in the functions of the module, or in its hosts, except for one of a shared library
     generic:        u32               // Generic declaration plus one, or zero for a function that can be called
     bindings:       u32               // Generic instance plus one, or zero
     attributes:     Attributes        // What its attributes change

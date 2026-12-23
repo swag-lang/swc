@@ -84,6 +84,35 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
         }
     }
 
+    // What the program writes through the streams of the C library only leaves them when it ends.
+    var end = NoValue
+    for i in module.hosts.count
+    {
+        if end == NoValue and Utf8.startsWith(cast([..] const u8, module.hosts[i].library.toString()), "libc.so")
+        {
+            end = cast(u32, i)
+        }
+    }
+
+    if end != NoValue and options.native.output == .Executable
+    {
+        var host = IrHostFunction{name: "exit", library: module.hosts[end].library}
+        host.params.add(.I32)
+        end = cast(u32, module.hosts.count)
+        module.hosts.add(#move host)
+        runtime.imports.add(NativeImport{})
+    }
+    else
+    {
+        end = NoValue
+    }
+
+    // The names are those of the hosts, which do not move from here on.
+    for i in runtime.imports.count where not module.hosts[i].library.isEmpty()
+    {
+        runtime.imports[i] = NativeImport{library: module.hosts[i].library.toString()}
+    }
+
     var exports: Array!{NativeExport}
     for ref it in options.exports
     {
@@ -99,7 +128,7 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
     var native = options.native
     native.sources    = debugged.toSlice()
     native.entry      = NoValue
-    native.exit       = NoValue
+    native.exit       = end
     native.initialize = NoValue
     native.finalize   = NoValue
     native.trap       = runtime.trap
@@ -147,7 +176,7 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
 // Removes the functions that the program cannot reach, and translates the indices of the others.
 private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Array!{NativeExport})
 {
-    let entries = [ref native.entry, ref native.exit, ref native.initialize, ref native.finalize, ref native.trap]
+    let entries = [ref native.entry, ref native.initialize, ref native.finalize, ref native.trap]
     var kept: Array!{u32}
     for entry in entries where deref entry != NoValue
     {

@@ -106,6 +106,9 @@ func resolveType(body: *Body, node: NodeId)->TypeId
     case .AnonymousStructDecl:
         return resolveRecord(body, node)
 
+    case .AnonymousUnionDecl:
+        return resolveUnion(body, node)
+
     case .LambdaType:
         return resolveLambda(body, node)
 
@@ -319,6 +322,32 @@ private func resolveRecord(body: *Body, node: NodeId)->TypeId
     return body.program.types.recordOf(fields.toSlice())
 }
 
+private func resolveUnion(body: *Body, node: NodeId)->TypeId
+{
+    let tree = body.tree()
+    let list = tree.child(node, Slot.AnonymousUnionDecl.Body)
+    if tree.child(node, Slot.AnonymousUnionDecl.Tag) != 0
+    {
+        discard body.unsupported(node, "a tagged union")
+        return Native.Invalid
+    }
+
+    var fields: Array!{u32}
+    if not collectMembers(body, tree.childList(list, Slot.AggregateBody.Children), ref fields)
+    {
+        return Native.Invalid
+    }
+
+    // Nothing tells which field a union holds, so none can end with it.
+    for i in fields.count / 2 where lifetimeOf(body.program, fields[i * 2 + 1]) != .Zero
+    {
+        discard body.unsupported(node, "a union whose fields have a lifetime")
+        return Native.Invalid
+    }
+
+    return body.program.types.recordOf(fields.toSlice(), .Union)
+}
+
 // Adds the name and the type of each member of an unnamed struct. Returns false after an error.
 private func collectMembers(body: *Body, children: [..] const u32, fields: *Array!{u32})->bool
 {
@@ -386,7 +415,7 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
     let resultNode = tree.child(node, Slot.LambdaType.ReturnType)
     let result     = resultNode == 0 ? Native.Void : resolveType(body, resultNode)
     completeType(body.program, result)
-    return body.program.types.functionOf(params.toSlice(), result)
+    return body.program.types.functionOf(params.toSlice(), result, body.isNative ? .Native : .Zero)
 }
 
 // Evaluates an initial value for a declared type, or for the type it has when `type` is `Invalid`.

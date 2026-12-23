@@ -374,7 +374,7 @@ func collectBody(program: *Program, id: SymbolId, traits: Traits)
     let content = tree.child(symbol.node, Slot.StructDecl.Body)
     if content != 0
     {
-        let inner = Traits{traits.isPublic, traits.isPrivate, {flags: traits.attributes.flags & .StrictFloat, checks: traits.attributes.checks, warnings: traits.attributes.warnings}, traits.isLazy}
+        let inner = Traits{traits.isPublic, traits.isPrivate, {flags: traits.attributes.flags & (AttributeFlags.StrictFloat | .Native), checks: traits.attributes.checks, warnings: traits.attributes.warnings}, traits.isLazy}
         collectMembers(program, symbol.unit, id, tree.childList(content, Slot.AggregateBody.Children), symbol.node, inner)
     }
 }
@@ -499,9 +499,9 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
         added.target = cast(u32, program.module.hosts.count)
         program.module.hosts.add(IrHostFunction{})
     }
-    else if info.isLazy and info.kind == .Normal
+    else if info.kind == .Foreign or (info.isLazy and info.kind == .Normal)
     {
-        // Its first call gives it one.
+        // Its first call gives it one, or its calls give one to each list of argument types.
         added.target = NoValue
     }
     else
@@ -541,7 +541,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     let isInType = owner.kind == .Struct or owner.kind == .Enum
     let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
     var info     = FunctionInfo{
-        kind: hasBody ? .Normal : .Host,
+        kind: hasBody ? .Normal : item.attributes.foreign != 0 ? .Foreign : .Host,
         isMethod: flags & NodeFlag.FuncMethod != 0,
         isFallible: flags & NodeFlag.FuncFallible != 0,
         isLazy: traits.isLazy,
@@ -559,7 +559,27 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         return
     }
 
-    if not hasBody and not program.units[item.unit].isHost
+    if item.attributes.foreign != 0
+    {
+        if hasBody
+        {
+            program.reportToken(item.unit, .SemaErrForeignCannotHaveBody, tree.child(item.node, Slot.FunctionDecl.Name))
+            return
+        }
+
+        if program.origins[item.attributes.foreign - 1].library == 0
+        {
+            program.reportToken(item.unit, .SemaErrForeignNeedsModule, tree.child(item.node, Slot.FunctionDecl.Name))
+            return
+        }
+
+        if info.isFallible or tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
+        {
+            program.report(item.unit, .SemaErrNotSupported, item.node, {"what", info.isFallible ? "a foreign function that can fail" : "a generic foreign function"})
+            return
+        }
+    }
+    else if not hasBody and not program.units[item.unit].isHost
     {
         program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "a function without a body"})
         return
@@ -792,6 +812,7 @@ func resolveSymbol(program: *Program, id: SymbolId)
             return
         }
 
+        body.isNative = cast(bool, program.symbols[id].attributes.flags & .Native)
         var meaning = resolveType(ref body, target)
         if program.symbols[id].attributes.flags & .Strict != .Zero and meaning != Native.Invalid
         {
@@ -991,7 +1012,8 @@ private func resolveStruct(program: *Program, index: u32)
     let tree = program.treeOf(symbol.unit)
     let list = tree.child(symbol.node, Slot.StructDecl.Body)
     var body = Body.forConstants(program, symbol.unit, layout.symbol)
-    body.checks = symbol.attributes.checks
+    body.checks   = symbol.attributes.checks
+    body.isNative = cast(bool, symbol.attributes.flags & .Native)
 
     // The types of the fields can lay out other structs, so the fields are gathered on the side.
     var fields: Array!{Field}
@@ -1425,6 +1447,7 @@ func resolveSignature(program: *Program, index: u32)
     body.receiver  = info.receiver
     body.isPattern = info.generic != 0
     body.takesCode = info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+    body.isNative  = cast(bool, info.attributes.flags & .Native)
     var params: Array!{Parameter}
     if info.isMethod
     {
@@ -1451,6 +1474,10 @@ func resolveSignature(program: *Program, index: u32)
     {
         result = resolveType(ref body, resultNode)
         completeType(program, result)
+        if info.attributes.flags & .NoReturn and result != Native.Void and result != Native.Invalid
+        {
+            program.report(info.unit, .SemaErrNoreturnReturnType, resultNode, {"type", program.typeName(result)})
+        }
     }
 
     let first = cast(u32, program.params.count)

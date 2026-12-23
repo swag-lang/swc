@@ -124,14 +124,16 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
         return plan(.FromAddress)
     }
 
-    // A value that can be null only fits where null is accepted.
+    // A value that can be null only fits where null is accepted, or where its address is a number.
     let isBoolTest = result.kind == .Bool
+    let isNumber   = explicit and TypeTable.isInteger(result.kind) and TypeTable.isAddress(source.kind)
     if types.allowsNull(value.type) and
        not types.allowsNull(target) and
        not (value.flags & .Checked) and
        value.kind != .Data and
        value.kind != .Function and
-       not isBoolTest
+       not isBoolTest and
+       not isNumber
     {
         return refuse()
     }
@@ -232,6 +234,11 @@ private func planToFields(program: *const Program, value: Operand, target: TypeI
     let types  = ref program.types
     let source = types.get(value.type)
     let result = types.get(target)
+    if (source.flags | result.flags) & .Union
+    {
+        return refuse()
+    }
+
     let isCast = source.kind == .Struct and result.kind == .Struct and context.role == .Explicit
     let isOpen = source.kind == .Record or isCast
     if result.kind == .Struct and source.kind != .Struct and source.kind != .Record
@@ -580,10 +587,14 @@ func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth =
 
 private func planToFunction(program: *const Program, source, target: TypeId)->CastPlan
 {
-    let types  = ref program.types
-    let from   = types.get(source)
-    let result = types.get(target)
-    if from.kind != .Function or from.count != result.count or from.element != result.element
+    let types   = ref program.types
+    let from    = types.get(source)
+    let result  = types.get(target)
+    let isAlike = from.flags & .Native == result.flags & .Native
+    if from.kind != .Function or
+       not isAlike or
+       from.count != result.count or
+       from.element != result.element
     {
         return refuse()
     }

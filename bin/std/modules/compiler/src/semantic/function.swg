@@ -93,7 +93,7 @@ func lowerFunction(program: *Program, index: u32)
 {
     resolveSignature(program, index)
     let info = deref program.function(index)
-    if info.bodyState != .Waiting or info.kind == .Host
+    if info.bodyState != .Waiting or info.kind == .Host or info.kind == .Foreign
     {
         return
     }
@@ -156,6 +156,7 @@ func lowerFunction(program: *Program, index: u32)
         receiver: info.receiver,
         returnType: info.returnType,
         checks: info.attributes.checks,
+        isNative: cast(bool, info.attributes.flags & .Native),
         warnings: info.attributes.warnings,
         before: info.before}
 
@@ -227,7 +228,7 @@ func lowerFunction(program: *Program, index: u32)
         let names     = body.boxed
         let lendsLets = body.lendsLets
         body.locals.clear()
-        body           = start
+        body = start
         body.lendsLets = lendsLets
         for name in names
         {
@@ -375,6 +376,14 @@ private func closeFunction(body: *Body, info: FunctionInfo)
 {
     if body.builder.isDead
     {
+        return
+    }
+
+    if info.attributes.flags & .NoReturn
+    {
+        let symbol = deref ref body.program.symbols[info.symbol]
+        body.program.reportToken(info.unit, .SemaErrNoreturnReachesEnd, symbol.token, {"sym", body.program.names.get(symbol.name)})
+        body.builder.trap(.Unreachable)
         return
     }
 

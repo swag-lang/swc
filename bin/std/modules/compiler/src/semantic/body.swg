@@ -6,26 +6,26 @@ using Core
 // Holds one name declared inside a function body.
 struct Local
 {
-    name:    NameId      // Name
-    token:   TokenId     // Name in the source
-    value:   Operand     // Where it is, or its value when it is constant
-    known:   Operand     // Value for the code that the compiler runs, when it is known but also has a place
-    isParam: bool        // Declared by the parameter list
-    isUsed:  bool        // Read somewhere
-    isUnset: bool        // Declared without a value that its type needs
-    isOuter: bool        // Belongs to the function around, which this one cannot reach
-    isExpanded: bool     // Parameter of a macro or of a mixin
-    isOwner: bool        // Its value ends with its block, and can leave with the function
-    hasEnd:  IrValue = NoValue     // Whether it received a value, when only the execution tells
+    name:       NameId      // Name
+    token:      TokenId     // Name in the source
+    value:      Operand     // Where it is, or its value when it is constant
+    known:      Operand     // Value for the code that the compiler runs, when it is known but also has a place
+    isParam:    bool        // Declared by the parameter list
+    isUsed:     bool        // Read somewhere
+    isUnset:    bool        // Declared without a value that its type needs
+    isOuter:    bool        // Belongs to the function around, which this one cannot reach
+    isExpanded: bool        // Parameter of a macro or of a mixin
+    isOwner:    bool        // Its value ends with its block, and can leave with the function
+    hasEnd:     IrValue = NoValue     // Whether it received a value, when only the execution tells
 }
 
 // Names what `break` and `continue` can leave.
 enum JumpScopeKind: u8
 {
-    Loop       // A loop
-    Switch     // A `switch`
-    Named      // A `scope`
-    Replaced   // Code given to a macro, whose `break` and `continue` mean something else
+    Loop         // A loop
+    Switch       // A `switch`
+    Named        // A `scope`
+    Replaced     // Code given to a macro, whose `break` and `continue` mean something else
 }
 
 // Holds a statement that `break` or `continue` can leave.
@@ -80,6 +80,7 @@ struct Body
     looseFloat:     TypeId                  // Type of a choice between float literals, or `Invalid` for the usual one
     isDiscardable:  bool                    // The last function called allows its result to be ignored
     checks:         SafetyChecks            // Mistakes the code detects
+    isNative:       bool                    // The function types follow the C convention
     warnings:       WarningLevels           // Levels that the attributes around give to the warnings
     resultAddress:  IrValue = NoValue       // Where to write a result that lives in memory
     errorAddress:   IrValue = NoValue       // Where to write the error of a function that can fail

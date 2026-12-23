@@ -130,7 +130,8 @@ private func lowerAlone(body: *Body, node: NodeId)
     case .ErrorManagementStmt:
         lowerGuarded(body, node)
 
-    case .CompilerFunc, .CompilerRunBlock, .UnionDecl, .ParallelForStmt, .CompilerSwitch, .CompilerCodeBlock:
+    case .CompilerFunc, .CompilerRunBlock, .UnionDecl,
+         .ParallelForStmt, .CompilerSwitch, .CompilerCodeBlock:
         discard body.unsupported(node, "this statement")
 
     default:
@@ -207,7 +208,7 @@ func lowerList(body: *Body, children: [..] const u32)
 
         lowerStatement(body, child)
         body.trailing = 0
-        body.before = child
+        body.before   = child
         if body.builder.isDead and not wasDead and i + 1 < children.count
         {
             warnUnreachable(body, child, children[i + 1])
@@ -359,7 +360,7 @@ private func lowerDeclaration(body: *Body, node: NodeId)
 
     let parent = blockSymbol(body)
     let first  = program.symbols.count
-    var inner   = node
+    var inner  = node
     while tree.kindOf(inner) == .AttributeList
     {
         inner = tree.child(inner, Slot.AttributeList.Body)
@@ -597,7 +598,7 @@ private func lowerJump(body: *Body, node: NodeId)
     while i > body.jumpStart
     {
         i -= 1
-        let target    = body.jumps[i]
+        let target = body.jumps[i]
         if target.kind == .Replaced and kind != .ScopedBreakStmt
         {
             if (kind == .ContinueStmt ? target.onContinue : target.onBreak) != NoValue
@@ -705,6 +706,13 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
 
     let info = deref program.function(body.function)
     let name = info.symbol != 0 ? program.names.get(program.symbols[info.symbol].name) : ""
+    if info.attributes.flags & .NoReturn
+    {
+        body.report(.SemaErrNoreturnReturn, node, {"sym", name})
+        builder.trap(.Unreachable)
+        return
+    }
+
     if valueNode == 0
     {
         if type != Native.Void and type != Native.Invalid
@@ -893,8 +901,8 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
         }
 
         openView(body, item.localCount, item.view)
-        body.scopeStart  = locals
-        body.parent      = item.parent
+        body.scopeStart = locals
+        body.parent     = item.parent
         body.defers.resize(i)
 
         // One that does not run is only checked.

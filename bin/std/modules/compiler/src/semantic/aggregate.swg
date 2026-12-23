@@ -262,6 +262,11 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         return Operand.error()
     }
 
+    if body.typeOf(type).flags & .Union and children.count != 0
+    {
+        return body.unsupported(node, "the value of a union")
+    }
+
     if children.count > layout.fieldCount
     {
         let count = Format.toString("%", children.count)

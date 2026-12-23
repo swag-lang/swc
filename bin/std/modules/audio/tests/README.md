@@ -266,6 +266,17 @@ decoder generated the interleaved PCM16 references and verified the frame CRCs.
 - `ac3-stereo-22050.pcm` SHA-256: `caa63a6ca91c8e8c1410302adf51a84d52c049e0cfedd7d9ea678b53e0d2c5a9`
 - License: same as this repository.
 
+Swag's decode of AC-3 and E-AC-3 differs from FFmpeg 6.1.1 in these ways, and in no other when the levels are
+compared band by band:
+
+- FFmpeg applies the dynamic range control words of the stream. Compare with `-drc_scale 0`.
+- The noise in place of coefficients that have no bits comes from another generator. It has the same level, except
+  under the hybrid transform of E-AC-3, where FFmpeg's is 3 dB louder than the scale of 0.707 that the standard
+  gives, and it changes the coefficients that spectral extension copies.
+- FFmpeg does not have the first vector of quantizer 4 of the hybrid transform (ETSI TS 102 366 V1.4.1, table E.3.4)
+  and shifts the others by one. The values here match the standard.
+- FFmpeg conceals a last frame that the file cuts short. Swag leaves it out.
+
 `eac3-stereo-48000.eac3` is a half-second 128 kbit/s E-AC-3 stream made by the same FFmpeg
 build from synthetic 440 Hz left and 660 Hz right sine waves. Its encoder output uses standard
 coupling and rematrixing, complementing the multichannel fixture.

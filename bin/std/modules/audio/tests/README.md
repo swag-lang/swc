@@ -669,6 +669,8 @@ Matroska files without a picture track.
 | `flac-stereo-44100.mka` | `flac-stereo-44100.flac` | `2cde454d1f8d79ba8d747b9f2561ff6be6e93efe3b8d60a15b1daac1b266f8e7` |
 | `opus-stereo-48000.mka` | `opus-stereo-48000.opus` | `bec80d8c6fbb1e11cf59e75000ed7a4047d697a341cf1d57148df02240f90eaa` |
 | `mp3-and-default-dts.mka` | `mp3-stereo-44100.mp3`, then `dts-stereo-44100.dts` as the default track | `55b7bc740fc29960769d65cbb4aa08e0f4ea64d882a678178200b0d0955ac268` |
+| `eac3-7.1-short-frames-48000.mka` | `eac3-7.1-48000.eac3`, with three frames of two blocks in each Matroska block | `fba273f0e6b575caa9714099c0385bc0af4b1162d9087ffaae0129d34c5f706d` |
+| `eac3-7.1-zlib-48000.mka` | the same, compressed with zlib by a script | `beb39ce9fec4a033c93a4c101279fb5e983e24cc79334474e7df2dfa0f60d5a9` |
 | `wavpack-quad.mka` | `fate-hybrid-4.0-32bit.wv` | `5c900babf5566e607c26c493e4339c2b432d1eb24c8ee0c73594e818cf7d612b` |
 
 - License: that of the copied fixtures.

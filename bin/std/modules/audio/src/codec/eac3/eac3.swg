@@ -1292,10 +1292,10 @@ internal func eac3FrameInfo(packet: [..] const u8)->FrameInfo fail
     return result
 }
 
-// Returns the number of sample frames one E-AC-3 sync frame decodes to.
+// Returns the number of sample frames an E-AC-3 packet decodes to.
 //
-// Unlike AC-3, an E-AC-3 frame may carry one, two, three, or six blocks of 256 samples, and
-// which it carries is stated in the frame header.
+// Unlike AC-3, an E-AC-3 frame may carry one, two, three, or six blocks of 256 samples. A packet that is there in
+// full can hold several frames. The header alone tells the duration of the first one.
 internal func eac3PacketFrameCount(packet: [..] const u8)->u32 fail
 {
     if packet.count < 5
@@ -1308,13 +1308,25 @@ internal func eac3PacketFrameCount(packet: [..] const u8)->u32 fail
         fail InvalidFormatError{"E-AC-3 packet has no sync word"}
     }
 
-    // A reduced sampling rate always uses six blocks; otherwise the block count is coded.
-    let fscod = cast(u32, (packet[4] >> 6)) & 3
-    if fscod == 3
+    var unit   = catch AccessUnit.read(packet) { return eac3FirstFrameCount(packet) }
+    var result = unit.frames
+    while unit.next(packet)
+    {
+        result += unit.frames
+    }
+
+    return result
+}
+
+private func eac3FirstFrameCount(header: [..] const u8)->u32
+{
+    // A frame of AC-3, and a reduced sampling rate, always have six blocks; otherwise the block count is coded.
+    let fscod = cast(u32, (header[4] >> 6)) & 3
+    if fscod == 3 or (header.count > 5 and header[5] >> 3 <= 10)
     {
         return 1536
     }
 
     const Blocks: [4] u32 = [1, 2, 3, 6]
-    return Blocks[(packet[4] >> 4) & 3] * 256
+    return Blocks[(header[4] >> 4) & 3] * 256
 }

@@ -368,12 +368,8 @@ public impl FontSource
     // A default source answers an empty slice.
     mtd const bytes()->[..] const u8
     {
-        if let storage = .storage.getMutable()
-        {
-            return storage.bytes.toSlice()
-        }
-
-        return ""
+        let storage = .storage.get()
+        return storage ? storage.bytes.toSlice() : ""
     }
 
     // Reads metadata for a zero-based member using this source's shared tables.

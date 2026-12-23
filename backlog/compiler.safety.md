@@ -248,3 +248,15 @@ is the current scorecard.
 - Next: separate the root used to read a view from the one used to judge a store, then supply the
   three steps again and check `std` and `apps` with `sema`.
 - Done when: the inlined and the called search give the same diagnostic, with no new report in `bin/`.
+
+### compiler.safety.045 — A record returned as a literal mixes what its fields borrow
+
+- Evidence: on 2026-12-23, `Volume.resolveParent(path)` in Swag Vault returns `{parent: node, name: part}`,
+  where `node` views the volume and `part` views `path`. After `let {parent, name} = ...`, removing a
+  node and reading `name` raises `sanity_err_borrow_invalidated`, though `name` views only the path.
+- Lead: `addReturnFieldOrigins` in `SemaEscape.cpp` keeps the origin of each field for a returned variable
+  only. For a literal the summary of the function merges the origins of all fields.
+- Impact: a correct program is rejected. `volume.nodes.swg` reads the name a second time to avoid it.
+- Next: record the origins of each field from `collectAggregateBorrows` on the returned literal, and use
+  them where a destructuring or a field access reads the result.
+- Done when: the second `splitPath` in the move of a node is gone and a sanity test covers the shape.

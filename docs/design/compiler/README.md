@@ -197,6 +197,13 @@ The lexer also differs in its results, where the C++ lexer has a defect:
 The formatter counts a tab as one level of indentation. With tabs and a `tab-width` other than
 `indent-width`, the C++ formatter indents a little more at each level.
 
+Two results of the vector types follow the language reference, where the C++ compiler has a defect:
+
+- `Swag.vecReduceAdd`, `vecReduceMin` and `vecReduceMax` on floats combine adjacent lanes first, then
+  their results. The C++ compiler combines each lane with the one half a vector away.
+- Unary minus on a float lane changes its sign, so `-(+0)` is `-0` as on a scalar. The C++ compiler
+  subtracts the lane from zero, which gives `+0`.
+
 The pages of the documentation were first made identical to those of `swc doc`, then corrected where
 the C++ generator has a defect:
 
@@ -233,14 +240,20 @@ The semantic layer differs on purpose in these cases:
 - A struct literal that a function returns is built in the place that receives it, also when the function
   is expanded in its caller. No `opPostMove` runs. `native/operators/fresh_aggregate_ownership.swg` counts
   the one that the C++ compiler runs, so it fails here.
-- The address of a parameter that is passed by value is not the address of the argument, even when the
-  function is expanded. `native/functions/value_borrow_injection.swg` compares the two, so it fails here.
 - A `const` method cannot write a field of its receiver, as the reference says. The C++ compiler accepts it.
 - `ref p` on a struct parameter gives a `*const`, and `func|ref p|` a capture that cannot be written. With
   `swc` the write goes to a copy of the argument, and the caller never sees it.
 - A function value that reads a variable around it without capturing it is refused. `swc` accepts it, and
   the program reads something else.
 - A function value without captures is a constant, also as the default value of a field.
+- A program has one `Swag.Context`, so one that starts a thread and uses it is refused. The fields that hold
+  the errors in flight, the panic stack and the identity of the thread storage are refused too: the errors of a
+  function are on its stack.
+- The `panic` hook of the context runs for `Swag.panic` only. A failed check stops the program at once.
+- `Swag.jit()` is true in what runs at compile time, and false in a program that the driver runs.
+- The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
+- The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc`
+  shows them in the descriptions of all of these, also when `Swag.AttrUsage` refuses them there.
 
 ## Defects not to repeat
 

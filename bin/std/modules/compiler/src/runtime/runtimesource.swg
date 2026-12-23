@@ -8,6 +8,11 @@ namespace System
 {
     func write(descriptor: s32, text: [*] const u8, count: u64)->s64;
     func exit(code: s32);
+    func open(path: [*] const u8, flags, mode: s32)->s64;
+    func read(descriptor: s32, buffer: u64, count: u64)->s64;
+    func close(descriptor: s32)->s64;
+    func map(address, size: u64, protection, flags, descriptor: s32, offset: u64)->s64;
+    func unmap(address, size: u64)->s64;
 }
 """
 
@@ -18,6 +23,55 @@ namespace System
 const NativeText = #raw """
 namespace Host
 {
+    // Private pages that can be read and written, without a file.
+    func __ReserveMemory(_: u64, size: u64)->u64
+    {
+        let address = System.map(0, size, 3, 0x22, -1, 0)
+        return address > 0 ? cast(u64, address) : 0
+    }
+
+    func __ReleaseMemory(_: u64, address, size: u64) { discard System.unmap(address, size) }
+
+    // Reads the arguments from the system, as a library has them too.
+    func __ReadArguments(_: u64, buffer, capacity: u64)->u64
+    {
+        const Path = "/proc/self/cmdline\0"
+
+        let file = System.open(Path.buffer, 0, 0)
+        if file < 0 { return 0 }
+        var rest:  [512] u8
+        var total: u64
+        while true
+        {
+            let isKept = total < capacity
+            let count  = System.read(cast(s32, file), isKept ? buffer + total : cast(u64, ref rest[0]), isKept ? capacity - total : 512)
+            if count == -4 { continue }
+            if count <= 0 { break }
+            total += cast(u64, count)
+        }
+
+        discard System.close(cast(s32, file))
+        return total
+    }
+
+    func __StopWithPanic(_: u64, text, count, file, fileCount: u64, line, column: u32)
+    {
+        if fileCount != 0
+        {
+            var buffer: [48] u8
+            var at = Text.append(buffer, 0, ":")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, line)), ":")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, column)), ": ")
+            Text.write(2, Swag.makeSlice(cast([*] const u8, file), fileCount), fileCount)
+            Text.write(2, buffer, at)
+        }
+
+        Text.writeString(2, "error: panic: ")
+        if count != 0 { Text.write(2, Swag.makeSlice(cast([*] const u8, text), count), count) }
+        Text.writeString(2, "\n")
+        System.exit(Stop.ExitCode)
+    }
+
     func PrintText(_: u64, text: [*] const u8, count: u64, _: u8)
     {
         Text.write(1, Swag.makeSlice(text, count), count)

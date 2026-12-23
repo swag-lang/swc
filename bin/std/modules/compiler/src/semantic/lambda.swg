@@ -504,7 +504,7 @@ func insideParens(tree: *const SyntaxTree, node: NodeId)->NodeId
 }
 
 // Returns the first node of an expression, whose nodes all follow each other.
-private func firstNode(tree: *const SyntaxTree, node: NodeId)->NodeId
+func firstNode(tree: *const SyntaxTree, node: NodeId)->NodeId
 {
     var result = node
     var children: Array!{NodeId}

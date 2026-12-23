@@ -44,7 +44,7 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
         else if mode == cast(u32, cast(u8, GlobalMode.Attributes))
         {
             let list = tree.child(child, Slot.CompilerGlobal.What)
-            traits.attributes = readAttributes(program, unit, list, .File, traits.attributes)
+            traits.attributes = readAttributes(program, unit, list, .File, traits.attributes, parent)
         }
         else if mode == cast(u32, cast(u8, GlobalMode.Using))
         {
@@ -108,7 +108,7 @@ func resolveAll(program: *Program)
 func flushPostponed(program: *Program)
 {
     // An instance that is asked for in the meantime adds its own statements to the others.
-    if program.isFlushing
+    if program.isFlushing or program.openStructs != 0 or program.postponed.isEmpty() and program.waitingUsings.isEmpty()
     {
         return
     }
@@ -142,8 +142,7 @@ func flushPostponed(program: *Program)
         if condition < program.postponed.count
         {
             condition += 1
-            let item = program.postponed[condition - 1]
-            applyStatement(program, item)
+            applyPostponed(program, condition - 1)
             continue
         }
 
@@ -166,18 +165,56 @@ func flushPostponed(program: *Program)
         }
 
         checked += 1
-        let item = program.postponed[checked - 1]
-        applyStatement(program, item)
+        applyPostponed(program, checked - 1)
     }
 
     program.postponed.clear()
     program.isFlushing = false
 }
 
+private func applyPostponed(program: *Program, index: u64)
+{
+    let item = program.postponed[index]
+    if item.state == .Waiting
+    {
+        program.postponed[index].state = .Running
+        applyStatement(program, item)
+        program.postponed[index].state = .Done
+    }
+}
+
+// Declares what a condition tells a struct to hold, and returns whether some of it cannot be known yet.
+//
+// A condition can ask whether the struct that holds this one can be copied, before its fields are all known.
+func applyConditions(program: *Program, owner: SymbolId)->bool
+{
+    var isOpen = false
+    var i      = 0_u64
+    while i < program.postponed.count
+    {
+        let item = program.postponed[i]
+        if item.parent == owner and item.state != .Done and isCondition(program, item)
+        {
+            if item.state == .Running or program.openStructs != 0
+            {
+                isOpen = true
+            }
+            else
+            {
+                applyPostponed(program, i)
+            }
+        }
+
+        i += 1
+    }
+
+    return isOpen
+}
+
 private func isCondition(program: *Program, item: Postponed)->bool
 {
     let kind = program.treeOf(item.unit).kindOf(item.node)
-    return kind == .CompilerIf or kind == .File
+    return kind == .CompilerIf or kind == .CompilerSwitch or kind == .File
 }
 
 // Applies the implementation blocks postponed from the place `first`, which only a library adds.
@@ -224,7 +261,7 @@ func declareUnique(program: *Program, symbol: Symbol)->SymbolId
     {
         let other     = deref ref program.symbols[known]
         let isVisible = other.unit == symbol.unit or not (other.isPrivate or symbol.isPrivate)
-        if isVisible and not (other.kind == .Function and symbol.kind == .Function)
+        if isVisible and not (other.kind == symbol.kind and (symbol.kind == .Function or symbol.kind == .Attribute))
         {
             let name = program.names.get(symbol.name)
             program.reportToken(symbol.unit, .SemaErrAlreadyDefined, symbol.token, {"tok", name})
@@ -256,6 +293,16 @@ func collectAll(program: *Program, unit: u32, parent: SymbolId, children: [..] c
 private func collect(program: *Program, unit: u32, parent: SymbolId, node, before: NodeId, traits: Traits)
 {
     let tree = program.treeOf(unit)
+    if program.library.isMerging and (tree.kindOf(node) == .EnumDecl or tree.kindOf(node) == .Impl)
+    {
+        // Every program has the types that the code of the compiler uses.
+        let token = tree.kindOf(node) == .EnumDecl ? tree.child(node, Slot.EnumDecl.Name) : NoToken
+        if token == NoToken or program.find(parent, program.nameOf(unit, token)) != 0
+        {
+            return
+        }
+    }
+
     var item = Symbol{parent: parent, unit: unit, node: node, isPrivate: traits.isPrivate, isPublic: traits.isPublic, attributes: traits.attributes}
     switch tree.kindOf(node)
     {
@@ -278,12 +325,18 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         let what   = tree.child(node, Slot.AttributeList.Body)
         let target = targetOf(program, unit, what)
         var inner  = traits
-        inner.attributes = readAttributes(program, unit, node, target, traits.attributes)
+        inner.attributes = readAttributes(program, unit, node, target, traits.attributes, parent)
         collect(program, unit, parent, what, before, inner)
 
-    case .StructDecl:
+    case .StructDecl, .UnionDecl:
         item.token = tree.child(node, Slot.StructDecl.Name)
         item.name  = program.nameOf(unit, item.token)
+        if program.units[unit].isOwn and program.find(parent, item.name) != 0
+        {
+            // Every program has a few types of the runtime before it needs their source.
+            return
+        }
+
         if tree.child(node, Slot.StructDecl.GenericParams) != 0
         {
             item.kind  = .Generic
@@ -301,7 +354,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
 
         item.kind = .Struct
         let id = declareUnique(program, item)
-        program.symbols[id].type = program.types.addStruct(item.name, id)
+        program.symbols[id].type = addStructType(program, item.name, id)
         collectBody(program, id, traits)
 
     case .EnumDecl:
@@ -323,6 +376,22 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     case .FunctionDecl:
         collectFunction(program, item, before, traits)
 
+    case .AttrDecl:
+        item.kind  = .Attribute
+        item.state = .Done
+        item.token = tree.child(node, Slot.AttrDecl.Name)
+        item.name  = program.nameOf(unit, item.token)
+        item.index = addFunction(program, {
+            kind: .Attribute,
+            isLazy: true,
+            container: parent,
+            unit: unit,
+            node: node,
+            before: before,
+            attributes: item.attributes})
+        let id = declareUnique(program, item)
+        program.function(item.index).symbol = id
+
     case .SingleVarDecl:
         collectVariable(program, item, tree.child(node, Slot.SingleVarDecl.Name))
 
@@ -338,14 +407,11 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     case .CompilerFunc, .CompilerShortFunc:
         collectEntry(program, item, before)
 
-    case .Impl, .CompilerIf, .CompilerDiagnostic:
+    case .Impl, .CompilerIf, .CompilerSwitch, .CompilerDiagnostic:
         program.postponed.add({unit, parent, node, before, traits})
 
     case .UsingDecl:
         program.waitingUsings.add({unit, parent, node})
-
-    case .UnionDecl:
-        program.report(unit, .SemaErrNotSupported, node, {"what", "a union"})
 
     case .InterfaceDecl:
         collectInterface(program, item, before, traits)
@@ -366,12 +432,36 @@ private func readAccess(program: *Program, unit: u32, node: NodeId, traits: *Tra
     }
 }
 
+// Adds the type of the struct or of the union that a symbol declares.
+func addStructType(program: *Program, name: NameId, id: SymbolId)->TypeId
+{
+    let type   = program.types.addStruct(name, id)
+    let symbol = ref program.symbols[id]
+    if program.treeOf(symbol.unit).kindOf(symbol.node) != .StructDecl
+    {
+        program.types.records[type].flags |= .Union
+    }
+
+    return type
+}
+
+// Returns the block that holds the members of a struct or of a union, or zero.
+func membersOf(tree: *const SyntaxTree, node: NodeId)->NodeId
+{
+    switch tree.kindOf(node)
+    {
+    case .UnionDecl: return tree.child(node, Slot.UnionDecl.Body)
+    case .AnonymousUnionDecl: return tree.child(node, Slot.AnonymousUnionDecl.Body)
+    default:         return tree.child(node, Slot.StructDecl.Body)
+    }
+}
+
 // Collects what a struct declares besides its fields.
 func collectBody(program: *Program, id: SymbolId, traits: Traits)
 {
     let symbol  = deref ref program.symbols[id]
     let tree    = program.treeOf(symbol.unit)
-    let content = tree.child(symbol.node, Slot.StructDecl.Body)
+    let content = membersOf(tree, symbol.node)
     if content != 0
     {
         let inner = Traits{traits.isPublic, traits.isPrivate, {flags: traits.attributes.flags & (AttributeFlags.StrictFloat | .Native), checks: traits.attributes.checks, warnings: traits.attributes.warnings}, traits.isLazy}
@@ -386,7 +476,8 @@ private func collectMembers(program: *Program, unit: u32, parent: SymbolId, chil
     {
         switch tree.kindOf(child)
         {
-        case .StructDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .CompilerDiagnostic:
+        case .StructDecl, .UnionDecl, .EnumDecl, .AliasDecl,
+             .InterfaceDecl, .AttrDecl, .CompilerDiagnostic:
             collect(program, unit, parent, child, before, traits)
 
         case .SingleVarDecl, .MultiVarDecl:
@@ -421,13 +512,16 @@ private func collectMembers(program: *Program, unit: u32, parent: SymbolId, chil
 private func isNested(program: *Program, unit: u32, node: NodeId)->bool
 {
     let tree = program.treeOf(unit)
-    if tree.kindOf(node) == .CompilerDiagnostic or tree.kindOf(node) == .InterfaceDecl
+    if tree.kindOf(node) == .CompilerDiagnostic or
+       tree.kindOf(node) == .InterfaceDecl or
+       tree.kindOf(node) == .AttrDecl
     {
         return true
     }
 
     let isField = tree.kindOf(node) == .AttributeList or
                   tree.kindOf(node) == .StructDecl or
+                  tree.kindOf(node) == .UnionDecl or
                   tree.kindOf(node) == .EnumDecl or
                   tree.kindOf(node) == .AliasDecl or
                   tree.kindOf(node) == .SingleVarDecl or
@@ -448,7 +542,7 @@ private func targetOf(program: *Program, unit: u32, node: NodeId)->AttributeTarg
     case .AccessModifier:
         return targetOf(program, unit, tree.child(node, Slot.AccessModifier.What))
 
-    case .StructDecl:
+    case .StructDecl, .UnionDecl:
         return .Struct
 
     case .EnumDecl:
@@ -467,7 +561,7 @@ private func targetOf(program: *Program, unit: u32, node: NodeId)->AttributeTarg
         let list = tree.childList(node, Slot.VarDeclList.Children)
         return list.count == 0 ? .Global : targetOf(program, unit, list[0])
 
-    case .TopLevelBlock, .CompilerIf, .Impl, .NamespaceDecl:
+    case .TopLevelBlock, .CompilerIf, .CompilerSwitch, .Impl, .NamespaceDecl:
         return .List
 
     default:
@@ -479,11 +573,6 @@ private func collectVariable(program: *Program, item: Symbol, token: TokenId)
 {
     let node  = program.treeOf(item.unit).node(item.node)
     var added = item
-    if node.modifiers & NodeModifier.StoreTls != 0
-    {
-        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "this storage"})
-    }
-
     added.kind  = node.flags & NodeFlag.VarConst != 0 ? .Constant : .Global
     added.token = token
     added.name  = program.nameOf(item.unit, token)
@@ -499,7 +588,10 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
         added.target = cast(u32, program.module.hosts.count)
         program.module.hosts.add(IrHostFunction{})
     }
-    else if info.kind == .Foreign or info.kind == .Prototype or (info.isLazy and info.kind == .Normal)
+    else if info.kind == .Foreign or
+            info.kind == .Prototype or
+            info.kind == .Attribute or
+            (info.isLazy and (info.kind == .Normal or info.kind == .Fields))
     {
         // Its first call gives it one, or its calls give one to each list of argument types.
         added.target = NoValue
@@ -766,8 +858,14 @@ private func applyStatement(program: *Program, item: Postponed)
     }
 
     var branch = item.node
-    while tree.kindOf(branch) == .CompilerIf
+    while tree.kindOf(branch) == .CompilerIf or tree.kindOf(branch) == .CompilerSwitch
     {
+        if tree.kindOf(branch) == .CompilerSwitch
+        {
+            branch = chooseSection(ref body, branch)
+            continue
+        }
+
         let chosen = evaluateStaticCondition(ref body, tree.child(branch, Slot.CompilerIf.Condition))
         branch = tree.child(branch, chosen ? Slot.CompilerIf.Then : Slot.CompilerIf.Else)
     }
@@ -1042,8 +1140,10 @@ private func resolveVariable(program: *Program, id: SymbolId)
         writeDefault(ref body, type, offset, symbol.token)
     }
 
+    let isShared = tree.node(symbol.node).modifiers & NodeModifier.StoreTls == 0
+    let key      = isShared ? 0_u64 : reserveThreadLocal(program, symbol, type)
     program.symbols[id].type  = type
-    program.symbols[id].value = {kind: .Place, flags: .Mutable, type: type, bits: offset}
+    program.symbols[id].value = {kind: .Place, flags: .Mutable, type: type, bits: offset, count: key}
 }
 
 // Lays out a declared type, whose size is needed.
@@ -1084,19 +1184,35 @@ private func resolveStruct(program: *Program, index: u32)
     }
 
     program.types.structs[index].state = .Running
+    layoutStruct(program, index)
+    flushPostponed(program)
+}
+
+private func layoutStruct(program: *Program, index: u32)
+{
+    let layout = deref ref program.types.structs[index]
+    let symbol = deref ref program.symbols[layout.symbol]
+    program.openStructs += 1
+    defer program.openStructs -= 1
     let outer = enterDeclaration(program, layout.symbol)
     defer leaveDeclaration(program, outer)
     let tree = program.treeOf(symbol.unit)
-    let list = tree.child(symbol.node, Slot.StructDecl.Body)
+    let list = membersOf(tree, symbol.node)
+    let kind = tree.kindOf(symbol.node)
     var body = Body.forConstants(program, symbol.unit, layout.symbol)
     body.checks   = symbol.attributes.checks
     body.isNative = cast(bool, symbol.attributes.flags & .Native)
 
     // The types of the fields can lay out other structs, so the fields are gathered on the side.
     var fields: Array!{Field}
-    if list != 0
+    var cases:  Array!{u32}
+    let tagNode = kind == .UnionDecl ? tree.child(symbol.node, Slot.UnionDecl.Tag) :
+                  kind == .AnonymousUnionDecl ? tree.child(symbol.node, Slot.AnonymousUnionDecl.Tag) : 0_u32
+    let tag = tagNode != 0 ? resolveTag(ref body, tagNode) : Native.Invalid
+    if list != 0 and (tagNode == 0 or tag != Native.Invalid)
     {
         collectFields(ref body, tree.childList(list, Slot.AggregateBody.Children), ref fields, {})
+        resolveCases(ref body, ref fields, tag, ref cases)
     }
 
     with program.types.structs[index]
@@ -1106,18 +1222,44 @@ private func resolveStruct(program: *Program, index: u32)
         .align      = symbol.attributes.align
         .pack       = symbol.attributes.pack
         .isDynamic  = symbol.attributes.flags & .DynCast != .Zero
+        .tag        = tag
+        .firstCase  = cast(u32, program.types.cases.count)
     }
 
     program.types.fields.add(fields.toSlice())
+    program.types.cases.add(cases.toSlice())
     program.types.computeLayout(index)
     if program.types.structs[index].state == .Running
     {
         program.types.structs[index].state = .Done
     }
 
+    if kind != .StructDecl and tag == Native.Invalid
+    {
+        // Nothing tells which field it holds, so none can end with it.
+        for ref field in fields where field.type != Native.Invalid and lifetimeOf(program, field.type) != .Zero
+        {
+            program.reportToken(symbol.unit, .SemaErrNotSupported, field.token, {"what", "a union whose fields have a lifetime"})
+            program.types.structs[index].state = .Failed
+            return
+        }
+    }
+
     program.types.structs[index].isUnset = true
-    buildDefault(ref body, index)
+    if tag != Native.Invalid
+    {
+        buildCaseDefaults(ref body, index)
+    }
+    else
+    {
+        buildDefault(ref body, index)
+    }
+
     program.types.structs[index].isUnset = false
+    if program.types.structs[index].state == .Done and not (program.types.get(layout.type).flags & .Generic)
+    {
+        addOperators(program, layout.type, layout.symbol)
+    }
 }
 
 // Returns whether a value of `type` holds a struct whose size is being computed.
@@ -1189,7 +1331,7 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             field.isLate  = tree.node(child).modifiers & NodeModifier.StoreLate != 0
             if tree.node(child).modifiers & NodeModifier.StoreTls != 0
             {
-                discard body.unsupported(child, "this storage")
+                rejectThreadLocal(body, child)
             }
 
             if field.type != Native.Invalid and program.types.get(field.type).count == OpenCount
@@ -1227,6 +1369,18 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
                 }
             }
 
+        case .TaggedUnionCase:
+            let member = tree.child(child, Slot.TaggedUnionCase.Member)
+            if tree.kindOf(member) != .SingleVarDecl
+            {
+                body.report(.SemaErrTaggedCaseOneMember, member != 0 ? member : child)
+                continue
+            }
+
+            var next = model
+            next.labels = child
+            collectFields(body, [member], fields, next)
+
         case .VarDeclList:
             collectFields(body, tree.listOf(child, 0), fields, model)
 
@@ -1250,9 +1404,10 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
         case .AttributeList:
             var next = model
             let what = tree.child(child, Slot.AttributeList.Body)
-            let base = Attributes{checks: body.checks, align: model.align, warnings: body.warnings}
-            let read = readAttributes(program, body.unit, child, .Field, base)
+            let base = Attributes{checks: body.checks, align: model.align, warnings: body.warnings, uses: model.uses}
+            let read = readAttributes(program, body.unit, child, .Field, base, body.parent)
             next.align  = read.align
+            next.uses   = read.uses
             next.shares = sharedField(body, fields, child, read.shares)
             collectFields(body, [what], fields, next)
 
@@ -1300,10 +1455,18 @@ private func buildDefault(body: *Body, index: u32)
         }
 
         let value = requireKnown(body, evaluateInitial(body, field.init, field.type, field.name), field.init)
-        if not value.isError()
+        if value.isError()
         {
-            body.storeData(offset + field.offset, value)
+            continue
         }
+
+        if record.flags & .Union and not program.forgetAddresses(offset + field.offset, body.sizeOf(field.type))
+        {
+            discard body.unsupported(field.init, "a constant that replaces a part of an address")
+            continue
+        }
+
+        body.storeData(offset + field.offset, value)
     }
 
     if layout.isDynamic
@@ -1448,13 +1611,21 @@ private func resolveEnum(program: *Program, index: u32)
     program.types.enums[index].firstMember = cast(u32, program.types.members.count)
     for child in children
     {
-        if tree.kindOf(child) != .EnumValue
+        var item  = child
+        var given = Attributes{checks: body.checks, warnings: body.warnings}
+        while tree.kindOf(item) == .AttributeList
         {
-            discard body.unsupported(child, "this enum member")
+            given = readAttributes(program, symbol.unit, item, .EnumValue, given, symbol.parent)
+            item  = tree.child(item, Slot.AttributeList.Body)
+        }
+
+        if tree.kindOf(item) != .EnumValue
+        {
+            discard body.unsupported(item, "this enum member")
             continue
         }
 
-        let init = tree.child(child, Slot.EnumValue.Init)
+        let init = tree.child(item, Slot.EnumValue.Init)
         if init != 0
         {
             var value = evaluate(ref body, init, underlying)
@@ -1467,13 +1638,13 @@ private func resolveEnum(program: *Program, index: u32)
             next = requireKnown(ref body, convert(ref body, value, underlying, init, {role: .Initial}), init)
         }
 
-        var member = EnumMember{token: tree.node(child).token, bits: next.bits}
-        member.name = body.nameOf(child)
+        var member = EnumMember{token: tree.node(item).token, bits: next.bits, uses: given.uses}
+        member.name = body.nameOf(item)
         for i in program.types.enums[index].firstMember until cast(u32, program.types.members.count)
         {
             if program.types.members[i].bits == member.bits and symbol.attributes.flags & .Distinct != .Zero
             {
-                discard body.unsupported(child, "an enum value equal to another one with 'Swag.NoDuplicate'")
+                discard body.unsupported(item, "an enum value equal to another one with 'Swag.NoDuplicate'")
             }
 
             if program.types.members[i].name == member.name
@@ -1485,7 +1656,7 @@ private func resolveEnum(program: *Program, index: u32)
 
         program.types.members.add(member)
         program.types.enums[index].memberCount += 1
-        next = nextEnumValue(ref body, next, layout.isFlags, child, underlying)
+        next = nextEnumValue(ref body, next, layout.isFlags, item, underlying)
     }
 
     if program.types.enums[index].state == .Running
@@ -1535,7 +1706,8 @@ func resolveSignature(program: *Program, index: u32)
     program.expansion = expansionAround(program, info)
     let hadErrors = program.errors
     let tree      = program.treeOf(info.unit)
-    let flags     = tree.node(info.node).flags
+    let isPlain   = info.kind != .Attribute
+    let flags     = isPlain ? tree.node(info.node).flags : 0
     var body      = Body.forConstants(program, info.unit, info.container)
     body.receiver  = info.receiver
     body.isPattern = info.generic != 0
@@ -1549,11 +1721,13 @@ func resolveSignature(program: *Program, index: u32)
         params.add(Parameter{name: name, token: NoToken, type: type, isMe: true})
     }
 
-    let list = tree.child(info.node, Slot.FunctionDecl.Params)
+    let list = isPlain ? tree.child(info.node, Slot.FunctionDecl.Params) : tree.child(info.node, Slot.AttrDecl.Params)
     if list != 0
     {
         collectParams(ref body, tree.listOf(list, 0), ref params)
-        for ref param, i in params where param.isVariadic and i + 1 != params.count
+        for ref param, i in params where param.isVariadic and
+                                         i + 1 != params.count and
+                                         (isPlain or not (program.types.get(param.type).flags & .Open))
         {
             let name = program.names.get(param.name)
             program.reportToken(info.unit, .SemaErrVariadicNotLast, param.token, {"sym", name}, {"value", program.names.get(params[i + 1].name)})
@@ -1561,7 +1735,7 @@ func resolveSignature(program: *Program, index: u32)
         }
     }
 
-    let resultNode = tree.child(info.node, Slot.FunctionDecl.ReturnType)
+    let resultNode = isPlain ? tree.child(info.node, Slot.FunctionDecl.ReturnType) : 0_u32
     let isInferred = resultNode == 0 and flags & NodeFlag.FuncShort != 0
     var result     = Native.Void
     if resultNode != 0 and not body.isPattern
@@ -1587,6 +1761,10 @@ func resolveSignature(program: *Program, index: u32)
     {
         describeHost(program, index)
     }
+    else if info.kind == .Attribute
+    {
+        checkAttributeParams(program, index)
+    }
 
     if info.generic == 0 and info.bindings == 0 and not info.hasConstraints
     {
@@ -1596,6 +1774,7 @@ func resolveSignature(program: *Program, index: u32)
     checkLifetimeFunction(program, index)
     checkImplMethod(program, index)
     checkSpecialFunction(program, index)
+    checkForeignVectors(program, index)
 }
 
 private func receiverType(program: *Program, type: TypeId, isConst: bool)->TypeId
@@ -1695,6 +1874,16 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
                 param.token = token
                 param.name  = parameterName(body, token)
                 params.add(param)
+            }
+
+        case .AttributeList:
+            let from = params.count
+            let base = Attributes{checks: body.checks, warnings: body.warnings}
+            let read = readAttributes(program, body.unit, child, .Parameter, base, body.parent)
+            collectParams(body, [tree.child(child, Slot.AttributeList.Body)], params)
+            for i in from until params.count
+            {
+                params[i].uses = read.uses
             }
 
         case .VarDeclList:

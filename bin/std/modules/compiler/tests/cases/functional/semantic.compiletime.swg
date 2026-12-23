@@ -185,7 +185,7 @@
            const A = f()
            #main { Swag.print(A) }"""
     let expected =
-        """4:11 sema_err_compiler_error: compile-time error: it does not end after 100 million instructions
+        """4:11 sema_err_compiler_error: compile-time error: it does not end after 500 million instructions
            1:17 sema_note_not_constant: this subexpression is not a compile-time constant"""
     expectMessages(source, expected)
 }

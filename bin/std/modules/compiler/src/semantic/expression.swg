@@ -137,8 +137,9 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     case .IsTypeExpr:
         return evaluateIs(body, node)
 
-    case .BuiltinType, .NamedType, .QualifiedType, .ValuePointerType, .BlockPointerType,
-         .SliceType, .ArrayType, .TupleType, .LambdaType, .CompilerTypeExpr, .AnonymousStructDecl:
+    case .BuiltinType, .NamedType, .QualifiedType, .ValuePointerType,
+         .BlockPointerType, .SliceType, .ArrayType, .TupleType, .LambdaType,
+         .CompilerTypeExpr, .AnonymousStructDecl, .AnonymousUnionDecl:
         return evaluateTypeName(body, node)
 
     default:
@@ -290,6 +291,27 @@ func evaluateSuffix(body: *Body, node: NodeId, isNegative: bool)->Operand
 // ------------------------------------------------------------------------------------------------
 // Names
 
+// Makes a bare name reach the members of the enum that a declaration asks for, directly or as the
+// element of an array, and returns what was open before.
+//
+// Only a name that nothing else has can reach them.
+func openEnum(body: *Body, type: TypeId)->TypeId
+{
+    let previous = body.bareEnum
+    var item     = type
+    while body.kindOf(item) == .Array
+    {
+        item = body.typeOf(item).element
+    }
+
+    if body.kindOf(item) == .Enum
+    {
+        body.bareEnum = item
+    }
+
+    return previous
+}
+
 private func evaluateName(body: *Body, node: NodeId)->Operand
 {
     let name  = body.nameOf(node)
@@ -333,6 +355,16 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
     }
 
     let outside = evaluateOutside(body, node)
+    if outside.kind == .Nothing and body.bareEnum != Native.Invalid
+    {
+        completeType(body.program, body.bareEnum)
+        let value = enumValue(body.program, body.bareEnum, name)
+        if value.kind != .Nothing
+        {
+            return value
+        }
+    }
+
     return outside.kind != .Nothing
            ? outside
            : body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
@@ -390,7 +422,8 @@ func findVisible(program: *const Program, unit: u32, parent: SymbolId, name: Nam
     while item != 0
     {
         let symbol = ref program.symbols[item]
-        if symbol.unit == unit and symbol.isPrivate and symbol.kind != .Function
+        let isOwn  = symbol.unit == unit and symbol.isPrivate
+        if isOwn and (symbol.kind != .Function or result != 0 and program.symbols[result].kind != .Function)
         {
             return item
         }
@@ -428,6 +461,9 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
     case .Alias where symbol.value.first != 0:
         return symbolOperand(body, symbol.value.first, node)
 
+    case .Attribute:
+        return Operand.typeName(attributeType(body.program, id))
+
     case .Struct, .Enum, .Interface, .Alias:
         return symbol.type == Native.Invalid ? Operand.error() : Operand.typeName(symbol.type)
 
@@ -446,6 +482,11 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
         }
 
         body.locate(node)
+        if symbol.value.count != 0
+        {
+            return threadLocalPlace(body, symbol.value, node)
+        }
+
         let address = body.builder.compute(.GlobalAddress, .I64, imm: symbol.value.bits)
         return Operand.place(symbol.value.type, address, flags: symbol.value.flags)
 
@@ -707,14 +748,6 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
     }
 
     let kind = body.kindOf(subject.type)
-    if text == "attributes" and
-       kind == .Struct and
-       isInfoStruct(program, subject.type) and
-       not program.units[body.unit].isOwn
-    {
-        return body.unsupported(node, "the attributes of a type")
-    }
-
     if kind == .Interface
     {
         return memberOfInterface(body, subject, node, access != 0 ? access : node)
@@ -799,18 +832,22 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
     let layout  = deref program.types.structOf(subject.type)
     let text    = program.names.get(name)
     let isTuple = body.typeOf(subject.type).flags & .Tuple
+    let own     = directField(program, layout, name)
     for i in layout.fieldCount
     {
         let field = deref ref program.types.fields[layout.firstField + i]
         let isIt  = isTuple ? Format.toString("item%", i) == text : field.name == name
         if not isIt
         {
-            if not field.isUsing
+            // The own field of a struct hides the ones that it borrows.
+            if not field.isUsing or own
             {
                 continue
             }
 
-            let inner = followPointer(body, readLate(body, placeOfField(body, subject, ref field), 0), node)
+            var part = readLate(body, placeOfField(body, subject, ref field), 0)
+            part.path = subject.path == 0 ? 0 : findPath(body, subject.path, field.name)
+            let inner = followPointer(body, part, node)
             let kind  = inner.isError() ? TypeKind.Invalid : body.kindOf(inner.type)
             if kind == .Struct or kind == .Record
             {
@@ -835,7 +872,18 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             return body.reject(.SemaErrFieldInternal, node, {"sym", text}, {"type", program.typeName(subject.type)})
         }
 
+        if isForgotten(program, layout, text)
+        {
+            return body.unsupported(node, "this field of the context")
+        }
+
+        if layout.tag != Native.Invalid and not requireCase(body, subject, ref layout, i, node)
+        {
+            return Operand.error()
+        }
+
         var result = placeOfField(body, subject, ref field)
+        result.flags |= field.isUsing ? .Lending : .Zero
         if field.isReadOnly and not isOwner
         {
             result.flags &= ~OperandFlags.Mutable
@@ -848,6 +896,20 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
     return Operand.nothing()
 }
 
+// Returns whether a struct has a field of its own with that name.
+private func directField(program: *const Program, layout: StructLayout, name: NameId)->bool
+{
+    for i in layout.fieldCount
+    {
+        if program.types.fields[layout.firstField + i].name == name
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
 // Returns `part`, a constant read from a larger one, which stays named when the whole is.
 private func partOf(whole, part: Operand)->Operand
 {
@@ -858,6 +920,13 @@ private func partOf(whole, part: Operand)->Operand
     }
 
     return result
+}
+
+// Returns whether a number would be read where the module data holds an address.
+private func readsAddress(body: *Body, type: TypeId, offset: u64)->bool
+{
+    let kind = body.program.types.storageKind(type)
+    return TypeTable.isNumeric(kind) and body.program.relocationAt(offset & ~7_u64) != null
 }
 
 // Returns the place, or the constant, of a field of `subject`.
@@ -873,12 +942,18 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
     let mark = field.isLate ? OperandFlags.Late : .Zero
     if subject.kind == .Data
     {
+        if body.typeOf(subject.type).flags & .Union and readsAddress(body, type, subject.bits + field.offset)
+        {
+            // Another field put there an address, which only the program knows.
+            return Operand.place(type, body.builder.compute(.GlobalAddress, .I64, imm: subject.bits), field.offset)
+        }
+
         var part = partOf(subject, body.loadData(type, subject.bits + field.offset))
         part.flags |= mark
         return part
     }
 
-    let flags = subject.flags & ~(OperandFlags.Checked | .Owned | .Moved | .Guarded)
+    let flags = subject.flags & ~(OperandFlags.Checked | .Owned | .Moved | .Guarded | .Lending)
     return Operand.place(type, subject.first, subject.bits + field.offset, flags | mark)
 }
 
@@ -973,6 +1048,11 @@ private func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Op
     let program = body.program
     let name    = body.tree().child(node, Slot.AutoMemberAccessExpr.Name)
     let id      = body.nameOf(name)
+    if isTagged(program, expected) and namesCase(program, expected, id)
+    {
+        return buildCase(body, node, expected, id, 0)
+    }
+
     if body.owner != Native.Invalid and enumValue(program, body.owner, id).kind != .Nothing
     {
         return enumValue(program, body.owner, id)
@@ -1329,17 +1409,18 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
         return body.reject(.SemaErrNullableIndex, body.tree().slot(node, 0), {"type", program.typeName(value.type)})
     }
 
-    // An enum indexes the arrays declared with it, and nothing else.
+    // An array declared with an enum refuses the values of another one.
     var position = index
     if record.kind == .Array and record.index != 0
     {
-        if program.types.plainOf(index.type) != record.index
+        let given = body.kindOf(index.type)
+        if given == .Enum and program.types.plainOf(index.type) != record.index
         {
             let wanted = program.typeName(record.index)
             return body.reject(.SemaErrIndexEnumMismatch, indexNode, {"requested-type", wanted}, {"type", program.typeName(index.type)})
         }
 
-        position.type = body.typeOf(record.index).element
+        position.type = given == .Enum ? body.typeOf(record.index).element : index.type
     }
 
     let offset = indexValue(body, position, indexNode)
@@ -1685,17 +1766,37 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
         return evaluateGuarded(body, node, expected)
     }
 
-    let value = evaluateValue(body, tree.child(node, Slot.ErrorManagementExpr.Value), expected)
-    if value.isError()
+    let operand = tree.child(node, Slot.ErrorManagementExpr.Value)
+    let outer   = body.asserted
+    body.asserted = {node: memberName(tree, operand)}
+    let value = evaluateValue(body, operand, expected)
+    let given = body.asserted
+    body.asserted = outer
+    if value.isError() or given.state == .Tested
     {
         return value
+    }
+
+    if given.state == .Proven
+    {
+        let word = body.program.tokenText(body.unit, tree.node(node).token)
+        return body.reject(.SemaErrTaggedCaseAlreadyProven, node, {"tok", word}, {"sym", body.program.names.get(body.nameOf(given.node))})
     }
 
     let record = body.typeOf(value.type)
     if not (record.flags & .Maybe) or value.flags & .Checked and record.kind != .Any
     {
-        let word = body.program.tokenText(body.unit, tree.node(node).token)
-        return body.reject(.SemaErrNotnullAlreadyProven, node, {"tok", word}, {"type", body.program.typeName(value.type)})
+        // The same code can need the word for other types, or at another call.
+        if body.expansion != 0 or body.program.instance != 0 or body.reproven.contains(value.path)
+        {
+            var result = value
+            result.type = provenType(body, value)
+            return result
+        }
+
+        let word  = body.program.tokenText(body.unit, tree.node(node).token)
+        let inner = tree.child(node, Slot.ErrorManagementExpr.Value)
+        return body.reject(.SemaErrNotnullAlreadyProven, inner, {"tok", word}, {"type", body.program.typeName(provenType(body, value))})
     }
 
     let result = body.program.types.withoutFlags(value.type, .Maybe)
@@ -1843,7 +1944,7 @@ func invert(body: *Body, value: Operand)->Operand
 //
 // Either arm is copied there when its type can be, so that the result does not depend on which one
 // builds its value. The arm then ends its own. A choice inside another one already holds a copy, and
-// `#move` in one arm, or an arm that is converted, asks for the values themselves.
+// `#move` in one arm, or an arm that is converted, asks for the values themselves. `#copy` made the copy.
 private func giveArm(body: *Body, target, value: Operand, node: NodeId, isTaken: bool)
 {
     let flags = lifetimeOf(body.program, target.type)
@@ -1855,7 +1956,8 @@ private func giveArm(body: *Body, target, value: Operand, node: NodeId, isTaken:
         inner = tree.slot(inner, 0)
     }
 
-    let isCopied = not isTaken and tree.kindOf(inner) != .ConditionalExpr
+    let isCopy   = tree.kindOf(inner) == .UnaryExpr and body.operatorOf(inner) == .ModifierCopy
+    let isCopied = not isTaken and not isCopy and tree.kindOf(inner) != .ConditionalExpr
     if isCopied and flags & .PostCopy and not (flags & .Unique)
     {
         item.flags &= ~OperandFlags.Owned
@@ -2200,6 +2302,12 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     }
 
     completeType(program, value.type)
+    if word != .CompilerTypeOf and isIncomplete(program, value.type)
+    {
+        // One of its fields was refused where it is declared.
+        return Operand.error()
+    }
+
     let record = body.typeOf(value.type)
     switch word
     {
@@ -2214,6 +2322,34 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
         // Its members are those of its description.
         return {kind: .Type, type: value.type, first: 1}
     }
+}
+
+// Returns whether a type holds a field whose type was refused, so that its size is not known.
+private func isIncomplete(program: *Program, type: TypeId)->bool
+{
+    var held = type
+    while program.types.get(held).kind == .Array
+    {
+        held = program.types.get(held).element
+    }
+
+    let kind = program.types.get(held).kind
+    if kind != .Struct and kind != .Record
+    {
+        return false
+    }
+
+    let layout = deref program.types.structOf(held)
+    for i in layout.fieldCount
+    {
+        let field = program.types.fields[layout.firstField + i].type
+        if field == Native.Invalid or isIncomplete(program, field)
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Tells whether the program has a tag. The only one known here is the order of bytes.
@@ -2245,7 +2381,67 @@ private func isDefined(body: *Body, node: NodeId)->Operand
         return Operand.boolean(local != 0 or found.symbol != 0 or found.owner != Native.Invalid)
     }
 
-    return body.unsupported(node, "'#defined' for this expression")
+    if tree.kindOf(node) != .MemberAccessExpr
+    {
+        return body.unsupported(node, "'#defined' for this expression")
+    }
+
+    // What is before the dot is only looked at.
+    let left  = tree.child(node, Slot.MemberAccessExpr.Left)
+    let owner = lookQuietly(body, left)
+    if owner.isError()
+    {
+        return Operand.boolean(false)
+    }
+
+    let name = body.nameOf(tree.child(node, Slot.MemberAccessExpr.Name))
+    completeType(body.program, owner.type)
+    return Operand.boolean(hasMember(body, owner, name) or not lookQuietly(body, node).isError())
+}
+
+// Evaluates an expression without its code and without its errors.
+private func lookQuietly(body: *Body, node: NodeId)->Operand
+{
+    let mark        = body.builder.mark()
+    let ends        = body.defers.count
+    let wasConstant = body.isConstant
+    let wasLooking  = body.isLooking
+    let tried       = beginAttempt(body.program)
+    body.isConstant = false
+    body.isLooking  = true
+    let value = evaluate(body, node)
+    body.isConstant = wasConstant
+    body.isLooking  = wasLooking
+    body.builder.rewind(mark)
+    body.defers.resize(ends)
+    endAttempt(body.program, tried)
+    return value
+}
+
+// Returns the offset of a field that others lend in place plus one, or zero.
+private func lentOffset(body: *Body, type: TypeId, name: NameId)->u64
+{
+    let types = ref body.program.types
+    completeType(body.program, type)
+    let layout = deref types.structOf(type)
+    for i in layout.fieldCount
+    {
+        let field = deref ref types.fields[layout.firstField + i]
+        if field.name == name
+        {
+            return field.offset + 1
+        }
+
+        let kind  = types.kindOf(field.type)
+        let isIn  = field.isUsing and (kind == .Struct or kind == .Record)
+        let inner = isIn ? lentOffset(body, field.type, name) : 0_u64
+        if inner != 0
+        {
+            return field.offset + inner
+        }
+    }
+
+    return 0
 }
 
 private func offsetOf(body: *Body, node: NodeId)->Operand
@@ -2276,6 +2472,12 @@ private func offsetOf(body: *Body, node: NodeId)->Operand
     let name  = tree.child(node, Slot.MemberAccessExpr.Name)
     let types = ref body.program.types
     let index = findField(types, deref types.structOf(owner.type), body.nameOf(name))
+    let lent  = index == NoValue ? lentOffset(body, owner.type, body.nameOf(name)) : 0_u64
+    if lent != 0
+    {
+        return Operand.constant(Native.U64, lent - 1)
+    }
+
     return index == NoValue
            ? body.reject(.SemaErrInvalidOffsetof, node)
            : Operand.constant(Native.U64, types.fields[index].offset)

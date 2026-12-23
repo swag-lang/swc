@@ -42,6 +42,7 @@ const ReadOnlyKey = 1_u64 << 32
 const InfoText = """
 namespace Swag
 {
+    attr Using(what: typeinfo...)
     func infoOf(value: maybe const any)->maybe typeinfo
     {
         if value == null { return null }
@@ -190,7 +191,7 @@ private struct InfoShape
 private func shapeOf(types: *const TypeTable, type: TypeId)->InfoShape
 {
     let record = types.get(type)
-    if record.strict != 0
+    if record.strict != 0 and not (record.flags & .Attribute)
     {
         return {.Alias, #sizeof(Swag.TypeInfoAlias), "TypeInfoAlias"}
     }
@@ -401,11 +402,31 @@ func completeInfos(program: *Program)
         }
         else
         {
+            settleLifetime(program, key)
             completeInfo(program, key)
         }
     }
 
     table.isBusy = false
+}
+
+// Applies the conditions that the lifetime of a type depends on, before its description is written.
+//
+// They can read other descriptions, and this one too: until they agree, it tells that a value can be copied.
+private func settleLifetime(program: *Program, key: u64)
+{
+    let type = cast #wrap (u32, key)
+    if key >= ReadOnlyKey or
+       not TypeTable.isAggregate(program.types.kindOf(type)) or
+       program.postponed.isEmpty()
+    {
+        return
+    }
+
+    program.writeData(describe(program, type) + #offsetof(Swag.TypeInfo.flags), 4, cast(u32, Swag.TypeInfoFlags.CanCopy))
+    program.infos.isBusy = false
+    discard lifetimeOf(program, type)
+    program.infos.isBusy = true
 }
 
 // Completes the descriptions that waited for the fields of their type, once every type is known. Returns
@@ -460,7 +481,7 @@ private func completeInfo(program: *Program, key: u64)
     let isInfo    = isInfoPointer(program, type)
     var flags     = Swag.TypeInfoFlags.CanCopy
     let isPointer = record.kind == .Pointer or record.kind == .BlockPointer
-    let isStrict  = record.strict != 0
+    let isStrict  = record.strict != 0 and not (record.flags & .Attribute)
     flags |= record.flags & .Generic ? .Generic : .Zero
     flags |= record.flags & .Const and not isInfo ? .Const : .Zero
     flags |= record.flags & .Maybe ? .Nullable : .Zero
@@ -609,7 +630,8 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
     let types  = ref program.types
     let layout = deref types.structOf(type)
     writeText(program, offset + #offsetof(Swag.TypeInfoStruct.structName), name)
-    let flags    = layout.symbol != 0 ? program.symbols[layout.symbol].attributes.flags : AttributeFlags.Zero
+    let flags = layout.symbol != 0 ? program.symbols[layout.symbol].attributes.flags : AttributeFlags.Zero
+    writeUses(program, offset + #offsetof(Swag.TypeInfoStruct.attributes), layout.symbol != 0 ? program.symbols[layout.symbol].attributes.uses : 0)
     let instance = layout.symbol != 0 and program.symbols[layout.symbol].kind == .Struct ? program.symbols[layout.symbol].index : 0_u32
     if instance != 0
     {
@@ -621,7 +643,10 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
         writeMethods(program, offset, layout.symbol)
     }
 
-    if layout.symbol != 0 and not (types.get(type).flags & .Generic) and not needsDefault(program, type)
+    if layout.symbol != 0 and
+       not (types.get(type).flags & .Generic) and
+       not needsDefault(program, type) and
+       not (types.get(type).flags & .Union and layout.defaultValue == NoValue)
     {
         // It takes the address of the value to set.
         let index = addFunction(program, {kind: .Preset, signatureState: .Done, container: RootSymbol, receiver: type})
@@ -646,7 +671,7 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
     for i in layout.fieldCount
     {
         let field = ref types.fields[layout.firstField + i]
-        let isIn  = not isPublic or field.isPublic
+        let isIn  = not isPublic or field.isPublic or field.isUsing
         lent += field.isUsing and isIn ? 1 : 0
         all  += isIn ? 1 : 0
     }
@@ -658,7 +683,7 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
     for i in layout.fieldCount
     {
         let field = deref ref types.fields[layout.firstField + i]
-        if isPublic and not field.isPublic
+        if isPublic and not field.isPublic and not field.isUsing
         {
             continue
         }
@@ -698,6 +723,9 @@ private const TypeReference = 4_u64
 private const NameLength    = 8_u64
 #assert(#offsetof(Swag.TypeField.offset) == NameLength + 4)
 
+// Place of its last field, which is private too.
+private const DetailsPlace = cast(u64, #sizeof(Swag.TypeField)) - 8
+
 private func writeField(program: *Program, offset: u64, field: *const Field, isBrief: bool, isOpenField = false)
 {
     let name = program.names.get(field.name)
@@ -719,6 +747,12 @@ private func writeField(program: *Program, offset: u64, field: *const Field, isB
     writeDistance(program, offset + TypeReference, describe(program, field.type))
     program.writeData(offset + #offsetof(Swag.TypeField.offset), 4, field.offset)
     program.writeData(offset + #offsetof(Swag.TypeField.flags), #sizeof(Swag.TypeValueFlags), cast(u64, cast(u32, flags)))
+    if field.uses != 0
+    {
+        let details = program.addData(#sizeof(Swag.TypeFieldDetails), 8)
+        writeUses(program, details + #offsetof(Swag.TypeFieldDetails.attributes), field.uses)
+        program.relocate(offset + DetailsPlace, details)
+    }
 }
 
 // Writes the declaration that an instance comes from, and its arguments.
@@ -802,6 +836,7 @@ private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
         program.writeData(place + #offsetof(Swag.TypeValue.crc), 4, checksumOf(name))
         program.relocate(place + #offsetof(Swag.TypeValue.pointedType), describe(program, types[j]))
         program.relocate(place + #offsetof(Swag.TypeValue.value), targetOf(program, index), true)
+        writeUses(program, place + #offsetof(Swag.TypeValue.attributes), program.function(index).attributes.uses)
     }
 }
 
@@ -813,6 +848,7 @@ private func writeEnum(program: *Program, offset: u64, type: TypeId)
     let size   = types.sizeOf(layout.underlying)
     var body   = Body.forConstants(program, 0, RootSymbol)
     let list   = reserveList(program, offset + #offsetof(Swag.TypeInfoEnum.values), layout.memberCount, Size)
+    writeUses(program, offset + #offsetof(Swag.TypeInfoEnum.attributes), program.symbols[layout.symbol].attributes.uses)
     if layout.underlying == Native.Invalid
     {
         return
@@ -829,6 +865,7 @@ private func writeEnum(program: *Program, offset: u64, type: TypeId)
         writeText(program, place + #offsetof(Swag.TypeEnumValue.name), name)
         program.relocate(place + #offsetof(Swag.TypeEnumValue.value), value)
         program.writeData(place + #offsetof(Swag.TypeEnumValue.crc), 4, checksumOf(name))
+        writeUses(program, place + #offsetof(Swag.TypeEnumValue.attributes), member.uses)
     }
 }
 
@@ -846,6 +883,16 @@ private func writeFunctionType(program: *Program, offset: u64, type: TypeId)
         }
 
         program.relocate(list + i * Size + #offsetof(Swag.TypeParameter.pointedType), describe(program, program.types.paramOf(type, i)))
+        if record.owner != 0
+        {
+            let info = program.function(record.owner - 1)
+            writeUses(program, list + i * Size + #offsetof(Swag.TypeParameter.attributes), program.params[info.firstParam + i].uses)
+        }
+    }
+
+    if record.owner != 0
+    {
+        writeUses(program, offset + #offsetof(Swag.TypeInfoFunc.attributes), program.function(record.owner - 1).attributes.uses)
     }
 
     if record.element != Native.Void
@@ -1005,12 +1052,6 @@ func memberOfInfo(body: *Body, type: TypeId, name, node: NodeId)->Operand
         return body.reject(.SemaErrCyclicDependency, node, {"sym", program.typeName(type)})
     }
 
-    // The attributes of a declaration are not in its description.
-    if program.names.get(body.nameOf(name)) == "attributes"
-    {
-        return body.unsupported(name, "the attributes of a type")
-    }
-
     // The kind is known before the type is complete.
     if isKind
     {
@@ -1097,7 +1138,7 @@ func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgum
     let isVariable = held.flags & (OperandFlags.Mutable | .Parameter) != .Zero and
                      held.flags & .Temporary == .Zero and
                      not isCopied
-    let info = describe(program, held.type, not isConst and not isArgument and not (isVariable and not held.isKnown()))
+    let info = describe(program, held.type, not isConst and not isArgument and held.isKnown())
     if held.isKnown() and not isCopied
     {
         let record = deref body.typeOf(held.type)
@@ -1178,7 +1219,7 @@ func boxWhole(body: *Body, value: Operand, node: NodeId)->Operand
 }
 
 // Evaluates `Swag.kindOf(value)`.
-func lowerKindOf(body: *Body, value: Operand, node: NodeId)->Operand
+func lowerKindOf(body: *Body, value: Operand, node, call: NodeId)->Operand
 {
     let program = body.program
     if value.isError()
@@ -1186,11 +1227,20 @@ func lowerKindOf(body: *Body, value: Operand, node: NodeId)->Operand
         return value
     }
 
+    if value.isValue() and isTaggedSubject(program, value.type)
+    {
+        let subject = followPointer(body, value, node)
+        if not subject.isError()
+        {
+            noteCase(body, call, pathOf(body, node), subject.type, NoValue)
+        }
+
+        return subject.isError() ? subject : tagOf(body, subject)
+    }
+
     if body.kindOf(value.type) == .Interface
     {
-        let isKnown = not program.types.allowsNull(value.type) or cast(bool, value.flags & .Checked)
-        let info    = infoPointer(program)
-        return Operand.value(isKnown ? info : program.types.withFlags(info, .Maybe), describeObject(body, value))
+        return Operand.value(infoPointer(program), describeObject(body, value))
     }
 
     if body.kindOf(value.type) != .Any
@@ -1204,9 +1254,8 @@ func lowerKindOf(body: *Body, value: Operand, node: NodeId)->Operand
         return Operand.data(type, describe(program, boxedType(program, value)))
     }
 
-    var result     = callLibrary(body, "infoOf", [value], node)
-    let isNullable = program.types.allowsNull(value.type) and value.flags & .Checked == .Zero
-    result.type = isNullable ? program.types.withFlags(type, .Maybe) : type
+    var result = callLibrary(body, "infoOf", [value], node)
+    result.type = type
     return result
 }
 

@@ -1201,6 +1201,7 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
         node: tree.slot(node, 3),
         condition: tree.slot(node, 2),
         binders: tree.slot(node, 0),
+        isLoop: true,
         result: Native.Void,
         site: siteOf(body)})
     let type = body.program.types.codeOf(Native.Void)

@@ -27,33 +27,36 @@ enum SafetyChecks: u16
 }
 
 // The checks this compiler never generates, which a source cannot ask for.
-private const MissingChecks: SafetyChecks = .DynCast | .Switch | .Bool | .NaN | .Memory | .Lifecycle | .ValueBorrow
+private const MissingChecks: SafetyChecks = .DynCast | .Bool | .NaN | .Memory | .Lifecycle | .ValueBorrow
 
 // States what the attributes of a declaration change.
 #[Swag.EnumFlags]
 enum AttributeFlags: u32
 {
     Zero         = 0x00
-    Flags        = 0x01        // `Swag.EnumFlags`
-    Strict       = 0x02        // `Swag.Strict`
-    Discardable  = 0x04        // `Swag.Discardable`
-    Distinct     = 0x08        // `Swag.NoDuplicate`
-    Open         = 0x10        // `Swag.Incomplete`
-    Propagate    = 0x20        // `Swag.Propagate`
-    NoInline     = 0x40        // `Swag.NoInline`
-    NoCopy       = 0x80        // `Swag.NoCopy`
-    Inline       = 0x100       // `Swag.Inline`
-    StrictFloat  = 0x200       // `Swag.StrictFloat`, which the declarations inside inherit
-    DynCast      = 0x400       // `Swag.DynCast`
-    Methods      = 0x800       // `Swag.ExportType` with the methods
-    Reflect      = 0x1000      // `Swag.ReflectPublic`
-    Macro        = 0x2000      // `Swag.Macro`
-    Mixin        = 0x4000      // `Swag.Mixin`
-    CalleeReturn = 0x8000      // `Swag.CalleeReturn`
-    Native       = 0x10000     // `Swag.CallingConvention(.C)`, which the declarations inside inherit
-    NoReturn     = 0x20000     // `Swag.NoReturn`
-    Implicit     = 0x40000     // `Swag.Implicit`
-    Commutative  = 0x80000     // `Swag.Commutative`
+    Flags        = 0x01         // `Swag.EnumFlags`
+    Strict       = 0x02         // `Swag.Strict`
+    Discardable  = 0x04         // `Swag.Discardable`
+    Distinct     = 0x08         // `Swag.NoDuplicate`
+    Open         = 0x10         // `Swag.Incomplete`
+    Propagate    = 0x20         // `Swag.Propagate`
+    NoInline     = 0x40         // `Swag.NoInline`
+    NoCopy       = 0x80         // `Swag.NoCopy`
+    Inline       = 0x100        // `Swag.Inline`
+    StrictFloat  = 0x200        // `Swag.StrictFloat`, which the declarations inside inherit
+    DynCast      = 0x400        // `Swag.DynCast`
+    Methods      = 0x800        // `Swag.ExportType` with the methods
+    Reflect      = 0x1000       // `Swag.ReflectPublic`
+    Macro        = 0x2000       // `Swag.Macro`
+    Mixin        = 0x4000       // `Swag.Mixin`
+    CalleeReturn = 0x8000       // `Swag.CalleeReturn`
+    Native       = 0x10000      // `Swag.CallingConvention(.C)`, which the declarations inside inherit
+    NoReturn     = 0x20000      // `Swag.NoReturn`
+    Implicit     = 0x40000      // `Swag.Implicit`
+    Commutative  = 0x80000      // `Swag.Commutative`
+    Multi        = 0x100000     // `Swag.AttrMulti`
+    Equals       = 0x200000     // `Swag.Operators(opEquals)`
+    Compare      = 0x400000     // `Swag.Operators(opCompare)`
 }
 
 // Names a calling convention.
@@ -76,14 +79,16 @@ struct ForeignOrigin
 // Holds the attributes of a declaration.
 struct Attributes
 {
-    flags:    AttributeFlags     // What the declaration alone receives
-    checks:   SafetyChecks       // Checks of its code, which the declarations inside inherit
-    align:    u32                // Least alignment, or zero
-    pack:     u32                // Largest alignment of the fields, or zero
-    shares:   NameId             // Field whose place a field takes, or zero
-    commutes: u32                // Operators of `Swag.Commutative`, one bit each, or zero for all
-    warnings: WarningLevels      // Levels of the warnings, which the declarations inside inherit
-    foreign:  u32                // Place of the origin in [[Compiler.Semantic.Program.origins]] plus one, or zero
+    flags:    AttributeFlags      // What the declaration alone receives
+    checks:   SafetyChecks        // Checks of its code, which the declarations inside inherit
+    align:    u32                 // Least alignment, or zero
+    pack:     u32                 // Largest alignment of the fields, or zero
+    shares:   NameId              // Field whose place a field takes, or zero
+    commutes: u32                 // Operators of `Swag.Commutative`, one bit each, or zero for all
+    warnings: WarningLevels       // Levels of the warnings, which the declarations inside inherit
+    foreign:  u32                 // Place of the origin in [[Compiler.Semantic.Program.origins]] plus one, or zero
+    uses:     u32                 // Last of them in [[Compiler.Semantic.Program.attributeUses]] plus one, or zero
+    usage:    AttributeTarget     // What an attribute accepts, as `Swag.AttrUsage` states it
 }
 
 // Names what an attribute can be written in front of.
@@ -104,7 +109,8 @@ enum AttributeTarget: u16
     Other     = 0x400      // Any other declaration
     Local     = 0x800      // A local variable
     List      = 0x1000     // A list of declarations, each of which receives what it accepts
-    All       = 0x1FFF
+    Parameter = 0x2000     // A parameter of a function
+    All       = 0x3FFF
 }
 
 // Names what an attribute does here.
@@ -121,6 +127,8 @@ private enum AttributeEffect: u8
     Export          // Adds to the description of a type
     Commutes        // Tells which operators accept their operands in the other order
     Convention      // Chooses how the machine code is called
+    Operators       // Tells which operators the compiler writes
+    Usage           // Tells what an attribute can be written in front of
     Foreign         // Tells where a function without a body comes from
     Unsupported     // Has a meaning that this compiler does not implement
 }
@@ -162,7 +170,8 @@ private const KnownAttributes: [?] KnownAttribute =
         {"ExportType", .Struct, .Export},
         {"ReflectPublic", .Struct, .Flag, .Reflect},
         {"Compiler", .Function | .Constant, .None},
-        {"Named", .Other, .Unsupported},
+        {"Named", .Parameter, .None},
+        {"Using", .All, .None},
         {"Compiler", .Global, .Unsupported},
         {"Macro", .Function, .Flag, .Macro},
         {"Mixin", .Function, .Flag, .Mixin},
@@ -175,13 +184,26 @@ private const KnownAttributes: [?] KnownAttribute =
         {"NoCopy", .Struct, .Flag, .NoCopy},
         {"Signal", .Struct, .Unsupported},
         {"DynCast", .Struct, .Unsupported},
-        {"Operators", .Struct, .Unsupported},
-        {"OperatorIgnore", .Field, .Unsupported},
-        {"Owns", .Field, .Unsupported},
+        {"Operators", .Struct, .Operators},
+        {"OperatorIgnore", .Field, .None},
+        {"Owns", .Field, .None},
         {"PrintMicro", .Function | .Struct | .File, .Unsupported},
         {"PrintAst", .Function | .Struct | .File, .Unsupported},
-        {"AttrUsage", .Other, .Unsupported},
-        {"AttrMulti", .Other, .Unsupported}]
+        {"AttrUsage", .Other, .Usage},
+        {"AttrMulti", .Other, .Flag, .Multi}]
+
+// The attributes that a declaration can receive more than once.
+private const RepeatedAttributes = ["Optimize", "Safety", "Sanity", "Warning"]
+
+private func canRepeat(name: string)->bool
+{
+    for item in RepeatedAttributes where item == name
+    {
+        return true
+    }
+
+    return false
+}
 
 // Converts the options of a program.
 func checksOf(options: SafetyOptions)->SafetyChecks
@@ -192,6 +214,7 @@ func checksOf(options: SafetyOptions)->SafetyChecks
     result |= options.math ? .Math : .Zero
     result |= options.nullness ? SafetyChecks.Null | .Expect | .Assume : .Zero
     result |= options.asserts ? .Assert : .Zero
+    result |= options.cases ? .Switch : .Zero
     return result
 }
 
@@ -224,10 +247,18 @@ func checksNamed(text: string, result: *SafetyChecks)->bool
 }
 
 // Reads a list of attributes, on top of those that the declaration inherits.
-func readAttributes(program: *Program, unit: u32, node: NodeId, target: AttributeTarget, base: Attributes)->Attributes
+//
+// `place` is the scope where the names of the list are looked up.
+func readAttributes(program: *Program, unit: u32, node: NodeId, target: AttributeTarget, base: Attributes, place: SymbolId)->Attributes
 {
     let tree   = program.treeOf(unit)
     var result = base
+    var group  = node
+    while tree.kindOf(group) == .AttributeList and tree.child(group, Slot.AttributeList.Body) != 0
+    {
+        group = tree.child(group, Slot.AttributeList.Body)
+    }
+
     for item in tree.childList(node, Slot.AttributeList.Children)
     {
         var name = tree.kindOf(item) == .Attribute ? tree.child(item, Slot.Attribute.Call) : item
@@ -238,18 +269,19 @@ func readAttributes(program: *Program, unit: u32, node: NodeId, target: Attribut
             name = tree.child(name, Slot.CallExpr.Callee)
         }
 
+        var use = AttributeUse{unit: unit, item: item, name: name, call: call, group: group, place: place, target: target}
         if tree.kindOf(name) == .MemberAccessExpr
         {
             name = tree.child(name, Slot.MemberAccessExpr.Name)
         }
 
-        readAttribute(program, unit, item, name, call, target, ref result)
+        readAttribute(program, unit, item, name, call, target, ref result, use)
     }
 
     return result
 }
 
-private func readAttribute(program: *Program, unit: u32, item, name, call: NodeId, target: AttributeTarget, result: *Attributes)
+private func readAttribute(program: *Program, unit: u32, item, name, call: NodeId, target: AttributeTarget, result: *Attributes, use: AttributeUse)
 {
     let tree = program.treeOf(unit)
     let text = program.tokenText(unit, tree.node(name).token)
@@ -260,9 +292,11 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         list = tree.childList(call, Slot.CallExpr.Arguments)
     }
 
-    let isBuiltin = name != item and program.tokenText(unit, tree.node(name).token - 1) == "."
+    // Any other prefix is that of an attribute of the program.
+    let isPrefixed = tree.kindOf(use.name) == .MemberAccessExpr
+    let isBuiltin  = isPrefixed and program.tokenText(unit, tree.node(name).token - 2) == "Swag"
     var known: maybe *const KnownAttribute = null
-    for ref attribute in KnownAttributes where attribute.name == text
+    for ref attribute in KnownAttributes where attribute.name == text and (isBuiltin or not isPrefixed)
     {
         known = attribute
         if attribute.targets & target != .Zero
@@ -279,8 +313,7 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
             return
         }
 
-        let what = Format.toString("the attribute '%'", text)
-        program.report(unit, .SemaErrNotSupported, item, {"what", what})
+        recordUse(program, use, true, result)
         return
     }
 
@@ -290,6 +323,9 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         return
     }
 
+    var added = use
+    added.known = program.names.intern(text)
+    recordUse(program, added, canRepeat(text), result)
     var isRead = true
     switch known.effect
     {
@@ -303,6 +339,12 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         if known.flag & Expanded != .Zero and modes != known.flag
         {
             program.report(unit, .SemaErrAttributeInlineMacroMixinConflict, item)
+        }
+
+        const Split = AttributeFlags.Inline | .NoInline
+        if known.flag & Split != .Zero and result.flags & Split == Split
+        {
+            program.report(unit, .SemaErrAttributeInlineNoinlineConflict, item)
         }
 
         const Written = AttributeFlags.Macro | .Mixin | .Propagate
@@ -354,13 +396,19 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
     case .Foreign:
         isRead = readForeign(program, unit, list, result)
 
+    case .Operators:
+        isRead = readOperators(program, unit, list, result)
+
+    case .Usage:
+        isRead = list.count == 1 and readUsage(program, unit, list[0], result)
+
     case .Commutes:
         result.flags |= known.flag
         for argument in list
         {
             let word   = program.tokenText(unit, lastToken(program, unit, argument))
             let number = operatorNamed(word)
-            isRead          = isRead and number != NoValue
+            isRead = isRead and number != NoValue
             result.commutes |= number != NoValue ? 1_u32 << number : 0_u32
         }
 
@@ -461,7 +509,7 @@ private func readForeign(program: *Program, unit: u32, list: [..] const u32, res
     return true
 }
 
-private func nameOfTarget(target: AttributeTarget)->string
+func nameOfTarget(target: AttributeTarget)->string
 {
     switch target
     {
@@ -476,6 +524,7 @@ private func nameOfTarget(target: AttributeTarget)->string
     case .File:      return "a file"
     case .Block:     return "a block"
     case .Local:     return "a local variable"
+    case .Parameter: return "a function parameter"
     default:         return "this declaration"
     }
 }
@@ -490,6 +539,49 @@ private func lastToken(program: *Program, unit: u32, node: NodeId)->TokenId
     case .AutoMemberAccessExpr: return tree.node(tree.child(node, Slot.AutoMemberAccessExpr.Name)).token
     default: return tree.node(node).token
     }
+}
+
+// Reads the names of `Swag.AttributeUsage`, joined with `|`.
+private func readUsage(program: *Program, unit: u32, node: NodeId, result: *Attributes)->bool
+{
+    let tree = program.treeOf(unit)
+    switch tree.kindOf(node)
+    {
+    case .ParenExpr:
+        return readUsage(program, unit, tree.slot(node, 0), result)
+
+    case .BinaryExpr:
+        return program.tokenKind(unit, tree.node(node).token) == .SymPipe and
+               readUsage(program, unit, tree.child(node, Slot.BinaryExpr.Left), result) and
+               readUsage(program, unit, tree.child(node, Slot.BinaryExpr.Right), result)
+
+    case .Identifier, .MemberAccessExpr, .AutoMemberAccessExpr:
+        break
+
+    default:
+        return false
+    }
+
+    switch program.tokenText(unit, lastToken(program, unit, node))
+    {
+    case "Enum":              result.usage |= .Enum
+    case "EnumValue":         result.usage |= .EnumValue
+    case "StructVariable":    result.usage |= .Field
+    case "GlobalVariable":    result.usage |= .Global
+    case "Variable":          result.usage |= AttributeTarget.Field | .Global | .Local | .Parameter
+    case "Struct":            result.usage |= .Struct
+    case "Function":          result.usage |= .Function
+    case "FunctionParameter": result.usage |= .Parameter
+    case "File":              result.usage |= .File
+    case "Constant":          result.usage |= .Constant
+    case "Alias":             result.usage |= .Alias
+    case "Scope":             result.usage |= .Block
+    case "Multi":             result.flags |= .Multi
+    case "All":               result.usage |= AttributeTarget.All & ~AttributeTarget.File
+    default:                  return false
+    }
+
+    return true
 }
 
 // Reads `Swag.Safety(what, isEnabled)`, whose arguments are written as names here.

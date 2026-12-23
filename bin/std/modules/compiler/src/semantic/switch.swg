@@ -15,6 +15,11 @@ private struct SwitchState
     facts:    Array!{u32}         // What is known before the statement
     merged:   Array!{u32}         // What every section that ends normally agrees on
     isMerged: bool                // `merged` is set
+    isStatic: bool                // The choice is made at compile time
+    tagged:   TypeId              // Tagged union whose case is compared, or `Invalid`
+    path:     u32                 // Its path, or zero
+    labels:   Array!{u32}         // Cases that lead to the current section, by place in the tag
+    isLoose:  bool                // Something else leads there too
 }
 
 func lowerSwitch(body: *Body, node: NodeId)
@@ -29,6 +34,7 @@ func lowerSwitch(body: *Body, node: NodeId)
     if valueNode != 0
     {
         state.value = body.detach(settle(body, evaluateValue(body, valueNode), valueNode))
+        followCase(body, ref state, valueNode)
         if state.value.isValue() and not isSwitchable(body, state.value.type)
         {
             body.report(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
@@ -37,6 +43,7 @@ func lowerSwitch(body: *Body, node: NodeId)
 
         if state.value.isError()
         {
+            body.isRefused = true
             return
         }
 
@@ -112,6 +119,26 @@ func lowerSwitch(body: *Body, node: NodeId)
     restoreFacts(body, state.isMerged ? ref state.merged : ref state.facts)
 }
 
+// Compares the tag of a tagged union, which tells what each section can read.
+private func followCase(body: *Body, state: *SwitchState, node: NodeId)
+{
+    let value = state.value
+    if value.isValue() and isTagged(body.program, value.type)
+    {
+        state.tagged = value.type
+        state.path   = pathOf(body, node)
+        state.value  = body.detach(tagOf(body, value))
+        return
+    }
+
+    let index = findCaseTest(body, insideParens(body.tree(), node))
+    if index != 0
+    {
+        state.tagged = body.caseTests[index - 1].type
+        state.path   = body.caseTests[index - 1].path
+    }
+}
+
 private func isSwitchable(body: *Body, type: TypeId)->bool
 {
     let kind = body.kindOf(type)
@@ -182,6 +209,13 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
     let values     = tree.childList(node, Slot.SwitchCaseStmt.Values)
     let constraint = tree.child(node, Slot.SwitchCaseStmt.Where)
     let matched    = constraint != 0 ? builder.addBlock() : entry
+    if not isEntered
+    {
+        state.labels.clear()
+        state.isLoose = false
+    }
+
+    state.isLoose = state.isLoose or values.count == 0
     for label in values
     {
         let other  = builder.addBlock()
@@ -233,13 +267,24 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
             applyFacts(body, values[0], true)
         }
 
+        proveLabels(body, state)
         return
     }
 
     builder.jump(values.count == 0 ? matched : next)
     beginAfter(builder, matched)
+    proveLabels(body, state)
     discard lowerCondition(body, constraint, entry, next)
     applyFacts(body, constraint, true)
+}
+
+// Remembers the cases that the value of a section can hold.
+private func proveLabels(body: *Body, state: *const SwitchState)
+{
+    if state.tagged != Native.Invalid and not state.isLoose
+    {
+        proveCases(body, state.path, state.tagged, state.labels.toSlice())
+    }
 }
 
 // Goes to `matched` when a dynamic value holds the type of a label, or to `other`, and declares the name
@@ -308,9 +353,15 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
             checkDuplicate(body, state, constant, label)
         }
 
+        if state.tagged != Native.Invalid
+        {
+            state.labels.add(caseOf(body.program, constant.type, constant.bits))
+        }
+
         return compareValues(body, .SymEqualEqual, value, constant, label, state.node, label)
     }
 
+    state.isLoose = true
     let lowNode     = tree.child(label, Slot.RangeExpr.Low)
     let highNode    = tree.child(label, Slot.RangeExpr.High)
     let isInclusive = tree.node(label).flags & NodeFlag.RangeInclusive != 0
@@ -382,7 +433,7 @@ private func checkDuplicate(body: *Body, state: *SwitchState, value: Operand, no
            known.first == value.first
         {
             let text = value.kind == .Type ? body.program.typeName(value.type) : body.program.constantText(value)
-            body.report(.SemaErrSwitchCaseDuplicate, node, {"value", text})
+            body.report(state.isStatic ? .SemaErrStaticSwitchCaseDuplicate : .SemaErrSwitchCaseDuplicate, node, {"value", text})
             body.report(.SemaNotePreviousCaseValue, state.places[i])
             return
         }
@@ -392,29 +443,43 @@ private func checkDuplicate(body: *Body, state: *SwitchState, value: Operand, no
     state.places.add(node)
 }
 
-// Returns whether the sections handle every value, and reports an enum whose values are not.
+// Returns whether a constant is different from itself.
+private func isNaN(body: *Body, value: Operand)->bool
+{
+    let number = TypeTable.isFloat(body.program.types.storageKind(value.type)) ? value.toFloat() : 0.0_f64
+    return number != number
+}
+
+// Returns whether the sections handle every value, and reports an enum whose values are not. An enum that
+// is not marked complete can also hold zero, which its default value gives even when no name has it.
 private func checkComplete(body: *Body, state: *const SwitchState)->bool
 {
     let program = body.program
+    let isAsked = body.tree().node(state.node).modifiers & NodeModifier.Complete != 0
     if not state.value.isValue() or body.kindOf(state.value.type) != .Enum
     {
-        return false
+        return isAsked and state.value.isValue()
     }
 
     let layout = deref program.types.enumOf(state.value.type)
-    if layout.isFlags
+    if (layout.isFlags or layout.isOpen) and not isAsked
     {
         return false
     }
 
+    // A variable without an initial value holds zero, even when no name stands for it.
+    var hasZero = isAsked or
+                  state.tagged != Native.Invalid or
+                  not TypeTable.isInteger(program.types.storageKind(state.value.type))
     var isWhole = true
     for i in layout.memberCount
     {
         let member  = deref ref program.types.members[layout.firstMember + i]
         var isFound = false
+        hasZero = hasZero or member.bits == 0
         for ref known in state.known
         {
-            isFound = isFound or known.bits == member.bits
+            isFound = isFound or known.bits == member.bits and not isNaN(body, known)
         }
 
         if isFound
@@ -432,5 +497,98 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
         body.report(.SemaNoteSwitchMissingEnumValue, state.node, {"value", name})
     }
 
-    return true
+    // A cast can name zero when the enum does not.
+    for ref known in state.known where known.bits == 0
+    {
+        return true
+    }
+
+    // The error that was reported is enough.
+    return hasZero or not isWhole
+}
+
+// ------------------------------------------------------------------------------------------------
+// Compile-time switch
+
+// Returns the statements or the declarations a `#static switch` selects, or zero.
+//
+// Every label is checked, whichever one matches.
+func chooseSection(outer: *Body, node: NodeId)->NodeId
+{
+    let tree      = outer.tree()
+    let program   = outer.program
+    let valueNode = tree.child(node, Slot.CompilerSwitch.Value)
+    let isWhole   = tree.node(node).modifiers & NodeModifier.Complete != 0
+    var state     = SwitchState{node: node, isStatic: true}
+    state.value = evaluateConstant(outer, valueNode, Native.Invalid, 0)
+    if state.value.isValue() and TypeTable.isLiteral(outer.kindOf(state.value.type))
+    {
+        state.value = settle(outer, state.value, valueNode)
+    }
+
+    if state.value.isValue() and
+       not isSwitchable(outer, state.value.type) and
+       not isInfoPointer(program, state.value.type)
+    {
+        outer.report(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
+        state.value = Operand.error()
+    }
+
+    if state.value.isError()
+    {
+        outer.isRefused = true
+        return 0
+    }
+
+    var selected, other = 0_u32
+    for child in tree.childList(node, Slot.CompilerSwitch.Cases)
+    {
+        let content = tree.child(child, Slot.CompilerSwitchCase.Body)
+        if outer.operatorOf(child) == .KwdDefault
+        {
+            if other != 0
+            {
+                outer.report(.SemaErrStaticSwitchMultipleDefault, child)
+            }
+            else if isWhole
+            {
+                outer.report(.SemaErrSwitchCompleteHasDefault, child)
+            }
+
+            other = content
+            continue
+        }
+
+        for label in tree.childList(child, Slot.CompilerSwitchCase.Values)
+        {
+            let value = evaluateConstant(outer, label, state.value.type, 0)
+            if value.isError()
+            {
+                // Which section was meant is not known.
+                outer.isRefused = true
+                return 0
+            }
+
+            checkDuplicate(outer, ref state, value, label)
+            var body   = openConstant(outer)
+            let test   = compareValues(ref body, .SymEqualEqual, state.value, value, label, valueNode, label)
+            let result = requireKnown(ref body, test, label)
+            if result.isError()
+            {
+                return 0
+            }
+
+            if selected == 0 and result.bits != 0
+            {
+                selected = content
+            }
+        }
+    }
+
+    if isWhole and other == 0
+    {
+        discard checkComplete(outer, ref state)
+    }
+
+    return selected != 0 ? selected : other
 }

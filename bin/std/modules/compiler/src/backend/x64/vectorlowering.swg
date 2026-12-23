@@ -8,6 +8,7 @@ private struct LoadPlan
 {
     type:     IrType     // Type of the lanes it gives
     isSigned: bool
+    max:      u64     // The greatest value of a lane, read without a sign
 }
 
 // Fits the operations of a vector loop to registers.
@@ -197,6 +198,7 @@ private impl VectorLowering
             let plan = ref .plans[i - .first]
             plan.type     = op.type
             plan.isSigned = op.isSigned
+            plan.max      = op.max
             var at = .onlyExtension(i)
             while at != NoValue
             {
@@ -210,6 +212,7 @@ private impl VectorLowering
 
                 plan.type     = wide.type
                 plan.isSigned = wide.isSigned
+                plan.max      = wide.max
                 .absorbed[at - .first] = true
                 at            = .onlyExtension(at)
             }
@@ -272,7 +275,12 @@ private impl VectorLowering
             case .Load:
                 op.type     = .plans[i - .first].type
                 op.isSigned = .plans[i - .first].isSigned
+                op.max      = .plans[i - .first].max
                 op.level    = sizeLog2(op.type) - .base
+
+            case .Pick:
+                op.level         = sizeLog2(op.type) - .base
+                op.isInterleaved = .isInterleaved
 
             case .Index:
 
@@ -285,6 +293,7 @@ private impl VectorLowering
             }
 
             if op.shape != .Load and
+               op.shape != .Pick and
                op.shape != .Index and
                op.shape != .Accumulator and
                not .setLevel(ref op)

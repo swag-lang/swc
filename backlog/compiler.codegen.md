@@ -743,3 +743,47 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   types of two words: slice, `any` and interface.
 - Done when: a native case captures a value of each of these types, constant and not constant, by value and
   by `name = expression`.
+
+### compiler.codegen.051 — Call an operator through a `using` field that is not the only field
+
+- Evidence: the executable of this program stops on an access violation (exit code 139). With a single field
+  in `D`, it prints `true`.
+
+  ```swag
+  struct B { x: s32 }
+  impl B { mtd const opEquals(k: s32)->bool => .x == k }
+  struct D
+  {
+      using b: B
+      z: s32
+  }
+  #main
+  {
+      let d = D{{7}, 1}
+      Swag.print(d == 7, "\n")
+  }
+  ```
+
+- Next: compare how the receiver is passed for `d == 7` and for `d.b == 7`; the second form gives the address
+  of the field.
+- Done when: the program prints `true`, and a native case covers a comparison, an arithmetic operator and an
+  assignment through a `using` field at an offset other than zero.
+
+### compiler.codegen.052 — Negate the lanes of a vector as a float is negated
+
+- Evidence: the unary minus on a float lane that holds +0 gives +0, while the same operator on a scalar
+  gives -0. This program prints `0 2147483648`.
+
+  ```swag
+  #main
+  {
+      var a: #simd [4] f32
+      a = -a
+      var b: f32
+      b = -b
+      Swag.print(cast #bit (u32, a[0]), " ", cast #bit (u32, b), "\n")
+  }
+  ```
+
+- Next: flip the sign bit of each lane in place of a subtraction from zero, for `f32` and `f64`.
+- Done when: both numbers are equal, and a native case covers zero, infinity and a NaN in each lane type.

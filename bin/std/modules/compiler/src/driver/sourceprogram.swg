@@ -169,7 +169,8 @@ impl SourceProgram
             bounds: isChecked or .guards & .BoundCheck,
             math: isChecked or .guards & .Math,
             nullness: isChecked or .guards & .Expect,
-            asserts: isChecked or isTest or .guards & .Assert}
+            asserts: isChecked or isTest or .guards & .Assert,
+            cases: isChecked or .guards & .Switch}
     }
 
     private mtd lower()
@@ -201,7 +202,10 @@ impl SourceProgram
         }
 
         .printed.write = .writer.output
-        .lowered       = lowerSources(.sources.toSlice(), {safety: .safety(.options.command == .Test), hasTests: .options.command == .Test, modules: .modules.toSlice(), context: cast(u64, ref .printed)})
+        .printed.arguments.clear()
+        .printed.arguments.append(.sources.isEmpty() ? "" : .sources[0].file.path.toString())
+        .printed.arguments.append(0_u8)
+        .lowered = lowerSources(.sources.toSlice(), {safety: .safety(.options.command == .Test), hasTests: .options.command == .Test, modules: .modules.toSlice(), context: cast(u64, ref .printed)})
     }
 
     // Writes the diagnostics that are new and that no source expects.
@@ -306,7 +310,7 @@ impl SourceProgram
 
         optimizeModule(ref .lowered.module, levelOf(.options.configuration))
         var runner: ProgramRunner
-        let reason = runner.load(ref .lowered.module, engine)
+        let reason = runner.load(ref .lowered.module, engine, ref .printed)
         if reason.length
         {
             .writer.error("cmd_err_program_not_loaded", reason)
@@ -372,7 +376,7 @@ impl SourceProgram
         }
 
         const Id = "safety_err_runtime"
-        let place = placeOf(.sources.toSlice(), stop.position)
+        let place = placeOfStop(.sources.toSlice(), ref stop)
         if not place.source
         {
             .writer.error(Id, stop.message)
@@ -685,6 +689,23 @@ func placeOf(sources: [..] const LoweringSource, position: u32)->ProgramPlace
     return {}
 }
 
+// Returns the place of what stopped a program: the one that a panic names, or the instruction that ran.
+func placeOfStop(sources: [..] const LoweringSource, stop: *const ProgramStop)->ProgramPlace
+{
+    var first = 0_u32
+    for ref source in sources where not stop.file.isEmpty()
+    {
+        if source.file.path == stop.file
+        {
+            return placeOf(sources, first + (cast #unconst (*SourceFile, source.file)).offsetOf(stop.line, stop.column))
+        }
+
+        first += cast(u32, source.file.count()) + 1
+    }
+
+    return placeOf(sources, stop.position)
+}
+
 // Returns the counts of a line about tests.
 func testText(passed, refused: u32)->String
 {
@@ -700,7 +721,7 @@ func testText(passed, refused: u32)->String
 func safetyOf(configuration: BuildConfiguration, isTest: bool)->SafetyOptions
 {
     let isChecked = configuration != .Release
-    return {isChecked, isChecked, isChecked, isChecked, isChecked or isTest}
+    return {isChecked, isChecked, isChecked, isChecked, isChecked or isTest, isChecked}
 }
 
 // Returns the optimizations of a configuration.

@@ -691,7 +691,15 @@ private impl Unroller
 
         for ref info in body.values where info.lastDef != 0
         {
-            info.lastDef = (info.lastDef & InLoop) ? info.lastDef & ~InLoop : .moved[info.lastDef - 1] + 1
+            if info.lastDef & InLoop
+            {
+                info.lastDef &= ~InLoop
+            }
+            else
+            {
+                // A value that nothing computes any more can still name an instruction that is gone.
+                info.lastDef = info.lastDef <= .moved.count ? .moved[info.lastDef - 1] + 1 : 0
+            }
         }
 
         let oldInsts  = #move body.insts

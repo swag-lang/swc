@@ -12,12 +12,13 @@ func lowerProgram(program: *Program)
     }
 
     resolveAll(program)
+    discard checkAttributes(program)
 
     dropGlobals(program)
 
     // A body can declare other functions, which are added at the end.
     var i, next = 0_u64
-    while i < program.functions.count or completeWaiting(program)
+    while i < program.functions.count or completeWaiting(program) or checkAttributes(program)
     {
         if i < program.functions.count
         {
@@ -60,6 +61,7 @@ func lowerProgram(program: *Program)
     }
 
     checkEntryPoints(program)
+    checkThreads(program)
 }
 
 private func checkEntryPoints(program: *Program)
@@ -100,7 +102,8 @@ func lowerFunction(program: *Program, index: u32)
     if info.bodyState != .Waiting or
        info.kind == .Host or
        info.kind == .Foreign or
-       info.kind == .Prototype
+       info.kind == .Prototype or
+       info.kind == .Attribute
     {
         return
     }
@@ -126,6 +129,12 @@ func lowerFunction(program: *Program, index: u32)
     if info.kind == .Equal
     {
         lowerEquality(program, index)
+        return
+    }
+
+    if info.kind == .Fields
+    {
+        lowerFields(program, index)
         return
     }
 
@@ -168,7 +177,8 @@ func lowerFunction(program: *Program, index: u32)
         isNative: cast(bool, info.attributes.flags & .Native),
         warnings: info.attributes.warnings,
         isStrictFloat: info.attributes.flags & .StrictFloat != .Zero,
-        before: info.before}
+        before: info.before,
+        startErrors: hadErrors}
 
     let expansion = program.expansion
     defer program.expansion = expansion
@@ -371,10 +381,11 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
 
         let isLent = local.value.kind == .Place and local.value.flags & .Parameter
         if isLent and
+           content != 0 and
            info.attributes.flags & .Inline and
            local.name != 0 and
            lifetimeOf(program, local.value.type) == .Zero and
-           actsBetween(body, info.before, content)
+           actsBetween(body, firstNode(body.tree(), content) - 1, content)
         {
             // An inline function holds the value itself, whatever it or the caller then writes.
             var place = body.addStorage(local.value.type)
@@ -423,6 +434,7 @@ private func closeFunction(body: *Body, info: FunctionInfo)
     {
         let symbol = deref ref body.program.symbols[info.symbol]
         body.program.reportToken(info.unit, .SemaErrNoreturnReachesEnd, symbol.token, {"sym", body.program.names.get(symbol.name)})
+        noteFallthrough(body, bodyOf(body.program, info))
         body.builder.trap(.Unreachable)
         return
     }
@@ -430,14 +442,50 @@ private func closeFunction(body: *Body, info: FunctionInfo)
     if body.returnType != Native.Void and body.returnType != Native.Invalid
     {
         let program = body.program
-        let type    = resultNodeOf(program, info)
-        let name    = program.names.get(program.symbols[info.symbol].name)
+        if body.isRefused or program.errors != body.startErrors
+        {
+            // What was refused may have been what leaves the function.
+            body.builder.trap(.Unreachable)
+            return
+        }
+
+        let type = resultNodeOf(program, info)
+        let name = program.names.get(program.symbols[info.symbol].name)
         body.report(.SemaErrMissingReturn, type != 0 ? type : info.isLambda ? bodyOf(program, info) : info.node, {"sym", name}, {"requested-type", program.typeName(body.returnType)})
+        noteLastSwitch(body, bodyOf(program, info))
         body.builder.trap(.Unreachable)
         return
     }
 
     body.builder.leave()
+}
+
+// Tells that the switch which ends a function can match nothing.
+private func noteLastSwitch(body: *Body, node: NodeId)
+{
+    let tree = body.tree()
+    if node == 0 or tree.kindOf(node) != .EmbeddedBlock
+    {
+        return
+    }
+
+    let list = tree.listOf(node, 0)
+    if list.count == 0 or tree.kindOf(list[list.count - 1]) != .SwitchStmt
+    {
+        return
+    }
+
+    let last  = list[list.count - 1]
+    let cases = tree.childList(last, Slot.SwitchStmt.Cases)
+    for child in cases
+    {
+        if body.operatorOf(child) == .KwdDefault or tree.childList(child, Slot.SwitchCaseStmt.Values).count == 0
+        {
+            return
+        }
+    }
+
+    body.report(.SemaNoteSwitchMissContinues, last)
 }
 
 // Finds the names whose address the function takes, so that they are given one.

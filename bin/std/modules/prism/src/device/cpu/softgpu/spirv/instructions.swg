@@ -323,22 +323,22 @@ impl Decoder
             .emitIns(.Dot, [.operand(at, 2), .operand(at, 3), .operand(at, 4), .operandWords(at, 3)])
 
         case SpvOp.DPdx, SpvOp.DPdxFine:
-            .emitDerivative(at, 0)
+            .emitDerivative(at, .FineX)
 
         case SpvOp.DPdy, SpvOp.DPdyFine:
-            .emitDerivative(at, 1)
+            .emitDerivative(at, .FineY)
 
         case SpvOp.Fwidth, SpvOp.FwidthFine:
-            .emitDerivative(at, 2)
+            .emitDerivative(at, .FineWidth)
 
         case SpvOp.DPdxCoarse:
-            .emitDerivative(at, 3)
+            .emitDerivative(at, .CoarseX)
 
         case SpvOp.DPdyCoarse:
-            .emitDerivative(at, 4)
+            .emitDerivative(at, .CoarseY)
 
         case SpvOp.FwidthCoarse:
-            .emitDerivative(at, 5)
+            .emitDerivative(at, .CoarseWidth)
 
         case SpvOp.ExtInst:
             try .emitExtInst(at, len)
@@ -562,11 +562,11 @@ impl Decoder
         }
     }
 
-    // Emits a derivative of the kind `kind`, see [[Prism.SoftGpu.Spirv.Machine.derivative]].
-    mtd emitDerivative(at, kind: u32)
+    // Emits a derivative.
+    mtd emitDerivative(at: u32, kind: Derivative)
     {
         .shareValue(.operand(at, 3), .operandWords(at, 3))
-        .emitIns(.Deriv, [.operand(at, 2), .operand(at, 3), .operandWords(at, 3), kind])
+        .emitIns(.Deriv, [.operand(at, 2), .operand(at, 3), .operandWords(at, 3), cast(u32, kind)])
     }
 
     // Emits an instruction of GLSL.std.450.

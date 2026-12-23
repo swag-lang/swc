@@ -188,7 +188,7 @@ impl Format
     //
     // Unsigned normalized channels are clamped to zero to one and rounded to nearest even, floats
     // round to nearest even, and an sRGB format encodes its color from linear light with
-    // [[Prism.SoftGpu.Image.linearToSrgb]]. A channel the format lacks is dropped. Packed unsigned
+    // the sRGB transfer function. A channel the format lacks is dropped. Packed unsigned
     // floats clamp negative values and NaN to zero and saturate overflow to their largest finite value.
     // A compressed format ignores the write.
     func encode(me, texel: [*] u8, value: Math.Vector4)

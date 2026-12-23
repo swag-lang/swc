@@ -651,5 +651,5 @@ impl Texture
 
 const EmptyBytes: [1] u8 = [0]
 
-// Block index meaning "up to the last block" for [[Prism.SoftGpu.Image.Texture.decodeBlocks]].
+// Block index meaning "up to the last block" for `Texture.decodeBlocks`.
 const UpperBound = Swag.U32.Max

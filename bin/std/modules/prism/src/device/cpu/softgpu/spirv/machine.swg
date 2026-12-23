@@ -37,6 +37,26 @@ struct Lane
     killed:     bool            // Ended by a kill, not by a return.
 }
 
+impl Lane
+{
+    // Returns whether the lane waits at the synchronization instruction `place`.
+    #[Swag.Inline]
+    mtd const waitsAt(place: u32)->bool => .blocked and .pc == place
+}
+
+// What a derivative instruction computes: the difference along an axis of the screen, or the sum of the
+// magnitudes of both.
+#[Swag.Incomplete]
+enum Derivative: u32
+{
+    FineX
+    FineY
+    FineWidth
+    CoarseX
+    CoarseY
+    CoarseWidth
+}
+
 // Returns the invocation memory whose address a lane group recorded.
 #[Swag.Inline]
 func groupPtr(address: u64)->[*] u32 => cast([*] u32, cast(*void, address))
@@ -76,11 +96,9 @@ func copyWords(dst, src: [*] u32, words: u32)
     }
 }
 
-/*
-The next functions stay out of `Machine.exec` on purpose. The compiler keeps the float and vector
-constants of the whole loop in registers, and saves all of them around every call of every other
-instruction.
-*/
+// The next functions stay out of `Machine.exec` on purpose. The compiler keeps the float and vector
+// constants of the whole loop in registers, and saves all of them around every call of every other
+// instruction.
 
 // Executes an `Ins.FToS` instruction. Values outside the range saturate, and a NaN gives zero.
 #[Swag.NoInline, Swag.Safety(.All, false)]
@@ -552,7 +570,7 @@ func loadExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u6
         for i in info.count
         {
             let member = ref mod.members[info.first + i]
-            let ctx    = member.matrixStride | (member.rowMajor ? 0x8000_0000 : 0)
+            let ctx    = layoutContext(member)
             loadExplicit(mod, member.type, ctx, base, size, offset + member.offset, dst + member.wordOffset)
         }
 
@@ -627,7 +645,7 @@ func storeExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u
         for i in info.count
         {
             let member = ref mod.members[info.first + i]
-            let ctx    = member.matrixStride | (member.rowMajor ? 0x8000_0000 : 0)
+            let ctx    = layoutContext(member)
             storeExplicit(mod, member.type, ctx, base, size, offset + member.offset, src + member.wordOffset)
         }
 

@@ -2,25 +2,23 @@
 
 using Swag
 
-/*
-How the lanes of a run execute instructions together.
-
-An instruction costs much less for several lanes than several times for one, so the lanes of a quad,
-or those of consecutive invocations of a workgroup, advance as one group. A branch that sends them
-to different places splits the group. Each part then runs up to the merge block of the branch, where
-the lanes wait for each other and form one group again. Those that leave the function first wait
-where its caller goes on.
-
-A place where lanes wait holds an `Ins.Meet` instead of its instruction for that time, so nothing
-else has to compare its position with it. A module runs one entry point at a time, so nobody else
-reads its code meanwhile.
-
-The invocations may run in any order between two points that synchronize them, because a program has
-no data race, except that the result of an atomic can tell which one came first. Such a result does not
-depend on how the lanes are grouped: `Ins.InOrder` precedes each atomic, and stops a lane that runs
-with others. When none of them can go further, each runs from there alone, in the order of the
-invocations.
-*/
+// How the lanes of a run execute instructions together.
+//
+// An instruction costs much less for several lanes than several times for one, so the lanes of a quad,
+// or those of consecutive invocations of a workgroup, advance as one group. A branch that sends them
+// to different places splits the group. Each part then runs up to the merge block of the branch, where
+// the lanes wait for each other and form one group again. Those that leave the function first wait
+// where its caller goes on.
+//
+// A place where lanes wait holds an `Ins.Meet` instead of its instruction for that time, so nothing
+// else has to compare its position with it. A module runs one entry point at a time, so nobody else
+// reads its code meanwhile.
+//
+// The invocations may run in any order between two points that synchronize them, because a program has
+// no data race, except that the result of an atomic can tell which one came first. Such a result does not
+// depend on how the lanes are grouped: `Ins.InOrder` precedes each atomic, and stops a lane that runs
+// with others. When none of them can go further, each runs from there alone, in the order of the
+// invocations.
 
 // The most lanes that run an instruction together.
 const GroupSize = 4_u32

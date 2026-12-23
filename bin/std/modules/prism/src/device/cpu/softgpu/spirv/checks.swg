@@ -62,7 +62,7 @@ func explicitSize(mod: *const Module, type, context: u32)->u64
         for i in info.count
         {
             let member = ref mod.members[info.first + i]
-            let ctx    = member.matrixStride | (member.rowMajor ? 0x8000_0000 : 0)
+            let ctx    = layoutContext(member)
             size = Math.max(size, member.offset + explicitSize(mod, member.type, ctx))
         }
 

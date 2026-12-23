@@ -26,7 +26,11 @@ func isExplicit(storage: SpvStorage)->bool
 }
 
 // Packs the matrix layout of a pointer in the operand that `loadExplicit` and `storeExplicit` take.
-func layoutContext(ptr: *const IdInfo)->u32 => ptr.mStride | (ptr.mRow ? 0x8000_0000_u32 : 0)
+func layoutContext(ptr: *const IdInfo)->u32 => layoutContext(ptr.mStride, ptr.mRow)
+
+func layoutContext(member: *const MemberInfo)->u32 => layoutContext(member.matrixStride, member.rowMajor)
+
+func layoutContext(stride: u32, rowMajor: bool)->u32 => stride | (rowMajor ? 0x8000_0000_u32 : 0)
 
 impl Decoder
 {

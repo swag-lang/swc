@@ -316,12 +316,12 @@ private struct Eac3PacketCodec
     legacyCore:  Array!{Ac3DecodePipeline}     // Decoder of a core in AC-3, once there is one.
     dependents:  Array!{Eac3Decoder}           // Decoders of the layers, once there are some.
     speakerMask: u32                           // Positions of the output channels when the layers play.
-    scratch:     Array!{s16}                   // Sound of one substream.
+    scratch:     Array!{f32}                   // Sound of one substream.
 }
 
 private impl Eac3PacketCodec
 {
-    mtd decodeCore(unit: *const AccessUnit, packet: [..] const u8, destination: [*] s16) fail
+    mtd decodeCore!{T}(unit: *const AccessUnit, packet: [..] const u8, destination: [*] T) fail
     {
         let frame = packet[until unit.core.byteSize]
         if unit.isEnhanced
@@ -340,7 +340,7 @@ private impl Eac3PacketCodec
     }
 
     // Puts the channels of `substream` from the scratch buffer at their place in the output.
-    mtd place(substream: Substream, frames: u32, destination: [*] s16)
+    mtd place!{T}(substream: Substream, frames: u32, destination: [*] T)
     {
         for channel in substream.channels
         {
@@ -351,7 +351,7 @@ private impl Eac3PacketCodec
             }
 
             var target = destination + Swag.countOnes(.speakerMask & (speaker - 1))
-            var source = .scratch.storage() + channel
+            var source = cast([*] const T, .scratch.storage()) + channel
             for frames
             {
                 target[0] = source[0]
@@ -365,11 +365,11 @@ private impl Eac3PacketCodec
     //
     // The channels that only they carry stay silent when they are missing or damaged, and the core still
     // plays in its own ones.
-    mtd decodeLayers(unit: *const AccessUnit, packet: [..] const u8, destination: [*] s16) fail
+    mtd decodeLayers!{T}(unit: *const AccessUnit, packet: [..] const u8, destination: [*] T) fail
     {
         .scratch.resize(cast(u64, unit.frames) * MaxChannels)
-        Memory.clear(destination, cast(u64, unit.frames) * .channels * #sizeof(s16))
-        try .decodeCore(unit, packet, .scratch.storage())
+        Memory.clear(destination, cast(u64, unit.frames) * .channels * #sizeof(T))
+        try .decodeCore(unit, packet, cast([*] T, .scratch.storage()))
         .place(unit.core, unit.frames, destination)
         if .dependents.count < unit.layerCount
         {
@@ -381,7 +381,7 @@ private impl Eac3PacketCodec
             let layer = unit.layers[index]
             let state = ref .dependents[index]
             state.configure(.sampleRate, layer.channels)
-            catch state.decode(packet[layer.offset until layer.offset + layer.byteSize], .scratch.storage())
+            catch state.decode(packet[layer.offset until layer.offset + layer.byteSize], cast([*] T, .scratch.storage()))
             {
                 state.resetState()
                 continue
@@ -392,7 +392,7 @@ private impl Eac3PacketCodec
     }
 
     // Decodes the unit that `bytes` starts with.
-    mtd decodeUnit(unit: *const AccessUnit, bytes: [..] const u8, output: [*] s16) fail
+    mtd decodeUnit!{T}(unit: *const AccessUnit, bytes: [..] const u8, output: [*] T) fail
     {
         if unit.sampleRate != .sampleRate
         {
@@ -449,13 +449,22 @@ impl IPacketCodec for Eac3PacketCodec
         var written = 0_u64
         while true
         {
-            let size = cast(u64, unit.frames) * .channels * #sizeof(s16)
+            let size = cast(u64, unit.frames) * .channels * .base.sampleBytes()
             if size > destinationSize - written
             {
                 fail BadParameterError{"E-AC-3 destination buffer is too small"}
             }
 
-            try .decodeUnit(ref unit, packet[unit.offset until], cast([*] s16, cast([*] u8, destination) + written))
+            let output = cast([*] u8, destination) + written
+            if .base.writesFloat32()
+            {
+                try .decodeUnit(ref unit, packet[unit.offset until], cast([*] f32, output))
+            }
+            else
+            {
+                try .decodeUnit(ref unit, packet[unit.offset until], cast([*] s16, output))
+            }
+
             written += size
             if not unit.next(packet)
             {
@@ -467,4 +476,4 @@ impl IPacketCodec for Eac3PacketCodec
     }
 }
 
-func eac3PacketCodec()->PacketCodecDesc => describePacketCodec!{Eac3PacketCodec}()
+func eac3PacketCodec()->PacketCodecDesc => describePacketCodec!{Eac3PacketCodec}(canWriteFloat32: true)

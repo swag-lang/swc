@@ -17,6 +17,7 @@ struct ExtendedFormat
     sampleRate: u32     // Zero for a stream that is its core.
     speakers:   u32     // DTS speaker mask.
     frames:     u32     // Sample frames of one access unit.
+    sampleBits: u32     // Width of the lossless samples, or zero without them.
 }
 
 // Parts of an access unit.
@@ -142,7 +143,13 @@ func extendedFormat(source: *ByteSource, packets: [..] const SoundPacket)->Exten
             }
         }
 
-        return {rate, choice.speakers, frame.samples}
+        var sampleBits: u32
+        for set, index in frame.sets where choice.isChosen[index]
+        {
+            sampleBits = Math.max(sampleBits, set.bits)
+        }
+
+        return {rate, choice.speakers, frame.samples, sampleBits}
     }
 
     return found
@@ -337,15 +344,15 @@ impl ExtendedSound
         return choice
     }
 
-    // Writes the sound as interleaved samples of 16 bits.
-    mtd const write(output: [*] s16, choice: SetChoice, isLossless: bool, frames: u32)
+    // Writes the sound as interleaved samples.
+    mtd const write!{T}(output: [*] T, choice: SetChoice, isLossless: bool, frames: u32)
     {
-        Memory.clear(output, cast(u64, frames) * Swag.countOnes(.positions) * #sizeof(s16))
+        Memory.clear(output, cast(u64, frames) * Swag.countOnes(.positions) * #sizeof(T))
         if not isLossless
         {
             for index in .coreCount
             {
-                .place(output, .coreSpeakers[index], .core.storage() + cast(u64, index) * frames, 0, frames)
+                .place!{T, false}(output, .coreSpeakers[index], .core.storage() + cast(u64, index) * frames, 0, frames)
             }
 
             return
@@ -355,12 +362,12 @@ impl ExtendedSound
         {
             for channel in set.channels
             {
-                .place(output, speakerAt(set, channel, index == 0), .lossless.channelSamples(set.first + channel), 24 - set.bits, frames)
+                .place!{T, true}(output, speakerAt(set, channel, index == 0), .lossless.channelSamples(set.first + channel), 24 - set.bits, frames)
             }
         }
     }
 
-    private mtd const place(output: [*] s16, speaker: u32, samples: [*] const s32, shift, frames: u32)
+    private mtd const place!{T, IsLossless: bool}(output: [*] T, speaker: u32, samples: [*] const s32, shift, frames: u32)
     {
         let position = wavePosition(speaker, .speakers)
         if not (position & .positions)
@@ -372,7 +379,16 @@ impl ExtendedSound
         let target = output + Swag.countOnes(.positions & (position - 1))
         for frame in frames
         {
-            target[frame * stride] = cast(s16, Math.clamp((samples[frame] << shift) >> PcmShift, -32_768, 32_767))
+            #static if #typeof(T) == f32
+            {
+                // A lossless sample has a width, and only a damaged one leaves it.
+                let sample = samples[frame] << shift
+                target[frame * stride] = cast(f32, IsLossless ? Math.clamp(sample, -8_388_608, 8_388_607) : sample) * sampleStep(24)
+            }
+            else
+            {
+                target[frame * stride] = cast(s16, Math.clamp((samples[frame] << shift) >> PcmShift, -32_768, 32_767))
+            }
         }
     }
 }
@@ -402,7 +418,7 @@ private const CoreSpeakers: [10, 5] u32 = [
 
 impl Codec
 {
-    mtd decodeExtended(output: [*] s16, outputBytes: u64, packet: [..] const u8)->u64 fail
+    mtd decodeExtended(output: [*] void, outputBytes: u64, packet: [..] const u8)->u64 fail
     {
         let unit  = splitAccessUnit(packet)
         let sound = ref .extended
@@ -428,7 +444,7 @@ impl Codec
             frames = (try extensionFrameInfo(packet)).frames
         }
 
-        let required = cast(u64, frames) * .channels * #sizeof(s16)
+        let required = cast(u64, frames) * .channels * .base.sampleBytes()
         if not frames
         {
             fail InvalidFormatError{"DTS-HD access unit has no sound"}
@@ -467,7 +483,15 @@ impl Codec
             try .decodeCoreSamples(ref unit)
         }
 
-        sound.write(output, choice, isLossless, frames)
+        if .base.writesFloat32()
+        {
+            sound.write(cast([*] f32, output), choice, isLossless, frames)
+        }
+        else
+        {
+            sound.write(cast([*] s16, output), choice, isLossless, frames)
+        }
+
         return required
     }
 

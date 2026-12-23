@@ -36,6 +36,9 @@ public interface ICodec
 
 // Decodes independently indexed compressed access units to interleaved PCM16.
 //
+// A codec registered with [[Audio.registerPacketCodec]] always writes PCM16, which is widened for a caller that asks
+// for [[Audio.SoundFile.decodeFloat32]].
+//
 // Packet codecs are used by container readers such as MP4. One instance belongs to one
 // voice, so implementations may retain overlap, prediction, and filter state between calls.
 public interface IPacketCodec
@@ -558,10 +561,29 @@ impl Codec
         .type = type
         .allocationAllocator = allocator
     }
+
+    // Whether the codec writes Float32 samples. A codec that only knows PCM16 is never asked to.
+    mtd const writesFloat32()->bool => .destinationEncoding == .Float32
+
+    // Returns the size of one channel sample of the output, in bytes.
+    mtd const sampleBytes()->u64 => .writesFloat32() ? #sizeof(f32) : #sizeof(s16)
+
+    // Destroys the codec that starts with this header, and frees it.
+    mtd destroy()
+    {
+        let allocator = .allocationAllocator
+        if .type.opDrop
+        {
+            .type.opDrop(me)
+        }
+
+        Memory.free(me, cast(u64, .type.sizeof), allocator)
+    }
 }
 
-// Registers the built-in PCM codec.
+// Registers the built-in PCM codecs.
 #init
 {
     registerCodec!{CodecPcmToPcm16}()
+    registerCodec!{CodecPcmToFloat32}()
 }

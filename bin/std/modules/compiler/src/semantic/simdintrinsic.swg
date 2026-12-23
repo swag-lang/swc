@@ -428,7 +428,7 @@ private func lowerLanes(body: *Body, kind: IntrinsicKind, node: NodeId, list: [.
 
         body.locate(node)
         let half = body.addStorage(vectorOf(body, shape.lane, shape.count / 2).type)
-        body.builder.copyMemory(half.first, 0, call.first(), kind == .VecHalfHi ? 16 : 0, 16)
+        body.builder.copyVector(half.first, 0, call.first(), kind == .VecHalfHi ? 16 : 0, 16)
         return half
 
     case .VecJoin:
@@ -440,8 +440,8 @@ private func lowerLanes(body: *Body, kind: IntrinsicKind, node: NodeId, list: [.
 
         body.locate(node)
         let whole = body.addStorage(vectorOf(body, shape.lane, shape.count * 2).type)
-        body.builder.copyMemory(whole.first, 0, call.first(), 0, 16)
-        body.builder.copyMemory(whole.first, 16, body.addressOf(other), 0, 16)
+        body.builder.copyVector(whole.first, 0, call.first(), 0, 16)
+        body.builder.copyVector(whole.first, 16, body.addressOf(other), 0, 16)
         return whole
 
     case .VecDotAddPairs:
@@ -655,9 +655,9 @@ private func lowerAlign(call: *VectorCall)->Operand
     builder.clearMemory(line, 32, 32)
     for half in call.shape.isWide ? 2_u64 : 1
     {
-        builder.copyMemory(line, 0, first, half * 16, 16)
-        builder.copyMemory(line, 16, second, half * 16, 16)
-        builder.copyMemory(result.first, half * 16, start, 0, 16)
+        builder.copyVector(line, 0, first, half * 16, 16)
+        builder.copyVector(line, 16, second, half * 16, 16)
+        builder.copyVector(result.first, half * 16, start, 0, 16)
     }
 
     return result
@@ -717,8 +717,8 @@ private func lowerShuffle(call: *VectorCall, isPair: bool)->Operand
     if isPair
     {
         source = builder.addSlot(code.size() * 2, 16)
-        builder.copyMemory(source, 0, first, 0, code.size())
-        builder.copyMemory(source, code.size(), second, 0, code.size())
+        builder.copyVector(source, 0, first, 0, code.size())
+        builder.copyVector(source, code.size(), second, 0, code.size())
     }
 
     for i in shape.count
@@ -1039,7 +1039,7 @@ private func foldLanes(body: *Body, count: u64, values: *Array!{Operand})->Opera
 
     for i in count
     {
-        builder.copyMemory(target, i * 16, results[i], 0, 16)
+        builder.copyVector(target, i * 16, results[i], 0, 16)
     }
 
     return Operand.nothing()

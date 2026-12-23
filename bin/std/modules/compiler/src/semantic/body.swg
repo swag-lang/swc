@@ -539,7 +539,16 @@ impl Body
             }
 
             let source = .placeOf(value)
-            .builder.copyMemory(target.first, target.bits, source.first, source.bits, .sizeOf(target.type))
+            let size   = .sizeOf(target.type)
+            if isVector(.program, target.type)
+            {
+                .builder.copyVector(target.first, target.bits, source.first, source.bits, size)
+            }
+            else
+            {
+                .builder.copyMemory(target.first, target.bits, source.first, source.bits, size)
+            }
+
             return
         }
 

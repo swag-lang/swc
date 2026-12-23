@@ -79,7 +79,7 @@ enum IrOp: u8
     GlobalAddress      // d = address of byte imm of the module data; `detail` is one when they never change, which can be left out
     FuncAddress        // d = address of function a of the module
     HostAddress        // d = address of host function a of the module
-    MemCopy            // copies imm bytes from b to a; the ranges do not overlap
+    MemCopy            // copies imm bytes from b to a; the ranges do not overlap, and `detail` is one when they hold a vector
     MemZero            // clears imm bytes at a
     MemEqual           // d: I8 = the value `imm`: I64 bytes at a and b are the same; it can read all of them
     AtomicLoad         // d: T = integer at a, in one access, as for the next ones; no other access moves across it

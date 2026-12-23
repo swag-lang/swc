@@ -1594,7 +1594,7 @@ private impl Emitter
             .emitAtomic(inst)
 
         case .Call, .CallHost, .CallIndirect:
-            if .body.hasWide
+            if .body.hasWide and .body.wideBlocks[.block]
             {
                 .asm.clearHighVectors()
             }
@@ -1615,7 +1615,7 @@ private impl Emitter
             .emitBranch(inst, at)
 
         case .Return:
-            if .body.hasWide
+            if .body.hasWide and .body.wideBlocks[.block]
             {
                 .asm.clearHighVectors()
             }

@@ -6,7 +6,7 @@
     let source =
         """func check(size, from, target: u64)->bool
            {
-               var bytes, wanted: [96] u8
+               var bytes, wanted: [400] u8
                for i in bytes.count { bytes[i] = cast(u8, (i * 37 + 11) & 0xFF) }
                for i in bytes.count { wanted[i] = bytes[i] }
                for i in size { wanted[target + i] = bytes[from + i] }
@@ -16,25 +16,25 @@
            }
            func fill(size: u64)->bool
            {
-               var bytes: [96] u8
+               var bytes: [400] u8
                Swag.memset(ref bytes[3], 0xC5, size)
                for i in bytes.count { if bytes[i] != (i >= 3 and i < 3 + size ? 0xC5_u8 : 0) { return false } }
                return true
            }
            func copy(size: u64)->bool
            {
-               var bytes, others: [96] u8
-               for i in bytes.count { bytes[i] = cast(u8, i + 1) }
+               var bytes, others: [400] u8
+               for i in bytes.count { bytes[i] = cast(u8, i & 0x7F) }
                Swag.memcpy(ref others[5], ref bytes[2], size)
-               for i in others.count { if others[i] != (i >= 5 and i < 5 + size ? cast(u8, i - 2) : 0) { return false } }
+               for i in others.count { if others[i] != (i >= 5 and i < 5 + size ? cast(u8, (i - 3) & 0x7F) : 0) { return false } }
                return true
            }
            #main
            {
                var bad = 0
-               for size in [0_u64, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 18, 31, 32, 33, 49]
+               for size in [0_u64, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 18, 31, 32, 33, 49, 63, 64, 65, 96, 127, 128, 129, 159, 160, 255, 300]
                {
-                   for shift in [0_u64, 1, 3, 8, 15, 16, 17, 33]
+                   for shift in [0_u64, 1, 3, 8, 15, 16, 17, 33, 70]
                    {
                        if not check(size, 5, 5 + shift) { bad += 1 }
                        if not check(size, 5 + shift, 5) { bad += 1 }

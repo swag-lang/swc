@@ -171,7 +171,7 @@ impl IrVectorWriter
                     }
                 }
 
-                b.emit({op: .MemCopy, dst: NoValue, a: places[0], b: places[1], imm: size})
+                b.emit({op: .MemCopy, dst: NoValue, a: places[0], b: places[1], imm: size, detail: .dice.below(2)})
 
             case 4:
                 if depth

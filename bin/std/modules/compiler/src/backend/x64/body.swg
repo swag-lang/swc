@@ -240,6 +240,7 @@ struct Body
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
     hasVectors:     bool     // Some values are vectors
     hasWide:        bool     // Some of them have 32 bytes
+    wideBlocks:     Array!{bool}     // The blocks where the high half of a vector register can be in use, if any
 
     private
     {
@@ -322,6 +323,10 @@ impl Body
         .shareFlags()
         .repeatCompares()
         .findDirty()
+        if .hasWide
+        {
+            .findWideBlocks()
+        }
     }
 
     // Adds the values `inst` reads to `uses`, except the arguments of a call.
@@ -2534,6 +2539,59 @@ private impl Body
             {
                 .remove(inst)
             }
+        }
+    }
+
+    // Finds the blocks that work on 32 bytes, and the ones that can run after them.
+    mtd findWideBlocks()
+    {
+        .wideBlocks.clear()
+        .wideBlocks.resize(.blocks.count)
+        .pending.clear()
+        for i in cast(u32, .blocks.count)
+        {
+            for at in .blocks[i].first until .blocks[i].end
+            {
+                let inst = ref .insts[at]
+                if inst.type == .V256 or inst.op == .Packed and isWideVector(cast(u32, inst.imm))
+                {
+                    .addWide(i)
+                    break
+                }
+            }
+        }
+
+        while .pending.count
+        {
+            let last = ref .insts[.blocks[.pending.popBack()].end - 1]
+            if last.op != .Jump and last.op != .Branch
+            {
+                continue
+            }
+
+            .addWide(last.a)
+            if last.op == .Branch
+            {
+                .addWide(last.b)
+            }
+
+            if last.form == .Table
+            {
+                let table = .tables[last.b]
+                for i in table.entryCount
+                {
+                    .addWide(.tableEntries[table.firstEntry + i])
+                }
+            }
+        }
+    }
+
+    mtd addWide(block: u32)
+    {
+        if not .wideBlocks[block]
+        {
+            .wideBlocks[block] = true
+            .pending.add(block)
         }
     }
 

@@ -70,7 +70,7 @@ private impl VectorLifter
     {
         if inst.op != .Vector
         {
-            return false
+            return inst.op == .MemCopy and inst.detail == 1
         }
 
         let op = vectorOpOf(inst.detail)
@@ -110,6 +110,15 @@ private impl VectorLifter
 
     mtd lift(inst: IrInst)
     {
+        if inst.op == .MemCopy
+        {
+            let type = inst.imm == 32 ? IrType.V256 : .V128
+            .position = inst.position
+            let value = .read(inst.b, type)
+            .emit({op: .Store, type: type, dst: NoValue, a: inst.a, b: value})
+            return
+        }
+
         let op     = vectorOpOf(inst.detail)
         let isWide = isWideVector(inst.detail)
         let detail = packedDetail(op, inst.type, isWide, selectorOf(inst.detail))

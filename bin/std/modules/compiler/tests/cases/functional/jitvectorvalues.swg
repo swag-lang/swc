@@ -105,3 +105,21 @@ func countOps(function: *const IrFunction, op: IrOp)->u32
         Swag.require(countOps(ref result.functions[0], .Load) == 1 - isFixed)
     }
 }
+
+// The copy of a vector is a value too, but not the one of another variable of the same size.
+#test
+{
+    for isVector in 2_u32
+    {
+        var module: IrModule
+        var b    = IrWriter.start(ref module, "f", .Void, [.I64, .I64])
+        let slot = b.op(.SlotAddress, .I64, b.slot(32, 16))
+        b.emit({op: .MemCopy, dst: NoValue, a: slot, b: 0, imm: 32, detail: isVector})
+        b.emit({op: .MemCopy, dst: NoValue, a: 1, b: slot, imm: 32, detail: isVector})
+        b.retVoid()
+        let result = optimizedCopy(ref module)
+        let f      = ref result.functions[0]
+        Swag.require(countOps(f, .MemCopy) == (isVector ? 0_u32 : 2))
+        Swag.require(countOps(f, .Load) == isVector and countOps(f, .Store) == isVector)
+    }
+}

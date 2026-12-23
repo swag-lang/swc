@@ -182,7 +182,7 @@ impl VectorCode
     mtd copy(a: IrValue)->IrValue
     {
         let result = .place()
-        .body.builder.copyMemory(result, 0, a, 0, .size())
+        .body.builder.copyVector(result, 0, a, 0, .size())
         return result
     }
 

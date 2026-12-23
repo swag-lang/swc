@@ -353,6 +353,14 @@ impl FunctionBuilder
         }
     }
 
+    // Copies a vector of `size` bytes.
+    mtd copyVector(target: IrValue, targetOffset: u64, source: IrValue, sourceOffset, size: u64)
+    {
+        let targetAddress = .addressAt(target, targetOffset)
+        let sourceAddress = .addressAt(source, sourceOffset)
+        .emit({op: .MemCopy, dst: NoValue, a: targetAddress, b: sourceAddress, imm: size, detail: 1})
+    }
+
     // Clears `size` bytes.
     mtd clearMemory(target: IrValue, offset, size: u64)
     {

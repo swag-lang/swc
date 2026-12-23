@@ -29,8 +29,8 @@ The [[Audio.SoundFile]] must outlive every [[Audio.Voice]] created from it.
 Streaming voices also keep the source path and open the file on demand.
 
 Container modules can create indexed packet streams with
-[[Audio.SoundFile.openPacketStream]]. AAC-LC, AC-3, E-AC-3, and DTS Core support one
-to six channels; Vorbis supports up to eight and Opus one or two. All of them decode to interleaved
+[[Audio.SoundFile.openPacketStream]]. AC-3 supports one
+to six channels; AAC-LC, E-AC-3, DTS and Vorbis support up to eight and Opus one or two. All of them decode to interleaved
 16-bit PCM in the module's native Swag codecs. `leadingTrimFrames` removes codec priming from the public timeline, so frame
 zero and a seek to frame zero begin at the first audible sample.
 

@@ -190,7 +190,7 @@ public func alacFormat(record: [..] const u8)->AlacFormat fail
 }
 
 // Number of leading bytes that describe any frame [[Audio.elementaryFrame]] reads.
-public const ElementaryFrameHeaderBytes = 32_u64
+public const ElementaryFrameHeaderBytes = 256_u64
 
 // Reads the frame at the start of `bytes`, taken from an elementary stream of `encoding`.
 //
@@ -237,6 +237,16 @@ public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->
         return {cast(u32, frame.frameBytes), 0, isMain ? frame.frames : 0, frame.sampleRate, frame.channels, frame.speakerMask, (bytes[2] >> 6) == 1}
 
     case .Dts:
+
+        // An extension substream completes the core before it, or has a sound of its own. Its header says so
+        // when it is there in full.
+        let extension = Dts.extensionSubstreamBytes(bytes)
+        if extension
+        {
+            let alone = catch Dts.extensionFrameInfo(bytes) orelse {}
+            return {cast(u32, extension), 0, alone.frames, alone.sampleRate, alone.channels, alone.speakerMask, not alone.frames}
+        }
+
         let frame = try Dts.frameInfo(bytes)
         return {cast(u32, frame.frameBytes), 0, frame.frames, frame.sampleRate, frame.channels, frame.speakerMask}
 

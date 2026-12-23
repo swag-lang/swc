@@ -1005,6 +1005,9 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   thread at the right, page and zoom in the reading line.
 - Sound: the cover, the title large, artist, album and year, then the waveform with what is
   played in Arc and the times in mono; transport on a mini-bar; the format in the reading line.
+  A file with markers draws each one as a hairline across the bars, its name under them where there
+  is room. Its loops are thin lines between the bars and the names, the one that repeats in Arc. A
+  name goes to its marker and a line plays its loop. A file without any keeps the bars alone.
 
 ![MIDI](imgs/scope.midi.png) ![Table](imgs/scope.table.paper.png) ![HTML](imgs/scope.html.paper.png)
 

@@ -235,6 +235,16 @@ impl IPictureParser for AvcParser
         }
     }
 
+    mtd impl readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+    {
+        if unit.head.count > 1 and (unit.head[0] & 31) == AvcNalSei
+        {
+            var rbsp: Array!{u8}
+            unescapeRbsp(ref rbsp, unit.head[1 until unit.head.count])
+            captions.addMessages(rbsp.toSlice())
+        }
+    }
+
     mtd impl acceptPicture() { .sets.accept(.sequence); }
 
     mtd impl restart()

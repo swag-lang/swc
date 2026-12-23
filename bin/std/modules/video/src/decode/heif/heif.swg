@@ -435,6 +435,11 @@ impl Container
                         fail InvalidFormatError{"HEIF identity color matrix requires full-resolution color planes"}
                     }
 
+                    if frame.chromaDepth != frame.bitDepth
+                    {
+                        fail UnsupportedFormatError{"HEIF image stores luma and chroma at different depths"}
+                    }
+
                     let left  = cast(s32, frame.cropLeft)
                     let top   = cast(s32, frame.cropTop)
                     let red   = frame.chromaAtMutable(1, left, top)

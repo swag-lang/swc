@@ -33,6 +33,7 @@ struct PictureHeader
     needsField:      bool     // One of its two fields has not been read.
     startsRefresh:   bool     // A gradual refresh starts here: a decode can too, and shows what follows its end.
     isExact:         bool     // That refresh gives what a decode from the start would.
+    isDelayed:       bool     // It is shown just before the next picture with this mark, and `order` is its rank in the file.
     endsRefresh:     bool     // The refresh started by an earlier picture ends here.
 }
 
@@ -42,6 +43,9 @@ interface IPictureParser
     // Reads one unit. It can complete `current`, the picture in progress, and fills `next` when
     // it returns `UnitRole.Picture`. `sample` is the index the next picture will get.
     mtd readUnit(unit: *const CodedUnit, sample: u32, current, next: *PictureHeader)->UnitRole fail
+
+    // Adds the closed captions that a unit holds to `captions`.
+    mtd readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
 
     // Records that the picture described last enters the index.
     mtd acceptPicture()
@@ -58,6 +62,9 @@ interface IPictureParser
     // Configures the decoder with the indexed pictures.
     mtd openStream(stream: *PictureStream, frames: #move Array!{SampleEntry}) fail
 }
+
+// Added to the order of a delayed picture until the next one gives it a place, past any other order.
+private const DelayedOrder = 1_s64 << 40
 
 // The presentation time stated by the PES packet that starts at an elementary stream offset.
 struct UnitTime
@@ -95,7 +102,11 @@ struct PictureIndex
     lastSync:  PictureHeader
     group:     u32
     dropped:   u64     // Pictures left out because they could not be decoded.
+    captions:  maybe *Subtitle.CaptionData     // Takes the closed captions of the pictures, when they are wanted.
     leftOut:   u32     // Reference pictures among them since the last one of the index, after its sync picture.
+
+    delayed: u64 = Swag.U64.Max     // The last picture whose place on screen depends on one to come.
+    stored:  s64     // Rank in the file of the last picture, for the codecs that have some.
 
     // The gradual refreshes a decode can start from. The last one can still be in progress, and the
     // stream has nothing right to show before its end when a decode has to start there.
@@ -160,6 +171,7 @@ impl PictureIndex
             }
         }
 
+        .placeDelayed(.stored)
         .hasUnits   = false
         .hasPicture = false
         .needsSync  = true
@@ -183,6 +195,12 @@ impl PictureIndex
             .hasUnits = true
             .start    = unit.start
             .code     = unit.code()
+        }
+
+        if let captions = .captions
+        {
+            captions.picture = cast(u32, .frames.count)
+            .parser.readCaptions(unit, captions)
         }
 
         if unit.payload + unit.size - .start > MaxAnnexAccessUnit
@@ -233,10 +251,22 @@ impl PictureIndex
     {
         let size    = end - .start
         let timing  = .takeTimes(.code)
-        let picture = .header
+        var picture = .header
         let start   = .start
         .hasPicture = false
         .hasUnits   = false
+
+        // The captions of a picture that is left out go with it.
+        defer
+        {
+            if let captions = .captions
+            {
+                captions.keepPictures(.frames.count)
+            }
+        }
+
+        // A picture shown at once takes the place before its own in the file.
+        .stored = picture.isDelayed ? picture.order : picture.order + 1
 
         // Nothing indexed so far is a reference for it.
         if picture.changesSequence and not .needsSync
@@ -262,6 +292,12 @@ impl PictureIndex
         if .frames.count == MaxAnnexFrames
         {
             fail UnsupportedFormatError{"video stream exceeds 1048576 pictures"}
+        }
+
+        if picture.isDelayed
+        {
+            .placeDelayed(picture.order - 1)
+            picture.order += DelayedOrder
         }
 
         let startsSequence = .needsSync or picture.startsSequence
@@ -296,6 +332,11 @@ impl PictureIndex
             crosses = true
         }
 
+        if picture.isDelayed
+        {
+            .delayed = .timings.count
+        }
+
         .parser!.acceptPicture()
         .followRefresh(ref picture, opensRefresh)
         .needsSync = false
@@ -309,6 +350,24 @@ impl PictureIndex
             leftOutBefore: picture.isSync or opensRefresh ? 0 : .leftOut})
         .leftOut = 0
         .timings.add({picture.order, .group, timing.time.epoch, timing.isStated, picture.isHidden or .isHiddenEarly(ref picture)})
+    }
+
+    // Gives the last delayed picture its place on screen.
+    private mtd placeDelayed(order: s64)
+    {
+        if .delayed == Swag.U64.Max
+        {
+            return
+        }
+
+        let timing = ref .timings[.delayed]
+        if .lastSync.order == timing.order
+        {
+            .lastSync.order = order
+        }
+
+        timing.order = order
+        .delayed     = Swag.U64.Max
     }
 
     // Follows the gradual refreshes up to `picture`, the next one of the index. `opensRefresh` says
@@ -375,6 +434,7 @@ impl PictureIndex
     // Ends the index: the last refresh can lack its end. Returns false when no picture is left.
     mtd finish()->bool
     {
+        .placeDelayed(.stored)
         if .isRefreshing
         {
             let refresh = .refreshes.popBack()
@@ -395,6 +455,22 @@ impl PictureIndex
     {
         stream.avc.refreshes = #move .refreshes
         try .parser!.openStream(stream, #move .frames)
+    }
+
+    // Ends the index of a part of a stream, whose last picture can be cut.
+    mtd leaveOutLast()
+    {
+        if not .finish()
+        {
+            return
+        }
+
+        discard .frames.popBack()
+        discard .timings.popBack()
+        while not .refreshes.isEmpty() and .refreshes.back().ready >= .frames.count
+        {
+            discard .refreshes.popBack()
+        }
     }
 
     // Leaves out the last group of a stream that goes on, whose pictures are not all there.
@@ -490,13 +566,46 @@ impl PictureIndex
         return rate.isValid() ? cast(s64, ClockRate) * rate.denominator() / rate.numerator() : cast(s64, ClockRate) / 25
     }
 
-    // Moves every picture to the timeline all tracks share.
-    mtd resolveTimes(clock: *const ProgramClock)
+    // Returns when each picture is shown, in seconds, or a negative time for one that is not. The
+    // pictures must have their final times.
+    mtd const displaySeconds()->Array!{f64}
     {
+        var result: #returntype
+        result.reserve(.frames.count)
+        for ref frame in .frames
+        {
+            result.add(frame.presentationTime == NoDisplaySampleTime ? -1 : cast(f64, frame.presentationTime) / cast(f64, ClockRate))
+        }
+
+        return result
+    }
+
+    // Moves every picture to the timeline all tracks share.
+    //
+    // `marks` receives the clock of one picture out of `interval`, and of the first one of each clock.
+    mtd resolveTimes(clock: *const ProgramClock, marks: *Array!{ClockMark}, interval: u64)
+    {
+        var count = interval
+        var epoch = 0_u32
         for ref frame, index in .frames
         {
             let timing = .timings[index]
-            frame.presentationTime = timing.isHidden ? NoDisplaySampleTime : clock.resolve({timing.epoch, frame.presentationTime})
+            if timing.isHidden
+            {
+                frame.presentationTime = NoDisplaySampleTime
+                continue
+            }
+
+            let time = clock.resolve({timing.epoch, frame.presentationTime})
+            if count >= interval or timing.epoch != epoch
+            {
+                marks.add({frame.offset, time, time - frame.presentationTime})
+                count = 0
+                epoch = timing.epoch
+            }
+
+            count += 1
+            frame.presentationTime = time
         }
 
         .timings.free()

@@ -2221,6 +2221,12 @@ func refreshPictureSubtitle(view: *Film.Panel)
         }
     }
 
+    // The selected track keeps its place among the pictures when the number of text tracks before it changes.
+    view.subtitleTrackIndex = 3
+    view.subtitleTextCount  = 3
+    refreshPictureSubtitle(view)
+    Swag.require(view.subtitleTrackIndex == 0 and view.pictureSubtitleTrack() == track)
+
     // What the subtitle changes on screen lies in its place on the film.
     view.dockStyle = .Center
     host.root.applyLayout()

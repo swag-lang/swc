@@ -234,7 +234,8 @@ impl Emitter
         .function = index
         .body.contractFloats = .contractFloats and not .module.functions[index].isStrictFloat
         .body.build(.module, index)
-        .allocator.run(ref .body, ref .abi)
+        let entry = .ownAbi()
+        .allocator.run(ref .body, ref .abi, ref entry)
     }
 
     // Writes the function that was prepared. It can be written several times.
@@ -588,11 +589,16 @@ private impl Emitter
         }
 
         let function = ref .module.functions[.function]
+        let abi      = .ownAbi()
         var cursor: ArgumentCursor
         for i in function.paramCount
         {
-            discard cursor.next(ref .abi, function.values[i])
+            discard cursor.next(ref abi, function.values[i])
         }
+
+        // The bytes that the caller reserves are below its arguments.
+        let isOther = cursor.stack != 0 and abi.kind != .abi.kind
+        cursor.stack += isOther ? abi.shadow / 8 : 0
 
         .alignFunction()
 
@@ -821,7 +827,8 @@ private impl Emitter
             }
         }
 
-        .saved = .allocator.used & .abi.calleeSaved
+        let own = .ownAbi()
+        .saved = .allocator.used & .abi.calleeSaved | own.calleeSaved & .abi.callerSaved
         size   = (size + 7) & ~7_s32
         if .abi.kind == .Windows and .saved >> 16 != 0
         {
@@ -853,8 +860,11 @@ private impl Emitter
             }
         }
 
-        .incoming = (.moved ? size : 0) + above + cast(s32, .abi.shadow)
+        .incoming = (.moved ? size : 0) + above + cast(s32, own.shadow)
     }
+
+    // Returns the convention that the callers of the function follow, which its own calls can differ from.
+    mtd const ownAbi()->Abi => .module.functions[.function].isWindows ? abiOf(.Windows) : .abi
 
     mtd emitPrologue()
     {
@@ -1014,13 +1024,14 @@ private impl Emitter
     mtd receiveParameters()
     {
         let function = ref .module.functions[.function]
+        let abi      = .ownAbi()
         var cursor: ArgumentCursor
         var moves:  MoveList
         .asm.need(64 * MaxInstruction + function.paramCount * 2 * MaxInstruction)
         for i in function.paramCount
         {
             let type  = function.values[i]
-            let reg   = cursor.next(ref .abi, type)
+            let reg   = cursor.next(ref abi, type)
             let place = .allocator.places[i]
             if reg == NoReg or place == NoPlace or not .allocator.isLiveAtEntry(i)
             {
@@ -1043,7 +1054,7 @@ private impl Emitter
         for i in function.paramCount
         {
             let type  = function.values[i]
-            let reg   = cursor.next(ref .abi, type)
+            let reg   = cursor.next(ref abi, type)
             let place = .allocator.places[i]
             if reg == NoReg and place < 32 and .allocator.isLiveAtEntry(i)
             {

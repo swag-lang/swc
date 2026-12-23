@@ -13,7 +13,7 @@ struct CrowdWriter
     floats:   Array!{u32}
     fixed:    Array!{u32}     // Constants and addresses, which can be computed again
     truths:   Array!{u32}     // Comparisons with a constant that every path to here has made
-    failed:   u32     // Block that ends early
+    failed:   u32             // Block that ends early
 }
 
 impl CrowdWriter
@@ -325,7 +325,7 @@ impl CrowdWriter
         var allocator: X64.Allocator
         let abi = X64.abiOf(.SystemV)
         body.build(ref module, cast(u32, module.functions.count - 1))
-        allocator.run(ref body, ref abi)
+        allocator.run(ref body, ref abi, ref abi)
         regions += allocator.regions.count
         exits   += allocator.leavings.count
         for ref transfer in allocator.transfers

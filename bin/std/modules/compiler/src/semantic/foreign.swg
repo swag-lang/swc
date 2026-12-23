@@ -65,7 +65,9 @@ private impl NativeArguments
             floats += part == .F64 ? 1 : 0
         }
 
-        return not parts.inMemory and .ints + ints <= IntegerRegisters and .floats + floats <= FloatRegisters
+        return not parts.inMemory and
+               .ints + ints <= IntegerRegisters and
+               .floats + floats <= FloatRegisters
     }
 
     // Adds a word that only the stack can hold.
@@ -717,7 +719,8 @@ func lowerEntry(program: *Program, index: u32)
 {
     let info      = deref program.function(index)
     let inner     = info.entry - 1
-    let isWindows = program.system == .Windows
+    let isOther   = program.function(inner).attributes.flags & .Windows != .Zero
+    let isWindows = isOther or program.system == .Windows
     let result    = info.returnType
     let isStored  = returnsInMemory(program, result)
     let size      = program.types.sizeOf(result)
@@ -806,6 +809,7 @@ func lowerEntry(program: *Program, index: u32)
         }
     }
 
+    builder.target.isWindows  = isOther
     builder.target.paramCount = cast(u32, builder.target.values.count)
     var values: Array!{Operand}
     for ref param, i in program.paramsOf(inner)

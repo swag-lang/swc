@@ -2416,7 +2416,9 @@ func checkDefaults(program: *Program, info: FunctionInfo)
     for i in info.paramCount
     {
         var param = deref ref program.params[info.firstParam + i]
-        if param.init != 0 and param.type != Native.Invalid and program.types.kindOf(param.type) != .Code
+        if param.init != 0 and
+           param.type != Native.Invalid and
+           program.types.kindOf(param.type) != .Code
         {
             param.name = 0
             discard defaultArgument(program, info, param)
@@ -2821,21 +2823,17 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         return Operand.value(type, body.builder.compute(.HostAddress, .I64, host))
     }
 
-    if program.function(found).attributes.flags & .Native and not hasPlainSignature(program, found)
+    // Calls by name do not depend on the convention, but C expects it.
+    let flags = program.function(found).attributes.flags
+    if flags & .Native and (flags & .Windows or not hasPlainSignature(program, found))
     {
-        if program.function(found).isFallible or program.function(found).attributes.flags & .Windows
+        if program.function(found).isFallible
         {
-            return body.unsupported(node, "the address of such a C function that takes or returns a structure")
+            return body.unsupported(node, "the address of a C function that takes or returns a structure and that can fail")
         }
 
         checkForeignVectors(program, found)
         return {kind: .Function, type: type, first: targetOf(program, entryOf(program, found))}
-    }
-
-    // Calls by name do not depend on the convention.
-    if program.function(found).attributes.flags & .Windows
-    {
-        return body.unsupported(node, "the address of a function with the convention of Windows in a program for another system")
     }
 
     return {kind: .Function, type: type, first: targetOf(program, found)}

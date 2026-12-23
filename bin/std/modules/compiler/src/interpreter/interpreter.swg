@@ -640,10 +640,10 @@ private impl Interpreter
             return .HostMissing
         }
 
-        let known = host.isIndirect ? .functionAt(cast(u64, address)) : NoValue
+        let known = host.isIndirect or host.isWindows ? .functionAt(cast(u64, address)) : NoValue
         if known != NoValue
         {
-            return .callWords(known, arguments, count)
+            return .callEntry(known, arguments, place, host.isWindows ? result : null)
         }
 
         // The address of an interpreted function means nothing outside of the interpreter.
@@ -663,12 +663,13 @@ private impl Interpreter
         return callNative(address, host.returnType, host.words, params, arguments, result) ? .Finished : .HostMissing
     }
 
-    // Runs a function that returns the address of two words, and copies them at the address that is the last argument.
-    // The one before is that of the function, which can take fewer arguments.
-    mtd callWords(index: u32, arguments: [*] const u64, count: u64)->InterpreterStatus
+    // Runs a function of the program that a call gives the address of, after its `count` arguments. It can take fewer.
+    //
+    // Without a place for its result, it returns the address of two words, and the address of their copy follows its own.
+    mtd callEntry(index: u32, arguments: [*] const u64, count: u64, value: maybe *u64)->InterpreterStatus
     {
         let params = cast(u64, .decoder.functions[index].params)
-        if params + 2 > count
+        if params > count
         {
             return .BadCall
         }
@@ -679,8 +680,14 @@ private impl Interpreter
             return result.status
         }
 
+        if value != null
+        {
+            deref value = result.value
+            return .Finished
+        }
+
         const WordsSize = 16_u64
-        let target = arguments[count - 1]
+        let target = arguments[count + 1]
         if .readable(result.value, WordsSize) == null or .readable(target, WordsSize) == null
         {
             return .BadAddress

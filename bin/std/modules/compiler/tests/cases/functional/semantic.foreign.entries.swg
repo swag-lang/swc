@@ -116,3 +116,43 @@ using Core
         """,
                  "1 13")
 }
+
+// The convention of Windows holds in a program for another system, past the registers and for the ones that it keeps.
+#test
+{
+    expectOutput("""
+        struct Pair { a, b: s64 }
+        struct Small { a, b, c: u8 }
+
+        #[Swag.CallingConvention(.WindowsX64)]
+        {
+            func many(a: s64, b: f64, c: s8, d: f32, e: s16, f: Pair, g: f64, h: Small, i: f32)->Pair
+            {
+                return {a + cast(s64, c) + cast(s64, e) + f.a + cast(s64, h.b), f.b + cast(s64, b + d + g + i)}
+            }
+
+            alias Many = func(s64, f64, s8, f32, s16, Pair, f64, Small, f32)->Pair
+        }
+
+        #[Swag.NoInline]
+        func run(call: Many, k: s64)->s64
+        {
+            var total = 0_s64
+            var kept  = 0.5
+            for i in 3_s64
+            {
+                let r = call(i, 1.5, -2, 2.5, -300, {k, 7}, 4, {1, 2, 3}, 8)
+                total += r.a * 100 + r.b + k
+                kept  *= 2
+            }
+
+            return total + cast(s64, kept)
+        }
+
+        #main
+        {
+            Swag.print(run(ref many, 1000))
+        }
+        """,
+                 "213373")
+}

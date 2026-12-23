@@ -140,20 +140,20 @@ struct Allocator
 
 impl Allocator
 {
-    // Finds a place for the values of `body`.
-    mtd run(body: *Body, abi: *const Abi)
+    // Finds a place for the values of `body`, whose parameters are where `entry` puts them.
+    mtd run(body: *Body, abi, entry: *const Abi)
     {
         .reset(body)
         .findCrossing(body, abi)
         .solveLiveness(body)
         .buildRanges(body, abi)
-        .hintParameters(body, abi)
+        .hintParameters(body, entry)
         .mergeCopies(body)
         .scan(body, abi)
         .retrySpilled(body, abi)
         .splitAtLoops(body, abi)
         .recomputeSpilled(body)
-        .assignSlots(body, abi)
+        .assignSlots(body, entry)
         .placeMerged()
     }
 

@@ -377,8 +377,9 @@ func swungBar(step: u32)->Matrix4x4
     const Boxes = 8_u32
     const Steps = 5_u32
 
-    // Moves the boxes for a few frames, and returns the last image and the draws those frames took.
-    func moveBoxes(merges: bool)->{image: Pixel.Image, draws: u64, merges: bool}
+    // Moves the boxes for a few frames, and returns the last image, and the draws and the moving page
+    // slots those frames took. The coarse levels take their moving slots in their turn alone.
+    func moveBoxes(merges: bool)->{image: Pixel.Image, draws: u64, slots: u32, merges: bool}
     {
         let device = openTestDevice()
         defer closeTestDevice(device)
@@ -387,7 +388,8 @@ func swungBar(step: u32)->Matrix4x4
         let features = gpu.features()
         if not features.compute or not features.sampledDepth
         {
-            return {}
+            var none: #returntype
+            return none
         }
 
         let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
@@ -406,6 +408,7 @@ func swungBar(step: u32)->Matrix4x4
         discard settleVirtualShadows(ref virtual, ref world, camera, target, 8)
 
         var before: u64
+        var slots:  u32
         for step in Steps
         {
             for index in Boxes
@@ -423,11 +426,14 @@ func swungBar(step: u32)->Matrix4x4
 
             let moved = renderVirtualFrame(ref virtual, ref world, camera, target)
             Swag.require(moved.movingInstances == Boxes)
-            Swag.require(step == 0 or moved.movingSlots > 0, "boxes that keep moving take no moving slot")
+            if step > 0
+            {
+                slots += moved.movingSlots
+            }
         }
 
         Swag.require(device.stats().validationMessages == 0)
-        return {expect gpu.readTarget(target), device.stats().draws - before, features.indirectCount}
+        return {expect gpu.readTarget(target), device.stats().draws - before, slots, features.indirectCount}
     }
 
     let merged = moveBoxes(true)
@@ -437,6 +443,7 @@ func swungBar(step: u32)->Matrix4x4
     }
 
     let single = moveBoxes(false)
+    Swag.require(merged.slots > 0 and merged.slots == single.slots, "both ways do not take the same moving slots")
     Console.printf("virtual shadows: % moving boxes took % draws merged, % one by one\n", Boxes, merged.draws, single.draws)
     Swag.require(not single.merges and merged.draws < single.draws, "the moving casters of one mesh do not merge")
     Swag.require(differingPixels(merged.image, single.image, 0) == 0, "the merged moving casters shadow otherwise than single ones")

@@ -37,7 +37,7 @@ func waitForCaptions(reader: *Reader)
 // a roll-up one and two digital services share them.
 #test
 {
-    for name in ["generated-ts-captions-avc.ts", "generated-ts-captions-hevc.ts", "generated-ts-captions-mpeg2.ts", "generated-captions.m2v", "generated-captions.h264", "generated-captions.hevc", "ffmpeg-captions-avc.mp4", "ffmpeg-captions-hevc.mp4", "ffmpeg-captions-mpeg2.mp4", "ffmpeg-captions-avc.mkv", "ffmpeg-captions-hevc.mkv", "ffmpeg-captions-mpeg2.mkv"]
+    for name in ["generated-ts-captions-avc.ts", "generated-ts-captions-hevc.ts", "generated-ts-captions-mpeg2.ts", "generated-ts-captions-vc1.ts", "generated-captions.m2v", "generated-captions.h264", "generated-captions.hevc", "ffmpeg-captions-avc.mp4", "ffmpeg-captions-hevc.mp4", "ffmpeg-captions-mpeg2.mp4", "ffmpeg-captions-avc.mkv", "ffmpeg-captions-hevc.mkv", "ffmpeg-captions-mpeg2.mkv"]
     {
         var reader = expect Reader.open(videoFixturePath(name))
         waitForCaptions(ref reader)

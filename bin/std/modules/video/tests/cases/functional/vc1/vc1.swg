@@ -39,6 +39,17 @@ func damage(damaged: *Array!{u8}, bytes: [..] const u8, random: *Random.Generato
     }
 }
 
+// Pictures coded at half the width, half the height, and both.
+#test
+{
+    for name in ["generated-wmv9-narrow", "generated-wmv9-short", "generated-wmv9-halved"]
+    {
+        let bytes  = fixtureBytes(Format.toString("%.mkv", name))
+        var reader = expect Reader.openMemory("clip.mkv", bytes.toSlice())
+        videoRequirePictures(ref reader, name)
+    }
+}
+
 // Groups of pictures in every container that carries the format. Pictures are not shown in the
 // order they are stored, and a seek starts at the group of its picture.
 #test

@@ -2047,6 +2047,51 @@ private impl RenderCpu
         return b < 0 ? c / (root - b) : (b + root) / a
     }
 
+    // Radius over which the stops of concentric circles spread, negative towards a smaller outer one.
+    #[Swag.Inline]
+    func radialSpan(inner, outer: f32)->f32
+    {
+        let span = outer - inner
+        return Math.abs(span) < 0.000001 ? 0.000001 : span
+    }
+
+    // Finds the last circle painted over a sample when both circles have a radius. `inner` and
+    // `focus` are in outer radii. Reports false where the cone of circles leaves no coverage.
+    func radialConePosition(point: Vector2, inner: f32, focus: Vector3)->{position: f32, isCovered: bool}
+    {
+        let x      = point.x - focus.x
+        let y      = point.y - focus.y
+        let growth = 1 - inner
+        let a      = focus.x * focus.x + focus.y * focus.y - growth * growth
+        let b      = inner * growth - x * focus.x - y * focus.y
+        let c      = x * x + y * y - inner * inner
+
+        // The circles touch the same line: only one of them passes through the sample.
+        if Math.abs(a) < 0.000001
+        {
+            let position = b != 0 ? 0.5 * c / b : 0.0_f32
+            return {position, b != 0 and inner + position * growth >= 0}
+        }
+
+        let discriminant = b * b - a * c
+        if discriminant < 0
+        {
+            return {0, false}
+        }
+
+        let root   = Math.sqrt(discriminant)
+        let first  = (b + root) / a
+        let second = (b - root) / a
+        let last   = Math.max(first, second)
+        if inner + last * growth >= 0
+        {
+            return {last, true}
+        }
+
+        let previous = Math.min(first, second)
+        return {previous, inner + previous * growth >= 0}
+    }
+
     mtd sampleGradient(batch: *const RasterBatch, paintPos: Vector2)->Color
     {
         let p = unwrap batch.paint
@@ -2072,11 +2117,23 @@ private impl RenderCpu
             }
 
         case .RadialGradient:
-            let offset = paintPos - p.gradientStart
-            let map    = p.radialTransform
-            let dx     = offset.x * map.x + offset.y * map.y
-            let dy     = offset.x * map.z + offset.y * map.w
-            if p.radialFocus.x != 0 or p.radialFocus.y != 0
+            let offset   = paintPos - p.gradientStart
+            let map      = p.radialTransform
+            let dx       = offset.x * map.x + offset.y * map.y
+            let dy       = offset.x * map.z + offset.y * map.w
+            let isOffset = p.radialFocus.x != 0 or p.radialFocus.y != 0
+            if isOffset and p.gradientRadius0 > 0
+            {
+                let radius = p.gradientRadius1
+                let cone   = radialConePosition({dx / radius, dy / radius}, p.gradientRadius0 / radius, p.radialFocus)
+                if not cone.isCovered
+                {
+                    return Color.fromArgb(Argb.Zero)
+                }
+
+                t = cone.position
+            }
+            else if isOffset
             {
                 t = radialFocalPosition({dx, dy}, p.gradientRadius1, p.radialFocus)
                 if t < 0
@@ -2086,7 +2143,7 @@ private impl RenderCpu
             }
             else
             {
-                let radius = Math.max(p.gradientRadius1 - p.gradientRadius0, 0.000001)
+                let radius = radialSpan(p.gradientRadius0, p.gradientRadius1)
                 t = (Math.sqrt(dx * dx + dy * dy) - p.gradientRadius0) / radius
             }
 
@@ -3494,7 +3551,7 @@ private impl RenderCpu
         let vecDy    = Math.Simd.splat(paint.gradientEnd.y - start.y)
         let dx2      = vecDx * vecDx
         let len2     = (vecDy * vecDy + dx2)[0]
-        let radius   = Math.max(paint.gradientRadius1 - paint.gradientRadius0, 0.000001)
+        let radius   = radialSpan(paint.gradientRadius0, paint.gradientRadius1)
         let radial   = paint.radialTransform
         let affine   = radial != Vector4{1, 0, 0, 1}
         const ExpandAlpha = cast(Math.Simd.U8x16, [3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15])

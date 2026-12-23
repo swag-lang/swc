@@ -306,14 +306,12 @@ impl ReceiverReader
         }
 
         var isKnown = false
-        for i in cast(u32, program.functions.count)
+        var next    = program.firstFunction(name)
+        let count   = program.functions.count
+        while next != 0 and next <= count
         {
-            let symbol = program.function(i).symbol
-            if symbol == 0 or program.symbols[symbol].name != name
-            {
-                continue
-            }
-
+            let i = next - 1
+            next = program.nextFunction(i)
             resolveSignature(program, i)
             let info = deref program.function(i)
             let at   = index + (isOn and info.isMethod ? 1 : 0)
@@ -348,13 +346,13 @@ impl ReceiverReader
     private mtd bareWrites(name: NameId)->bool
     {
         let program = .program
-        for i in cast(u32, program.functions.count)
+        var next    = program.firstFunction(name)
+        let count   = program.functions.count
+        while next != 0 and next <= count
         {
+            let i    = next - 1
             let info = deref program.function(i)
-            if info.symbol == 0 or program.symbols[info.symbol].name != name
-            {
-                continue
-            }
+            next = program.nextFunction(i)
 
             // The code of a macro or of a mixin can name what is around the call.
             if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero

@@ -343,14 +343,12 @@ private func givesReach(program: *Program, unit: u32, call: NodeId, position: u3
 private func anyReaches(program: *Program, name: NameId, position: u32, target: TypeId, names: [..] const NameId, seen: *Array!{u32}, isOn = false)->bool
 {
     var isKnown = false
-    for i in cast(u32, program.functions.count)
+    var next    = program.firstFunction(name)
+    let count   = program.functions.count
+    while next != 0 and next <= count
     {
-        let symbol = program.function(i).symbol
-        if symbol == 0 or program.symbols[symbol].name != name
-        {
-            continue
-        }
-
+        let i = next - 1
+        next = program.nextFunction(i)
         resolveSignature(program, i)
         let info  = deref program.function(i)
         let index = position + (isOn and info.isMethod ? 1 : 0)

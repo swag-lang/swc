@@ -133,7 +133,8 @@ func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Foun
             continue
         }
 
-        if item.from == runtimeScope(program) and
+        if program.symbols[item.from].parent == RootSymbol and
+           item.from == runtimeScope(program) and
            not program.units[unit].isOwn and
            isProvided(program.names.get(name))
         {

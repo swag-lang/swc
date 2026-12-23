@@ -55,6 +55,8 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
         callee        = tree.child(callee, Slot.GenericArgListExpr.What)
     }
 
+    site.arguments = body.program.takeArguments()
+    defer body.program.giveArguments(#move site.arguments)
     var target: Operand
     switch tree.kindOf(callee)
     {
@@ -517,9 +519,16 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
     }
 
     // A function called on a type rather than on a value does not get a receiver.
-    var candidates: Array!{u32}
-    var fitting:    Array!{u32}
-    var order:      Array!{u32}
+    var candidates = program.takeList()
+    var fitting    = program.takeList()
+    var order      = program.takeList()
+    defer
+    {
+        program.giveList(#move candidates)
+        program.giveList(#move fitting)
+        program.giveList(#move order)
+    }
+
     let place   = program.symbols[program.symbols[first].parent].kind
     let isOwned = place == .Struct or place == .Enum or place == .Implementation or place == .Interface
     var symbol  = first
@@ -676,7 +685,8 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
-    var accepted: Array!{u32}
+    var accepted = program.takeList()
+    defer program.giveList(#move accepted)
     for index in fitting where acceptsArguments(body, site, index)
     {
         accepted.add(index)
@@ -910,9 +920,15 @@ private func joinsMembers(body: *Body, node: NodeId)->bool
 private func canTake(body: *Body, site: *CallSite, first: SymbolId)->bool
 {
     let program = body.program
-    var order:   Array!{u32}
-    var fitting: Array!{u32}
-    var symbol  = first
+    var order   = program.takeList()
+    var fitting = program.takeList()
+    defer
+    {
+        program.giveList(#move order)
+        program.giveList(#move fitting)
+    }
+
+    var symbol = first
     while symbol != 0
     {
         let item = deref ref program.symbols[symbol]
@@ -969,7 +985,8 @@ private func takesReceiver(program: *Program, function: u32, site: *const CallSi
 func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
 {
     let owner = signalOwner(body, site, function)
-    var order: Array!{u32}
+    var order = body.program.takeList()
+    defer body.program.giveList(#move order)
     discard matchArguments(body, site, function, ref order)
     let params = body.program.paramsOf(function)
     for i in params.count
@@ -1120,9 +1137,16 @@ private func switchContextual(body: *Body, node: NodeId, type: TypeId)->bool
 // default value, then being generic, and the receiver last.
 func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
 {
-    let program = body.program
-    let start   = site.hasReceiver ? 1_u64 : 0_u64
-    var leftOrder, rightOrder: Array!{u32}
+    let program    = body.program
+    let start      = site.hasReceiver ? 1_u64 : 0_u64
+    var leftOrder  = program.takeList()
+    var rightOrder = program.takeList()
+    defer
+    {
+        program.giveList(#move leftOrder)
+        program.giveList(#move rightOrder)
+    }
+
     discard matchArguments(body, site, left, ref leftOrder)
     discard matchArguments(body, site, right, ref rightOrder)
     for i in start until site.arguments.count
@@ -1528,7 +1552,8 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
     let info   = deref program.function(index)
     let symbol = deref ref program.symbols[info.symbol]
-    var order: Array!{u32}
+    var order  = program.takeList()
+    defer program.giveList(#move order)
     if info.signatureState == .Running
     {
         return body.reject(.SemaErrCyclicDependency, site.node, {"sym", program.names.get(symbol.name)})
@@ -1563,8 +1588,10 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return made
     }
 
-    var values, rest: Array!{Operand}
-    var lent:         Array!{Lent}
+    var values = program.takeOperands()
+    defer program.giveOperands(#move values)
+    var rest: Array!{Operand}
+    var lent: Array!{Lent}
     var isWrong = false
     let count   = info.paramCount
     let owner   = signalOwner(body, site, index)
@@ -2242,10 +2269,11 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
 // an error comes after them, then the values of a closure: a function that needs neither ignores them.
 func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, result: TypeId, destination: Operand, node: NodeId, state: IrValue = NoValue, capture: IrValue = NoValue)->Operand
 {
-    let builder  = ref body.builder
-    let inMemory = returnsInMemory(body.program, result)
-    var storage:   Operand
-    var registers: Array!{IrValue}
+    let builder   = ref body.builder
+    let inMemory  = returnsInMemory(body.program, result)
+    var storage: Operand
+    var registers = body.program.takeList()
+    defer body.program.giveList(#move registers)
     registers.reserve(values.count * 2 + 3)
     body.locate(node)
     if inMemory

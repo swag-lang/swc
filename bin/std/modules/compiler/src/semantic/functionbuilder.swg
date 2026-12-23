@@ -6,6 +6,9 @@ using Core
 // Number of values and of instructions that a function has room for at first.
 private const FirstCapacity = 16_u64
 
+// Number of blocks that a function has room for at first.
+private const FirstBlocks = 8_u64
+
 // Remembers how far a function was built, to forget what a probe added.
 struct BuilderMark
 {
@@ -77,6 +80,8 @@ impl FunctionBuilder
         .target.name       = name
         .target.returnType = returnType
         .reached.clear()
+        .reached.reserve(FirstBlocks)
+        .target.blocks.reserve(FirstBlocks)
         .traps.clear()
         .origins.clear()
         .wide.clear()

@@ -120,6 +120,21 @@ impl PictureIndex
         }
     }
 
+    // Takes the next elementary stream bytes, which `source` holds at `offset`.
+    mtd acceptStored(source: *ByteSource, offset, size: u64) fail
+    {
+        try source.seek(offset)
+        var left = size
+        while left
+        {
+            let bytes = try source.peek(1)
+            let count = Math.min(left, bytes.count)
+            try .accept(bytes[until count])
+            try source.skip(count)
+            left -= count
+        }
+    }
+
     mtd addTime(time: ProgramTime) { .times.add({.splitter.position, time}) }
 
     // Ends the access unit in progress at the current position. When bytes were lost there, it is

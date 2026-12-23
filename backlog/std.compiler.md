@@ -213,3 +213,37 @@ in the `compiler.*` files.
 - Done when: `bin/published/` holds this compiler for one release without a return to the previous
   one, and `src/` is removed with its tools and its rules in `.agents/skills/`.
 - Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019
+
+### std.compiler.021 — Optimize and generate the functions of a module in parallel
+
+- Evidence: `optimizeModule` handles the functions of a module one after the other, in the order of their
+  calls, so that the inliner reads bodies that are already optimized. The generation of machine code runs
+  on the same thread. Only the reading, the parsing, the formatter, the documentation and the test suite use
+  the tasks of the runtime.
+- Decision: this comes after every feature of the language is supported.
+- Next: run the generation of machine code by function first, as it only reads the module, and join the
+  code and the relocations in the order of the functions. Then group the functions by depth in the call
+  graph and optimize each group in parallel, with one `Optimizer` for each worker.
+- Done when: builds with 1 and 8 workers give identical files, and the time of both stages for `core` falls
+  with the number of workers on a quiet machine.
+- Related: std.compiler.012, std.compiler.013
+
+### std.compiler.022 — Report the errors that need the values of a program
+
+- Evidence: the C++ compiler has 22 `sanity_err_*` messages, for example a collection that changes while a
+  loop visits it. This module has none of them, and 56 of the 64 sources of `bin/unittests/sanity` are
+  refused, mostly for that reason.
+- Next: choose where the analysis runs. The IR before optimization keeps the source positions and the
+  places of the variables, and serves every engine. Then write the messages that need one function, and
+  after them those that need a summary of the called functions.
+- Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
+- Related: std.compiler.004, std.compiler.020
+
+### std.compiler.023 — Offer the commands that only the C++ compiler has
+
+- Evidence: `swcs` has no `new`, `clean`, `fix`, `info` and `smoke`, and does not run a script from its path
+  (`swc hello.swgs`).
+- Next: write the script form first, with its imports, as the tools of the repository use it. Then
+  compare the options of the shared commands with `swc help <command>`.
+- Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.
+- Related: std.compiler.009, std.compiler.015, std.compiler.020

@@ -105,7 +105,7 @@ impl ExtensionReader
     mtd alignByte() => .skip((8 - (.bit & 7)) & 7)
 }
 
-#[Swag.Inline]
+#[Swag.Inline, Swag.Safety(.Overflow, false)]
 func foldSign(value: u32)->s32 => cast #bit(s32, (value >> 1) ^ (0 - (value & 1)))
 
 // Reports whether `bytes`, which end with their checksum, are intact. ETSI TS 102 114, annex B.

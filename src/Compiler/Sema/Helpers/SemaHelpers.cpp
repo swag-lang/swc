@@ -23,6 +23,23 @@ bool SemaHelpers::isByValueAggregateType(const TypeInfo& typeInfo)
     return typeInfo.isStructOrArray() || typeInfo.isAggregate();
 }
 
+namespace
+{
+    void removeAttributes(AttributeList& attributes, RtAttributeFlags flags)
+    {
+        if (!attributes.rtFlags.hasAny(flags))
+            return;
+
+        attributes.rtFlags.remove(flags);
+        for (size_t i = attributes.attributes.size(); i != 0; --i)
+        {
+            const AttributeInstance& inst = attributes.attributes[i - 1];
+            if (inst.symbol && inst.symbol->rtAttributeFlags().hasAny(flags))
+                attributes.attributes.erase(attributes.attributes.begin() + (i - 1));
+        }
+    }
+}
+
 // Swag.Propagate belongs to calls in this body, and the inline, macro, mixin, return and
 // discard attributes describe how the function itself is called. Scoped attributes (safety,
 // sanity, optimization, call convention, warnings) keep flowing into nested declarations.
@@ -36,16 +53,19 @@ void SemaHelpers::keepFunctionAttributesOutOfBody(AttributeList& bodyAttributes)
                                               RtAttributeFlagsE::CalleeReturn |
                                               RtAttributeFlagsE::NoReturn |
                                               RtAttributeFlagsE::Discardable;
-    if (!bodyAttributes.rtFlags.hasAny(functionOnly))
-        return;
+    removeAttributes(bodyAttributes, functionOnly);
+}
 
-    bodyAttributes.rtFlags.remove(functionOnly);
-    for (size_t i = bodyAttributes.attributes.size(); i != 0; --i)
-    {
-        const AttributeInstance& inst = bodyAttributes.attributes[i - 1];
-        if (inst.symbol && inst.symbol->rtAttributeFlags().hasAny(functionOnly))
-            bodyAttributes.attributes.erase(bodyAttributes.attributes.begin() + (i - 1));
-    }
+// A record declared by a field is its own type: whether it can be copied, matched at run time or
+// looked into does not follow from the struct that holds it. The layout and generated operators of
+// the struct do apply to its nested records.
+void SemaHelpers::keepStructAttributesOutOfBody(AttributeList& bodyAttributes)
+{
+    constexpr RtAttributeFlags structOnly = RtAttributeFlagsE::NoCopy |
+                                            RtAttributeFlagsE::Signal |
+                                            RtAttributeFlagsE::DynCast |
+                                            RtAttributeFlagsE::Opaque;
+    removeAttributes(bodyAttributes, structOnly);
 }
 
 bool SemaHelpers::isVariadicTypeRefOrAlias(Sema& sema, TypeRef typeRef)

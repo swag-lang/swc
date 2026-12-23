@@ -483,15 +483,6 @@ ships; history lives in Git, not here.
   its refusal names the feature.
 - Related: std.pixel.image.059
 
-### std.pixel.image.087 — Show the still picture of an animated PNG with damaged animation chunks
-
-- Evidence: a wrong `acTL`, `fcTL` or `fdAT` chunk refuses the whole file, while its default picture is
-  a valid PNG that browsers and Pillow show. Pillow's test images hold one file per defect: a chunk
-  after `IDAT`, two `acTL`, a gap in the sequence numbers, a wrong frame count.
-- Next: when an animation chunk is invalid, ignore the animation, decode the default picture, and let
-  `ImageInfo` say that the animation was dropped.
-- Done when: those files open as one still picture, and a damaged `IDAT` is still refused.
-
 ### std.pixel.image.088 — Decode the remaining JPEG layouts
 
 - Evidence: refused, with the pictures FFmpeg or Pillow shows: RGB and XYB files with subsampled components

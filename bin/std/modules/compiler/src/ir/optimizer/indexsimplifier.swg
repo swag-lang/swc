@@ -77,7 +77,7 @@ impl IndexSimplifier
 
 private impl IndexSimplifier
 {
-    mtd prepare(function: *IrFunction, graph: *const FlowGraph)
+    internal mtd prepare(function: *IrFunction, graph: *const FlowGraph)
     {
         .definitions.build(function, graph)
         reset(ref .firstWriter, function.values.count, NoValue)
@@ -196,14 +196,57 @@ private impl IndexSimplifier
         let b = .mostOf(function, graph, inst.b, steps - 1)
         switch inst.op
         {
-        case .Add: return a + b
+        case .Add:
+            let less = .decreaseOf(function, inst)
+            return not less ? a + b : .leastOf(function, graph, inst.a, steps - 1) >= less ? a - less : Unbounded
+
         case .Mul: return a * b
         default:   return b < 32 ? a << cast(u32, b) : Unbounded
         }
     }
 
+    // Returns what `inst`, a sum on 32 bits, takes away when its constant is a negative number, or zero.
+    mtd decreaseOf(function: *IrFunction, inst: *const IrInst)->u64
+    {
+        var bits: u64
+        return inst.op == .Add and .isConstant(function, inst.b, ref bits) and bits > Swag.S32.Max ? (1_u64 << 32) - bits : 0
+    }
+
+    // Returns a number that `value`, an integer, never goes below.
+    mtd leastOf(function: *IrFunction, graph: *const FlowGraph, value, steps: u32)->u64
+    {
+        var bits: u64
+        if .isConstant(function, value, ref bits)
+        {
+            return bits
+        }
+
+        // A counter only grows from its first value, which is written once before the loop.
+        if not steps or not .definitions.isVariable[value] or .mostOfCounter(function, graph, value, steps - 1) == Unbounded
+        {
+            return 0
+        }
+
+        let first = .firstWriter[value]
+        for at in [.writers[first].at, .writers[.writers[first].next].at]
+        {
+            let start = ref function.code[at]
+            if start.op == .Const
+            {
+                return start.imm & maskOf(start.type)
+            }
+
+            if start.op == .Copy and .isConstant(function, start.a, ref bits)
+            {
+                return bits
+            }
+        }
+
+        return 0
+    }
+
     // Returns the greatest value of a variable that a loop increases while it is below a limit.
-    mtd mostOfCounter(function: *IrFunction, graph: *const FlowGraph, value, steps: u32)->u64
+    internal mtd mostOfCounter(function: *IrFunction, graph: *const FlowGraph, value, steps: u32)->u64
     {
         // One instruction gives the first value, and another one makes it grow.
         let first = .firstWriter[value]
@@ -396,8 +439,9 @@ private impl IndexSimplifier
                    .canSplit(graph, ref inst) and
                    .mostOfResult(function, graph, ref inst, MaxSteps) <= cast(u64, Swag.U32.Max)
                 {
-                    let a = .widen(function, inst.a, inst.position)
-                    let b = .widen(function, inst.b, inst.position)
+                    let a    = .widen(function, inst.a, inst.position)
+                    let less = .decreaseOf(function, ref inst)
+                    let b    = less ? .constant(function, 0 - #wrap less, inst.position) : .widen(function, inst.b, inst.position)
                     .wide[inst.dst] = .emit(function, IrInst{inst.op, .I64, NoValue, a, b, inst.position, 0})
                     found = true
                 }

@@ -56,6 +56,7 @@ internal struct Optimizer
     rotator:   LoopRotator
     indices:   IndexSimplifier
     mover:     LoopInvariantMover
+    forwarder: LoadForwarder
     copies:    CopyCoalescer
 
     arguments: Array!{IrValue}
@@ -154,6 +155,14 @@ internal impl Optimizer
         if .mover.run(function, ref .graph) or isSplit
         {
             // Computations that met before the same loop can now be the same.
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+
+        .graph.build(function)
+        .graph.findLoops()
+        if .forwarder.run(function, ref .graph, ref .indices)
+        {
             .numberValues(module, function)
             discard .cfg.run(function)
         }

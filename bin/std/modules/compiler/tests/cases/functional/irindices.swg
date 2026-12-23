@@ -109,8 +109,8 @@ enum Escape
     Endless       // No test follows the step
 }
 
-// Writes a loop, run 20 times, whose counter goes up to 10, and adds `extension(counter + distance)`.
-func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
+// Writes a loop, run 20 times, whose counter goes from `first` to 10, and adds `extension(counter + distance)`.
+func buildCounter(escape: Escape, extension: IrOp, distance: s64, first = 0_s64)->IrModule
 {
     var module: IrModule
     var b    = IrWriter.start(ref module, "counter", .I64, [.I64, .I64, .I64, .I64])
@@ -120,7 +120,7 @@ func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
     let i    = b.value(.I32)
     b.copy(sum, b.integer(.I64, 0))
     b.copy(turn, b.integer(.I32, 0))
-    b.copy(i, b.integer(.I32, 0))
+    b.copy(i, b.integer(.I32, first))
     let outer = b.addBlock()
     let inner = b.addBlock()
     b.jump(outer)
@@ -134,7 +134,7 @@ func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
     b.begin(outer)
     if escape != .Entry
     {
-        b.copy(i, b.integer(.I32, 0))
+        b.copy(i, b.integer(.I32, first))
     }
 
     b.copy(sum, b.op(.Xor, .I64, sum, b.op(.ExtendU, .I64, turn)))
@@ -223,9 +223,10 @@ func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
     {
         for extension in [IrOp.ExtendU, .ExtendS]
         {
-            for near in 0 until 40
+            for near in 0 until 100
             {
-                let source = buildCounter(escape, extension, (extension == .ExtendU ? 0x1_0000_0000 : 0x8000_0000) - near)
+                let first  = near % 3
+                let source = buildCounter(escape, extension, (extension == .ExtendU ? 0x1_0000_0000 : 0x8000_0000) - near / 3, first)
                 Swag.require(verifyModule(ref source).isValid())
                 var module = source
                 optimizeModule(ref module, .Full)

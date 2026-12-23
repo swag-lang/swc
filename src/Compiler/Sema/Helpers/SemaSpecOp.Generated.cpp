@@ -511,9 +511,7 @@ namespace
         if (!node || node->nodeBodyRef.isInvalid())
             return;
 
-        SmallVector<AstNodeRef> children;
-        sema.node(node->nodeBodyRef).collectChildrenFromAst(children, sema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node->nodeBodyRef))
             collectGeneratedOperatorFieldNamesFromNode(sema, childRef, outFields);
     }
 
@@ -1238,9 +1236,7 @@ namespace
             }
         }
 
-        SmallVector<AstNodeRef> children;
-        generatedSema.node(nodeRef).collectChildrenFromAst(children, generatedSema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : generatedSema.ast().childrenOf(nodeRef))
             SWC_RESULT(attachDeclaredGeneratedImpls(sema, generatedSema, childRef, ownerStruct, outAttached));
 
         return Result::Continue;

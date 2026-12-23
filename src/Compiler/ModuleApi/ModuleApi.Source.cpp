@@ -116,13 +116,12 @@ namespace
     {
         if (isDeclarationWrapper(node))
         {
-            SmallVector<AstNodeRef> childRefs;
-            node.collectChildrenFromAst(childRefs, ast);
+            const SmallVector<AstNodeRef> childRefs = ast.childrenOf(node);
 
             for (size_t i = childRefs.size(); i > 0; --i)
             {
                 const AstNodeRef childRef = childRefs[i - 1];
-                if (!childRef.isValid() || !ast.hasNode(childRef))
+                if (!ast.hasNode(childRef))
                     continue;
 
                 const TokenRef childEndTokRef = moduleApiSnippetEndTokRef(ast, ast.node(childRef));
@@ -269,10 +268,7 @@ namespace
             }
         }
 
-        SmallVector<AstNodeRef> childRefs;
-        node.collectChildrenFromAst(childRefs, ast);
-
-        for (const AstNodeRef childRef : childRefs)
+        for (const AstNodeRef childRef : ast.childrenOf(node))
             collectModuleApiPublicStripRanges(ctx, ast, childRef, outRanges);
     }
 

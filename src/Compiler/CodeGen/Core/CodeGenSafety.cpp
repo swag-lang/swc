@@ -517,7 +517,6 @@ namespace
     void exposeNames(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef rootRef)
     {
         SmallVector<AstNodeRef> pending;
-        SmallVector<AstNodeRef> children;
         RefSet<AstNodeRef>      visited;
         pending.push_back(rootRef);
         while (!pending.empty())
@@ -529,10 +528,7 @@ namespace
             if (const SymbolVariable* symVar = privateStorageCandidate(codeGen, ref))
                 exposure.exposed.insert(symVar);
 
-            children.clear();
-            codeGen.node(ref).collectChildrenFromAst(children, codeGen.ast());
-            for (const AstNodeRef child : children)
-                pending.push_back(child);
+            codeGen.node(ref).collectChildrenFromAst(pending, codeGen.ast());
         }
     }
 
@@ -609,9 +605,8 @@ namespace
     {
         exposure.ready = true;
 
-        RefSet<AstNodeRef>      visited;
-        SmallVector<AstNodeRef> children;
-        std::vector<uint32_t>   pending;
+        RefSet<AstNodeRef>    visited;
+        std::vector<uint32_t> pending;
         exposure.visits.push_back({bodyRef, K_NO_PARENT, false});
         pending.push_back(0);
         while (!pending.empty())
@@ -658,12 +653,8 @@ namespace
                     exposure.blindLocals.insert(declVar);
             }
 
-            children.clear();
-            node.collectChildrenFromAst(children, codeGen.ast());
-            for (const AstNodeRef child : children)
+            for (const AstNodeRef child : codeGen.ast().childrenOf(node))
             {
-                if (child.isInvalid())
-                    continue;
                 exposure.visits.push_back({child, index, nested});
                 pending.push_back(static_cast<uint32_t>(exposure.visits.size() - 1));
             }
@@ -683,7 +674,6 @@ namespace
     bool evaluatesWithoutWrites(CodeGen& codeGen, AstNodeRef rootRef, bool skipRoot)
     {
         SmallVector<AstNodeRef> pendingRefs;
-        SmallVector<AstNodeRef> childRefs;
         RefSet<AstNodeRef>      seen;
         pendingRefs.push_back(rootRef);
         bool first = true;
@@ -743,11 +733,9 @@ namespace
                     {
                         if (storedIsStruct(ref))
                             return false;
-                        childRefs.clear();
-                        node.collectChildrenFromAst(childRefs, codeGen.ast());
-                        for (const AstNodeRef child : childRefs)
+                        for (const AstNodeRef child : codeGen.ast().childrenOf(node))
                         {
-                            if (child.isValid() && storedIsStruct(child))
+                            if (storedIsStruct(child))
                                 return false;
                         }
 
@@ -757,10 +745,7 @@ namespace
                         return false;
                 }
 
-                childRefs.clear();
-                node.collectChildrenFromAst(childRefs, codeGen.ast());
-                for (const AstNodeRef child : childRefs)
-                    pendingRefs.push_back(child);
+                node.collectChildrenFromAst(pendingRefs, codeGen.ast());
                 continue;
             }
 
@@ -872,11 +857,9 @@ namespace
                 }
             }
 
-            childRefs.clear();
-            node.collectChildrenFromAst(childRefs, codeGen.ast());
             const AstNodeRef bodyStartRef = rootExpansion ? codeGen.resolvedNodeRef(rootExpansion->narrowFactsBodyStartRef) : AstNodeRef::invalid();
             bool             reachedBody  = false;
-            for (const AstNodeRef child : childRefs)
+            for (const AstNodeRef child : codeGen.ast().childrenOf(node))
             {
                 // The body of a write-free function runs nothing visible; only its arguments count.
                 if (rootExpansion && bodyStartRef.isValid() && codeGen.resolvedNodeRef(child) == bodyStartRef)
@@ -944,7 +927,6 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
     };
 
     SmallVector<PendingNode> pending;
-    SmallVector<AstNodeRef>  children;
     pending.push_back({bodyRef, hasValueBorrowSafety(codeGen)});
 
     while (!pending.empty())
@@ -995,11 +977,9 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                 // The statements an expansion opens with are the caller's arguments, evaluated into
                 // locals of their own, and the callee's body starts at 'narrowFactsBodyStartRef'.
                 // Without that boundary nothing is known about them.
-                const AstNodeRef        bodyStartRef = codeGen.resolvedNodeRef(expansion->narrowFactsBodyStartRef);
-                SmallVector<AstNodeRef> rootChildren;
-                codeGen.node(ref).collectChildrenFromAst(rootChildren, codeGen.ast());
-                bool reachedBody = false;
-                for (const AstNodeRef child : rootChildren)
+                const AstNodeRef bodyStartRef = codeGen.resolvedNodeRef(expansion->narrowFactsBodyStartRef);
+                bool             reachedBody  = false;
+                for (const AstNodeRef child : codeGen.ast().childrenOf(ref))
                 {
                     if (!ok || child.isInvalid())
                         continue;
@@ -1129,9 +1109,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
             }
         }
 
-        children.clear();
-        node.collectChildrenFromAst(children, codeGen.ast());
-        for (const AstNodeRef child : children)
+        for (const AstNodeRef child : codeGen.ast().childrenOf(node))
             pending.push_back({child, bodyEnabled});
     }
 

@@ -3,8 +3,8 @@
 ui_TipPlay       Lire
 ui_TipPause      Mettre en pause
 ui_TipStop       Arrêter
-ui_TipBackward   Reculer de 10 secondes (Gauche)
-ui_TipForward    Avancer de 10 secondes (Droite)
+ui_TipBackward   Reculer de 10 secondes
+ui_TipForward    Avancer de 10 secondes
 ui_TipSeek       Se déplacer
 cmd_VolumeUp     Augmenter le volume
 cmd_VolumeDown   Diminuer le volume

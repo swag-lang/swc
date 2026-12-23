@@ -483,6 +483,11 @@ impl Decoder
             fail InvalidFormatError{"HEVC still picture does not decode its complete grid"}
         }
 
+        if .usesMissingReference
+        {
+            fail InvalidFormatError{"HEVC still picture predicts from a picture its item does not hold"}
+        }
+
         .deblockPicture()
         .applySampleAdaptiveOffset()
         .current = null

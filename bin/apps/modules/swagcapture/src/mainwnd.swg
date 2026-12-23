@@ -2823,7 +2823,8 @@ impl MainWnd
         if selected
         {
             // A pixel selection is a region, not an object: it is not duplicated.
-            .hintLine.addHint(appStrings().key_Arrows, appStrings().hint_Nudge)
+            .hintLine.addHint("← ↑ → ↓", appStrings().hint_Nudge)
+            .hintLine.addHint("Shift ← ↑ → ↓", appStrings().hint_NudgeFar)
             if not .isPixelSelection()
             {
                 .hintLine.addHint(Input.formatKeyShortcut(.Control, .D), appStrings().hint_Duplicate)

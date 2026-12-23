@@ -572,3 +572,16 @@ ALAC references are also equal to the PCM that was encoded.
 - `imaqt-stereo.packets` SHA-256: `7d7d617b89c624af2ec77a4a2b8614828f3438ca5d07a42767d0fe88266cb353` (5,692 bytes)
 - `imaqt-stereo.pcm` SHA-256: `f73a5980bebdd7a8ab96db7be2960ea10a1dc42285925332b2672e24f6919b9f` (20,224 bytes)
 - License: same as this repository; synthetic source, no third-party recording.
+
+## Matroska sound
+
+Packets of the fixtures above, copied by FFmpeg 6.1.1 (`-c copy -bitexact -fflags +bitexact`) into
+Matroska files without a picture track.
+
+| Fixture | Packets of | SHA-256 |
+| --- | --- | --- |
+| `flac-stereo-44100.mka` | `flac-stereo-44100.flac` | `2cde454d1f8d79ba8d747b9f2561ff6be6e93efe3b8d60a15b1daac1b266f8e7` |
+| `opus-stereo-48000.mka` | `opus-stereo-48000.opus` | `bec80d8c6fbb1e11cf59e75000ed7a4047d697a341cf1d57148df02240f90eaa` |
+| `mp3-and-default-dts.mka` | `mp3-stereo-44100.mp3`, then `dts-stereo-44100.dts` as the default track | `55b7bc740fc29960769d65cbb4aa08e0f4ea64d882a678178200b0d0955ac268` |
+
+- License: that of the copied fixtures.

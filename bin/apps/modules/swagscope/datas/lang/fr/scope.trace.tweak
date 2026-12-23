@@ -6,7 +6,10 @@ ui_TrackId TID %
 ui_QueueId File %
 ui_Overview Vue d’ensemble
 ui_Elapsed Temps écoulé
-ui_NavigationHint Maintenir % · tourner la molette pour zoomer · glisser pour déplacer la vue
+hint_Hold maintenir
+hint_Zoom tourner la molette pour zoomer
+hint_Pan glisser pour déplacer la vue
+hint_Apply appliquer
 ui_TrackCount % pistes
 ui_VisibleTracks % pistes sur %
 ui_Tracks Pistes
@@ -116,7 +119,7 @@ cmd_PreviousSlice Événement précédent sur la piste
 desc_PreviousSlice Inspecte l’événement précédent de cette piste au zoom actuel.
 cmd_NextSlice Événement suivant sur la piste
 desc_NextSlice Inspecte l’événement suivant de cette piste au zoom actuel.
-args_OccurrencePredicates Appuyez sur Entrée pour appliquer. Exemple avec --min-duration-us=500 --argument-key=asset --argument-value=bois. Utilisez --max-duration-us pour définir une limite haute.
+args_OccurrencePredicates Exemple avec --min-duration-us=500 --argument-key=asset --argument-value=bois. Utilisez --max-duration-us pour définir une limite haute.
 args_OccurrenceFilters [--selected-tracks=true/false] [--measured-range=true/false] [--min-duration-us <microsecondes>] [--max-duration-us <microsecondes>] [--argument-key <clé exacte>] [--argument-value <texte contenu>] [--replace-predicates=true/false]
 args_OccurrenceSort --column <0 événement, 1 piste, 2 début, 3 durée> [--descending=true/false]
 err_OccurrenceSort La colonne de tri doit être comprise entre 0 et 3.
@@ -147,7 +150,7 @@ args_SelectTrack --track <indice d’une piste visible à partir de zéro dans l
 err_SetGroupCollapsed Indiquez un groupe possédant un en-tête et son état de repli.
 ui_OverBudget Dépassements seuls
 ui_BudgetUnit Budget (ms)
-ui_FrameBudget Saisissez un budget par image en millisecondes et validez avec Entrée.
+ui_FrameBudget Saisissez un budget par image en millisecondes.
 ui_BudgetCount % périodes sur % hors budget
 ui_FrameNumber Image
 ui_FrameStart Début

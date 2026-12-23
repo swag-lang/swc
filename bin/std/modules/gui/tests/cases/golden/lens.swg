@@ -263,6 +263,22 @@ using Swag, Core, Pixel
     Pixel.Testing.assertImageGolden(ref image, "lens.modulecommands.paper")
 }
 
+// A search that finds one command opens its help page, which says why it cannot run now.
+#[Swag.TestTag("golden")]
+#test
+{
+    var zoom: s32
+    var host: Testing.HeadlessHost
+    host.setup(800, 360)
+
+    let lens = Lens.View.create(ref host.root)
+    lensCatalogSource(lens, ref zoom)
+    lens.open(">reset")
+
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "lens.console.unavailable.ink")
+}
+
 // The toast that answers a command of a module target run from the lens, in Papier.
 #[Swag.TestTag("golden")]
 #test

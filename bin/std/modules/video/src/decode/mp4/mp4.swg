@@ -107,54 +107,6 @@ const AacFrameSamples      = 1024_u32
 // Bound classic sample-table expansion before allocating per-sample metadata.
 const MaxClassicSampleCount = 1_048_576_u32
 
-private func ac3PacketBits(packet: [..] const u8, bitPosition, count: u32)->u32
-{
-    var result: u32
-    for bit in count
-    {
-        let position = bitPosition + bit
-        result = (result << 1) |
-                 ((cast(u32, packet[position >> 3]) >> cast(u32, (7 - (position & 7)))) & 1)
-    }
-
-    return result
-}
-
-// AC-3 packet BSI carries the speaker layout even when the container only says how many channels.
-private func ac3SpeakerMask(packet: [..] const u8)->u32 fail
-{
-    if packet.count < 7
-    {
-        fail InvalidFormatError{"MP4 AC-3 packet header is truncated"}
-    }
-
-    if packet[0] != 0x0B or packet[1] != 0x77
-    {
-        fail InvalidFormatError{"MP4 AC-3 packet has no sync word"}
-    }
-
-    let acmod       = (cast(u32, packet[6]) >> 5) & 7
-    var lfePosition = 51_u32
-    if acmod & 1 and acmod != 1
-    {
-        lfePosition += 2
-    }
-
-    if acmod & 4
-    {
-        lfePosition += 2
-    }
-
-    if acmod == 2
-    {
-        lfePosition += 2
-    }
-
-    let lfe = ac3PacketBits(packet, lfePosition, 1) != 0
-    const Masks: [8] u32 = [0x0003, 0x0004, 0x0003, 0x0007, 0x0103, 0x0107, 0x0033, 0x0037]
-    return Masks[acmod] | (lfe ? 0x0008 : 0)
-}
-
 // Reads a numeric `colr` payload. Unsupported encodings and malformed declarations are omitted.
 private func readColorDescription(source: *ByteSource, end: u64)->IsoBmffColorDescription fail
 {
@@ -3049,7 +3001,7 @@ impl IDecoder for Decoder
                     try source.seek(firstPacket.sourceOffset)
                     let headerSlice = Swag.makeSlice(ref header[0], header.count)
                     try source.readExact(headerSlice)
-                    options.speakerMask = try ac3SpeakerMask(headerSlice)
+                    options.speakerMask = packetSpeakerMask(.Ac3, headerSlice)
                     if Swag.countOnes(options.speakerMask) != audioTrack.channelCount
                     {
                         fail InvalidFormatError{"MP4 AC-3 packet layout does not match its channel count"}

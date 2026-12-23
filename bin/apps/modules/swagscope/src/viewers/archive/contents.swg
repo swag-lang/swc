@@ -50,7 +50,7 @@ private const ContentsFormats: [16] ContentsFormat = [
     {.Rtf,          ".rtf"},
     {.Notebook,     ".ipynb"},
     {.Markup,       ".html;.htm;.xhtml;.svg;.css;.md;.markdown"},
-    {.Audio,        ".mp3;.flac;.ogg;.oga;.opus"},
+    {.Audio,        ".mp3;.flac;.ogg;.oga;.opus;.mka"},
     {.Mp4,          ".m4a;.m4b;.mp4;.m4v;.mov"},
     {.Matroska,     ".mkv;.mka;.mk3d;.webm"},
     {.Gltf,         ".glb;.gltf;.vrm"},

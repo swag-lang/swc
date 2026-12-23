@@ -18,6 +18,9 @@ struct CallEvaluator
     {
         budget:     s64                    // Instructions that can still run
         kept:       maybe *const KeptFunctions
+        links:      maybe *const CallOrder
+        function:   u32                    // Function whose calls are evaluated, or `NoValue`
+        cycle:      u32                    // Its cycle in `links`
         definition: Array!{u32}            // Definition of each value of the caller, or `NoValue`
         given:      Array!{u64}
         contracts:  Array!{Answer}         // Tells which functions a processor can round in another way
@@ -121,20 +124,24 @@ private const BucketCount   = 4096_u64
 
 impl CallEvaluator
 {
-    // Forgets the functions of the previous module. `kept` holds the ones of this module that were kept.
-    mtd start(module: *const IrModule, kept: *const KeptFunctions)
+    // Forgets the functions of the previous module. `kept` holds the ones of this module that were kept, and
+    // `links` the functions that each one can reach.
+    mtd start(module: *const IrModule, kept: *const KeptFunctions, links: *const CallOrder)
     {
-        .kept = kept
+        .kept  = kept
+        .links = links
         .answered.clear()
         reset(ref .buckets, BucketCount, NoValue)
         reset(ref .contracts, module.functions.count, Answer.Unknown)
         .results.clear()
-        .startFunction()
+        .startFunction(NoValue)
     }
 
-    // Forgets what the calls of the previous function gave.
-    mtd startFunction()
+    // Forgets what the calls of the previous function gave, before those of function `index`, if any.
+    mtd startFunction(index: u32)
     {
+        .function = index
+        .cycle    = index == NoValue ? NoValue : .links!.cycleOf[index]
         .budget = FunctionBudget
         .arguments.clear()
         if .results.count != 0
@@ -271,6 +278,12 @@ private impl CallEvaluator
     // Starts a call, or takes its result when it is known. Returns false when it cannot be computed.
     mtd enter(module: *const IrModule, index: u32, arguments: [..] const EvaluatedValue, result: u32)->bool
     {
+        // Another thread can be changing the functions that reach the caller.
+        if index != .function and .links!.cycleOf[index] == .cycle
+        {
+            return false
+        }
+
         let function = .codeOf(module, index)
         var known    = NoValue
         if .canRemember(function, arguments)

@@ -7,6 +7,7 @@ struct CallOrder
 {
     order:       Array!{u32}
     cycles:      Array!{u32}     // Where the functions that reach each other start in `order`, then its end
+    cycleOf:     Array!{u32}     // Index in `cycles` for each function
     isRecursive: Array!{bool}
 
     private
@@ -56,6 +57,7 @@ impl CallOrder
         .cycles.add(0)
         .open.clear()
         .visits.clear()
+        reset(ref .cycleOf, count, 0)
         reset(ref .isRecursive, count, false)
         reset(ref .number, count, NoValue)
         reset(ref .low, count, 0)
@@ -132,6 +134,7 @@ private impl CallOrder
             let member = .open.popBack()
             .isOpen[member] = false
             .order.add(member)
+            .cycleOf[member] = cast(u32, .cycles.count - 1)
             if isCycle
             {
                 .isRecursive[member] = true
@@ -149,7 +152,7 @@ private impl CallOrder
 
 // Replaces the calls to small functions by their code.
 //
-// Callees must be optimized before their callers, which [[Compiler.CallOrder]] gives. What comes
+// Callees must be optimized before their callers, which [[Compiler.FunctionQueue]] ensures. What comes
 // from a callee takes the position of the call, the only one that belongs to the source of the
 // caller. What can stop the program keeps its own, so that a stop is reported where it happens.
 struct Inliner
@@ -187,7 +190,9 @@ private const MinAskedBudget  = 2000    // The same, for the functions that ask 
 impl Inliner
 {
     // Replaces calls of function `index`, and tells whether there was one.
-    mtd run(module: *IrModule, index: u32, calls: *const CallOrder)->bool
+    //
+    // `calls` holds the direct calls of the module, and `links` the functions whose address is taken too.
+    mtd run(module: *IrModule, index: u32, calls, links: *const CallOrder)->bool
     {
         let function = ref module.functions[index]
         if calls.firstCall[index] == calls.firstCall[index + 1]
@@ -198,7 +203,7 @@ impl Inliner
         .budget   = Swag.max(function.code.count, MinGrowthBudget)
         .asked    = Swag.max(function.code.count, MinAskedBudget)
         .isCopied = false
-        if not .chooseCalls(module, function, index, calls)
+        if not .chooseCalls(module, function, index, calls, links)
         {
             return false
         }
@@ -209,7 +214,7 @@ impl Inliner
         if .bringsCalls
         {
             .isCopied = true
-            if .chooseCalls(module, function, index, calls)
+            if .chooseCalls(module, function, index, calls, links)
             {
                 .replaceCalls(module, function)
             }
@@ -370,7 +375,7 @@ private impl Inliner
     }
 
     // Selects the calls to replace, and numbers the blocks as they will be afterwards.
-    mtd chooseCalls(module: *IrModule, function: *IrFunction, index: u32, calls: *const CallOrder)->bool
+    mtd chooseCalls(module: *IrModule, function: *IrFunction, index: u32, calls, links: *const CallOrder)->bool
     {
         .newIndex.clear()
         .chosen.clear()
@@ -390,11 +395,13 @@ private impl Inliner
                 let callee = ref module.functions[target]
                 let size   = callee.code.count
 
-                // Nothing tells how many times a call that comes from a copy is in the program.
+                // Nothing tells how many times a call that comes from a copy is in the program. Such a call can
+                // name a function of the same cycle that another thread is changing.
                 let callers = .isCopied ? 2_u32 : calls.callers[target]
                 var chosen  = target != index and
                              not calls.isRecursive[target] and
                              not callee.isKept and
+                             (not .isCopied or links.cycleOf[target] != links.cycleOf[index]) and
                              sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
                              size <= sizeLimitOf(callee, callers, depth > 0) and
                              (function.isStrictFloat or not needsStrictFloat(callee))

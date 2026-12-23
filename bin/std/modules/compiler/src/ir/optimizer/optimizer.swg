@@ -56,10 +56,11 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
 // Holds what the threads that optimize a module share.
 internal struct OptimizationPlan
 {
-    calls: CallOrder     // Calls of the module before any is replaced
-    links: CallOrder     // The same, with the functions whose address is taken
-    kept:  KeptFunctions
-    queue: CycleQueue
+    calls:      CallOrder     // Calls of the module before any is replaced
+    links:      CallOrder     // The same, with the functions whose address is taken
+    kept:       KeptFunctions
+    signatures: Signatures
+    queue:      FunctionQueue
 }
 
 internal impl OptimizationPlan
@@ -75,7 +76,8 @@ internal impl OptimizationPlan
 
         .links.build(module, hasAddresses: true)
         .kept.start(module)
-        .queue.start(ref .links)
+        .signatures.start(module)
+        .queue.start(module, ref .calls, ref .links)
     }
 }
 
@@ -125,29 +127,25 @@ internal impl Optimizer
     mtd run(module: *IrModule, level: OptimizationLevel, plan: *OptimizationPlan)
     {
         .plan = plan
-        .evaluator.start(module, ref plan.kept)
-        var cycle = plan.queue.next(NoValue)
-        while cycle != NoValue
+        .evaluator.start(module, ref plan.kept, ref plan.links)
+        var function = plan.queue.next(NoValue)
+        while function != NoValue
         {
-            for function in plan.queue.functionsOf(cycle)
-            {
-                .optimizeFunction(module, function, level)
-            }
-
-            cycle = plan.queue.next(cycle)
+            .optimizeFunction(module, function, level)
+            function = plan.queue.next(function)
         }
     }
 
-    // Improves a function. Those that it can reach are optimized, except the ones that reach it too.
+    // Improves a function. The code of those that reach it too must not be read, except by the inliner.
     mtd optimizeFunction(module: *IrModule, index: u32, level: OptimizationLevel)
     {
         let function = ref module.functions[index]
         .separateArguments(function)
-        .evaluator.startFunction()
+        .evaluator.startFunction(index)
         if level == .Full
         {
             discard .evaluator.run(module, function)
-            discard .inliner.run(module, index, ref .plan!.calls)
+            discard .inliner.run(module, index, ref .plan!.calls, ref .plan.links)
         }
 
         discard .cfg.run(function)
@@ -410,7 +408,7 @@ internal impl Optimizer
     {
         .graph.build(function)
         .webs.run(function, ref .graph)
-        .numbers.run(module, function, ref .graph, ref .webs.definitions)
+        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures)
         .deadCode.run(function)
     }
 

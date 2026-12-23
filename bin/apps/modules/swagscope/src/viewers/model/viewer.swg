@@ -732,8 +732,7 @@ impl ModelView
     {
         let services = host.services()
         let opening  = services.openRequestedAt ? services.openRequestedAt : Time.monotonicTicks()
-        let compiler = try modelShaderCompiler()
-        let view     = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow(), shaderCompiler: compiler)
+        let view     = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
         defer #fail Prism.View.close(view)
         view.recordOpening(.Requested, opening)
         var sky = try builtInSky()

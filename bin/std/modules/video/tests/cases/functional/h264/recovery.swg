@@ -190,3 +190,33 @@ func requireTail(bytes: [..] const u8, whole: Array!{PlanarFrame}, count: u64)
         Swag.require(samePlanes(ref picture, ref whole[rank]))
     }
 }
+
+// MP4 and Matroska files cut in the middle of a gradual refresh start with pictures whose references
+// are gone. The first complete picture stands for them, as for any stream clipped inside a group.
+#test
+{
+    var stream = expect Reader.open(videoFixturePath("ffmpeg-h264-gradual-refresh.h264"))
+    let whole  = readPictures(ref stream)
+    for name in ["ffmpeg-h264-cut-refresh.mp4", "ffmpeg-h264-cut-refresh.mkv"]
+    {
+        const Hidden = 29_u64
+        const Count  = 72_u64
+        const Lost   = 75_u64 - Count
+        var reader = expect Reader.open(videoFixturePath(name))
+        var picture: PlanarFrame
+        for step in Count * 2
+        {
+            let index = step < Count ? step : Count * 2 - 1 - step
+            expect reader.decodeFramePlanesInto(ref picture, index)
+            Swag.require(samePlanes(ref picture, ref whole[Lost + Math.max(index, Hidden)]), name)
+        }
+
+        Swag.require(reader.syncFrameAt(0) == Hidden, name)
+        for index in [0_u64, 28, 29, 30, 50, 71]
+        {
+            var fresh = expect Reader.open(videoFixturePath(name))
+            expect fresh.decodeFramePlanesInto(ref picture, index)
+            Swag.require(samePlanes(ref picture, ref whole[Lost + Math.max(index, Hidden)]), name)
+        }
+    }
+}

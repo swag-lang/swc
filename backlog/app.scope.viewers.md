@@ -570,7 +570,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Family | Extensions | Today | Missing | Entry |
 | --- | --- | --- | --- | --- |
 | Raster | `.bmp` `.gif` `.ico` `.jpg` `.png` `.qoi` `.tga` `.webp` | full | pixel, histogram, comparison, progressive huge-image tools | [app.scope.image.001](app.scope.image.md) |
-| TIFF | `.tif` `.tiff` `.btf` `.tf8` | classic TIFF and BigTIFF strips, tiles and planes, with page selection | signed and 32-bit integer samples | [std.pixel.image.066](std.pixel.image.md) |
+| TIFF | `.tif` `.tiff` `.btf` `.tf8` | classic TIFF and BigTIFF strips, tiles and planes, old-style JPEG, with page selection | signed and 32-bit integer samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | Vector | `.svg` | rendered paths, gradients and supported text | masks, radial focal points and text on paths | [std.pixel.image.008](std.pixel.image.md), [std.pixel.image.010](std.pixel.image.md), [std.pixel.image.072](std.pixel.image.md) |
 | Metadata | EXIF, ICC, XMP | PNG text and EXIF; JPEG/WebP ICC color space, PCS and `desc`/`mluc` names; namespace-qualified XMP title, creator, description, rights, subject, dates and creator tool | other ICC formats, other XMP schemas, color management | [app.scope.image.003](app.scope.image.md) |
 | Netpbm | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.pfm` | ASCII and packed bitmaps, integer grayscale and RGB up to 16 bits, PAM alpha, floating point PFM | multiple images in one stream | — |
@@ -600,12 +600,12 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 
 | Family | Extensions | Today | Missing | Entry |
 | --- | --- | --- | --- | --- |
-| WAV PCM and float | `.wav` | full, streamed | professional transport/analysis and RF64/BW64 | [app.scope.audio.001](app.scope.audio.md), [std.audio.020](std.audio.md) |
+| WAV PCM and float | `.wav` | full, streamed | professional transport/analysis | [app.scope.audio.001](app.scope.audio.md) |
 | Raw YUV4MPEG2 video | `.y4m` | full, silent, streamed by frame | the format carries no sound | — |
 | Motion JPEG video | `.avi` `.mp4` `.m4v` `.mov` | full with supported container audio and generic chroma sampling | professional transport/inspection | [app.scope.video.001](app.scope.video.md) |
-| Compressed audio | `.mp3` `.mp2` `.flac` `.aac` `.latm` `.loas` `.ac3` `.eac3` `.ec3` `.dts` `.ogg` `.oga` `.opus` | full, streamed | professional transport and advanced HE-AAC, E-AC-3 and DTS extensions | [app.scope.audio.001](app.scope.audio.md), [std.audio.022](std.audio.md), [std.audio.023](std.audio.md), [std.audio.024](std.audio.md) |
-| AIFF and AIFF-C | `.aiff` `.aif` `.aifc` | Audio for 16- and 24-bit PCM | remaining PCM widths and compressed codecs | [std.audio.021](std.audio.md) |
-| MP4 and Matroska audio | `.m4a` `.m4b` `.mka` `.mkv` `.webm` | AAC elementary streams, standalone AAC `.m4a` / `.m4b`, and playable Matroska audio when the picture is absent or unavailable | MP4 tags | [std.video.047](std.video.md), [std.audio.025](std.audio.md), [app.scope.audio.008](app.scope.audio.md) |
+| Compressed audio | `.mp3` `.mp2` `.flac` `.aac` `.latm` `.loas` `.ac3` `.eac3` `.ec3` `.dts` `.ogg` `.oga` `.opus` `.mka` | full, streamed | professional transport, low-delay AAC and xHE-AAC, E-AC-3 and DTS extensions | [app.scope.audio.001](app.scope.audio.md), [std.audio.022](std.audio.md), [std.audio.023](std.audio.md), [std.audio.024](std.audio.md) |
+| AIFF and AIFF-C | `.aiff` `.aif` `.aifc` | full, streamed | block compression, markers and loops | [std.audio.026](std.audio.md) |
+| MP4 and Matroska audio | `.m4a` `.m4b` `.mkv` `.webm` | Standalone AAC `.m4a` / `.m4b`, and playable Matroska audio when the picture is absent or unavailable | MP4 tags | [std.video.047](std.video.md), [std.audio.025](std.audio.md), [app.scope.audio.008](app.scope.audio.md) |
 | Video containers | `.mp4` `.mkv` `.webm` `.mov` `.avi` | AVI structure; others identified | ISO-BMFF and EBML trees | [app.scope.binary.011](app.scope.binary.md) |
 | Video playback | `.avi` `.mp4` `.m4v` `.mov` `.3gp` `.f4v` `.mkv` `.webm` `.ts` `.m2ts` `.mts` `.mpg` `.mpeg` `.vob` `.m2v` `.ivf` `.h264` `.hevc` `.mjpeg` | Motion JPEG, uncompressed AVI, H.264, H.265, VP9, AV1, MPEG-1, MPEG-2, MPEG-4 Part 2 and ProRes, plus VP8 and RV40 in supported Matroska/WebM paths; indexed MP4 frame rank, playback/raw PTS and authored sync status | professional transport/inspection, choice of a transport stream program | [app.scope.video.001](app.scope.video.md), [app.scope.video.002](app.scope.video.md), [app.scope.video.022](app.scope.video.md) |
 | MIDI | `.mid` `.midi` | piano roll, playback and structure | loop and rate, event lanes, scalable timeline, optional score | [app.scope.midi.002](app.scope.midi.md), [app.scope.midi.014](app.scope.midi.md) |

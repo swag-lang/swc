@@ -1,6 +1,6 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
-//! Not supported: Classic tracks with more than 1,048,576 samples, picture edits at another rate than the movie, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, or ProRes video, AAC-LC, HE-AAC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
+//! Not supported: Classic tracks with more than 1,048,576 samples, picture edits at another rate than the movie, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes, and audio codecs other than AAC-LC, HE-AAC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
@@ -106,54 +106,6 @@ const AacFrameSamples      = 1024_u32
 
 // Bound classic sample-table expansion before allocating per-sample metadata.
 const MaxClassicSampleCount = 1_048_576_u32
-
-private func ac3PacketBits(packet: [..] const u8, bitPosition, count: u32)->u32
-{
-    var result: u32
-    for bit in count
-    {
-        let position = bitPosition + bit
-        result = (result << 1) |
-                 ((cast(u32, packet[position >> 3]) >> cast(u32, (7 - (position & 7)))) & 1)
-    }
-
-    return result
-}
-
-// AC-3 packet BSI carries the speaker layout even when the container only says how many channels.
-private func ac3SpeakerMask(packet: [..] const u8)->u32 fail
-{
-    if packet.count < 7
-    {
-        fail InvalidFormatError{"MP4 AC-3 packet header is truncated"}
-    }
-
-    if packet[0] != 0x0B or packet[1] != 0x77
-    {
-        fail InvalidFormatError{"MP4 AC-3 packet has no sync word"}
-    }
-
-    let acmod       = (cast(u32, packet[6]) >> 5) & 7
-    var lfePosition = 51_u32
-    if acmod & 1 and acmod != 1
-    {
-        lfePosition += 2
-    }
-
-    if acmod & 4
-    {
-        lfePosition += 2
-    }
-
-    if acmod == 2
-    {
-        lfePosition += 2
-    }
-
-    let lfe = ac3PacketBits(packet, lfePosition, 1) != 0
-    const Masks: [8] u32 = [0x0003, 0x0004, 0x0003, 0x0007, 0x0103, 0x0107, 0x0033, 0x0037]
-    return Masks[acmod] | (lfe ? 0x0008 : 0)
-}
 
 // Reads a numeric `colr` payload. Unsupported encodings and malformed declarations are omitted.
 private func readColorDescription(source: *ByteSource, end: u64)->IsoBmffColorDescription fail
@@ -315,6 +267,7 @@ struct Track
     isAv1:             bool
     isProRes:          bool
     isAac:             bool
+    isHeAac:           bool     // AAC that rebuilds its upper bands.
     isMpegAudio:       bool     // MPEG audio, whose frames state the layer.
     mpegLayer:         SoundFileEncoding
     isAc3:             bool
@@ -2680,11 +2633,47 @@ impl Track
     // Selects the decoder of the layer the first packet states.
     mtd const mpegDecoder()->PacketDecoder => .mpegLayer == .Mp2 ? PacketDecoder.mp2() : PacketDecoder.mp3()
 
+    // Expands this track like [[buildSoundPackets]], and states the rate and the channels it decodes to.
+    //
+    // The sample entry of an HE-AAC track describes the coded channels in some files and the decoded
+    // sound in others.
+    mtd describeSound(source: *ByteSource)->SoundPackets fail
+    {
+        let coded = catch Audio.aacFormat(.aacConfig.toSlice(), source, []) orelse {}
+        if not .isAac or not coded.coreSampleRate
+        {
+            return try .buildSoundPackets(source)
+        }
+
+        // The packet durations are those of the coded channels at first.
+        .sampleRate   = coded.coreSampleRate
+        .channelCount = coded.coreChannels
+        var result  = try .buildSoundPackets(source)
+        let decoded = try Audio.aacFormat(.aacConfig.toSlice(), source, result.packets.toSlice())
+        let scale   = decoded.packetFrames / AacFrameSamples
+        .sampleRate   = decoded.sampleRate
+        .channelCount = decoded.channels
+        .isHeAac      = decoded.usesBandReplication
+        for ref packet in result.packets
+        {
+            if packet.sampleFrameCount > Swag.U32.Max / scale
+            {
+                fail UnsupportedFormatError{"MP4 fragments leave a gap in the sound longer than 32 bits of samples"}
+            }
+
+            packet.sampleFrameCount *= scale
+        }
+
+        result.frameCount      *= scale
+        result.maxPacketFrames *= scale
+        return result
+    }
+
     // Expands this AAC, AC-3, or MPEG audio track into the packet index consumed by std/audio.
     //
     // The duration a sample table states is a presentation time, and a writer is free to spread it
     // across packets so that a track's total lands on a clock it cares about. What a packet decodes
-    // to is the codec's business, not the container's: AAC-LC access units have a fixed duration,
+    // to is the codec's business, not the container's: AAC access units have a fixed duration,
     // while MPEG audio packets state theirs in the frame header. The table is still required to
     // describe every packet, because a table that does not is a broken one.
     mtd buildSoundPackets(source: *ByteSource)->SoundPackets fail
@@ -2843,7 +2832,7 @@ impl Track
 // stream seeks by decoding forward from the nearest sync sample, and its frames are returned
 // in display order whatever order the file stores them in.
 //
-// AAC-LC, AC-3 and MPEG audio tracks are exposed as packetized std/audio streams. Their payload remains
+// AAC, AC-3 and MPEG audio tracks are exposed as packetized std/audio streams. Their payload remains
 // in the MP4 file and each voice opens its own cursor, so sound and picture can stream in parallel.
 #[Swag.ReflectPublic]
 struct Decoder
@@ -3003,7 +2992,7 @@ impl IDecoder for Decoder
                     continue
                 }
 
-                var packetLayout = try audioTrack.buildSoundPackets(source)
+                var packetLayout = try audioTrack.describeSound(source)
                 var options: PacketStreamOptions
                 if audioTrack.isAc3
                 {
@@ -3012,7 +3001,7 @@ impl IDecoder for Decoder
                     try source.seek(firstPacket.sourceOffset)
                     let headerSlice = Swag.makeSlice(ref header[0], header.count)
                     try source.readExact(headerSlice)
-                    options.speakerMask = try ac3SpeakerMask(headerSlice)
+                    options.speakerMask = packetSpeakerMask(.Ac3, headerSlice)
                     if Swag.countOnes(options.speakerMask) != audioTrack.channelCount
                     {
                         fail InvalidFormatError{"MP4 AC-3 packet layout does not match its channel count"}
@@ -3165,9 +3154,18 @@ impl IDecoder for Decoder
 
             switch .soundTracks[0].sampleEncoding()
             {
-            case .AacLc: .info.codecName = "AAC-LC audio"
-            case .Ac3:   .info.codecName = "AC-3 audio"
-            default:     .info.codecName = "MPEG audio"
+            case .AacLc:
+                .info.codecName = "AAC-LC audio"
+                if layout.audioTracks[0].isHeAac
+                {
+                    .info.codecName = "HE-AAC audio"
+                }
+
+            case .Ac3:
+                .info.codecName = "AC-3 audio"
+
+            default:
+                .info.codecName = "MPEG audio"
             }
         }
 

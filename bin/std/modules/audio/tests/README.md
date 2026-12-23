@@ -59,6 +59,22 @@ broadcast that states its configuration in every element and carries data stream
 - `fate-latm-stereo-48000.latm` (10,405 bytes) SHA-256: `3e8df17fde77ddc20102b3375000c2b10c875efde83ca3c14b82ae3d372ef970`
 - `fate-latm-stereo-48000.pcm` (16,384 bytes) SHA-256: `d7fd7234be4e5b3a755eb73b08cd3f2293059a095309eb670622f98eedbfa286`
 
+`he-aac-v1-stereo-44100.aac`, `he-aac-v2-20-32000.aac` and `he-aac-v2-34-48000.aac` hold 24 packets
+of HE-AAC each. FFmpeg 6.1.1 encoded their AAC-LC core from synthetic sweeps and noise, and a script
+written for this repository added random but valid band replication parameters to every packet, and
+parametric stereo ones, in the layouts of 20 and 34 bands, to the last two files. The `.latm` file holds
+the packets of the second one, remuxed by FFmpeg. The `.pcm` files hold sample frames 16,384 to
+24,575 of FFmpeg's decode, interleaved.
+
+- `he-aac-v1-stereo-44100.aac` (6,939 bytes) SHA-256: `4f2d8e44e6808e7c6e36e698964bfb564859c3a2bcb61ad32e22bb7b3e34cd50`
+- `he-aac-v1-stereo-44100.pcm` (32,768 bytes) SHA-256: `59c5177de7fd9aa666020d38c20fef4e0b1bc45e396ae196160bbe661a34c24e`
+- `he-aac-v2-20-32000.aac` (6,812 bytes) SHA-256: `330beb7a77db7b680b0bc02823d37592452ffd42100369bcb3beeec2de65a652`
+- `he-aac-v2-20-32000.latm` (6,787 bytes) SHA-256: `75e5858e0b9233f9bd7a0a5b72d93e3949fb90973a3f8409e6c8943cdf817c0e`
+- `he-aac-v2-20-32000.pcm` (32,768 bytes) SHA-256: `01daac0b87c4a7512b2745acd588995fbba7b7d8d695507c7e56319283228fc3`
+- `he-aac-v2-34-48000.aac` (6,233 bytes) SHA-256: `7671ff767250b5dfff32a79ce075cc9c1d7d989ca2d151ea598c71b5d7e0e0c3`
+- `he-aac-v2-34-48000.pcm` (32,768 bytes) SHA-256: `8e268ac7d9c6fe88136ffacb436e0aa151ab1e7785a94d49e8261b5c2d290b33`
+- License: same as this repository.
+
 `dts-5.1-48000.dts` is a half-second 1,509 kbit/s DTS Core stream generated for this repository
 with dcaenc commit `68ed0d6d370268f04c22cadc9c8fc54a479958ab`. Its six synthetic inputs are
 300, 400, 500, 60, 700, and 800 Hz sine waves at amplitude 12,000 in signed 16-bit PCM, assigned
@@ -556,3 +572,16 @@ ALAC references are also equal to the PCM that was encoded.
 - `imaqt-stereo.packets` SHA-256: `7d7d617b89c624af2ec77a4a2b8614828f3438ca5d07a42767d0fe88266cb353` (5,692 bytes)
 - `imaqt-stereo.pcm` SHA-256: `f73a5980bebdd7a8ab96db7be2960ea10a1dc42285925332b2672e24f6919b9f` (20,224 bytes)
 - License: same as this repository; synthetic source, no third-party recording.
+
+## Matroska sound
+
+Packets of the fixtures above, copied by FFmpeg 6.1.1 (`-c copy -bitexact -fflags +bitexact`) into
+Matroska files without a picture track.
+
+| Fixture | Packets of | SHA-256 |
+| --- | --- | --- |
+| `flac-stereo-44100.mka` | `flac-stereo-44100.flac` | `2cde454d1f8d79ba8d747b9f2561ff6be6e93efe3b8d60a15b1daac1b266f8e7` |
+| `opus-stereo-48000.mka` | `opus-stereo-48000.opus` | `bec80d8c6fbb1e11cf59e75000ed7a4047d697a341cf1d57148df02240f90eaa` |
+| `mp3-and-default-dts.mka` | `mp3-stereo-44100.mp3`, then `dts-stereo-44100.dts` as the default track | `55b7bc740fc29960769d65cbb4aa08e0f4ea64d882a678178200b0d0955ac268` |
+
+- License: that of the copied fixtures.

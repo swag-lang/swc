@@ -143,7 +143,7 @@ func settleMarkdown(host: *HeadlessHost, zoom: *MarkdownText.ZoomButton)
 func requireLensBack(window: *ViewerWindow, disabled: bool)
 {
     let named = Format.toString(">%", ViewerCommands.DocumentBack)
-    for query in ["", "return", ">back", named.toString()]
+    for query in ["", "return", "file.goBack", ">back", named.toString()]
     {
         window.lens.open(query)
         var found = false

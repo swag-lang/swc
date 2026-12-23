@@ -3753,6 +3753,23 @@ The `.pcm` file holds the first 24,000 samples of FFmpeg's decode of the second 
 | `ffmpeg-h264-vorbis-aac.mp4` | 13,584 | `199b3e30b9363f4ea36f2582379c8a08c250ee2d34fdcbf0c393d7ff0c06b267` |
 | `ffmpeg-animation-aac.pcm` | 48,000 | `ceebaadc3a01e5c26cedb867d9eca88ebd680247fdf1fe266ffd15c3fed9666b` |
 
+## HE-AAC sound alone
+
+The `he-aac-v2-32000` files hold the 24 packets of `he-aac-v2-20-32000.aac` from the audio tests, whose
+`README.md` describes them. FFmpeg 6.1.1 remuxed them with `-c copy`, and wrote the `-edit` file with
+`-ss 0.1` from the MP4 file. The first `.pcm` file
+is the one of the audio tests, and the other holds sample frames 13,184 to 17,279 of FFmpeg's decode of
+the `-edit` file.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `he-aac-v2-32000.mp4` | 7,556 | `b8de1e7303c237dc3ec3b79d9552f57e01ebece753ed86a3d48b67f4d0efb065` |
+| `he-aac-v2-32000-edit.mp4` | 7,176 | `39f816a6c00f94ae364d0645f8fe0e15b430055bd1df2d6e32edd2e975a5e219` |
+| `he-aac-v2-32000.mka` | 7,663 | `6995ab640001353d199abdb8e2db5b5be225c08d74f33229457488db630b15f3` |
+| `he-aac-v2-32000.ts` | 9,212 | `34897974fb892ce219523ad584496edc5a3d97fea2dffa6b8d2038c022e48173` |
+| `he-aac-v2-32000.pcm` | 32,768 | `01daac0b87c4a7512b2745acd588995fbba7b7d8d695507c7e56319283228fc3` |
+| `he-aac-v2-32000-edit.pcm` | 16,384 | `809207bcf97dcd6196c281acf712b3f6ed96437686fe8a6eff7be5e2cd0660ee` |
+
 ## Start-code-delimited pictures in AVI
 
 Generated for this repository from the synthetic FFmpeg source `testsrc2=s=64x48:r=25`, 15 pictures each:
@@ -3867,6 +3884,13 @@ ffmpeg -f lavfi -i testsrc2=s=32x32:r=25:d=40 -pix_fmt yuv420p -c:v libx264 -crf
   intra-refresh=1:bframes=2:threads=1 -cluster_time_limit 1000 ffmpeg-h264-gradual-refresh-long.mkv
 ```
 
+The first command also writes `ffmpeg-ts-h264-gradual-refresh.ts`. `cut.ts` is what follows the first twenty packets
+of 188 bytes of that file, which leaves the end of a refresh in front of a whole one:
+
+```
+ffmpeg -i cut.ts -c copy -copyinkf ffmpeg-h264-cut-refresh.<extension>
+```
+
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
 | `ffmpeg-h264-gradual-refresh.h264` | 31,871 | `565cbc677d3208935cec8e6c803f4309c9b08e2a5b64dd53b45c4db0164f6168` |
@@ -3876,9 +3900,12 @@ ffmpeg -f lavfi -i testsrc2=s=32x32:r=25:d=40 -pix_fmt yuv420p -c:v libx264 -crf
 | `ffmpeg-h264-open-gop.mp4` | 33,815 | `fe5cfabac3cb24161c5bf26b0968a4dea1d3fe024e99ca0b22577875b24722b3` |
 | `ffmpeg-h264-open-gop.mkv` | 33,446 | `859bb46ad353237e1566e8b135f715291f1e11ae4c53eb826c9b913561ec6ae8` |
 | `ffmpeg-h264-gradual-refresh-long.mkv` | 24,331 | `418154d18d50bd839d6e4ac2766dda1df9986e61411a729b8b4a5078627bd501` |
+| `ffmpeg-ts-h264-gradual-refresh.ts` | 53,768 | `67a137ac49925850f56037e3e2f8707854198e9c46b75f3e5b6815c0c8e54029` |
+| `ffmpeg-h264-cut-refresh.mp4` | 31,124 | `10e5da0e1b06f67c45839e147584513a7139d4bfd73929b0945069c0f60158bf` |
+| `ffmpeg-h264-cut-refresh.mkv` | 30,697 | `35f5cc38edcc744f88e7546355496623389e67f9f222da34493153c527f6f047` |
 
 License: same as this repository. FFmpeg decodes the same pictures from the whole streams and from the streams the
-test cuts out of them.
+test cuts out of them. The tests of `damaged.swg` damage copies of these files in memory.
 
 ## Streams that change size or start without a key picture
 

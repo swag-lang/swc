@@ -306,17 +306,16 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 - Evidence: a long capture shows its first picture from its first 8 MiB, and a background pass indexes
   the rest. A seek past the part already read waits for that pass, which on a network share costs
-  the reading time of everything before the target. HE-AAC sound plays its AAC-LC core when the
-  stream signals the extension implicitly, and is left out when it does so explicitly. TrueHD tracks
-  that interleave AC-3, and AAC that FFmpeg stores as private data in `.m2ts`, are not offered. The
-  second MPEG audio track of `xdcam8mp2-1s_small.ts` and of the program stream `t.mpg` is missing too. A
-  program that changes its sequence parameters or picture track plays up to the change in a long
-  file, and fails to open in a short one.
+  the reading time of everything before the target. TrueHD tracks that interleave AC-3, and AAC that
+  FFmpeg stores as private data in `.m2ts`, are not offered. The second MPEG audio track of
+  `xdcam8mp2-1s_small.ts` and of the program stream `t.mpg` is missing too. A program that changes its
+  sequence parameters or picture track plays up to the change in a long file, and fails to open in a
+  short one.
 - Next: decode a picture near a wanted time from the clock references around it, before its rank is
   known. Then start a new decoder where the sequence parameters change.
 - Done when: a capture of several gigabytes shows a picture near its end without a full read, and a
   recording that changes its sequence parameters plays through.
-- Related: std.video.038, std.video.049, std.video.053, std.audio.022
+- Related: std.video.038, std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
@@ -448,23 +447,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   including tracks of more than 1,048,576 frames, `opus-timescale*.mp4`, and the sound files of the
   FATE `mov` folder; fixtures and refusals of truncated entries are committed.
 - Related: std.video.047, std.audio.025, app.scope.video.020
-
-### std.video.062 — Keep playing after a damaged or missing picture
-
-- Evidence: a decoder stops at the first error, so everything after it is lost. FFmpeg shows the damaged
-  picture as well as it can and continues. This refuses or stops the `er-*.h264` streams,
-  `tile_row_order_damaged.hevc`, `attachment631-small.mp4` ("predicted slice has no reference picture") and
-  `H264_might_overflow.mkv` ("reorders a reference picture that does not exist") of the FATE suite.
-  An MP4 or Matroska file cut out of an H.264 stream with gradual refresh also starts with pictures that
-  miss their references. H.264 Annex B streams already leave those out, and transport streams wait for
-  the next intra picture.
-- Decision: whether `Reader` conceals an error by itself or reports it and lets the caller continue at the
-  next key picture. Capture and editing need the report.
-- Next: resume at the next key picture or recovery point after an error, and publish which pictures are
-  missing.
-- Done when: each file above plays to its end with the same pictures as FFmpeg outside the damaged
-  ranges, and the caller can tell a damaged picture from a correct one.
-- Related: std.video.048
 
 ### std.video.063 — Define the picture size of streams that change size
 

@@ -258,7 +258,7 @@ func overlap(a, b: Prism.Animation)->bool
     {
         for y in b.channels
         {
-            if x.node == y.node and x.path == y.path
+            if x.drives(y.target, y.path) and x.slot == y.slot
             {
                 return true
             }

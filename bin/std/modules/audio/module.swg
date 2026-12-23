@@ -1,14 +1,17 @@
 /*
 Audio streams decoded sound through a process-wide audio engine. It loads PCM, floating-point,
-G.711 A-law and mu-law, and ADPCM WAVE. It also reads `.flac`, `.mp3`, `.mp2`, `.aac`, `.latm`, `.loas`,
-`.ac3`, `.eac3`, `.dts`, `.ogg`, `.oga`, and `.opus` files directly.
-The Ogg reader plays Vorbis, Opus, and FLAC.
+G.711 A-law and mu-law, and ADPCM WAVE, also past 4 GiB as RF64. It also reads `.flac`, `.mp3`, `.mp2`, `.aac`, `.latm`, `.loas`,
+`.ac3`, `.eac3`, `.dts`, `.ogg`, `.oga`, `.opus`, and `.mka` files directly.
+The Ogg reader plays Vorbis, Opus, and FLAC. A Matroska sound file plays its default track.
 [[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
-Container readers can expose indexed AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, ALAC, MPEG Layers II and III,
+Container readers can expose indexed AAC-LC, HE-AAC, AC-3, E-AC-3, DTS Core, FLAC, ALAC, MPEG Layers II and III,
 QuickTime IMA ADPCM, DVD linear PCM, Vorbis, and Opus access units without copying their media payload,
 or scattered chunks of any fixed-width encoding: integer and floating-point PCM in both byte orders, and G.711. Opening a packet
 format walks its frame headers and the audio stays on disk. The compressed decoders are
 implemented in Swag and add no platform codec dependency.
+
+HE-AAC sound decodes with its band replication and parametric stereo, at the rate and the channels that
+these produce. [[Audio.aacFormat]] tells both from a decoder configuration and the first packets.
 
 DTS-HD access units play through their backward-compatible Core prefix. The decoder does not
 reconstruct the lossless extension substream.
@@ -19,7 +22,7 @@ instance, and [[Audio.Bus]] groups voices for shared volume and routing. The
 default Windows backend is XAudio2; Linux uses FAudio through the SDL audio device driver.
 [[Audio.Wav.Writer]] writes mono or stereo PCM16 recordings in bounded memory, updates a
 playable file prefix on every flush, fills silence gaps, and can resume from that prefix after an
-interruption.
+interruption. A recording that passes 4 GiB becomes an RF64 file.
 [[Audio.Flac.Writer]] compresses PCM16 recordings into resumable native FLAC files.
 [[Audio.SoundFile.fromSource]] makes a sound of samples computed while they play, through
 [[Audio.ISampleSource]]. [[Audio.Midi.Synthesizer]] is a small General MIDI synthesizer without a

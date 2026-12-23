@@ -22,10 +22,10 @@ using Swag, Core
     }
 }
 
-// A lane that discards still takes part in the derivatives of the others.
+// A lane that discards still takes part in the derivatives of the others, which SPIR-V leaves undefined.
 #test
 {
-    let quad = runQuad("disc.spv", [1.0, -2.0, 4.0, 8.0])
+    let quad = runQuad("disc.spv", [1.0, -2.0, 4.0, 8.0], undefined: true)
     Swag.require(not quad.outputs[0].discarded)
     Swag.require(quad.outputs[1].discarded)
     Swag.require(colorF(quad.outputs[0], 0, 0) == -3.0)

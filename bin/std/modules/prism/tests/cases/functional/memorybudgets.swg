@@ -89,7 +89,7 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
 // The CPU device reports one local heap of the size it is given, and counts its resources in it.
 #test
 {
-    let device = expect CpuDevice.open({heapSize: 2 * GiB})
+    let device = expect CpuDevice.open({heapSize: 2 * GiB, checkShaders: true})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let before       = gpu.memoryStatus()

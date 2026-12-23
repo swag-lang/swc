@@ -1,6 +1,6 @@
-//! Format: RIFF/WAVE sound-file decoder.
+//! Format: RIFF/WAVE and RF64 sound-file decoder.
 //! Supported: PCM8/16/24/32, IEEE Float32/64, and G.711 A-law and mu-law in classic and extensible headers. Microsoft and IMA ADPCM blocks are indexed as packets. The fixed descriptive Broadcast Wave fields are read on request.
-//! Not supported: Other compressed WAVE codecs, RF64/WAVE64, big-endian RIFX, and multiple data segments.
+//! Not supported: Other compressed WAVE codecs, Sony WAVE64, big-endian RIFX, and multiple data segments.
 //! Role: This file owns RIFF chunk traversal, WAVE format validation, metadata, and SoundFile construction.
 //
 #global namespace Wav
@@ -27,6 +27,9 @@ else
 enum ChunkID: u32
 {
     SND_WAV_FOURCC_RIFF = SND_WAV_FOURCC_MARKER('R'_u32, 'I'_u32, 'F'_u32, 'F'_u32)
+    SND_WAV_FOURCC_RF64 = SND_WAV_FOURCC_MARKER('R'_u32, 'F'_u32, '6'_u32, '4'_u32)
+    SND_WAV_FOURCC_BW64 = SND_WAV_FOURCC_MARKER('B'_u32, 'W'_u32, '6'_u32, '4'_u32)
+    SND_WAV_FOURCC_ds64 = SND_WAV_FOURCC_MARKER('d'_u32, 's'_u32, '6'_u32, '4'_u32)
     SND_WAV_FOURCC_RIFX = SND_WAV_FOURCC_MARKER('R'_u32, 'I'_u32, 'F'_u32, 'X'_u32)
     SND_WAV_FOURCC_WAVE = SND_WAV_FOURCC_MARKER('W'_u32, 'A'_u32, 'V'_u32, 'E'_u32)
     SND_WAV_FOURCC_fmt  = SND_WAV_FOURCC_MARKER('f'_u32, 'm'_u32, 't'_u32, ' '_u32)
@@ -111,7 +114,15 @@ private const FormatExtensibleSize = 40_u64     // WAVEFORMATEXTENSIBLE adds val
 private const MaxFormatChunk = 4096_u64
 
 // The size a writer that cannot seek back leaves in the headers: the chunk runs to the end of the file.
-private const UnknownSize = Swag.U32.Max
+// In an RF64 file, the size is in the `ds64` chunk instead.
+const UnknownSize = Swag.U32.Max
+
+// The fixed part of a `ds64` chunk: the RIFF size, the `data` size and the frame count, in 64 bits
+// each, and the number of other chunks whose size follows.
+const LongSizesBytes = 28_u64
+
+// Other chunks whose 64-bit sizes are read. No writer is known to need more than a few.
+private const MaxLongChunks = 1024_u32
 
 // What the `fmt ` chunk declares, kept apart from the sound so a compressed format can build its
 // packet index from it before any [[Audio.SoundFile]] exists.
@@ -143,6 +154,24 @@ internal func decodeChunkHeader(bytes: [..] const u8)->ChunkHeader fail
     return result
 }
 
+private func isFileMarker(id: ChunkID)->bool
+{
+    return id == .SND_WAV_FOURCC_RIFF or isLongFileMarker(id)
+}
+
+// Returns whether a file states its sizes in a `ds64` chunk. BW64 is the later name of RF64.
+private func isLongFileMarker(id: ChunkID)->bool
+{
+    return id == .SND_WAV_FOURCC_RF64 or id == .SND_WAV_FOURCC_BW64
+}
+
+// Returns whether a file starts with the marker of a RIFF or RF64 file, whatever it holds.
+internal func startsWithFileMarker(bytes: [..] const u8)->bool
+{
+    let header = catch decodeChunkHeader(bytes) { return false }
+    return isFileMarker(header.chunkID)
+}
+
 internal func matchesFileHeader(bytes: [..] const u8)->bool
 {
     if bytes.count < 12
@@ -151,7 +180,7 @@ internal func matchesFileHeader(bytes: [..] const u8)->bool
     }
 
     let header = catch decodeChunkHeader(bytes) { return false }
-    return header.chunkID == .SND_WAV_FOURCC_RIFF and
+    return isFileMarker(header.chunkID) and
            header.chunkSize >= 4 and
            bytes[8 until 12] == cast([..] const u8, "WAVE")
 }
@@ -215,6 +244,21 @@ private func encodingOf(tag, bitsPerSample: u32)->SoundFileEncoding fail
 
     default:
         fail UnsupportedFormatError{"unsupported wav format"}
+    }
+}
+
+// Returns the encoding of a `WAVEFORMAT` description of `formatTag` with `bitsPerSample`, which
+// containers other than WAVE carry too, or [[Audio.SoundFileEncoding.Unknown]].
+//
+// `formatTag` 0x50 is MPEG Layers I and II and 0x55 is Layer III, whose files state either one:
+// [[Audio.mpegAudioEncoding]] tells from the first frame.
+public func formatEncoding(formatTag, bitsPerSample: u32)->SoundFileEncoding
+{
+    switch formatTag
+    {
+    case 0x50: return .Mp2
+    case 0x55: return .Mp3
+    default:   return catch encodingOf(formatTag, bitsPerSample) orelse .Unknown
     }
 }
 
@@ -363,7 +407,66 @@ private struct Layout
     factFrames: u64      // Sample frames the `fact` chunk states, or zero without one.
     hasData:    bool
     bextOffset: u64
-    bextSize:   u32
+    bextSize:   u64
+}
+
+// The sizes that an RF64 file states in 64 bits, all zero in any other file.
+private struct LongSizes
+{
+    isPresent:  bool
+    riffSize:   u64
+    dataSize:   u64
+    frameCount: u64
+    chunks:     Array!{{id: ChunkID, size: u64}}     // Sizes of the other chunks that need them.
+}
+
+impl LongSizes
+{
+    // Reads the content of a `ds64` chunk.
+    func parse(bytes: [..] const u8)->LongSizes fail
+    {
+        const EntryBytes = 12_u64
+        if bytes.count < LongSizesBytes
+        {
+            fail InvalidFormatError{"truncated RF64 size chunk"}
+        }
+
+        var result: #returntype
+        result.isPresent  = true
+        result.riffSize   = Math.readLittleEndian!{u64}(bytes, 0)
+        result.dataSize   = Math.readLittleEndian!{u64}(bytes, 8)
+        result.frameCount = Math.readLittleEndian!{u64}(bytes, 16)
+        let count = Math.readLittleEndian!{u32}(bytes, 24)
+        if count > (bytes.count - LongSizesBytes) / EntryBytes
+        {
+            fail InvalidFormatError{"truncated RF64 size chunk"}
+        }
+
+        for index in count
+        {
+            let entry  = bytes[LongSizesBytes + index * EntryBytes until LongSizesBytes + (index + 1) * EntryBytes]
+            let header = try decodeChunkHeader(entry)
+            result.chunks.add({header.chunkID, Math.readLittleEndian!{u64}(entry, 4)})
+        }
+
+        return result
+    }
+
+    // Returns the size of a chunk whose header leaves it to this one.
+    mtd const sizeOf(id: ChunkID)->u64
+    {
+        if id == .SND_WAV_FOURCC_data
+        {
+            return .dataSize
+        }
+
+        for entry in .chunks where entry.id == id
+        {
+            return entry.size
+        }
+
+        return UnknownSize
+    }
 }
 
 // Walks the RIFF chunks and validates the complete container.
@@ -383,12 +486,13 @@ private func readLayout(stream: *File.FileStream)->Layout fail
         FindData
     }
 
-    var result: #returntype
-    var stage:  Stage = FindRiff
-    let fileBytes     = try stream.size()
-    var riffEnd       = fileBytes
-    var nextOffset    = 0_u64
-    var streamOffset  = 0_u64
+    var result:    #returntype
+    var stage:     Stage = FindRiff
+    let fileBytes        = try stream.size()
+    var riffEnd          = fileBytes
+    var nextOffset       = 0_u64
+    var streamOffset     = 0_u64
+    var longSizes: LongSizes
 
     for
     {
@@ -417,7 +521,7 @@ private func readLayout(stream: *File.FileStream)->Layout fail
         let header        = try decodeChunkHeader(rawHeader)
         let payloadOffset = nextOffset + rawHeader.count
         streamOffset = payloadOffset
-        if stage == .FindRiff and header.chunkID == .SND_WAV_FOURCC_RIFF
+        if stage == .FindRiff and isFileMarker(header.chunkID)
         {
             if header.chunkSize < 4
             {
@@ -435,17 +539,46 @@ private func readLayout(stream: *File.FileStream)->Layout fail
                 fail InvalidFormatError{"not a wav"}
             }
 
-            riffEnd      = payloadOffset + Math.min(cast(u64, header.chunkSize), fileBytes - payloadOffset)
+            var riffSize = cast(u64, header.chunkSize)
             streamOffset += #sizeof(fileType)
-            nextOffset   = streamOffset
-            stage        = .FindFmt
+            if isLongFileMarker(header.chunkID)
+            {
+                // The sizes come first, before any chunk that needs them.
+                var sizesHeader: [8] u8
+                if not (try stream.readExact(sizesHeader))
+                {
+                    fail InvalidFormatError{"truncated RF64 size chunk"}
+                }
+
+                let sizes = try decodeChunkHeader(sizesHeader)
+                if sizes.chunkID != .SND_WAV_FOURCC_ds64 or sizes.chunkSize > LongSizesBytes + 12 * MaxLongChunks
+                {
+                    fail InvalidFormatError{"RF64 file does not start with its size chunk"}
+                }
+
+                var bytes: Array!{u8}
+                bytes.resize(sizes.chunkSize)
+                if not (try stream.readExact(bytes.toSlice()))
+                {
+                    fail InvalidFormatError{"truncated RF64 size chunk"}
+                }
+
+                longSizes    = try LongSizes.parse(bytes.toSlice())
+                riffSize     = longSizes.riffSize
+                streamOffset += sizesHeader.count + sizes.chunkSize + (sizes.chunkSize & 1)
+            }
+
+            riffEnd    = payloadOffset + Math.min(riffSize, fileBytes - payloadOffset)
+            nextOffset = streamOffset
+            stage      = .FindFmt
             continue
         }
 
         // An odd-sized chunk has one padding byte within the RIFF boundary.
-        let available  = fileBytes - payloadOffset
-        let paddedSize = cast(u64, header.chunkSize) + (header.chunkSize & 1)
-        if header.chunkSize > available
+        let available    = fileBytes - payloadOffset
+        let hasShortSize = not longSizes.isPresent or header.chunkSize != UnknownSize
+        let chunkSize    = hasShortSize ? cast(u64, header.chunkSize) : longSizes.sizeOf(header.chunkID)
+        if chunkSize > available
         {
             if result.hasData
             {
@@ -458,7 +591,7 @@ private func readLayout(stream: *File.FileStream)->Layout fail
             }
         }
 
-        nextOffset = payloadOffset + Math.min(paddedSize, available)
+        nextOffset = payloadOffset + (chunkSize < available ? chunkSize + (chunkSize & 1) : available)
         switch header.chunkID
         {
         case .SND_WAV_FOURCC_fmt:
@@ -491,7 +624,12 @@ private func readLayout(stream: *File.FileStream)->Layout fail
                 }
 
                 result.factFrames = try decodeFactFrameCount(rawFrameCount)
-                streamOffset      += rawFrameCount.count
+                if longSizes.isPresent and result.factFrames == UnknownSize
+                {
+                    result.factFrames = longSizes.frameCount
+                }
+
+                streamOffset += rawFrameCount.count
             }
 
         case .SND_WAV_FOURCC_bext:
@@ -503,7 +641,7 @@ private func readLayout(stream: *File.FileStream)->Layout fail
             else
             {
                 result.bextOffset = payloadOffset
-                result.bextSize   = header.chunkSize
+                result.bextSize   = chunkSize
             }
 
         case .SND_WAV_FOURCC_data:
@@ -516,14 +654,14 @@ private func readLayout(stream: *File.FileStream)->Layout fail
 
                 result.hasData    = true
                 result.dataOffset = payloadOffset
-                result.dataSize   = Math.min(cast(u64, header.chunkSize), available)
-                if header.chunkSize == UnknownSize
+                result.dataSize   = Math.min(chunkSize, available)
+                if hasShortSize and header.chunkSize == UnknownSize
                 {
                     result.dataSize -= result.dataSize % Math.max(result.format.blockAlign, 1)
                 }
                 else
                 {
-                    result.isCut = header.chunkSize > available
+                    result.isCut = chunkSize > available
                 }
             }
 
@@ -659,7 +797,7 @@ private func openAdpcm(path: string, layout: *const Layout)->SoundFile fail
     return result
 }
 
-// Opens a RIFF/WAVE file.
+// Opens a RIFF/WAVE or RF64 file.
 //
 // Fixed-width samples are kept in memory when `preloadData` is set and streamed from `path`
 // otherwise. ADPCM blocks are indexed as packets and always decoded on demand.

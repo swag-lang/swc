@@ -188,3 +188,42 @@ const WriteCompute = """
 
     Swag.require(deref cast(*const u32, mapped.buffer + 32) == 0)
 }
+
+const FaultCompute = """
+                     layout(local_size_x = 4) in;
+                     PRISM_PUSH_CONSTANTS { uint slot; uint count; } pc;
+                     PRISM_BUFFER(OutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(outBuffers);
+                     void main() { prismBuffer(outBuffers, pc.slot).words[gl_GlobalInvocationID.x % pc.count] = 1u; }
+                     """
+
+// A submission fails when a shader that it ran did something undefined, with the pipeline, the
+// operation and the invocation, and the next submission starts again.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+
+    let pipeline = expect gpu.createComputePipeline(ComputePipelineDesc{shaders: {glslCompute: FaultCompute, name: "test.FaultCompute"}, pushConstantBytes: 8})
+    let buffer   = expect gpu.createBuffer(BufferDesc{size: 64, usage: .Storage, memory: .Upload}, [])
+    let index    = (expect gpu.createBufferDescriptor(buffer, 0, 0)).index
+
+    func submitCount(gpu: IDevice, pipeline: PipelineHandle, slot, count: u32)->String
+    {
+        var list: CommandList
+        list.setPipeline(pipeline)
+        list.setPushConstants([slot, count])
+        list.dispatch(1)
+        var outcome: Swag.Error
+        discard catch submitList(gpu, ref list) into outcome
+        let err = outcome.value()
+        return err ? String.from(Errors.message(err)) : String{}
+    }
+
+    let message = submitCount(gpu, pipeline, index, 0)
+    Swag.require(message.contains("test.FaultCompute"))
+    Swag.require(message.contains("OpUMod"))
+    Swag.require(message.contains("divides by zero"))
+    Swag.require(message.contains("invocation 0, 0, 0"))
+    Swag.require(submitCount(gpu, pipeline, index, 4).isEmpty())
+}

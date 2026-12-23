@@ -186,49 +186,17 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   without an extra or skipped sample across buffer boundaries; seek, pause and stop are deterministic.
 - Related: std.audio.003, std.audio.018
 
-### std.audio.020 — Read and write RF64 for long PCM recordings
+### std.audio.022 — Decode the low-delay and xHE-AAC profiles
 
-- Evidence: the WAVE reader and writer declare RF64 unsupported, and the writer is limited to
-  RIFF-size recordings. libsndfile supports RF64 as a distinct 64-bit WAVE format.
-  [libsndfile format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)
-- Next: parse `ds64` sizes in the bounded PCM reader and prototype a writer that reserves the
-  header space necessary to publish a valid RF64 prefix before crossing the RIFF size limit.
-- Done when: an independently generated recording beyond 4 GiB opens and seeks without loading
-  the media into memory; a native long recording reopens after a flush or interruption and its
-  frame count and end samples agree with a reference reader.
-
-### std.audio.021 — Extend AIFF and AIFF-C PCM sample widths
-
-- Evidence: `SoundFile` opens 16- and 24-bit AIFF and uncompressed AIFF-C `NONE` and `sowt`.
-  It also reads 16-bit big-endian AIFF-C `twos`, used in Keijiro's published audio for
-  [Train](https://raw.githubusercontent.com/keijiro/music/98352836bf0fae121f05d013205793fe6427bd3e/Gigs/Train/Train.aiff)
-  and [Geomelix](https://raw.githubusercontent.com/keijiro/music/98352836bf0fae121f05d013205793fe6427bd3e/Songs/Geomelix/Effects%20Project/Time%20Up.aiff).
-  The door-opening sound from Rebecca Ann Heineman's published 3DO port of DOOM is a signed
-  8-bit AIFF. Scope reports an unsupported PCM sample width and offers the binary viewer as a
-  fallback. Audacity opens the mono waveform. FFmpeg and libsndfile agree on all 13,816 frames at
-  11,025 Hz, including negative values.
-  [Published AIFF](https://raw.githubusercontent.com/Olde-Skuul/doom3do/8a5cdae476e09f2bedd2cc4dcd105dae4b35d4af/sounds/doropn.aiff)
-  The published [SuperCollider recording](https://raw.githubusercontent.com/supercollider/supercollider/51f74f0ee0f5f52a3646fa3631d19b709de3252c/sounds/a11wlk01-44_1.aiff)
-  already opens as 16-bit, 44.1 kHz mono. [libsndfile's format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)
-  also includes signed PCM32 and floating-point variants unavailable in the AIFF reader.
-- Next: add signed 8-bit AIFF on the fixed-width conversion and playback paths, preserving the
-  unsigned PCM8 behavior of WAV. Then cover big-endian 32-bit integer and AIFF-C Float32 and
-  Float64 samples. Keep marker and loop metadata in std.audio.026.
-- Done when: each added encoding reports its source bit width, matches reference PCM16 after
-  conversion, and supports direct seek in preloaded and streamed operation.
-- Related: app.scope.audio.008, std.audio.026
-
-### std.audio.022 — Decode HE-AAC spectral band replication and parametric stereo
-
-- Evidence: `Audio.Aac` and the indexed packet source handle AAC-LC. FFmpeg resolves explicit
-  and implicit spectral band replication and parametric stereo to the actual output rate and layout.
+- Evidence: `Audio.Aac` decodes AAC-LC and HE-AAC, versions 1 and 2, but refuses the error-resilient
+  low-delay profiles (LD, ELD) and xHE-AAC (USAC). It also refuses pulse data, 960-sample frames and
+  channel configuration 0, which describes its channels in a program element. The `aac` folder of the
+  FATE suite holds reference streams for all of them.
   [FFmpeg AAC decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/aac/aacdec.c)
-  The `aac` folder of the FATE suite holds reference streams for both, and for the low-delay (ELD)
-  and xHE-AAC (USAC) profiles, which are not decoded either.
-- Next: preserve the MPEG-4 audio configuration through packet opening and add an HE-AAC v1
-  reference fixture before implementing extension reconstruction and HE-AAC v2 stereo.
-- Done when: ADTS and MP4 fixtures decode at the correct output rate and channel count, native
-  playback and seek preserve priming and duration, and sample error stays within a declared tolerance.
+- Next: read the program configuration element and pulse data, which files of the profiles already
+  supported can carry, then add the ELD filterbank.
+- Done when: the FATE streams of each added profile decode at the correct output rate and channel
+  count, within a declared tolerance of the reference.
 
 ### std.audio.023 — Assemble dependent E-AC-3 substreams
 
@@ -284,7 +252,7 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: the published harmonica loop ends exactly at the sound's frame count, independent
   cues and loop modes agree with reference readers, co-located markers remain addressable by
   their IDs, invalid metadata is handled explicitly, and inspection skips the audio payload.
-- Related: std.audio.019, std.audio.021, app.scope.audio.004, app.scope.audio.008
+- Related: std.audio.019, app.scope.audio.004, app.scope.audio.008
 
 ### std.audio.027 — Read fixed-width PCM in Apple Core Audio Format
 
@@ -317,7 +285,7 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   Preserve predictable diagnostics for ambiguous or truncated files.
 - Done when: the published take opens and seeks like the reference and all samples match; valid
   files with padding still open and invalid offsets or incomplete audio are rejected.
-- Related: std.audio.021, std.audio.026
+- Related: std.audio.026
 
 ### std.audio.029 — Restore the MP3 bit reservoir after a playback seek
 
@@ -344,14 +312,13 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 ### std.audio.034 — Choose which remaining audio formats to read
 
 - Evidence: `SoundFile` refuses these formats of the FATE suite by their extension: WavPack, Monkey's Audio,
-  TTA, TAK, Shorten, MPEG-4 ALS, MLP and TrueHD, Musepack, Windows Media Audio, QOA, Matroska audio
-  (`.mka`) and Wave64 (`.w64`). TrueHD also occurs in the transport streams of std.video.048.
-- Decision: which of them the module reads. WavPack and Monkey's Audio are the lossless formats found
-  in music collections, `.mka` needs only an entry point to the Matroska reader, and Wave64 is a WAVE
-  file with 64-bit sizes, close to the RF64 work of std.audio.020.
-- Next: decide the list, then give each chosen format its own entry with a FATE fixture.
-- Done when: every format above has an entry, a reader, or a refusal that names it.
-- Related: std.audio.020, std.audio.025, std.video.048
+  TTA, TAK, Shorten, MPEG-4 ALS, MLP and TrueHD, Musepack, Windows Media Audio, QOA and Wave64 (`.w64`).
+  TrueHD also occurs in the transport streams of std.video.048.
+- Decision: the module reads WavPack, Monkey's Audio and Matroska audio (`.mka`), and leaves the other
+  formats out. `.mka` files are read.
+- Next: read WavPack, then Monkey's Audio.
+- Done when: WavPack and Monkey's Audio files play.
+- Related: std.audio.025, std.video.048
 
 ### std.audio.035 — Recognize AC-3 and DTS carried in a PCM WAVE file
 

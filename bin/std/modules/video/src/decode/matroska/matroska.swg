@@ -1,27 +1,21 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3, VP9 and AV1 picture tracks, the last three with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; UTF-8 or ASS/SSA subtitle tracks, and PGS, VobSub, or DVB subtitle pictures, with cues, codec delay, and discard padding.
+//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3, VP9 and AV1 picture tracks, the last three with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, HE-AAC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; UTF-8 or ASS/SSA subtitle tracks, and PGS, VobSub, or DVB subtitle pictures, with cues, codec delay, and discard padding.
 //! Not supported: Other picture codecs, laced video without declared timing, WebVTT and DVB teletext subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
 #global namespace Matroska
 
-using Core, Core.Errors, Pixel, Audio
+using Core, Core.Errors, Pixel, Audio, Audio.Matroska
+
+// The pixel module has an `Element` of its own.
+internal alias Element = Audio.Matroska.Element
+internal alias Cursor  = Audio.Matroska.Cursor
 
 internal const VideoTrackType    = 1_u64
-internal const AudioTrackType    = 2_u64
 internal const SubtitleTrackType = 17_u64
 
 private const AvcCodecId          = "V_MPEG4/ISO/AVC"
 private const HevcCodecId         = "V_MPEGH/ISO/HEVC"
-private const AacCodecId          = "A_AAC"
-private const Ac3CodecId          = "A_AC3"
-private const Eac3CodecId         = "A_EAC3"
-private const DtsCodecId          = "A_DTS"
-private const FlacCodecId         = "A_FLAC"
-private const Mp3CodecId          = "A_MPEG/L3"
-private const Mp2CodecId          = "A_MPEG/L2"
-private const VorbisCodecId       = "A_VORBIS"
-internal const OpusCodecId        = "A_OPUS"
 private const Mpeg4CodecId        = "V_MPEG4/ISO/ASP"
 private const Mpeg2CodecId        = "V_MPEG2"
 private const Mpeg1CodecId        = "V_MPEG1"
@@ -39,23 +33,6 @@ private const PgsSubtitleCodecId    = "S_HDMV/PGS"
 private const VobSubSubtitleCodecId = "S_VOBSUB"
 private const DvbSubtitleCodecId    = "S_DVBSUB"
 
-// Compression algorithm zero of the container.
-private const ZlibAlgorithm = 0_u64
-
-// An Opus decoder produces 48 kHz whatever rate the track states it was encoded from.
-private const OpusOutputRate = 48_000.0
-
-// A sound block that starts this much later than the sound before it ends leaves a gap, filled
-// with silence so later sound stays on its timestamps. Smaller differences are timestamp rounding.
-private const AudioGapNanoseconds = 100_000_000.0
-
-// The same limit once the container has asked for samples to be left out: the time they took stays
-// in the timestamps of the sound after them.
-private const TrimmedGapNanoseconds = 2_000_000.0
-
-// The longest silence one gap packet stands for, so a long gap never needs one large buffer.
-private const AudioGapPacketFrames = 4096_u64
-
 private struct SubtitleSample
 {
     offset:       u64
@@ -64,102 +41,7 @@ private struct SubtitleSample
     endSeconds:   f64
 }
 
-// The one compression a stored frame can carry that this reader undoes, clause 12.3 of the
-// Matroska specification: the bytes every frame began with, taken off and stated once.
-private const HeaderStrippingAlgorithm = 3_u64
-private const DefaultTimestampScale    = 1_000_000_u64
-private const NoTrack                  = Swag.U64.Max
-private const NoOffset                 = Swag.U64.Max
-
-private func packetBits(bytes: [..] const u8, offset: u64, bitPosition, count: u32)->u32
-{
-    var result: u32
-    for bit in count
-    {
-        let position = cast(u64, bitPosition) + bit
-        result = (result << 1) | ((cast(u32, bytes[offset + (position >> 3)]) >> cast(u32, (7 - (position & 7)))) & 1)
-    }
-
-    return result
-}
-
-internal func dolbySpeakerMask(acmod: u32, lfeon: bool)->u32
-{
-    const Masks: [8] u32 = [0x0003, 0x0004, 0x0003, 0x0007, 0x0103, 0x0107, 0x0033, 0x0037]
-    return Masks[acmod] | (lfeon ? 0x0008 : 0)
-}
-
-private func dtsPacketBits(bytes: [..] const u8, bitPosition, count: u32, littleEndianWords, packed14: bool)->u32
-{
-    var result: u32
-    for bit in count
-    {
-        let position = cast(u64, bitPosition) + bit
-        result <<= 1
-        if packed14
-        {
-            let byte = position / 14 * 2
-            let word = littleEndianWords ? cast(u32, bytes[byte]) | (cast(u32, bytes[byte + 1]) << 8) : (cast(u32, bytes[byte]) << 8) | cast(u32, bytes[byte + 1])
-            result |= (word >> cast(u32, (13 - position % 14))) & 1
-        }
-        else
-        {
-            let byte = (position >> 3) ^ (littleEndianWords ? 1 : 0)
-            result |= (cast(u32, bytes[byte]) >> cast(u32, (7 - (position & 7)))) & 1
-        }
-    }
-
-    return result
-}
-
-internal func dtsSpeakerMask(packet: [..] const u8)->u32 fail
-{
-    if packet.count < 11
-    {
-        fail InvalidFormatError{"Matroska DTS packet header is truncated"}
-    }
-
-    let bigEndian16    = packet[0] == 0x7F and packet[1] == 0xFE and packet[2] == 0x80 and packet[3] == 0x01
-    let littleEndian16 = packet[0] == 0xFE and packet[1] == 0x7F and packet[2] == 0x01 and packet[3] == 0x80
-    let bigEndian14    = packet[0] == 0x1F and packet[1] == 0xFF and packet[2] == 0xE8 and packet[3] == 0x00
-    let littleEndian14 = packet[0] == 0xFF and packet[1] == 0x1F and packet[2] == 0x00 and packet[3] == 0xE8
-    if not bigEndian16 and not littleEndian16 and not bigEndian14 and not littleEndian14
-    {
-        fail InvalidFormatError{"Matroska DTS packet has no core sync word"}
-    }
-
-    let packed14 = bigEndian14 or littleEndian14
-    if packed14 and packet.count < 16
-    {
-        fail InvalidFormatError{"Matroska DTS packet header is truncated"}
-    }
-
-    let littleEndian = littleEndian16 or littleEndian14
-    let mode         = dtsPacketBits(packet, 60, 6, littleEndian, packed14)
-    let lfe          = dtsPacketBits(packet, 85, 2, littleEndian, packed14)
-    const Masks: [10] u32 = [0x0004, 0x0003, 0x0003, 0x0003, 0x0003, 0x0007, 0x0103, 0x0107, 0x0033, 0x0037]
-    if mode >= Masks.count or lfe == 3
-    {
-        fail InvalidFormatError{"Matroska DTS packet states an invalid channel arrangement"}
-    }
-
-    return Masks[mode] | (lfe ? 0x0008 : 0)
-}
-
-// Container root resolved once from the EBML header.
-private struct Container
-{
-    cursor:  Cursor
-    segment: Element
-}
-
-// Absolute locations advertised by the segment seek head.
-private struct MetadataTargets
-{
-    info:   u64 = NoOffset
-    tracks: u64 = NoOffset
-    cues:   u64 = NoOffset
-}
+private const NoTrack = Swag.U64.Max
 
 // One random-access point from the compact Matroska Cues element.
 private struct CueEntry
@@ -171,50 +53,26 @@ private struct CueEntry
 // One Matroska track and the compact packet index collected for it.
 internal struct Track
 {
-    number:                u64
-    kind:                  u64
-    name:                  String
-    language:              String
-    codecId:               String
-    codecPrivate:          Array!{u8}
+    using base: Audio.Matroska.Track     // What the container states of any track, and its sound.
+
     setup:                 Array!{u8}     // Setup headers a legacy track states in its stream, not in the container.
-    defaultDuration:       u64
-    codecDelay:            u64
-    seekPreRoll:           u64
     width:                 s32
     height:                s32
     displayWidth:          u64     // What the track states it is shown at, in the unit below.
     displayHeight:         u64
     displayUnit:           u64     // 0 is pixels, 3 is a bare ratio; everything else is unusable here.
-    sampleRate:            f64  = 8_000
-    channels:              u32  = 1
-    bitsPerSample:         u32
-    isEnabled:             bool = true
-    isDefault:             bool = true
-    isForced:              bool
-    uid:                   u64            // Identity the track keeps when it is copied into another file.
-    hasEncodings:          bool           // The track states an encoding this reader does not undo.
-    isZlib:                bool           // It is the compression of every frame, which pictures and subtitles undo.
-    headerStrip:           Array!{u8}     // Bytes a writer took off the front of every frame.
     videoSamples:          Array!{SampleEntry}
     fields:                H264.FieldPairing     // Recognizes the blocks that hold one field of an H.264 frame.
     knowsFields:           bool
     joinsFields:           bool            // Two blocks were joined into one picture.
     waitingField:          SampleEntry     // A first field, held back until the block with the other one.
     hasWaitingField:       bool
-    matrixCoefficients:    u16  = UnspecifiedMatrix     // H.273 code the track declares for its pictures.
-    undisplayed:           Array!{SampleEntry}          // Packets that show no picture, in decode order.
+    matrixCoefficients:    u16 = UnspecifiedMatrix     // H.273 code the track declares for its pictures.
+    undisplayed:           Array!{SampleEntry}         // Packets that show no picture, in decode order.
     pendingUndisplayed:    u32     // Those not yet followed by a displayed picture.
     pendingUndisplayedKey: bool
     realVideoClock:        RealVideo.Clock
-    audioPackets:          Array!{SoundPacket}
     subtitleSamples:       Array!{SubtitleSample}
-    durationProbe:         Audio.PacketDurationProbe     // Measures audio packets once the first arrives.
-    hasProbe:              bool
-    audioFrameCount:       u64
-    hasOmittedSound:       bool     // Whether samples were left out since the last filled gap.
-    audioStart:            s64
-    hasAudioStart:         bool
 }
 
 private impl Track
@@ -300,37 +158,6 @@ private impl Track
         }
 
         return observed
-    }
-
-    // Adds the silence between the end of the sound indexed so far and a block starting at
-    // `timestamp`, when the two are further apart than rounding explains.
-    //
-    // Sound packets play back to back, so without it every gap in a track shifts the sound after
-    // it earlier on the timeline, and a track with regular gaps ends long before the picture.
-    mtd fillAudioGap(timestamp: s64) fail
-    {
-        let rate = .decodedSampleRate()
-        let end  = cast(f64, .audioStart) + cast(f64, .audioFrameCount) * 1_000_000_000.0 / rate
-        let gap  = cast(f64, timestamp) - end
-        if gap <= (.hasOmittedSound ? TrimmedGapNanoseconds : AudioGapNanoseconds)
-        {
-            return
-        }
-
-        .hasOmittedSound = false
-        var frames = cast(u64, Math.round(gap * rate / 1_000_000_000.0))
-        if .audioFrameCount > Swag.U64.Max - frames
-        {
-            fail OverflowError{"Matroska audio packet table is too large"}
-        }
-
-        .audioFrameCount += frames
-        while frames
-        {
-            let part = Math.min(frames, AudioGapPacketFrames)
-            .audioPackets.add(SoundPacket{0, 0, cast(u32, part)})
-            frames -= part
-        }
     }
 
     // Returns the size the pictures of this track are shown at, or nothing when it is their own.
@@ -530,203 +357,21 @@ private impl Track
 
         return PictureKind.Avc
     }
-
-    mtd const soundEncoding()->SoundFileEncoding
-    {
-        if .codecId == AacCodecId
-        {
-            return .AacLc
-        }
-
-        if .codecId == Ac3CodecId
-        {
-            return .Ac3
-        }
-
-        if .codecId == Eac3CodecId
-        {
-            return .Eac3
-        }
-
-        if .codecId == DtsCodecId
-        {
-            return .Dts
-        }
-
-        if .codecId == FlacCodecId
-        {
-            return .Flac
-        }
-
-        if .codecId == Mp3CodecId
-        {
-            return .Mp3
-        }
-
-        if .codecId == Mp2CodecId
-        {
-            return .Mp2
-        }
-
-        if .codecId == VorbisCodecId
-        {
-            return .Vorbis
-        }
-
-        if .codecId == OpusCodecId
-        {
-            return .Opus
-        }
-
-        return .Unknown
-    }
-
-    // The rate the decoded samples come out at, which for Opus is not the one the track states.
-    mtd const decodedSampleRate()->f64 => .soundEncoding() == .Opus ? OpusOutputRate : .sampleRate
-
-    mtd const isPlayableAudio()->bool
-    {
-        let encoding = .soundEncoding()
-        if not .isEnabled or .hasEncodings or .kind != AudioTrackType or encoding == .Unknown
-        {
-            return false
-        }
-
-        if .sampleRate <= 0 or .sampleRate > cast(f64, Swag.U32.Max) or not .channels or .channels > 8
-        {
-            return false
-        }
-
-        return not Audio.packetEncodingNeedsConfig(encoding) or not .codecPrivate.isEmpty()
-    }
-
-    mtd const leadingTrimFrames()->u64 fail
-    {
-        if not .codecDelay
-        {
-            return 0
-        }
-
-        let frames = cast(f64, .codecDelay) * .decodedSampleRate() / 1_000_000_000.0
-        if frames > cast(f64, Swag.U32.Max)
-        {
-            fail UnsupportedFormatError{"Matroska audio codec delay exceeds the supported range"}
-        }
-
-        return cast(u64, Math.round(frames))
-    }
-
-    // Leaves out the samples a block declares as padding: at the end of the block for a positive
-    // duration, and at its beginning for a negative one. A duration longer than one packet goes on
-    // into the next ones of the block, which starts at packet `first`.
-    mtd applyDiscardPadding(first: u64, nanoseconds: s64)
-    {
-        let count  = .audioPackets.count - first
-        let stated = Math.abs(cast(f64, nanoseconds)) * .decodedSampleRate() / 1_000_000_000.0
-        var frames = cast(u64, Math.min(Math.round(stated), cast(f64, Swag.U32.Max)))
-        for step in count
-        {
-            let packet = ref .audioPackets[first + (nanoseconds < 0 ? step : count - 1 - step)]
-            let part   = cast(u32, Math.min(frames, cast(u64, packet.sampleFrameCount)))
-            if nanoseconds < 0
-            {
-                packet.omittedBefore = part
-            }
-            else
-            {
-                packet.omittedAfter = part
-            }
-
-            packet.sampleFrameCount -= part
-            .audioFrameCount        -= part
-            frames -= part
-            .hasOmittedSound        = .hasOmittedSound or part != 0
-        }
-    }
-
-    mtd const speakerMask(bytes: [..] const u8)->u32 fail
-    {
-        let encoding = .soundEncoding()
-
-        // AAC states its channel configuration in the decoder setup, and FLAC in its stream
-        // information; Dolby and DTS hide it in the first packet.
-        if encoding == .Dts
-        {
-            let packet = .audioPackets[0]
-            if packet.sourceOffset > bytes.count or packet.byteSize > bytes.count - packet.sourceOffset
-            {
-                fail InvalidFormatError{"Matroska DTS audio packet is truncated"}
-            }
-
-            return try dtsSpeakerMask(bytes[packet.sourceOffset until packet.sourceOffset + packet.byteSize])
-        }
-
-        if encoding != .Ac3 and encoding != .Eac3
-        {
-            return 0
-        }
-
-        let packet = .audioPackets[0]
-        if packet.sourceOffset > bytes.count or packet.byteSize > bytes.count - packet.sourceOffset
-        {
-            fail InvalidFormatError{"Matroska Dolby audio packet is truncated"}
-        }
-
-        if encoding == .Eac3
-        {
-            if packet.byteSize < 5
-            {
-                fail InvalidFormatError{"Matroska E-AC-3 packet header is truncated"}
-            }
-
-            let acmod = packetBits(bytes, packet.sourceOffset, 36, 3)
-            let lfeon = packetBits(bytes, packet.sourceOffset, 39, 1) != 0
-            return dolbySpeakerMask(acmod, lfeon)
-        }
-
-        if packet.byteSize < 7
-        {
-            fail InvalidFormatError{"Matroska AC-3 packet header is truncated"}
-        }
-
-        let acmod       = packetBits(bytes, packet.sourceOffset, 48, 3)
-        var lfePosition = 51_u32
-        if acmod & 1 and acmod != 1
-        {
-            lfePosition += 2
-        }
-
-        if acmod & 4
-        {
-            lfePosition += 2
-        }
-
-        if acmod == 2
-        {
-            lfePosition += 2
-        }
-
-        let lfeon = packetBits(bytes, packet.sourceOffset, lfePosition, 1) != 0
-        return dolbySpeakerMask(acmod, lfeon)
-    }
 }
 
 // Matroska metadata retained while the mapped stream is indexed.
 internal struct Layout
 {
-    timestampScale:          u64  = DefaultTimestampScale
-    durationTicks:           f64
+    using base: Segment     // Timing and root element, and the walk down to the blocks.
+
     tracks:                  Array!{Track}
     clusters:                Array!{Element}
     clusterOffsets:          Array!{u64}
-    isCut:                   bool     // The stream can end inside an element.
-    clusterScanPosition:     u64      // End of the verified Segment-level element walk.
+    clusterScanPosition:     u64     // End of the verified Segment-level element walk.
     audioTracks:             Array!{u64}
     subtitleTracks:          Array!{u64}
     pictureSubtitleTracks:   Array!{u64}
     selectedVideo:           u64  = NoTrack
-    laceSizes:               Array!{u64}
-    segment:                 Element
     scanPosition:            u64
     indexComplete:           bool
     indexPictures:           bool = true
@@ -763,56 +408,6 @@ private const ScanReleaseStepBytes = 16 * 1024 * 1024_u64
 
 private impl Layout
 {
-    // Closes an unknown-size Cluster at the next Segment child rather than consuming the whole
-    // Segment. Cluster payloads are ordinary EBML children, so their declared sizes are skipped
-    // before testing the next identifier; bytes inside a Block cannot look like a boundary.
-    mtd boundUnknownCluster(cursor: *Cursor, cluster: Element, segmentEnd: u64)->Element fail
-    {
-        if cluster.id != ClusterId or not cluster.isUnknown
-        {
-            return cluster
-        }
-
-        var position = cluster.data
-        while position < segmentEnd
-        {
-            try cursor.seek(position)
-            if cursor.atEnd(segmentEnd)
-            {
-                return Element{cluster.id, cluster.data, position, true}
-            }
-
-            let child = try cursor.readElement(segmentEnd)
-            if child.id == SeekHeadId or
-               child.id == InfoId or
-               child.id == TracksId or
-               child.id == ClusterId or
-               child.id == CuesId or
-               child.id == AttachmentsId or
-               child.id == ChaptersId or
-               child.id == TagsId
-            {
-                return Element{cluster.id, cluster.data, position, true}
-            }
-
-            if child.isUnknown
-            {
-                fail InvalidFormatError{"Matroska Cluster contains an unknown-size child"}
-            }
-
-            position = child.end
-        }
-
-        return Element{cluster.id, cluster.data, segmentEnd, true}
-    }
-
-    // Reads a Segment child and resolves an unknown-size Cluster to its next level-one sibling.
-    mtd readSegmentElement(cursor: *Cursor, segment: Element)->Element fail
-    {
-        let element = try cursor.readElement(segment.end)
-        return try .boundUnknownCluster(cursor, element, segment.end)
-    }
-
     // Parses the EBML hierarchy and indexes block payloads without reading them.
     mtd parse(bytes: [..] const u8, cancelled: maybe *u32 = null, indexPictures: bool = true)->bool fail
     {
@@ -1441,116 +1036,6 @@ private impl Layout
         return .tracks[.selectedVideo].videoSamples.count
     }
 
-    // Reads elements of the segment, whose last one may be incomplete.
-    mtd const openCursor(bytes: [..] const u8)->Cursor => Cursor{bytes: bytes, isCut: .isCut}
-
-    mtd openContainer(bytes: [..] const u8, prefix = false)->Container fail
-    {
-        var result: #returntype = Container{Cursor.open(bytes), {}}
-        if not bytes.count
-        {
-            fail InvalidFormatError{"Matroska stream is empty"}
-        }
-
-        let header = try result.cursor.readElement(bytes.count)
-        if header.id != EbmlId or (prefix and header.isUnknown)
-        {
-            fail InvalidFormatError{"Matroska stream has no EBML header"}
-        }
-
-        try .parseHeader(ref result.cursor, header)
-        try result.cursor.seek(header.end)
-
-        var hasSegment: bool
-        while result.cursor.position < bytes.count
-        {
-            let element = try result.cursor.readElement(bytes.count, allowCutSegment: true)
-            if element.id == SegmentId
-            {
-                // A recording that stopped, or a download, can end before its segment does.
-                .isCut              = not prefix and element.isUnknown
-                result.cursor.isCut = .isCut
-                result.segment      = element
-                hasSegment          = true
-                break
-            }
-
-            try result.cursor.seek(element.end)
-        }
-
-        if not hasSegment
-        {
-            fail InvalidFormatError{"Matroska stream has no segment"}
-        }
-
-        return result
-    }
-
-    mtd parseSeekHead(cursor: *Cursor, seekHead, segment: Element)->MetadataTargets fail
-    {
-        var result: #returntype
-        try cursor.seek(seekHead.data)
-        while cursor.position < seekHead.end
-        {
-            let element = try cursor.readElement(seekHead.end)
-            if element.id == SeekId
-            {
-                var targetId, relative:     u64
-                var hasTarget, hasPosition: bool
-                try cursor.seek(element.data)
-                while cursor.position < element.end
-                {
-                    let field = try cursor.readElement(element.end)
-                    switch field.id
-                    {
-                    case SeekTargetId:
-                        targetId  = try cursor.readUnsigned(field)
-                        hasTarget = true
-
-                    case SeekPositionId:
-                        relative    = try cursor.readUnsigned(field)
-                        hasPosition = true
-                    }
-
-                    try cursor.seek(field.end)
-                }
-
-                if hasTarget and hasPosition
-                {
-                    if relative > segment.end - segment.data
-                    {
-                        // What a cut stream lost cannot be read, and is not needed to play the rest.
-                        if .isCut
-                        {
-                            try cursor.seek(element.end)
-                            continue
-                        }
-
-                        fail InvalidFormatError{"Matroska seek position exceeds the segment"}
-                    }
-
-                    let absolute = segment.data + relative
-                    if targetId == InfoId
-                    {
-                        result.info = absolute
-                    }
-                    else if targetId == TracksId
-                    {
-                        result.tracks = absolute
-                    }
-                    else if targetId == CuesId
-                    {
-                        result.cues = absolute
-                    }
-                }
-            }
-
-            try cursor.seek(element.end)
-        }
-
-        return result
-    }
-
     #[Swag.Propagate]
     mtd parseMetadataElement(cursor: *Cursor, offset: u64, expectedId: u32, segment: Element) fail
     {
@@ -1572,27 +1057,6 @@ private impl Layout
         else
         {
             .parseCues(cursor, element)
-        }
-    }
-
-    mtd parseHeader(cursor: *Cursor, header: Element) fail
-    {
-        var docType: String
-        try cursor.seek(header.data)
-        while cursor.position < header.end
-        {
-            let element = try cursor.readElement(header.end)
-            if element.id == DocTypeId
-            {
-                docType = try cursor.readString(element)
-            }
-
-            try cursor.seek(element.end)
-        }
-
-        if docType != "matroska" and docType != "webm"
-        {
-            fail InvalidFormatError{"EBML document type is not Matroska or WebM"}
         }
     }
 
@@ -1633,43 +1097,6 @@ private impl Layout
         }
 
         return true
-    }
-
-    mtd parseInfo(cursor: *Cursor, info: Element) fail
-    {
-        try cursor.seek(info.data)
-        while cursor.position < info.end
-        {
-            let element = try cursor.readElement(info.end)
-            switch element.id
-            {
-            case TimestampScaleId: .timestampScale = try cursor.readUnsigned(element)
-            case DurationId:       .durationTicks = try cursor.readFloat(element)
-            }
-
-            try cursor.seek(element.end)
-        }
-
-        try .validateInfoTiming()
-    }
-
-    // Reject declared durations that cannot fit the nanosecond timeline used for seeking.
-    internal mtd validateInfoTiming() fail
-    {
-        if not .timestampScale or .timestampScale > cast(u64, Swag.S64.Max)
-        {
-            fail InvalidFormatError{"Matroska timestamp scale exceeds the supported range"}
-        }
-
-        if not Math.isFinite(.durationTicks) or .durationTicks < 0
-        {
-            fail InvalidFormatError{"Matroska duration is not finite and non-negative"}
-        }
-
-        if .durationTicks > 0 and .durationTicks >= cast(f64, Swag.U64.Max) / cast(f64, .timestampScale)
-        {
-            fail InvalidFormatError{"Matroska duration exceeds the supported timestamp range"}
-        }
     }
 
     mtd parseTracks(cursor: *Cursor, tracks: Element) fail
@@ -1785,129 +1212,25 @@ private impl Layout
         return .segment.data + relative
     }
 
-    #[Swag.Propagate]
     mtd parseTrack(cursor: *Cursor, entry: Element, track: *Track) fail
     {
-        cursor.seek(entry.data)
+        try cursor.seek(entry.data)
         while cursor.position < entry.end
         {
-            let element = cursor.readElement(entry.end)
-            switch element.id
+            let element = try cursor.readElement(entry.end)
+            if element.id == VideoId
             {
-            case TrackNumberId:              track.number = cursor.readUnsigned(element)
-            case TrackTypeId:                track.kind = cursor.readUnsigned(element)
-            case TrackUidId:                 track.uid = cursor.readUnsigned(element)
-            case FlagEnabledId:              track.isEnabled = cursor.readUnsigned(element) != 0
-            case FlagDefaultId:              track.isDefault = cursor.readUnsigned(element) != 0
-            case FlagForcedId:               track.isForced = cursor.readUnsigned(element) != 0
-            case DefaultDurationId:          track.defaultDuration = cursor.readUnsigned(element)
-            case NameId:                     track.name = cursor.readString(element)
-            case LanguageId, LanguageIetfId: track.language = cursor.readString(element)
-            case CodecIdId:                  track.codecId = cursor.readString(element)
-            case CodecPrivateId:             track.codecPrivate = cursor.readBytes(element)
-            case CodecDelayId:               track.codecDelay = cursor.readUnsigned(element)
-            case SeekPreRollId:              track.seekPreRoll = cursor.readUnsigned(element)
-            case ContentEncodingsId:         .parseContentEncodings(cursor, element, track)
-            case VideoId:                    .parseVideo(cursor, element, track)
-            case AudioId:                    .parseAudio(cursor, element, track)
+                try .parseVideo(cursor, element, track)
             }
-
-            cursor.seek(element.end)
-        }
-
-        if not track.number
-        {
-            fail InvalidFormatError{"Matroska track has no positive track number"}
-        }
-
-        if track.codecId.isEmpty()
-        {
-            fail InvalidFormatError{"Matroska track has no codec identifier"}
-        }
-    }
-
-    // Reads what was done to the frames of a track before they were stored.
-    //
-    // The one thing done to them that this reader undoes is header stripping: a writer that knows
-    // every frame of a track begins with the same bytes stores them once and takes them off, which
-    // is what mkvmerge does by default to several codecs. Anything else — a compressed or an
-    // encrypted track — is recorded as an encoding this reader cannot undo, and the track is not
-    // offered rather than offered wrong. Pictures and subtitles are the exception: writers compress
-    // them with zlib. Pictures are restored when they are decoded, and subtitles, whose packets are
-    // few, when the index reads them.
-    mtd parseContentEncodings(cursor: *Cursor, encodings: Element, track: *Track) fail
-    {
-        var count = 0_u32
-        while not cursor.atEnd(encodings.end)
-        {
-            let element = try cursor.readElement(encodings.end)
-            if element.id == ContentEncodingId
+            else
             {
-                count += 1
-                if count > 1 or not try .parseContentEncoding(cursor, element, track)
-                {
-                    track.hasEncodings = true
-                    track.isZlib       = track.isZlib and count == 1
-                }
+                try track.readField(cursor, element)
             }
 
             try cursor.seek(element.end)
         }
 
-        if not count
-        {
-            track.hasEncodings = true
-        }
-    }
-
-    // Reads one encoding and answers whether it is one this reader undoes.
-    mtd parseContentEncoding(cursor: *Cursor, encoding: Element, track: *Track)->bool fail
-    {
-        var encodingScope = 1_u64
-        var kind          = 0_u64
-        var algorithm     = Swag.U64.Max
-        var stripped: Array!{u8}
-        while not cursor.atEnd(encoding.end)
-        {
-            let element = try cursor.readElement(encoding.end)
-            switch element.id
-            {
-            case ContentEncodingScopeId:
-                encodingScope = try cursor.readUnsigned(element)
-
-            case ContentEncodingTypeId:
-                kind = try cursor.readUnsigned(element)
-
-            case ContentCompressionId:
-
-                // A compression that names no algorithm is zlib.
-                algorithm = ZlibAlgorithm
-                while not cursor.atEnd(element.end)
-                {
-                    let field = try cursor.readElement(element.end)
-                    switch field.id
-                    {
-                    case ContentCompAlgoId:     algorithm = try cursor.readUnsigned(field)
-                    case ContentCompSettingsId: stripped = try cursor.readBytes(field)
-                    }
-
-                    try cursor.seek(field.end)
-                }
-            }
-
-            try cursor.seek(element.end)
-        }
-
-        // Scope one is the frames themselves; the other scopes describe what was done to the
-        // private data or to a later encoding, and neither is a thing this reader undoes.
-        if encodingScope != 1 or kind != 0 or algorithm != HeaderStrippingAlgorithm
-        {
-            track.isZlib = encodingScope == 1 and kind == 0 and algorithm == ZlibAlgorithm
-            return false
-        }
-
-        track.headerStrip = #move stripped
-        return true
+        try track.closeEntry()
     }
 
     mtd parseVideo(cursor: *Cursor, video: Element, track: *Track) fail
@@ -1964,40 +1287,6 @@ private impl Layout
             {
                 let matrix = try cursor.readUnsigned(element)
                 track.matrixCoefficients = matrix <= Swag.U8.Max ? cast(u16, matrix) : UnspecifiedMatrix
-            }
-
-            try cursor.seek(element.end)
-        }
-    }
-
-    mtd parseAudio(cursor: *Cursor, audio: Element, track: *Track) fail
-    {
-        try cursor.seek(audio.data)
-        while cursor.position < audio.end
-        {
-            let element = try cursor.readElement(audio.end)
-            switch element.id
-            {
-            case SamplingFrequencyId, OutputSamplingFreqId:
-                track.sampleRate = try cursor.readFloat(element)
-
-            case ChannelsId:
-                let channels = try cursor.readUnsigned(element)
-                if channels > Swag.U32.Max
-                {
-                    fail InvalidFormatError{"Matroska audio channel count exceeds the supported range"}
-                }
-
-                track.channels = cast(u32, channels)
-
-            case BitDepthId:
-                let bits = try cursor.readUnsigned(element)
-                if bits > Swag.U32.Max
-                {
-                    fail InvalidFormatError{"Matroska audio bit depth exceeds the supported range"}
-                }
-
-                track.bitsPerSample = cast(u32, bits)
             }
 
             try cursor.seek(element.end)
@@ -2077,114 +1366,15 @@ private impl Layout
         }
     }
 
-    // Indexes a cluster in one forward pass.
-    //
-    // Muxers normally put Timestamp before the first block, so packets are indexed as their
-    // headers are encountered. Matroska does not require that order: blocks seen first are kept
-    // as tiny element descriptors until Timestamp arrives. This avoids the old full preliminary
-    // pass over every block header and the repeated cursor jumps it imposed on a mapped file.
+    // Indexes the blocks of a cluster. Returns false when the walk was cancelled.
     mtd parseCluster(cursor: *Cursor, cluster: Element, cancelled: maybe *u32 = null, paused: maybe *u32 = null)->bool fail
     {
         let firstVideoSample = .tracks[.selectedVideo].videoSamples.count
-        var clusterTimestamp = 0_u64
-        var hasTimestamp: bool
-        var pending:      Array!{Element}
-        try cursor.seek(cluster.data)
-        while cursor.position < cluster.end
+        var indexer = BlockIndexer{me, firstVideoSample, cancelled, paused}
+        let walk    = try .readCluster(cursor, cluster, ref indexer)
+        if not walk.completed
         {
-            while paused and Atomic.get(paused)
-            {
-                if cancelled and Atomic.get(cancelled)
-                {
-                    return false
-                }
-
-                Threading.Thread.sleep(1_ms)
-            }
-
-            if cancelled and Atomic.get(cancelled)
-            {
-                return false
-            }
-
-            // Damage in one cluster loses the blocks after it, and the next cluster starts afresh.
-            var damage: Swag.Error
-            let element = catch cursor.readElement(cluster.end) into damage orelse {}
-            if damage.value() != null
-            {
-                break
-            }
-
-            if element.id == ClusterTimestampId
-            {
-                clusterTimestamp = try cursor.readUnsigned(element)
-                hasTimestamp     = true
-                for queued in pending
-                {
-                    if cancelled and Atomic.get(cancelled)
-                    {
-                        return false
-                    }
-
-                    if queued.id == SimpleBlockId
-                    {
-                        try .indexBlock(cursor, queued, clusterTimestamp, true, 0)
-                    }
-                    else
-                    {
-                        try .parseBlockGroup(cursor, queued, clusterTimestamp)
-                    }
-                }
-
-                pending.clear()
-            }
-            else if element.id == SimpleBlockId or element.id == BlockGroupId
-            {
-                if not hasTimestamp
-                {
-                    pending.add(element)
-                }
-                else if element.id == SimpleBlockId
-                {
-                    try .indexBlock(cursor, element, clusterTimestamp, true, 0)
-                }
-                else
-                {
-                    try .parseBlockGroup(cursor, element, clusterTimestamp)
-                }
-            }
-
-            try cursor.seek(element.end)
-
-            // A key picture read alone needs nothing past it: the rest of the cluster is the
-            // megabyte the read was meant to avoid.
-            if .stopAtSync
-            {
-                let samples = ref .tracks[.selectedVideo].videoSamples
-                if samples.count > firstVideoSample and samples.back().startsDecodableGroup()
-                {
-                    break
-                }
-            }
-        }
-
-        // Preserve the existing zero-timestamp interpretation for a cluster that omits the
-        // schema's mandatory Timestamp element.
-        for queued in pending
-        {
-            if cancelled and Atomic.get(cancelled)
-            {
-                return false
-            }
-
-            if queued.id == SimpleBlockId
-            {
-                try .indexBlock(cursor, queued, clusterTimestamp, true, 0)
-            }
-            else
-            {
-                try .parseBlockGroup(cursor, queued, clusterTimestamp)
-            }
+            return false
         }
 
         let videoSampleCount = .tracks[.selectedVideo].videoSamples.count
@@ -2193,193 +1383,9 @@ private impl Layout
             .videoChunkEnds.add(videoSampleCount)
         }
 
-        .lastClusterTimestamp = try .timestampNanoseconds(clusterTimestamp, 0)
+        .lastClusterTimestamp = try .timestampNanoseconds(walk.timestamp, 0)
         .hasClusterTimestamp  = true
         return true
-    }
-
-    mtd parseBlockGroup(cursor: *Cursor, group: Element, clusterTimestamp: u64) fail
-    {
-        var block: Element
-        var blockDuration  = 0_u64
-        var discardPadding = 0_s64
-        var hasBlock, hasReference: bool
-        try cursor.seek(group.data)
-        while cursor.position < group.end
-        {
-            let element = try cursor.readElement(group.end)
-            switch element.id
-            {
-            case BlockId:
-                block    = element
-                hasBlock = true
-
-            case ReferenceBlockId:
-                hasReference = true
-
-            case BlockDurationId:
-                blockDuration = try cursor.readUnsigned(element)
-
-            case DiscardPaddingId:
-                discardPadding = try cursor.readSigned(element)
-            }
-
-            try cursor.seek(element.end)
-        }
-
-        if hasBlock
-        {
-            try .indexBlock(cursor, block, clusterTimestamp, not hasReference, blockDuration, discardPadding)
-        }
-    }
-
-    // Converts a cluster-relative timestamp to signed nanoseconds with overflow checks.
-    mtd timestampNanoseconds(clusterTimestamp: u64, relative: s16)->s64 fail
-    {
-        if clusterTimestamp > cast(u64, Swag.S64.Max)
-        {
-            fail InvalidFormatError{"Matroska cluster timestamp exceeds the supported range"}
-        }
-
-        let clusterTicks = cast(s64, clusterTimestamp)
-        if relative > 0 and clusterTicks > Swag.S64.Max - relative
-        {
-            fail InvalidFormatError{"Matroska block timestamp exceeds the supported range"}
-        }
-
-        let ticks = clusterTicks + relative
-        if ticks > 0 and ticks > Swag.S64.Max / cast(s64, .timestampScale)
-        {
-            fail InvalidFormatError{"Matroska block timestamp exceeds the supported range"}
-        }
-
-        if ticks < 0 and ticks < Swag.S64.Min / cast(s64, .timestampScale)
-        {
-            fail InvalidFormatError{"Matroska block timestamp exceeds the supported range"}
-        }
-
-        return ticks * cast(s64, .timestampScale)
-    }
-
-    // Reads the lacing header and retains one byte size per payload.
-    mtd parseLaces(cursor: *Cursor, end: u64, mode: u8)->u64 fail
-    {
-        .laceSizes.clear()
-        if mode == 0
-        {
-            if cursor.position >= end
-            {
-                fail InvalidFormatError{"Matroska block has no payload"}
-            }
-
-            .laceSizes.add(end - cursor.position)
-            return cursor.position
-        }
-
-        let count = cast(u32, (try cursor.readByte(end))) + 1
-        if count < 2
-        {
-            fail InvalidFormatError{"Matroska lacing needs at least two payloads"}
-        }
-
-        switch mode
-        {
-        case 1:
-            var known = 0_u64
-            for count - 1
-            {
-                var size = 0_u64
-                while true
-                {
-                    let part = try cursor.readByte(end)
-                    size += part
-                    if part != 255
-                    {
-                        break
-                    }
-                }
-
-                .laceSizes.add(size)
-                if known > Swag.U64.Max - size
-                {
-                    fail InvalidFormatError{"Matroska Xiph lace size exceeds the supported range"}
-                }
-
-                known += size
-            }
-
-            if known >= end - cursor.position
-            {
-                fail InvalidFormatError{"Matroska Xiph lacing exceeds its block payload"}
-            }
-
-            .laceSizes.add(end - cursor.position - known)
-
-        case 2:
-            let remaining = end - cursor.position
-            if remaining % count
-            {
-                fail InvalidFormatError{"Matroska fixed lacing does not divide its block payload"}
-            }
-
-            let size = remaining / count
-            if not size
-            {
-                fail InvalidFormatError{"Matroska fixed lace has no payload"}
-            }
-
-            for count
-            {
-                .laceSizes.add(size)
-            }
-
-        case 3:
-            let first = try cursor.readVintValue(end)
-            if not first.value
-            {
-                fail InvalidFormatError{"Matroska EBML lace has no payload"}
-            }
-
-            .laceSizes.add(first.value)
-            var known    = first.value
-            var previous = cast(s64, first.value)
-            for 1 until count - 1
-            {
-                let delta = try cursor.readSignedVint(end)
-                if (delta > 0 and previous > Swag.S64.Max - delta) or (delta < 0 and previous < Swag.S64.Min - delta)
-                {
-                    fail InvalidFormatError{"Matroska EBML lace size exceeds the supported range"}
-                }
-
-                let size = previous + delta
-                if size <= 0
-                {
-                    fail InvalidFormatError{"Matroska EBML lace has no payload"}
-                }
-
-                .laceSizes.add(cast(u64, size))
-                let unsignedSize = cast(u64, size)
-                if known > Swag.U64.Max - unsignedSize
-                {
-                    fail InvalidFormatError{"Matroska EBML lace size exceeds the supported range"}
-                }
-
-                known    += unsignedSize
-                previous = size
-            }
-
-            if known >= end - cursor.position
-            {
-                fail InvalidFormatError{"Matroska EBML lacing exceeds its block payload"}
-            }
-
-            .laceSizes.add(end - cursor.position - known)
-
-        default:
-            fail InvalidFormatError{"Matroska block uses an unknown lacing mode"}
-        }
-
-        return cursor.position
     }
 
     // Reads from a stored VP8, VP9 or AV1 packet whether it is a key and whether it shows a picture.
@@ -2411,18 +1417,14 @@ private impl Layout
     }
 
     // Indexes one block belonging to the selected picture, sound, or subtitle tracks.
-    mtd indexBlock(cursor: *Cursor, block: Element, clusterTimestamp: u64, keyFromContainer: bool, blockDurationTicks: u64, discardPadding: s64 = 0) fail
+    mtd indexBlock(cursor: *Cursor, block: *Block) fail
     {
-        try cursor.seek(block.data)
-        let trackNumber = try cursor.readVintValue(block.end).value
-        if block.end - cursor.position < 3
-        {
-            fail InvalidFormatError{"Matroska block header is truncated"}
-        }
-
-        let timeBits = (cast(u16, (try cursor.readByte(block.end))) << 8) | (try cursor.readByte(block.end))
-        let relative = cast #bit (s16, timeBits)
-        let flags    = try cursor.readByte(block.end)
+        try Segment.readBlockHeader(cursor, block)
+        let trackNumber        = block.trackNumber
+        let clusterTimestamp   = block.clusterTimestamp
+        let relative           = block.relative
+        let flags              = block.flags
+        let blockDurationTicks = block.durationTicks
 
         var trackIndex = NoTrack
         var isVideo, isSubtitle, isPictureSubtitle: bool
@@ -2467,17 +1469,16 @@ private impl Layout
             return
         }
 
-        let lacing = (flags >> 1) & 3
         if isVideo and flags & 0x08 and not .tracks[trackIndex].hasUndisplayedPackets()
         {
             fail UnsupportedFormatError{"video decoder does not support invisible Matroska pictures"}
         }
 
-        let payload = try .parseLaces(cursor, block.end, lacing)
+        let payload = try .parseLaces(cursor, deref block)
         let track   = ref .tracks[trackIndex]
         if isVideo
         {
-            let isSync         = keyFromContainer and (block.id != SimpleBlockId or flags & 0x80 != 0)
+            let isSync         = block.isKey and (block.element.id != SimpleBlockId or flags & 0x80 != 0)
             let firstTimestamp = try .timestampNanoseconds(clusterTimestamp, relative)
             var totalDuration  = 0_u64
             if blockDurationTicks
@@ -2644,57 +1645,50 @@ private impl Layout
             return
         }
 
-        // The timestamp is the one of the first sample of the block, before any is left out.
-        let declared  = try .timestampNanoseconds(clusterTimestamp, relative)
-        let timestamp = declared - Math.min(discardPadding, 0)
-        track.hasOmittedSound = track.hasOmittedSound or discardPadding < 0
-        if not track.hasAudioStart
-        {
-            track.audioStart    = timestamp
-            track.hasAudioStart = true
-        }
-        else
-        {
-            try track.fillAudioGap(timestamp)
-        }
+        try track.addSoundBlock(cursor.bytes, payload, .laceSizes.toSlice(), try .timestampNanoseconds(clusterTimestamp, relative), block.discardPadding)
+    }
+}
 
-        if not track.hasProbe
-        {
-            try track.durationProbe.initialize(track.soundEncoding(), track.codecPrivate.toSlice())
-            track.hasProbe = true
-        }
+// Indexes the blocks of one cluster into a layout.
+private struct BlockIndexer
+{
+    layout:           *Layout
+    firstVideoSample: u64            // Pictures indexed before this cluster.
+    cancelled:        maybe *u32     // The walk stops once this is set.
+    paused:           maybe *u32     // The walk waits while this is set.
+}
 
-        let firstPacket = track.audioPackets.count
-        var offset      = payload
-        for size in .laceSizes
+private impl IBlockSink for BlockIndexer
+{
+    mtd impl wantsMore()->bool
+    {
+        while .paused and Atomic.get(.paused)
         {
-            if size > Swag.U32.Max
+            if .cancelled and Atomic.get(.cancelled)
             {
-                fail InvalidFormatError{"Matroska audio packet exceeds the supported size"}
+                return false
             }
 
-            let frameCount = try .audioPacketFrames(cursor.bytes, offset, size, track)
-            track.audioPackets.add(SoundPacket{offset, cast(u32, size), frameCount})
-            if track.audioFrameCount > Swag.U64.Max - frameCount
-            {
-                fail OverflowError{"Matroska audio packet table is too large"}
-            }
-
-            track.audioFrameCount += frameCount
-            offset += size
+            Threading.Thread.sleep(1_ms)
         }
 
-        track.applyDiscardPadding(firstPacket, discardPadding)
+        return not .cancelled or not Atomic.get(.cancelled)
     }
 
-    mtd audioPacketFrames(bytes: [..] const u8, offset, size: u64, track: *Track)->u32 fail
+    mtd impl takeBlock(cursor: *Cursor, block: Block) fail
     {
-        if offset > bytes.count or size > bytes.count - offset
-        {
-            fail InvalidFormatError{"Matroska audio packet is truncated"}
-        }
+        var indexed = block
+        try .layout.indexBlock(cursor, ref indexed)
+    }
 
-        return try track.durationProbe.frames(bytes[offset until offset + size])
+    // A key picture read alone needs nothing past it: the rest of the cluster is the megabyte the
+    // read was meant to avoid.
+    mtd impl hasEnough()->bool
+    {
+        let samples = ref .layout.tracks[.layout.selectedVideo].videoSamples
+        return .layout.stopAtSync and
+               samples.count > .firstVideoSample and
+               samples.back().startsDecodableGroup()
     }
 }
 
@@ -2906,39 +1900,9 @@ private impl FileIndex
 private func buildSoundTracks(path: string, bytes: [..] const u8, layout: *Layout, origin: s64, result: *Array!{SoundFile}) fail
 {
     result.reserve(layout.audioTracks.count)
-    for trackIndex in layout.audioTracks
+    for trackIndex in layout.audioTracks where not layout.tracks[trackIndex].audioPackets.isEmpty()
     {
-        let track = ref layout.tracks[trackIndex]
-        if track.audioPackets.isEmpty()
-        {
-            continue
-        }
-
-        var timelineStart = cast(f64, track.audioStart - origin) / 1_000_000_000.0
-        var leadingTrim   = 0_u64
-        if timelineStart <= 0
-        {
-            // The codec delay comes on top of the time before the first picture. A block that states
-            // a time before the segment can already count it.
-            const Second = 1_000_000_000.0
-            let rate      = track.decodedSampleRate()
-            let isEarly   = track.audioStart < 0
-            let beforeAll = isEarly ? Math.ceil(cast(f64, -track.audioStart) * rate / Second) : 0.0
-            let skipped   = Math.ceil(cast(f64, origin - Math.max(track.audioStart, 0)) * rate / Second)
-            let unheard   = Math.max(cast(f64, try track.leadingTrimFrames()), beforeAll) + skipped
-            if unheard > cast(f64, Swag.U32.Max)
-            {
-                fail UnsupportedFormatError{"Matroska audio lead-in exceeds the supported trim range"}
-            }
-
-            // A track that ends before the first picture keeps its place in the list, and is silent.
-            leadingTrim   = Math.min(cast(u64, Math.max(unheard, 0)), Math.max(track.audioFrameCount, 1) - 1)
-            timelineStart = isEarly ? Math.max(timelineStart + cast(f64, leadingTrim) / rate, 0) : 0
-        }
-
-        let options = PacketStreamOptions{leadingTrimFrames: leadingTrim, speakerMask: try track.speakerMask(bytes), timelineStartSeconds: timelineStart, displayName: track.name.toString(), language: track.language.toString()}
-        let sound   = try SoundFile.openPacketStream(path, track.soundEncoding(), cast(u32, Math.round(track.decodedSampleRate())), track.channels, track.audioFrameCount, track.audioPackets.toSlice(), track.codecPrivate.toSlice(), options)
-        result.add(#move sound)
+        result.add(try layout.tracks[trackIndex].openSound(path, bytes, origin))
     }
 }
 
@@ -3073,7 +2037,7 @@ private func buildSoundIndex(index: *FileIndex) fail
     publishFullSound(index, ref tracks, ref subtitles, ref pictures)
 }
 
-// Reads Matroska files carrying supported picture tracks and AAC-LC, AC-3, E-AC-3, DTS Core,
+// Reads Matroska files carrying supported picture tracks and AAC, AC-3, E-AC-3, DTS Core,
 // FLAC, or MPEG Layer II or III sound tracks.
 //
 // Opening reads seek, track, and cue metadata plus the first audio-bearing cluster. Decoding
@@ -3550,6 +2514,11 @@ private impl Decoder
 
             let video = ref layout.tracks[layout.selectedVideo]
             try .appendAvailableFrames(video)
+            if not .streamOpen
+            {
+                fail InvalidFormatError{"Matroska video track has no blocks"}
+            }
+
             .presentationOrigin = .video.presentationTimeAtRank(0)
             .refineFrameRate()
         }

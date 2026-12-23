@@ -669,17 +669,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   allocation is not emitted. Recover precise roots without dropping initializer
   effects, exports, address uses, callback registrations, interface tables, runtime type
   information, TLS, or explicitly retained symbols.
-- Foreign archives: Scope uses only the GLSL frontend of Shaderc, but the bundled Windows
-  archive also carries the HLSL one. Measure a GLSL-only MSVC archive.
-- Linux Shaderc prelink probe. GCC 14 full LTO across the pinned dependencies
-  reports conflicting SPIR-V enum definitions between glslang and SPIRV-Headers
-  and fails in LTO partitioning. Optimizing SPIRV-Tools alone before passing a
-  native relocatable object to the existing archive recipe avoids that dependency
-  boundary. A native shared-library probe linked with the system C++ runtime
-  shrinks by 432,480 bytes. Its 41 successful shader inputs yield identical
-  SPIR-V, and seven alternating compile batches have a median paired change of
-  -0.57%. Measure the complete Scope executable and hardware-backed model
-  workloads before adopting a separate SPIRV-Tools prelink in packaging.
 - Expansion: omit unreachable bodies, data, and metadata edges; remove initialization only when
   its effects permit; recover granularity where unrelated writable globals share an object.
   Evaluate semantic merging of specialized/generic bodies beyond byte equality while preserving
@@ -872,8 +861,7 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   resolves the same lines without a PDB. The real `TrueType.parseCffFont` stays at 4,919 bytes
   across 47 passing native tests. Its 16 failure arms depend on indirect return storage and
   already-resolved recursive drops, which the proof excludes.
-- Scope size evidence. In the 45,889,280-byte Linux Release image built with the packed
-  Shaderc archive, `Document.loadProjection` occupies 1,122,207 code bytes. It has 53,096
+- Scope size evidence. In a 45,889,280-byte Linux Release image, `Document.loadProjection` occupies 1,122,207 code bytes. It has 53,096
   direct calls to `String.opDrop`, accounting for 690,248 bytes with their adjacent stack
   adjustments, before argument setup. `Reader` stores eight `TablePaintState` values, each
   with three arrays of 63 `TableEdgeCarry` values. Constant-count lifecycle lowering

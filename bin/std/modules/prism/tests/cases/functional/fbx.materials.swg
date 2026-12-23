@@ -328,7 +328,7 @@ func phongMaterial(properties: string, maps: [..] const string, isBlender: bool)
     var others, links: String
     for name, index in maps
     {
-        let level   = cast(u8, 64 << index)
+        let level   = cast(u8, Math.min(64 << index, 255))
         let gray    = expect encode([level, level, level, 255])
         let encoded = Base64.encode(gray.toSlice())
         let id      = 50 + cast(s64, index) * 2

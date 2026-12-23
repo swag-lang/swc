@@ -5,22 +5,12 @@ using Core
 // Identifiers that backend implementations may name: graphics APIs and their platform glue.
 const GraphicsApiNames: [6] string = ["Ogl", "Vulkan", "D3D12", "Wgl", "Glx", "Egl"]
 
-// The parts of View's worker, which owns the backend device, publishes its shared images and
-// reads its targets back.
-const ViewWorkerFiles = ["view/view.swg", "view/viewpublisher.swg", "view/targetreadback.swg"]
-
-// Returns whether `relative` is backend implementation code: a device backend, its selector,
-// or View's Vulkan-specific worker.
+// Returns whether `relative` is backend implementation code: a device backend or its selector.
 func mayNameGraphicsApi(relative: string)->bool
 {
     var path = String.from(relative)
     path.replace("\\", "/")
     if path == "device/selection.swg"
-    {
-        return true
-    }
-
-    for file in ViewWorkerFiles where path == file
     {
         return true
     }
@@ -102,11 +92,7 @@ func graphicsApiNamed(source: string)->string
     Swag.require(mayNameGraphicsApi("device/vulkan/device.swg"))
     Swag.require(mayNameGraphicsApi("device/selection.swg"))
     Swag.require(mayNameGraphicsApi("device\\selection.swg"))
-    Swag.require(mayNameGraphicsApi("view/view.swg"))
-    Swag.require(mayNameGraphicsApi("view\\view.swg"))
-    Swag.require(mayNameGraphicsApi("view/targetreadback.swg"))
-    Swag.require(mayNameGraphicsApi("view\\viewpublisher.swg"))
-    Swag.require(not mayNameGraphicsApi("view/viewhelper.swg"))
+    Swag.require(not mayNameGraphicsApi("view/view.swg"))
     Swag.require(not mayNameGraphicsApi("device/device.swg"))
     Swag.require(not mayNameGraphicsApi("renderer/renderer.swg"))
 }

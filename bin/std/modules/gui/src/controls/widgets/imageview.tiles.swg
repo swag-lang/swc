@@ -199,6 +199,8 @@ private func sampleImageRegion(image: *const Image, bounds: Math.Rectangle, step
         return result
     }
 
+    result.setColorEncoding(image.colorEncoding)
+
     let bytes = cast(u64, image.bytesPerPixel)
     for y in height
     {

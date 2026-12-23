@@ -11,6 +11,8 @@ internal const ElementOffset = 780_u64
 const ElementSize            = 72_u64
 internal const Undefined     = 0xFFFF_FFFF_u32
 
+private const TransferLinear = 2_u8
+
 struct Layout
 {
     columns, rows: u64
@@ -25,6 +27,7 @@ struct Layout
     orientation:   u16
     bigEndian:     bool
     abgr:          bool
+    linear:        bool     // Whether float samples hold linear light.
 }
 
 internal struct Decoder {}
@@ -193,7 +196,7 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
     }
 
     return {columns, rows, width, height, format, byteOffset, pitch, rowSamples, channels,
-            depth, packing, orientation, bigEndian, descriptor == 52}
+            depth, packing, orientation, bigEndian, descriptor == 52, depth == 32 and element[21] == TransferLinear}
 }
 
 #[Swag.Inline]
@@ -579,10 +582,13 @@ internal impl IImageDecoder for Decoder
         let layout = try readLayout(buffer, options)
         if not options.decodePixels
         {
-            return Image.describe(layout.width, layout.height, layout.format)
+            var described = Image.describe(layout.width, layout.height, layout.format)
+            described.setColorEncoding(layout.linear ? .Linear : .Unspecified)
+            return described
         }
 
         var image = Image.create(layout.width, layout.height, layout.format)
+        image.setColorEncoding(layout.linear ? .Linear : .Unspecified)
         decodePixels(ref image, ref layout, buffer.buffer + layout.byteOffset, ref decodeStoredRow)
         return #move image
     }

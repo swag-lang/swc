@@ -1,6 +1,8 @@
-#global namespace ThreeMf
+#global internal
 
 using Core, Core.Math
+
+// Reads XML for the formats built on it.
 
 // Nested elements open at one time.
 private const MaxElementDepth = 256_u64
@@ -11,9 +13,18 @@ private const MaxElementAttributes = 256_u64
 // Namespace declarations in scope at one time.
 private const MaxNamespaceBindings = 1024_u64
 
+private func xmlInvalidError(format: string, values: ...)->Errors.InvalidFormatError
+    => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
+
+private func xmlUnsupportedError(format: string, values: ...)->Errors.UnsupportedFormatError
+    => Errors.UnsupportedFormatError{Errors.mkString(Format.toString(format, values))}
+
+private func xmlLimitError(format: string, values: ...)->Errors.OverflowError
+    => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
+
 private const XmlNamespace = "http://www.w3.org/XML/1998/namespace"
 
-// What [[Prism.ThreeMf.XmlReader.next]] stopped on.
+// What [[Prism.XmlReader.next]] stopped on.
 enum XmlEvent
 {
     Start        // An element opened. Its name and attributes are readable until the next event.
@@ -31,6 +42,13 @@ struct XmlAttribute
     private isDecoded: bool     // Whether `value` is in the buffer that the next element reuses.
 }
 
+// A piece of character data.
+struct XmlText
+{
+    value:     string     // As the document holds it.
+    isEncoded: bool       // Whether it has entities, which [[Prism.XmlReader.decode]] replaces.
+}
+
 private struct NamespaceBinding
 {
     prefix: string
@@ -42,16 +60,18 @@ private struct NamespaceBinding
 //
 // Names and values borrow the document text, or a buffer the next element reuses, so a consumer
 // copies what it keeps. Prefixes are resolved to namespaces. Comments, processing instructions and
-// character data, CDATA sections included, are skipped: the formats read here carry their data in
-// attributes. A document type declaration is refused, so there is no entity besides the five
+// character data, CDATA sections included, are skipped, unless `keepsText` keeps the latter for a
+// format that has data out of its attributes. A document type declaration is refused, so there is no entity besides the five
 // predefined ones and character references, and nothing outside the document is ever read.
 //
 // Memory is bounded by the document and the nesting, attribute and namespace limits.
 struct XmlReader
 {
-    name:       string = ""     // Name of the current element without its prefix.
-    space:      string = ""     // Namespace of the current element, or empty.
+    name:       string = ""              // Name of the current element without its prefix.
+    space:      string = ""              // Namespace of the current element, or empty.
     attributes: Array!{XmlAttribute}     // Attributes of the current element, without namespace declarations.
+    keepsText:  bool                     // Whether `texts` receives character data.
+    texts:      Array!{XmlText}          // Character data between the last two events, in pieces that borrow the document.
 
     private
     {
@@ -98,7 +118,7 @@ impl XmlReader
     {
         if not Utf8.isValid(bytes)
         {
-            fail invalidError("XML document \"%\" is not valid UTF-8", source)
+            fail xmlInvalidError("XML document \"%\" is not valid UTF-8", source)
         }
 
         var result: #returntype
@@ -179,9 +199,34 @@ impl XmlReader
         }
     }
 
+    // Appends the text of `value` to `result`, with its entities replaced.
+    mtd const decode(value: string, result: *String) fail
+    {
+        var index = 0_u64
+        while index < value.count
+        {
+            if value[index] != '&'
+            {
+                result.append(value[index])
+                index += 1
+                continue
+            }
+
+            let end = Utf8.indexOf(value, ';', index)
+            if end == Swag.U64.Max
+            {
+                fail .syntaxError("an entity is not closed by ';'")
+            }
+
+            result.append(try .entityRune(value[index + 1 until end]))
+            index = end + 1
+        }
+    }
+
     // Advances to the next element start or end.
     mtd next()->XmlEvent fail
     {
+        .texts.clear()
         if .closing
         {
             .closing = false
@@ -191,14 +236,22 @@ impl XmlReader
 
         while true
         {
+            let start     = .offset
+            var hasEntity = false
             while .offset < .text.count and .text[.offset] != '<'
             {
+                hasEntity = hasEntity or .text[.offset] == '&'
                 if .elements.isEmpty() and not isXmlSpace(.text[.offset])
                 {
                     fail .syntaxError("text outside the root element")
                 }
 
                 .offset += 1
+            }
+
+            if .keepsText and .offset != start and not .elements.isEmpty()
+            {
+                .texts.add({.text[start until .offset], hasEntity})
             }
 
             if .offset == .text.count
@@ -223,7 +276,12 @@ impl XmlReader
             }
             else if Utf8.startsWith(markup, "<![CDATA[") and not .elements.isEmpty()
             {
+                let first = .offset + "<![CDATA[".count
                 try .skipPast("<![CDATA[", "]]>")
+                if .keepsText
+                {
+                    .texts.add({.text[first until .offset - "]]>".count], false})
+                }
             }
             else if Utf8.startsWith(markup, "<?")
             {
@@ -231,7 +289,7 @@ impl XmlReader
             }
             else if Utf8.startsWith(markup, "<!")
             {
-                fail unsupportedError("XML document \"%\" has a document type declaration, which Prism does not read", .source)
+                fail xmlUnsupportedError("XML document \"%\" has a document type declaration, which Prism does not read", .source)
             }
             else if Utf8.startsWith(markup, "</")
             {
@@ -258,7 +316,7 @@ private impl XmlReader
             line += 1
         }
 
-        return invalidError("XML document \"%\" line %: %", .source, line, reason)
+        return xmlInvalidError("XML document \"%\" line %: %", .source, line, reason)
     }
 
     mtd skipPast(opening, ending: string) fail
@@ -339,7 +397,7 @@ private impl XmlReader
 
         if .elements.count == MaxElementDepth
         {
-            fail limitError("XML document \"%\" exceeds the limit of % nested elements", .source, MaxElementDepth)
+            fail xmlLimitError("XML document \"%\" exceeds the limit of % nested elements", .source, MaxElementDepth)
         }
 
         .offset += 1
@@ -394,7 +452,7 @@ private impl XmlReader
 
         if .attributes.count == MaxElementAttributes
         {
-            fail limitError("XML document \"%\" exceeds the limit of % attributes in one element", .source, MaxElementAttributes)
+            fail xmlLimitError("XML document \"%\" exceeds the limit of % attributes in one element", .source, MaxElementAttributes)
         }
 
         .skipSpaces()
@@ -438,32 +496,9 @@ private impl XmlReader
         for ref attribute in .attributes where Utf8.indexOf(attribute.value, '&') != Swag.U64.Max
         {
             let start = .decoded.toString().count
-            try .appendDecoded(attribute.value)
+            try .decode(attribute.value, ref .decoded)
             attribute.value     = .decoded.toString()[start to]
             attribute.isDecoded = true
-        }
-    }
-
-    mtd appendDecoded(value: string) fail
-    {
-        var index = 0_u64
-        while index < value.count
-        {
-            if value[index] != '&'
-            {
-                .decoded += value[index]
-                index    += 1
-                continue
-            }
-
-            let end = Utf8.indexOf(value, ';', index)
-            if end == Swag.U64.Max
-            {
-                fail .syntaxError("an entity is not closed by ';'")
-            }
-
-            .decoded += try .entityRune(value[index + 1 until end])
-            index    = end + 1
         }
     }
 
@@ -521,7 +556,7 @@ private impl XmlReader
 
             if .bindings.count == MaxNamespaceBindings
             {
-                fail limitError("XML document \"%\" exceeds the limit of % namespace declarations", .source, MaxNamespaceBindings)
+                fail xmlLimitError("XML document \"%\" exceeds the limit of % namespace declarations", .source, MaxNamespaceBindings)
             }
 
             // A name written with entities only lives as long as its element. No format read here

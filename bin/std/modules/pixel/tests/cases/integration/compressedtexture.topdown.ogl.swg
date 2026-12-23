@@ -68,9 +68,9 @@ func drawDecodedBlocks(source: *const CompressedTextureSource)->Image fail
     return try drawTopDownTexture(cpuRenderer, texture, source.width, source.height)
 }
 
-// Top-down blocks that cannot turn go up as they are: BC6H always, BC1 with a partial last row of
-// blocks. The texture draws and reads back as the decoded image does, bottom row first, and a
-// BC6H texture reads as RGB half floats.
+// Top-down blocks that cannot turn go up as they are, such as BC1 with a partial last row of blocks.
+// The texture draws and reads back as the decoded image does, bottom row first. BC6H holds linear
+// light, so its texture is made from the decoded image encoded for display.
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
@@ -84,11 +84,7 @@ func drawDecodedBlocks(source: *const CompressedTextureSource)->Image fail
     gpu.begin(context)
     defer gpu.end()
 
-    var major, minor: GLint
-    glGetIntegerv(GL_MAJOR_VERSION, ref major)
-    glGetIntegerv(GL_MINOR_VERSION, ref minor)
     let s3tc = ogl.hasExtension("GL_EXT_texture_compression_s3tc")
-    let bptc = ogl.hasExtension("GL_ARB_texture_compression_bptc") or major > 4 or (major == 4 and minor >= 2)
     let compressedRenderer: ICompressedTextureRenderer = ref ogl
 
     // Four BC6H blocks that differ, so a row order error changes the picture.
@@ -110,20 +106,18 @@ func drawDecodedBlocks(source: *const CompressedTextureSource)->Image fail
         reader.close()
         Swag.require(source.isTopDown())
 
-        var direct = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref source))
-        Swag.require(direct.isValid() == bptc, "BC6H upload capability did not match the backend format support")
-        if not direct.isValid()
-        {
-            continue
-        }
+        let direct = compressedRenderer.addCompressedImage(cast(*const CompressedTextureSource, ref source))
+        Swag.require(not direct.isValid(), "BC6H blocks were uploaded without encoding their light")
 
+        var texture = expect source.upload(gpu)
         let decoded = expect source.decode()
-        let pixels  = gpu.readTexturePixels(direct, .RGBF16)
-        Swag.require(direct.pixelFormat == .RGBF16 and Slice.equals(pixels.toSlice(), decoded.pixels.toSlice()), "BC6H texture did not read back as its decoded image")
+        let shown   = decoded.convertedTo(.RGBA8)
+        let pixels  = gpu.readTexturePixels(texture, .RGBA8)
+        Swag.require(texture.pixelFormat == .RGBA8 and Slice.equals(pixels.toSlice(), shown.pixels.toSlice()), "BC6H texture did not read back as its encoded image")
 
         let expected = expect drawDecodedBlocks(ref source)
-        let actual   = expect drawTopDownTexture(gpu, direct, 8, 8)
-        gpu.removeTexture(ref direct)
+        let actual   = expect drawTopDownTexture(gpu, texture, 8, 8)
+        gpu.removeTexture(ref texture)
         Testing.assertRenderersAgree(ref expected, ref actual, "compressed.texture.bc6h.top-down.cpu-ogl")
     }
 

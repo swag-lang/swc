@@ -55,7 +55,7 @@ private const ContentsFormats: [16] ContentsFormat = [
     {.Matroska,     ".mkv;.mka;.mk3d;.webm"},
     {.Gltf,         ".glb;.gltf;.vrm"},
     {.Fbx,          ".fbx"},
-    {.Scene,        ".obj;.stl;.usd;.usda;.usdc"},
+    {.Scene,        ".obj;.stl;.usd;.usda;.usdc;.dae"},
     {.ScenePackage, ".usdz;.3mf"},
     {.Package,      ".docx;.docm;.dotx;.dotm;.xlsx;.xlsm;.xltx;.xltm;.pptx;.pptm;.ppsx;.potx;.odt;.ods;.odp;.odg;.epub;.cbz;.cbr;.cb7;.vsdx;.xps;.oxps"}]
 

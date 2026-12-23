@@ -311,6 +311,7 @@ impl Container
         {
             try checkGeometry(size.width, size.height, options, pixelFormat)
             var result = Image.describe(size.width, size.height, pixelFormat, alphaMode: resolved.alpha.mode)
+            result.setColorEncoding(highRange ? .Linear : .Unspecified)
             if options.decodeMetadata
             {
                 if isJpeg2000
@@ -595,7 +596,8 @@ impl Container
             }
 
             packed.metadata = #move image.metadata
-            deref image     = #move packed
+            packed.setColorEncoding(image.colorEncoding)
+            deref image = #move packed
             return
         }
 
@@ -1291,7 +1293,8 @@ impl Container
     mtd const composeGrid(grid: *const Grid, item: *const Item, layout: *const Layout, options: DecodeOptions, format: PixelFormat, opacity = false)->Image fail
     {
         try checkGeometry(layout.width, layout.height, options, format)
-        var result      = Image.create(layout.width, layout.height, format)
+        var result = Image.create(layout.width, layout.height, format)
+        result.setColorEncoding(format.isFloat() ? .Linear : .Unspecified)
         var tileOptions = options
         tileOptions.decodeMetadata = false
         var tile: Image

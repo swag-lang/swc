@@ -159,10 +159,11 @@ impl RenderCpu
     //
     // Keep the image and its pixels stable until the texture is removed. The
     // renderer never edits or frees a borrowed image and refuses texture
-    // updates to it. Premultiplied inputs use an owned conversion to straight alpha.
+    // updates to it. Premultiplied and linear inputs use an owned conversion, as with
+    // [[Pixel.IRenderer.addImage]].
     mtd addBorrowedImage(image: *const Image)->Texture
     {
-        if image.alphaMode == .Premultiplied
+        if image.alphaMode == .Premultiplied or image.colorEncoding == .Linear
         {
             return .addImageImpl(image)
         }

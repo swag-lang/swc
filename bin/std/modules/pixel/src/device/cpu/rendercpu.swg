@@ -8785,6 +8785,12 @@ impl RenderCpu
             return {}
         }
 
+        if image.colorEncoding == .Linear
+        {
+            let shown = image.encodedForDisplay()
+            return .addImageImpl(ref shown)
+        }
+
         var result: #returntype
         result.attach(cast(TextureHandle, .nextHandle), image.pixelFormat, image.width, image.height, .generation)
         .nextHandle += 1

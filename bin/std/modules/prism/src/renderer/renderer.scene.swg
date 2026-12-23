@@ -103,7 +103,7 @@ impl Renderer
                 }
             }
 
-            var pixels = image.convertedTo(.RGBA8)
+            var pixels = image.convertedSamplesTo(.RGBA8)
             pixels.flip()
             let pixelBytes = pixels.pixels.toSlice()
             var desc       = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}

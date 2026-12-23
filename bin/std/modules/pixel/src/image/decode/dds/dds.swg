@@ -931,6 +931,9 @@ impl Decoder
 
         var result: #returntype
         result.init(cast(s32, width), cast(s32, height), format, alphaMode)
+        result.setColorEncoding(blocks != .None ? TextureBlocks.colorEncoding(blocks) :
+                                packed != .None ? PackedTexels.colorEncoding(packed) :
+                                format.isFloat() ? .Linear : .Unspecified)
         if compressedTarget and compressedReady
         {
             var compressedFormat: CompressedTextureFormat

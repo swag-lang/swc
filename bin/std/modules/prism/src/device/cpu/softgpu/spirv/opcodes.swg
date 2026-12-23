@@ -308,6 +308,9 @@ enum SpvOp: u32
     AtomicFAddEXT                      = 6035
     AtomicFMinEXT                      = 5614
     AtomicFMaxEXT                      = 5615
+    ExecutionModeId                    = 331
+    EmitMeshTasksEXT                   = 5294
+    SetMeshOutputsEXT                  = 5295
 }
 
 // Storage classes of a pointer type.
@@ -327,6 +330,8 @@ enum SpvStorage: u32
     AtomicCounter   = 10
     Image           = 11
     StorageBuffer   = 12
+
+    TaskPayloadWorkgroupEXT = 5402
 }
 
 // Decorations the decoder reads.
@@ -364,6 +369,7 @@ enum SpvDeco: u32
     DescriptorSet    = 34
     Offset           = 35
     NonUniform       = 5300
+    PerPrimitiveEXT  = 5271
 }
 
 // Built-in variable kinds.
@@ -406,6 +412,11 @@ enum SpvBuiltIn: u32
     BaseInstance         = 4425
     DrawIndex            = 4426
     ViewIndex            = 4440
+
+    PrimitivePointIndicesEXT    = 5294
+    PrimitiveLineIndicesEXT     = 5295
+    PrimitiveTriangleIndicesEXT = 5296
+    CullPrimitiveEXT            = 5299
 }
 
 // GLSL.std.450 extended instruction numbers.

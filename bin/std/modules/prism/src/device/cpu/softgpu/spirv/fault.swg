@@ -11,6 +11,7 @@ public enum FaultKind
     Domain         // A math function whose arguments are outside its domain.
     Derivative     // A derivative, or an implicit level of detail, that some lanes of the quad do not reach.
     Unset          // A branch, an address, a write or an output that depends on a variable never set.
+    Workgroup      // A task or mesh instruction that some invocations of the workgroup do not reach, or that declares more than the shader may emit.
 }
 
 // An undefined operation that a checked [[Prism.SoftGpu.Spirv.Module]] executed.
@@ -30,7 +31,7 @@ public struct Fault
         file:       String        // Source file named by the debug information, empty without any.
         line:       u32           // Line in the source file, zero when the module does not give it.
         source:     String        // Text of that line, empty when the module does not hold its source.
-        invocation: [3] u32       // Global invocation of a compute shader, vertex and instance of a vertex shader, or pixel of a fragment shader.
+        invocation: [3] u32       // Global invocation of a compute, task or mesh shader, vertex and instance of a vertex shader, or pixel of a fragment shader.
         count:      u64           // Number of times the instruction did it.
     }
 
@@ -53,7 +54,7 @@ public impl Fault
         {
         case .Vertex:   text += Format.toString("vertex %, instance %", .invocation[0], .invocation[1])
         case .Fragment: text += Format.toString("pixel %, %", .invocation[0], .invocation[1])
-        case .Compute:  text += Format.toString("invocation %, %, %", .invocation[0], .invocation[1], .invocation[2])
+        case .Compute, .Task, .Mesh: text += Format.toString("invocation %, %, %", .invocation[0], .invocation[1], .invocation[2])
         }
 
         if .count > 1

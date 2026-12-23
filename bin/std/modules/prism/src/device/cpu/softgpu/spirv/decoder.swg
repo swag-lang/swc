@@ -130,6 +130,7 @@ struct EntryDecl
     depthReplacing:     bool
     earlyFragmentTests: bool
     originUpperLeft:    bool
+    mesh:               MeshModes
 }
 
 // Offset of each word of an image instruction, see imageops.swg.
@@ -728,6 +729,7 @@ impl Decoder
                 member.component     = .memberDecoValue(id, i, .Component)
                 member.flat          = .memberHasDeco(id, i, .Flat)
                 member.noPerspective = .memberHasDeco(id, i, .NoPerspective)
+                member.perPrimitive  = .memberHasDeco(id, i, .PerPrimitiveEXT)
                 offset               += .typeOf(member.type).words
                 .mod.members.add(member)
             }
@@ -839,7 +841,7 @@ impl Decoder
 
         var w0 = 0_u32
         var w1 = 0_u32
-        switch cast(SpvStorage, storage)
+        switch try .variableStorage(id, storage, len)
         {
         case SpvStorage.Function, SpvStorage.Private, SpvStorage.Input, SpvStorage.Output:
             let words = .typeOf(pointee).words
@@ -959,7 +961,7 @@ impl Decoder
             let cap = .word(at, 1)
             switch cap
             {
-            case 2, 3, 4, 5, 6, 9, 10, 22, 39, 4472, 5283, 5345:
+            case 2, 3, 4, 5, 6, 9, 10, 22, 39, 4472, 5345:
                 var message = String.from("unsupported SPIR-V capability ")
                 message += Format.toString("%", cap)
                 fail rejection(message)
@@ -988,6 +990,12 @@ impl Decoder
             case 5:
                 decl.stage = .Compute
 
+            case 5364:
+                decl.stage = .Task
+
+            case 5365:
+                decl.stage = .Mesh
+
             default:
                 var message = String.from("unsupported execution model ")
                 message += Format.toString("%", model)
@@ -1014,8 +1022,14 @@ impl Decoder
                 case 7:          entry.originUpperLeft = true
                 case 9:          entry.earlyFragmentTests = true
                 case 12, 14, 15: entry.depthReplacing = true
-                default:         break
+                default:         .meshMode(ref entry.mesh, at)
                 }
+            }
+
+        case SpvOp.ExecutionModeId:
+            for ref entry in .entries where entry.function == .word(at, 1)
+            {
+                .meshMode(ref entry.mesh, at)
             }
 
         case SpvOp.TypeVoid, SpvOp.TypeBool, SpvOp.TypeInt, SpvOp.TypeFloat,
@@ -3165,6 +3179,9 @@ impl Decoder
         case SpvOp.Unreachable:
             .op(.Terminate)
 
+        case SpvOp.EmitMeshTasksEXT, SpvOp.SetMeshOutputsEXT:
+            .emitMeshInstruction(at, len, opcode)
+
         default:
             try .unsupportedOp(cast(u32, opcode))
         }
@@ -3405,6 +3422,7 @@ impl Decoder
             entry.id                 = decl.function
             entry.function           = .ids[decl.function].index
             entry.discards           = .usesDiscard
+            .applyMeshModes(ref entry, decl.mesh)
             var seenResources = false
             for id in decl.interfaceIds
             {
@@ -3421,6 +3439,11 @@ impl Decoder
                     continue
                 }
 
+                if try .addMeshInterface(ref entry, id)
+                {
+                    continue
+                }
+
                 let storage = .typeOf(variable.type).storage
                 let output  = storage == cast(u32, SpvStorage.Output)
                 if not output and storage != cast(u32, SpvStorage.Input)
@@ -3428,7 +3451,9 @@ impl Decoder
                     continue
                 }
 
+                let firstLeaf = entry.leaves.count
                 .addLeaves(ref entry, .typeOf(variable.type).elem, variable.ptrW1, output, .decoValue(id, .Location, 0), .decoValue(id, .Component), .decoValue(id, .BuiltIn, NoValue), .hasDeco(id, .Flat), .hasDeco(id, .NoPerspective), .hasDeco(id, .Centroid), .hasDeco(id, .Sample))
+                .markPerPrimitive(ref entry, id, firstLeaf)
             }
 
             if not seenResources and .words[1] < 0x10400
@@ -3451,6 +3476,7 @@ impl Decoder
                 variable.noPerspective = leaf.noPerspective
                 variable.centroid      = leaf.centroid
                 variable.perSample     = leaf.perSample
+                variable.perPrimitive  = leaf.perPrimitive
                 if leaf.output
                 {
                     entry.outputs.add(variable)

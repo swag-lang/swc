@@ -26,11 +26,12 @@ public struct Module
 
     // Only for a checked module, see checks.swg.
     checked:     bool
-    unset:       Array!{u32}        // The bits of `template` that hold no value.
-    sharedUnset: Array!{u32}        // The bits of the workgroup memory that hold no value when a group starts.
-    sites:       Array!{Site}       // Instructions that the checks name.
-    files:       Array!{String}     // Source files that the sites name.
-    source:      String             // Text of the source file `sourceFile`.
+    unset:       Array!{u32}           // The bits of `template` that hold no value.
+    sharedUnset: Array!{u32}           // The bits of the workgroup memory that hold no value when a group starts.
+    meshRanges:  Array!{MeshRange}     // The outputs of the mesh shaders in the workgroup memory.
+    sites:       Array!{Site}          // Instructions that the checks name.
+    files:       Array!{String}        // Source files that the sites name.
+    source:      String                // Text of the source file `sourceFile`.
     sourceFile:  u32 = NoValue
 }
 
@@ -165,6 +166,9 @@ impl Machine
                         execImage(mod, bindings, me, lane, i, code + best)
                     }
                 }
+
+            case Ins.MeshTasks, Ins.MeshOutputs:
+                length = .declareMesh(mod, best)
 
             default:
                 break

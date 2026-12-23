@@ -71,6 +71,8 @@ struct Machine
     stage:       Stage
     sharedUnset: Array!{u32}     // The bits of `shared` that hold no value.
     tmpUnset:    Array!{u32}
+
+    mesh: MeshState     // What the workgroup of a task or mesh shader declared, see mesh.swg.
 }
 
 impl Machine
@@ -3008,7 +3010,7 @@ impl Machine
 
                 return LaneDone
 
-            case Ins.Barrier, Ins.Deriv:
+            case Ins.Barrier, Ins.Deriv, Ins.MeshTasks, Ins.MeshOutputs:
                 var ln = 0_u32
                 while ln < cnt
                 {

@@ -265,6 +265,10 @@ impl Machine
         else if let target = .unsetAt(lane, w0, w1, words)
         {
             Memory.copy(target, src, words * 4)
+            if (w0 & 15) == SpaceShared and mod.meshRanges.count
+            {
+                .checkMeshWrite(mod, lane, w1, words)
+            }
         }
     }
 

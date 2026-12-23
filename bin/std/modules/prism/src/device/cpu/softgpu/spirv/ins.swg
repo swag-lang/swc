@@ -182,6 +182,10 @@ enum Ins: u32
     // `[op, d, s, n, kind]`.
     Deriv
 
+    // Instructions of a whole workgroup, see mesh.swg: `[op, x, y, z, payload]`, `[op, vertices, primitives]`.
+    MeshTasks
+    MeshOutputs
+
     // An image instruction, see imageops.swg.
     Img
 

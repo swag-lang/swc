@@ -18,9 +18,9 @@ private const MaxAnnexPictureHeader = 1024_u64
 // A decode-order entry can still be required even when it receives no display rank.
 const AnnexBNoDisplayPoc = Swag.S64.Max
 
-// The picture timing message, table D.1, and how far into a unit it is looked for.
+// The picture timing message, table D.1, and how much of a unit of messages is read.
 private const PictureTimingMessage = 1_u32
-private const MaxTimingSearch      = 256_u64
+private const MaxMessageBytes      = 1024_u64
 
 // A decoded picture whose display rank has not been committed by the output process.
 private struct AnnexOutputEntry
@@ -249,6 +249,7 @@ private struct AnnexIndex
     timing:        u8     // First byte of the picture timing message of the next picture.
     hasTiming:     bool
     structure:     u8             // Of the current picture, as `structures` keeps it.
+    captions:      Subtitle.CaptionData     // Closed captions of the pictures.
     structures:    Array!{u8}     // `pic_struct` of every indexed picture, or `WholePicture`.
     endMarker:     u32
     craRestarts:   Array!{u32}
@@ -349,25 +350,37 @@ impl AnnexIndex
 
         switch kind
         {
-        case NalVps:         .videoSets |= 1_u32 << ((try source.readByte()) >> 4)
-        case NalSps, NalPps: try .readParameterSet(source, unit, kind)
-        case NalEos, NalEob: .endMarker = kind
-        case NalPrefixSei:   try .readPictureTiming(source, unit)
+        case NalVps:
+            .videoSets |= 1_u32 << ((try source.readByte()) >> 4)
+
+        case NalSps, NalPps:
+            try .readParameterSet(source, unit, kind)
+
+        case NalEos, NalEob:
+            .endMarker = kind
+
+        case NalPrefixSei, NalSuffixSei:
+            let size = Math.min(unit.size, MaxMessageBytes)
+            try source.seek(unit.payload)
+            let bytes = try source.peek(size)
+            unescapeRbsp(ref .probe.rbsp, bytes[2 until size])
+            .captions.picture = cast(u32, .frames.count)
+            .captions.addMessages(.probe.rbsp.toSlice())
+            if kind == NalPrefixSei
+            {
+                .readPictureTiming(.probe.rbsp.toSlice())
+            }
 
         // Clause 7.4.2.2: a decoder ignores the types it has no use for, reserved ones included.
-        default: break
+        default:
+            break
         }
     }
 
     // Keeps the byte of a picture timing message that tells which field a picture is, clause D.2.3.
-    private mtd readPictureTiming(source: *ByteSource, unit: AnnexBNal) fail
+    private mtd readPictureTiming(messages: [..] const u8)
     {
-        let size = Math.min(unit.size, MaxTimingSearch)
-        try source.seek(unit.payload)
-        let bytes = try source.peek(size)
-        unescapeRbsp(ref .probe.rbsp, bytes[2 until size])
-        let messages = .probe.rbsp.toSlice()
-        var offset   = 0_u64
+        var offset = 0_u64
         while offset + 2 < messages.count
         {
             var fields: [2] u32
@@ -720,6 +733,9 @@ impl AnnexIndex
             .structures.add(.structure)
         }
 
+        // The captions of a picture that is left out go with it.
+        .captions.keepPictures(.frames.count)
+
         .pictures   += 1
         .start      = end
         .hasPicture = false
@@ -766,7 +782,9 @@ func nominalFrameRate(sps: *const Sps)->FrameRate fail
 #[Swag.NoCopy, Swag.ReflectPublic]
 struct AnnexBReader
 {
-    stream: HevcStream
+    stream:    HevcStream
+    captions:  Array!{Subtitle.Track}
+    skipsText: bool
 }
 
 impl IDecoder for AnnexBReader
@@ -785,6 +803,12 @@ impl IDecoder for AnnexBReader
 
         try .stream.open(config.toSlice(), #move index.frames, readsAnnexB: true, craRestarts: index.craRestarts.toSlice(), lostStarts: index.lostStarts.toSlice())
         .stream.pairFields(index.structures.toSlice())
+        if not .skipsText
+        {
+            let interval = 1 / index.rate.framesPerSecond()
+            .captions = index.captions.decode(.stream.displaySeconds(interval).toSlice(), .stream.shownCount() * interval)
+        }
+
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
         return {
             width: .stream.width,
@@ -814,4 +838,16 @@ impl IPlanarDecoder for AnnexBReader
 {
     mtd impl hasPlanarFrames()->bool => true
     mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .stream.IPictureDecoder.decodeNextPlanes(source, target)
+}
+
+impl ISubtitleDecoder for AnnexBReader
+{
+    mtd const impl subtitleTrackCount()->u32 => cast(u32, .captions.count)
+
+    mtd const impl subtitleTrack(index: u32)->maybe *const Subtitle.Track => index < .captions.count ? ref .captions[index] : null
+}
+
+impl IPictureOnlyDecoder for AnnexBReader
+{
+    mtd impl skipOtherTracks() { .skipsText = true; }
 }

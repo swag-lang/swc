@@ -397,6 +397,25 @@ impl HevcStream
     // Returns how many frames are shown.
     mtd const shownCount()->u64 => .pairs.isEmpty() ? .sampleAtRank.count : .pairs.count
 
+    // Returns when each sample is shown, `interval` seconds apart, or a negative time for one that is not.
+    mtd const displaySeconds(interval: f64)->Array!{f64}
+    {
+        var result: #returntype
+        result.resize(.rankOfSample.count)
+        result.fill(-1)
+        for rank in .shownCount()
+        {
+            let first = .pictureRank(rank)
+            result[.sampleAtRank[first]] = rank * interval
+            if not .pairs.isEmpty() and .pairs[rank].isField and not .pairs[rank].isAlone
+            {
+                result[.sampleAtRank[first + 1]] = (rank + 0.5) * interval
+            }
+        }
+
+        return result
+    }
+
     // Returns the display rank of the first picture of a shown frame.
     private mtd const pictureRank(rank: u64)->u64 => .pairs.isEmpty() ? rank : .pairs[rank].rank
 

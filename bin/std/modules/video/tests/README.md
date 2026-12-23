@@ -3830,13 +3830,16 @@ FFmpeg 6.1.1 encoded `testsrc2=size=64x64:rate=30000/1001:duration=3.3` three ti
 A script then gave every picture an ATSC A/53 `cc_data` structure, in an SEI message or in the user data
 of the picture, and wrote the transport streams. The first field holds pop-on captions, the second one a
 roll-up of two rows, and the digital channel two services, whose windows appear, scroll and hide. The
-decode of the first field by FFmpeg has the same text at the same times.
+decode of the first field by FFmpeg has the same text at the same times. The bare streams are FFmpeg copies
+of the pictures of the transport streams, with `-bsf:v filter_units=remove_types=9` and `=35`.
 
 | File | Bytes | SHA-256 |
 |---|---:|---|
 | `generated-ts-captions-avc.ts` | 22,560 | `f80bd6a283224f18e3b52f849730a72986d7314499cbee861874bcccff3c76f2` |
 | `generated-ts-captions-hevc.ts` | 20,680 | `5e9d983949ac4981b97edc1e68f81c05838eaf1c9069522f9ac0799166f6e1f3` |
 | `generated-ts-captions-mpeg2.ts` | 33,464 | `ab5afb98bbd48e3923587291f72f8626e09ecf719c5621871890ac6b23e5ea7a` |
+| `generated-captions.h264` | 9,946 | `1c481469965154df2ebd9c7bf45e1528a5c1dadac89a1fe5ca17629b73ff4402` |
+| `generated-captions.hevc` | 7,337 | `5a01adda444bdeb7f7d1e1e3c888d282f527f99dff82fa68e6910809eb8f1777` |
 | `generated-captions.m2v` | 21,082 | `975dbf827b0ec012cd3ad3cbb2a9ba2b40570997199a12c2cc1e6ee6268859b6` |
 
 License: same as this repository.

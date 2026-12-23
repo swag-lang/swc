@@ -83,7 +83,11 @@ private func lendsParameter(body: *Body, value: Operand, operand: NodeId, expect
     }
 
     let local = ref body.locals[index - 1]
-    if lifetimeOf(body.program, local.value.type) & .Unique or not local.isParam or local.isExpanded or local.isOuter or body.kindOf(local.value.type) != .Struct
+    if lifetimeOf(body.program, local.value.type) & .Unique or
+       not local.isParam or
+       local.isExpanded or
+       local.isOuter or
+       body.kindOf(local.value.type) != .Struct
     {
         return false
     }
@@ -146,11 +150,13 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
                 not body.locals[value.local - 1].isFixed and
                 body.tree().kindOf(operand) == .Identifier and
                 not body.isAggregate(value.type)
-    let isWritable = isOwn or lendsParameter(body, value, operand, expected) or (isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable))
-    let flags      = isWritable ? TypeFlags.Zero : .Const
-    let type       = isArray ? types.blockPointerTo(value.type, flags) : types.pointerTo(value.type, flags)
-    var address    = body.addressOf(value)
-    let element    = body.lastElement
+    let isWritable = isOwn or
+                     lendsParameter(body, value, operand, expected) or
+                     (isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable))
+    let flags   = isWritable ? TypeFlags.Zero : .Const
+    let type    = isArray ? types.blockPointerTo(value.type, flags) : types.pointerTo(value.type, flags)
+    var address = body.addressOf(value)
+    let element = body.lastElement
     if element.count != 0 and
        element.address == value.first and
        body.tree().kindOf(operand) == .IndexExpr
@@ -1140,8 +1146,10 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
     let leftNode  = tree.child(node, Slot.RelationalExpr.Left)
     let rightNode = tree.child(node, Slot.RelationalExpr.Right)
 
-    // A side without a type of its own takes it from the other one.
-    if tree.kindOf(leftNode) == .AutoMemberAccessExpr and tree.kindOf(rightNode) != .AutoMemberAccessExpr
+    // A side without a type of its own takes it from the other one, which `null` does not have.
+    if tree.kindOf(leftNode) == .AutoMemberAccessExpr and
+       tree.kindOf(rightNode) != .AutoMemberAccessExpr and
+       tree.kindOf(rightNode) != .NullLiteral
     {
         let mark  = body.builder.mark()
         let ends  = body.defers.count
@@ -2076,10 +2084,10 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let isAnd    = body.operatorOf(node) == .KwdAnd
         let leftNode = tree.child(node, Slot.LogicalExpr.Left)
         let next     = builder.addBlock()
-        body.plain   = {}
-        let left     = isAnd
-                       ? lowerSide(body, leftNode, next, no)
-                       : lowerSide(body, leftNode, yes, next)
+        body.plain = {}
+        let left = isAnd
+                   ? lowerSide(body, leftNode, next, no)
+                   : lowerSide(body, leftNode, yes, next)
         let first = body.side
         let facts = saveFacts(body)
         builder.begin(next)

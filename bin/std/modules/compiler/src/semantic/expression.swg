@@ -1173,6 +1173,17 @@ private func typeMember(body: *Body, type: TypeId, node: NodeId)->Operand
         return place
     }
 
+    // What only looks at an expression can name a field without a value that holds it.
+    if body.isLooking and kind == .Struct
+    {
+        completeType(program, type)
+        let field = fieldOf(body, Operand.place(type, body.builder.constant(.I64, 0)), name, node)
+        if field.kind != .Nothing
+        {
+            return field
+        }
+    }
+
     let what = kind == .Enum ? "enum" : kind == .Struct ? "struct" : kind == .Interface ? "interface" : "type"
     return rejectMember(body, what, type, name, node)
 }
@@ -3092,7 +3103,7 @@ private func nameOfExpression(body: *Body, node: NodeId)->Operand
         return body.program.stringOperand(value.kind == .Type ? body.program.typeName(value.type).toString() : body.program.names.get(body.nameOf(node)))
 
     case .MemberAccessExpr:
-        let value = evaluate(body, node)
+        let value = evaluateItemQuietly(body, node)
         return value.isError()
                ? value
                : body.program.stringOperand(body.program.names.get(body.nameOf(tree.slot(node, 1))))

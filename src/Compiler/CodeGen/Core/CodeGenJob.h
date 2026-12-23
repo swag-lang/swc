@@ -25,15 +25,13 @@ public:
     Sema&       sema() { return *ownedSema_; }
     const Sema& sema() const { return *ownedSema_; }
 
-    // Finished jobs release their state. Diagnostics walking the retained job
-    // list therefore need this nullable accessor.
-    Sema*       trySema() { return ownedSema_.get(); }
-    const Sema* trySema() const { return ownedSema_.get(); }
+    // Diagnostics walking the parked jobs need a Sema that a sleeping job gave back:
+    // it is built again on demand. A finished job has none.
+    Sema* trySema();
 
 private:
     JobResult execImpl();
-    void      initSemaAndCodeGen();
-    void      releaseSemaAndCodeGen();
+    void      initSema();
 
     JobResult waitLeafCalleesLowered(std::span<SymbolFunction* const> callees);
 
@@ -46,6 +44,7 @@ private:
     bool            readsCalleeClobbers_ = false;
     bool            loweringStarted_     = false;
     bool            bodyEmitted_         = false;
+    bool            finished_            = false;
 
     // The functions the lowered body calls directly, read while the job still owned it. An
     // optimized body is emitted once the leaf candidates among them are lowered (see

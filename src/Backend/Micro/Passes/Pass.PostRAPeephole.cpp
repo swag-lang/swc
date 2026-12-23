@@ -31,6 +31,31 @@ namespace
 {
     using namespace PostRaPeephole;
 
+    // The opcodes one instruction stream holds. The graph rewrites below each open on a fixed
+    // sequence of opcodes, and most functions lack at least one of them: a single walk answers
+    // for all of them what would otherwise take each its own.
+    class OpcodePresence
+    {
+    public:
+        void collect(const MicroStorage& storage)
+        {
+            words_ = {};
+            for (const MicroInstr& inst : storage.view())
+                words_[wordOf(inst.op)] |= bitOf(inst.op);
+        }
+
+        bool hasAll(const std::initializer_list<MicroInstrOpcode> opcodes) const
+        {
+            return std::ranges::all_of(opcodes, [this](const MicroInstrOpcode op) { return (words_[wordOf(op)] & bitOf(op)) != 0; });
+        }
+
+    private:
+        static constexpr size_t   wordOf(const MicroInstrOpcode op) { return static_cast<size_t>(op) / 64; }
+        static constexpr uint64_t bitOf(const MicroInstrOpcode op) { return uint64_t{1} << (static_cast<size_t>(op) % 64); }
+
+        std::array<uint64_t, (static_cast<size_t>(MicroInstrOpcode::Count) + 63) / 64> words_{};
+    };
+
     // Select both an adjacent index and its already-read value. The bounds
     // edge still reads only the first element; the second element is read only
     // on the original fallthrough. ADC reuses the comparison's carry without
@@ -1837,6 +1862,28 @@ namespace
 
         return false;
     }
+
+    // Runs the graph rewrites until one of them edits the function. Each is skipped when the
+    // function holds no instance of an opcode its sequence requires.
+    bool runGraphRewrites(MicroPassContext& context, const OpcodePresence& present)
+    {
+        using enum MicroInstrOpcode;
+        if (present.hasAll({OpUnaryAmcMem, CmpAmcImm, JumpCond}) && reuseIndexedResultFlags(context))
+            return true;
+        if (present.hasAll({LoadAmcRegMem, CmpRegReg, JumpCond, LoadAmcMemReg, Label}) && (forwardGuardedStore(context) || forwardConditionalSwap(context)))
+            return true;
+        if (present.hasAll({LoadAddrRegMem, CmpRegReg, JumpCond, LoadAmcRegMem, CmpAmcReg, LoadCondRegReg, Label}) && reuseGuardedAdjacentValue(context))
+            return true;
+        if (reuseLocalStoresForSpillReloads(context))
+            return true;
+        if (present.hasAll({LoadRegMem, JumpCond}) && eraseGuardedReload(context))
+            return true;
+        if (sinkFrameReloadToNeededEdges(context) || sinkFrameStoreIntoBranchTarget(context) || sinkRipLoadIntoBranchTarget(context))
+            return true;
+        if (present.hasAll({LoadMemReg}) && eraseDeadSpillStore(context))
+            return true;
+        return present.hasAll({ClearReg}) && (eraseClearsOfKnownZero(context) || hoistLoopFloatZero(context));
+    }
 }
 
 Result MicroPostRaPeepholePass::run(MicroPassContext& context)
@@ -1854,14 +1901,16 @@ Result MicroPostRaPeepholePass::run(MicroPassContext& context)
     uint32_t           rounds      = 0;
     bool               stopped     = false;
     bool               chainChange = false;
+    OpcodePresence     present;
+    present.collect(*context.instructions);
     while (rounds < maxRounds)
     {
         ++rounds;
-        stopped = reuseIndexedResultFlags(context) || forwardGuardedStore(context) || forwardConditionalSwap(context) || reuseGuardedAdjacentValue(context) || reuseLocalStoresForSpillReloads(context) || eraseGuardedReload(context) || sinkFrameReloadToNeededEdges(context) || sinkFrameStoreIntoBranchTarget(context) || sinkRipLoadIntoBranchTarget(context) ||
-                  eraseDeadSpillStore(context) || eraseClearsOfKnownZero(context) || hoistLoopFloatZero(context);
+        stopped = runGraphRewrites(context, present);
         if (!stopped)
             break;
         chainChange = true;
+        present.collect(*context.instructions);
     }
     context.observeBudget("post-ra-peephole-rounds", rounds, maxRounds, stopped);
     if (chainChange)
@@ -1891,14 +1940,16 @@ Result MicroPostRaPeepholePass::run(MicroPassContext& context)
     ctx.allowForwarding  = context.isFirstOptimizationSweep;
 
     eraseRedundantUpperHalfClears(ctx);
-    forwardPrivateFrameReloads(ctx);
+    if (present.hasAll({MicroInstrOpcode::LoadRegMem, MicroInstrOpcode::CmpAmcImm, MicroInstrOpcode::JumpCond}))
+        forwardPrivateFrameReloads(ctx);
     runPerInstructionPatterns(ctx);
     optimizeFloatInstructions(ctx);
     // Memory operands must not take register products away from contraction
     // or prevent a result copy from selecting the producer's destination.
     foldFloatMemoryOperands(ctx);
     // A removed lifetime-ending clear must not hide a memory fold in this sweep.
-    optimizeFloatInstructions(ctx, true);
+    if (present.hasAll({MicroInstrOpcode::ClearReg}) || present.hasAll({MicroInstrOpcode::VecShuffleRegRegImm}))
+        optimizeFloatInstructions(ctx, true);
     // Last, so the width analysis sees every rewrite this sweep claimed.
     rewriteUnobservedPartialWrites(ctx);
 

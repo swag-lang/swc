@@ -2512,9 +2512,25 @@ namespace
         return compareCallCandidates(sema, fallbackBest->candidate, currentBest->candidate, ufcsArg, receiverConstness) < 0;
     }
 
+    // Without a receiver, viable candidates rank every written argument and nothing else, so an
+    // exact match that needs neither a default nor a generic instance cannot be outranked.
+    bool hasUnbeatableCandidate(const SmallVector<const Attempt*>& viable, AstNodeRef ufcsArg)
+    {
+        if (ufcsArg.isValid())
+            return false;
+
+        return std::ranges::any_of(viable, [](const Attempt* attempt) {
+            const Candidate& candidate = attempt->candidate;
+            return !candidate.usedDefaults && !candidateUsesGenericInstance(candidate) &&
+                   std::ranges::all_of(candidate.perArg, [](const ConvRank rank) { return rank == ConvRank::Exact; });
+        });
+    }
+
     Result maybeReplaceWithBetterCallFallback(Sema& sema, const SemaNodeView& nodeCallee, CandidateAttempts& current, std::span<AstNodeRef> args, AstNodeRef ufcsArg, Match::ResolveCallMode mode)
     {
         if (mode != Match::ResolveCallMode::Normal || current.functions.empty())
+            return Result::Continue;
+        if (hasUnbeatableCandidate(current.viable, ufcsArg))
             return Result::Continue;
 
         // The primary lookup tier can stop once it finds same-name symbols, but overload

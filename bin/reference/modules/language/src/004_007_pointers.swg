@@ -372,6 +372,9 @@ null panic when still unset). `late` needs a nullable-capable type (pointer, sli
 `slot != null` comparison inspects that sentinel without reading the value. If absence is an
 ordinary state that code carries beyond construction, declare the field as `maybe T` instead. A local or
 parameter uses definite assignment instead.
+
+A `late` field does not exempt the fields beside it. When one of them is non-null and has no
+default, a local of that type still needs every field that is not `late` before it is used.
 */
 struct LateDocResource
 {

@@ -671,7 +671,8 @@ public:
     Result waitSemaCompleted(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitSemaCompletedOptional(const Symbol* symbol, const SourceCodeRef& codeRef, bool& outReleased);
     Result waitPostCopyDecided(TypeRef typeRef, const SourceCodeRef& codeRef);
-    void   releaseOptionalWait() { optionalWaitReleased_ = true; }
+    void   releaseOptionalWait();
+    bool   isOptionalWaitReleased(const Symbol* symbol) const;
     Result waitCodeGenPreSolved(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitCodeGenCompleted(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitDeclared(const Symbol* symbol, const SourceCodeRef& codeRef);
@@ -679,6 +680,8 @@ public:
     Result waitConstraintsResolved(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitSemaCompleted(const TypeInfo* type, AstNodeRef nodeRef);
     Result waitTypeInfoGeneration(std::atomic<uint64_t>& owner, uint64_t generation, AstNodeRef nodeRef);
+
+    bool hasExcludedWaitRetries() const { return !excludedWaitRetries_.empty(); }
 
     // A candidate that a compiler condition excludes after lookup ends its wait at once. The
     // node then resolves its name again; a second wait on that symbol is a stale reference.
@@ -802,7 +805,7 @@ private:
     std::optional<std::unordered_map<const SymbolVariable*, uint32_t>> variableScopeDepths_;
     std::vector<EscapeBranchState>                                     escapeBranchStack_;
     std::vector<const Symbol*>                                         excludedWaitRetries_;
-    bool                                                               optionalWaitReleased_ = false;
+    std::vector<const Symbol*>                                         releasedOptionalWaits_;
 
     AstVisit visit_;
 

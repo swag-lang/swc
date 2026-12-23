@@ -657,11 +657,22 @@ namespace
 
     constexpr std::string_view K_WORKSPACE_ARTIFACT_MANIFEST_FILE = ".swc-artifacts";
 
+    // The version of an input that a build read. A replacement can carry an older write time than
+    // the build, as a restored backup does, so any other time or size is a change.
+    struct WorkspaceInputStamp
+    {
+        fs::file_time_type writeTime{};
+        uint64_t           size = 0;
+
+        bool operator==(const WorkspaceInputStamp&) const = default;
+    };
+
     struct WorkspaceArtifactManifest
     {
         std::vector<fs::path>                  apiInputs;
         std::map<fs::path, fs::file_time_type> nativeReadTimes;
         std::vector<fs::path>                  inputs;
+        std::map<fs::path, WorkspaceInputStamp> inputStamps;
         std::vector<fs::path>                  dependencyDirs;
         std::vector<fs::path>                  artifacts;
         std::vector<fs::path>                  linkObjects;
@@ -755,6 +766,29 @@ namespace
         std::error_code ec;
         outTime = fs::last_write_time(path, ec);
         return !ec;
+    }
+
+    bool tryGetWorkspaceInputStamp(WorkspaceInputStamp& outStamp, const fs::path& path)
+    {
+        if (!tryGetWorkspacePathWriteTime(outStamp.writeTime, path))
+            return false;
+
+        // A directory has no size of its own: its write time tells which entries it holds.
+        std::error_code ec;
+        const uint64_t  size = fs::file_size(path, ec);
+        outStamp.size        = ec ? 0 : size;
+        return true;
+    }
+
+    void stampWorkspaceInputs(WorkspaceArtifactManifest& manifest)
+    {
+        manifest.inputStamps.clear();
+        for (const fs::path& path : manifest.inputs)
+        {
+            WorkspaceInputStamp stamp;
+            if (tryGetWorkspaceInputStamp(stamp, path))
+                manifest.inputStamps.emplace(path, stamp);
+        }
     }
 
     bool tryCollectLatestWorkspaceTreeWriteTime(fs::file_time_type& outTime, const fs::path& root)
@@ -1250,6 +1284,24 @@ namespace
         normalizeWorkspacePathsLexically(outArtifacts);
     }
 
+    // '<write time>\t<size>\t<path>'
+    bool parseWorkspaceInputLine(std::string_view& outPath, WorkspaceInputStamp& outStamp, const std::string_view line)
+    {
+        const char* const                 end = line.data() + line.size();
+        fs::file_time_type::duration::rep ticks{};
+        const auto [timeEnd, timeError] = std::from_chars(line.data(), end, ticks);
+        if (timeError != std::errc{} || timeEnd == end || *timeEnd != '\t')
+            return false;
+
+        const auto [sizeEnd, sizeError] = std::from_chars(timeEnd + 1, end, outStamp.size);
+        if (sizeError != std::errc{} || sizeEnd == end || *sizeEnd != '\t' || sizeEnd + 1 == end)
+            return false;
+
+        outStamp.writeTime = fs::file_time_type{fs::file_time_type::duration{ticks}};
+        outPath            = {sizeEnd + 1, end};
+        return true;
+    }
+
     bool readWorkspaceArtifactManifest(WorkspaceArtifactManifest& outManifest, const fs::path& manifestPath)
     {
         outManifest = {};
@@ -1298,7 +1350,7 @@ namespace
                 continue;
             }
 
-            if (line == "version=9")
+            if (line == "version=10")
             {
                 validVersion = true;
                 if (end == content.size())
@@ -1376,8 +1428,17 @@ namespace
                 switch (currentSection)
                 {
                     case Section::Inputs:
-                        outManifest.inputs.emplace_back(line);
+                    {
+                        WorkspaceInputStamp stamp;
+                        std::string_view    path;
+                        if (!parseWorkspaceInputLine(path, stamp, line))
+                            return false;
+
+                        const fs::path inputPath = fs::path{path}.lexically_normal();
+                        outManifest.inputs.push_back(inputPath);
+                        outManifest.inputStamps.emplace(inputPath, stamp);
                         break;
+                    }
                     case Section::ApiInputs:
                         outManifest.apiInputs.emplace_back(line);
                         break;
@@ -1452,11 +1513,13 @@ namespace
 
     Result writeWorkspaceArtifactManifest(TaskContext& ctx, const WorkspaceArtifactManifest& manifest, const fs::path& manifestPath)
     {
-        Utf8 content = std::format("version=9\nconfiguration={}\ntags={}\ninputs-read-at={}\ndependencies-read-at={}\n[inputs]\n", manifest.configuration.view(), manifest.tagsFingerprint.view(), manifest.inputsReadTime.time_since_epoch().count(), manifest.dependenciesReadTime.time_since_epoch().count());
+        Utf8 content = std::format("version=10\nconfiguration={}\ntags={}\ninputs-read-at={}\ndependencies-read-at={}\n[inputs]\n", manifest.configuration.view(), manifest.tagsFingerprint.view(), manifest.inputsReadTime.time_since_epoch().count(), manifest.dependenciesReadTime.time_since_epoch().count());
         for (const fs::path& path : manifest.inputs)
         {
-            content += Utf8(path);
-            content += '\n';
+            // An input that disappeared during the build keeps an empty stamp, which nothing matches.
+            const auto                stampIt = manifest.inputStamps.find(path);
+            const WorkspaceInputStamp stamp   = stampIt != manifest.inputStamps.end() ? stampIt->second : WorkspaceInputStamp{};
+            content += std::format("{}\t{}\t{}\n", stamp.writeTime.time_since_epoch().count(), stamp.size, Utf8(path).view());
         }
 
         content += "[dependencies]\n";
@@ -1646,8 +1709,13 @@ namespace
             return staleWorkspaceArtifact(WorkspaceArtifactReason::CompilerChanged);
         for (const fs::path& path : manifest.inputs)
         {
-            fs::file_time_type pathTime;
-            if (!tryGetWorkspacePathWriteTime(pathTime, path) || manifest.inputsReadTime < pathTime)
+            // A write after the inputs were read may have come too late for the build.
+            WorkspaceInputStamp stamp;
+            if (!tryGetWorkspaceInputStamp(stamp, path) || manifest.inputsReadTime < stamp.writeTime)
+                return staleWorkspaceArtifact(WorkspaceArtifactReason::InputChanged, path);
+
+            const auto recordedIt = manifest.inputStamps.find(path);
+            if (recordedIt == manifest.inputStamps.end() || recordedIt->second != stamp)
                 return staleWorkspaceArtifact(WorkspaceArtifactReason::InputChanged, path);
         }
         return {.state = WorkspaceArtifactState::UpToDate, .reason = WorkspaceArtifactReason::InputsUnchanged};
@@ -3853,6 +3921,7 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
                 manifest.configuration   = workspaceArtifactConfiguration(*moduleCompiler);
                 manifest.tagsFingerprint = workspaceTagsFingerprint(moduleCmdLine.tags);
                 collectWorkspaceModuleInputs(manifest.inputs, moduleCmdLine, moduleBuild.moduleFile, moduleBuild.sourceDir, moduleBuild.testDir, moduleBuild.setup.loadedFiles, moduleBuild.setup.compilerInputFiles, moduleCompiler->compilerInputFiles());
+                stampWorkspaceInputs(manifest);
                 if (moduleCompiler->collectWorkspaceModuleDependencyDirs(moduleCtx, manifest.dependencyDirs, dependencies, moduleBuild.setup.imports) != Result::Continue)
                     return Result::Error;
                 collectWorkspaceOutputArtifacts(manifest.artifacts, moduleCmdLine.outDir);
@@ -3887,6 +3956,7 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
             link->manifest.configuration   = workspaceArtifactConfiguration(*moduleCompiler);
             link->manifest.tagsFingerprint = workspaceTagsFingerprint(moduleCmdLine.tags);
             collectWorkspaceModuleInputs(link->manifest.inputs, moduleCmdLine, moduleBuild.moduleFile, moduleBuild.sourceDir, moduleBuild.testDir, moduleBuild.setup.loadedFiles, moduleBuild.setup.compilerInputFiles, moduleCompiler->compilerInputFiles());
+            stampWorkspaceInputs(link->manifest);
             if (moduleCompiler->collectWorkspaceModuleDependencyDirs(moduleCtx, link->manifest.dependencyDirs, dependencies, moduleBuild.setup.imports) != Result::Continue)
                 return Result::Error;
         }

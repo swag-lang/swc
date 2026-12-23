@@ -262,6 +262,50 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     Swag.require(img.pixels.buffer[3] == 255_u8)
 }
 
+// The fourth byte of a 32-bit `BI_RGB` pixel is alpha only when some pixel sets it.
+// A region follows the whole picture, even when none of its own pixels has an alpha.
+#test
+{
+    const Width  = 19
+    const Height = 3
+    for lastAlpha in [0_u8, 7_u8]
+    {
+        var cb: ConcatBuffer
+        cb.addStruct(BmpFH{bfType: 0x4D42, bfSize: 54 + Width * Height * 4, bfOffBits: 54})
+        cb.addStruct(Bmp.Header{biSize: 40, biWidth: Width, biHeight: Height, biPlanes: 1, biBitCount: 32})
+        for pixel in Width * Height
+        {
+            cb.addNative(cast(u8, pixel))
+            cb.addNative(20_u8)
+            cb.addNative(30_u8)
+            cb.addNative(pixel == Width * Height - 1 ? lastAlpha : 0_u8)
+        }
+
+        let bytes  = nnBytes(cb.toSlice())
+        let image  = expect Image.decode("reserved.bmp", bytes)
+        let hidden = lastAlpha ? 0_u8 : 255_u8
+        Swag.require(image.pixelFormat == .BGRA8)
+        for pixel in Width * Height - 1
+        {
+            let stored = image.pixels.storage() + cast(u64, pixel) * 4
+            Swag.require(stored[0] == pixel and stored[1] == 20 and stored[2] == 30 and stored[3] == hidden)
+        }
+
+        Swag.require(image.pixels[(Width * Height - 1) * 4 + 3] == (lastAlpha ? lastAlpha : 255_u8))
+
+        var decoder: Bmp.Decoder
+        let regions = Swag.makeInterface(ref decoder, #typeof(decoder), IImageRegionDecoder)
+        for step in [1_s32, 2]
+        {
+            let region = expect regions.decodeRegion(bytes, 0, {1, 1, 4, 2, step}, {})
+
+            // The first stored pixel is in the bottom row, at column one or two depending on the step.
+            Swag.require(region.pixels[0] == step)
+            Swag.require(region.pixels[3] == hidden)
+        }
+    }
+}
+
 // Decode a 5x5 24-bit BGR8 BMP where each row has 1 byte of alignment padding on disk.
 // Row stride on disk = 16 bytes (15 pixel bytes + 1 pad); decoded image has 75 bytes (no padding).
 #test

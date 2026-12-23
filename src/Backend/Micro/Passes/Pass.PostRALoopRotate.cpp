@@ -5,6 +5,7 @@
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
@@ -214,8 +215,8 @@ namespace
             if (!a[0].reg.isInt() || !c[0].reg.isInt() || a[0].reg == c[0].reg ||
                 !a[1].reg.isInt() || !c[1].reg.isInt() || a[2].reg != left || c[2].reg != right ||
                 a[3].opBits != c[3].opBits || a[4].opBits != MicroOpBits::B64 || c[4].opBits != MicroOpBits::B64 ||
-                s[0].reg != a[1].reg || s[1].reg != left || s[2].reg != c[0].reg || s[3].opBits != MicroOpBits::B64 || s[4].opBits != a[3].opBits || s[5].valueU64 != a[5].valueU64 || s[6].valueU64 != a[6].valueU64 ||
-                t[0].reg != c[1].reg || t[1].reg != right || t[2].reg != a[0].reg || t[3].opBits != MicroOpBits::B64 || t[4].opBits != c[3].opBits || t[5].valueU64 != c[5].valueU64 || t[6].valueU64 != c[6].valueU64)
+                s[2].reg != c[0].reg || MicroMatch::storedCell(s) != MicroMatch::loadedCell(a) ||
+                t[2].reg != a[0].reg || MicroMatch::storedCell(t) != MicroMatch::loadedCell(c))
                 continue;
             const auto& conv = CallConv::get(context.callConvKind);
             if (a[1].reg == conv.stackPointer || c[1].reg == conv.stackPointer)
@@ -494,9 +495,7 @@ namespace
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::OpBinaryRegReg, distance);
             const auto minimum = MicroOperands::regImm(scratch, MicroOpBits::B64, ApInt(factor, 64));
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::CmpRegImm, minimum);
-            MicroInstrOperand tail[3] = {boundsExit[0], boundsExit[1], boundsExit[2]};
-            tail[0].cpuCond           = MicroCond::Below;
-            tail[2].valueU64          = headerId;
+            auto tail = MicroOperands::with<3>(boundsExit, 0, MicroCond::Below, 2, headerId);
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::JumpCond, tail);
             if (!reuseLoad)
             {
@@ -688,8 +687,7 @@ namespace
                 return false;
             const auto* a = left->ops(operands);
             const auto* b = right->ops(operands);
-            return a[0].reg == b[0].reg && a[1].reg == b[1].reg &&
-                   a[4].valueU64 == b[4].valueU64 && a[5].valueU64 == b[5].valueU64;
+            return MicroMatch::testedCell(a) == MicroMatch::testedCell(b);
         };
 
         const auto readOnlyCallRefs = MicroPassHelpers::collectReadOnlyCallRefs(*context.builder);
@@ -721,9 +719,7 @@ namespace
             if (!tryGetJumpTargetLabelId(branchTarget, *branch, branchOps) ||
                 branchTarget == emptyId || branchTarget == matchId)
                 continue;
-            const auto addressTaken = cfg.addressTakenLabelIndices();
-            if (std::ranges::find(addressTaken, at - 2) != addressTaken.end() ||
-                std::ranges::find(addressTaken, at - 1) != addressTaken.end())
+            if (cfg.isAddressTaken(at - 2) || cfg.isAddressTaken(at - 1))
                 continue;
 
             // This rewrite removes matchLabel. Every explicit edge to it
@@ -853,10 +849,7 @@ namespace
             }
             if (zeroTarget != fallthrough)
             {
-                MicroInstrOperand jumpOps[3] = {};
-                jumpOps[0].cpuCond           = MicroCond::Unconditional;
-                jumpOps[1]                   = branchSize;
-                jumpOps[2].valueU64          = zeroTarget;
+                const auto jumpOps = MicroOperands::list(MicroCond::Unconditional, branchSize, zeroTarget);
                 storage.insertDerivedBefore(operands, order[at - 1], MicroInstrOpcode::JumpCond, jumpOps);
             }
             storage.erase(order[at - 1]);
@@ -943,7 +936,7 @@ namespace
 
             const MicroInstrRef bodyRef     = order[*bodyOrdinal];
             const uint64_t      prepId      = context.builder->createLabel().get();
-            MicroInstrOperand   entryOps[3] = {backOps[0], backOps[1], backOps[2]};
+            const auto          entryOps    = MicroOperands::with<3>(backOps);
             const auto          prepOps     = MicroOperands::value(prepId);
             storage.insertDerivedBefore(operands, bodyRef, MicroInstrOpcode::JumpCond, entryOps);
             storage.insertDerivedBefore(operands, bodyRef, MicroInstrOpcode::Label, prepOps);
@@ -1023,7 +1016,7 @@ namespace
             const uint32_t     header     = cfg.indexOfLabel(static_cast<uint32_t>(branch[2].valueU64));
             constexpr uint32_t K_MAX_BODY = 32;
             if (header < 3 || header >= edge - 2 || edge - 2 - header > K_MAX_BODY ||
-                std::ranges::contains(cfg.addressTakenLabelIndices(), header) ||
+                cfg.isAddressTaken(header) ||
                 opcode(header - 3) != MicroInstrOpcode::ClearReg || opcode(header - 2) != MicroInstrOpcode::CmpRegImm ||
                 opcode(header - 1) != MicroInstrOpcode::JumpCond)
                 continue;
@@ -1245,7 +1238,7 @@ namespace
         {
             const MicroInstr*        headerInst = storage.ptr(order[header]);
             const MicroInstrOperand* headerOps  = headerInst ? headerInst->ops(operands) : nullptr;
-            if (!headerInst || headerInst->op != MicroInstrOpcode::Label || !headerOps)
+            if (!MicroMatch::isInstruction(headerInst, headerOps, MicroInstrOpcode::Label))
                 continue;
 
             for (uint32_t loads = 1; loads <= 2; ++loads)
@@ -1290,11 +1283,11 @@ namespace
                     continue;
 
                 const uint64_t    mismatchLabelId  = context.builder->createLabel().get();
-                MicroInstrOperand entryJump[3]     = {backOps[0], backOps[1], backOps[2]};
+                const auto        entryJump        = MicroOperands::with<3>(backOps);
                 const auto        mismatchLabelOps = MicroOperands::value(mismatchLabelId);
-                MicroInstrOperand exitJump[3]      = {lessOps[0], lessOps[1], lessOps[2]};
-                MicroInstrOperand stepLabelOps[1]  = {stepOps[0]};
-                MicroInstrOperand updateCopy[4]    = {updateOps[0], updateOps[1], updateOps[2], updateOps[3]};
+                const auto        exitJump         = MicroOperands::with<3>(lessOps);
+                const auto        stepLabelOps     = MicroOperands::with<1>(stepOps);
+                const auto        updateCopy       = MicroOperands::with<4>(updateOps);
 
                 storage.insertDerivedBefore(operands, order[header], MicroInstrOpcode::JumpCond, entryJump);
                 storage.insertDerivedBefore(operands, order[header], MicroInstrOpcode::Label, mismatchLabelOps);
@@ -1496,14 +1489,7 @@ namespace
                 continue;
             std::array<MicroInstrOperand, 7> savedLoad;
             std::copy_n(l, 7, savedLoad.begin());
-            MicroInstrOperand memoryCompare[7] = {};
-            memoryCompare[0].reg               = base;
-            memoryCompare[1].reg               = index;
-            memoryCompare[2]                   = c[1];
-            memoryCompare[3]                   = l[4];
-            memoryCompare[4]                   = c[2];
-            memoryCompare[5]                   = l[5];
-            memoryCompare[6]                   = l[6];
+            const auto memoryCompare = MicroOperands::list(base, index, c[1], l[4], c[2], l[5], l[6]);
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::LoadAmcRegMem, savedLoad);
             storage.insertDerivedBefore(operands, order[at + 2], MicroInstrOpcode::CmpAmcReg, memoryCompare);
             storage.erase(order[at + 1]);

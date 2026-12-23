@@ -263,7 +263,7 @@ static_assert(sizeof(void*) != 8 || sizeof(CodeGenFrame::InlineContext) == 32);
 static_assert(sizeof(void*) != 8 || sizeof(CodeGenFrame) == 80);
 #endif
 
-class CodeGen
+class CodeGen : public SemaNodeViewShortcuts<CodeGen>
 {
 public:
     using LifecycleKind = CodeGenLifecycleKind;
@@ -325,24 +325,8 @@ public:
     AstNodeRef resolvedNodeRef(AstNodeRef nodeRef) { return sema().resolvedNodeRef(nodeRef); }
     AstNodeRef resolvedNodeRef(AstNodeRef nodeRef) const { return sema().resolvedNodeRef(nodeRef); }
 
-    SemaNodeView viewZero(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Zero); }
-    SemaNodeView viewNode(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Node); }
-    SemaNodeView viewType(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Type); }
-    SemaNodeView viewConstant(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Constant); }
-    SemaNodeView viewSymbol(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Symbol); }
-    SemaNodeView viewTypeConstant(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Type | SemaNodeViewPartE::Constant); }
-    SemaNodeView viewTypeSymbol(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Type | SemaNodeViewPartE::Symbol); }
-    SemaNodeView viewNodeType(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Type); }
-    SemaNodeView viewNodeTypeConstant(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Type | SemaNodeViewPartE::Constant); }
-    SemaNodeView viewNodeTypeSymbol(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Type | SemaNodeViewPartE::Symbol); }
-    SemaNodeView viewNodeTypeConstantSymbol(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Type | SemaNodeViewPartE::Constant | SemaNodeViewPartE::Symbol); }
-    SemaNodeView viewNodeSymbolList(AstNodeRef nodeRef) { return view(nodeRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Symbol); }
-
     SemaNodeView curView() { return view(curNodeRef()); }
     SemaNodeView curView(EnumFlags<SemaNodeViewPartE> part) { return view(curNodeRef(), part); }
-    SemaNodeView curViewType() { return curView(SemaNodeViewPartE::Type); }
-    SemaNodeView curViewConstant() { return curView(SemaNodeViewPartE::Constant); }
-    SemaNodeView curViewSymbol() { return curView(SemaNodeViewPartE::Symbol); }
 
     const CodeGenLoweringPayload* loweringPayload(AstNodeRef nodeRef) const;
     const SymbolVariable*         runtimeStorageSymbol(AstNodeRef nodeRef) const;

@@ -100,6 +100,13 @@ void Ast::appendSpan(SmallVector<T>& out, SpanRef spanRef) const
     }
 }
 
+SmallVector<AstNodeRef> Ast::childrenOf(const AstNode& node) const
+{
+    SmallVector<AstNodeRef> children;
+    node.collectChildrenFromAst(children, *this);
+    return children;
+}
+
 void Ast::appendNodes(SmallVector<AstNodeRef>& out, SpanRef spanRef) const
 {
     appendSpan(out, spanRef);

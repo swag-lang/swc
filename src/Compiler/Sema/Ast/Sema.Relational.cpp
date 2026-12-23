@@ -218,7 +218,7 @@ namespace
         const uint64_t size = sema.typeMgr().get(fieldTypeRef).sizeOf(sema.ctx());
         if (!size)
             return sema.cstMgr().addZeroPayloadConstant(sema.ctx(), fieldTypeRef);
-        const auto bytes = source.isStruct() ? source.getStruct() : source.getArray();
+        const auto bytes = source.getStructOrArray();
         SWC_ASSERT(offset + size <= bytes.size());
         return ConstantHelpers::materializeStaticPayloadConstant(sema, fieldTypeRef, bytes.subspan(offset, size));
     }

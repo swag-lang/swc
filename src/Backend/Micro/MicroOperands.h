@@ -10,191 +10,153 @@ namespace MicroOperands
     template<size_t N>
     using List = std::array<MicroInstrOperand, N>;
 
+    // An operand its layout leaves empty.
+    struct Unused
+    {
+    };
+
+    inline void set(MicroInstrOperand&, Unused) {}
+    inline void set(MicroInstrOperand& out, const MicroInstrOperand& value) { out = value; }
+    inline void set(MicroInstrOperand& out, MicroReg value) { out.reg = value; }
+    inline void set(MicroInstrOperand& out, MicroOpBits value) { out.opBits = value; }
+    inline void set(MicroInstrOperand& out, MicroCond value) { out.cpuCond = value; }
+    inline void set(MicroInstrOperand& out, MicroOp value) { out.microOp = value; }
+    inline void set(MicroInstrOperand& out, const ApInt& value) { out.setImmediateValue(value); }
+    inline void set(MicroInstrOperand& out, std::unsigned_integral auto value) { out.valueU64 = value; }
+
+    // Fills consecutive operands, each through the field its type names.
+    template<typename... VALUES>
+    void assign(MicroInstrOperand* ops, const VALUES&... values)
+    {
+        (set(*ops++, values), ...);
+    }
+
+    template<typename... VALUES>
+    List<sizeof...(VALUES)> list(const VALUES&... values)
+    {
+        List<sizeof...(VALUES)> ops;
+        assign(ops.data(), values...);
+        return ops;
+    }
+
+    // The first 'N' operands of an instruction, with some of them replaced: each replacement is an
+    // index followed by the new value.
+    template<size_t N, typename SOURCE, typename... EDITS>
+    List<N> with(const SOURCE& source, const EDITS&... edits)
+    {
+        static_assert(sizeof...(EDITS) % 2 == 0);
+        List<N> ops;
+        for (size_t i = 0; i < N; ++i)
+            ops[i] = source[i];
+        if constexpr (sizeof...(EDITS) != 0)
+        {
+            const auto replace = [&](auto& self, size_t index, const auto& value, const auto&... others) -> void {
+                SWC_ASSERT(index < N);
+                set(ops[index], value);
+                if constexpr (sizeof...(others) != 0)
+                    self(self, others...);
+            };
+            replace(replace, edits...);
+        }
+        return ops;
+    }
+
     // A label or another plain number.
     inline List<1> value(uint64_t value)
     {
-        List<1> ops;
-        ops[0].valueU64 = value;
-        return ops;
+        return list(value);
     }
 
     inline List<2> reg(MicroReg reg, MicroOpBits bits)
     {
-        List<2> ops;
-        ops[0].reg    = reg;
-        ops[1].opBits = bits;
-        return ops;
+        return list(reg, bits);
     }
 
     inline List<2> regCond(MicroReg reg, MicroCond cond)
     {
-        List<2> ops;
-        ops[0].reg     = reg;
-        ops[1].cpuCond = cond;
-        return ops;
+        return list(reg, cond);
     }
 
     inline List<3> regReg(MicroReg dst, MicroReg src, MicroOpBits bits)
     {
-        List<3> ops;
-        ops[0].reg    = dst;
-        ops[1].reg    = src;
-        ops[2].opBits = bits;
-        return ops;
+        return list(dst, src, bits);
     }
 
     inline List<4> regRegCond(MicroReg dst, MicroReg src, MicroCond cond, MicroOpBits bits)
     {
-        List<4> ops;
-        ops[0].reg     = dst;
-        ops[1].reg     = src;
-        ops[2].cpuCond = cond;
-        ops[3].opBits  = bits;
-        return ops;
+        return list(dst, src, cond, bits);
     }
 
     inline List<4> regRegExtend(MicroReg dst, MicroReg src, MicroOpBits dstBits, MicroOpBits srcBits)
     {
-        List<4> ops;
-        ops[0].reg    = dst;
-        ops[1].reg    = src;
-        ops[2].opBits = dstBits;
-        ops[3].opBits = srcBits;
-        return ops;
+        return list(dst, src, dstBits, srcBits);
     }
 
     inline List<4> regRegOp(MicroReg dst, MicroReg src, MicroOpBits bits, MicroOp op)
     {
-        List<4> ops;
-        ops[0].reg     = dst;
-        ops[1].reg     = src;
-        ops[2].opBits  = bits;
-        ops[3].microOp = op;
-        return ops;
+        return list(dst, src, bits, op);
     }
 
     inline List<5> regRegRegOp(MicroReg dst, MicroReg lhs, MicroReg rhs, MicroOpBits bits, MicroOp op)
     {
-        List<5> ops;
-        ops[0].reg     = dst;
-        ops[1].reg     = lhs;
-        ops[2].reg     = rhs;
-        ops[3].opBits  = bits;
-        ops[4].microOp = op;
-        return ops;
+        return list(dst, lhs, rhs, bits, op);
     }
 
     inline List<3> regOp(MicroReg reg, MicroOpBits bits, MicroOp op)
     {
-        List<3> ops;
-        ops[0].reg     = reg;
-        ops[1].opBits  = bits;
-        ops[2].microOp = op;
-        return ops;
+        return list(reg, bits, op);
     }
 
     inline List<3> regImm(MicroReg dst, MicroOpBits bits, uint64_t value)
     {
-        List<3> ops;
-        ops[0].reg      = dst;
-        ops[1].opBits   = bits;
-        ops[2].valueU64 = value;
-        return ops;
+        return list(dst, bits, value);
     }
 
     inline List<3> regImm(MicroReg dst, MicroOpBits bits, const ApInt& value)
     {
-        List<3> ops;
-        ops[0].reg    = dst;
-        ops[1].opBits = bits;
-        ops[2].setImmediateValue(value);
-        return ops;
+        return list(dst, bits, value);
     }
 
     inline List<4> regOpImm(MicroReg reg, MicroOpBits bits, MicroOp op, uint64_t value)
     {
-        List<4> ops;
-        ops[0].reg      = reg;
-        ops[1].opBits   = bits;
-        ops[2].microOp  = op;
-        ops[3].valueU64 = value;
-        return ops;
+        return list(reg, bits, op, value);
     }
 
     inline List<4> regOpImm(MicroReg reg, MicroOpBits bits, MicroOp op, const ApInt& value)
     {
-        List<4> ops;
-        ops[0].reg     = reg;
-        ops[1].opBits  = bits;
-        ops[2].microOp = op;
-        ops[3].setImmediateValue(value);
-        return ops;
+        return list(reg, bits, op, value);
     }
 
     // A register and a based memory slot; the opcode decides which one is written. Address
     // computations use the same layout.
     inline List<4> regMem(MicroReg first, MicroReg second, MicroOpBits bits, uint64_t offset)
     {
-        List<4> ops;
-        ops[0].reg      = first;
-        ops[1].reg      = second;
-        ops[2].opBits   = bits;
-        ops[3].valueU64 = offset;
-        return ops;
+        return list(first, second, bits, offset);
     }
 
     inline List<5> regMemOp(MicroReg first, MicroReg second, MicroOpBits bits, MicroOp op, uint64_t offset)
     {
-        List<5> ops;
-        ops[0].reg      = first;
-        ops[1].reg      = second;
-        ops[2].opBits   = bits;
-        ops[3].microOp  = op;
-        ops[4].valueU64 = offset;
-        return ops;
+        return list(first, second, bits, op, offset);
     }
 
     inline List<3> jump(MicroCond cond, MicroOpBits bits, uint64_t label)
     {
-        List<3> ops;
-        ops[0].cpuCond  = cond;
-        ops[1].opBits   = bits;
-        ops[2].valueU64 = label;
-        return ops;
+        return list(cond, bits, label);
     }
 
     inline List<5> regRegOpImm(MicroReg dst, MicroReg src, MicroOpBits bits, MicroOp op, const ApInt& value)
     {
-        List<5> ops;
-        ops[0].reg     = dst;
-        ops[1].reg     = src;
-        ops[2].opBits  = bits;
-        ops[3].microOp = op;
-        ops[4].setImmediateValue(value);
-        return ops;
+        return list(dst, src, bits, op, value);
     }
 
     inline List<6> regRegRegOpImm(MicroReg dst, MicroReg lhs, MicroReg rhs, MicroOpBits bits, MicroOp op, uint64_t value)
     {
-        List<6> ops;
-        ops[0].reg      = dst;
-        ops[1].reg      = lhs;
-        ops[2].reg      = rhs;
-        ops[3].opBits   = bits;
-        ops[4].microOp  = op;
-        ops[5].valueU64 = value;
-        return ops;
+        return list(dst, lhs, rhs, bits, op, value);
     }
 
     inline List<5> regMemExtend(MicroReg dst, MicroReg base, MicroOpBits dstBits, MicroOpBits srcBits, uint64_t offset)
     {
-        List<5> ops;
-        ops[0].reg      = dst;
-        ops[1].reg      = base;
-        ops[2].opBits   = dstBits;
-        ops[3].opBits   = srcBits;
-        ops[4].valueU64 = offset;
-        return ops;
+        return list(dst, base, dstBits, srcBits, offset);
     }
 
     // The indexed layouts, for the address 'base + index * scale + offset'. The register that is
@@ -205,13 +167,7 @@ namespace MicroOperands
     {
         static_assert(N >= 7);
         List<N> ops;
-        ops[0].reg      = first;
-        ops[1].reg      = second;
-        ops[2].reg      = third;
-        ops[3].opBits   = bits;
-        ops[4].opBits   = otherBits;
-        ops[5].valueU64 = scale;
-        ops[6].valueU64 = offset;
+        assign(ops.data(), first, second, third, bits, otherBits, scale, offset);
         return ops;
     }
 
@@ -224,15 +180,7 @@ namespace MicroOperands
 
     inline List<7> amcImm(MicroReg base, MicroReg index, MicroOpBits bits, MicroOpBits indexBits, uint64_t scale, uint64_t offset, const ApInt& value)
     {
-        List<7> ops;
-        ops[0].reg      = base;
-        ops[1].reg      = index;
-        ops[2].opBits   = bits;
-        ops[3].opBits   = indexBits;
-        ops[4].valueU64 = scale;
-        ops[5].valueU64 = offset;
-        ops[6].setImmediateValue(value);
-        return ops;
+        return list(base, index, bits, indexBits, scale, offset, value);
     }
 }
 

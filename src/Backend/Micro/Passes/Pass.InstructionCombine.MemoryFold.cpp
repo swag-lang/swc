@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "Backend/Encoder/Immediate.X64.h"
+#include "Backend/Micro/MicroMatch.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -453,9 +455,7 @@ namespace InstructionCombine
         if (!store || store->op != MicroInstrOpcode::LoadAmcMemReg)
             return false;
         const MicroInstrOperand* storeOps = store->ops(*ctx.operands);
-        if (!storeOps || storeOps[0].reg != base || storeOps[1].reg != index || storeOps[2].reg != storedValue ||
-            storeOps[3].opBits != loadOps[4].opBits || storeOps[4].opBits != loadOps[3].opBits ||
-            storeOps[5].valueU64 != loadOps[5].valueU64 || storeOps[6].valueU64 != loadOps[6].valueU64)
+        if (!storeOps || storeOps[2].reg != storedValue || MicroMatch::storedCell(storeOps) != MicroMatch::loadedCell(loadOps))
             return false;
 
         const bool registerMultiply = !immediateUpdate && !directUnaryUpdate && opOps[3].microOp == MicroOp::MultiplySigned;
@@ -479,16 +479,8 @@ namespace InstructionCombine
         {
             // IMUL has a register destination and an indexed memory source.
             // Reuse the dead right operand as that destination, then store it.
-            MicroInstrOperand multiply[8]       = {};
-            multiply[0]                         = opOps[1];
-            multiply[1]                         = loadOps[1];
-            multiply[2]                         = loadOps[2];
-            multiply[3]                         = loadOps[3];
-            multiply[4]                         = loadOps[4];
-            multiply[5]                         = loadOps[5];
-            multiply[6]                         = loadOps[6];
-            multiply[7]                         = opOps[3];
-            MicroInstrOperand rewrittenStore[7] = {storeOps[0], storeOps[1], storeOps[2], storeOps[3], storeOps[4], storeOps[5], storeOps[6]};
+            const auto multiply                 = MicroOperands::list(opOps[1], loadOps[1], loadOps[2], loadOps[3], loadOps[4], loadOps[5], loadOps[6], opOps[3]);
+            auto       rewrittenStore           = MicroOperands::with<7>(storeOps);
             rewrittenStore[2]                   = opOps[1];
             ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegAmcMem, multiply, /*allocNewBlock=*/true);
             ctx.emitRewrite(storeRef, MicroInstrOpcode::LoadAmcMemReg, rewrittenStore, /*allocNewBlock=*/true);
@@ -579,9 +571,7 @@ namespace InstructionCombine
         const MicroInstrOperand* reloadOps = reload->ops(*ctx.operands);
         if (!reloadOps || !reloadOps[0].reg.isVirtualInt() || reloadOps[0].reg == loadOps[0].reg)
             return false;
-        if (reloadOps[1].reg != loadOps[1].reg || reloadOps[2].reg != loadOps[2].reg ||
-            reloadOps[3].opBits != loadOps[3].opBits || reloadOps[4].opBits != loadOps[4].opBits ||
-            reloadOps[5].valueU64 != loadOps[5].valueU64 || reloadOps[6].valueU64 != loadOps[6].valueU64)
+        if (MicroMatch::loadedCell(reloadOps) != MicroMatch::loadedCell(loadOps))
             return false;
 
         ++patternIt;
@@ -598,13 +588,9 @@ namespace InstructionCombine
             !ctx.claimAll({loadRef, decrementRef, reloadRef, andRef}))
             return false;
 
-        MicroInstrOperand reusedLoad[7]   = {loadOps[0], loadOps[1], loadOps[2], loadOps[3], loadOps[4], loadOps[5], loadOps[6]};
+        auto reusedLoad                   = MicroOperands::with<7>(loadOps);
         reusedLoad[0]                     = reloadOps[0];
-        MicroInstrOperand decrementLea[4] = {};
-        decrementLea[0]                   = loadOps[0];
-        decrementLea[1]                   = reloadOps[0];
-        decrementLea[2]                   = loadOps[3];
-        decrementLea[3].valueU64          = UINT64_MAX;
+        const auto decrementLea           = MicroOperands::list(loadOps[0], reloadOps[0], loadOps[3], UINT64_MAX);
         ctx.emitRewrite(loadRef, MicroInstrOpcode::LoadAmcRegMem, reusedLoad, /*allocNewBlock=*/true);
         ctx.emitRewrite(decrementRef, MicroInstrOpcode::LoadAddrRegMem, decrementLea, /*allocNewBlock=*/true);
         ctx.emitErase(reloadRef);

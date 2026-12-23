@@ -146,18 +146,17 @@ namespace
             uint8_t     baseIndex   = 0;
             const bool  hasBase     = MicroPassHelpers::dereferenceBaseOperandIndex(baseIndex, inst->op, info);
             const bool  propagation = propagatesAddress(*inst, ops) && result.frameDerived.contains(ops[0].reg.packed);
-            const auto  modes       = info.resolvedRegModes(ops);
-            for (size_t operand = 0; operand < modes.size(); ++operand)
+            for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
             {
-                if (modes[operand] != MicroInstrRegMode::Use && modes[operand] != MicroInstrRegMode::UseDef)
+                if (!operand.reads())
                     continue;
-                if (!result.isFrame(ops[operand].reg, stackPointer))
+                if (!result.isFrame(operand.reg, stackPointer))
                     continue;
                 // Match operand positions: storing the same pointer used as the
                 // destination base still exposes that pointer as a value.
-                if ((hasBase && operand == baseIndex) || (propagation && operand == 1))
+                if ((hasBase && operand.index == baseIndex) || (propagation && operand.index == 1))
                     continue;
-                if (ops[operand].reg == stackPointer && inst->op == MicroInstrOpcode::OpBinaryRegImm && operand == 0 &&
+                if (operand.reg == stackPointer && inst->op == MicroInstrOpcode::OpBinaryRegImm && operand.index == 0 &&
                     (ops[2].microOp == MicroOp::Add || ops[2].microOp == MicroOp::Subtract))
                     continue;
                 result.framePrivate = false;
@@ -222,11 +221,10 @@ FlatKeyMap<uint64_t> MicroPassHelpers::collectStackPointerOffsets(const MicroPas
             else if (inst.op == MicroInstrOpcode::OpBinaryRegImm && ops[0].reg == stackPointer && ops[1].opBits == MicroOpBits::B64 &&
                      (ops[2].microOp == MicroOp::Add || ops[2].microOp == MicroOp::Subtract))
                 offset += ops[2].microOp == MicroOp::Add ? ops[3].valueU64 : 0ull - ops[3].valueU64;
-            else if (ops)
+            else
             {
-                const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-                for (size_t operand = 0; operand < modes.size(); ++operand)
-                    if ((modes[operand] == MicroInstrRegMode::Def || modes[operand] == MicroInstrRegMode::UseDef) && ops[operand].reg == stackPointer)
+                for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
+                    if (operand.writes() && operand.reg == stackPointer)
                         state = 2;
             }
         }
@@ -586,16 +584,9 @@ namespace
 
         for (const MicroInstr& inst : context.instructions->view())
         {
-            const MicroInstrOperand* ops = inst.ops(*context.operands);
-            if (!ops)
-                continue;
-            const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : inst.regOperands(*context.operands))
             {
-                if (modes[i] == MicroInstrRegMode::None)
-                    continue;
-
-                const MicroReg reg = ops[i].reg;
+                const MicroReg reg = operand.reg;
                 if (isFloat ? !reg.isVirtualFloat() : !reg.isVirtualInt())
                     continue;
 
@@ -646,11 +637,10 @@ void MicroPassHelpers::collectFrameDerivedRegs(FlatKeySet& out, const MicroStora
         if (inst.op == MicroInstrOpcode::LoadRegReg && ops[1].reg.isInt() && ops[1].reg != stackPointer && !writtenPhysical.contains(ops[1].reg.packed))
             incomingReads.push_back(&inst);
 
-        const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-        for (size_t i = 0; i < modes.size(); ++i)
+        for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
         {
-            if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && ops[i].reg.isInt())
-                writtenPhysical.insert(ops[i].reg.packed);
+            if (operand.writes() && operand.reg.isInt())
+                writtenPhysical.insert(operand.reg.packed);
         }
     }
 
@@ -743,14 +733,13 @@ namespace
             if (!ops)
                 continue;
 
-            const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-            for (size_t index = 0; index < modes.size(); ++index)
+            for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
             {
-                if ((modes[index] != MicroInstrRegMode::Def && modes[index] != MicroInstrRegMode::UseDef) || ops[index].reg != preferred)
+                if (!operand.writes() || operand.reg != preferred)
                     continue;
 
                 const bool isLea = inst.op == MicroInstrOpcode::LoadAddrRegMem;
-                if (definition.isValid() || index != 0 || (!isLea && inst.op != MicroInstrOpcode::LoadRegReg) || ops[1].reg != stackPointer)
+                if (definition.isValid() || operand.index != 0 || (!isLea && inst.op != MicroInstrOpcode::LoadRegReg) || ops[1].reg != stackPointer)
                     return false;
                 definition = it.current;
                 spOffset   = isLea ? ops[3].valueU64 : 0;
@@ -819,12 +808,11 @@ MicroReg MicroPassHelpers::detectFrameBase(MicroStorage& storage, MicroOperandSt
         if (!ops)
             continue;
 
-        const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-        for (size_t i = 0; i < modes.size(); ++i)
+        for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
         {
-            if (modes[i] != MicroInstrRegMode::Def && modes[i] != MicroInstrRegMode::UseDef)
+            if (!operand.writes())
                 continue;
-            Cand* found = ops[i].reg.isVirtual() ? cands.find(ops[i].reg.packed) : nullptr;
+            Cand* found = operand.reg.isVirtual() ? cands.find(operand.reg.packed) : nullptr;
             if (found && it.current != found->defRef)
                 found->stable = false;
         }
@@ -891,15 +879,11 @@ void MicroPassHelpers::computeNextVirtualRegIndices(const MicroPassContext& cont
     outFloatIndex = 1;
     for (const MicroInstr& inst : context.instructions->view())
     {
-        const MicroInstrOperand* ops = inst.ops(*context.operands);
-        if (!ops)
-            continue;
-        const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-        for (size_t i = 0; i < modes.size(); ++i)
+        for (const auto& operand : inst.regOperands(*context.operands))
         {
-            if (modes[i] == MicroInstrRegMode::None || !ops[i].reg.isVirtual())
+            if (!operand.reg.isVirtual())
                 continue;
-            const MicroReg reg       = ops[i].reg;
+            const MicroReg reg       = operand.reg;
             uint32_t&      nextIndex = reg.isVirtualFloat() ? outFloatIndex : outIntIndex;
             if (reg.index() < MicroReg::K_MAX_INDEX)
                 nextIndex = std::max(nextIndex, reg.index() + 1);
@@ -1309,24 +1293,18 @@ void MicroPassHelpers::computePhysicalLiveness(MicroPhysLiveness& out, const Mic
             uint64_t defMask       = 0;
             bool     hasDef        = false;
             bool     hasUnknownDef = false;
-            if (const MicroInstrOperand* ops = inst->ops(*context.operands))
+            for (const auto& operand : inst->regOperands(*context.operands))
             {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t operand = 0; operand < modes.size(); ++operand)
+                const uint64_t bit = MicroPhysLiveness::maskOf(operand.reg);
+                if (operand.reads())
+                    useMask |= bit;
+                if (operand.writes())
                 {
-                    if (modes[operand] == MicroInstrRegMode::None)
-                        continue;
-                    const uint64_t bit = MicroPhysLiveness::maskOf(ops[operand].reg);
-                    if (modes[operand] == MicroInstrRegMode::Use || modes[operand] == MicroInstrRegMode::UseDef)
-                        useMask |= bit;
-                    if (modes[operand] == MicroInstrRegMode::Def || modes[operand] == MicroInstrRegMode::UseDef)
+                    defMask |= bit;
+                    if (recordDeadDefs && operand.reg.isValid() && !operand.reg.isNoBase())
                     {
-                        defMask |= bit;
-                        if (recordDeadDefs && ops[operand].reg.isValid() && !ops[operand].reg.isNoBase())
-                        {
-                            hasDef = true;
-                            hasUnknownDef |= bit == 0;
-                        }
+                        hasDef = true;
+                        hasUnknownDef |= bit == 0;
                     }
                 }
             }
@@ -1808,11 +1786,10 @@ bool MicroPassHelpers::formsAddressFrom(const MicroInstr& inst, const MicroInstr
     if (!ops)
         return false;
     const MicroInstrDef& info        = MicroInstr::info(inst.op);
-    const auto           modes       = info.resolvedRegModes(ops);
     const bool           plainAccess = info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && inst.op != MicroInstrOpcode::LoadAddrRegMem;
-    for (size_t i = 0; i < modes.size(); ++i)
+    for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
     {
-        if (modes[i] != MicroInstrRegMode::None && ops[i].reg == reg && !(plainAccess && i == info.memBaseOperandIndex))
+        if (operand.reg == reg && !(plainAccess && operand.index == info.memBaseOperandIndex))
             return true;
     }
     return false;
@@ -1886,29 +1863,25 @@ void MicroPassHelpers::collectImmutableStorageBases(FlatKeySet& out, const Micro
         const MicroInstrDef& info      = MicroInstr::info(inst.op);
         uint8_t              baseIndex = 0;
         const bool           readsBase = !info.flags.has(MicroInstrFlagsE::WritesMemory) && !info.flags.has(MicroInstrFlagsE::IsCallInstruction) && dereferenceBaseOperandIndex(baseIndex, inst.op, info);
-        const auto           modes     = info.resolvedRegModes(ops);
-        for (size_t operandIndex = 0; operandIndex < modes.size(); ++operandIndex)
+        for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
         {
-            const MicroInstrRegMode mode = modes[operandIndex];
-            if (mode == MicroInstrRegMode::None)
-                continue;
-            const MicroReg reg = ops[operandIndex].reg;
+            const MicroReg reg = operand.reg;
             if (!reg.isValid() || reg.isNoBase() || !tracked.contains(reg.packed))
                 continue;
 
             const bool derivesAddress = inst.op == MicroInstrOpcode::LoadAddrRegMem && ops[2].opBits == MicroOpBits::B64;
-            if (mode == MicroInstrRegMode::Def || mode == MicroInstrRegMode::UseDef)
+            if (operand.writes())
             {
                 // The one definition takes the incoming argument: a copy of its register or
                 // of another marked base, or a read of its stack slot. A derived address is
                 // defined once, from its base.
-                const bool fromArgument = mode == MicroInstrRegMode::Def && operandIndex == 0 && marked.contains(reg) &&
+                const bool fromArgument = operand.mode == MicroInstrRegMode::Def && operand.index == 0 && marked.contains(reg) &&
                                           ((inst.op == MicroInstrOpcode::LoadRegReg && ops[2].opBits == MicroOpBits::B64 &&
                                             (!ops[1].reg.isVirtual() || marked.contains(ops[1].reg))) ||
                                            (inst.op == MicroInstrOpcode::LoadRegMem && ops[2].opBits == MicroOpBits::B64 &&
                                             !ops[1].reg.isVirtual()));
-                const bool fromBase = mode == MicroInstrRegMode::Def && operandIndex == 0 && !marked.contains(reg) && derivesAddress &&
-                                      tracked.contains(ops[1].reg.packed);
+                const bool fromBase     = operand.mode == MicroInstrRegMode::Def && operand.index == 0 && !marked.contains(reg) && derivesAddress &&
+                                          tracked.contains(ops[1].reg.packed);
                 if ((!fromArgument && !fromBase) || !defined.insert(reg.packed))
                 {
                     if (rejected.insert(reg.packed) && rejected.size() == tracked.size())
@@ -1921,24 +1894,24 @@ void MicroPassHelpers::collectImmutableStorageBases(FlatKeySet& out, const Micro
                 continue;
             }
 
-            if (derivesAddress && operandIndex == 1 && ops[0].reg != reg && tracked.contains(ops[0].reg.packed))
+            if (derivesAddress && operand.index == 1 && ops[0].reg != reg && tracked.contains(ops[0].reg.packed))
             {
                 copies.push_back({reg, ops[0].reg});
                 continue;
             }
 
-            if (readsBase && operandIndex == baseIndex)
+            if (readsBase && operand.index == baseIndex)
                 continue;
 
             // A value handle handed to a callee in an argument register stays immutable:
             // the callee takes it by value and cannot write through the address either.
-            if (inst.op == MicroInstrOpcode::LoadRegReg && operandIndex == 1 && ops[2].opBits == MicroOpBits::B64 &&
+            if (inst.op == MicroInstrOpcode::LoadRegReg && operand.index == 1 && ops[2].opBits == MicroOpBits::B64 &&
                 ops[0].reg.isAnyInt() && !ops[0].reg.isVirtual() && context.builder->forwardableStorageBases().contains(reg))
                 continue;
 
             // A copy into another marked base names the same storage: the two stand or
             // fall together.
-            if (inst.op == MicroInstrOpcode::LoadRegReg && operandIndex == 1 &&
+            if (inst.op == MicroInstrOpcode::LoadRegReg && operand.index == 1 &&
                 ops[2].opBits == MicroOpBits::B64 && marked.contains(ops[0].reg))
             {
                 copies.push_back({reg, ops[0].reg});

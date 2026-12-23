@@ -732,17 +732,14 @@ namespace InstructionCombine
             if (!needed[lane])
                 continue;
             fields[lane]                = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
-            MicroInstrOperand scalar[4] = {load[0], load[1], load[2], load[3]};
-            scalar[0].reg               = fields[lane];
-            scalar[2].opBits            = MicroOpBits::B64;
+            auto scalar                 = MicroOperands::with<4>(load, 0, fields[lane], 2, MicroOpBits::B64);
             scalar[3].valueU64 += lane * 8;
             ctx.emitInsertBefore(loadRef, MicroInstrOpcode::LoadRegMem, scalar);
         }
         for (const auto& projection : projections)
         {
             const auto*       ops     = ctx.storage->ptr(projection.ref)->ops(*ctx.operands);
-            MicroInstrOperand copy[3] = {ops[0], ops[1], ops[2]};
-            copy[1].reg               = fields[projection.lane];
+            const auto        copy    = MicroOperands::with<3>(ops, 1, fields[projection.lane]);
             ctx.emitRewrite(projection.ref, MicroInstrOpcode::LoadRegReg, copy);
         }
         for (const auto ref : shuffles)

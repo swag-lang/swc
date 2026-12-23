@@ -50,12 +50,12 @@ products.
 - Evidence: `bin/runtime/os.win32.swg` already provides named `__hostTls*`, thread-storage,
   `__hostThread*`, lock/condition, page-allocation, and image/debug-section hooks. The remaining
   boundary is not a missing host API from scratch: the leaf still combines those mechanisms with
-  command-line conversion, test exception recovery, and debug-section decoding policy.
+  test exception recovery, and debug-section decoding policy.
 - Next: specify the existing host operations and their ownership/failure contracts, then move
   target-independent policy out of the Windows leaf. Keep native context capture, image lookup,
   byte output, library loading, and process termination as explicit host mechanisms.
 - Done when: another host can implement the same documented operations without copying
-  command-line or debug-data parsing policy, and Windows runtime tests retain their behavior.
+  debug-data parsing policy, and Windows runtime tests retain their behavior.
 - Related: platform.portability.004
 
 ### platform.portability.004 — Define allocator release for allocations inherited across Linux fork

@@ -5,18 +5,25 @@ using Core
 
 private struct Comment
 {
-    id:      String
-    author:  String
-    html:    String
-    limited: bool
+    id:        String
+    author:    String
+    html:      String
+    date:      String     // As the document states it, without a time zone.
+    paragraph: String     // The `w14:paraId` of its last paragraph, which its replies name.
+    parent:    String     // The id of the comment it answers.
+    resolved:  bool
+    limited:   bool
 }
 
 struct CommentResult
 {
-    author:  String
-    html:    String
-    found:   bool
-    limited: bool
+    author:   String
+    html:     String
+    date:     String
+    parent:   String
+    found:    bool
+    resolved: bool
+    limited:  bool
 }
 
 struct CommentCatalog
@@ -31,6 +38,11 @@ private struct CommentReader
     currentHtml: String
     currentId:   String
     author:      String
+    date:        String
+    paragraphId: String
+    runFormat:   RunFormat
+    theme:       Package.OfficeTheme
+    inRun:       bool     // Inside the properties of a run.
     inComment:   bool
     inParagraph: bool
     inText:      bool
@@ -67,7 +79,7 @@ private impl CommentReader
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        .catalog.comments.add(Comment{.currentId, .author, #move .currentHtml, .limited})
+        .catalog.comments.add(Comment{id: .currentId, author: .author, html: #move .currentHtml, date: .date, paragraph: .paragraphId, limited: .limited})
         if .catalog.comments.count > 4096
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
@@ -76,6 +88,8 @@ private impl CommentReader
         .currentHtml.clear()
         .currentId.clear()
         .author.clear()
+        .date.clear()
+        .paragraphId.clear()
         .limited   = false
         .inComment = false
     }
@@ -144,7 +158,13 @@ impl CommentCatalog
                         fail Errors.UnsupportedFormatError{texts().err_TooLarge}
                     }
 
-                    reader.limited   = token.attribute("date") != null or token.attribute("initials") != null
+                    let date = token.attribute("date") orelse ""
+                    if date.count >= 16 and date.count <= 32 and date[10] == 'T'_u8
+                    {
+                        reader.date = Format.toString("% %", date[0 until 10], date[11 until 16])
+                    }
+
+                    reader.limited   = date.count != 0 and reader.date.isEmpty()
                     reader.inComment = true
                     if token.empty
                     {
@@ -154,9 +174,30 @@ impl CommentCatalog
                 else if reader.inComment and token.isElement("p")
                 {
                     reader.inParagraph = true
+                    reader.paragraphId = token.attribute("paraId") orelse ""
                     if token.empty
                     {
                         reader.finishParagraph()
+                    }
+                }
+                else if reader.inComment and token.isElement("r")
+                {
+                    reader.runFormat = {}
+                }
+                else if reader.inComment and reader.inParagraph and token.isElement("rPr")
+                {
+                    reader.inRun = not token.empty
+                }
+                else if reader.inRun
+                {
+                    // The face, size and colors of the reading pane suit a comment better than those of the page.
+                    if token.isElement("b") or
+                       token.isElement("i") or
+                       token.isElement("u") or
+                       token.isElement("strike") or
+                       token.isElement("vertAlign")
+                    {
+                        reader.runFormat.read(ref token, ref reader.theme)
                     }
                 }
                 else if reader.inComment and token.isElement("t")
@@ -186,13 +227,19 @@ impl CommentCatalog
             }
             else if token.kind == .Text and reader.inComment and reader.inParagraph and reader.inText
             {
-                Package.appendHtmlEscaped(ref reader.paragraph, token.text)
+                var text: String
+                Package.appendHtmlEscaped(ref text, token.text)
+                reader.runFormat.appendHtml(ref reader.paragraph, text)
             }
             else if token.kind == .End
             {
                 if token.isElement("t")
                 {
                     reader.inText = false
+                }
+                else if token.isElement("rPr")
+                {
+                    reader.inRun = false
                 }
                 else if token.isElement("p")
                 {
@@ -217,9 +264,59 @@ impl CommentCatalog
     {
         for ref comment in .comments where comment.id == id
         {
-            return CommentResult{comment.author, comment.html, true, comment.limited}
+            return {author: comment.author, html: comment.html, date: comment.date, parent: comment.parent, found: true, resolved: comment.resolved, limited: comment.limited}
         }
 
         return {}
+    }
+
+    // The ids of the comments that answer `id`, in the order of the document.
+    mtd const replies(id: string)->Array!{String}
+    {
+        var result: #returntype
+        for ref comment in .comments where comment.parent == id
+        {
+            result.add(comment.id)
+        }
+
+        return result
+    }
+
+    // Reads the threads of `word/commentsExtended.xml`: the comment each reply answers and the threads that are resolved.
+    // Word keeps one level of replies, so the answer to a reply belongs to the comment that opened the thread.
+    mtd readThreads(source: string) fail
+    {
+        var scan = Package.Scanner.create(source)
+        var token: Package.Token
+        while scan.next(ref token)
+        {
+            if token.kind != .Start or not token.isElement("commentEx")
+            {
+                continue
+            }
+
+            let id     = token.attribute("paraId") orelse ""
+            let answer = token.attribute("paraIdParent") orelse ""
+            let done   = token.attribute("done") orelse "0"
+            var parent: String
+            for ref comment in .comments where answer.count and comment.paragraph == answer
+            {
+                parent = comment.parent.isEmpty() ? comment.id : comment.parent
+            }
+
+            for ref comment in .comments where id.count and comment.paragraph == id
+            {
+                comment.resolved = done == "1" or done == "true"
+                if comment.id != parent
+                {
+                    comment.parent = parent
+                }
+            }
+        }
+
+        if scan.damaged
+        {
+            fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
     }
 }

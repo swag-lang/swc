@@ -337,8 +337,10 @@ are also available.
   captions appear before the continued text. Tracked changes show their
   markup or their accepted projection, with next and previous change navigation, and comments
   return to their authored ranges. Equations keep their fractions, scripts, radicals, matrices and
-  operators, and a notice says when some are simplified. Multi-column sections, revisions inside headers,
-  footnotes and comments, charts and complex table or drawing fidelity are not reproduced.
+  operators, and a notice says when some are simplified. Text boxes, shapes, groups,
+  charts and wrapped pictures are drawn at their place; commented text is tinted and replies follow
+  their comment. Multi-column sections, SmartArt and revisions inside headers, footnotes and comments
+  are not reproduced.
 - `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.

@@ -70,7 +70,6 @@ internal struct RenderedViewFrame
 #[Swag.Opaque, Swag.NoCopy, Swag.ReflectPublic]
 struct View
 {
-    shaderCompiler:    maybe Vulkan.Shader.ICompiler
     thread:            Threading.Thread
     deviceThread:      Swag.Executor     // Runs the device jobs of the frames and reads them back.
     wake:              Sync.Event        // Signaled when the owner leaves work for the worker.
@@ -152,9 +151,9 @@ impl View
     //
     // See [[Prism.View.start]] for the options and for starting without waiting. Fails and
     // releases the view if its thread cannot start or its renderer cannot open.
-    func open(sharedFrames: bool = false, shaderFallbacks: bool = true, shaderCompiler: maybe Vulkan.Shader.ICompiler = null)->*View fail
+    func open(sharedFrames: bool = false, shaderFallbacks: bool = true)->*View fail
     {
-        let result = try start(sharedFrames, shaderFallbacks, shaderCompiler)
+        let result = try start(sharedFrames, shaderFallbacks)
         defer #fail close(result)
         result.ready.wait()
         let failure = result.frameFailure()
@@ -174,18 +173,16 @@ impl View
     // material until their specialized pipelines are available. Interactive
     // views on software Vulkan also use raster lighting to keep requests responsive. Turn
     // `shaderFallbacks` off to wait for exact material shaders and use all requested lighting.
-    // `shaderCompiler` is borrowed until the view closes and may be called on worker threads.
     //
     // The returned view accepts scenes and frame requests immediately. Poll
     // [[Prism.View.frameFailure]] for problems opening the renderer or rendering the frame.
     // Fails if the view's thread cannot start. Release the returned view with [[Prism.View.close]].
-    func start(sharedFrames: bool = false, shaderFallbacks: bool = true, shaderCompiler: maybe Vulkan.Shader.ICompiler = null)->*View fail
+    func start(sharedFrames: bool = false, shaderFallbacks: bool = true)->*View fail
     {
         let result = Memory.new!{View}()
         defer #fail Memory.delete(result)
-        result.sharedFrames   = sharedFrames
-        result.fallbacks      = shaderFallbacks
-        result.shaderCompiler = shaderCompiler
+        result.sharedFrames = sharedFrames
+        result.fallbacks    = shaderFallbacks
         result.wake.init()
         result.ready.init()
         result.pickReady.init()
@@ -745,7 +742,7 @@ internal impl View
             })
         }
 
-        let device = catch openObservedDevice({shaderFallbacks: view.fallbacks, shaderCompiler: view.shaderCompiler},
+        let device = catch openObservedDevice({shaderFallbacks: view.fallbacks},
                                               func|activity|() { reportViewActivity(activity, .Shaders) },
                                               ref view.snapshot) as error
         {

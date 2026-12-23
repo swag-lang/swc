@@ -1,27 +1,13 @@
 # SPIR-V fixtures of SoftGpu.Spirv
 
-Every `.spv` file here is checked in, compiled from the GLSL file of the same name with
-glslangValidator (Khronos glslang 11 or later). The following commands rebuild individual fixtures.
+Every `.spv` file here is checked in, compiled from the GLSL file of the same name. After changing
+a source, compile its module again with the compiler of Prism:
 
-    glslangValidator -V --target-env vulkan1.3 -S comp  reduce.comp   -o reduce.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  deriv.frag    -o deriv.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  disc.frag     -o disc.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  pbr.frag      -o pbr.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  texfetch.frag -o texfetch.spv
-    glslangValidator -V --target-env vulkan1.3 -S comp  outp.comp     -o outp.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  image-sample-2d.frag   -o image-sample-2d.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  image-cube.frag        -o image-cube.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  image-array.frag       -o image-array.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  image-volume.frag      -o image-volume.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  image-shadow.frag      -o image-shadow.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  image-gather.frag      -o image-gather.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  image-multisample.frag -o image-multisample.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  image-uint.frag        -o image-uint.spv
-    glslangValidator -V --target-env vulkan1.3 -S frag  image-bindless.frag    -o image-bindless.spv
-    glslangValidator -V --target-env vulkan1.3 -S comp  image-storage.comp     -o image-storage.spv
-    glslangValidator -V --target-env vulkan1.3 -S comp  bitvec.comp   -o bitvec.spv
-    glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
-    glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
+    swc run -f <repository>/tools/std/prism/shaders/compile-shader.swgs -bc release --run-arg reduce.comp --run-arg reduce.spv
+
+`image-sample-2d.frag` is the exception: it writes ten outputs and the compiler accepts eight, so
+its module cannot be compiled again from the source as it is. The `faults` modules keep their debug
+information: add `--run-arg debug` for them.
 
 The `image-*` fixtures exercise image instructions with small integer texels so the expected values
 are exact. [Image instruction tests](../../cases/functional/softgpu/spirv.image.swg)

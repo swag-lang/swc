@@ -445,17 +445,6 @@ def run_vault_integration(compiler, bin_root, options, environment):
         return result
 
 
-def prepare_scope_command(command):
-    if '--workspace' in command:
-        workspace = Path(command[command.index('--workspace') + 1])
-        module = (command[command.index('--workspace-module') + 1]
-                  if '--workspace-module' in command else None)
-        if workspace.name == 'apps' and module in (None, 'swagscope'):
-            from scope_shaderc import link_options
-            return [*command, *link_options(workspace.parent, sys.platform == 'win32')]
-    return command
-
-
 def execute(stages, environment, *, keep_going=False):
     passed = set()
     first_failure = 0
@@ -466,8 +455,7 @@ def execute(stages, environment, *, keep_going=False):
             if not keep_going:
                 return first_failure
             continue
-        command = prepare_scope_command(stage.command)
-        result = subprocess.run(command, env=environment, check=False)
+        result = subprocess.run(stage.command, env=environment, check=False)
         stage_failure = result.returncode if result.returncode >= 0 else 128 - result.returncode
         if stage_failure:
             first_failure = first_failure or stage_failure

@@ -130,7 +130,7 @@ impl ThemeBackgroundCache
         }
 
         .directBytes += html.count
-        let result = ThemeBackground{picture: sharedMarkup(html), simplified: hasPictureEffects(fill.source)}
+        let result = ThemeBackground{picture: sharedMarkup(html), simplified: images.simplified or hasPictureEffects(fill.source)}
         .entries.add(ThemeBackgroundEntry{placeholder: key, fill: result})
         return result
     }

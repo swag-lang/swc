@@ -13,7 +13,7 @@ The importer reads the model hierarchy, with the pivots, offsets, extra rotation
 orders of its transforms; polygon meshes with normals, tangents, colors and up to eight texture
 coordinate sets; Lambert, Phong and common physically based materials; textures embedded in the
 file or stored next to it; skins with up to sixteen joints per vertex; blend shapes, with their
-shapes in between; cameras; and point, directional and spot lights. A mesh without normals takes
+shapes in between; cameras; and point, directional, spot and area lights. A mesh without normals takes
 those of its smoothing groups or smooth edges. Of the levels of detail of a group, those the file
 shows stay visible, or the first one.
 
@@ -22,9 +22,16 @@ around it. Each animation stack becomes one clip that blends its layers by their
 sampled where they are not straight and repeated outside their keys as the file says. The curves of
 visibility, materials, lights and cameras animate the converted values of the scene, such as the
 roughness a highlight becomes. NURBS surfaces become polygons, by the steps the file gives, with
-coordinates along both directions; their trims, skins and blend shapes are left out. Area lights,
-whose size no file states, and patches are left out. Line geometry becomes lines of the mesh, and
-[[Prism.Scene.skippedPrimitives]] counts the NURBS curves left out.
+coordinates along both directions; their trims, skins and blend shapes are left out. Line geometry
+becomes lines of the mesh, and [[Prism.Scene.skippedPrimitives]] counts the NURBS curves left out.
+
+No file states the size of an area light: its face, or the diameter of its sphere, is one unit of
+the file, multiplied by the scale of its model. It lights a far surface in front of it like a point
+light of the same intensity.
+
+[[Prism.Scene.ignoredExtensions]] names what the scene cannot hold: volume lights, patches, the
+textures laid over a first one, and those that feed a property no texture of a scene stands for,
+such as `FBX ReflectionColor map`.
 
 The scene is converted to meters and to a right-handed space with Y up by a root node, present
 when the file uses another unit or other axes.

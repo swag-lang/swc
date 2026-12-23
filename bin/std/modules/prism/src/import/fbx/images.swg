@@ -142,9 +142,9 @@ impl ImageStore
     }
 
     // Returns one texture with the roughness of `roughness` in green and the metalness of
-    // `metalness` in blue. Either can be `Missing`; a channel without an image reads one. The
-    // roughness is one minus the image when it holds a glossiness.
-    mtd loadMetallicRoughness(metalness, roughness: u32, isGlossiness: bool)->PackedTexture
+    // `metalness` in blue. Either can be `Missing`; a channel without an image reads one. `curve`
+    // gives the roughness from the values of its image.
+    mtd loadMetallicRoughness(metalness, roughness: u32, curve: ScalarCurve)->PackedTexture
     {
         let metalSource = .sourceOf(metalness)
         let roughSource = .sourceOf(roughness)
@@ -153,10 +153,9 @@ impl ImageStore
             return {}
         }
 
-        let use    = isGlossiness ? "gloss" : "rough"
-        let key    = Format.toString("metal % % %", metalSource.key(), use, roughSource.key())
+        let key    = Format.toString("metal % % % % %", metalSource.key(), curve.offset, curve.scale, curve.exponent, roughSource.key())
         let found  = .packed.tryFind(key)
-        var result = found ? found.value : .pack(metalSource, roughSource, isGlossiness)
+        var result = found ? found.value : .pack(metalSource, roughSource, curve)
         if not found
         {
             .packed.add(key, result)
@@ -384,7 +383,7 @@ impl ImageStore
     }
 
     // Packs two gray images in the channels glTF reads, at the size of the larger one.
-    private mtd pack(metalSource, roughSource: ImageSource, isGlossiness: bool)->PackedTexture
+    private mtd pack(metalSource, roughSource: ImageSource, curve: ScalarCurve)->PackedTexture
     {
         func load(store: *ImageStore, source: ImageSource)->Pixel.Image
         {
@@ -397,16 +396,9 @@ impl ImageStore
             return #move content.image
         }
 
-        let metal  = load(me, metalSource)
-        let rough  = load(me, roughSource)
-        var levels = ScalarSource{image: ref rough, channel: .Red}
-        if isGlossiness
-        {
-            levels.offset = 1
-            levels.scale  = -1
-        }
-
-        var image = packMetallicRoughness({image: ref metal, channel: .Red}, levels, .decodeOptions())
+        let metal = load(me, metalSource)
+        let rough = load(me, roughSource)
+        var image = packMetallicRoughness({image: ref metal, channel: .Red}, {ref rough, .Red, curve}, .decodeOptions())
         return {image: .addDerived(#move image), hasMetalness: metal.isValid(), hasRoughness: rough.isValid()}
     }
 
@@ -445,8 +437,7 @@ impl ImageStore
 //
 // The file places the image over the surface: translated, turned and scaled in bottom-origin
 // coordinates. Reading a texel applies the inverse, here in Prism's top-origin coordinates. That turns
-// before it scales, the reverse of [[Prism.TextureTransform]]: with a scale that is not uniform, only
-// quarter turns have an equivalent, and another turn is ignored.
+// before it scales, the reverse of [[Prism.TextureTransform]], so an uneven scale adds a skew.
 private func placement(graph: *const ObjectGraph, texture: u32)->TextureTransform
 {
     let offset = graph.vectorProperty(texture, "Translation")
@@ -456,21 +447,14 @@ private func placement(graph: *const ObjectGraph, texture: u32)->TextureTransfor
         return {}
     }
 
-    let stated   = graph.vectorProperty(texture, "Rotation").z
-    let isSquare = Math.round(stated / 90) * 90 == stated
-    let degrees  = scale.x == scale.y or isSquare ? stated : 0_f32
-    let sine     = Math.sin(Math.toRadians(degrees))
-    let cosine   = Math.cos(Math.toRadians(degrees))
+    // The usual quarter turns stay exact.
+    let degrees  = graph.vectorProperty(texture, "Rotation").z
+    let isSquare = Math.round(degrees / 90) * 90 == degrees
+    let turn     = Math.toRadians(degrees)
+    let sine     = isSquare ? Math.round(Math.sin(turn)) : Math.sin(turn)
+    let cosine   = isSquare ? Math.round(Math.cos(turn)) : Math.cos(turn)
     let top      = 1 - offset.y
-    var result: #returntype
-    result.rotation = Angle.fromDegrees(-degrees)
-    result.scale    = {1 / scale.x, 1 / scale.y}
-    if isSquare and Math.abs(sine) > 0.5
-    {
-        // An odd quarter turn exchanges the axes the scale applies to.
-        result.scale = {1 / scale.y, 1 / scale.x}
-    }
-
+    var result   = TextureTransform.ofAxes(cosine / scale.x, -sine / scale.x, sine / scale.y, cosine / scale.y)
     result.offset = {(sine * top - cosine * offset.x) / scale.x,
                      1 - (sine * offset.x + cosine * top) / scale.y}
     return result

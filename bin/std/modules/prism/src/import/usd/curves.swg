@@ -182,8 +182,9 @@ private impl CurveSet
     mtd const controlPoints(prim: *const Prim, path: string, points: [..] const Vector3, code: f64)->Array!{Vector3} fail
     {
         var result: #returntype
-        let value    = prim.property("tangents")?.valueAt(code)
-        let tangents = value != null and elementLayout(value.type).count == 3 ? value.floats() : Array!{f32}{}
+        let property = prim.property("tangents")
+        let value    = property?.valueAt(code)
+        let tangents = value != null and elementLayout(value.type).count == 3 ? property!.floatsAt(code) : Array!{f32}{}
         if tangents.count != points.count * 3
         {
             fail invalidError("USD curves % have % tangents for % points", path, tangents.count / 3, points.count)
@@ -500,6 +501,7 @@ private struct CurveMesh
     texCoords: Array!{Array!{f32}}     // Two numbers or more per sample, or empty.
     texWidths: Array!{u64}
     hasBack:   bool     // Whether ribbons need triangles seen from behind.
+    keepsEnds: bool     // Whether tubes are closed even where they start or end in a point.
 }
 
 private impl CurveMesh
@@ -682,7 +684,7 @@ private impl CurveMesh
             let ring   = end == 0 ? base : base + (count - 1) * sides
             let sample = end == 0 ? first : first + count - 1
             let normal = frames[sample - first].tangent * (end == 0 ? -1_f32 : 1_f32)
-            if .radii[sample] == 0
+            if .radii[sample] == 0 and not .keepsEnds
             {
                 continue
             }
@@ -732,6 +734,33 @@ private impl CurveMesh
     }
 }
 
+// Returns the radius that `widths` give each of the samples.
+private func radiiOf(samples: *const CurveSamples, widths: Primvar, stride: u64)->Array!{f32}
+{
+    var result: #returntype
+    let values = samples.evaluate(widths)
+    for sample in samples.points.rowCount()
+    {
+        result.add(Math.abs(values[sample * widths.width]) * 0.5 * cast(f32, stride))
+    }
+
+    return result
+}
+
+// Returns the direction that `normals` give each of the samples.
+private func sidesOf(samples: *const CurveSamples, normals: Primvar)->Array!{Vector3}
+{
+    var result: #returntype
+    let values = samples.evaluate(normals)
+    for sample in samples.points.rowCount()
+    {
+        let at = sample * normals.width
+        result.add({values[at], values[at + 1], values[at + 2]})
+    }
+
+    return result
+}
+
 private func checkSamples(positions: [..] const Vector3, path: string) fail
 {
     for position, sample in positions where not position.isFinite()
@@ -769,7 +798,8 @@ impl SceneReader
     // The tubes get coarser as the curves are more numerous. Past what the coarsest ones allow, as
     // for hair, one curve out of several is drawn, wider in proportion so that it covers as much.
     //
-    // `clip` receives the weights of the targets of curves whose points are animated.
+    // `clip` receives the weights of the targets of curves whose shape is animated: their points,
+    // tangents, widths or normals.
     mtd readCurves(prim: u32, clip: *AnimationSampler)->Array!{Primitive} fail
     {
         var result: #returntype
@@ -798,8 +828,21 @@ impl SceneReader
         let bound   = try .materials.materialFor(prim)
         let owners  = curves.isHermite ? curves.varyingCount : points.count
         let domain  = PrimvarDomain{curves.counts.count, owners, curves.varyingCount, curves.varyingCount}
-        let widths  = builder.pointValues(element, "widths", 1, domain)
-        let normals = builder.pointValues(element, "normals", 3, domain)
+        let widths  = builder.pointValuesAt(element, "widths", 1, domain, code)
+        let normals = builder.pointValuesAt(element, "normals", 3, domain, code)
+
+        // The attributes that shape the curves besides their points.
+        var shaping: Array!{*const Property}
+        shaping.add(builder.pointInputs(prim, "widths").toSlice())
+        if normals.isPresent()
+        {
+            shaping.add(builder.pointInputs(prim, "normals").toSlice())
+        }
+
+        if let tangents = element.property("tangents") where curves.isHermite
+        {
+            shaping.add(tangents)
+        }
 
         // Choose the detail that fits the share of this prim.
         const Details: [6] CurveDetail = [{8, 8}, {6, 6}, {4, 5}, {3, 4}, {2, 3}, {1, 3}]
@@ -845,10 +888,12 @@ impl SceneReader
 
         if widths.isPresent()
         {
-            let values = samples.evaluate(widths)
-            for sample in count
+            mesh.radii = radiiOf(ref samples, widths, stride)
+
+            // The triangles stay the same while the widths change.
+            for property in builder.pointInputs(prim, "widths")
             {
-                mesh.radii.add(Math.abs(values[sample * widths.width]) * 0.5 * cast(f32, stride))
+                mesh.keepsEnds = mesh.keepsEnds or property.varies()
             }
         }
         else
@@ -865,13 +910,7 @@ impl SceneReader
 
         if normals.isPresent()
         {
-            let values = samples.evaluate(normals)
-            for sample in count
-            {
-                let at = sample * normals.width
-                mesh.normals.add({values[at], values[at + 1], values[at + 2]})
-            }
-
+            mesh.normals = sidesOf(ref samples, normals)
             let isDoubleSided = bound.material == NoMaterial ? element.numberAt("doubleSided", code, 0) != 0 : builder.scene.materials[bound.material].doubleSided
             mesh.hasBack = not isDoubleSided
         }
@@ -914,7 +953,7 @@ impl SceneReader
         }
 
         // Build the same triangles around the points of each frame.
-        var frames = try readFramesOf(builder, prim, owned.toSlice(), mesh.primitive.positions.count)
+        var frames = try readFramesOf(builder, prim, owned.toSlice(), mesh.primitive.positions.count, shaping)
         for ref offsets, index in frames.offsets
         {
             for ref offset, point in offsets
@@ -922,15 +961,20 @@ impl SceneReader
                 deref offset += owned[point]
             }
 
+            let time = frames.codes[index]
             if curves.isHermite
             {
-                deref offsets = try curves.controlPoints(element, path, offsets.toSlice(), frames.codes[index])
+                deref offsets = try curves.controlPoints(element, path, offsets.toSlice(), time)
             }
 
+            let wide   = builder.pointValuesAt(element, "widths", 1, domain, time)
+            let turned = builder.pointValuesAt(element, "normals", 3, domain, time)
+
             var moved = CurveMesh{positions: samples.points.applyVectors(offsets.toSlice()),
-                                  radii: mesh.radii,
-                                  normals: mesh.normals,
-                                  hasBack: mesh.hasBack}
+                                  radii: wide.isPresent() ? radiiOf(ref samples, wide, stride) : mesh.radii,
+                                  normals: not mesh.normals.isEmpty() and turned.isPresent() ? sidesOf(ref samples, turned) : mesh.normals,
+                                  hasBack: mesh.hasBack,
+                                  keepsEnds: mesh.keepsEnds}
             try checkSamples(moved.positions.toSlice(), path)
             try moved.addLines(samples, detail.sides)
             let built = ref mesh.primitive

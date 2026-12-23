@@ -13,10 +13,10 @@ struct Texts
     ui_TrackId:                    string = "TID %"
     ui_Overview:                   string = "Overview"
     ui_Elapsed:                    string = "Elapsed Time"
-    hint_Hold: string = "hold"     // What to do with Space before the wheel or a drag.
-    hint_Zoom: string = "wheel to zoom"     // What the wheel does while Space is held.
-    hint_Pan: string = "drag to pan"     // What a drag does while Space is held.
-    hint_Apply: string = "apply"     // What Enter does in a field.
+    hint_Hold:                     string = "hold"              // What to do with Space before the wheel or a drag.
+    hint_Zoom:                     string = "wheel to zoom"     // What the wheel does while Space is held.
+    hint_Pan:                      string = "drag to pan"       // What a drag does while Space is held.
+    hint_Apply:                    string = "apply"             // What Enter does in a field.
     ui_TrackCount:                 string = "% tracks"
     ui_VisibleTracks:              string = "% of % tracks"
     ui_Tracks:                     string = "Tracks"
@@ -77,8 +77,8 @@ struct Texts
     desc_Range:                    string = "Show an interval measured from the beginning of the trace."
     desc_Measure:                  string = "Display how much time elapsed between two points on the ruler."
     desc_ClearMeasurement:         string = "Remove the measured interval from the timeline."
-    args_Select:                   string = "--track <zero-based track index> --event <zero-based event index> [--reveal=true|false] [--frame=true|false]"
-    args_Range:                    string = "--start-us <elapsed microseconds> --end-us <elapsed microseconds>"
+    args_Select:                   string = "track: <zero-based track index> event: <zero-based event index> [reveal: true|false] [frame: true|false]"
+    args_Range:                    string = "startUs: <elapsed microseconds> endUs: <elapsed microseconds>"
     ui_Analyze:                    string = "Analyze"
     ui_AnalysisEvent:              string = "Event"
     ui_AnalysisTrack:              string = "Track"
@@ -100,7 +100,7 @@ struct Texts
     desc_CloseAnalysis:            string = "Close the analysis of the measured range."
     desc_InspectAnalysis:          string = "Read the interval, included tracks, and totals by event and track."
     desc_SortAnalysis:             string = "Order the measured range results by a column."
-    args_AnalysisSort:             string = "--column <0 event, 1 track, 2 occurrences, 3 inclusive, 4 self> [--descending=true|false]"
+    args_AnalysisSort:             string = "column: <0 event, 1 track, 2 occurrences, 3 inclusive, 4 self> [descending: true|false]"
     err_AnalysisSort:              string = "The sort column must be between 0 and 4."
     err_Range:                     string = "The start and end must define a positive range within the trace."
     err_Invalid:                   string = "Swag Scope could not read this performance trace."
@@ -130,15 +130,15 @@ struct Texts
     desc_InspectFlows:             string = "List recorded links to and from the selected event."
     cmd_FollowFlow:                string = "Follow Trace Dependency"
     desc_FollowFlow:               string = "Go to a linked event at the current zoom."
-    args_FollowFlow:               string = "--link <link index from scope.trace.getDependencies>"
+    args_FollowFlow:               string = "link: <link index from scope.trace.getDependencies>"
     err_FollowFlow:                string = "Specify a link from the selected event with a recorded endpoint."
     cmd_PreviousSlice:             string = "Previous Event on Track"
     desc_PreviousSlice:            string = "Inspect the earlier event on this track at the current zoom."
     cmd_NextSlice:                 string = "Next Event on Track"
     desc_NextSlice:                string = "Inspect the following event on this track at the current zoom."
-    args_OccurrencePredicates:     string = "For example, --min-duration-us=500 --argument-key=asset --argument-value=wood. Use --max-duration-us to set an upper bound."
-    args_OccurrenceFilters:        string = "[--selected-tracks=true/false] [--measured-range=true/false] [--min-duration-us <microseconds>] [--max-duration-us <microseconds>] [--argument-key <exact key>] [--argument-value <substring>] [--replace-predicates=true/false]"
-    args_OccurrenceSort:           string = "--column <0 event, 1 track, 2 start, 3 duration> [--descending=true/false]"
+    args_OccurrencePredicates:     string = "For example, minDurationUs: 500 argumentKey: asset argumentValue: wood. Use maxDurationUs: to set an upper bound."
+    args_OccurrenceFilters:        string = "[selectedTracks: true/false] [measuredRange: true/false] [minDurationUs: <microseconds>] [maxDurationUs: <microseconds>] [argumentKey: <exact key>] [argumentValue: <substring>] [replacePredicates: true/false]"
+    args_OccurrenceSort:           string = "column: <0 event, 1 track, 2 start, 3 duration> [descending: true/false]"
     err_OccurrenceSort:            string = "The sort column must be between 0 and 3."
     err_OccurrenceFilters:         string = "Use nonnegative duration bounds, and provide an argument key when matching a value."
     ui_FindTracks:                 string = "Filter by track, process, or ID"
@@ -162,9 +162,9 @@ struct Texts
     cmd_InspectTrackLayout:        string = "Read Trace Track Layout"
     desc_InspectTrackLayout:       string = "Read the visible tracks, their groups, and their pinned or folded state."
     err_SetGroupCollapsed:         string = "Provide a group with a heading and its collapsed state."
-    args_SetGroupCollapsed:        string = "--group <zero-based group index> --collapsed <true or false>"
-    args_FilterTracks:             string = "--query <track, process, or ID substring; empty to clear>"
-    args_SelectTrack:              string = "--track <zero-based visible track index in the trace>"
+    args_SetGroupCollapsed:        string = "group: <zero-based group index> collapsed: <true or false>"
+    args_FilterTracks:             string = "query: <track, process, or ID substring; empty to clear>"
+    args_SelectTrack:              string = "track: <zero-based visible track index in the trace>"
     ui_OverBudget:                 string = "Over budget only"
     ui_BudgetUnit:                 string = "Budget (ms)"
     ui_FrameBudget:                string = "Enter a frame budget in milliseconds."
@@ -199,7 +199,7 @@ struct Texts
     desc_SetFrameBudget:           string = "Set a millisecond threshold and optionally list only the frames that exceed it."
     cmd_InspectFrameAnalysis:      string = "Read Frame Analysis"
     desc_InspectFrameAnalysis:     string = "Read frame periods, span durations, available GPU timings, and the budget summary."
-    args_SetFrameBudget:           string = "[--budget-ms <positive milliseconds>] [--over-budget=true/false]"
+    args_SetFrameBudget:           string = "[budgetMs: <positive milliseconds>] [overBudget: true/false]"
     err_FrameBudget:               string = "The frame budget must be a positive number of milliseconds."
     ui_CounterSeries:              string = "Counter"
     ui_CounterGap:                 string = "No sample"
@@ -208,7 +208,7 @@ struct Texts
     desc_ListCounters:             string = "Read the recorded counter tracks, field names, units, and interpolation."
     cmd_InspectCounter:            string = "Read Counter Range"
     desc_InspectCounter:           string = "Count the samples of a counter and read its recorded minimum and maximum in an interval."
-    args_InspectCounter:           string = "--track <zero-based counter track index> [--start-us <elapsed microseconds> --end-us <elapsed microseconds>] Defaults to the measurement or visible interval."
+    args_InspectCounter:           string = "track: <zero-based counter track index> [startUs: <elapsed microseconds> endUs: <elapsed microseconds>] Defaults to the measurement or visible interval."
     err_CounterTrack:              string = "Provide the index of a counter track."
 }
 

@@ -37,7 +37,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     let hill  = expect WorldPack.open(writeWorldPack(ref files, "hill.swagpack", 1536, 100).toString())
     let coast = expect WorldPack.open(writeWorldPack(ref files, "coast.swagpack", 1536, 220).toString())
 
-    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false, memoryBudget: Budget, renderMemoryReserve: 4 * MiB})
+    let device = openTestDevice({validation: true, shaderFallbacks: false, memoryBudget: Budget, renderMemoryReserve: 4 * MiB})
     defer closeTestDevice(device)
     let gpu: IDevice = device
     let front        = expect gpu.createTarget({width: 64, height: 64})
@@ -337,7 +337,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     let second = expect WorldPack.open(writeWorldPack(ref files, "tower.swagpack", 1536, 100).toString())
     let third  = expect WorldPack.open(writeWorldPack(ref files, "shore.swagpack", 1536, 220).toString())
 
-    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false, memoryBudget: Budget, renderMemoryReserve: 4 * MiB})
+    let device = openTestDevice({validation: true, shaderFallbacks: false, memoryBudget: Budget, renderMemoryReserve: 4 * MiB})
     defer closeTestDevice(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 32, height: 32})

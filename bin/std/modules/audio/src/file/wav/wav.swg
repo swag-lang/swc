@@ -38,6 +38,7 @@ enum ChunkID: u32
     SND_WAV_FOURCC_PEAK = SND_WAV_FOURCC_MARKER('P'_u32, 'E'_u32, 'A'_u32, 'K'_u32)
     SND_WAV_FOURCC_cue  = SND_WAV_FOURCC_MARKER('c'_u32, 'u'_u32, 'e'_u32, ' '_u32)
     SND_WAV_FOURCC_LIST = SND_WAV_FOURCC_MARKER('L'_u32, 'I'_u32, 'S'_u32, 'T'_u32)
+    SND_WAV_FOURCC_list = SND_WAV_FOURCC_MARKER('l'_u32, 'i'_u32, 's'_u32, 't'_u32)
     SND_WAV_FOURCC_slnt = SND_WAV_FOURCC_MARKER('s'_u32, 'l'_u32, 'n'_u32, 't'_u32)
     SND_WAV_FOURCC_wavl = SND_WAV_FOURCC_MARKER('w'_u32, 'a'_u32, 'v'_u32, 'l'_u32)
     SND_WAV_FOURCC_INFO = SND_WAV_FOURCC_MARKER('I'_u32, 'N'_u32, 'F'_u32, 'O'_u32)
@@ -637,6 +638,11 @@ internal func readLayout(stream: *File.FileStream)->Layout fail
 
         case .SND_WAV_FOURCC_cue, .SND_WAV_FOURCC_smpl, .SND_WAV_FOURCC_LIST:
             result.markerChunks.add({header.chunkID, payloadOffset, chunkSize})
+
+        case .SND_WAV_FOURCC_list:
+
+            // Some recorders write the name of the list in small letters.
+            result.markerChunks.add({.SND_WAV_FOURCC_LIST, payloadOffset, chunkSize})
 
         case .SND_WAV_FOURCC_bext:
             if result.bextOffset

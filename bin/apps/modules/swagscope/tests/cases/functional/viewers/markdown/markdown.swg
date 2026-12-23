@@ -150,7 +150,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
     Swag.require(firstOptions.toolTip == "Options")
     Swag.require(firstZoom.toolTip == MarkdownText.texts().ui_ZoomMenu)
     Swag.require(MarkdownText.g_ViewerSettings.widthIndex == 0 and MarkdownText.g_ViewerSettings.themeIndex == 5)
-    firstZoom.sendCommandEvent(MarkdownText.ConfigureReading, ["--width=Fluid", "--theme", "GitHub", "--zoom", "120"])
+    firstZoom.sendCommandEvent(MarkdownText.ConfigureReading, ["width: Fluid", "theme:", "GitHub", "zoom:", "120"])
     Swag.require(MarkdownText.g_ViewerSettings.widthIndex == 3 and
                  MarkdownText.g_ViewerSettings.themeIndex == 1 and
                  firstZoom.zoomPercent == 120)

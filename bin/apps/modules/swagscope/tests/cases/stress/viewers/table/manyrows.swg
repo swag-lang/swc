@@ -220,7 +220,7 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     // The export streams those rows from the file, in the order shown.
     let written = Testing.tempFilePath("scope-table-large-export-", ".csv")
     defer discard catch File.delete(written)
-    view.sendCommandEvent("scope.table.exportRows", ["--path", written.toString()])
+    view.sendCommandEvent("scope.table.exportRows", ["path:", written.toString()])
     completeViewerBackgroundLoad(ref host, ref view.exportLoad)
     let kept = expect Table.parseDocument(expect File.readAllText(written), ',')
     Swag.require(kept.rowCount() == 1_001 and
@@ -229,7 +229,7 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
 
     // A stopped export leaves nothing at its destination.
     expect File.delete(written)
-    view.sendCommandEvent("scope.table.exportRows", ["--path", written.toString()])
+    view.sendCommandEvent("scope.table.exportRows", ["path:", written.toString()])
     view.sendCommandEvent("scope.table.stopExport")
     let stopped = view.exportLoad.task.isCancelled()
     view.exportLoad.task.wait()

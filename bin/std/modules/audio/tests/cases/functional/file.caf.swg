@@ -218,6 +218,25 @@ private func loadCaf(bytes: *const Array!{u8}, preloadData = true)->SoundFile fa
         requireSame(cafPackets(ref source, format, cookie.toSlice(), 0, 0), ref source, 0, source.sampleFrameCount())
     }
 
+    for isBoxed in [false, true]
+    {
+        // The last block is shorter than the ones that the description states.
+        let source = expect SoundFile.load(audioGetTestFixturePath("flac-stereo-44100.flac"))
+        let stored = expect File.readAllBytes(source.path)
+        var cookie: Array!{u8}
+        if isBoxed
+        {
+            cookie.add([0_u8, 0, 0, 50, 'd'_u8, 'f'_u8, 'L'_u8, 'a'_u8, 0, 0, 0, 0])
+        }
+
+        cookie.add([0x80_u8, 0, 0, 34])
+        cookie.add(stored.toSlice()[8 until 8 + 34])
+        let frames = cast(u32, (expect source.packet(0)).sampleFrameCount)
+        Swag.require(source.packetCount() > 1 and source.packets.back().sampleFrameCount < frames)
+        let format = CafFormat{rate: 44_100, format: "flac", framesPerPacket: frames}
+        requireSame(cafPackets(ref source, format, cookie.toSlice(), 0, 0), ref source, 0, source.sampleFrameCount())
+    }
+
     let ima       = expect audioOpenPackets("imaqt-stereo.packets", .AdpcmImaQt, 44_100, 2)
     let imaFormat = CafFormat{rate: 44_100, format: "ima4", bytesPerPacket: 68, framesPerPacket: 64}
     requireSame(cafPackets(ref ima, imaFormat, [], 0, 0), ref ima, 0, ima.sampleFrameCount())
@@ -225,6 +244,33 @@ private func loadCaf(bytes: *const Array!{u8}, preloadData = true)->SoundFile fa
     let layered       = expect SoundFile.load(audioGetTestFixturePath("eac3-7.1-48000.eac3"))
     let layeredFormat = CafFormat{format: "ec-3", framesPerPacket: 1536, channels: 8}
     requireSame(cafPackets(ref layered, layeredFormat, [], 0, 0), ref layered, 0, layered.sampleFrameCount())
+}
+
+// The channels of an Opus sound without places are mono streams that the packets hold one after another.
+#test
+{
+    const Frequencies: [4] f64 = [300, 440, 660, 1000]
+    let path  = audioGetTestFixturePath("opus-4.0-48000.caf")
+    let sound = expect SoundFile.load(path)
+    Swag.require(sound.sampleEncoding() == .Opus and
+                 sound.numChannels() == 4 and
+                 sound.sampleFrameCount() == 9_000)
+    let samples = expect audioDecodeSoundPcm16(ref sound)
+    for channel in 4
+    {
+        audioRequireTone(samples.toSlice(), 1000, 4, channel, Frequencies[channel], 0.1 * cast(f64, channel + 1))
+    }
+
+    // Packets of another layout are refused when the file opens, and a damaged one when it plays.
+    defer discard catch File.delete(audioRunTempPath("caf", "caf"))
+    var bytes = expect File.readAllBytes(path)
+    let start = (expect sound.packet(0)).sourceOffset
+    let later = (expect sound.packet(5)).sourceOffset
+    bytes[later] = 0x40
+    let damaged = expect loadCaf(ref bytes)
+    requireError(try audioDecodeSoundPcm16(ref damaged), Errors.InvalidFormatError, "Opus packet has an invalid stream size")
+    bytes[start + 1] += 1
+    requireError(try loadCaf(ref bytes), Errors.UnsupportedFormatError, "Core Audio Opus channel layout is not supported")
 }
 
 // A packet table that ends early, sizes past the file, and codecs without a decoder are refused or cut.

@@ -108,7 +108,7 @@ impl IPictureParser for Vc1Parser
         }
     }
 
-    mtd impl acceptPicture(_: *const PictureHeader) fail { .isAccepted = true }
+    mtd impl acceptPicture() { .isAccepted = true }
 
     mtd impl restart()
     {

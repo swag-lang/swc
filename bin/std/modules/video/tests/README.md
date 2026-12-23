@@ -799,6 +799,16 @@ new third-party content.
 - SHA-256: `c0f84c38da71f22199cc783aa3195ab05f701dc05f89646b723b7b5a9d67763a`
 - License: same as this repository and `ffmpeg-h264-baseline.mp4`.
 
+`ffmpeg-vp8-webvtt.webm` carries three WebVTT cues, two of them with a name and one with settings,
+which WebM stores in front of the text. `generated-vp8-webvtt.mkv` holds the same pictures and cues with
+the `S_TEXT/WEBVTT` codec of Matroska, which FFmpeg does not write: the names and settings lie in block
+additions beside the text. A script rewrote the EBML elements of FFmpeg's file.
+
+- Pictures: FFmpeg 6.1.1 `-f lavfi -i testsrc2=s=32x32:r=10:d=2 -c:v libvpx -b:v 20k -c:s copy -bitexact`.
+- `ffmpeg-vp8-webvtt.webm`: 3,330 bytes, SHA-256 `6e36cad7fd9ddc9edd45441c914c0243559f7eae119a7538df0cafc9be6c7c2b`.
+- `generated-vp8-webvtt.mkv`: 3,106 bytes, SHA-256 `bf018cf26392df03e4ef051782c389f5c0661edabb01441c71e89747c5bf1db0`.
+- License: same as this repository.
+
 `ffmpeg-h264-two-aac.mkv` stream-copies `ffmpeg-h264-baseline.mp4` and the AAC-LC track of
 `glint-aac-mjpeg.mp4` through FFmpeg 9.0.1. The sound stream is mapped twice, with the first copy
 marked as the default track, so one small file exercises Matroska AVC blocks, AAC packet indexing,
@@ -3571,6 +3581,18 @@ the same license as this repository.
 | `ffmpeg-ts-two-programs.ts` | 13,160 | `94f7e215a95c1f0f3d64b01929540fa524059d1d789e60fa35e8794dc1da739a` |
 | `ffmpeg-ts-two-programs.sha256` | 320 | `3cf479e4c0c608f931b3b8c5457e511cc11555b81b1d45ca5fdd98a8a4c16c9a` |
 
+`ffmpeg-ts-hevc-main10.ts` holds the pictures of `ffmpeg-hevc-annexb-main10.hevc`, for a test that joins
+two recordings of different sizes:
+
+```sh
+ffmpeg -fflags +genpts -r 25 -i ffmpeg-hevc-annexb-main10.hevc -c copy \
+  -bsf:v setts=pts=N*3600:dts=N*3600:time_base=1/90000 -f mpegts ffmpeg-ts-hevc-main10.ts
+```
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-ts-hevc-main10.ts` | 6,956 | `ac3bb14d90641220e4a29678d92d7d854a2594d7dba4afb74f2d6e79c8f980e1` |
+
 `ffmpeg-ts-avc-latm.ts` carries its AAC sound in LATM elements, one out of twenty of which states the
 configuration. FFmpeg 6.1.1 generated it:
 
@@ -3745,6 +3767,7 @@ last in their rows.
 | `generated-pgs.mkv` | Six display sets of 320x200 beside `testsrc2` | 7,854 | `e2003cf0de3b49da41ef455f8ad1398bd2ddbd2e27cd0378f5740dc28971f231` |
 | `generated-ts-pgs.m2ts` | The same sets, copied with `-mpegts_m2ts_mode 1 -f mpegts` | 24,576 | `55a15b88af9ca77b5a6d6d3b330e67e970c914c2f49868b4b39f3d20a752e99f` |
 | `fate-vobsub-zlib.mkv` | `sub/vobsub.idx` from 183 s for 7.2 s, its packets compressed | 8,386 | `402c8d7f565c16bd3c3cda5661c6701004a5b8ca64a7418163ba754060f11d53` |
+| `fate-vobsub.mp4` | The same track, copied with its pictures (`-map 0 -c copy -bitexact`) | 17,506 | `91c5cec36356fc3ac02bc92f9e8218861a29b90a45b9a138a3d99c72a4c2c209` |
 | `fate-dvb-subtitles.mkv` | `sub/dvbsubtest_filter.ts`: its subtitles up to 17.6 s | 6,953 | `71bf64d16a63a6c4852b92c1f2035f5e8e6939f105c25052b52ba2f7f5d83136` |
 | `fate-ts-dvb-subtitles.ts` | The same subtitles in a transport stream | 24,628 | `303f744ce8bdc9ca02a2fbe7e0e227455527e7543a56809c498ca26a3d33c3b6` |
 | `generated-dvb-subtitles.mkv` | Six pages with regions of 2, 4 and 8 bits | 8,630 | `5cfc63c43191bbb8a9438283f2de3448b1eb57a56da9bba2b7d8d40a2d0d28c4` |
@@ -4116,6 +4139,9 @@ ffmpeg -i eac3-7.1-48000.eac3 -c copy -bitexact -f mpegts ffmpeg-ts-eac3-7.1.ts
   `09a7873e3fced4548e7f79e8483c9af8c980eaea74e4ae0e6d3b19aa6a07e4c5`.
 - `audio-only-alac.mov`: 14,827 bytes, SHA-256
   `c0ea199608bb510daa960344a848c08d26c9c177ecffb35926201d01e46ff011`.
+- `audio-only-alac-v2.mov`: the `.mov` file with its sound description rewritten in version 2 and its configuration alone in the
+  `wave` box, as Apple encoders write them, 14,847 bytes, SHA-256
+  `08c84110c358b7d40d5d005f56e84d903926274684ed845f37c21996e2b63647`.
 - `audio-only-alac.pcm`: 36,000 bytes, SHA-256
   `e8bd1fd0243f4c60e04233bb253f44bce1d297ba7ebbdcad7895b9f9c46814c5`.
 - `ffmpeg-ts-eac3-7.1.ts`: 7,896 bytes, SHA-256

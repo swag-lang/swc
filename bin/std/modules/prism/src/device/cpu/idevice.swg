@@ -378,9 +378,15 @@ impl IDevice for CpuDevice
         return {.Buffer, try .takeIndex(.Buffer, {source: .Buffer, id: buffer.id, offset: offset, size: size})}
     }
 
-    mtd impl createAccelerationStructureDescriptor(_: AccelerationStructureHandle)->Descriptor fail
+    mtd impl createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
     {
-        fail Swag.SystemError{"the CPU device has no ray queries"}
+        let owned = try .structure(structure)
+        if owned.level != .Top
+        {
+            fail Errors.BadParameterError{"rays trace top level acceleration structures only"}
+        }
+
+        return {.AccelerationStructure, try .takeIndex(.AccelerationStructure, {source: .AccelerationStructure, id: structure.id})}
     }
 
     mtd impl destroyDescriptor(descriptor: Descriptor)
@@ -397,14 +403,21 @@ impl IDevice for CpuDevice
         .tableFree[table].add(descriptor.index)
     }
 
-    mtd impl createAccelerationStructure(_: AccelerationStructureDesc)->AccelerationStructureHandle fail
+    mtd impl createAccelerationStructure(desc: AccelerationStructureDesc)->AccelerationStructureHandle fail => try .makeStructure(desc)
+
+    mtd impl destroyAccelerationStructure(structure: AccelerationStructureHandle)
     {
-        fail Swag.SystemError{"the CPU device has no ray queries"}
+        let owned = .structures.find(structure.id)
+        if owned
+        {
+            .structures.release(owned)
+        }
     }
 
-    mtd impl destroyAccelerationStructure(_: AccelerationStructureHandle) {}
-
-    mtd impl accelerationStructureAddress(_: AccelerationStructureHandle)->u64 => 0
+    mtd impl accelerationStructureAddress(structure: AccelerationStructureHandle)->u64
+    {
+        return .structures.find(structure.id) ? CpuStructureBase + structure.id * CpuStructureAlignment : 0
+    }
 
     mtd impl createQueryPool(count: u32)->QueryPoolHandle fail
     {
@@ -599,7 +612,7 @@ internal impl CpuDevice
             fail Errors.BadParameterError{"a buffer has no size"}
         }
 
-        if desc.usage.has(.AccelerationInput)
+        if desc.usage.has(.AccelerationInput) and not .caps.rayQuery
         {
             fail Swag.SystemError{"the CPU device has no ray queries"}
         }

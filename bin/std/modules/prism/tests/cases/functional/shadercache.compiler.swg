@@ -298,7 +298,7 @@ func loadAll(cache: *ShaderCache, sources: [..] const Vulkan.Shader.Source)->u64
         let local = Path.combine(directory, "first")
         let tiers: [2] Cook.Tier = [{path: local}, {path: shared, shared: true}]
         var first: ShaderCache
-        first.open({cook: {tiers: tiers}})
+        first.open({cook: {tiers: tiers, sharedTimeout: PatientTimeout}})
         discard expect first.load(source)
         Swag.require(first.stats().compiled == 1)
         toolchain = first.toolchain()
@@ -309,7 +309,7 @@ func loadAll(cache: *ShaderCache, sources: [..] const Vulkan.Shader.Source)->u64
         let local = Path.combine(directory, "second")
         let tiers:  [2] Cook.Tier = [{path: local}, {path: shared, shared: true}]
         var second: ShaderCache
-        second.open({cook: {tiers: tiers}})
+        second.open({cook: {tiers: tiers, sharedTimeout: PatientTimeout}})
         Swag.require(second.find(source).origin == .Found)
         Swag.require(second.stats().compiled == 0 and second.stats().cook.sharedHits == 1)
     }
@@ -320,7 +320,7 @@ func loadAll(cache: *ShaderCache, sources: [..] const Vulkan.Shader.Source)->u64
     let local = Path.combine(directory, "third")
     let tiers: [3] Cook.Tier = [{path: local}, {path: baked, access: .Read}, {path: shared, shared: true}]
     var third: ShaderCache
-    third.open({cook: {tiers: tiers}, compile: false})
+    third.open({cook: {tiers: tiers, sharedTimeout: PatientTimeout}, compile: false})
     Swag.require(not third.canCompile() and third.toolchain() == toolchain)
     let words = expect third.load(source)
     Swag.require(words[0] == Vulkan.Shader.SpirvMagic and third.stats().compiled == 0)

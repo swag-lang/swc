@@ -781,6 +781,9 @@ impl AvcStream
             if entry.startsSequence
             {
                 decoder.restart()
+
+                // The units that hold its sets can lie before pictures that were left out.
+                hasSets = not .annexSets.count
             }
 
             if not hasSets

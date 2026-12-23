@@ -1,5 +1,5 @@
 //! Format: MPEG-4 AAC Low Complexity and HE-AAC packet decoder component.
-//! Supported: 1024-sample AAC-LC access units, standard sample-rate indexes, channel configurations 1 through 6, long/short windows, TNS, intensity stereo, and perceptual noise substitution, with the spectral band replication and parametric stereo of HE-AAC. Data stream elements are skipped.
+//! Supported: 1024-sample AAC-LC access units, standard sample-rate indexes, channel configurations 1 through 7, 11, and 12, long/short windows, TNS, intensity stereo, and perceptual noise substitution, with the spectral band replication and parametric stereo of HE-AAC. Data stream elements are skipped.
 //! Not supported: Other AAC profiles, 960-sample frames, explicit sample rates, pulse data, gain control, core-coder dependencies, and extension flags.
 //! Role: This file owns AAC syntax, scale factors, spectral decoding, stereo tools, IMDCT, overlap, and PCM output.
 //
@@ -9,7 +9,7 @@ using Core, Core.Errors, Core.Math
 
 internal const FrameSamples = 1024
 private const MaxBands      = 8 * 52
-internal const MaxChannels  = 6
+internal const MaxChannels  = 8
 
 internal const MaxPacketBatchSize  = 512_u64
 internal const MaxPacketBatchLanes = 4_u64
@@ -917,6 +917,7 @@ internal struct AacCodec
     using base: Codec
 
     sampleRateIndex: s32
+    channelIndex:    u32     // Channel configuration of the stream.
     channels:        s32
     ics:             [MaxChannels] Ics
     books:           [MaxChannels, MaxBands] s32
@@ -1618,6 +1619,15 @@ internal impl AacCodec
             return destinationChannel
         }
 
+        // An access unit has the center, then the pairs from the front to the back, the single back channel,
+        // and the low frequency effects. WAVE puts the back before the sides.
+        const SixAndOne:   [7] s32 = [1, 2, 0, 6, 5, 3, 4]
+        const SevenAndOne: [8] s32 = [1, 2, 0, 7, 5, 6, 3, 4]
+        if .channels > 6
+        {
+            return .channels == 7 ? SixAndOne[destinationChannel] : SevenAndOne[destinationChannel]
+        }
+
         switch destinationChannel
         {
         case 0:
@@ -1930,7 +1940,8 @@ internal impl AacCodec
     mtd configureProbe(config: AudioConfig)
     {
         .sampleRateIndex = cast(s32, config.rateIndex)
-        .channels        = cast(s32, config.channelIndex)
+        .channelIndex    = config.channelIndex
+        .channels        = cast(s32, config.coreChannels())
         .isProbe         = true
         .enableReplication()
     }
@@ -1959,7 +1970,7 @@ internal impl AacCodec
         try source.readExact(bytes.toSlice())
         if isLatm
         {
-            let unit = try readLatmAccessUnit(bytes.toSlice(), cast(u32, .sampleRateIndex), cast(u32, .channels))
+            let unit = try readLatmAccessUnit(bytes.toSlice(), cast(u32, .sampleRateIndex), .channelIndex)
             try .parseRaw(unit.toSlice())
         }
         else
@@ -2102,8 +2113,8 @@ private func nextNoiseState(state: u32)->u32
 }
 
 // Applying a power of the linear xorshift transition jumps the same number of
-// samples as repeatedly generating noise. One access unit uses at most 6144.
-private const NoiseJumpBits = 13
+// samples as repeatedly generating noise. One access unit uses at most 8192.
+private const NoiseJumpBits = 14
 private alias NoiseJumpTable = [NoiseJumpBits, 32] u32
 #assert(1 << NoiseJumpBits > MaxChannels * FrameSamples)
 
@@ -2424,7 +2435,8 @@ impl IPacketCodec for AacCodec
         }
 
         .sampleRateIndex = cast(s32, audio.rateIndex)
-        .channels        = cast(s32, audio.channelIndex)
+        .channelIndex    = audio.channelIndex
+        .channels        = cast(s32, audio.coreChannels())
         .outputChannels  = cast(s32, channels)
         .isDownsampled   = not isDoubled
         .replications.clear()
@@ -2454,7 +2466,7 @@ impl IPacketCodec for AacCodec
         let output = cast([*] s16, destination)
         if .sourceEncoding == .AacLatm
         {
-            let unit = try readLatmAccessUnit(packet, cast(u32, .sampleRateIndex), cast(u32, .channels))
+            let unit = try readLatmAccessUnit(packet, cast(u32, .sampleRateIndex), .channelIndex)
             try .decodeRaw(unit.toSlice(), output)
         }
         else

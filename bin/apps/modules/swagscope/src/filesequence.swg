@@ -113,7 +113,7 @@ impl ViewerWindow
         {
             if source.listingMatchesRequest and not source.load.started
             {
-                result.files = source.visibleFiles.toSlice()
+                result.files = source.visibleFiles().toSlice()
             }
         }
         else if not .explorerFiles.isEmpty()
@@ -145,7 +145,7 @@ impl ViewerWindow
         let source = .workspace?.fileSequenceExplorer(me) orelse .explorer
         if source and source.listingMatchesRequest and not source.load.started
         {
-            result.files     = source.visibleFiles.toSlice()
+            result.files     = source.visibleFiles().toSlice()
             result.container = source
             result.displayed = source.memberPosition(.committedMember, .committedMemberRecord)
             result.cursor    = .pendingMember.isEmpty() ? result.displayed :

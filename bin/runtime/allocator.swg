@@ -93,12 +93,33 @@ const AllocatorLargeRoundMin = 64_u64 * 1024
 // The idle delay before a periodic purge may return unused pages and cached large blocks to the system.
 //
 // Idle pages and cached large blocks that stay unused this long go back to the system at a periodic purge
-// check reached by an allocator slow path. Nothing runs in the background: a program that stops allocating
-// keeps them until it allocates again, trims, or exits, and the delay does not follow the memory pressure the
-// host reports, which only a thread of its own could watch; a program that wants memory back on a schedule
-// calls 'trim'.
+// check reached by an allocator slow path. A scheduler worker that found no work for this long, or claimed no
+// page for a heap grown large, gives its whole heap up and runs the same purge, so what finished work left
+// goes back without another allocation. No other thread runs in the background: what a program frees while
+// its workers already sleep stays until it allocates or submits work again, trims, or exits. The delay does
+// not follow the memory pressure the host reports, which only a thread of its own could watch.
 const AllocatorPurgeDelayMs = 500_u64
+
+// Segments one purge visits at most, so that threads emptying pages meanwhile cannot keep it going.
+private const AllocatorIdleSegmentTurns = 1024_u32
 private var g_AllocatorPurgeDelayTicks: u64
+
+// Pages a thread that still runs short work must have claimed before its heap is worth giving up. Below it,
+// the thread keeps the few pages that work reuses.
+private const AllocatorRestPages = 64_u32
+
+// The purge delay in monotonic ticks.
+private func allocatorPurgeDelay()->u64
+{
+    var delay = atomicGet(ref g_AllocatorPurgeDelayTicks)
+    if delay == 0
+    {
+        delay = Swag.max(__hostMonotonicFrequency() * AllocatorPurgeDelayMs / 1000, 1)
+        discard Swag.atomicExchange(ref g_AllocatorPurgeDelayTicks, delay)
+    }
+
+    return delay
+}
 
 private const AllocatorInvalidFlsId = 0xFFFF_FFFF_u64
 private const AllocatorInvalidTlsId = Swag.U64.Max
@@ -230,7 +251,13 @@ struct AllocatorThreadHeap
 
     // Counts slow-path page refills, to read the clock for the idle purge only now and then.
     purgeCountdown: u32
-    classes:        [AllocatorClassCount] AllocatorThreadClass
+
+    // Pages taken since the heap exists, and the value and time of the last check that found it changed: they
+    // tell a heap still growing from one at rest.
+    claimedPages: u32
+    restPages:    u32
+    restSince:    u64
+    classes:      [AllocatorClassCount] AllocatorThreadClass
 
     // The thread's front of the block cache, in the order the blocks were freed. Only the owning
     // thread touches it: freed into by its frees, taken from by its requests, purged by its own
@@ -239,12 +266,82 @@ struct AllocatorThreadHeap
     front:      [AllocatorBlockFrontCount] AllocatorCachedBlock
 }
 
+// The pages of one size class that lost their owner, oldest first.
+//
+// A page that cannot serve an allocation goes to the end, so a claim that looks at a few pages finds
+// the others next time instead of walking the same full ones again.
+struct AllocatorAbandonedPages
+{
+    first: maybe *AllocatorPage
+    last:  maybe *AllocatorPage
+}
+
+// Abandoned pages one claim looks at before it takes a fresh page. A large structure built by a thread that
+// went away leaves thousands of full ones.
+const AllocatorAdoptionTries = 8_u32
+
 // One shard of the list of ordinary live headers, on a cache line of its own.
 #[Swag.Align(64)]
 struct AllocatorHeaderShard
 {
     mutex: MutexRW
     first: maybe *AllocatorHeader
+}
+
+impl AllocatorAbandonedPages
+{
+    mtd append(page: *AllocatorPage)
+    {
+        page.prevPage = null
+        page.nextPage = null
+        if .last
+        {
+            .last.nextPage = page
+        }
+        else
+        {
+            .first = page
+        }
+
+        .last = page
+    }
+
+    // Adds the chain of pages from `first` to `last`, or nothing when there is none.
+    mtd join(first, last: maybe *AllocatorPage)
+    {
+        if not first
+        {
+            return
+        }
+
+        if .last
+        {
+            .last.nextPage = first
+        }
+        else
+        {
+            .first = first
+        }
+
+        .last = last
+    }
+
+    mtd takeFirst()->maybe *AllocatorPage
+    {
+        let page = .first
+        if page
+        {
+            .first = page.nextPage
+            if not .first
+            {
+                .last = null
+            }
+
+            page.nextPage = null
+        }
+
+        return page
+    }
 }
 
 // Fiber-local storage gives both real per-thread isolation and a destructor that runs on a thread
@@ -279,7 +376,8 @@ struct Allocator
 
     firstSegment:   maybe *AllocatorSegment
     firstHeap:      maybe *AllocatorThreadHeap
-    firstAbandoned: maybe *AllocatorPage
+    abandoned:      [AllocatorClassCount] AllocatorAbandonedPages
+    abandonedCount: u64
 
     // Every live header belongs to one list so bulk release can discover it. Only tracked blocks
     // enter firstAlloc and supply detailed leak reports; ordinary headers enter the shard their
@@ -845,8 +943,11 @@ impl Allocator
         }
 
         .purgeFront(heap, Swag.U64.Max)
-        .segmentMutex.lock()
 
+        // Releasing pages costs system calls, so only the lists are changed under the segment mutex,
+        // which every thread claiming a page needs.
+        var left:  [AllocatorClassCount] AllocatorAbandonedPages
+        var count: u64
         for i in AllocatorClassCount
         {
             let cls = ref heap.classes[i]
@@ -864,11 +965,10 @@ impl Allocator
                     }
                     else
                     {
-                        scan.ownerHeap  = null
-                        scan.state      = .Abandoned
-                        scan.prevPage   = null
-                        scan.nextPage   = .firstAbandoned
-                        .firstAbandoned = scan
+                        scan.ownerHeap = null
+                        scan.state     = .Abandoned
+                        left[i].append(scan)
+                        count += 1
                     }
 
                     scan = next
@@ -882,10 +982,96 @@ impl Allocator
             cls.spare = null
         }
 
+        .segmentMutex.lock()
+        for i in AllocatorClassCount
+        {
+            .abandoned[i].join(left[i].first, left[i].last)
+        }
+
+        atomicAddU64(ref .abandonedCount, count)
         .unlinkHeap(heap)
         .segmentMutex.unlock()
 
         .osFree(heap, #sizeof(AllocatorThreadHeap), #sizeof(AllocatorThreadHeap))
+    }
+
+    // Releases the abandoned pages whose last block was freed.
+    //
+    // The pages leave the lists while they are read, so no other thread adopts one meanwhile and the
+    // segment mutex is never held through a system call.
+    mtd collectAbandoned()
+    {
+        if atomicGet(ref .abandonedCount) == 0
+        {
+            return
+        }
+
+        .segmentMutex.lock()
+        var taken = .abandoned
+        for ref list in .abandoned
+        {
+            deref list = {}
+        }
+
+        discard Swag.atomicExchange(ref .abandonedCount, 0)
+        .segmentMutex.unlock()
+
+        var left:  [AllocatorClassCount] AllocatorAbandonedPages
+        var count: u64
+        for i in AllocatorClassCount
+        {
+            var scan = taken[i].first
+            while scan
+            {
+                let next = scan.nextPage
+                scan.collectRemote()
+                if scan.used == 0
+                {
+                    allocatorSegmentOf(scan).releasePage(scan)
+                }
+                else
+                {
+                    left[i].append(scan)
+                    count += 1
+                }
+
+                scan = next
+            }
+        }
+
+        .segmentMutex.lock()
+        for i in AllocatorClassCount
+        {
+            .abandoned[i].join(left[i].first, left[i].last)
+        }
+
+        atomicAddU64(ref .abandonedCount, count)
+        .segmentMutex.unlock()
+    }
+
+    // Decommits every idle page, one segment at a time so that a thread claiming a page waits for one segment
+    // at most.
+    private mtd decommitIdle()
+    {
+        var turns = 0_u32
+        while allocatorIdleBytes() != 0 and turns < AllocatorIdleSegmentTurns
+        {
+            .segmentMutex.lock()
+            var segment: maybe *AllocatorSegment = .firstSegment
+            while segment and (atomicGet(ref segment.idleMask) & ~atomicGet(ref segment.pageMask)) == 0
+            {
+                segment = segment.nextSegment
+            }
+
+            segment?.decommitIdlePages()
+            .segmentMutex.unlock()
+            if not segment
+            {
+                return
+            }
+
+            turns += 1
+        }
     }
 
     // Unlinks a heap from the allocator's list. The caller holds the segment mutex.
@@ -990,36 +1176,31 @@ impl Allocator
         let blockSize = cast(u32, classSize(classIndex))
         let unitShift = classUnitShift(classIndex)
 
+        heap.claimedPages += 1
         .segmentMutex.lock()
         defer .segmentMutex.unlock()
 
-        var prev: maybe *AllocatorPage
-        var scan: maybe *AllocatorPage = .firstAbandoned
-        while scan
+        let orphans = ref .abandoned[classIndex]
+        for AllocatorAdoptionTries
         {
-            let next = scan.nextPage
-            if scan.classIndex == classIndex
+            let page = orphans.takeFirst()
+            if not page
             {
-                if not prev
-                {
-                    .firstAbandoned = next
-                }
-                else
-                {
-                    prev.nextPage = next
-                }
-
-                scan.prevPage  = null
-                scan.nextPage  = null
-                scan.state     = .Owned
-                scan.ownerHeap = heap
-                scan.collectRemote()
-                .linkPage(heap, scan)
-                return scan
+                break
             }
 
-            prev = scan
-            scan = next
+            page.collectRemote()
+            if not page.hasRoom()
+            {
+                orphans.append(page)
+                continue
+            }
+
+            atomicSubU64(ref .abandonedCount, 1)
+            page.state     = .Owned
+            page.ownerHeap = heap
+            .linkPage(heap, page)
+            return page
         }
 
         var segment: maybe *AllocatorSegment = .firstSegment
@@ -1141,12 +1322,7 @@ impl Allocator
     // read per check while idle memory exists, and nothing otherwise.
     mtd maybePurge()
     {
-        var delay = atomicGet(ref g_AllocatorPurgeDelayTicks)
-        if delay == 0
-        {
-            delay = Swag.max(__hostMonotonicFrequency() * AllocatorPurgeDelayMs / 1000, 1)
-            discard Swag.atomicExchange(ref g_AllocatorPurgeDelayTicks, delay)
-        }
+        let delay = allocatorPurgeDelay()
 
         // An armed deadline is the common case while idle memory exists; only arming it reads the
         // counters other threads keep writing.
@@ -1156,6 +1332,7 @@ impl Allocator
         {
             if allocatorIdleBytes() != 0 or
                atomicGet(ref .cachedBlockCount) != 0 or
+               atomicGet(ref .abandonedCount) != 0 or
                (own and own.frontCount != 0)
             {
                 discard Swag.atomicCompareExchange(ref .purgeDeadline, 0, __hostMonotonicTicks() + delay)
@@ -1176,16 +1353,15 @@ impl Allocator
             .purgeFront(own, now - delay)
         }
 
-        .segmentMutex.lock()
-        var segment: maybe *AllocatorSegment = .firstSegment
-        while segment
-        {
-            segment.decommitIdlePages()
-            segment = segment.nextSegment
-        }
+        .purgeShared(now, delay)
+    }
 
-        .segmentMutex.unlock()
-
+    // Gives back the memory no thread owns: abandoned pages freed since, idle pages, and the cached large
+    // blocks freed longer ago than 'delay'.
+    mtd purgeShared(now, delay: u64)
+    {
+        .collectAbandoned()
+        .decommitIdle()
         if not .diagnosticMode()
         {
             .mutex.lock()
@@ -1253,8 +1429,8 @@ impl Allocator
         }
 
         // A thread can retire with every block on one of its pages still live. Such a page remains
-        // useful to this heap for later remote frees, but adopting it does not satisfy the current
-        // allocation. Keep looking until an abandoned or fresh page can actually provide a block.
+        // adoptable once one of them is freed. The commit of an adopted page can still be refused, so
+        // keep looking until an abandoned or fresh page can actually provide a block.
         while true
         {
             let page = .acquirePageForClass(heap, classIndex)
@@ -2605,34 +2781,8 @@ impl Allocator
             }
         }
 
+        .collectAbandoned()
         .segmentMutex.lock()
-
-        var prevAbandoned: maybe *AllocatorPage
-        var abandoned:     maybe *AllocatorPage = .firstAbandoned
-        while abandoned
-        {
-            let next = abandoned.nextPage
-            abandoned.collectRemote()
-            if abandoned.used == 0
-            {
-                if not prevAbandoned
-                {
-                    .firstAbandoned = next
-                }
-                else
-                {
-                    prevAbandoned.nextPage = next
-                }
-
-                allocatorSegmentOf(abandoned).releasePage(abandoned)
-            }
-            else
-            {
-                prevAbandoned = abandoned
-            }
-
-            abandoned = next
-        }
 
         // Emptied pages may have stayed committed as idle pages, in segments that still carry
         // live ones too.
@@ -2737,7 +2887,12 @@ impl Allocator
         }
 
         .firstSegment   = null
-        .firstAbandoned = null
+        .abandonedCount = 0
+        for ref list in .abandoned
+        {
+            deref list = {}
+        }
+
         .segmentMutex.unlock()
 
         #static if AllocatorHasDiagnostics
@@ -2997,6 +3152,46 @@ impl IAllocator for Allocator
         let locked = .lockDiagnostic()
         defer .unlockDiagnostic(locked)
         .assertIsAllocated(request.address, request.callerLoc)
+    }
+
+    // Gives the calling thread's heap up when the thread is idle, or when the heap is large and claimed no page
+    // for the purge delay.
+    //
+    // A pool worker is woken for microseconds by every repaint, so the time since its last unit says nothing
+    // about the memory an earlier one left on it. Live blocks stay valid: their pages become adoptable, and any
+    // later purge releases the ones emptied since.
+    mtd impl restThread(idle: bool)->bool
+    {
+        let heap = .ownThreadHeap()
+        if not heap
+        {
+            return true
+        }
+
+        let now = __hostMonotonicTicks()
+        if not idle
+        {
+            if heap.claimedPages < AllocatorRestPages
+            {
+                return false
+            }
+
+            if heap.claimedPages != heap.restPages
+            {
+                heap.restPages = heap.claimedPages
+                heap.restSince = now
+                return false
+            }
+
+            if now - heap.restSince < allocatorPurgeDelay()
+            {
+                return false
+            }
+        }
+
+        releaseAllocatorThreadCache()
+        .purgeShared(now, allocatorPurgeDelay())
+        return true
     }
 }
 

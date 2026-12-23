@@ -838,7 +838,7 @@ impl Panel
                      {
                          for index in RowWidthCount
                          {
-                             rows.addChoice(rowWidthName(index), index == view.rowWidthIndex, func|view, index|() { view.sendCommandEvent(ConfigureReading, [rowWidthOption(index).toString()]) })
+                             rows.addChoice(rowWidthName(index), index == view.rowWidthIndex, func|view, index|() { view.sendCommand!{HexOptions}(ConfigureReading, {rowWidth: ByteRows[index]}) })
                          }
                      },
                      icon: .theme().icon(.FitWidth, themeRowIconSize(.themeMetrics())))
@@ -849,7 +849,7 @@ impl Panel
                      {
                          for index in 4_u32
                          {
-                             widths.addChoice(valueWidthName(index), index == view.valueWidthIndex, func|view, index|() { view.sendCommandEvent(ConfigureReading, [valueWidthOption(index).toString()]) })
+                             widths.addChoice(valueWidthName(index), index == view.valueWidthIndex, func|view, index|() { view.sendCommand!{HexOptions}(ConfigureReading, {valueWidth: ValueWidths[index]}) })
                          }
                      },
                      icon: .theme().icon(.ActualSize, themeRowIconSize(.themeMetrics())))
@@ -860,7 +860,7 @@ impl Panel
                      {
                          for index in view.formatCount()
                          {
-                             formats.addChoice(formatName(index), index == view.formatIndex, func|view, index|() { view.sendCommandEvent(ConfigureReading, [numberFormatOption(index).toString()]) })
+                             formats.addChoice(formatName(index), index == view.formatIndex, func|view, index|() { view.sendCommand!{HexOptions}(ConfigureReading, {format: Formats[index]}) })
                          }
                      },
                      icon: .theme().icon(.FileCode, themeRowIconSize(.themeMetrics())))
@@ -869,8 +869,8 @@ impl Panel
                      .bigEndian ? strings.ui_EndianBig : strings.ui_EndianLittle,
                      func|view = me|(orders)
                      {
-                         orders.addChoice(texts().ui_EndianLittle, not view.bigEndian, func|view|() { view.sendCommandEvent(ConfigureReading, ["--bigEndian=false"]) })
-                         orders.addChoice(texts().ui_EndianBig, view.bigEndian, func|view|() { view.sendCommandEvent(ConfigureReading, ["--bigEndian=true"]) })
+                         orders.addChoice(texts().ui_EndianLittle, not view.bigEndian, func|view|() { view.sendCommand!{HexOptions}(ConfigureReading, {bigEndian: false}) })
+                         orders.addChoice(texts().ui_EndianBig, view.bigEndian, func|view|() { view.sendCommand!{HexOptions}(ConfigureReading, {bigEndian: true}) })
                      },
                      icon: .theme().icon(.Sort, themeRowIconSize(.themeMetrics())))
     }
@@ -973,10 +973,8 @@ impl Panel
     // Selects the bytes of the structure behind tab `index`, the caret on its first byte.
     mtd selectStructure(index: u64)
     {
-        let tab    = ref .structure.tabs[index]
-        let offset = Format.toString("--offset=%", tab.offset)
-        let length = Format.toString("--length=%", tab.length)
-        .grid.sendCommandEvent(Action.GoTo, [offset.toString(), length.toString(), "--select"])
+        let tab = ref .structure.tabs[index]
+        .grid.sendCommand!{OffsetCommandOptions}(Action.GoTo, {offset: tab.offset, length: tab.length, select: true})
     }
 
     // Shows what the caret stands on: the floating inspector, the tab of its structure, and the

@@ -29,7 +29,7 @@ using Core, Pixel
 // [[Gui.Lens.NameResolution]] reads it. The words that follow are its argument tokens; for a command
 // that declares its options they may be written `name:value`, as bare values, as a bool name or with
 // a shortened option name, as [[Gui.Lens.ArgumentResolution]] reads them, and the line spells them
-// as `--name=value`. Tokens are split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
+// as `name: value`. Tokens are split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
 // the route MCP uses. The lens shows the command, its argument help and the examples of the
 // window, and `>` alone lists the command lines run last. A line that runs lists in faint type the
 // options it can still be given, such as `[column:u32] [descending]`. From a search, `Tab` writes
@@ -114,9 +114,9 @@ struct View
     hotPicture:        PictureHit
     segment:           u64     // Segment the keys chose in the chosen row of an inline section, by index into its entries.
     inlineChoices:     Array!{InlineChoice}
-    aboutTitleWidth:   f32             // Widest title among the rows that can show a description.
-    escapeWidth:       f32             // Width of the key that closes the lens, or zero until it is measured again.
-    foundCommand:      bool            // Whether the help page on screen is that of the one command a search found.
+    aboutTitleWidth:   f32      // Widest title among the rows that can show a description.
+    escapeWidth:       f32      // Width of the key that closes the lens, or zero until it is measured again.
+    foundCommand:      bool     // Whether the help page on screen is that of the one command a search found.
 }
 
 internal struct InlineChoice
@@ -842,7 +842,7 @@ impl View
     {
         .updateBackdrop()
         .returnFocus = .focusedWindow()
-        .escapeWidth  = 0
+        .escapeWidth = 0
         .input.setPlaceholder(strings().lens_Placeholder)
         .input.style.setFont(.theme().createDefaultFontFamily(.themeMetrics().lens_InputFontSize))
         .labelPaging()
@@ -971,7 +971,7 @@ impl View
             {
                 let title = strings().shortcuts_Open
                 let found = match(.results.folded, title)
-                if found.matched
+                if found.matched and found.score >= ClearMatchScore
                 {
                     let section    = .results.addSection(strings().lens_Application)
                     with let entry = section.addEntry(title, found)
@@ -1690,7 +1690,7 @@ private impl View
                 y += height
                 if not entry.about.isEmpty() and not entry.paint and not .isConsoleRow(entry)
                 {
-                    .aboutTitleWidth = Math.max(.aboutTitleWidth, Painter.measureString(entry.title, .entryTitleFont(entry)).width)
+                    .aboutTitleWidth = Math.max(.aboutTitleWidth, Painter.measureStringSnapped(entry.title, .entryTitleFont(entry), deviceScale: .deviceScale()))
                 }
             }
 
@@ -2291,7 +2291,10 @@ private impl View
     }
 
     // Reports whether `entry` is a row of the console, which leads with its command.
-    mtd isConsoleRow(entry: *const Entry)->bool => .results.prefix == .Action and not entry.paint and entry.lead.isEmpty() and entry.argument == .None
+    mtd isConsoleRow(entry: *const Entry)->bool => .results.prefix == .Action and
+                                                   not entry.paint and
+                                                   entry.lead.isEmpty() and
+                                                   entry.argument == .None
 
     // Returns the height of the row of `entry` in `section`.
     mtd entryHeight(section: *Section, entry: *const Entry)->f32
@@ -2321,6 +2324,7 @@ private impl View
     {
         let metrics = .themeMetrics()
         let font    = .argumentFont()
+        let scale   = .deviceScale()
         let width   = .body().width - 2 * metrics.lens_TextInset
         var names:  f32
         var values: f32
@@ -2328,12 +2332,12 @@ private impl View
         {
             if entry.argument == .Value
             {
-                values = Math.max(values, Painter.measureString(entry.title, font).width)
+                values = Math.max(values, Painter.measureStringSnapped(entry.title, font, deviceScale: scale))
                 continue
             }
 
-            names  = Math.max(names, Painter.measureString(entry.title, font).width)
-            values = Math.max(values, Painter.measureString(entry.detail, font).width)
+            names  = Math.max(names, Painter.measureStringSnapped(entry.title, font, deviceScale: scale))
+            values = Math.max(values, Painter.measureStringSnapped(entry.detail, font, deviceScale: scale))
         }
 
         let value = Math.min(Math.ceil(names), width * 0.35) + metrics.hintLine_GroupGap
@@ -2375,13 +2379,13 @@ private impl View
         let room    = columns.about - columns.value - metrics.hintLine_GroupGap
         if entry.argument == .Value
         {
-            discard paintTextLine(painter, left + columns.value, centerY, entry.title, mono, colors.text, room)
+            discard paintTextLine(painter, left + columns.value, centerY, entry.title, mono, colors.text, room, .deviceScale())
             return
         }
 
         let given = entry.argument == .Given
-        discard paintTextLine(painter, left, centerY, entry.title, mono, colors.arc, columns.value - metrics.hintLine_GroupGap)
-        discard paintTextLine(painter, left + columns.value, centerY, entry.detail, mono, given ? colors.text : colors.faintText, room)
+        discard paintTextLine(painter, left, centerY, entry.title, mono, colors.arc, columns.value - metrics.hintLine_GroupGap, .deviceScale())
+        discard paintTextLine(painter, left + columns.value, centerY, entry.detail, mono, given ? colors.text : colors.faintText, room, .deviceScale())
         for line, index in .argumentAbout(section, entry)
         {
             discard paintTextLine(painter, left + columns.about, centerY + cast(f32, index) * note.lineHeight, line, note.font, colors.softText)
@@ -2494,19 +2498,19 @@ private impl View
 
         painter.drawString(left, top, family, quiet, colors.faintText)
         painter.drawString(ownX, top, own, strong, ink)
-        painter.drawString(givenX, top, fitText(given, quiet, Math.max(trailing - givenX, 0)), quiet, ink)
+        painter.drawString(givenX, top, Painter.elideString(given, quiet, Math.max(trailing - givenX, 0), .deviceScale()), quiet, ink)
         painter.popClippingRect()
         if not entry.signature.isEmpty()
         {
             let start = givenX + Painter.measureString(given, quiet).width + metrics.hintLine_KeyGap
             if start < trailing
             {
-                let signature = fitText(entry.signature, quiet, trailing - start)
+                let signature = Painter.elideString(entry.signature, quiet, trailing - start, .deviceScale())
                 painter.drawString(start, top, signature, quiet, entry.disabled and (entry.declined or not section.page) ? colors.faintText : colors.arc)
             }
         }
 
-        discard paintTextLine(painter, left, rect.vertCenter() + half, about, small, reason.isEmpty() ? colors.softText : colors.caution, right - left)
+        discard paintTextLine(painter, left, rect.vertCenter() + half, about, small, reason.isEmpty() ? colors.softText : colors.caution, right - left, .deviceScale())
     }
 
     mtd paintSectionRow(painter: *Painter, rect: Math.Rectangle, section: *Section)
@@ -2531,7 +2535,7 @@ private impl View
         {
             // The console sets its groups apart by color: its rows are all text of the same kind.
             let font = .theme().createDefaultFont(metrics.sectionLabel_FontSize + 1, .SemiBold)
-            discard paintTextLine(painter, band.x, band.vertCenter(), label, font, .themeColors().arc, band.width)
+            discard paintTextLine(painter, band.x, band.vertCenter(), label, font, .themeColors().arc, band.width, .deviceScale())
             return
         }
 
@@ -2614,7 +2618,7 @@ private impl View
 
             let font   = .theme().createDefaultFont(metrics.defaultFontSize - 1)
             let x      = combo.position.right() + metrics.iconText_Margin
-            let fitted = fitText(entry.title, font, rect.right() - metrics.lens_TextInset - x)
+            let fitted = Painter.elideString(entry.title, font, rect.right() - metrics.lens_TextInset - x, .deviceScale())
             discard paintTextLine(painter, x, rect.vertCenter(), fitted, font, .themeColors().softText)
             return
         }
@@ -2651,10 +2655,11 @@ private impl View
     }
 
     // Returns what a row of the console says under its command: what it is for, or the title the
-    // command has elsewhere when it says nothing more. A line with its arguments stands alone.
+    // command has elsewhere when it says nothing more. A line with its arguments stands alone,
+    // unless the query found it by that title, which then says why the row is there.
     //
     // A command that cannot run says why instead.
-    mtd rowNote(entry: *const Entry)->String
+    internal mtd rowNote(entry: *const Entry)->String
     {
         let reason = refusal(entry)
         if not reason.isEmpty()
@@ -2662,15 +2667,33 @@ private impl View
             return reason
         }
 
-        let titled = entry.about.isEmpty() and entry.arguments.isEmpty() and not .consoleTitle(entry).isEmpty()
-        return titled ? entry.title : entry.about
+        let command = .consoleTitle(entry)
+        if not entry.about.isEmpty() or command.isEmpty()
+        {
+            return entry.about
+        }
+
+        if entry.arguments.isEmpty()
+        {
+            return entry.title
+        }
+
+        let title = match(.results.folded, entry.title)
+        let named = match(.results.folded, command)
+        let found = not .results.query.isEmpty() and
+                    title.score >= ClearMatchScore and
+                    named.score < ClearMatchScore
+        return found ? entry.title : String{}
     }
 
     // Opens the help page of the command a search of the console found, when it found only one: its
     // page says everything its row would, and its arguments with it.
     mtd openSoleCommand()
     {
-        if .results.prefix != .Action or .results.query.isEmpty() or .results.pending or .showsCommandLine()
+        if .results.prefix != .Action or
+           .results.query.isEmpty() or
+           .results.pending or
+           .showsCommandLine()
         {
             return
         }
@@ -2703,7 +2726,7 @@ private impl View
         // The page keeps the keys and the state its row showed: a command may name them only there.
         with ref .results.sections[0]!.entries[0]
         {
-            .defaultKey          = row.defaultKey
+            .defaultKey = row.defaultKey
             .alternateDefaultKey = row.alternateDefaultKey
             if .shortcut.isEmpty()
             {
@@ -2722,7 +2745,7 @@ private impl View
 
     // Spreads the choices drawn as one control over rows in the console, one command to a row.
     //
-    // Only the choices the query answers stay, unless it answers none and named their section.
+    // Only the choices the query clearly answers stay, or all of them when it names their section.
     mtd spreadConsoleChoices()
     {
         for section in .results.sections where section!.inline
@@ -2761,7 +2784,12 @@ private impl View
 
             if answers == 0
             {
-                continue
+                // Letters scattered in a title the console does not show would explain nothing.
+                let label = match(.results.folded, section.label)
+                if .results.query.isEmpty() or (label.matched and label.score >= ClearMatchScore)
+                {
+                    continue
+                }
             }
 
             var index = section.entries.count
@@ -2845,12 +2873,12 @@ private impl View
                 painter.pushClippingRect(Math.Rectangle{column, rect.y, width, rect.height})
                 if entry.pathDetail
                 {
-                    let path = Painter.elideStringMiddle(entry.detail, font, width)
+                    let path = Painter.elideStringMiddle(entry.detail, font, width, .deviceScale())
                     discard paintTextLine(painter, column, centerY, path, font, colors.faintText)
                 }
                 else
                 {
-                    discard paintTextLine(painter, column, centerY, entry.detail, font, colors.faintText, width)
+                    discard paintTextLine(painter, column, centerY, entry.detail, font, colors.faintText, width, .deviceScale())
                 }
 
                 painter.popClippingRect()
@@ -2883,18 +2911,21 @@ private impl View
             var spanTextBytes = original.count
             var fitted:  String
             var matches: Match
-            if entry.pathDetail and Painter.measureString(original, font).width > titleRoom
+
+            // Measured as the words are drawn, each letter snapped to the pixels of the screen.
+            let scale = .deviceScale()
+            if entry.pathDetail and Painter.measureStringSnapped(original, font, deviceScale: scale) > titleRoom
             {
-                fitted        = Painter.elideStringMiddle(original, font, titleRoom)
+                fitted        = Painter.elideStringMiddle(original, font, titleRoom, scale)
                 title         = fitted
                 matches       = match(.results.folded, title)
                 spans         = matches.spans.toSlice()
                 matchedBytes  = title.count
                 spanTextBytes = title.count
             }
-            else if showAbout and .aboutTitleWidth > titleRoom
+            else
             {
-                fitted = fitText(original, font, titleRoom)
+                fitted = Painter.elideString(original, font, titleRoom, scale)
                 title  = fitted.toString()
                 if title != original
                 {
@@ -2904,8 +2935,6 @@ private impl View
 
             for span in spans where span.start < matchedBytes and span.count <= spanTextBytes - span.start
             {
-                // Measured as the words are drawn, each letter snapped to the pixels of the screen.
-                let scale  = .deviceScale()
                 let before = Painter.measureStringSnapped(title[until span.start], font, deviceScale: scale)
                 let after  = Painter.measureStringSnapped(title[until Math.min(span.start + span.count, matchedBytes)], font, deviceScale: scale)
                 painter.fillRect(Math.Rectangle{titleLeft + before, top, after - before, font.height}, mark)
@@ -2918,7 +2947,7 @@ private impl View
 
         if showAbout
         {
-            let fitted = fitText(entry.about, small, aboutRoom)
+            let fitted = Painter.elideString(entry.about, small, aboutRoom, .deviceScale())
             discard paintTextLine(painter, aboutLeft, centerY, fitted, small, colors.faintText)
         }
     }
@@ -3108,37 +3137,6 @@ private func wrapText(text: string, font: *Font, width: f32)->Array!{string}
     return result
 }
 
-// Returns `text` cut short, and ended by an ellipsis, so that it fits in `width` set in `font`.
-private func fitText(text: string, font: *Font, width: f32)->String
-{
-    var result = String.from(text)
-    if Painter.measureString(text, font).width <= width
-    {
-        return result
-    }
-
-    var count = text.count
-    while count > 0
-    {
-        count -= 1
-
-        // Cut between whole characters.
-        if (text[count] & 0xC0) == 0x80
-        {
-            continue
-        }
-
-        var candidate = String.from(Swag.makeString(text.buffer, count))
-        candidate.append("…")
-        if Painter.measureString(candidate.toString(), font).width <= width
-        {
-            return candidate
-        }
-    }
-
-    return String{}
-}
-
 private const LensCloseKey = "Esc"
 
 // How many commands chosen last the lens offers at rest.
@@ -3297,7 +3295,8 @@ private impl View
                     }
                 }
 
-                if section.ranked and not entry.disabled
+                // The console names commands: one it cannot run now is still the one that was named.
+                if section.ranked and (not entry.disabled or .results.prefix == .Action)
                 {
                     bestAll = Math.max(bestAll, entry.score)
                 }

@@ -55,6 +55,9 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     let c   = rec[9]
     switch cast(GlslOp, rec[2])
     {
+    case GlslOp.InterpolateAtCentroid, GlslOp.InterpolateAtSample, GlslOp.InterpolateAtOffset:
+        m.interpolate(mod, lane, rec)
+
     case GlslOp.Round:
         for i in n
         {
@@ -290,14 +293,15 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
 
     case GlslOp.Modf:
 
-        // The whole part goes through the pointer, the fraction is the result.
+        // The whole part goes through the pointer, the fraction is the result. Both have the sign of
+        // the operand, even when they are zero.
         let tmp  = m.tmp.storage()
         let tmpf = asF32(tmp)
         for i in n
         {
             let whole = Math.trunc(f[a + i])
             tmpf[i]  = whole
-            f[d + i] = f[a + i] - whole
+            f[d + i] = cast #bit (f32, (cast #bit (u32, f[a + i] - whole) & 0x7FFF_FFFF) | (mem[a + i] & 0x8000_0000))
         }
 
         m.storeValue(mod, lane, mem[b], mem[b + 1], n, NoValue, 0, tmp)
@@ -336,7 +340,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         {
             let whole = Math.trunc(f[a + i])
             f[d + n / 2 + i] = whole
-            f[d + i]         = f[a + i] - whole
+            f[d + i]         = cast #bit (f32, (cast #bit (u32, f[a + i] - whole) & 0x7FFF_FFFF) | (mem[a + i] & 0x8000_0000))
         }
 
     case GlslOp.FrexpStruct:

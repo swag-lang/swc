@@ -198,6 +198,7 @@ private struct ChapterOptions
     #[CommandLine.ArgParams(help: "Number of the chapter, from 1.")]
     chapter: u64
 }
+
 private struct EditionOptions
 {
     #[CommandLine.ArgParams(help: "Number of the edition, from 1.")]
@@ -283,7 +284,7 @@ impl Panel
     mtd goToNamedChapter(arguments: [..] const string)
     {
         var options: ChapterOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if options.chapter
         {
             .goToChapter(options.chapter - 1)
@@ -293,7 +294,7 @@ impl Panel
     mtd selectNamedEdition(arguments: [..] const string)
     {
         var options: EditionOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if options.edition
         {
             .selectEdition(options.edition - 1)
@@ -313,7 +314,7 @@ impl Panel
                                    func|view = me|(args) { view.goToNamedChapter(args) },
                                    disabled: not ready,
                                    list: false,
-                                   argumentHelp: "Use --chapter with a one-based chapter number of the selected edition.",
+                                   argumentHelp: "Use chapter: with a one-based chapter number of the selected edition.",
                                    argumentType: ChapterOptions)
         entries.addArgumentCommand(FilmCommands.Edition,
                                    local.ui_OptionEdition,
@@ -321,7 +322,7 @@ impl Panel
                                    func|view = me|(args) { view.selectNamedEdition(args) },
                                    disabled: not ready or editions < 2,
                                    list: false,
-                                   argumentHelp: "Use --edition with a one-based edition number.",
+                                   argumentHelp: "Use edition: with a one-based edition number.",
                                    argumentType: EditionOptions)
 
         // At rest the lens offers the list only for a film that has one.
@@ -382,7 +383,7 @@ impl Panel
                              {
                                  editions.addChoice(ChapterMarks.editionTitle(index),
                                                     index == view.chapters.edition,
-                                                    func|view, index|() { view.sendCommandEvent(FilmCommands.Edition, [Format.toString("--edition=%", index + 1).toString()]) })
+                                                    func|view, index|() { view.sendCommand!{EditionOptions}(FilmCommands.Edition, {edition: index + 1}) })
                              }
                          },
                          .theme().icon(.Rows, icon))
@@ -403,7 +404,7 @@ impl Panel
                            index == current,
                            func|view = me, index|()
                            {
-                               view.sendCommandEvent(FilmCommands.Chapter, [Format.toString("--chapter=%", index + 1).toString()])
+                               view.sendCommand!{ChapterOptions}(FilmCommands.Chapter, {chapter: index + 1})
                            },
                            reading: Viewer.timeText(chapter.startSeconds))
         }

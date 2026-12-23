@@ -224,6 +224,9 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(not window.isExploring())
     Swag.require(not explorer.address.isVisible() and window.searchGroup.parent == window.searchBar)
     window.closeFile()
+
+    // The folder comes back once the work of the viewer has ended.
+    Swag.drainWork()
     host.pump()
     Swag.require(explorer.isLocallyVisible() and explorer.selected == selected and explorer.mode == .Details)
     Swag.require(explorer.filter.text() == ".txt")

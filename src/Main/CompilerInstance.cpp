@@ -305,6 +305,12 @@ namespace
     {
         // Not supported by the mimalloc-backed host allocator.
     }
+
+    bool runtimeAllocatorRestThread(const CompilerInstance*, bool)
+    {
+        // The host allocator returns the memory of its idle threads by itself.
+        return true;
+    }
 }
 
 CompilerInstance::CompilerInstance(const Global& global, const CommandLine& cmdLine) :
@@ -679,14 +685,15 @@ void CompilerInstance::setupRuntimeCompiler()
     // producing a null dispatch in a later module. A shared static itable never dangles, and the
     // callbacks never read the interface object, which names the instance that set it up.
     // Slot order after the typeinfo entry follows IAllocator's declaration order:
-    // alloc, realloc, free, freeAll, assertAllocated.
-    static void* sRuntimeAllocatorITable[6] = {
+    // alloc, realloc, free, freeAll, assertAllocated, restThread.
+    static void* sRuntimeAllocatorITable[7] = {
         nullptr,
         JIT::getNativeInterfaceAdapter(ctx, reinterpret_cast<void*>(&runtimeAllocatorAlloc), 2),
         JIT::getNativeInterfaceAdapter(ctx, reinterpret_cast<void*>(&runtimeAllocatorRealloc), 2),
         JIT::getNativeInterfaceAdapter(ctx, reinterpret_cast<void*>(&runtimeAllocatorFree), 2),
         JIT::getNativeInterfaceAdapter(ctx, reinterpret_cast<void*>(&runtimeAllocatorFreeAll), 2),
-        JIT::getNativeInterfaceAdapter(ctx, reinterpret_cast<void*>(&runtimeAllocatorAssertAllocated), 2)};
+        JIT::getNativeInterfaceAdapter(ctx, reinterpret_cast<void*>(&runtimeAllocatorAssertAllocated), 2),
+        JIT::getNativeInterfaceAdapter(ctx, reinterpret_cast<void*>(&runtimeAllocatorRestThread), 2)};
     runtimeAllocator_.obj    = this;
     runtimeAllocator_.itable = sRuntimeAllocatorITable;
 

@@ -88,9 +88,9 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     host.finishAnimations()
     host.pumpPostedEvents()
     Swag.require(not window.lens.isOpen() and pivot.selected == 1)
-    window.sendCommandEvent(Xlsx.WorkbookCommands.PivotGroup, ["--sheet", "1", "--pivot=1", "--value=0"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.PivotGroup, ["sheet:", "1", "pivot: 1", "value: 0"])
     Swag.require(pivot.selected == 0)
-    window.sendCommandEvent(Xlsx.WorkbookCommands.PivotGroup, ["--sheet=1", "--pivot", "1", "--value", "1"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.PivotGroup, ["sheet: 1", "pivot:", "1", "value:", "1"])
     Swag.require(pivot.selected == 1)
     Swag.require(sheet.cellAt({2, 0})!.text == "South" and sheet.cellAt({3, 0})!.text == "Complete")
     Swag.require(sheet.cellAt({4, 0})!.text == "South Total" and sheet.cellAt({5, 0})!.text == "Grand Total")
@@ -305,7 +305,7 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     Swag.require(sheet.cellAt({0, 1})!.text == "12-Nov" and sheet.cellAt({3, 0})!.text == "West")
     Swag.require(sheet.cellAt({4, 1})!.text == "22" and sheet.rowCount == 6 and grid.rowOffsets.count == 7)
 
-    window.sendCommandEvent(Xlsx.WorkbookCommands.PivotPage, ["--pivot=1", "--choices", "0", "1", "1"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.PivotPage, ["pivot: 1", "choices:", "0", "1", "1"])
     Swag.require(pivot.pageChoices.count == 2 and sheet.cellAt({0, 1})!.text == "(Multiple Items)")
     Swag.require(sheet.cellAt({4, 1})!.text == "27" and
                  sheet.cellAt({6, 1})!.text == "37" and

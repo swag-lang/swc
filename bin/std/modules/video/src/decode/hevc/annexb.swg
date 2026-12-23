@@ -1,6 +1,7 @@
 //! Format: H.265/HEVC Annex B elementary byte stream.
 //! Supported: Progressive H.265 pictures, multiple slices, IDR, BLA and CRA seeks, leading pictures, EOS restarts, and pictures an access point suppresses.
 //! Supported: Several parameter sets and their redefinition, new picture dimensions included.
+//! Supported: Streams cut out of a longer one, whose first pictures are left out, as are slices with a damaged header.
 //! Not supported: Layers other than the base layer, which are skipped, and field pictures.
 //! Role: This file indexes byte ranges and feeds the HEVC picture stream.
 //
@@ -176,20 +177,23 @@ private struct AnnexIndex
     order:         s64
     pictures:      u64
     irapPoc:       s32
-    irapType:      u32
+    hasTrailing:   bool     // A picture shown after the random access point has come.
+    isLeading:     bool     // The current picture needs what comes before that point.
     nalType:       u32
     temporalId:    u32
     hasPicture:    bool
     outputPicture: bool
     endMarker:     u32
     craRestarts:   Array!{u32}
+    gap:           AnnexBGap      // Damaged slices since the current picture.
+    lostStart:     bool           // One of them starts a sequence.
+    problem:       Swag.Error     // What is wrong with the first of all.
+    hasDropped:    bool           // Pictures were left out before the first random access point.
 }
 
 // What `AnnexPictureSet.key` holds for the sequence and picture sets of each identifier.
 private const SequenceSetKey = 1_u32
 private const PictureSetKey  = 17_u32
-
-// One past the largest of them.
 
 impl AnnexIndex
 {
@@ -215,6 +219,12 @@ impl AnnexIndex
 
         if not .frames.count
         {
+            try .problem.raise()
+            if .hasDropped
+            {
+                fail UnsupportedFormatError{"H.265 Annex B stream has no IDR, BLA or CRA picture to start from"}
+            }
+
             fail InvalidFormatError{"H.265 Annex B stream has no coded picture"}
         }
     }
@@ -234,6 +244,13 @@ impl AnnexIndex
         try source.seek(unit.payload)
         let first  = try source.readByte()
         let second = try source.readByte()
+        let kind   = (cast(u32, first) >> 1) & 63
+        if isVideoCodingNal(kind) and (first & 0x80 or not (second & 7))
+        {
+            try .readSliceOrGap(source, unit, kind, second)
+            return
+        }
+
         if first & 0x80 or not (second & 7)
         {
             fail InvalidFormatError{"H.265 Annex B NAL header is invalid"}
@@ -246,7 +263,6 @@ impl AnnexIndex
         }
 
         // Only the end markers are a header and nothing else.
-        let kind = cast(u32, (first >> 1))
         if unit.size == 2 and kind != NalEos and kind != NalEob
         {
             fail InvalidFormatError{"H.265 Annex B NAL unit is truncated"}
@@ -259,7 +275,7 @@ impl AnnexIndex
 
         if isVideoCodingNal(kind)
         {
-            try .readSlice(source, unit, kind, cast(u32, (second & 7)) - 1)
+            try .readSliceOrGap(source, unit, kind, second)
             return
         }
 
@@ -295,8 +311,68 @@ impl AnnexIndex
         }
     }
 
-    private mtd readSlice(source: *ByteSource, unit: AnnexBNal, kind, temporal: u32) fail
+    // Reads a slice, and leaves it out when its header is damaged. `second` ends its unit header.
+    private mtd readSliceOrGap(source: *ByteSource, unit: AnnexBNal, kind: u32, second: u8) fail
     {
+        var problem: Swag.Error
+        catch .readSlice(source, unit, kind, second) into problem
+        if not (problem.value() is InvalidFormatError)
+        {
+            try problem.raise()
+            return
+        }
+
+        if .problem.isEmpty()
+        {
+            .problem = problem
+        }
+
+        if isIdrNal(kind) or isBlaNal(kind) or .endMarker == NalEos
+        {
+            .lostStart = true
+        }
+
+        .endMarker = 0
+        .gap.add(unit)
+        if not .hasPicture
+        {
+            .passGap()
+        }
+    }
+
+    // Goes on after the damaged slices, which belong to no picture of the index.
+    private mtd passGap()
+    {
+        .start = .gap.end
+        .gap   = {}
+        if .lostStart
+        {
+            .lostStart = false
+            .startLostGroup()
+            .probe.prevPocLsb = 0
+            .probe.prevPocMsb = 0
+        }
+    }
+
+    // Shows what follows a lost random access point after everything before it.
+    private mtd startLostGroup()
+    {
+        .group       += 1
+        .irapPoc     = Swag.S32.Min
+        .hasTrailing = true
+        .pending     = {}
+    }
+
+    private mtd readSlice(source: *ByteSource, unit: AnnexBNal, kind: u32, second: u8) fail
+    {
+        try source.seek(unit.payload)
+        if (try source.readByte()) & 0x80 or not (second & 7)
+        {
+            fail InvalidFormatError{"H.265 Annex B NAL header is invalid"}
+        }
+
+        try source.skip(1)
+        let temporal   = cast(u32, second & 7) - 1
         let idr        = isIdrNal(kind)
         let bla        = isBlaNal(kind)
         let afterEos   = .endMarker == NalEos
@@ -340,6 +416,11 @@ impl AnnexIndex
                 fail InvalidFormatError{"H.265 Annex B slice continues a different picture"}
             }
 
+            if not .gap.isEmpty()
+            {
+                .gap.add(unit)
+            }
+
             return
         }
 
@@ -350,7 +431,9 @@ impl AnnexIndex
 
         if not .pictures and not irap
         {
-            fail UnsupportedFormatError{"H.265 Annex B stream needs an initial IDR, BLA or CRA picture"}
+            .hasDropped = true
+            .start      = unit.payload + unit.size
+            return
         }
 
         if .endMarker and not (idr or craRestart or blaRestart)
@@ -410,7 +493,7 @@ impl AnnexIndex
 
         .probe.updatePictureOrder(kind, temporal, fields.pocLsb, sps)
         .probe.firstPicture = false
-        try .validatePictureOrder(kind, irap)
+        .followPictureOrder(kind, irap)
 
         // A restart begins a new POC range, including the POCs of its RADL
         // pictures. An internal CRA keeps the same range as its preceding pictures.
@@ -441,34 +524,48 @@ impl AnnexIndex
         }
     }
 
-    private mtd validatePictureOrder(kind: u32, irap: bool) fail
+    // Follows the order of the current picture around the last random access point.
+    //
+    // Pictures shown before that point come ahead of those shown after it. A picture that breaks this
+    // rule belongs to a point the stream has lost.
+    private mtd followPictureOrder(kind: u32, irap: bool)
     {
         let poc = .probe.pocValue
+        .isLeading = false
         if irap
         {
-            .irapType = kind
-            .irapPoc  = poc
+            .irapPoc     = poc
+            .hasTrailing = false
+            return
         }
-        else if isLeadingNal(kind)
+
+        if isLeadingNal(kind) and poc < .irapPoc and not .hasTrailing
         {
-            let allowsRasl = .irapType == NalCraNut or .irapType == NalBlaWLp
-            let allowsRadl = .irapType != NalIdrNLp and .irapType != NalBlaNLp
-            let permitted  = isRaslNal(kind) ? allowsRasl : allowsRadl
-            if not permitted or poc >= .irapPoc
-            {
-                fail InvalidFormatError{"H.265 Annex B leading picture is outside its random access group"}
-            }
+            .isLeading = isRaslNal(kind)
+            return
         }
-        else
+
+        if poc <= .irapPoc
         {
-            if poc <= .irapPoc
-            {
-                fail InvalidFormatError{"H.265 Annex B trailing picture precedes its random access point"}
-            }
+            .startLostGroup()
         }
+
+        .hasTrailing = true
     }
 
     private mtd finishPicture(end: u64) fail
+    {
+        if .gap.isEmpty()
+        {
+            try .storePicture(end)
+            return
+        }
+
+        try .storePicture(.gap.start)
+        .passGap()
+    }
+
+    private mtd storePicture(end: u64) fail
     {
         let size = end - .start
         if size > MaxAnnexAccessUnit or .pictures == MaxAnnexFrames
@@ -476,11 +573,10 @@ impl AnnexIndex
             fail UnsupportedFormatError{"H.265 Annex B index exceeds the decoder limits"}
         }
 
-        let rasl = isRaslNal(.nalType)
-        if not (rasl and .probe.raslSuppressed)
+        if not (isRaslNal(.nalType) and .probe.raslSuppressed)
         {
             .frames.add({offset: .start, size: size, presentationTime: .outputPicture ? .order : AnnexBNoDisplayPoc,
-                         isSync: isIrapNal(.nalType), needsBeforeSync: rasl})
+                         isSync: isIrapNal(.nalType), needsBeforeSync: .isLeading})
         }
 
         .pictures   += 1

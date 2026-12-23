@@ -29,7 +29,7 @@ impl ActionLibFilter
     const UnLinkedImage       = "capture.library.filter.unLinkedImage"
 }
 
-private struct NamedFilterOptions
+struct NamedFilterOptions
 {
     name: String
 }
@@ -60,15 +60,18 @@ impl IActionUI for ActionLibFilter
             {
             case .Date:
                 evt.name         = texts.lens_Dates
-                evt.argumentHelp = "Use --date with a date filter identifier from the examples. Omit it to clear the filter."
+                evt.argumentHelp = "Use date: with a date filter identifier from the examples. Omit it to clear the filter."
+                evt.argumentType = #typeof(DateFilterOptions)
 
             case .Application:
                 evt.name         = texts.act_Application
-                evt.argumentHelp = "Use --name with an application name. Omit it to clear the filter."
+                evt.argumentHelp = "Use name: with an application name. Omit it to clear the filter."
+                evt.argumentType = #typeof(NamedFilterOptions)
 
             case .Tag:
                 evt.name         = texts.act_Tags
-                evt.argumentHelp = "Use --name with a tag. Omit it to clear the filter."
+                evt.argumentHelp = "Use name: with a tag. Omit it to clear the filter."
+                evt.argumentType = #typeof(NamedFilterOptions)
             }
 
             evt.updatedFields |= .Name
@@ -213,13 +216,13 @@ impl IActionUI for ActionLibFilter
 
         case .Application, .Tag:
             var options: NamedFilterOptions
-            if cxt.arguments.count == 1 and not CommandLine.isOption(cxt.arguments[0], {})
+            if cxt.arguments.count == 1 and not Commands.isNamed(#typeof(NamedFilterOptions), cxt.arguments[0])
             {
                 options.name = cxt.arguments[0]
             }
             else
             {
-                discard catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+                discard catch Commands.parse(ref options, cxt.arguments) { return true; }
             }
 
             if cxt.id == .Application
@@ -233,13 +236,13 @@ impl IActionUI for ActionLibFilter
 
         case .Date:
             var options: DateFilterOptions
-            if cxt.arguments.count == 1 and not CommandLine.isOption(cxt.arguments[0], {})
+            if cxt.arguments.count == 1 and not Commands.isNamed(#typeof(DateFilterOptions), cxt.arguments[0])
             {
                 options.date = cxt.arguments[0]
             }
             else
             {
-                discard catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+                discard catch Commands.parse(ref options, cxt.arguments) { return true; }
             }
 
             if options.date.isEmpty()

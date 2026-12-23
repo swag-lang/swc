@@ -294,10 +294,13 @@ struct Track
     hasSignedOffsets:   bool     // Composition offsets are signed in every version of their table.
     hasSyncSampleTable: bool     // Whether the classic sample table explicitly records sync samples.
 
-    properties: TrackProperties
-    infoIndex:  u32     // Entry of the track in the container description.
-    textKind:   TimedTextKind
-    textDescriptionCount: u32     // Sample entries of a text track, all of the same kind.
+    properties:           TrackProperties
+    infoIndex:            u32     // Entry of the track in the container description.
+    textKind:             TimedTextKind
+    headerWidth:          u32     // Dimensions the track header states, in whole pixels.
+    headerHeight:         u32
+    subpictureSetup:      Array!{u8}     // Palette of a DVD subtitle track, as its descriptor stores it.
+    textDescriptionCount: u32            // Sample entries of a text track, all of the same kind.
 
     laterDescriptions: Array!{SampleDescription}     // The sample entries of a picture track after the first one.
     sampleSets:        Array!{Array!{u8}}            // Parameter sets of each entry when the samples use several.
@@ -1453,6 +1456,12 @@ impl Track
         let v = try source.readBigEndian!{u32}()
         try source.skip(8)
         let w = try source.readBigEndian!{u32}()
+        if end - source.position() >= 8
+        {
+            .headerWidth  = (try source.readBigEndian!{u32}()) >> 16
+            .headerHeight = (try source.readBigEndian!{u32}()) >> 16
+        }
+
         if u or v or w != 0x4000_0000
         {
             return
@@ -1766,19 +1775,48 @@ impl Track
             fail InvalidFormatError{"MP4 audio track needs channels and a sample rate"}
         }
 
-        // QuickTime describes high rates and floating point in a later version. A track whose sound
-        // is not decoded in any case leaves the pictures readable.
-        if version > 1
+        // A track whose sound is not decoded in any case leaves the pictures readable.
+        if .codec != Mpeg4AudioId and .codec != Ac3AudioId and .codec != AlacAudioId
         {
-            if .codec != Mpeg4AudioId and .codec != Ac3AudioId
+            return
+        }
+
+        var childStart = entry.data + AudioSampleEntrySize
+        switch version
+        {
+        case 0:
+            break
+
+        case 1:
+            childStart += 16
+
+        case 2:
+
+            // QuickTime puts fixed values in the fields above, and the real ones after them.
+            const LongEntrySize = 64_u64
+            if LongEntrySize > entry.end - entry.data
             {
-                return
+                fail InvalidFormatError{"MP4 audio sample entry is truncated"}
             }
 
+            let size     = try source.readBigEndian!{u32}()
+            let rate     = cast #bit(f64, try source.readBigEndian!{u64}())
+            let channels = try source.readBigEndian!{u32}()
+            if size < BoxHeaderSize + LongEntrySize or
+               not (rate >= 1 and rate <= cast(f64, Swag.S32.Max)) or
+               not channels
+            {
+                fail InvalidFormatError{"MP4 audio track needs channels and a sample rate"}
+            }
+
+            .sampleRate   = cast(u32, Math.round(rate))
+            .channelCount = channels
+            childStart    = entry.data + size - BoxHeaderSize
+
+        default:
             fail UnsupportedFormatError{"video decoder does not support this MP4 audio sample-entry version"}
         }
 
-        let childStart = entry.data + AudioSampleEntrySize + (version == 1 ? 16 : 0)
         if childStart > entry.end
         {
             fail InvalidFormatError{"MP4 audio sample entry is truncated"}
@@ -1798,7 +1836,7 @@ impl Track
         }
     }
 
-    // Reads the configuration of an ALAC track, which QuickTime keeps inside a `wave` box.
+    // Reads the configuration of an ALAC track, which QuickTime keeps in a `wave` box, alone or in boxes.
     //
     // The entry cannot state a rate above 65,535 Hz, and names 16 bits for any width, so the
     // configuration replaces what it says.
@@ -1809,11 +1847,13 @@ impl Track
         {
             try source.seek(position)
             let child = try readBox(source, end)
-            if child.kind == WaveId
+            position = child.end
+            if child.kind != WaveId and child.kind != AlacAudioId
             {
-                try .parseAlacDescription(source, child.data, child.end)
+                continue
             }
-            else if child.kind == AlacAudioId
+
+            if child.kind == AlacAudioId
             {
                 if FullBoxSize > child.end - child.data
                 {
@@ -1821,18 +1861,18 @@ impl Track
                 }
 
                 discard try readFullBox(source)
-                var record: Array!{u8}
-                record.resize(Math.min(child.end - source.position(), MaxSoundDescriptorBytes))
-                try source.readExact(record.toSlice())
-                var format = try Audio.alacFormat(record.toSlice())
-                .sampleRate   = format.sampleRate
-                .channelCount = format.channels
-                .sampleBits   = format.sampleBits
-                .aacConfig    = #move format.decoderConfig
-                .isAlac       = true
             }
 
-            position = child.end
+            var record: Array!{u8}
+            record.resize(Math.min(child.end - source.position(), MaxSoundDescriptorBytes))
+            try source.readExact(record.toSlice())
+            var format = try Audio.alacFormat(record.toSlice())
+            .sampleRate   = format.sampleRate
+            .channelCount = format.channels
+            .sampleBits   = format.sampleBits
+            .aacConfig    = #move format.decoderConfig
+            .isAlac       = true
+            return
         }
     }
 
@@ -1875,12 +1915,8 @@ impl Track
                 return
             }
 
-            if child.kind == WaveId
-            {
-                try .parseAudioChildren(source, child.data, child.end)
-            }
-
-            position = child.end
+            // The children of a `wave` box come next, and then the boxes after it.
+            position = child.kind == WaveId ? child.data : child.end
         }
     }
 
@@ -2893,6 +2929,7 @@ struct Decoder
         video:                 PictureStream
         soundTracks:           Array!{SoundFile}
         subtitleTracks:        Array!{Subtitle.Track}
+        pictureSubtitles:      Array!{Subtitle.PictureTrack}
         container:             ContainerInfo
         skipsText:             bool     // The reader exposes no subtitle track, so none is read.
         presentationTimes:     Array!{s64}
@@ -2930,9 +2967,10 @@ public func openReader(fileName: string, pictureOnly = false)->Reader fail
     }
     else
     {
-        result.audioDecoder    = decoder
-        result.subtitleDecoder = decoder
-        result.container       = ref decoder.container
+        result.audioDecoder     = decoder
+        result.subtitleDecoder  = decoder
+        result.pictureSubtitles = decoder
+        result.container        = ref decoder.container
     }
 
     result.info = try (result.decoder).open(ref result.source)

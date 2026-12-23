@@ -21,6 +21,19 @@ func mix4(a, b: Math.Vector4, t: f32)->Math.Vector4
     return {Math.lerp(a.x, b.x, t), Math.lerp(a.y, b.y, t), Math.lerp(a.z, b.z, t), Math.lerp(a.w, b.w, t)}
 }
 
+// Returns the largest integer that is not above `x`, within a range where an offset cannot overflow.
+// A shader can give any coordinate, even one that is not a number.
+func floorIndex(x: f32)->s32
+{
+    const Limit = 1 << 30
+    if not (x > -Limit)
+    {
+        return -Limit
+    }
+
+    return x < Limit ? Math.floorS32(x) : Limit
+}
+
 // Maps a texel index through an address mode: the index to read, or -1 for the border color.
 func resolveIndex(mode: AddressMode, index, size: s32)->s32
 {
@@ -94,6 +107,7 @@ internal struct Probe
     texture:   *const Texture
     sampler:   *const Sampler
     layer:     u32     // Array layer, or cube face
+    first:     u32     // First face of the cube in an array of cubes.
     cube:      bool
     volume:    bool
     reference: f32
@@ -190,7 +204,7 @@ impl Probe
             y    = across.j
         }
 
-        return .compared(.texture.fetchFloat(x, y, 0, level, face, 0))
+        return .compared(.texture.fetchFloat(x, y, 0, level, .first + face, 0))
     }
 
     // Reads a texel for a gather: a cube face texel folds across edges, any other goes through the
@@ -215,14 +229,14 @@ impl Probe
 
         if filter == .Nearest
         {
-            let k = .volume ? Math.floorS32(w * depth) + .offsetZ : 0
-            return .tap(level, Math.floorS32(u * width) + .offsetX, Math.floorS32(v * height) + .offsetY, k)
+            let k = .volume ? floorIndex(w * depth) + .offsetZ : 0
+            return .tap(level, floorIndex(u * width) + .offsetX, floorIndex(v * height) + .offsetY, k)
         }
 
         let fx = Math.mulAdd(u, width, -0.5)
         let fy = Math.mulAdd(v, height, -0.5)
-        let x0 = Math.floorS32(fx)
-        let y0 = Math.floorS32(fy)
+        let x0 = floorIndex(fx)
+        let y0 = floorIndex(fy)
         let ax = fx - cast(f32, x0)
         let ay = fy - cast(f32, y0)
         let i0 = x0 + .offsetX
@@ -233,7 +247,7 @@ impl Probe
         }
 
         let fz = Math.mulAdd(w, depth, -0.5)
-        let z0 = Math.floorS32(fz)
+        let z0 = floorIndex(fz)
         let az = fz - cast(f32, z0)
         let k0 = z0 + .offsetZ
         return mix4(.bilinear(level, i0, j0, k0, ax, ay), .bilinear(level, i0, j0, k0 + 1, ax, ay), az)
@@ -274,13 +288,13 @@ impl Probe
         if filter == .Nearest
         {
             let last = cast(s32, .texture.levelWidth(level)) - 1
-            return .cubeTap(level, Math.clamp(Math.floorS32(s * size), 0, last), Math.clamp(Math.floorS32(t * size), 0, last))
+            return .cubeTap(level, Math.clamp(floorIndex(s * size), 0, last), Math.clamp(floorIndex(t * size), 0, last))
         }
 
         let fx     = Math.mulAdd(s, size, -0.5)
         let fy     = Math.mulAdd(t, size, -0.5)
-        let i0     = Math.floorS32(fx)
-        let j0     = Math.floorS32(fy)
+        let i0     = floorIndex(fx)
+        let j0     = floorIndex(fy)
         let ax     = fx - cast(f32, i0)
         let ay     = fy - cast(f32, j0)
         let top    = mix4(.cubeTap(level, i0, j0), .cubeTap(level, i0 + 1, j0), ax)
@@ -309,7 +323,7 @@ impl Probe
                 return .filtered(0, u, v, w, filter)
             }
 
-            let level = Math.clamp(-Math.floorS32(-(lod + 0.5)) - 1, 0, last)
+            let level = Math.clamp(-floorIndex(-(lod + 0.5)) - 1, 0, last)
             return .filtered(cast(u32, level), u, v, w, filter)
         }
 
@@ -318,7 +332,7 @@ impl Probe
             return .filtered(cast(u32, last), u, v, w, filter)
         }
 
-        let high  = Math.floorS32(lod)
+        let high  = floorIndex(lod)
         let delta = lod - cast(f32, high)
         return mix4(.filtered(cast(u32, high), u, v, w, filter), .filtered(cast(u32, high + 1), u, v, w, filter), delta)
     }

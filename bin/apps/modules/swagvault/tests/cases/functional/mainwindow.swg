@@ -951,7 +951,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     window.lens.close()
 
     // Protecting the hidden volume is a choice of the next mount, said on the vault's line.
-    window.sendCommandEvent(VaultCommands.SelectVault, ["--path", otherPath.toString()])
+    window.sendCommandEvent(VaultCommands.SelectVault, ["path:", otherPath.toString()])
     Swag.require(window.chosenPath == otherPath and not window.lens.isOpen())
     discard window.runCommand(VaultCommands.ProtectHidden)
     Swag.require(window.protectHiddenOnMount)
@@ -1442,14 +1442,14 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
 
     Swag.require(window.sendComputeCommandStateEvent(id).disabled)
     let previous = window.autoUnmount.idleMinutes
-    window.sendCommandEvent(id, ["--minutes=60"])
+    window.sendCommandEvent(id, ["minutes: 60"])
     Swag.require(window.autoUnmount.idleMinutes == previous)
 
-    window.sendCommandEvent(VaultCommands.UnmountOnIdle, ["--enabled=true"])
+    window.sendCommandEvent(VaultCommands.UnmountOnIdle, ["enabled: true"])
     Swag.require(not window.sendComputeCommandStateEvent(id).disabled)
     let catalog = expect window.lens.listMcpCommands(#raw """{"query":"vault.idleTimeout"}""")
-    Swag.require(Utf8.contains(catalog, "vault.idleTimeout") and Utf8.contains(catalog, "--minutes"))
-    let call = expect window.lens.runMcpCommand(#raw """{"name":"vault.idleTimeout","arguments":["--minutes","60"]}""")
+    Swag.require(Utf8.contains(catalog, "vault.idleTimeout") and Utf8.contains(catalog, "minutes"))
+    let call = expect window.lens.runMcpCommand(#raw """{"name":"vault.idleTimeout","arguments":{"minutes":60}}""")
     Swag.require(Utf8.contains(call, "queued"))
     host.pumpPostedEvents()
     Swag.require(window.autoUnmount.idleMinutes == MainWindow.IdleChoices[3])
@@ -1458,7 +1458,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     Swag.require(row.commandId() == id and
                  row.checked and
                  row.arguments.count == 1 and
-                 row.arguments[0] == "--minutes=60")
+                 row.arguments[0] == "minutes: 60")
     window.lens.close()
 }
 

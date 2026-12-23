@@ -37,7 +37,7 @@ using Core, Gui, Viewers
     Swag.require(not support.expanded and tree.list.lineCount() == 4)
     Swag.require(tree.list.lineAt(3) == tree.rows[6])
 
-    window.sendCommandEvent("scope.json.goToNode", ["--index", "3"])
+    window.sendCommandEvent("scope.json.goToNode", ["index:", "3"])
     Swag.require(tree.list.selectedLine() == support)
     Swag.require(tree.selected == 2 and Utf8.contains(tree.path.text(), "/a~1b~0/support"))
     Swag.require(code.editor.selectedText() == "\"support\"")

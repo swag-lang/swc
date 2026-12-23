@@ -42,6 +42,34 @@ using Swag, Core, Pixel
     Pixel.Testing.assertImageGolden(ref image, "lens.filepaths.ink")
 }
 
+// At a fractional scale a title is measured as it is drawn: it shows whole when its column can hold
+// it, and ends with an ellipsis, never a cut letter, when it cannot.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(480, 480, dpiScale: 1.25)
+    host.theme.setLight()
+    host.notify(.ThemeChanged)
+
+    let lens = Lens.View.create(ref host.root)
+    lens.addSource(.None, func(results)
+    {
+        let section = results.addSection("Folder")
+        for title in ["Refresh", "Analyze Space", "Analyze the Space Used by Every Folder of This Volume"]
+        {
+            with let entry = section.addEntry(title)
+            {
+                .answered = true
+                .about    = "Read again."
+            }
+        }
+    })
+    lens.open("a")
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "lens.titles.scaled.paper")
+}
+
 // French source links remain legible beside a checkable result in a narrow lens.
 #[Swag.TestTag("golden")]
 #test
@@ -291,7 +319,7 @@ using Swag, Core, Pixel
 
     let lens = Lens.View.create(ref host.root)
     lensCatalogSource(lens, ref zoom)
-    lens.open(">test.view.zoom --zoom 150")
+    lens.open(">test.view.zoom zoom: 150")
     lens.runChosen()
 
     var image = host.renderSettled(ref host.root)

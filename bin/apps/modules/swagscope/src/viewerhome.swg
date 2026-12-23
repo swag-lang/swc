@@ -1603,8 +1603,7 @@ impl ViewerHome
 
     mtd openPlace(index: u64)
     {
-        let option = Format.toString("--path=%", .places[index].folder)
-        .window.sendCommandEvent(ViewerCommands.OpenPlace, [option.toString()])
+        .window.sendCommand!{PathOptions}(ViewerCommands.OpenPlace, {path: .places[index].folder})
     }
 
     // Opens row `index` where it was left, or from its start when it has no point.

@@ -299,6 +299,12 @@ impl FrameRange
 // neither and stays usable: [[Video.Reader.missingFramesAt]] tells which frames went with it and
 // where to go on. Sound and subtitle tracks do not depend on the pictures.
 //
+// Each frame has the size its picture is coded at. [[Video.Reader.width]] and [[Video.Reader.height]]
+// state the size declared when the stream opens, and some streams change it along the way: a call
+// recorded by a browser follows the network, and a broadcast can join programs of different shapes.
+// The reader scales nothing, so a consumer takes the size from the decoded frame. The shape of the
+// samples stays that of the stream.
+//
 // The stream must remain available and unchanged while the reader is open: a file-backed
 // reader keeps the file open, and a memory-backed reader borrows the bytes it was given.
 #[Swag.NoCopy]
@@ -318,6 +324,7 @@ struct Reader
         keyPictureDecoder: maybe IKeyPictureDecoder             // Optional clean-point-by-time capability.
         deferred:          maybe IDeferredDecoder               // Optional deferred sample-index capability.
         programDecoder:    maybe IProgramDecoder                // Optional multiplexed-program capability.
+        listDecoder:       maybe IContainerInfoDecoder          // Finds the chapters and attachments, some of them late.
         container:         maybe *const ContainerInfo           // What the container describes beside its media, owned by the decoder.
         decoderType:       maybe *const Swag.TypeInfoStruct     // Concrete decoder type, used to release it.
         missingFrames:     Array!{FrameRange}                   // Frames a decode found missing, sorted and apart from each other.
@@ -635,7 +642,8 @@ impl Reader
         .info = try .decoder.open(ref .source)
         if not pictureOnly
         {
-            .container = Swag.makeInterface(instance, selected.type, IContainerInfoDecoder)?.containerInfo()
+            .listDecoder = Swag.makeInterface(instance, selected.type, IContainerInfoDecoder)
+            .container   = .listDecoder?.containerInfo()
         }
     }
 
@@ -668,6 +676,7 @@ impl Reader
             .deferred          = null
             .programDecoder    = null
             .container         = null
+            .listDecoder       = null
             .decoderType       = null
             .missingFrames.clear()
         }
@@ -696,17 +705,19 @@ impl Reader
     // Returns the encoded stream size in bytes, including its container and every track.
     mtd const sourceSizeBytes()->u64 => .source.size()
 
-    // Returns the frame width, in pixels.
+    // Returns the frame width the stream declares, in pixels. A decoded frame can have another one.
     mtd const width()->s32 => .info.width
 
-    // Returns the frame height, in pixels.
+    // Returns the frame height the stream declares, in pixels. A decoded frame can have another one.
     mtd const height()->s32 => .info.height
 
     // Returns the width the frames are meant to be shown at, or the stored width.
     //
     // A stream whose samples are not square states a size to show its pictures at that is not
     // the size it stores them in. Draw a frame into a rectangle of this shape and the picture
-    // has the geometry it was mastered with; use [[Video.Reader.width]] to size a buffer.
+    // has the geometry it was mastered with; use [[Video.Reader.width]] to size a buffer. For a
+    // frame of another size than the declared one, scale each side of that shape as the frame
+    // scales the declared side.
     mtd const displayWidth()->s32 => .info.displayWidth ? .info.displayWidth : .info.width
 
     // Returns the height the frames are meant to be shown at, or the stored height.
@@ -755,7 +766,7 @@ impl Reader
 
     // Returns the number of subtitle tracks that hold pictures instead of text.
     //
-    // Matroska files and MPEG transport streams expose Blu-ray PGS, DVD VobSub, and DVB subtitles
+    // Matroska, MP4 and MPEG transport streams expose Blu-ray PGS, DVD VobSub, and DVB subtitles
     // this way. While a long file is still being indexed, the tracks list the cues known so far.
     mtd const pictureSubtitleTrackCount()->u32 => .pictureSubtitles ? .pictureSubtitles.pictureSubtitleTrackCount() : 0
 
@@ -823,23 +834,37 @@ impl Reader
         return .track(.container.pictureSubtitleTracks[index])
     }
 
+    // Returns what the container describes, with the lists found since it was opened.
+    private mtd const containerLists()->maybe *const ContainerInfo => .listDecoder ? .listDecoder.containerInfo() : .container
+
     // Returns the number of chapters the container declares, nested ones included.
-    mtd const chapterCount()->u32 => .container ? cast(u32, .container.chapters.count) : 0
+    //
+    // A Matroska file can store its chapters and attachments behind its media without saying so. They
+    // are then listed once the background index of its sound and text has read the whole file, and never when it has neither.
+    mtd const chapterCount()->u32
+    {
+        let lists = .containerLists()
+        return lists ? cast(u32, lists.chapters.count) : 0
+    }
 
     // Returns chapter `index`, or `null` past the end.
     //
     // Chapter times are on the timeline that sound and subtitle tracks share.
     // [[Video.Reader.frameAtTime]] of a start is the first picture of the chapter.
-    mtd const chapter(index: u32)->maybe *const ChapterInfo => index < .chapterCount() ? ref .container!.chapters[index] : null
+    mtd const chapter(index: u32)->maybe *const ChapterInfo => index < .chapterCount() ? ref .containerLists()!.chapters[index] : null
 
     // Returns the number of files attached to the container.
-    mtd const attachmentCount()->u32 => .container ? cast(u32, .container.attachments.count) : 0
+    mtd const attachmentCount()->u32
+    {
+        let lists = .containerLists()
+        return lists ? cast(u32, lists.attachments.count) : 0
+    }
 
     // Returns the description of attachment `index`, or `null` past the end.
     //
     // Opening a stream does not read the content of its attachments:
     // see [[Video.Reader.readAttachment]].
-    mtd const attachment(index: u32)->maybe *const AttachmentInfo => index < .attachmentCount() ? ref .container!.attachments[index] : null
+    mtd const attachment(index: u32)->maybe *const AttachmentInfo => index < .attachmentCount() ? ref .containerLists()!.attachments[index] : null
 
     // Reads the content of attachment `index` from byte `offset`, and returns how many bytes were read.
     //
@@ -966,8 +991,8 @@ impl Reader
     // Converting a picture to packed RGB is, at high resolutions, the most expensive stage of
     // decoding it, and a consumer that draws through a renderer does not need it: hand the
     // view from [[Video.PlanarFrame.view]] to [[Pixel.IRenderer.addImage]] or
-    // [[Pixel.IRenderer.updateTexture]]. `target` keeps its storage across calls, so decoding a
-    // whole stream allocates one picture.
+    // [[Pixel.IRenderer.updateTexture]]. `target` takes the size the picture is coded at, and keeps
+    // its storage across calls, so decoding a whole stream allocates one picture.
     //
     // Fails on a stream whose codec does not produce planar pictures; ask
     // [[Video.Reader.hasPlanarFrames]] first. A damaged frame fails as it does for
@@ -1085,7 +1110,9 @@ impl Reader
         return result
     }
 
-    // Decodes frame `index` into `target`, reusing its pixel storage when it matches the stream geometry.
+    // Decodes frame `index` into `target`, reusing its pixel storage when it matches the size of the frame.
+    //
+    // `target` takes the size the picture is coded at, which can change from one frame to the next.
     //
     // Decoding frames in order never seeks and never rereads what it already read, so a player
     // costs one frame of memory and one frame of work per displayed frame, whatever the length

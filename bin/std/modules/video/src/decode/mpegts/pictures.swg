@@ -20,20 +20,21 @@ enum UnitRole
 // What the index needs to know about one picture, in terms every codec shares.
 struct PictureHeader
 {
-    order:          s64      // Display order within its group.
-    startsGroup:    bool     // The order of this picture and the next ones starts over.
-    isSync:         bool     // It decodes without any other picture, and so does what follows it on screen.
-    isClosed:       bool     // No picture after this sync picture refers to one before it.
-    startsSequence: bool     // What precedes this sync picture belongs to another sequence.
-    isReference:    bool     // Other H.264 pictures can predict from it.
-    crossesSync:    bool     // Its references can precede the last sync picture when it is shown before it.
-    isHidden:       bool     // It is decoded and never shown.
-    isWhole:        bool     // The unit that described it holds its first block.
-    needsField:     bool     // One of its two fields has not been read.
-    startsRefresh:  bool     // A gradual refresh starts here: a decode can too, and shows what follows its end.
-    isExact:        bool     // That refresh gives what a decode from the start would.
-    isDelayed:      bool     // It is shown just before the next picture with this mark, and `order` is its rank in the file.
-    endsRefresh:    bool     // The refresh started by an earlier picture ends here.
+    order:           s64      // Display order within its group.
+    startsGroup:     bool     // The order of this picture and the next ones starts over.
+    isSync:          bool     // It decodes without any other picture, and so does what follows it on screen.
+    isClosed:        bool     // No picture after this sync picture refers to one before it.
+    startsSequence:  bool     // What precedes this sync picture belongs to another sequence.
+    changesSequence: bool     // It has other parameters than the pictures of the index.
+    isReference:     bool     // Other H.264 pictures can predict from it.
+    crossesSync:     bool     // Its references can precede the last sync picture when it is shown before it.
+    isHidden:        bool     // It is decoded and never shown.
+    isWhole:         bool     // The unit that described it holds its first block.
+    needsField:      bool     // One of its two fields has not been read.
+    startsRefresh:   bool     // A gradual refresh starts here: a decode can too, and shows what follows its end.
+    isExact:         bool     // That refresh gives what a decode from the start would.
+    isDelayed:       bool     // It is shown just before the next picture with this mark, and `order` is its rank in the file.
+    endsRefresh:     bool     // The refresh started by an earlier picture ends here.
 }
 
 // Recognizes the pictures of one codec in its coded units.
@@ -43,8 +44,8 @@ interface IPictureParser
     // it returns `UnitRole.Picture`. `sample` is the index the next picture will get.
     mtd readUnit(unit: *const CodedUnit, sample: u32, current, next: *PictureHeader)->UnitRole fail
 
-    // Records that the picture described by `picture` enters the index.
-    mtd acceptPicture(picture: *const PictureHeader) fail
+    // Records that the picture described last enters the index.
+    mtd acceptPicture()
 
     // Forgets the pictures read so far: the next one does not continue them.
     mtd restart()
@@ -247,6 +248,14 @@ impl PictureIndex
 
         // A picture shown at once takes the place before its own in the file.
         .stored = picture.isDelayed ? picture.order : picture.order + 1
+
+        // Nothing indexed so far is a reference for it.
+        if picture.changesSequence and not .needsSync
+        {
+            .needsSync = true
+            .dropRefresh()
+        }
+
         if .needsSync and not ((picture.isSync or picture.startsRefresh) and picture.isWhole)
         {
             .dropped += 1
@@ -309,7 +318,7 @@ impl PictureIndex
             .delayed = .timings.count
         }
 
-        try .parser!.acceptPicture(ref picture)
+        .parser!.acceptPicture()
         .followRefresh(ref picture, opensRefresh)
         .needsSync = false
         .frames.add({

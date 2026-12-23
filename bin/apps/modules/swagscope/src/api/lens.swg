@@ -246,7 +246,7 @@ impl LensEntries
         if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
         {
             .positionInvoke = run
-            .argumentHelp   = "Use --position with the position format of the current viewer."
+            .argumentHelp   = "Use position: with the position format of the current viewer."
             .argumentType   = PositionOptions
         }
     }
@@ -348,13 +348,13 @@ impl LensEntries
                 entry.run = func|target, id|() { target.sendCommandEvent(id) }
             }
 
-            entry.checked    = state.checked
-            entry.checkable  = state.updatedFields.has(.Checked)
-            entry.disabled   = state.disabled
-            entry.critical   = state.renderingHint.has(.Critical)
-            entry.bindId     = id
-            entry.shortcut   = state.shortcut
-            entry.detail     = state.disabled ? state.reason : String{}
+            entry.checked   = state.checked
+            entry.checkable = state.updatedFields.has(.Checked)
+            entry.disabled  = state.disabled
+            entry.critical  = state.renderingHint.has(.Critical)
+            entry.bindId    = id
+            entry.shortcut  = state.shortcut
+            entry.detail    = state.disabled ? state.reason : String{}
             for shortcut in target.keyShortcuts where shortcut.id == id
             {
                 entry.defaultKey = shortcut

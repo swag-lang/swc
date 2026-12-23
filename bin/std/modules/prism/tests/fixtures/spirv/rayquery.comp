@@ -1,0 +1,113 @@
+#version 460
+#extension GL_EXT_ray_query : require
+
+// Traces one ray per invocation and writes every property of its query. `policy` says what the
+// shader does with the candidates.
+layout(local_size_x = 4) in;
+
+struct Ray
+{
+    vec3  origin;
+    float tMin;
+    vec3  direction;
+    float tMax;
+    uint  flags;
+    uint  mask;
+    uint  policy;
+    float generated;
+};
+
+const uint IgnoreAll    = 0;
+const uint ConfirmAll   = 1;
+const uint ConfirmOdd   = 2;     // Only the primitives of odd index, as an alpha test does.
+const uint StopAtFirst  = 3;     // Confirms the first candidate and ends the traversal.
+const uint ReadOnly     = 4;     // Reads the candidate of the first step, and stops.
+
+const uint Words = 52;
+
+layout(set = 0, binding = 0, std430) readonly buffer Rays { Ray rays[]; };
+layout(set = 0, binding = 1, std430) writeonly buffer Results { uint result[]; };
+layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
+
+// Two queries by index, the one that is not used staying uninitialized.
+rayQueryEXT queries[2];
+
+void judge(uint which, Ray ray, inout uint triangles, inout uint boxes, inout uint opaqueBoxes)
+{
+    if (rayQueryGetIntersectionTypeEXT(queries[which], false) == gl_RayQueryCandidateIntersectionAABBEXT)
+    {
+        boxes++;
+        if (rayQueryGetIntersectionCandidateAABBOpaqueEXT(queries[which]))
+            opaqueBoxes++;
+        if (ray.policy != IgnoreAll)
+            rayQueryGenerateIntersectionEXT(queries[which], ray.generated);
+        return;
+    }
+
+    triangles++;
+    bool odd = (rayQueryGetIntersectionPrimitiveIndexEXT(queries[which], false) & 1) != 0;
+    if (ray.policy == ConfirmAll || ray.policy == StopAtFirst || (ray.policy == ConfirmOdd && odd))
+        rayQueryConfirmIntersectionEXT(queries[which]);
+    if (ray.policy == StopAtFirst)
+        rayQueryTerminateEXT(queries[which]);
+}
+
+void put(uint at, vec3 value)
+{
+    for (uint i = 0; i < 3; ++i)
+        result[at + i] = floatBitsToUint(value[i]);
+}
+
+void main()
+{
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= rays.length())
+        return;
+
+    Ray  ray   = rays[index];
+    uint which = index & 1;
+    uint base  = index * Words;
+    uint triangles = 0, boxes = 0, opaqueBoxes = 0;
+    rayQueryInitializeEXT(queries[which], scene, ray.flags, ray.mask, ray.origin, ray.tMin, ray.direction, ray.tMax);
+    while (rayQueryProceedEXT(queries[which]))
+        judge(which, ray, triangles, boxes, opaqueBoxes);
+
+    result[base + 40] = triangles;
+    result[base + 41] = boxes;
+    result[base + 42] = opaqueBoxes;
+    result[base + 43] = floatBitsToUint(rayQueryGetRayTMinEXT(queries[which]));
+    result[base + 44] = rayQueryGetRayFlagsEXT(queries[which]);
+    put(base + 45, rayQueryGetWorldRayOriginEXT(queries[which]));
+    put(base + 48, rayQueryGetWorldRayDirectionEXT(queries[which]));
+    result[base + 51] = rayQueryProceedEXT(queries[which]) ? 1 : 0;
+
+    uint type = rayQueryGetIntersectionTypeEXT(queries[which], true);
+    result[base] = type;
+    if (type == gl_RayQueryCommittedIntersectionNoneEXT)
+        return;
+
+    result[base + 1] = floatBitsToUint(rayQueryGetIntersectionTEXT(queries[which], true));
+    if (type == gl_RayQueryCommittedIntersectionTriangleEXT)
+    {
+        vec2 weights = rayQueryGetIntersectionBarycentricsEXT(queries[which], true);
+        result[base + 2] = floatBitsToUint(weights.x);
+        result[base + 3] = floatBitsToUint(weights.y);
+        result[base + 4] = rayQueryGetIntersectionFrontFaceEXT(queries[which], true) ? 1 : 0;
+    }
+
+    result[base + 5] = rayQueryGetIntersectionInstanceIdEXT(queries[which], true);
+    result[base + 6] = rayQueryGetIntersectionInstanceCustomIndexEXT(queries[which], true);
+    result[base + 7] = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(queries[which], true);
+    result[base + 8] = rayQueryGetIntersectionGeometryIndexEXT(queries[which], true);
+    result[base + 9] = rayQueryGetIntersectionPrimitiveIndexEXT(queries[which], true);
+    put(base + 10, rayQueryGetIntersectionObjectRayOriginEXT(queries[which], true));
+    put(base + 13, rayQueryGetIntersectionObjectRayDirectionEXT(queries[which], true));
+
+    mat4x3 toWorld  = rayQueryGetIntersectionObjectToWorldEXT(queries[which], true);
+    mat4x3 toObject = rayQueryGetIntersectionWorldToObjectEXT(queries[which], true);
+    for (uint column = 0; column < 4; ++column)
+    {
+        put(base + 16 + column * 3, toWorld[column]);
+        put(base + 28 + column * 3, toObject[column]);
+    }
+}

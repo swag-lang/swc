@@ -68,7 +68,7 @@ struct Panel
     pageName:    String     // The file on screen when the search and the history last followed it.
     history:     Viewer.History!{PageVisit}
     linkNotice:  maybe *Toast
-    regexReport: Viewer.RegexSearchReport
+    search:      PageSearch
 }
 
 impl Panel
@@ -332,6 +332,6 @@ func createViewer(host: Viewer.Host)
 
     result.view.sigLinkActivated += func|result|(_, url)
     {
-        result.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
+        result.sendCommand!{LinkOptions}(ViewerCommands.OpenLink, {url: url})
     }
 }

@@ -97,6 +97,7 @@ struct Decoder
     planesInSample: u32
     leadingB:       u64      // Pictures that need an anchor before the current decode point.
     pictureTime:    s64      // Stream time of the picture just produced.
+    readsAnchor:    bool     // The plane read last, decoded or not, is one that others refer to.
     paddingOwed:    u32      // Padding planes a sample that carried two pictures still owes.
     showsCurrent:   bool     // The last plane decoded is in `current` rather than in an anchor.
 }
@@ -179,6 +180,7 @@ impl Decoder
     {
         .sampleAt       = 0
         .planesInSample = 0
+        .readsAnchor    = false
     }
 
     // Reads planes of the access unit until one produces a picture, and says whether one did.
@@ -189,6 +191,7 @@ impl Decoder
     {
         while true
         {
+            .readsAnchor = false
             var header: PlaneHeader
             let bitAt = try .readStartCodes(bytes, ref header, .sampleAt)
             if bitAt < 0
@@ -247,6 +250,7 @@ impl Decoder
 
             var reader = BitReader.create(bytes)
             reader.bitPos = cast(u64, bitAt)
+            .readsAnchor  = header.codingType != VopBidirectional
             try .decodePlane(ref reader, ref header)
             .sampleAt    = (reader.bitPos + 7) / 8
             .pictureTime = time

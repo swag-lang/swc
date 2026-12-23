@@ -1,5 +1,5 @@
 //! Format: Elementary streams inside an MPEG-2 transport stream.
-//! Supported: Random access to the bytes of one packet identifier as a contiguous stream.
+//! Supported: Random access to the bytes of one packet identifier, or of several that follow each other, as a contiguous stream.
 //! Not supported: This file does not interpret elementary stream bytes.
 //! Role: This file maps elementary stream offsets onto stored packets with a sparse table.
 //
@@ -19,6 +19,13 @@ private struct Checkpoint
     remaining: u32     // Bytes left in the PES packet it continues.
 }
 
+// The stream goes on in the packets of another identifier.
+private struct TrackMove
+{
+    packet: u64     // Offset of the first packet it can lie in.
+    pid:    u32
+}
+
 // Presents the elementary stream of one packet identifier as contiguous bytes.
 //
 // The first walk over the file records one entry every few packets. Reading a range then walks
@@ -31,10 +38,14 @@ struct ElementaryLayout
     storedSize:  u64
     count:       u64     // Elementary stream bytes delivered so far.
     checkpoints: Array!{Checkpoint}
+    moves:       Array!{TrackMove}
 }
 
 impl ElementaryLayout
 {
+    // Goes on with the packets of `pid` from offset `packet` of the stored bytes.
+    mtd moveTo(pid: u32, packet: u64) { .moves.add({packet, pid}); }
+
     // Records bytes delivered by the first walk.
     mtd append(span: PayloadSpan)
     {
@@ -94,6 +105,14 @@ impl IByteLayout for ElementaryLayout
         var payload: PayloadReader
         payload.resume(first.remaining)
 
+        var pid  = .pid
+        var move = 0_u64
+        while move < .moves.count and .moves[move].packet <= first.packet
+        {
+            pid  = .moves[move].pid
+            move += 1
+        }
+
         var position = first.offset
         var done     = 0_u64
         var packet: Packet
@@ -105,7 +124,14 @@ impl IByteLayout for ElementaryLayout
                 fail InvalidFormatError{"MPEG transport stream changed after it was indexed"}
             }
 
-            if packet.pid != .pid or not payload.accept(ref packet, packets.resyncs, ref span)
+            while move < .moves.count and .moves[move].packet <= packet.position
+            {
+                pid     = .moves[move].pid
+                payload = {}
+                move    += 1
+            }
+
+            if packet.pid != pid or not payload.accept(ref packet, packets.resyncs, ref span)
             {
                 continue
             }

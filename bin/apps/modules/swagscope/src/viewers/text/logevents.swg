@@ -117,8 +117,7 @@ impl LogEvents
             .dockStyle  = .Top
             .sigChanged += func|panel = result|(_, index)
             {
-                let option = Viewer.enumOption("severity", LogGroups[index])
-                panel.view.sendCommandEvent(LogEventsCommand, [option.toString()])
+                panel.view.sendCommand!{LogEventsOptions}(LogEventsCommand, {severity: LogGroups[index]})
             }
         }
 
@@ -151,8 +150,7 @@ impl LogEvents
 
             .sigChoose += func|panel = me|(_, time)
             {
-                let option = Format.toString("--time=%", logTimeText(time))
-                panel.view.sendCommandEvent(LogTimeCommand, [option.toString()])
+                panel.view.sendCommand!{LogTimeOptions}(LogTimeCommand, {time: logTimeText(time)})
             }
         }
 
@@ -657,9 +655,8 @@ impl LogEvents
     {
         if not .marking and .list.selectedLineCount() == 1 and .list.focusIndex < .rows.count
         {
-            let event  = ref .view.logNavigation.index.events[.rows[.list.focusIndex]]
-            let option = Format.toString("--offset=%", event.startOffset)
-            .view.sendCommandEvent(LogEventCommand, [option.toString()])
+            let event = ref .view.logNavigation.index.events[.rows[.list.focusIndex]]
+            .view.sendCommand!{LogEventOptions}(LogEventCommand, {offset: event.startOffset})
         }
     }
 

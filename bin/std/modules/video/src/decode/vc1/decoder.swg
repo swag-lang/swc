@@ -60,6 +60,7 @@ struct PictureDecoder
     pictureTime:     s64      // Orders the pictures as they are shown.
     showsCurrent:    bool     // The last picture is in `current` rather than in `anchorNew`.
     isPending:       bool     // The sample has not been read yet.
+    readsAnchor:     bool     // The picture read last, decoded or not, is one that others refer to.
     containerWidth:  s32      // Size that the container states. WMV9 pictures state none.
     containerHeight: s32
     payload:         Array!{u8}
@@ -173,7 +174,11 @@ impl PictureDecoder
     }
 
     // Starts reading one access unit.
-    mtd beginSample() { .isPending = true; }
+    mtd beginSample()
+    {
+        .isPending   = true
+        .readsAnchor = false
+    }
 
     // Decodes the picture of an access unit and says whether it holds one that can be shown.
     mtd nextPicture(bytes: [..] const u8)->bool fail
@@ -207,10 +212,11 @@ impl PictureDecoder
     // Forgets every reference, which a seek to a random access point needs.
     mtd reset()
     {
-        .anchors   = 0
-        .decoded   = 0
-        .leadingB  = 0
-        .isPending = false
+        .anchors     = 0
+        .decoded     = 0
+        .leadingB    = 0
+        .isPending   = false
+        .readsAnchor = false
     }
 
     private mtd decodeMain(bytes: [..] const u8)->bool fail
@@ -228,6 +234,7 @@ impl PictureDecoder
         var bits     = BitReader.create(.payload.storage(), 0, bytes.count)
         let rounding = .header.rounding
         try .header.readMain(ref bits, ref .sequence, ref .tables)
+        .readsAnchor = .header.isReference()
         if .header.isIntra()
         {
             .header.rounding = 1
@@ -264,6 +271,7 @@ impl PictureDecoder
         let frameUnit = .units[first]
         var bits      = BitReader.create(.payload.storage(), frameUnit.start, frameUnit.end)
         try .header.readAdvanced(ref bits, ref .sequence, ref .tables)
+        .readsAnchor = .header.isReference()
         if .header.isSkipped
         {
             return .repeatAnchor()

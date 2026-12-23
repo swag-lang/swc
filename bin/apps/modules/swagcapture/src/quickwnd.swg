@@ -712,7 +712,7 @@ impl QuickWnd
             remove.critical = true
             if hasPreset
             {
-                let option = Format.toString("--preset=%", preset + 1)
+                let option = Format.toString("preset: %", preset + 1)
                 rename.setArguments([option.toString()])
                 replace.setArguments([option.toString()])
                 remove.setArguments([option.toString()])
@@ -743,15 +743,7 @@ impl QuickWnd
             let index = style.indexOf(form)
             if index < style.forms.count
             {
-                let option = Format.toString("--preset=%", index + 1)
-                if fromPopover
-                {
-                    .sendCommandEvent(id, [option.toString(), "--from-popover"])
-                }
-                else
-                {
-                    .sendCommandEvent(id, [option.toString()])
-                }
+                .sendCommand!{QuickStyleCommandOptions}(id, {preset: index + 1, fromPopover: fromPopover})
             }
         }
     }
@@ -820,7 +812,7 @@ impl QuickWnd
         for index in style.forms.count
         {
             let presetName = style.nameOf(index)
-            let option     = Format.toString("--preset=%", index + 1)
+            let option     = Format.toString("preset: %", index + 1)
             for id in ActionQuickStyle.PresetIds
             {
                 let state = .main.sendComputeCommandStateEvent(id)

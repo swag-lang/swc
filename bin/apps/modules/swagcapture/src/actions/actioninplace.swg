@@ -24,10 +24,10 @@ impl ActionInPlace
     const OutputIds      = [Color, Pin, Editor, Save, Copy, CopyAndQuit, Record, FollowTarget, Cancel]
 }
 
-private struct InPlaceColorOptions { argb: u32 }
-private struct InPlaceToolOptions { tool: InPlaceEditMode }
+struct InPlaceColorOptions { argb: u32 }
+struct InPlaceToolOptions { tool: InPlaceEditMode }
 private struct InPlaceKindOptions { kind: CaptureMedia }
-private struct InPlaceTargetOptions { follow: bool }
+struct InPlaceTargetOptions { follow: bool }
 
 impl IActionUI for ActionInPlace
 {
@@ -42,18 +42,21 @@ impl IActionUI for ActionInPlace
         switch cxt.id
         {
         case .Color:
-            evt.name   = texts.act_SetColor
-            icon       = .Edit
-            evt.hidden = recording
+            evt.argumentType = #typeof(InPlaceColorOptions)
+            evt.name         = texts.act_SetColor
+            icon             = .Edit
+            evt.hidden       = recording
 
         case .Tool:
-            evt.name   = texts.lens_Tools
-            icon       = .Edit
-            evt.hidden = recording
+            evt.argumentType = #typeof(InPlaceToolOptions)
+            evt.name         = texts.lens_Tools
+            icon             = .Edit
+            evt.hidden       = recording
 
         case .Kind:
-            evt.name = kindName(g_CaptureMedia)
-            icon     = .Options
+            evt.argumentType = #typeof(InPlaceKindOptions)
+            evt.name         = kindName(g_CaptureMedia)
+            icon             = .Options
 
         case .Pin:
             evt.name   = texts.act_Pin
@@ -86,10 +89,11 @@ impl IActionUI for ActionInPlace
             evt.hidden = not recording
 
         case .FollowTarget:
-            evt.name    = captureTargetLabel()
-            icon        = .Link
-            evt.hidden  = not recording or g_CaptureWindow.nativeWindow == 0
-            evt.checked = g_CaptureAnchored
+            evt.argumentType = #typeof(InPlaceTargetOptions)
+            evt.name         = captureTargetLabel()
+            icon             = .Link
+            evt.hidden       = not recording or g_CaptureWindow.nativeWindow == 0
+            evt.checked      = g_CaptureAnchored
             evt.updatedFields.add(.Checked)
 
         case .Cancel:
@@ -124,7 +128,7 @@ impl IActionUI for ActionInPlace
 
         case .Color where not recording:
             var options: InPlaceColorOptions
-            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
             if parsed.isSet(ref options.argb)
             {
                 editor.setToolColor(Pixel.Color.fromArgb(options.argb))
@@ -132,7 +136,7 @@ impl IActionUI for ActionInPlace
 
         case .Tool where not recording:
             var options: InPlaceToolOptions
-            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
             if parsed.isSet(ref options.tool)
             {
                 editor.editMode = options.tool
@@ -151,7 +155,7 @@ impl IActionUI for ActionInPlace
             }
 
             var options: InPlaceKindOptions
-            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
             if parsed.isSet(ref options.kind) and Slice.contains(KindMedia, options.kind)
             {
                 editor.setMedia(options.kind)
@@ -159,7 +163,7 @@ impl IActionUI for ActionInPlace
 
         case .FollowTarget where recording and g_CaptureWindow.nativeWindow != 0:
             var options: InPlaceTargetOptions
-            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
             editor.followTarget(parsed.isSet(ref options.follow) ? options.follow : not g_CaptureAnchored)
 
         case .Pin where not recording:

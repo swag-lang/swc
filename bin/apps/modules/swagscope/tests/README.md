@@ -1786,6 +1786,23 @@ the side note before the text flows beside it, the character box 3 cm after the 
 top of the page.
 SHA-256 `87740065127d088ff754bea3c41004e48013c1c0f90d12fee20909d1318e7d80`.
 
+## odp/objects/, odg/outlines/ and odt/marks/
+
+Four repository-authored documents with fictional content, written by LibreOffice 24.2.7.2 and
+compared with it.
+
+- `odp/objects/objects.odp` holds a default table, a styled table with spans and borders, column and
+  line charts, and a pie chart with a note.
+  SHA-256: `8e48e8b2406b8d2c40014413edef61d68be1e101f0d42b836c6fe43d5ebfd8d2`
+- `odp/objects/outline.odp` holds outline levels styled by the master, numbered lists and paragraph
+  spacing. SHA-256: `4631fddfbc6346513c3fbb970624aecc1189389f7a63ef1aec4aa252190a8a02`
+- `odg/outlines/shapes.fodg` holds 31 objects: custom shapes, connectors, Bézier and open paths, circle
+  sections, and rotated and sheared boxes.
+  SHA-256: `5fdb7c02a3c72195ba7fcc3294359dd3255bd63537bf5f503ab9147aedb7b30e`
+- `odt/marks/marks.odt` holds picture bullets, wide labels and two wrapped frames anchored to a
+  character. SHA-256: `f9f4e4fd9786aba1b78e6977372812e88f7574b89b3f037792f734fe7f6f0eb1`
+- License: same as this repository.
+
 ## odt/lists.odt
 
 `odt/lists.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and

@@ -48,10 +48,10 @@ using Core, Viewers
     Swag.require(rule.pathPadding > 0 and Utf8.contains(rule.html, "data:image/svg+xml;base64,"))
     let html = page.canvasHtml(960, 540)
     Swag.require(Utf8.contains(html, "display:block;width:") and Utf8.contains(html, "Published slide title"))
-    let unsupported = ref presentation.slides[1]
-    Swag.require(unsupported.simplified and
-                 unsupported.shapes[0].unsupported and
-                 unsupported.shapes[1].unsupported)
+
+    // A mirrored path is drawn the other way around, and an outlined box keeps its round corners.
+    let other = ref presentation.slides[1]
+    Swag.require(not other.simplified and other.shapes[0].picture and not other.shapes[1].unsupported)
 }
 
 // ODF presentation styles and paragraph/span resets compose into scalable authored type.

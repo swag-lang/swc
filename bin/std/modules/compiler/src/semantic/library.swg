@@ -8,6 +8,12 @@ private const MathSources: [3] [..] const u8 = [
     #include("../../../../../runtime/math.swg"), #include("../../../../../runtime/math.single.swg"),
     #include("../../../../../runtime/math.tables.swg")]
 
+// The mathematical functions that are no intrinsic. They use the previous sources, and programs call them by name.
+private const ExtendedMathSources: [2] [..] const u8 = [
+    #include("../../../../../runtime/math.extended.swg"), #include("../../../../../runtime/math.hyperbolic.swg")]
+
+private const ExtendedMathNames: [?] string = ["acosh", "asinh", "atanh", "cbrt", "expm1", "hypot", "log1p"]
+
 private const CpuSource: [..] const u8 = #include("../../../../../runtime/cpu.swg")
 
 private const IterationSource: [..] const u8 = #include("../../../../../runtime/iteration.swg")
@@ -27,6 +33,7 @@ struct Library
     vectorScope: SymbolId             // Scope of what works on ranges of vectors, once it is read
     rangeScope:  SymbolId             // Scope of what runs a `parallel for`, once it is read
     threadScope: SymbolId             // Scope of what gives a thread its variables, once it is read
+    hasExtended: bool                 // The mathematical functions that are no intrinsic are read
     hasCpu:      bool                 // The declarations about the processor are read
     hasReversed: bool                 // The declarations of `reversed` are read
     hasBuild:    bool                 // The declarations of the build configuration are read
@@ -86,6 +93,48 @@ private func mathScope(program: *Program)->SymbolId
     }
 
     return space
+}
+
+// Reads the mathematical functions that are no intrinsic, unless they are already known. Returns whether it did.
+//
+// Their scope is that of the others, and the program only sees them.
+private func loadExtendedMath(program: *Program)->bool
+{
+    let library = ref program.library
+    if library.hasExtended or program.hasRuntime
+    {
+        return false
+    }
+
+    library.hasExtended = true
+    let outer = enterDeclaration(program, RootSymbol)
+    defer leaveDeclaration(program, outer)
+    let space = mathScope(program)
+    for text in ExtendedMathSources
+    {
+        discard addLibrary(program, "math", cast(string, text), space)
+    }
+
+    flushPostponed(program)
+
+    // These sources open the namespace of the runtime, here inside the hidden scope.
+    let shown = runtimeScope(program)
+    let inner = program.find(space, program.library.spaceName)
+    for name in ExtendedMathNames
+    {
+        var item = program.find(inner, program.names.intern(name))
+        while item != 0
+        {
+            var symbol = deref ref program.symbols[item]
+            item          = symbol.next
+            symbol.parent = shown
+            symbol.next   = 0
+            symbol.last   = 0
+            discard program.declare(symbol)
+        }
+    }
+
+    return true
 }
 
 // Reads the declarations that describe types, unless they are already known. Returns whether it did.
@@ -149,6 +198,11 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
     if Slice.contains(ReversedNames, name)
     {
         return loadReversed(program)
+    }
+
+    if Slice.contains(ExtendedMathNames, name)
+    {
+        return loadExtendedMath(program)
     }
 
     if isRuntimeName(program, name)

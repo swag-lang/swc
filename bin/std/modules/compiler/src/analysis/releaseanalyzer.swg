@@ -69,9 +69,9 @@ private struct WrittenBytes
 
 private enum ReleaseState: u8
 {
-    Null         // The address is null on this path, and a release of it does nothing
+    Null     // The address is null on this path, and a release of it does nothing
     Released
-    Maybe        // Only some of the paths released it
+    Maybe     // Only some of the paths released it
 }
 
 private struct ReleasedBlock
@@ -203,7 +203,7 @@ struct ReleaseSummary
     hasPath:  bool            // Its result is what `result` leads to
     isNever:  bool            // No path to its end is known yet
     result:   ReleasePath
-    after:    u64             // Bytes from there to the result
+    after:    u64     // Bytes from there to the result
 }
 
 impl ReleasePath
@@ -271,32 +271,32 @@ struct ReleaseAnalyzer
         summaries: maybe *const Array!{ReleaseSummary}
         lost:      maybe *const Array!{bool}     // Functions that always leave with an error
 
-        graph:      FlowGraph
-        names:      Array!{ReleaseName}
-        fixed:      Array!{NamedValue}     // Value of each register that one instruction writes
-        isMany:     Array!{bool}           // Whether several ones write it
-        tested:     Array!{NullTest}       // What each condition says
-        now:        ReleaseFacts
-        rows:       Array!{ReleaseFacts}     // What is known at the start of each block
-        leaving:    ReleaseFacts
-        renewed:    Array!{u32}     // Names of a block that a path to it gives another value
-        result:     NamedValue
-        hasLeft:    bool
-        isCut:      bool     // The rest of the block does not run, as far as is known
-        isChanged:  bool
-        at:         u32
-        position:   u32
-        nextTouch:  u64
-        given:      Array!{NamedValue}
+        graph:     FlowGraph
+        names:     Array!{ReleaseName}
+        fixed:     Array!{NamedValue}     // Value of each register that one instruction writes
+        isMany:    Array!{bool}           // Whether several ones write it
+        tested:    Array!{NullTest}       // What each condition says
+        now:       ReleaseFacts
+        rows:      Array!{ReleaseFacts}     // What is known at the start of each block
+        leaving:   ReleaseFacts
+        renewed:   Array!{u32}     // Names of a block that a path to it gives another value
+        result:    NamedValue
+        hasLeft:   bool
+        isCut:     bool     // The rest of the block does not run, as far as is known
+        isChanged: bool
+        at:        u32
+        position:  u32
+        nextTouch: u64
+        given:     Array!{NamedValue}
     }
 }
 
 // Tells that a condition holds when a value is null, or when it is not.
 private struct NullTest
 {
-    value:    NamedValue
-    isEqual:  bool
-    isKnown:  bool     // The condition always gives `isEqual`
+    value:   NamedValue
+    isEqual: bool
+    isKnown: bool     // The condition always gives `isEqual`
 }
 
 impl ReleaseAnalyzer
@@ -373,7 +373,10 @@ private impl ReleaseAnalyzer
     {
         for ref known, i in .names
         {
-            if known.kind == wanted.kind and known.parent == wanted.parent and known.index == wanted.index and known.offset == wanted.offset
+            if known.kind == wanted.kind and
+               known.parent == wanted.parent and
+               known.index == wanted.index and
+               known.offset == wanted.offset
             {
                 return cast(u32, i)
             }
@@ -446,12 +449,13 @@ private impl ReleaseAnalyzer
                     continue
                 }
 
-                let count = .now.released.count
-                let known = .now.stateOf(test.value.name)
-                let kept  = known != null ? deref known : ReleasedBlock{}
+                let count   = .now.released.count
+                let known   = .now.stateOf(test.value.name)
+                let isKnown = known != null
+                let kept    = known != null ? deref known : ReleasedBlock{}
                 .now.mark(test.value.name, .Null, 0)
                 .meet(target)
-                if known != null
+                if isKnown
                 {
                     .now.mark(kept.name, kept.state, kept.position, kept.isOwned)
                 }
@@ -496,7 +500,7 @@ private impl ReleaseAnalyzer
             if word.value != other.words[found].value
             {
                 let met = NamedValue{name: .nameOf({.Meet, word.name, block, word.offset})}
-                isLess     = isLess or word.value != met
+                isLess = isLess or word.value != met
                 if other.words[found].value != met
                 {
                     .renewed.add(met.name)
@@ -506,7 +510,7 @@ private impl ReleaseAnalyzer
             }
 
             facts.words[kept] = word
-            kept              += 1
+            kept += 1
         }
 
         facts.words.resize(kept)
@@ -522,10 +526,10 @@ private impl ReleaseAnalyzer
             }
 
             let state = known == null or known.state == .Maybe ? ReleaseState.Maybe : item.state == .Null ? known.state : item.state
-            isLess        = isLess or state != item.state
-            item.position = item.state == .Null and known != null ? known.position : item.position
-            item.isOwned  = item.isOwned or known != null and known.isOwned
-            item.state    = state
+            isLess               = isLess or state != item.state
+            item.position        = item.state == .Null and known != null ? known.position : item.position
+            item.isOwned         = item.isOwned or known != null and known.isOwned
+            item.state           = state
             facts.released[kept] = item
             kept                 += 1
         }
@@ -678,7 +682,7 @@ private impl ReleaseAnalyzer
         {
             let item = .now.released[i]
             .now.released[kept] = item
-            kept                += 1
+            kept += 1
         }
 
         .now.released.resize(kept)
@@ -732,14 +736,14 @@ private impl ReleaseAnalyzer
         var kept = 0_u64
         for i in .now.words.count
         {
-            let word = .now.words[i]
+            let word  = .now.words[i]
             let isMet = word.name == place.name
                         ? place.isLoose or size == 0 or word.offset + #wrap 8 > place.offset and word.offset < place.offset + #wrap size
                         : .canMeet(word.name, place.name)
             if not isMet
             {
                 .now.words[kept] = word
-                kept             += 1
+                kept += 1
             }
         }
 
@@ -774,8 +778,8 @@ private impl ReleaseAnalyzer
         for ref write in .now.writes
         {
             if write.name != place.name
-                ? .canMeet(write.name, place.name)
-                : write.size == 0 or write.offset + #wrap write.size > place.offset and write.offset < place.offset + #wrap 8
+               ? .canMeet(write.name, place.name)
+               : write.size == 0 or write.offset + #wrap write.size > place.offset and write.offset < place.offset + #wrap 8
             {
                 return false
             }
@@ -1018,7 +1022,8 @@ private impl ReleaseAnalyzer
             .judgeUse(.valueOf(inst.b))
             .setValue(inst.dst, {})
 
-        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
+             .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
             let place = .valueOf(inst.a)
             .judgeUse(place)
             if inst.op != .AtomicLoad
@@ -1225,7 +1230,7 @@ private impl ReleaseAnalyzer
             }
 
             path.offsets[path.count] = item.offset
-            path.count               += 1
+            path.count += 1
             return true
 
         default:
@@ -1242,7 +1247,10 @@ private impl ReleaseAnalyzer
         }
 
         var path: ReleasePath
-        if .result.name != UnknownName and .result.name != NumberName and not .result.isLoose and .describe(.result.name, ref path)
+        if .result.name != UnknownName and
+           .result.name != NumberName and
+           not .result.isLoose and
+           .describe(.result.name, ref path)
         {
             .summary.hasPath = true
             .summary.result  = path

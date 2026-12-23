@@ -370,6 +370,7 @@ impl SourceProgram
         let isTest  = .options.command == .Test or isBuild and .artifact == .Test
         return {
             safety: .safety(isTest),
+            otherSafety: safetyOf(.options.configuration, false),
             hasTests: isTest,
             testTags: .options.testTags.toSlice(),
             needsStart: .options.command == .Test,
@@ -691,7 +692,7 @@ impl SourceProgram
                 }
                 else
                 {
-                    let stop = runner.call(entry.function)
+                    let stop  = runner.call(entry.function)
                     let isMet = kind == .Run and .meetsStop(stop) or .finishes(stop)
 
                     // A test does not need the other code that runs before it.
@@ -899,10 +900,16 @@ impl SourceProgram
 
         var exports: Array!{FunctionExport}
         var symbols: HashSet!{string}
+        for ref host in .lowered.module.hosts
+        {
+            symbols.add(host.name.toString())
+        }
+
         for ref name in names
         {
-            // Another function has the short name already: the whole name tells them apart. Two functions with the
-            // same whole name only differ by their parameters, which a symbol does not tell: the first one keeps it.
+            // Another function has the short name already, here or in a library: the whole name tells them apart. Two
+            // functions with the same whole name only differ by their parameters, which a symbol does not tell: the first
+            // one keeps it.
             let short  = lastPart(name.toString())
             let symbol = symbols.contains(short) ? name.toString() : short
             if not symbols.contains(symbol)

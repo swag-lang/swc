@@ -34,6 +34,7 @@ func lowerProgram(program: *Program)
 
     lowerNeeded(program)
     checkEntryPoints(program)
+    runAtBuild(program)
 }
 
 // Writes the functions that the code written so far needs, except those that can wait.
@@ -312,7 +313,10 @@ func lowerFunction(program: *Program, index: u32)
     var isAgain: bool
     while program.errors == hadErrors
     {
-        let isLent = body.lendsLets or not body.boxed.isEmpty() or not body.taken.isEmpty() or not body.written.isEmpty()
+        let isLent = body.lendsLets or
+                     not body.boxed.isEmpty() or
+                     not body.taken.isEmpty() or
+                     not body.written.isEmpty()
         if body.failed.count == failures and (isAgain or not isLent)
         {
             break
@@ -352,10 +356,10 @@ func lowerFunction(program: *Program, index: u32)
     guardWrites(ref body)
     let target = targetOf(program, index)
     body.builder.marks.returnsAddress = returnsPointer(program, info.returnType)
-    body.builder.marks.keepsViews = info.kind == .Run or info.kind == .Compute
-    body.builder.target.isKept    = info.attributes.flags & .NoInline != .Zero
-    body.builder.target.isOpening = body.builder.target.name == "Swag.__openContext" or body.builder.target.name == "Swag.__findContext"
-    body.builder.target.isInlined = info.attributes.flags & .Inline != .Zero
+    body.builder.marks.keepsViews     = info.kind == .Run or info.kind == .Compute
+    body.builder.target.isKept        = info.attributes.flags & .NoInline != .Zero
+    body.builder.target.isOpening     = body.builder.target.name == "Swag.__openContext" or body.builder.target.name == "Swag.__findContext"
+    body.builder.target.isInlined     = info.attributes.flags & .Inline != .Zero
     if info.attributes.flags & .StrictFloat
     {
         body.builder.target.isStrictFloat = true

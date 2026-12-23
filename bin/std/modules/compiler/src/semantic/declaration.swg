@@ -14,7 +14,9 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
     var isConditional = false
 
     // What the compiler declares is only written when something calls it.
-    var traits = Traits{attributes: {checks: program.checks}, isLazy: program.units[unit].isLazy}
+    let isLazy  = program.units[unit].isLazy
+    let isOther = isLazy and not program.units[unit].isOwn
+    var traits  = Traits{attributes: {checks: isOther ? program.otherChecks : program.checks}, isLazy: isLazy}
     if tree.kindOf(root) != .File
     {
         return
@@ -410,7 +412,7 @@ private func openNamespaces(program: *Program, unit: u32, parent: SymbolId, name
         {
             let other = ref program.symbols[known]
             other.isPrivate = other.isPrivate and isPrivate and other.unit == unit
-            result          = known
+            result = known
             continue
         }
 
@@ -963,7 +965,7 @@ private func collectEntry(program: *Program, item: Symbol, before: NodeId)
         return
 
     // Those of a module that is only needed ran with the module itself.
-    case .CompilerFuncTest, .CompilerFuncMain, .CompilerRun where isLazy:
+    case .CompilerFuncTest, .CompilerFuncMain where isLazy:
         return
 
     case .CompilerFuncTest:
@@ -2186,7 +2188,9 @@ private func resolveEnum(program: *Program, index: u32)
                 value.type = underlying
             }
 
-            if value.isValue() and body.typeOf(value.type).strict != 0 and body.kindOf(value.type) == .Array
+            if value.isValue() and
+               body.typeOf(value.type).strict != 0 and
+               body.kindOf(value.type) == .Array
             {
                 value.type = program.types.withFlags(program.types.plainOf(value.type), .Const)
             }

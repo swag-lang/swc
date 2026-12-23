@@ -159,7 +159,7 @@ private impl StandIn
 }
 
 // Reads the result of an evaluation from the memory of the interpreter.
-private struct ResultReader
+struct ResultReader
 {
     program: *Program              // Receives the constants
     run:     *Interpreter          // Ran the evaluation, without `native`
@@ -369,7 +369,7 @@ func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
 // Running
 
 // Runs the instructions of a body, which compute `value`, and returns the result as a constant.
-private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
+func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
 {
     let program = body.program
     for i in body.outerCount
@@ -460,10 +460,10 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         inst.imm = moved + (inst.imm - image.place)
     }
 
-    deref place    = moved
-    image.place    = moved
-    image.size     = moved + record.size
-    image.dataSize = program.module.data.count
+    deref place              = moved
+    image.place              = moved
+    image.size               = moved + record.size
+    image.dataSize           = program.module.data.count
     image.module.interpreted = program.module.interpreted
     image.module.dataAlign   = program.module.dataAlign
     if image.hasHosts
@@ -534,7 +534,12 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     }
 
     program.steps -= used
-    if result.status == .HostMissing and program.system == #os and callsForeign(program, ref image)
+
+    // What the program runs when it is compiled can be long, unlike a constant.
+    let isLong = result.status == .OutOfBudget and not program.runs.isEmpty()
+    if (isLong or result.status == .HostMissing) and
+       program.system == #os and
+       (isLong or callsForeign(program, ref image))
     {
         if not body.readsGlobals and callsRuntimeOnly(program, code)
         {
@@ -557,24 +562,31 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return Operand.error()
     }
 
-    if not tellPrinted(body, ref memory, node)
+    interpreter.touch(moved, record.size)
+    let at = placeOfRun(body, interpreter.dataAddress(moved), node)
+    if not tellPrinted(body, ref memory, at)
     {
         return Operand.error()
     }
 
     for ref message in memory.messages
     {
-        reportMessage(body, message, node)
+        reportMessage(body, message, at)
     }
 
     if not result.isFinished()
     {
-        return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, node) : reportStop(body, result, node)
+        return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, at) : reportStop(body, result, at)
     }
 
     var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock}
+    if not program.runs.isEmpty()
+    {
+        keepVariables(body, ref reader)
+        return Operand.nothing()
+    }
+
     let offset = program.addData(record.size, record.align)
-    interpreter.touch(moved, record.size)
     if not reader.read(value.type, reader.start + moved, offset)
     {
         return body.reject(.SemaErrConstantStorageNotStatic, node)
@@ -695,31 +707,38 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     native.begin()
     defer native.end()
     let trap = native.run(module)
-    if not tellPrinted(body, memory, node)
+    if native.why.length
+    {
+        return body.reject(.SemaErrCompilerError, node, {"because", native.why})
+    }
+
+    let at = placeOfRun(body, native.dataAddress(image.place), node)
+    if not tellPrinted(body, memory, at)
     {
         return Operand.error()
     }
 
     for ref message in memory.messages
     {
-        reportMessage(body, message, node)
-    }
-
-    if native.why.length
-    {
-        return body.reject(.SemaErrCompilerError, node, {"because", native.why})
+        reportMessage(body, message, at)
     }
 
     switch trap.reason
     {
     case .None: break
-    case .Trap: return reportTrap(body, trap.code, trap.position, node)
-    case .Host where memory.hasPanic: return reportPanic(body, memory, node)
-    case .Host: return reportStop(body, {status: .HostMissing, position: NoValue}, node)
-    case .StackOverflow: return reportStop(body, {status: .StackOverflow, position: trap.position}, node)
+    case .Trap: return reportTrap(body, trap.code, trap.position, at)
+    case .Host where memory.hasPanic: return reportPanic(body, memory, at)
+    case .Host: return reportStop(body, {status: .HostMissing, position: NoValue}, at)
+    case .StackOverflow: return reportStop(body, {status: .StackOverflow, position: trap.position}, at)
     }
 
     var reader = ResultReader{program, interpreter, ref native, image, cast(u64, native.dataAddress(0)), body.runsBlock}
+    if not program.runs.isEmpty()
+    {
+        keepVariables(body, ref reader)
+        return Operand.nothing()
+    }
+
     let offset = program.addData(record.size, record.align)
     return reader.read(value.type, reader.start + image.place, offset)
            ? body.loadData(value.type, offset)
@@ -1568,8 +1587,60 @@ impl ResultReader
         }
     }
 
+    // Tells whether an evaluation changed a part of the data.
+    mtd isChanged(offset, size: u64)->bool
+    {
+        .touch(offset, size)
+        let end   = offset + size
+        var place = offset
+        while place < end
+        {
+            let next = .program.nextAddress(place, end)
+            if Memory.compare(.program.module.data.storage() + place, cast([*] const u8, .start + place), next - place) != 0
+            {
+                return true
+            }
+
+            if next >= end
+            {
+                break
+            }
+
+            if not .leadsTo(.word(.start + next), unwrap .program.relocationAt(next))
+            {
+                return true
+            }
+
+            place = next + 8
+        }
+
+        return false
+    }
+
     private
     {
+        // Returns whether an address is still the one that the data had.
+        mtd const leadsTo(address: u64, item: *const IrRelocation)->bool
+        {
+            if not item.isFunction
+            {
+                return address == .start + item.target
+            }
+
+            let known = .image.places.tryFind(cast(u32, item.target))
+            if known != null and not .image.isStopped(known.value)
+            {
+                return .functionAt(address) == known.value
+            }
+
+            // One that the evaluation could not call.
+            return address == 0 or
+                   address == AbsentFunction + item.target * AbsentTokenSize or
+                   .native != null and
+                   .functionAt(address) != NoValue and
+                   .functionAt(address) >= .image.sources.count
+        }
+
         mtd const functionAt(address: u64)->u32 => .native ? .native.functionAt(address) : .run.functionAt(address)
         mtd const owns(address: u64)->bool      => .native ? .native.owns(address) : .run.readable(address, 0) != null
 
@@ -1686,6 +1757,14 @@ impl ResultReader
             let size   = .program.types.sizeOf(element)
             let offset = address - #wrap .start
             var place  = 0_u64
+            if not .program.runs.isEmpty() and offset < .image.dataSize
+            {
+                // A part of another variable stays one.
+                .program.relocate(target, offset)
+                .program.writeData(target + 8, 8, count)
+                return true
+            }
+
             if count != 0
             {
                 if size == 0 or count > .room / size

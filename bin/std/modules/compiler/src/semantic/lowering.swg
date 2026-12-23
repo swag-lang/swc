@@ -20,6 +20,7 @@ struct SafetyOptions
 struct LoweringOptions
 {
     public safety:        SafetyOptions                             // Mistakes the code detects
+    public otherSafety:   SafetyOptions                             // The same for the code of the imported modules
     public system:        Swag.TargetOs             = #os           // Value of `#os`
     public hasTests:      bool                      = true          // Check the `#test` functions; they are left out without it
     public needsStart:    bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`
@@ -459,11 +460,12 @@ internal impl Lowering
 
         let program = ref .program
         program.clear()
-        program.later.keys = later
-        program.checks     = Semantic.checksOf(options.safety)
-        program.context    = options.context
-        program.system     = options.system
-        program.hasTests   = options.hasTests
+        program.later.keys  = later
+        program.checks      = Semantic.checksOf(options.safety)
+        program.otherChecks = Semantic.checksOf(options.otherSafety)
+        program.context     = options.context
+        program.system      = options.system
+        program.hasTests    = options.hasTests
         program.testFiles.add(options.testFiles)
         program.testTags.add(options.testTags)
         program.isFile        = options.isFile
@@ -527,8 +529,8 @@ internal impl Lowering
     mtd split(split: *ProgramSplit)->LoweredProgram
     {
         let program = ref .program
-        var result = .conclude()
-        let count  = program.module.functions.count
+        var result  = .conclude()
+        let count   = program.module.functions.count
         split.slots.resize(count)
         split.isAbsent.resize(count)
         split.keys.resize(count)
@@ -648,14 +650,19 @@ internal impl Lowering
             case .Main:
                 result.entries.add(LoweredEntry{.Main, info.target})
 
+            case .Run where (program.isFile or program.units[info.unit].isLazy) and not program.hasRuntime:
+
+                // It ran when the program was compiled.
+                break
+
             case .Run:
                 result.entries.add(LoweredEntry{.Run, info.target})
 
             case .Init:
                 result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
-            case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View, .Hook,
-                 .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry:
+            case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
+                 .Hook, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry:
                 break
             }
         }

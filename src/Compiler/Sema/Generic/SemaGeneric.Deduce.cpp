@@ -1256,7 +1256,13 @@ namespace
         SemaNodeView argView = sema.viewNodeTypeConstant(valueArgRef);
         outTypeRef           = argView.typeRef();
         if (!argView.cstRef().isValid())
+        {
+            // A runtime literal can still hold untyped numbers. They have no size, so a type
+            // argument deduced from them would leave their fields without storage.
+            if (outTypeRef.isValid())
+                outTypeRef = SemaHelpers::deduceConcretizedAggregateLiteralType(sema, outTypeRef, ConstantRef::invalid());
             return Result::Continue;
+        }
 
         if (!outTypeRef.isValid())
             outTypeRef = argView.cst()->typeRef();

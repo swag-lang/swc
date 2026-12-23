@@ -584,11 +584,11 @@ private impl Panel
             {
                 if external
                 {
-                    view.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", link).toString()])
+                    view.sendCommand!{LinkOptions}(ViewerCommands.OpenLink, {url: link})
                     return
                 }
 
-                view.sendCommandEvent(WorkbookCommands.Cell, [Format.toString("--address=%", link).toString()])
+                view.sendCommand!{CellOptions}(WorkbookCommands.Cell, {address: link})
             }
 
             .grid.sigFilterChanged += func|view = me|(_)
@@ -1155,7 +1155,7 @@ private impl Panel
         if entries.prefix == .Line
         {
             let query  = entries.query.toString()
-            let option = Format.toString("--address=%", query)
+            let option = Format.toString("address: %", query)
             let target = catch .cellDestination(query)
             {
                 let named = catch .definedCellDestination(query) { return; }
@@ -1317,7 +1317,7 @@ private impl Panel
                     if pivot.cache.page
                     {
                         var options = pivotArguments(pivotIndex, sheet: index + 1)
-                        options.add("--restore")
+                        options.add("restore: true")
                         let arguments = CommandLine.argumentViews(options.toSlice())
                         entries.addInvocation(WorkbookCommands.PivotPage, arguments.toSlice(), texts().ui_RestorePivotPage, .Filter, disabled: .pivotLoad.started)
                     }
@@ -1431,7 +1431,7 @@ func createWorkbookViewer(host: Viewer.Host, loader: WorkbookLoader)
     host.attachView(view)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
     view.outline = DocumentOutline.create(host)
-    view.outline.sigSelected += func|view|(_, index) { view.sendCommandEvent(WorkbookCommands.Sheet, [Format.toString("--sheet=%", index + 1).toString()]) }
+    view.outline.sigSelected += func|view|(_, index) { view.sendCommand!{SheetOptions}(WorkbookCommands.Sheet, {sheet: index + 1}) }
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
     host.setSearch({
         collectMatches: func|view|(query, options, progress, matches) => view.collectCellMatches(query, options, progress, matches),

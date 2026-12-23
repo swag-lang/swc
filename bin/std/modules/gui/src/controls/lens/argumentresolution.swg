@@ -3,55 +3,77 @@
 
 using Core
 
-// The argument tokens of a console line, read as the options of a command and spelled the way
-// [[Core.CommandLine.parse]] reads them.
+// The argument tokens of a console line, read as the arguments of a command and spelled the way
+// [[Core.Commands.parse]] reads them.
 //
-// A command declares its options as the fields of a struct, and the console of the lens reads what
+// A command declares its arguments as the fields of a struct, and the console of the lens reads what
 // follows the command name against them, in this order for each token:
 //
-// - `name:value` or `name=value`, with no dashes, gives the option its value: `column:2`;
-// - the name of a bool option alone sets it, and `no-name` or `!name` clears it: `desc`, `!desc`;
-// - a value of exactly one enum option not given yet goes to that option: `grid`;
-// - any other word without dashes goes to the first option not given yet that can take it, in the
-//   order the fields are declared: `2`.
+// - `name: value` gives the argument its value: `column: 2`;
+// - the name of a bool argument alone sets it, and `no-name` or `!name` clears it: `desc`, `!desc`;
+// - a value of exactly one enum argument not given yet goes to that argument: `grid`;
+// - any other word goes to the first argument not given yet that can take it, in the order the
+//   fields are declared: `2`.
 //
-// A dashed token keeps its form, but the name of its option may be shortened to the only option
-// it starts, or to the start of its last segment when it is nested: `--desc`, `fog`. A name that
-// starts several options is reported in `problem` and left as typed. The tokens a command accepts
-// as they are come back unchanged, so a canonical line stays canonical.
+// A name may be shortened to the only argument it starts, or to the start of its last segment when
+// it is nested: `desc: true`, `fog: high`. A name that starts several arguments is reported in
+// `problem` and left as typed.
 struct ArgumentResolution
 {
     public
     {
-        tokens:  Array!{String}     // The tokens, each option with its value attached as `--name=value`.
-        problem: String             // The typed option name that starts several options, or empty.
+        tokens:  Array!{String}     // The tokens, each argument with its value as `name: value`; a last `name:` still waits for its value.
+        problem: String             // The typed name that starts several arguments, or empty.
+        partial: String             // The last word, when it only starts the name of an argument, or empty.
         hint:    String             // What the line can still go on with, as `[column] [descending]`, or empty.
     }
 }
 
 impl ArgumentResolution
 {
-    // Reads the argument `tokens` typed for a command whose options are the fields of `type`.
+    // Reads the argument `tokens` typed for a command whose arguments are the fields of `type`.
     func resolve(tokens: [..] const String, type: typeinfo)->ArgumentResolution
     {
         var result: #returntype
         let options = CommandLine.options(type)
         var given   = 0_u64
 
-        // The option whose value the next token is, as the token before it left it.
-        var waiting = NoOption
-        for token in tokens
+        // The argument whose value the next token is, and whether its first value was read.
+        var waiting  = NoOption
+        var isInList = false
+        var isUnread = false
+        for token, at in tokens
         {
-            let word = token.toString()
-            if waiting != NoOption
+            let word  = token.toString()
+            let split = nameEnd(word)
+            let named = split < word.count ? findOption(options.toSlice(), word[0 until split], prefix: split > 1 or split + 1 == word.count) : NoOption
+            if isUnread
             {
-                let isBool = Reflection.isBool(options[waiting].type)
-                if isBool ? isBoolWord(word) : not isOptionLike(word)
+                // The value of a name that is ambiguous or unknown goes to no other argument.
+                isUnread = false
+                if named == NoOption
                 {
                     result.tokens.add(token)
+                    continue
+                }
+            }
 
-                    // A list goes on until the next option.
-                    if not Reflection.isDynamicArray(options[waiting].type)
+            if waiting != NoOption
+            {
+                // Another name ends a list, and tells a value was forgotten.
+                let isName = named < AmbiguousOption and (isInList or split + 1 == word.count)
+                if not isName
+                {
+                    let option = ref options[waiting]
+                    if isInList
+                    {
+                        result.tokens.add(token)
+                        continue
+                    }
+
+                    result.tokens[result.tokens.count - 1] = spellOption(option.name, enumSpelling(option.type, word))
+                    isInList = Reflection.isDynamicArray(option.type)
+                    if not isInList
                     {
                         waiting = NoOption
                     }
@@ -59,66 +81,51 @@ impl ArgumentResolution
                     continue
                 }
 
-                waiting = NoOption
+                waiting  = NoOption
+                isInList = false
             }
 
-            if isOptionLike(word)
+            // `name: value`, split by its space or not.
+            if named == AmbiguousOption
             {
-                // A dashed token keeps its form; only the name of its option may be shortened.
-                var start = 1_u64
-                if word.count > 1 and word[1] == '-'
-                {
-                    start = 2
-                }
-
-                let end   = nameEnd(word, start)
-                let found = findOption(options.toSlice(), word[start until end], prefix: true)
-                if found == AmbiguousOption
-                {
-                    result.problem = String.from(word)
-                    result.tokens.add(token)
-                    continue
-                }
-
-                if found == NoOption
-                {
-                    result.tokens.add(token)
-                    continue
-                }
-
-                given |= bit(found)
-                if end == word.count
-                {
-                    waiting = found
-                }
-
-                if start == 2 and word[start until end] == options[found].name.toString()
-                {
-                    result.tokens.add(token)
-                    continue
-                }
-
-                var spelled = String.from("--")
-                spelled.append(options[found].name)
-                spelled.append(word[end to])
-                result.tokens.add(#move spelled)
+                result.problem = String.from(word[0 until split])
+                isUnread       = split + 1 == word.count
+                result.tokens.add(token)
                 continue
             }
 
-            // `name:value` or `name=value`, without dashes.
-            let split = nameEnd(word, 0)
-            if split > 0 and split < word.count
+            if named != NoOption
             {
-                let found = findOption(options.toSlice(), word[0 until split], prefix: split > 1, notGiven: given)
-                if found < AmbiguousOption
+                given |= bit(named)
+                if split + 1 == word.count
                 {
-                    given |= bit(found)
-                    result.tokens.add(spellOption(options[found].name, enumSpelling(options[found].type, word[split + 1 to])))
+                    var name: String = options[named].name
+                    name.append(':'_u8)
+                    result.tokens.add(#move name)
+                    waiting = named
                     continue
                 }
+
+                let value = Commands.valueOf(word) orelse word[split + 1 to]
+                result.tokens.add(spellOption(options[named].name, enumSpelling(options[named].type, value)))
+                if Reflection.isDynamicArray(options[named].type)
+                {
+                    waiting  = named
+                    isInList = true
+                }
+
+                continue
             }
 
-            // The name of a bool option sets it, `no-` or `!` before the name clears it.
+            // A name no argument has is not a value.
+            if split and split + 1 == word.count
+            {
+                isUnread = true
+                result.tokens.add(token)
+                continue
+            }
+
+            // The name of a bool argument sets it, `no-` or `!` before the name clears it.
             var name  = word
             var value = "true"
             if Utf8.startsWith(name, "!")
@@ -140,7 +147,7 @@ impl ArgumentResolution
                 continue
             }
 
-            // The value of one enum option not given yet, then the first option that takes the word.
+            // The value of one enum argument not given yet, then the first argument that takes the word.
             var taker = NoOption
             var count = 0
             for option, index in options where (given & bit(index)) == 0 and hasEnumValue(option.type, word)
@@ -156,6 +163,16 @@ impl ArgumentResolution
                 {
                     taker = index
                     break
+                }
+
+                // A text takes any word, the start of a name being typed included. A last word nothing
+                // takes narrows the names by its letters.
+                if at + 1 == tokens.count and
+                   (taker == NoOption or
+                    (options[taker].type == #typeof(Core.String) and
+                     findOption(options.toSlice(), word, prefix: true, notGiven: given) != NoOption))
+                {
+                    result.partial = String.from(word)
                 }
             }
 
@@ -205,37 +222,22 @@ private enum OptionKind
 }
 
 // Stands for no option, or for several that a shortened name fits.
-private const NoOption        = Swag.U64.Max
+internal const NoOption        = Swag.U64.Max
 private const AmbiguousOption = Swag.U64.Max - 1
 
 private func bit(index: u64)->u64 => index < 64 ? 1_u64 << index : 0
 
-// Reports whether `word` is a dashed token, which is an option and not a negative number.
-private func isOptionLike(word: string)->bool => word.count > 1 and word[0] == '-' and not Latin1.isDigit(word[1]) and word[1] != '.'
-
 private func isBoolWord(word: string)->bool => Utf8.compare(word, "true", .Latin1NoCase) == 0 or Utf8.compare(word, "false", .Latin1NoCase) == 0
 
-// Returns where the name that starts at `start` in `word` ends: at the first `=` or `:`.
-private func nameEnd(word: string, start: u64)->u64
+// Returns where the name of `word` ends: at its first `:`, or at its end when it starts no name.
+private func nameEnd(word: string)->u64
 {
-    var end = start
-    while end < word.count and word[end] != '=' and word[end] != ':'
-    {
-        end += 1
-    }
-
-    return end
+    let length = Commands.nameLength(word)
+    return length ? length : word.count
 }
 
-// Spells an option with its value attached.
-private func spellOption(name: String, value: string)->String
-{
-    var result = String.from("--")
-    result.append(name)
-    result.append('='_u8)
-    result.append(value)
-    return result
-}
+// Spells an argument with its value.
+private func spellOption(name: String, value: string)->String => Format.toString("%: %", name, value)
 
 // Returns the options a name is written without separators nor case, as an option compares them.
 private func folded(name: string)->String
@@ -251,7 +253,7 @@ private func folded(name: string)->String
 
 // Returns the index of the option `name` designates among `options`: the one it spells, else the
 // only one it starts when `prefix` allows it. A name that starts several is `AmbiguousOption`.
-private func findOption(options: [..] const CommandLine.Option, name: string, prefix: bool, notGiven = 0_u64, kind = OptionKind.Any)->u64
+internal func findOption(options: [..] const CommandLine.Option, name: string, prefix: bool, notGiven = 0_u64, kind = OptionKind.Any)->u64
 {
     var found = NoOption
     var count = 0

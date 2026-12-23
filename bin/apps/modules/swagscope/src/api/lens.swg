@@ -246,7 +246,7 @@ impl LensEntries
         if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
         {
             .positionInvoke = run
-            .argumentHelp   = "Use --position with the position format of the current viewer."
+            .argumentHelp   = "Use position: with the position format of the current viewer."
             .argumentType   = PositionOptions
         }
     }

@@ -26,9 +26,9 @@ impl Explorer
         let menu    = .window.createArchiveEntryActionsMenu(.archiveEntryCanOpenExternally(index), extract, canOpen, .openActionName(), entry.path)
         setPathMenuArguments(menu, "", archive: .nativeArchivePath())
 
-        let member  = Format.toString("--member=%", entry.path)
-        let record  = Format.toString("--record=%", entry.archiveIndex)
-        let listing = Format.toString("--listing=%", .listingRevision)
+        let member  = Format.toString("member: %", entry.path)
+        let record  = Format.toString("record: %", entry.archiveIndex)
+        let listing = Format.toString("listing: %", .listingRevision)
         for item in menu.items where item and item.id and isArchiveEntryAction(item.id)
         {
             item.setArguments([member.toString(), record.toString(), listing.toString()])

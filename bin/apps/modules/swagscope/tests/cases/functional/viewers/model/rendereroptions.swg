@@ -109,9 +109,9 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
 #test
 {
     var options:   Prism.RenderOptions
-    let arguments: [?] string = ["--render.volumetricFog.enabled", "true", "--render.globalIllumination.enabled", "false", "--quality", "Low"]
-    discard expect CommandLine.parse(ref options, arguments)
+    let arguments: [?] string = ["render.volumetricFog.enabled:", "true", "render.globalIllumination.enabled:", "false", "quality:", "Low"]
+    discard expect Commands.parse(ref options, arguments)
     Swag.require(options.volumetricFog.enabled and not options.globalIllumination.enabled)
     Swag.require(options.quality == .Low)
-    Swag.require(Utf8.contains(CommandLine.optionHelp(Prism.RenderOptions), "--render.volumetricFog.density"))
+    Swag.require(Utf8.contains(Commands.argumentHelp(Prism.RenderOptions), "render.volumetricFog.density:"))
 }

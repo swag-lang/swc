@@ -454,7 +454,7 @@ searchable plain-text parts, and attachment names and media types. It shows a by
 the full bounded body decodes. A damaged message retains readable parts and identifies omitted
 or limited content. It reads up to 2 MiB of source, 64 parts, 8 levels of MIME nesting and
 256 KiB of decoded content. Extract Attachments writes the decoded attachments of any mail
-message into a chosen folder, or the `--folder` of the `scope.binary.extractAttachments`
+message into a chosen folder, or the `folder:` of the `scope.binary.extractAttachments`
 command: up to 256 files and 64 MiB, existing files kept, and equal names numbered. Explore
 Contents lists the attachments of `.eml`, `.msg` and TNEF files as archive members. Account access, remote resources and active HTML are outside this reader.
 Apple Mail `.emlx` files are read as the same message behind their length line. Outlook `.msg`

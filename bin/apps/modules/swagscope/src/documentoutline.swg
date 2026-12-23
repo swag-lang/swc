@@ -163,8 +163,7 @@ impl DocumentOutline
 
                 if let line = list.selectedLine()
                 {
-                    let option = Format.toString("--target=%", targetOf(line))
-                    panel.sendCommandEvent(OutlineHeadingCommand, [option.toString()])
+                    panel.sendCommand!{OutlineHeadingOptions}(OutlineHeadingCommand, {target: targetOf(line)})
                 }
             }
         }
@@ -193,7 +192,7 @@ impl DocumentOutline
     mtd goToHeading(arguments: [..] const string)
     {
         var options: OutlineHeadingOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if parsed.isSet(ref options.target)
         {
             for heading in .headings where heading.sourceOffset == options.target
@@ -232,7 +231,7 @@ impl DocumentOutline
                 .target  = target
                 .glyph   = me.theme().icon(.GoTo, me.themeMetrics().menuPopup_IconSize)
                 .checked = me.reading == heading.sourceOffset
-                .arguments.add(Format.toString("--target=%", heading.sourceOffset))
+                .arguments.add(Format.toString("target: %", heading.sourceOffset))
             }
         }
     }

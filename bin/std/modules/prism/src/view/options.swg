@@ -220,8 +220,8 @@ impl ViewOptions
 
     // Registers the commands that read and change these settings on `target`, as
     // [[Core.Commands.addSettings]] does for a record: `<prefix>.get` answers with every setting
-    // and `<prefix>.set` changes the ones it names, one `--name value` each, a nested one through its
-    // struct (`--render.volumetricFog.enabled true`).
+    // and `<prefix>.set` changes the ones it names, one `name: value` each, a nested one through its
+    // struct (`render.volumetricFog.enabled: true`).
     //
     // A new quality preset sets every setting it governs, so it is changed on its own: a command
     // that gives it with other settings fails and changes nothing. The options are borrowed while the

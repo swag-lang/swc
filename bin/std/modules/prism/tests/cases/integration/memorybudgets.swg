@@ -192,7 +192,7 @@ func budgetedCube()->Prism.Scene
     Swag.require(report.memory.meshBudget >= StreamingBudgets.MinMesh and report.memory.imageBudget >= StreamingBudgets.MinImage)
     Swag.require(report.warnings.isEmpty(), "a cube exceeds a budget")
 
-    requireError(try catalog.run("main", Prism.ViewCommands.Memory.name, ["--extra"]))
+    requireError(try catalog.run("main", Prism.ViewCommands.Memory.name, ["extra: true"]))
     let json = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.memory"}""")
     Swag.require(Utf8.contains(json, "meshBudget") and Utf8.contains(json, "warnings"))
     Swag.require(Utf8.contains(json, "meshMissing") and Utf8.contains(json, "imageCoarse"))

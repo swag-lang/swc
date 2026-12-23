@@ -151,7 +151,7 @@ impl Panel
     {
         // The title does not have to spell a query such as `:3`: the address was already resolved.
         let title  = Format.toString(texts().ui_GoToColumn, cellLabel(.document.columns[column]))
-        let option = Format.toString("--column=%", column + 1)
+        let option = Format.toString("column: %", column + 1)
         entries.addInvocation("scope.table.goToColumn", [option.toString()], title, .GoTo, answered: true)
     }
 

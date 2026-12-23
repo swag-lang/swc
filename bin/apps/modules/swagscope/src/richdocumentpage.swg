@@ -66,7 +66,7 @@ impl IWnd for RichDocumentPage
         {
             .view.sigLinkActivated += func|page = me|(_, url)
             {
-                page.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
+                page.sendCommand!{LinkOptions}(ViewerCommands.OpenLink, {url: url})
             }
         }
 

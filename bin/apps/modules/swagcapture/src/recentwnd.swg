@@ -261,7 +261,7 @@ impl IWnd for RecentView
         {
             if evt.button == .Left
             {
-                .sendCommandEvent(ActionFile.OpenRecent, .items[.hotItem]!.file)
+                .sendCommand!{RecentFileOptions}(ActionFile.OpenRecent, {path: .items[.hotItem]!.file})
             }
             else if evt.button == .Right
             {

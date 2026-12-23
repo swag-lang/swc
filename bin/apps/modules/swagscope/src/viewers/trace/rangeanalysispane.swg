@@ -89,8 +89,7 @@ impl RangeAnalysisPane
             {
                 let key        = RangeColumns[column]
                 let descending = pane.order.column == key ? not pane.order.descending : key >= .Occurrences
-                let arg        = Format.toString("--column=%", column)
-                pane.sendCommandEvent(TraceCommands.SortAnalysis, [arg.toString(), descending ? "--descending=true" : "--descending=false"])
+                pane.sendCommand!{SortRangeRequest}(TraceCommands.SortAnalysis, {column: column, descending: descending})
             }
 
             .sigLeftDoubleClicked += func|pane|(_, _)

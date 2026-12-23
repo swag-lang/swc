@@ -8,7 +8,7 @@ private func commandError(format: string, value: string)->BadParameterError
     return {Errors.mkString(Format.toString(format, value))}
 }
 
-// Describes a named operation and its command-line arguments for a presenter.
+// Describes a named operation and its arguments for a presenter.
 //
 // Every command says what it is for and what its arguments take, whoever presents it: a lens, a
 // console, MCP or a script. [[Core.Commands.Catalog.add]] refuses a spec whose `description` is
@@ -22,7 +22,7 @@ struct Spec
         description:      string = ""        // What the command is for and what it changes, in words other than its title. Required.
         argumentHelp:     string = ""        // Meaning and format of the argument tokens. Required when the command takes arguments.
         argumentRequired: bool               // Whether at least one argument token is required.
-        argumentType:     maybe typeinfo     // Struct the tokens are parsed into with [[Core.CommandLine.parse]], whose options a presenter can complete.
+        argumentType:     maybe typeinfo     // Struct the tokens are parsed into with [[Core.Commands.parse]], whose fields a presenter can complete.
     }
 }
 
@@ -109,7 +109,7 @@ struct Description
         description:      String             // Purpose and observable side effects.
         argumentHelp:     String             // Meaning and format of the argument tokens.
         argumentRequired: bool               // Whether at least one argument token is required.
-        argumentType:     maybe typeinfo     // Struct the tokens are parsed into, whose options a presenter can complete.
+        argumentType:     maybe typeinfo     // Struct the tokens are parsed into, whose fields a presenter can complete.
     }
 }
 
@@ -287,8 +287,8 @@ interface IAdoptSettings
 // Registers the commands that read and change the settings record `record` on `target`.
 //
 // `<prefix>.get` answers with the record. `<prefix>.set` parses its tokens into a copy of the
-// record with [[Core.CommandLine.parse]], one `--name value` per setting, a nested setting
-// named through its struct (`--render.fog true`), and hands the copy to `owner`, which adopts
+// record with [[Core.Commands.parse]], one `name: value` per setting, a nested setting
+// named through its struct (`render.fog: true`), and hands the copy to `owner`, which adopts
 // it. Every field is a setting, found by reflection, unless [[Core.CommandLine.ArgParams]]
 // hides it; the help of `<prefix>.set` lists them with the values they take.
 //
@@ -302,8 +302,8 @@ func addSettings!{T}(catalog: *Catalog, target, label, prefix: string, record: *
     var changeName = String.from(prefix)
     changeName.append(".set")
 
-    var help = String.from("Use --name value for each setting to change:\n")
-    help.append(CommandLine.optionHelp(#typeof(T)))
+    var help = String.from("Give each setting to change as name: value:\n")
+    help.append(argumentHelp(#typeof(T)))
 
     let read: Invoke = func|record|(_, arguments, receive) fail
     {
@@ -321,7 +321,7 @@ func addSettings!{T}(catalog: *Catalog, target, label, prefix: string, record: *
     let change: Invoke = func|record, owner|(_, arguments, _) fail
     {
         var changed = deref record
-        discard try CommandLine.parse(ref changed, arguments)
+        discard try parse(ref changed, arguments)
         try owner.adoptSettings(changed)
     }
 

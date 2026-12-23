@@ -2349,15 +2349,13 @@ private impl Panel
             {
                 // Shift keeps the order in force and sorts what it leaves equal.
                 let column = result.slots[slot]
-                let option = Format.toString("--column=%", cast(u64, column) + 1)
                 if result.list.header.clickModifiers.has(.Shift)
                 {
-                    let turned = Format.toString("--descending=%", result.isSortedUp(column))
-                    result.sendCommandEvent("scope.table.thenByColumn", [option.toString(), turned.toString()])
+                    result.sendCommand!{ColumnOptions}("scope.table.thenByColumn", {column: cast(u64, column) + 1, descending: result.isSortedUp(column)})
                     return
                 }
 
-                result.sendCommandEvent("scope.table.sortColumn", [option.toString()])
+                result.sendCommand!{Viewer.SortOptions}("scope.table.sortColumn", {column: cast(u64, column) + 1})
             }
 
             .header.sigColumnMoved += func|result|(_, slot, place)
@@ -2368,17 +2366,14 @@ private impl Panel
                 }
 
                 let position = place + 1 - Math.min(place, result.rowNumbers ? 1_u32 : 0_u32)
-                let option   = Format.toString("--column=%", cast(u64, result.slots[slot]) + 1)
-                let target   = Format.toString("--position=%", position)
-                result.sendCommandEvent("scope.table.moveColumn", [option.toString(), target.toString()])
+                result.sendCommand!{ColumnOptions}("scope.table.moveColumn", {column: cast(u64, result.slots[slot]) + 1, position: position})
             }
 
             .header.sigColumnRightClicked += func|result|(_, slot)
             {
                 if result.slots[slot] != RowNumberSlot
                 {
-                    let option = Format.toString("--column=%", cast(u64, result.slots[slot]) + 1)
-                    result.sendCommandEvent("scope.table.columnOptions", [option.toString()])
+                    result.sendCommand!{ColumnOptions}("scope.table.columnOptions", {column: cast(u64, result.slots[slot]) + 1})
                 }
             }
 
@@ -2607,7 +2602,7 @@ impl Panel
                                        }
                                    },
                                    list: false,
-                                   argumentHelp: "Use --column with a one-based column number. Use --descending=true or --descending=false to specify the direction.",
+                                   argumentHelp: "Use column: with a one-based column number. Use descending: true or descending: false to specify the direction.",
                                    argumentType: Viewer.SortOptions)
 
         .describeViewCommands(entries)

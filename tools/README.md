@@ -414,8 +414,8 @@ session that owns the windows and mounts. The tools describe their input schemas
 All three servers expose their shared command catalog through `list_commands` and
 `run_command`. Use `list_commands` with an optional `query` or `target` to discover stable names,
 descriptions, argument help and contextual examples. Pass the `name`, optional `target`, and
-optional `arguments` to `run_command`. Keep command-line tokens in order and a path with spaces
-in one token.
+optional `arguments` to `run_command`: a JSON object with the names, types and accepted values
+that `list_commands` describes for each command.
 
 The default target, `app`, follows the active application context. A `queued` result means the
 GUI event was posted and the application handles any dialog the operation opens. Capture and
@@ -425,7 +425,7 @@ returns that command's result.
 To turn an open model by 20 degrees in Scope, call `run_command` with these arguments.
 
 ```json
-{"name":"prism.view.camera.move","arguments":["--yaw-degrees=20"]}
+{"name":"prism.view.camera.move","arguments":{"yawDegrees":20}}
 ```
 
 - **Swag Capture** provides `get_foreground_window` and `capture`. Use a native window ID on

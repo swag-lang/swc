@@ -1,6 +1,6 @@
 using Core, Gui
 
-private struct RecordingArguments
+struct RecordingArguments
 {
     cursor:      bool
     countdown:   bool
@@ -14,7 +14,7 @@ private struct RecordingArguments
 func applyRecordingOptions(options: *CaptureOptions, mode: CaptureMedia, arguments: [..] const string)->bool
 {
     var values: RecordingArguments
-    let parsed = catch CommandLine.parse(ref values, arguments) { return false; }
+    let parsed = catch Commands.parse(ref values, arguments) { return false; }
     if parsed.isSet(ref values.cursor)
     {
         options.captureCursor = values.cursor
@@ -81,22 +81,22 @@ func bindRecordingToggle(button: *IconButton, target: *Wnd, name: string)
 {
     button.sigCheckedChanged += func|target, name|(changed)
     {
-        let option = Format.toString("--%=%", name, changed.isChecked ? "true" : "false")
+        let option = Format.toString("%: %", name, changed.isChecked ? "true" : "false")
         target.sendCommandEvent(ActionRecording.Configure, [option.toString()])
     }
 }
 
 func recordingOption!{T}(name: string, value: T)->String
 {
-    return Format.toString("--%=%", name, Reflection.enumName(T, ref value, fullyQualified: false))
+    return Format.toString("%: %", name, Reflection.enumName(T, ref value, fullyQualified: false))
 }
 
 func describeRecordingOptions(results: *Lens.Results, target: *Wnd, mode: CaptureMedia, options: *const CaptureOptions)
 {
     let texts   = appStrings()
     let section = results.addSection(texts.ui_MenuCaptureSetup)
-    addRecordingChoice(results, section, target, texts.ui_AimCursor, .Eye, options.captureCursor ? "--cursor=false" : "--cursor=true", options.captureCursor)
-    addRecordingChoice(results, section, target, texts.ui_AimCountdown, .HourGlass, options.recordCountdown ? "--countdown=false" : "--countdown=true", options.recordCountdown)
+    addRecordingChoice(results, section, target, texts.ui_AimCursor, .Eye, options.captureCursor ? "cursor: false" : "cursor: true", options.captureCursor)
+    addRecordingChoice(results, section, target, texts.ui_AimCountdown, .HourGlass, options.recordCountdown ? "countdown: false" : "countdown: true", options.recordCountdown)
     if mode == .Animation
     {
         for rate in [AnimationRate.Fps10, .Fps15, .Fps20]
@@ -117,8 +117,8 @@ func describeRecordingOptions(results: *Lens.Results, target: *Wnd, mode: Captur
 
         #static if #os == Swag.TargetOs.Windows
         {
-            addRecordingChoice(results, section, target, texts.ui_AimMicrophone, .AudioTracks, options.recordMicrophone ? "--microphone=false" : "--microphone=true", options.recordMicrophone)
-            addRecordingChoice(results, section, target, texts.ui_AimSystemSound, .Volume, options.recordSystemSound ? "--system-sound=false" : "--system-sound=true", options.recordSystemSound)
+            addRecordingChoice(results, section, target, texts.ui_AimMicrophone, .AudioTracks, options.recordMicrophone ? "microphone: false" : "microphone: true", options.recordMicrophone)
+            addRecordingChoice(results, section, target, texts.ui_AimSystemSound, .Volume, options.recordSystemSound ? "systemSound: false" : "systemSound: true", options.recordSystemSound)
         }
     }
 }

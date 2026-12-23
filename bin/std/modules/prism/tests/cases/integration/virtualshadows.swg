@@ -1279,7 +1279,7 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
                    stats.primed)
     Swag.require(stats.lights == 1 and stats.poolPages > 0 and stats.requested > 0, "the view's command reads no virtual shadow page")
 
-    requireError(try catalog.run("main", Prism.ViewCommands.VirtualShadows.name, ["--extra"]))
+    requireError(try catalog.run("main", Prism.ViewCommands.VirtualShadows.name, ["extra: true"]))
     let json = expect Core.Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.virtualShadows"}""")
     Swag.require(Utf8.contains(json, "requested") and Utf8.contains(json, "invalidated"))
 }

@@ -332,6 +332,6 @@ func createViewer(host: Viewer.Host)
 
     result.view.sigLinkActivated += func|result|(_, url)
     {
-        result.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
+        result.sendCommand!{LinkOptions}(ViewerCommands.OpenLink, {url: url})
     }
 }

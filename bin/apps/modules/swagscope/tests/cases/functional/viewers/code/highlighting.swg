@@ -46,7 +46,7 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
         {.Sql, "sample.sql", "SELECT count(*) OVER (PARTITION BY entry)", "PARTITION"},
         {.Json, "json/sample.json", "{\"enabled\": true}", "\"enabled\"", .Type},
         {.Xml, "sample.xml", "<root value=\"a > b\">text</root>", "a > b", .String},
-        {.Css, "sample.css", "@starting-style { body { --tone: red; } }", "@starting-style"},
+        {.Css, "sample.css", "@starting-style { body { tone:: red; } }", "@starting-style"},
         {.Yaml, "sample.yaml", "enabled: TRUE # reading", "TRUE"},
         {.Toml, "sample.toml", "enabled = true", "enabled", .Type},
         {.Config, "sample.ini", "; reading\nmode = true", "; reading", .Comment},

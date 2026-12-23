@@ -783,8 +783,8 @@ impl IWnd for CueSheet
         case evt.modifiers == .Control and evt.key == .End:                            panel.sendCommandEvent("scope.subtitle.lastCue")
         case evt.modifiers == .Control and evt.key == .C:                              panel.sendCommandEvent("scope.subtitle.copyCue")
         case evt.modifiers == (.Control | .Shift) and evt.key == .C:                   panel.sendCommandEvent("scope.subtitle.copySelectedCues")
-        case evt.modifiers == .Shift and evt.key == .Up:                               panel.sendCommandEvent("scope.subtitle.previousCue", ["--extend"])
-        case evt.modifiers == .Shift and evt.key == .Down:                             panel.sendCommandEvent("scope.subtitle.nextCue", ["--extend"])
+        case evt.modifiers == .Shift and evt.key == .Up:                               panel.sendCommand!{CueNavigationOptions}("scope.subtitle.previousCue", {extend: true})
+        case evt.modifiers == .Shift and evt.key == .Down:                             panel.sendCommand!{CueNavigationOptions}("scope.subtitle.nextCue", {extend: true})
         case evt.modifiers == .None and evt.key == .Up:                                panel.sendCommandEvent("scope.subtitle.previousCue")
         case evt.modifiers == .None and evt.key == .Down:                              panel.sendCommandEvent("scope.subtitle.nextCue")
         case evt.modifiers == .None and evt.key == .Home:                              panel.sendCommandEvent("scope.subtitle.firstCue")
@@ -1653,7 +1653,7 @@ impl Panel
     mtd navigateCueCommand(forward: bool, arguments: [..] const string)
     {
         var options: CueNavigationOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         discard .navigateCue(forward, extend: options.extend)
     }
 
@@ -1818,9 +1818,9 @@ impl Panel
                                    .ChevronLeft,
                                    func|view = me|(args) { view.navigateCueCommand(false, args) },
                                    defaultKey: {modifiers: .Control, key: .PageUp},
-                                   argumentHelp: "Use --extend=true to grow the selection to the previous cue instead of moving it.",
+                                   argumentHelp: "Use extend: true to grow the selection to the previous cue instead of moving it.",
                                    argumentType: CueNavigationOptions)
-        entries.addArgumentCommand("scope.subtitle.nextCue", strings.ui_NextCue, .ChevronRight, func|view = me|(args) { view.navigateCueCommand(true, args) }, defaultKey: {modifiers: .Control, key: .PageDown}, argumentHelp: "Use --extend=true to grow the selection to the next cue instead of moving it.", argumentType: CueNavigationOptions)
+        entries.addArgumentCommand("scope.subtitle.nextCue", strings.ui_NextCue, .ChevronRight, func|view = me|(args) { view.navigateCueCommand(true, args) }, defaultKey: {modifiers: .Control, key: .PageDown}, argumentHelp: "Use extend: true to grow the selection to the next cue instead of moving it.", argumentType: CueNavigationOptions)
         entries.add(strings.ui_FirstCue, .ChevronUp, func|view = me|() { discard view.navigateCueBoundary(false) }, defaultKey: {modifiers: .Control, key: .Home}, bindId: "scope.subtitle.firstCue")
         entries.add(strings.ui_LastCue, .ChevronDown, func|view = me|() { discard view.navigateCueBoundary(true) }, defaultKey: {modifiers: .Control, key: .End}, bindId: "scope.subtitle.lastCue")
     }

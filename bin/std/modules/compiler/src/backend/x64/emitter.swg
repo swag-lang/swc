@@ -2000,6 +2000,11 @@ private impl Emitter
             return .emitCompareFloat(inst)
         }
 
+        if inst.form == .Carry
+        {
+            return FlagTest{inst.op == .Ne ? .Below : .AboveEqual, .Ignored}
+        }
+
         let size = sizeLog2(inst.type)
         let swap = (inst.flags & .Swapped) == .Swapped
         var left = (inst.flags & .MemA) ? memOperand(.addressOf(inst.c)) : .source(inst.a, R10)

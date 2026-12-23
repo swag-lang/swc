@@ -76,6 +76,22 @@ impl ConditionWriter
             let limit = .b.constant(.type, .type == .I64 ? 63 : .type == .I32 ? 31 : 7)
             .b.copy(.variable(), .b.binary(Shifts[.next(3)], .type, .operand(), .b.binary(.And, .type, .variable(), limit)))
 
+        case 6:
+
+            // The bit tested is often the last one that the shift throws away.
+            let source = .variable()
+            let amount = 1 + .next(4)
+            let bit    = .b.constant(.type, 1_u64 << (amount - .next(5) / 4))
+            let half   = .b.constant(.type, .next(4) ? cast(u64, amount) : 2)
+            let isOdd  = .b.compare(.next(2) ? .Eq : .Ne, .type, .b.binary(.And, .type, source, .b.binary(.ShrU, .type, bit, .b.constant(.type, 1))), .b.constant(.type, 0))
+            if .next(4) == 0
+            {
+                .b.copy(source, .variable())
+            }
+
+            let shifted = .b.binary(.next(2) ? .ShrU : .ShrS, .type, source, half)
+            .b.raw(.Select, .type, .next(2) ? source : .variable(), shifted, .variable(), cast(u64, isOdd))
+
         case 4:
             if .type != .I8 and .next(2)
             {

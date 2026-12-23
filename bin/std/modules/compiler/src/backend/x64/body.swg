@@ -110,6 +110,7 @@ enum InstForm: u8
     MulSub        // `a * c - b`
     NegMulAdd     // `b - a * c`
     Mask          // `Eq` and `Ne`: compares `a & b` with zero
+    Carry         // `Eq` and `Ne`: compares with zero the last bit that the shift before threw away
     SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
 }
 
@@ -1526,6 +1527,20 @@ private impl Body
             address.index = def.b
             return true
 
+        case .Mul:
+
+            // Three, five and nine times a value.
+            let isScale = (def.flags & .ImmB) and (def.imm == 3 or def.imm == 5 or def.imm == 9)
+            if not isScale or uses > 1 or address.index != NoValue or not .isStable(def.a, since)
+            {
+                return false
+            }
+
+            address.base  = def.a
+            address.index = def.a
+            address.scale = def.imm == 3 ? 1 : def.imm == 5 ? 2 : 3
+            return true
+
         case .Shl:
 
             // Only the index can be scaled.
@@ -2249,6 +2264,44 @@ private impl Body
         compare.form  = .Mask
         compare.flags = (compare.flags & ~InstFlags.ImmB) | (mask.flags & .ImmB)
         deref mask    = Inst{op: .Nop, dst: NoValue}
+        if user != index and .followsShift(compare, user, first)
+        {
+            .release(compare.a)
+            compare.a     = NoValue
+            compare.form  = .Carry
+            compare.flags &= ~InstFlags.ImmB
+        }
+    }
+
+    // Returns whether the bit that `compare` tests is the last one that a shift, whose flags nothing
+    // changes before `user`, throws away.
+    mtd const followsShift(compare: *const Inst, user, first: u32)->bool
+    {
+        if not (compare.flags & .ImmB)
+        {
+            return false
+        }
+
+        var at = user
+        while at > first
+        {
+            at -= 1
+            let inst = ref .insts[at]
+            if .keepsFlags(inst) and inst.dst != compare.a
+            {
+                continue
+            }
+
+            let isShift = inst.op == .ShrU or inst.op == .ShrS
+            return isShift and
+                   (inst.flags & .ImmB) and
+                   inst.a == compare.a and
+                   inst.dst != compare.a and
+                   inst.type == compare.type and
+                   zeroExtend(inst.type, compare.imm) == 1_u64 << cast(u32, inst.imm - 1)
+        }
+
+        return false
     }
 
     // Reads the first operand of a comparison of integers from memory.

@@ -68,3 +68,13 @@
             Swag.print(#stringof(s.x), "|", #stringof(s), "|", #stringof("var ", G, ";"), "|", #stringof(E.B), "|", #stringof(2 * 3), "|", text(s.x + 1)) }"""
     expectOutput(source, "x|s|var G;|1|6|s.x + 1")
 }
+
+// `#nameof`, `#typeof`, `#sizeof` and `#decltype` read a field through its struct.
+#test
+{
+    let source =
+        #raw """struct P { first: s32, second: f32 }
+           func half()->#decltype(P.second) => 2
+           #main { Swag.print(#nameof(P.second), " ", #stringof(#typeof(P.second)), " ", #sizeof(P.second), " ", half(), "\n") }"""
+    expectOutput(source, "second f32 4 2.0\n")
+}

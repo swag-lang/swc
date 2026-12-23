@@ -4,7 +4,7 @@
 using Core
 
 // Instructions that one evaluation at compile time can run.
-private const StepLimit = 500_000_000_s64
+private const StepLimit = 700_000_000_s64
 
 // Instructions that it runs before the optimizer works on its code.
 private const ShortSteps = 400_000_s64
@@ -320,7 +320,7 @@ func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
         container: outer.function == NoValue ? outer.parent : blockSymbol(outer),
         unit: outer.unit,
         node: node,
-        before: node,
+        before: firstNode(outer.tree(), node) - 1,
         attributes: {checks: outer.checks, warnings: outer.warnings}})
     let hadErrors = program.errors
     let type      = returnTypeOf(ref body, index, node)
@@ -400,11 +400,11 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 {
     let program = body.program
     let record  = deref body.typeOf(value.type)
-    var image    = Image{code: code}
-    image.isWhole  = isWhole
+    var image   = Image{code: code}
+    image.isWhole    = isWhole
     deref needsWhole = false
-    image.dataSize = program.module.data.count
-    image.place    = deref place
+    image.dataSize   = program.module.data.count
+    image.place      = deref place
     image.sources.add(NoValue)
     image.versions.add(0)
     let kind = program.types.storageKind(value.type)
@@ -436,7 +436,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         inst.imm = moved + (inst.imm - image.place)
     }
 
-    deref place = moved
+    deref place    = moved
     image.place    = moved
     image.size     = moved + record.size
     image.dataSize = program.module.data.count
@@ -619,7 +619,7 @@ private func optimizeImage(program: *Program, image: *Image, options: *Interpret
         if let place = known.places.tryFind(source)
         {
             deref ref known.functions[place.value] = #move function
-            known.versions[place.value]  = image.versions[i]
+            known.versions[place.value] = image.versions[i]
             continue
         }
 
@@ -656,6 +656,32 @@ private func findOptimized(program: *const Program, known: *const OptimizedFunct
     }
 }
 
+// Returns the address of a function of a library of this machine, which only code that runs here can call.
+private func findForeign(program: *Program, index: u32)->maybe *const void
+{
+    let host = ref program.module.hosts[index]
+    if not host.library.length
+    {
+        return null
+    }
+
+    switch host.name.toString()
+    {
+    // A compile-time program has one thread, and does not end the compiler.
+    case "pthread_create", "siglongjmp", "exit", "_exit", "abort", "fork": return null
+    default: break
+    }
+
+    for ref known in program.libraries where known.name == host.library
+    {
+        return known.handle.symbol(host.name)
+    }
+
+    var handle = catch NativeLibrary.load(host.library) { return null }
+    program.libraries.add(LoadedLibrary{host.library, #move handle})
+    return program.libraries.backPtr().handle.symbol(host.name)
+}
+
 // Gives the interpreter the functions of the host that compute at compile time.
 private func bindHosts(program: *Program, image: *const Image, interpreter: *Interpreter, memory: *CompilerMemory)
 {
@@ -674,6 +700,11 @@ private func bindHosts(program: *Program, image: *const Image, interpreter: *Int
             interpreter.bindHost(cast(u32, i), func|call|(request) => runMath(request, call))
         }
     }
+
+    if program.system == #os
+    {
+        interpreter.findHosts(func|program|(index) => findForeign(program, index))
+    }
 }
 
 // Adds to an image the functions that those it has can call. Returns false after an error.
@@ -683,9 +714,9 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
     var i       = 0_u64
     var needed  = Swag.U64.Max
     var isPlain = image.isPlain
-    var named:   Array!{u32}
+    var named:     Array!{u32}
     var known   = 0_u64
-    var reached: Array!{IrRelocation}
+    var reached:   Array!{IrRelocation}
     var functions: Array!{*const IrFunction}
     while i < image.sources.count
     {
@@ -1124,7 +1155,9 @@ func trapMessage(trap: IrTrap)->DiagnosticId
 private func reportTrap(body: *Body, trap: IrTrap, position: u32, node: NodeId)->Operand
 {
     let place   = stopPlace(body.program, position)
-    let isCheck = trap == .Assert and place.token != NoToken and body.program.tokenText(place.unit, place.token) == "check"
+    let isCheck = trap == .Assert and
+                  place.token != NoToken and
+                  body.program.tokenText(place.unit, place.token) == "check"
     let id: DiagnosticId = isCheck ? .SemaErrCheckFailed : trapMessage(trap)
     if isCheck
     {

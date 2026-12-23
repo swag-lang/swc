@@ -42,15 +42,22 @@ struct Postponed
     state:  ResolveState     // Whether it was applied
 }
 
+// A library of this machine that is in use.
+struct LoadedLibrary
+{
+    name:   String
+    handle: NativeLibrary
+}
+
 // Lends the names of a scope to another one, for the code of a module or of one source.
 struct Using
 {
-    place:     SymbolId     // Scope that receives the names
-    unit:      u32          // Source that has the declaration
-    from:      SymbolId     // Namespace, struct or enum that has them
-    isPrivate: bool         // Only this source can use them there
-    next:      u32          // Next one of the same source plus one, or zero
-    nextShared: u32         // Next one that the module shares in the same scope plus one, or zero
+    place:      SymbolId     // Scope that receives the names
+    unit:       u32          // Source that has the declaration
+    from:       SymbolId     // Namespace, struct or enum that has them
+    isPrivate:  bool         // Only this source can use them there
+    next:       u32          // Next one of the same source plus one, or zero
+    nextShared: u32          // Next one that the module shares in the same scope plus one, or zero
 }
 
 // Holds a `using` declaration whose targets are not known yet.
@@ -100,6 +107,10 @@ struct Program
     functions:       Array!{FunctionInfo}               // Functions, in the order they were met
     params:          Array!{Parameter}                  // Parameters of every function
     pending:         Array!{u32}                        // Functions whose body must be lowered
+    askedMember:     NameId                             // The member asked of the name looked for, or zero
+    around:          maybe *Body                        // The function being lowered, whose variables the signatures inside can name
+    namesAttribute:  bool                               // The name looked for is the one of an attribute
+    libraries:       Array!{LoadedLibrary}              // Those whose functions were called at compile time
     postponed:       Array!{Postponed}                  // Declarations that need the others to be known
     named:           Array!{NamedFunction}              // Functions, linked by name
     receivers:       HashTable!{u32, bool}              // Whether each function read for it writes its receiver
@@ -117,6 +128,12 @@ struct Program
     testFiles:       Array!{String}                     // Texts of which the path of the tests to keep holds one, or nothing for all
     testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
     configuration:   String                             // Value of `#cfg`
+    config:          u64                                // Address of the `Swag.Build.Config` that `Swag.compiler` gives at the start, or zero
+    configPlace:     u64                                // Where it is in the data, or zero
+    tags:            Array!{CompilerTag}                // What `#hastag` and `#gettag` find
+    isSetup:         bool                               // It is the setup of a module, which can import others
+    target:          Swag.TargetOs                      // System that a setup asks about, while its own code runs on `system`
+    imports:         Array!{LoweredImport}              // Those that it imports
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for

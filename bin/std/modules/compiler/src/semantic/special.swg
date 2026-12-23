@@ -836,9 +836,11 @@ func findSet(program: *Program, value: Operand, target: TypeId, context: CastCon
             return item.index
         }
 
+        // A struct can only convert itself to something else than a struct.
+        let isPart = program.types.storageKind(value.type) == .Struct and program.types.storageKind(type) != .Struct
         if best == NoValue and
            type != target and
-           planCast(program, value, type, {role: .Argument, isAlone: true}).step != .Fail
+           planCast(program, value, type, {role: .Argument, isAlone: not isPart}).step != .Fail
         {
             best = item.index
         }

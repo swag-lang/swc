@@ -449,8 +449,12 @@ func settleBeside(body: *Body, value, peer: Operand, node: NodeId)->Operand
                 return convert(body, value, peer.type, node)
             }
 
-            // An integer beside it does not make the float wider than it needs to be.
-            return bitWidth(peerKind) > 32 ? convert(body, value, Native.F64, node) : settle(body, value, node)
+            // An integer beside it does not make the float wider than it needs to be: as in `swc`, one of 32 bits
+            // that is only known at run time makes it an `f32`.
+            let isOpen = TypeTable.isInteger(peerKind) and peer.kind != .Constant
+            return bitWidth(peerKind) > 32
+                   ? convert(body, value, Native.F64, node)
+                   : isOpen ? convert(body, value, Native.F32, node) : settle(body, value, node)
         }
 
         // Against another constant, a literal takes its own default width.
@@ -1058,6 +1062,29 @@ private func shift(body: *Body, isLeft: bool, modifiers: u16, left, right: Opera
             return Operand.error()
         }
 
+        if value.kind == .Constant and isLoose and not wraps
+        {
+            // The number itself is shifted, whatever type it gets.
+            var wide = program.wideOf(value)
+            if isLeft
+            {
+                let shifted = wide.magnitude << cast(u32, amount.magnitude)
+                if shifted >> cast(u32, amount.magnitude) != wide.magnitude or wide.isNegative and shifted > 1_u64 << 63
+                {
+                    return body.reject(.SafetyErrIntegerOverflow, node)
+                }
+
+                wide.magnitude = shifted
+                return literalOf(wide)
+            }
+
+            if not wide.isNegative
+            {
+                wide.magnitude >>= cast(u32, amount.magnitude)
+                return literalOf(wide)
+            }
+        }
+
         if value.kind == .Constant
         {
             var bits = 0_u64
@@ -1157,7 +1184,10 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
     let rightNode = tree.child(node, Slot.RelationalExpr.Right)
 
     // A side without a type of its own takes it from the other one.
-    if tree.kindOf(leftNode) == .AutoMemberAccessExpr and tree.kindOf(rightNode) != .AutoMemberAccessExpr
+    let isBare = tree.kindOf(leftNode) == .AutoMemberAccessExpr
+    if isBare and
+       tree.kindOf(rightNode) != .AutoMemberAccessExpr and
+       tree.kindOf(rightNode) != .NullLiteral
     {
         let mark  = body.builder.mark()
         let ends  = body.defers.count
@@ -1559,7 +1589,7 @@ private func compareNumbers(body: *Body, operator: TokenKind, left, right: Opera
     }
     else
     {
-        var type = body.kindOf(a.type) == .Bool ? Native.Bool : promote(program, a.type, b.type)
+        var type      = body.kindOf(a.type) == .Bool ? Native.Bool : promote(program, a.type, b.type)
         let isWritten = body.tree().kindOf(leftNode) == .SuffixLiteral and body.tree().kindOf(rightNode) == .SuffixLiteral
         if type == Native.Invalid and not isWritten
         {

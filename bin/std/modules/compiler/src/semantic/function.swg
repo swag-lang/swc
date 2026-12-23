@@ -357,6 +357,10 @@ private func keepMarks(program: *Program, target: u32, marks: *FunctionMarks)
 // Writes the code of a function, which can be done again with other variables in memory.
 private func lowerCode(body: *Body, info: FunctionInfo, node: NodeId, isShort, isWrong: bool)
 {
+    let program = body.program
+    let before  = program.around
+    program.around = body
+    defer program.around = before
     openFunction(body, info, node)
     if isWrong and info.isInferred
     {

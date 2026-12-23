@@ -137,8 +137,10 @@ private impl VectorLifter
         let at = .definition[address]
         if at != 0 and at != NoValue
         {
+            // The functions of a compile-time evaluation come without the data of their module.
             let source = ref .target!.code[at - 1]
-            if source.op == .GlobalAddress and source.detail == 1
+            let isHere = source.op == .GlobalAddress and source.imm + sizeOf(type) <= .data!.count
+            if isHere and source.detail == 1
             {
                 return .compute(constantVector(unwrap .data, address, source.imm, type))
             }

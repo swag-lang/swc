@@ -220,3 +220,44 @@
             Swag.print(x.two(ref v)) }"""
     expectOutput(source, "35051 3505 54")
 }
+
+// Two namespaces of one name lend their members together, and one further out answers for what the first lacks.
+#test
+{
+    let source =
+        #raw """namespace A { namespace X { const K = 1 } }
+           namespace B { namespace X { const L = 2 } }
+           namespace X { const Far = 3 }
+           using A, B
+           namespace Inner
+           {
+               using A
+               func far()->s32 => X.Far + X.K
+           }
+           #main { Swag.print(X.K, X.L, Inner.far(), "\n") }"""
+    expectOutput(source, "124\n")
+}
+
+// An attribute and a namespace of one name do not hide each other.
+#test
+{
+    let source =
+        #raw """namespace A { namespace Mark { const K = 4 } }
+           namespace B { attr Mark() }
+           using A, B
+           #[Mark]
+           struct S { n: s32 = 1 }
+           #main { let s: S; Swag.print(Mark.K, s.n, #typeof(S).attributes.count, "\n") }"""
+    expectOutput(source, "411\n")
+}
+
+// A type gives the constants of the fields it lends.
+#test
+{
+    let source =
+        #raw """struct D { x: s32 }
+           impl D { const Yes = "yes" }
+           struct M { using d: D; y: s32 }
+           #main { Swag.print(M.Yes, "\n") }"""
+    expectOutput(source, "yes\n")
+}

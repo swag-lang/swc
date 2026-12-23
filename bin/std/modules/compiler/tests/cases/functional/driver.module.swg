@@ -20,21 +20,94 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     Swag.require(Utf8.contains(cast([..] const u8, tested), "test ok: 1 passed\ncommand ok: test m, devmode\nexit 0\n"), tested.toString())
 }
 
-// The setup is read, not run: what it could compute is refused where it stands.
+// A mistake of the setup is reported where it stands.
 #test
 {
     var work: DriverWorkspace
     work.add("m/src/a.swg", "#main {}\n")
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendMath = .None\n}\n")
-    work.require("sema -mf m", "m/module.swg:4:9-20: error[cmd_err_module_setup_not_supported]: this module setup is not supported yet by this compiler\n    cfg.backendMath = .None\nexit 1\n")
+    let wrong = work.run("sema -mf m")
+    Swag.require(Utf8.contains(cast([..] const u8, wrong), "m/module.swg:4:9-20: error[sema_err_unknown_symbol]"), wrong.toString())
+    work.add("m/module.swg", "#run\n{\n    var cfg = Swag.compiler().getBuildCfg()\n    cfg = null\n    Swag.panic(\"no setup\")\n}\n")
+    let stopped = work.run("sema -mf m")
+    Swag.require(Utf8.contains(cast([..] const u8, stopped), "m/module.swg:5:"), stopped.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, stopped), "no setup"), stopped.toString())
+}
+
+// The setup is a program: it can compute what it chooses, print, and depend on the tags of the command.
+#test
+{
+    const Source = """func chosen(first: bool)->string => first ? "First" : "Second"
+#static if #hastag("wrong")
+{
+    #error("this tag is wrong")
+}
+#run
+{
+    with let cfg = unwrap Swag.compiler().getBuildCfg()
+    {
+        .backendKind     = .Executable
+        .moduleNamespace = chosen(#gettag("count", s32, 0) == 3)
+        for i in 2 { .moduleVersion += i }
+        if not #hastag("quiet") { Swag.print("version ", .moduleVersion, "\\n") }
+    }
+}
+"""
+    var work: DriverWorkspace
+    work.add("m/module.swg", Source)
+    work.add("m/src/a.swg", "func who()->string => \"\"\n#main { Swag.print(#fullnameof(who), \" \", #gettag(\"name\", string, \"none\"), \"\\n\") }\n")
+    let first = work.run("run -mf m --tag count=3 --tag name:string=swag")
+    Swag.require(Utf8.contains(cast([..] const u8, first), "version 1\n"), first.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, first), "First.who swag\n"), first.toString())
+    let second = work.run("run -mf m --tag quiet --tag count=0x04")
+    Swag.require(not Utf8.contains(cast([..] const u8, second), "version"), second.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, second), "Second.who none\n"), second.toString())
+    let wrong = work.run("sema -mf m --tag wrong")
+    Swag.require(Utf8.contains(cast([..] const u8, wrong), "this tag is wrong"), wrong.toString())
+}
+
+// A tag that has no meaning is refused.
+#test
+{
+    var work: DriverWorkspace
+    work.add("a.swg", "#main {}\n")
+    for item in [("=1", "cmd_err_tag_missing_name"),
+                 ("a=", "cmd_err_tag_missing_value"),
+                 ("a=word", "cmd_err_tag_untyped_value_invalid"),
+                 ("a=3000000000", "cmd_err_tag_int_out_of_range"),
+                 ("a:u8=256", "cmd_err_tag_int_out_of_range"),
+                 ("a:u8=-1", "cmd_err_tag_int_negative_unsigned"),
+                 ("a:u8=0b12", "cmd_err_tag_int_invalid_digit_base"),
+                 ("a:u64=99999999999999999999", "cmd_err_tag_int_too_large"),
+                 ("a:bool=1", "cmd_err_tag_bool_invalid"),
+                 ("a:f32=x", "cmd_err_tag_float_invalid_literal"),
+                 ("a:rune=x", "cmd_err_tag_type_unsupported"),
+                 ("Swag.AllocatorSafety=1", "cmd_err_tag_capability_value")]
+    {
+        let text = work.run(Format.toString("sema -f a.swg --tag %", item.item0))
+        Swag.require(Utf8.contains(cast([..] const u8, text), Format.toString("error[%]", item.item1).toString()), text.toString())
+    }
+
+    work.add("b.swg", "#main { Swag.print(#gettag(\"a\", s8, 0), \" \", #gettag(\"b\", f32, 0), \" \", #gettag(\"c\", u64, 0), \" \", #hastag(\"d\"), \"\\n\") }\n")
+    let read = work.run("run -f b.swg --tag a:s8=-128 --tag b:f32=1.5 --tag c:u64=0xFFFF_FFFF_FFFF_FFFF")
+    Swag.require(Utf8.contains(cast([..] const u8, read), "-128 1.50000000 18446744073709551615 false\n"), read.toString())
+}
+
+// The imports of a setup depend on the system that the module is made for.
+#test
+{
+    var work: DriverWorkspace
+    work.add("m/src/a.swg", "#main {}\n")
 
     // Only the block of this system counts.
     work.add("m/module.swg", "#static if #os == Swag.TargetOs.Windows\n{\n    #import(\"win\")\n}\nelse\n{\n    #import(\"lin\")\n}\n")
-    let missing = #os == Swag.TargetOs.Windows ? "win" : "lin"
-    let actual  = work.run("sema -mf m")
-    let bytes   = cast([..] const u8, actual)
-    Swag.require(Utf8.contains(bytes, "error[cmd_err_module_import_missing]"), actual.toString())
-    Swag.require(Utf8.contains(bytes, missing), actual.toString())
+    for system in ["windows", "linux"]
+    {
+        let actual = work.run(Format.toString("sema -mf m --os %", system))
+        let bytes  = cast([..] const u8, actual)
+        Swag.require(Utf8.contains(bytes, "error[cmd_err_module_import_missing]"), actual.toString())
+        Swag.require(Utf8.contains(bytes, system == "windows" ? "'win'" : "'lin'"), actual.toString())
+    }
 }
 
 // The modules of a workspace come after those that they import, whatever their names.
@@ -187,4 +260,20 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     let expected = work.run("sema -w w -j 1")
     Swag.require(Utf8.contains(cast([..] const u8, expected), "module error: a"), expected.toString())
     work.require("sema -w w -j 4", expected)
+}
+
+// Without a kind in its setup, a module is a program. The setup also chooses whether floats are contracted.
+#test
+{
+    var work: DriverWorkspace
+    work.add("m/src/a.swg", "#[Swag.NoInline]\nfunc mix(a, b, c: f64)->f64 => a * b + c\nvar tenth = 0.1_f64\n#main { Swag.print(mix(tenth, 10, -1) != 0, \"\\n\") }\n")
+    for fused in [true, false]
+    {
+        let setup = Format.toString("#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backend.math.fma = %\n}\n", fused)
+        work.add("m/module.swg", setup)
+        let built = work.run("build -mf m -bc devmode")
+        Swag.require(Utf8.contains(cast([..] const u8, built), "functions, m\n"), built.toString())
+        let read = work.run("run -mf m -bc devmode")
+        Swag.require(Utf8.contains(cast([..] const u8, read), Format.toString("%\nrun ok", fused).toString()), read.toString())
+    }
 }

@@ -249,12 +249,61 @@ private func catchesPanics(program: *Program)->bool
     return program.catchesPanics
 }
 
+// Holds what an assertion receives after its condition, or zero.
+private struct GivenAssertion
+{
+    text:  NodeId     // Message
+    place: NodeId     // Location to report
+}
+
+// Finds the message and the place that an assertion receives, by their position or by their name, or zero.
+private func readAssertion(body: *Body, list: [..] const u32, given: *GivenAssertion)->bool
+{
+    let tree    = body.tree()
+    let program = body.program
+    for child, i in list where i != 0
+    {
+        let isNamed = tree.kindOf(child) == .NamedArgument
+        let name    = isNamed ? program.names.get(body.nameOf(child)) : i == 1 ? "message" : "loc"
+        let value   = isNamed ? tree.child(child, Slot.NamedArgument.Value) : child
+        let isText  = name == "message"
+        if not isText and name != "loc"
+        {
+            discard body.reject(.SemaErrNamedArgumentUnknown, child, {"value", name}, {"sym", "require"})
+            return false
+        }
+
+        if (isText ? given.text : given.place) != 0
+        {
+            discard body.reject(.SemaErrNamedArgumentDuplicate, child, {"value", name}, {"sym", "require"})
+            return false
+        }
+
+        if isText
+        {
+            given.text = value
+        }
+        else
+        {
+            given.place = value
+        }
+    }
+
+    return true
+}
+
 // Lowers what follows the condition of an assertion, which only runs when it fails.
 private func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, isKept: bool)
 {
     let program = body.program
     let facts   = saveFacts(body)
     let mark    = body.defers.count
+    var given: GivenAssertion
+    if not readAssertion(body, list, ref given)
+    {
+        return
+    }
+
     let isGiven = list.count > 1 and catchesPanics(program)
     if isGiven
     {
@@ -263,14 +312,14 @@ private func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, isKep
 
     let type    = program.types.withFlags(Native.String, .Maybe)
     var message = Operand.constant(Native.Null, 0)
-    if list.count > 1
+    if given.text != 0
     {
-        message = evaluateValue(body, list[1], Native.String)
+        message = evaluateValue(body, given.text, Native.String)
     }
 
-    if list.count > 1 and not isGiven
+    if given.text != 0 and not isGiven
     {
-        let text = convert(body, message, Native.String, list[1])
+        let text = convert(body, message, Native.String, given.text)
         body.locate(node)
         if isKept and
            not text.isError() and
@@ -282,14 +331,14 @@ private func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, isKep
     }
     else
     {
-        message = convert(body, message, type, list.count > 1 ? list[1] : node)
+        message = convert(body, message, type, given.text != 0 ? given.text : node)
     }
 
-    var place = isGiven ? expressionLocation(body, node) : Operand.nothing()
-    for i in 2 until list.count
-    {
-        place = evaluateValue(body, list[i])
-    }
+    let place = given.place != 0
+                ? evaluateValue(body, given.place)
+                : isGiven
+                ? expressionLocation(body, node)
+                : Operand.nothing()
 
     if isGiven and not message.isError() and not place.isError()
     {

@@ -565,10 +565,7 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
     if not isMixin
     {
         // One declared in a function sees the names of the function.
-        // The block of its generic arguments is not one of a function.
-        let own      = ref program.symbols[info.container]
-        let owner    = own.kind == .Block and own.index != 0 ? own.parent : info.container
-        let isInside = program.symbols[owner].kind == .Block
+        let isInside = isInsideBlock(program, info.container)
         openView(body, isInside ? first : 0_u64, isInside ? body.view : 0_u32)
     }
 
@@ -910,6 +907,18 @@ func genericOfMixin(body: *Body, name: NameId)->SymbolId
     let place   = program.function(body.expansions[body.expansion].function).container
     let symbol  = ref program.symbols[place]
     return symbol.kind == .Block and symbol.index != 0 ? findVisible(program, body.unit, place, name) : 0_u32
+}
+
+// Returns whether a declaration is in the code of a function. The generic arguments of a function are in a block too.
+private func isInsideBlock(program: *const Program, container: SymbolId)->bool
+{
+    var place = container
+    while program.symbols[place].kind == .Block and program.symbols[place].index != 0
+    {
+        place = program.symbols[place].parent
+    }
+
+    return program.symbols[place].kind == .Block
 }
 
 // Evaluates a name that the code of an expansion does not find around its declaration.

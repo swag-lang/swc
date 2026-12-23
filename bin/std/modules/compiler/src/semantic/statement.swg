@@ -488,7 +488,7 @@ private func collectRun(body: *Body, node: NodeId)
         container: parent,
         unit: body.unit,
         node: node,
-        before: node,
+        before: firstNode(body.tree(), node) - 1,
         returnType: Native.Void,
         attributes: {checks: body.checks, warnings: body.warnings}})
 }

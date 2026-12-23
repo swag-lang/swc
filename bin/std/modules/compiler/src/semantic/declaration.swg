@@ -565,6 +565,9 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     case .CompilerFunc, .CompilerShortFunc:
         collectEntry(program, item, before)
 
+    case .CallExpr where tree.childList(node, Slot.CallExpr.Arguments).count == 0:
+        program.postponed.add({unit, parent, node, before, traits})
+
     case .Impl, .CompilerIf, .CompilerSwitch, .CompilerDiagnostic:
         program.postponed.add({unit, parent, node, before, traits})
 
@@ -573,6 +576,9 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
 
     case .InterfaceDecl:
         collectInterface(program, item, before, traits)
+
+    case .CompilerImport where program.isSetup:
+        addImport(program, unit, node)
 
     case .CompilerCallOne where program.tokenKind(unit, tree.node(node).token) == .CompilerForeignLib:
 
@@ -824,7 +830,9 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
 
     // A method declared in a function belongs to the type around it.
     var holder = item.parent
-    while flags & NodeFlag.FuncMethod and program.symbols[holder].kind == .Block and program.symbols[holder].parent != 0
+    while flags & NodeFlag.FuncMethod and
+          program.symbols[holder].kind == .Block and
+          program.symbols[holder].parent != 0
     {
         holder = program.symbols[holder].parent
     }
@@ -1042,6 +1050,32 @@ private func collectImpl(program: *Program, item: Postponed)
     collectAll(program, item.unit, place, tree.childList(item.node, Slot.Impl.Children), item.before, item.traits)
 }
 
+// Declares what a mixin called outside of a function holds, as if it was written there.
+private func declareWithMixin(body: *Body, item: Postponed)
+{
+    let program = body.program
+    let found   = evaluate(body, program.treeOf(item.unit).child(item.node, Slot.CallExpr.Callee))
+    if found.isError()
+    {
+        return
+    }
+
+    let index = found.kind == .Functions ? program.symbols[found.first].index : 0_u32
+    let info  = found.kind == .Functions ? deref program.function(index) : FunctionInfo{}
+    if not (info.attributes.flags & .Mixin) or program.treeOf(info.unit).kindOf(info.node) != .FunctionDecl
+    {
+        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "this declaration"})
+        return
+    }
+
+    let tree  = program.treeOf(info.unit)
+    let block = tree.child(info.node, Slot.FunctionDecl.Body)
+    if tree.kindOf(block) == .EmbeddedBlock
+    {
+        collectAll(program, info.unit, item.parent, tree.childList(block, Slot.EmbeddedBlock.Children), firstNode(tree, block) - 1, item.traits)
+    }
+}
+
 // Applies a top-level `#static if` or `#assert`.
 private func applyStatement(program: *Program, item: Postponed)
 {
@@ -1052,6 +1086,10 @@ private func applyStatement(program: *Program, item: Postponed)
     if tree.kindOf(item.node) == .CompilerDiagnostic
     {
         checkCompilerDiagnostic(ref body, item.node)
+    }
+    else if tree.kindOf(item.node) == .CallExpr
+    {
+        declareWithMixin(ref body, item)
     }
     else
     {

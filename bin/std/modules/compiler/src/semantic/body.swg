@@ -281,8 +281,15 @@ impl Body
     // Reports an error over what a call calls, its opening parenthesis included.
     mtd rejectCall(id: DiagnosticId, node: NodeId, args: Argument...)->Operand
     {
+        // An attribute can be written without parentheses.
+        let kind = .tree().kindOf(node)
+        if kind == .Identifier or kind == .MemberAccessExpr or kind == .Attribute
+        {
+            return .reject(id, node, args)
+        }
+
         var first, last = 0_u32
-        .program.extentOf(.unit, .tree().slot(node, .tree().kindOf(node) == .CallExpr ? 0 : 1), ref first, ref last)
+        .program.extentOf(.unit, .tree().slot(node, kind == .CallExpr ? 0 : 1), ref first, ref last)
         let tokens = ref .program.units[.unit].syntax.tokens
         let start  = tokens.items[first].start
         let end    = tokens.items[.tree().node(node).token].start + tokens.lengthOf(.tree().node(node).token)
@@ -500,6 +507,7 @@ impl Body
             return {first: zero, second: zero}
 
         case .Data:
+
             // Nothing changes the text of a string, which holds no address.
             let kind      = .program.types.storageKind(value.type)
             let isDynamic = TypeTable.isDynamic(kind)

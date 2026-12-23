@@ -333,6 +333,13 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
 
     if known.targets & target == .Zero and target != .List
     {
+        if not isPrefixed
+        {
+            // The program can have one of the same name.
+            recordUse(program, use, true, result)
+            return
+        }
+
         program.report(unit, .SemaErrAttributeUsage, item, {"sym", full}, {"what", nameOfTarget(target)})
         return
     }

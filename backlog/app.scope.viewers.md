@@ -39,9 +39,10 @@ viewer packages, helper binaries, or network service required to open supported 
 
 1. **Fast large-file reading.** Open a useful first viewport with bounded input and CPU work.
    Prioritize the [table viewer](app.scope.table.md#appscopetable001--keep-navigation-and-analysis-responsive-while-large-tables-index),
-   [PPTX](app.scope.pptx.md#appscopepptx005--decode-requested-slides-in-large-presentations),
+   [DOCX](app.scope.docx.md#appscopedocx011--present-the-first-page-of-a-large-docx-before-projecting-the-full-body)
+   and [ODT](app.scope.odt.md#appscopeodt006--present-the-first-page-of-a-large-odt-before-projecting-the-full-body),
    and [EPUB](app.scope.epub.md#appscopeepub004--load-spine-items-and-their-resources-on-demand).
-   Use the same qualification for ODP/ODG, DOCX/ODT, XLSX/ODS, PDF, archives, images,
+   Use the same qualification for PPTX, ODP/ODG, XLSX/ODS, PDF, archives, images,
    text, and traces. Measure cold first content, bytes read before it, peak memory, distant
    navigation and cancellation in app.scope.viewers.009.
 2. **Document fidelity.** Compare real Word, Excel, PowerPoint, LibreOffice and PDF files on the

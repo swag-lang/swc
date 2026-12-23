@@ -293,16 +293,6 @@ lives in `app.scope.viewers.003`.
 - Done when: each lead is either refuted, or fixed and held by a focused test.
 - Related: app.scope.docx.003, app.scope.docx.004, app.scope.docx.010
 
-### app.scope.docx.013 — Open macro-enabled documents and Word templates
-
-- Evidence: the Word reader claims `.docx` only, so `.docm`, `.dotx` and `.dotm` files, which share its
-  package structure, do not open as a document. The presentation reader already opens `.pptm` with
-  its VBA part inert.
-- Next: claim the three suffixes, and add a macro-enabled fixture whose `vbaProject.bin` stays unread.
-- Done when: each form opens in the Word reader and in Explorer previews as an equivalent `.docx`
-  does, and no macro, link or template action runs.
-- Related: app.scope.xlsx.032
-
 ### app.scope.docx.014 — Match the finer layout of Word equations
 
 - Evidence: every Office Math object keeps its structure, and the structures of a 12-formula LibreOffice

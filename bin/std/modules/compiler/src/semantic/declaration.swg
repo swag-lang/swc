@@ -1419,6 +1419,10 @@ private func layoutStruct(program: *Program, index: u32)
         .isDynamic  = symbol.attributes.flags & .DynCast != .Zero
         .tag        = tag
         .firstCase  = cast(u32, program.types.cases.count)
+        for ref field in fields
+        {
+            .isLending = .isLending or field.isUsing
+        }
     }
 
     program.types.fields.add(fields.toSlice())
@@ -2337,7 +2341,7 @@ private func describeHost(program: *Program, index: u32)
         }
     }
 
-    program.module.hosts[info.target] = #move host
+    deref ref program.module.hosts[info.target] = #move host
 }
 
 // Returns whether a function was made by giving values to the parameters of a generic one.

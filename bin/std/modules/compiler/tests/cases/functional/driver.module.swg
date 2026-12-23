@@ -58,7 +58,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = #command == Swag.CompilerCommand.Test ? .Executable : .SharedLibrary\n    cfg.backendSubKind = .Default\n    cfg.safetyGuards |= .Assert\n}\n")
     work.add("m/src/a.swg", "public func check(x: s32) { Swag.assert(x == 1) }\n#main { check(2) }\n")
     let built = work.run("build -mf m -bc release")
-    Swag.require(Utf8.contains(cast([..] const u8, built), ", m.so\n"), built.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, built), #os == Swag.TargetOs.Windows ? ", m.dll\n" : ", m.so\n"), built.toString())
     let ran = work.run("run -mf m -bc release")
     Swag.require(Utf8.contains(cast([..] const u8, ran), "assertion does not hold"), ran.toString())
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.safetyGuards = .None\n}\n")
@@ -127,4 +127,64 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("w/modules/top/src/a.swg", "using Base\nfunc two()->s32 => Hidden.two()\n")
     let hidden = work.run("sema -w w -m top")
     Swag.require(Utf8.contains(cast([..] const u8, hidden), "error[sema_err_unknown_symbol]: unknown name 'Hidden'"), hidden.toString())
+}
+
+// `test` takes the tests that the paths and the tags name, and those of a device only when they are named.
+#test
+{
+    var work: DriverWorkspace
+    work.add("a.swg", "#test { Swag.print(\"plain\\n\") }\n#[Swag.TestTag(\"slow\")]\n#test { Swag.print(\"slow\\n\") }\n#[Swag.TestTag(\"integration.gpu\")]\n#test { Swag.print(\"device\\n\") }\n")
+    work.add("b.swg", "#test { Swag.print(\"other\\n\") }\n")
+    for item in [{command: "test -f a.swg -f b.swg", plain: true, slow: true, device: false, other: true},
+                 {command: "test -f a.swg -f b.swg --test-tag !slow", plain: true, slow: false, device: false, other: true},
+                 {command: "test -f a.swg -f b.swg --test-tag slow --test-tag integration.gpu", plain: false, slow: true, device: true, other: false},
+                 {command: "test -f a.swg -f b.swg --test-file b.swg", plain: false, slow: false, device: false, other: true}]
+    {
+        let text   = work.run(item.command)
+        let actual = cast([..] const u8, text)
+        Swag.require(Utf8.contains(actual, "\nplain\n") == item.plain, text.toString())
+        Swag.require(Utf8.contains(actual, "\nslow\n") == item.slow, text.toString())
+        Swag.require(Utf8.contains(actual, "\ndevice\n") == item.device, text.toString())
+        Swag.require(Utf8.contains(actual, "\nother\n") == item.other, text.toString())
+    }
+}
+
+// The modules that several threads compile report the same thing in the same order, up to the first wrong one.
+//
+// What comes after the wrong module is given up at any time, so that the command runs several times.
+#test
+{
+    const Names = "abcdefgh"
+    var work: DriverWorkspace
+    var body: String
+    for i in 40
+    {
+        body.appendFormat("func sum%(x: s32)->s32 { var all = x\n for k in 9 { all += k }\n return all }\n", i)
+    }
+
+    for _, i in Names
+    {
+        let folder = Format.toString("w/modules/%", Names[i to i])
+        let source = Format.toString("#main {}\n#test { Swag.print(\"%\\n\"); Swag.require(% == 1) }\npublic func bad!{T}(x: T)->T => x + 1\n%", Names[i to i], i == 5 ? "2" : "1", body)
+        work.add(String.join("", folder, "/module.swg"), i ? "#import(\"a\")\n" : Setup)
+        work.add(String.join("", folder, "/src/a.swg"), source)
+    }
+
+    for command in ["sema -w w", "test -w w"]
+    {
+        let expected = work.run(Format.toString("% -j 1", command))
+        let isTest   = command[0] == 't'
+        Swag.require(Utf8.contains(cast([..] const u8, expected), isTest ? "module error: f" : "module ok: h"), expected.toString())
+        Swag.require(not isTest or not Utf8.contains(cast([..] const u8, expected), "module ok: g"), expected.toString())
+        for 8
+        {
+            work.require(Format.toString("% -j 4", command), expected)
+        }
+    }
+
+    // An error in a shared source is reported once, by the first module that sees it.
+    work.add("w/modules/a/src/a.swg", "func (\n")
+    let expected = work.run("sema -w w -j 1")
+    Swag.require(Utf8.contains(cast([..] const u8, expected), "module error: a"), expected.toString())
+    work.require("sema -w w -j 4", expected)
 }

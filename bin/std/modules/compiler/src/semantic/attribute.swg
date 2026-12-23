@@ -94,6 +94,7 @@ struct Attributes
 {
     flags:    AttributeFlags      // What the declaration alone receives
     checks:   SafetyChecks        // Checks of its code, which the declarations inside inherit
+    asked:    SafetyChecks        // Those of them that an attribute asks for
     align:    u32                 // Least alignment, or zero
     pack:     u32                 // Largest alignment of the fields, or zero
     shares:   NameId              // Field whose place a field takes, or zero
@@ -638,6 +639,7 @@ private func readSafety(program: *Program, unit: u32, list: [..] const u32, isSt
     }
 
     result.checks = isEnabled ? result.checks | what : result.checks & ~what
+    result.asked  = isEnabled ? result.asked | what : result.asked & ~what
     return true
 }
 

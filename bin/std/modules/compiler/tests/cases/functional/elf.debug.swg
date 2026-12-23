@@ -22,7 +22,7 @@ func buildSample(output: NativeOutput, hasDebugInfo = true)->Array!{u8}
 {
     let parsed  = ParsedSources.from([FirstSource, SecondSource])
     let exports = [FunctionExport{"half"}]
-    let program = expect compileProgram(parsed.sources.toSlice(), {level: .None, hasDebugInfo: hasDebugInfo, exports: exports, native: {output: output}})
+    let program = expect compileProgram(parsed.sources.toSlice(), {level: .None, hasDebugInfo: hasDebugInfo, exports: exports, native: {output: output, format: .Elf}})
     Swag.require(program.errorCount == 0)
     return program.bytes
 }
@@ -156,7 +156,7 @@ func buildSample(output: NativeOutput, hasDebugInfo = true)->Array!{u8}
 
     let file    = SourceFile.fromText("a.swg", "abc\ndef\n")
     let sources = [NativeSource{ref file}]
-    let bytes   = expect buildNative(ref module, {output: .SharedLibrary, sources: sources})
+    let bytes   = expect buildNative(ref module, {output: .SharedLibrary, format: .Elf, sources: sources})
     let elf     = ElfReader.open(bytes.toSlice(), 3)
     var reader  = DwarfReader{elf: ref elf}
     let symbols = elf.symbols(".symtab")

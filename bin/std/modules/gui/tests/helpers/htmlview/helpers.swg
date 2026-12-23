@@ -23,3 +23,25 @@ func openHeadlessHtmlView(host: *Testing.HeadlessHost, source: string, width, he
     view.rebuild()
     return view
 }
+
+// Reads a document to its end and lets the worker complete a large one.
+func completeHtmlDocument(host: *Testing.HeadlessHost, view: *HtmlView)
+{
+    for 10_000
+    {
+        if not view.isLoading() and not view.preparation
+        {
+            return
+        }
+
+        if not view.sourceDone and not view.preparation
+        {
+            view.streamStep()
+        }
+
+        Swag.drainWork()
+        host.pump()
+    }
+
+    Swag.require(false, "the document is never complete")
+}

@@ -228,3 +228,18 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: work scales with the covered grid region and
   moving objects leave no stale visibility in uncovered cells.
 - Related: std.prism.shaders.078, std.prism.gi.132
+
+### std.prism.shaders.084 — Show a model before the driver has compiled every shader
+
+- Evidence: on 2026-12-23, with the compiler of 77adeab167 and an empty shader cache, `prismbench` drew the
+  Bistro exterior, two Sponzas, 24 Khronos models and four other scenes without an error. The pictures
+  of the Khronos models were checked by eye on a contact sheet.
+- Evidence: on an RTX 4050 Laptop, the first frame of code new to the driver took 53.7 s for
+  `transmission-test`, 32.4 s for `CarConcept` and 19.9 s for `crytek-sponza`, with
+  `-gi true -screen-space true`. With the cache of Prism emptied again and the driver's kept, the same
+  frames took 1.5, 1.7 and 1.3 s. For `CarConcept` that time includes 189 shaders compiled by Prism.
+- Analysis: the wait is in the driver, not in the compiler of Prism. Two scenes ran at a time for the
+  first two numbers. The share due to the SPIR-V of Prism is unknown: with a full driver cache, the
+  version that used shaderc took as long, and an unused constant in the code does not defeat that cache.
+- Next: compare both versions with an empty driver cache, then find the pipelines that cost most.
+- Done when: a first open on a machine that never ran Prism shows the model within a few seconds.

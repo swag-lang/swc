@@ -121,7 +121,8 @@ impl ViewCommands
         name: "prism.view.camera.set",
         title: "Set Camera",
         description: "Restore an absolute 3D camera pose.",
-        argumentHelp: "Pass --yaw-degrees, --pitch-degrees, --distance, --x, --y and --z. Pitch is within 89 degrees, distance is positive, and x, y and z are the world-space target.",
+        argumentHelp: "Pass yawDegrees:, pitchDegrees:, distance:, x:, y: and z:. Pitch is within 89 degrees, distance is positive, and x, y and z are the world-space target.",
+        argumentType: CameraPose,
         argumentRequired: true}
 
     // Reads the current camera as a [[Prism.ViewCameraState]].
@@ -135,7 +136,8 @@ impl ViewCommands
         name: "prism.view.camera.move",
         title: "Move Camera",
         description: "Orbit, translate, or dolly the current 3D camera.",
-        argumentHelp: "Pass one or more of --yaw-degrees, --pitch-degrees, --right, --up, --forward and --dolly-factor. Translation uses world units in camera axes after orbiting.",
+        argumentHelp: "Pass one or more of yawDegrees:, pitchDegrees:, right:, up:, forward: and dollyFactor:. Translation uses world units in camera axes after orbiting.",
+        argumentType: CameraMove,
         argumentRequired: true}
 
     // Samples a rendered pixel as a [[Prism.ViewPick]].
@@ -143,7 +145,8 @@ impl ViewCommands
         name: "prism.view.pick",
         title: "Pick Surface",
         description: "Read the rendered instance, world position and device depth at an output pixel.",
-        argumentHelp: "Pass --x and --y as pixel coordinates from the top left. Use --frame to require a specific request serial.",
+        argumentHelp: "Pass x: and y: as pixel coordinates from the top left. Use frame: to require a specific request serial.",
+        argumentType: PickArguments,
         argumentRequired: true}
 
     // Reads the render worker's [[Prism.ViewStatus]].
@@ -169,7 +172,8 @@ impl ViewCommands
         name: "prism.view.profile",
         title: "Read Profile Status",
         description: "Read the capture progress and report path, or explicitly control a capture from a tool.",
-        argumentHelp: "Pass --start, --stop or --duration-ms=N (1 to 60000). With no arguments, read the capture status."}
+        argumentHelp: "Pass start: true, stop: true or durationMs: with 1 to 60000 milliseconds. With no arguments, read the capture status.",
+        argumentType: ProfileArguments}
 
     // Starts or stops one performance capture and returns a [[Prism.SnapshotStatus]].
     //
@@ -178,7 +182,7 @@ impl ViewCommands
         name: "prism.view.profile.toggle",
         title: "Toggle Profiling",
         description: "Start or stop capturing Prism CPU tasks and GPU passes.",
-        argumentHelp: "Omit arguments to toggle, or pass --stop to stop without starting a new capture.",
+        argumentHelp: "Omit arguments to toggle, or pass stop: true to stop without starting a new capture.",
         argumentType: ToggleProfileArguments}
 
     // Reads a [[Prism.ViewMemoryReport]]: the device memory against its budget, the streaming
@@ -199,7 +203,8 @@ impl ViewCommands
         name: "prism.view.pipelineStatistics.set",
         title: "Set Pipeline Statistics",
         description: "Enable or disable GPU pipeline statistics for subsequent frames.",
-        argumentHelp: "Pass --enabled=true or --enabled=false.",
+        argumentHelp: "Pass enabled: true or enabled: false.",
+        argumentType: PipelineStatisticsArguments,
         argumentRequired: true}
 
     // Registers the view's commands under the given target identifier and label.
@@ -246,7 +251,7 @@ impl ViewCommands
             {spec: Pick, invoke: func|provider = me|(_, arguments, receive) fail
                 {
                     var input: PickArguments
-                    let parsed = try CommandLine.parse(ref input, arguments)
+                    let parsed = try Commands.parse(ref input, arguments)
                     if not parsed.isSet(ref input.x) or
                        not parsed.isSet(ref input.y) or
                        (parsed.isSet(ref input.frame) and input.frame == 0)
@@ -297,10 +302,10 @@ impl ViewCommands
             {spec: SetPipelineStatistics, invoke: func|provider = me|(_, arguments, receive) fail
                 {
                     var input: PipelineStatisticsArguments
-                    let parsed = try CommandLine.parse(ref input, arguments)
+                    let parsed = try Commands.parse(ref input, arguments)
                     if not parsed.isSet(ref input.enabled)
                     {
-                        fail BadParameterError{"pipeline statistics need --enabled"}
+                        fail BadParameterError{"pipeline statistics need enabled"}
                     }
 
                     provider.view.setPipelineStatistics(input.enabled)
@@ -367,7 +372,7 @@ struct ToggleProfileArguments
 private func toggleProfile(view: *View, arguments: [..] const string)->SnapshotStatus fail
 {
     var input: ToggleProfileArguments
-    discard try CommandLine.parse(ref input, arguments)
+    discard try Commands.parse(ref input, arguments)
     let status = view.profileStatus()
     if input.stop or status.phase.canStop()
     {
@@ -382,11 +387,15 @@ private func toggleProfile(view: *View, arguments: [..] const string)->SnapshotS
     return try view.snapshot.start(ref view.hud, 0)
 }
 
-private struct ProfileArguments
+// Arguments of [[Prism.ViewCommands.Profile]].
+struct ProfileArguments
 {
-    start:      bool
-    stop:       bool
-    durationMs: u32
+    public
+    {
+        start:      bool     // Starts a capture.
+        stop:       bool     // Stops the active capture.
+        durationMs: u32      // Starts a capture of that length, from 1 to 60000 milliseconds.
+    }
 }
 
 private func profileCommand(view: *View, arguments: [..] const string)->SnapshotStatus fail
@@ -397,7 +406,7 @@ private func profileCommand(view: *View, arguments: [..] const string)->Snapshot
     }
 
     var input: ProfileArguments
-    let parsed = try CommandLine.parse(ref input, arguments)
+    let parsed = try Commands.parse(ref input, arguments)
     if input.stop and not parsed.isSet(ref input.start) and not parsed.isSet(ref input.durationMs)
     {
         return view.snapshot.stop()
@@ -409,12 +418,16 @@ private func profileCommand(view: *View, arguments: [..] const string)->Snapshot
         return try view.snapshot.start(ref view.hud, input.durationMs)
     }
 
-    fail BadParameterError{"Use one of --start, --stop or --duration-ms with a positive value"}
+    fail BadParameterError{"Use one of start, stop or durationMs: with a positive value"}
 }
 
-private struct PipelineStatisticsArguments
+// Arguments of [[Prism.ViewCommands.SetPipelineStatistics]].
+struct PipelineStatisticsArguments
 {
-    enabled: bool
+    public
+    {
+        enabled: bool     // Whether the next frames capture the counters.
+    }
 }
 
 internal func requireNoArguments(name: string, arguments: [..] const string) fail
@@ -425,26 +438,35 @@ internal func requireNoArguments(name: string, arguments: [..] const string) fai
     }
 }
 
-private struct PickArguments
+// Arguments of [[Prism.ViewCommands.Pick]].
+struct PickArguments
 {
-    x, y:  u32
-    frame: u64
+    public
+    {
+        x:     u32     // Column of the pixel, from the left.
+        y:     u32     // Row of the pixel, from the top.
+        frame: u64     // Serial of the frame the pixel must come from, or 0 for any.
+    }
 }
 
-private struct CameraMove
+// Arguments of [[Prism.ViewCommands.MoveCamera]].
+struct CameraMove
 {
-    yawDegrees:   f32
-    pitchDegrees: f32
-    right:        f32
-    up:           f32
-    forward:      f32
-    dollyFactor:  f32 = 1
+    public
+    {
+        yawDegrees:   f32         // Turn around the target, in degrees.
+        pitchDegrees: f32         // Tilt around the target, in degrees.
+        right:        f32         // Move along the camera's right axis, in world units.
+        up:           f32         // Move along the camera's up axis, in world units.
+        forward:      f32         // Move along the camera's view axis, in world units.
+        dollyFactor:  f32 = 1     // Factor applied to the distance to the target.
+    }
 }
 
 private func moveCommandCamera(camera: *OrbitCamera, arguments: [..] const string) fail
 {
     var input: CameraMove
-    let parsed = try CommandLine.parse(ref input, arguments)
+    let parsed = try Commands.parse(ref input, arguments)
     if not parsed.isSet(ref input.yawDegrees) and
        not parsed.isSet(ref input.pitchDegrees) and
        not parsed.isSet(ref input.right) and
@@ -478,18 +500,24 @@ private func moveCommandCamera(camera: *OrbitCamera, arguments: [..] const strin
     try setCameraPose(camera, pose)
 }
 
-private struct CameraPose
+// Arguments of [[Prism.ViewCommands.Camera]].
+struct CameraPose
 {
-    yawDegrees:   f32
-    pitchDegrees: f32
-    distance:     f32
-    x, y, z:      f32
+    public
+    {
+        yawDegrees:   f32     // Angle around the target, in degrees.
+        pitchDegrees: f32     // Angle above the target, within 89 degrees.
+        distance:     f32     // Positive distance to the target, in world units.
+        x:            f32     // First coordinate of the target.
+        y:            f32     // Second coordinate of the target.
+        z:            f32     // Third coordinate of the target.
+    }
 }
 
 private func setCommandCamera(camera: *OrbitCamera, arguments: [..] const string) fail
 {
     var input: CameraPose
-    let parsed = try CommandLine.parse(ref input, arguments)
+    let parsed = try Commands.parse(ref input, arguments)
     if not parsed.isSet(ref input.x) or
        not parsed.isSet(ref input.y) or
        not parsed.isSet(ref input.z) or

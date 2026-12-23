@@ -148,6 +148,7 @@ struct StructLayout
     type:          TypeId            // Its type
     firstField:    u32               // First field in [[Compiler.Semantic.TypeTable.fields]]
     fieldCount:    u32               // Number of fields
+    isLending:     bool              // One of them is lent with `using`
     align:         u32               // Least alignment asked for, or zero
     pack:          u32               // Largest alignment of the fields, or zero
     defaultValue:  u32 = NoValue     // Offset of the default value in the module data, or `NoValue` for zeros
@@ -863,9 +864,16 @@ impl TypeTable
         }
 
         // Without these, `const` would also seem to be about what the inner type points at.
-        let inner     = .get(record.element)
-        let isPlain   = inner.strict == 0 and not (inner.flags & (TypeFlags.Const | .Maybe)) and not .isInfo(record.element)
-        let isWrapped = record.flags & .Const and isPlain and (inner.kind == .Pointer or inner.kind == .BlockPointer or inner.kind == .Slice or inner.kind == .Array)
+        let inner   = .get(record.element)
+        let isPlain = inner.strict == 0 and
+                      not (inner.flags & (TypeFlags.Const | .Maybe)) and
+                      not .isInfo(record.element)
+        let isWrapped = record.flags & .Const and
+                        isPlain and
+                        (inner.kind == .Pointer or
+                         inner.kind == .BlockPointer or
+                         inner.kind == .Slice or
+                         inner.kind == .Array)
         text.append(isWrapped ? "(" : "")
         .appendName(text, record.element, names, owner)
         text.append(isWrapped ? ")" : "")

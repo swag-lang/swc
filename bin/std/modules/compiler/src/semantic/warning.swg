@@ -62,7 +62,7 @@ private func warnBetween(body: *Body, id: DiagnosticId, first, last: TokenId, ar
 {
     let program = body.program
     let level   = levelOf(body.warnings, id)
-    let list    = ref program.units[body.unit].syntax.diagnostics
+    let list    = program.units[body.unit].diagnostics()
     let count   = list.items.count
     if level == .Disable
     {

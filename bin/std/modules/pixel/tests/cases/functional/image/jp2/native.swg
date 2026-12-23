@@ -135,6 +135,13 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
 
     let finalOpen = expect Image.decode("multipart.j2k", bytes.toSlice())
     Swag.require(Slice.equals(image.pixels.toSlice(), finalOpen.pixels.toSlice()))
+
+    // Some encoders write the last part number as the count in both parts of the tile.
+    const PreviousPartOffset = 2576
+    bytes[PreviousPartOffset + 11] = 1
+    bytes[FinalPartOffset + 11]    = 1
+    let lastNumber = expect Image.decode("multipart.j2k", bytes.toSlice())
+    Swag.require(Slice.equals(image.pixels.toSlice(), lastNumber.pixels.toSlice()))
     bytes[FinalPartOffset + 10] = 0
     requireError(try Image.decode("duplicate-part.j2k", bytes.toSlice()), InvalidFormatError)
 }

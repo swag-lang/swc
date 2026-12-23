@@ -1,0 +1,62 @@
+; One copy of 400 words, and phis that swap 400 words. The output is the input, then its second array
+; after an odd number of swaps.
+
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %in %out
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %Array ArrayStride 4
+               OpDecorate %In Block
+               OpDecorate %Out Block
+               OpMemberDecorate %Pair 0 Offset 0
+               OpMemberDecorate %Pair 1 Offset 800
+               OpMemberDecorate %In 0 Offset 0
+               OpMemberDecorate %Out 0 Offset 0
+               OpMemberDecorate %Out 1 Offset 1600
+               OpDecorate %in DescriptorSet 0
+               OpDecorate %in Binding 0
+               OpDecorate %out DescriptorSet 0
+               OpDecorate %out Binding 1
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %bool = OpTypeBool
+       %uint = OpTypeInt 32 0
+         %u0 = OpConstant %uint 0
+         %u1 = OpConstant %uint 1
+         %u3 = OpConstant %uint 3
+       %u200 = OpConstant %uint 200
+      %Array = OpTypeArray %uint %u200
+       %Pair = OpTypeStruct %Array %Array
+         %In = OpTypeStruct %Pair
+        %Out = OpTypeStruct %Pair %Array
+      %ptrIn = OpTypePointer StorageBuffer %In
+     %ptrOut = OpTypePointer StorageBuffer %Out
+    %ptrPair = OpTypePointer StorageBuffer %Pair
+   %ptrArray = OpTypePointer StorageBuffer %Array
+         %in = OpVariable %ptrIn StorageBuffer
+        %out = OpVariable %ptrOut StorageBuffer
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+       %from = OpAccessChain %ptrPair %in %u0
+       %into = OpAccessChain %ptrPair %out %u0
+               OpCopyMemory %into %from
+         %p0 = OpAccessChain %ptrArray %in %u0 %u0
+         %p1 = OpAccessChain %ptrArray %in %u0 %u1
+         %a0 = OpLoad %Array %p0
+         %b0 = OpLoad %Array %p1
+               OpBranch %head
+       %head = OpLabel
+          %a = OpPhi %Array %a0 %entry %b %next
+          %b = OpPhi %Array %b0 %entry %a %next
+          %i = OpPhi %uint %u0 %entry %j %next
+       %more = OpULessThan %bool %i %u3
+               OpLoopMerge %done %next None
+               OpBranchConditional %more %next %done
+       %next = OpLabel
+          %j = OpIAdd %uint %i %u1
+               OpBranch %head
+       %done = OpLabel
+       %last = OpAccessChain %ptrArray %out %u1
+               OpStore %last %a
+               OpReturn
+               OpFunctionEnd

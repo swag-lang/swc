@@ -47,7 +47,7 @@ impl Panel
         let folder = Path.directoryName(target) orelse ""
         if Path.fileName(target) == "index.html" and Directory.exists(folder)
         {
-            .sendCommandEvent(ViewerCommands.Explore, [Format.toString("--path=%", folder).toString()])
+            .sendCommand!{PathOptions}(ViewerCommands.Explore, {path: folder})
             return true
         }
 

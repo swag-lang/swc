@@ -1,6 +1,6 @@
 //! Format: MPEG-4 AAC in a low overhead audio stream (LOAS) of multiplex elements (LATM).
-//! Supported: Native `.latm` and `.loas` files: synchronized elements of AAC Low Complexity audio, indexed by walking their headers.
-//! Not supported: Error-protected and unsynchronized streams, HE-AAC, and writing LATM.
+//! Supported: Native `.latm` and `.loas` files: synchronized elements of AAC Low Complexity and HE-AAC audio, indexed by walking their headers.
+//! Not supported: Error-protected and unsynchronized streams, and writing LATM.
 //! Role: This file finds the elements of a synchronized stream and builds the streamed packet sound of a file.
 //
 #global namespace Aac
@@ -12,12 +12,12 @@ using Core, Core.Errors
 private const LoasHeaderBytes = 3_u64
 
 // Bytes of an element read to index it: its header and any configuration in front of the audio.
-private const LoasProbeBytes = ElementaryFrameHeaderBytes
+private const LoasProbeBytes = 32_u64
 
 // Describes the element at the start of `bytes`.
 //
 // Only some elements carry the configuration. The others leave the sample rate and the channel
-// count at zero.
+// count at zero. Both are those of the coded channels, before HE-AAC adds to them.
 func latmElementaryFrame(bytes: [..] const u8)->ElementaryFrame fail
 {
     if bytes.count <= LoasHeaderBytes
@@ -46,8 +46,8 @@ func latmElementaryFrame(bytes: [..] const u8)->ElementaryFrame fail
     {
         var config: LatmConfig
         try config.parse(ref reader)
-        result.sampleRate = config.sampleRate()
-        result.channels   = config.channels()
+        result.sampleRate = config.audio.coreRate()
+        result.channels   = config.audio.coreChannels()
     }
 
     return result
@@ -66,7 +66,7 @@ func latmElementaryConfig(bytes: [..] const u8)->Array!{u8} fail
     discard reader.get1()
     var config: LatmConfig
     try config.parse(ref reader)
-    return lowComplexityConfig(config.rateIndex, config.channelIndex)
+    return config.audio.toRecord()
 }
 
 func matchesLatmFileHeader(bytes: [..] const u8)->bool

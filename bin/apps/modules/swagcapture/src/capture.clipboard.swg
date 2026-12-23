@@ -48,7 +48,7 @@ impl MainWnd
         // Every copy has its own file: an earlier one may still be pasted, or open in a player.
         let folder = Path.combine(Env.getSpecialDirectory(.Temp).toString(), "Swag Capture")
         try Directory.create(folder, recurse: true)
-        let source = capture.media == .Video ? capture.file.toString() : capture.displayName().toString()
+        let source = capture.media == .Video ? capture.file : capture.displayName()
         var name   = Format.toString("%-%", Path.fileNameWithoutExtension(source) orelse "recording", Guid128.random())
         name += capture.media == .Video ? ".mp4" : ".gif"
         .reportProgress(appStrings().msg_CopyingRecording)

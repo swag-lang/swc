@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns video, sequence, and picture parameter-set parsing and capability checks.
 //
 #global namespace Hevc
@@ -265,6 +265,7 @@ struct Sps
     strongIntraSmoothing:    bool
     fullRange:               bool
     transferCharacteristics: u8  = 2     // H.273 transfer_characteristics; 2 means unspecified.
+    colourPrimaries:         u8  = 2     // H.273 colour_primaries; 2 means unspecified.
     matrixCoefficients:      u8  = 2     // H.273 matrix_coefficients; 2 means unspecified.
     sampleAspectWidth:       u32 = 1
     sampleAspectHeight:      u32 = 1
@@ -357,13 +358,9 @@ impl Sps
 
         let lumaMinus8   = reader.ue()
         let chromaMinus8 = reader.ue()
-        let twelveBit    = lumaMinus8 == 4 and
-                           (chromaMinus8 == 4 or
-                            (not .chromaFormatIdc and chromaMinus8 <= 2))
-        if (.chromaFormatIdc != 0 and lumaMinus8 != chromaMinus8) or
-           (not twelveBit and (lumaMinus8 > 2 or chromaMinus8 > 2))
+        if (lumaMinus8 > 2 and lumaMinus8 != 4) or (chromaMinus8 > 2 and chromaMinus8 != 4)
         {
-            fail UnsupportedFormatError{"HEVC decoder supports matching bit depths of 8, 9, 10, or 12"}
+            fail UnsupportedFormatError{"HEVC decoder supports bit depths of 8, 9, 10, or 12"}
         }
 
         .bitDepthLuma   = lumaMinus8 + 8
@@ -789,9 +786,8 @@ impl Pps
                 fail InvalidFormatError{"HEVC cross-component prediction needs 4:4:4 sampling"}
             }
 
-            // The decoder requires matching luma and chroma bit depths.
-            let maximumSaoScale = Math.max(sps.bitDepthLuma, 10_u32) - 10
-            if .log2SaoOffsetScaleLuma > maximumSaoScale or .log2SaoOffsetScaleChroma > maximumSaoScale
+            if .log2SaoOffsetScaleLuma > Math.max(sps.bitDepthLuma, 10_u32) - 10 or
+               .log2SaoOffsetScaleChroma > Math.max(sps.bitDepthChroma, 10_u32) - 10
             {
                 fail InvalidFormatError{"HEVC sample adaptive offset scale exceeds its depth limit"}
             }
@@ -1149,7 +1145,7 @@ func readVuiParameters(reader: *BitReader, maxSubLayersMinus1: u32, sps: *Sps) f
         sps.fullRange = reader.bit() != 0
         if reader.bit()
         {
-            discard reader.read(8)
+            sps.colourPrimaries         = cast(u8, reader.read(8))
             sps.transferCharacteristics = cast(u8, reader.read(8))
             sps.matrixCoefficients      = cast(u8, reader.read(8))
         }

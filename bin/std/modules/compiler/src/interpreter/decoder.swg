@@ -22,7 +22,9 @@ private struct ValueInfo
 // Translates the functions of a verified module to the form the interpreter runs.
 struct Decoder
 {
-    module:       maybe *const IrModule
+    module:       maybe *const IrModule                    // Module that has the host functions
+    sources:      Array!{*const IrFunction}               // Its functions, or others to run instead
+    places:       maybe *const HashTable!{u32, u32}        // Index of each function that the code names, which is the name itself without it
     dataAddress:  u64     // Address of the module data in the interpreter
     tokenAddress: u64     // Address that stands for function zero
     code:         Array!{ByteInst}
@@ -55,7 +57,9 @@ impl Decoder
     // Forgets everything.
     mtd clear()
     {
-        .module = null
+        .module  = null
+        .places  = null
+        .sources.clear()
         .code.clear()
         .positions.clear()
         .lists.clear()
@@ -136,7 +140,7 @@ impl Decoder
             return
         }
 
-        for ref function, i in .module!.functions
+        for function, i in .sources
         {
             .functions[i].signature = .signatureOf(function.returnType, rangeOf(ref function.values, 0, function.paramCount))
         }
@@ -183,7 +187,7 @@ private impl Decoder
     // Makes function `index` the current one, with its vector values in memory.
     mtd select(index: u32)
     {
-        var function = ref .module!.functions[index]
+        var function = .sources[index]
         if hasVectorValues(function)
         {
             spillVectorValues(function, ref .spilled)
@@ -192,6 +196,9 @@ private impl Decoder
 
         .function = function
     }
+
+    // Returns the index of a function that the code names.
+    mtd const placeOf(name: u32)->u32 => .places == null ? name : .places.find(name).value
 
     // Gives each slot its offset, and returns the size of the frame.
     mtd placeSlots()->u64
@@ -233,7 +240,7 @@ private impl Decoder
                 info.bits = .dataAddress + inst.imm
 
             case .FuncAddress:
-                info.bits = .tokenAddress + cast(u64, inst.a) * FunctionTokenSize
+                info.bits = .tokenAddress + cast(u64, .placeOf(inst.a)) * FunctionTokenSize
 
             case .HostAddress:
                 info.bits = cast(u64, .module!.hosts[inst.a].address)
@@ -783,7 +790,7 @@ private impl Decoder
         switch inst.op
         {
         case .GlobalAddress: return .dataAddress + inst.imm
-        case .FuncAddress:   return .tokenAddress + cast(u64, inst.a) * FunctionTokenSize
+        case .FuncAddress:   return .tokenAddress + cast(u64, .placeOf(inst.a)) * FunctionTokenSize
         case .HostAddress:   return cast(u64, .module!.hosts[inst.a].address)
         default: return inst.imm & maskOf(inst.type)
         }
@@ -978,7 +985,7 @@ private impl Decoder
         let count = cast(u16, arguments.count)
         switch inst.op
         {
-        case .Call:     .emit(inst.a == .wideMultiply ? .MulWide : .Call, d, inst.a, first, extra: count)
+        case .Call:     .emit(.placeOf(inst.a) == .wideMultiply ? .MulWide : .Call, d, .placeOf(inst.a), first, extra: count)
         case .CallHost: .emit(.CallHost, d, inst.a, first, extra: count)
         default:        .emit(.CallIndirect, d, inst.a, first, extra: count)
         }

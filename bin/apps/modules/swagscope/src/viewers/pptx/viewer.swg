@@ -39,14 +39,23 @@ struct Panel
     using wnd: Wnd
 
     presentation:      Presentation
+    decoding:          Viewer.BackgroundLoad!{Array!{DecodedSlide}}     // The deferred slides being read.
+    requested:         Array!{u64}     // The slides that `decoding` reads, in that order.
+    decodingStale:     u32             // Set when the reader moved on, so the worker stops after its slide.
+    decodedBytes:      u64
+    cache:             SlideCache
     drawingMode:       bool
     load:              Viewer.BackgroundLoad!{Presentation}
     earlySlideVisible: bool
     services:          Viewer.HostServices
     view:              maybe *HtmlView
+    fittedView:        bool     // `view` keeps the proportions of a slide.
     slide:             u64 = Swag.U64.Max
     textMode:          bool
     notesMode:         bool
+    searchCache:       SlideCache     // Serves the search worker.
+    search:            DocumentSearch
+    marked:            Viewer.SearchMatch     // The match shown on its slide; without a length there is none.
     using navigation:  DocumentPageNavigation
     previews:          Array!{Layer}
 
@@ -69,7 +78,11 @@ private impl IWnd for Panel
                        Viewer.executeCommand(func|view = me|(entries) { view.describeLens(entries) }, .theme(), evt)
     }
 
-    mtd impl onDestroyEvent(_: *DestroyEvent) => .clearPreviews()
+    mtd impl onDestroyEvent(_: *DestroyEvent)
+    {
+        .search.stop()
+        .clearPreviews()
+    }
 
     mtd impl onThemeEvent(evt: *ThemeEvent)
     {
@@ -79,6 +92,23 @@ private impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .search.claim(evt)
+        {
+            return
+        }
+
+        if .decoding.claim(evt)
+        {
+            if .receiveSlides()
+            {
+                .buildSlide()
+                .services.loadingChanged(me)
+            }
+
+            .requestSlides()
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
@@ -114,12 +144,19 @@ private impl IWnd for Panel
             headings.clear()
         }
 
+        .decodedBytes = 0
+        for ref page in .presentation.slides where not page.deferred
+        {
+            .decodedBytes += page.contentBytes()
+        }
+
         .outline.publish(headings.toSlice())
         .clearPreviews()
         .navigation.pageCount   = .presentation.slides.count
         .navigation.slideAspect = .presentation.width / .presentation.height
         .previews.resize(.presentation.slides.count)
         .setNavigationMode(not hasTitles)
+        .openSearch()
         .showSlide(0)
         .outline.markReading(.slide)
         .refreshNavigation()
@@ -141,9 +178,9 @@ private impl IWnd for Panel
         if evt.kind == .LanguageChanged
         {
             .translateNavigation(.pageCollectionName(), texts().ui_Titles)
-            if .notesMode and .slide < .presentation.slides.count
+            if .notesMode
             {
-                .buildSlide()
+                .changeReading()
             }
             else
             {
@@ -165,7 +202,22 @@ private impl Panel
     mtd const pageReadTextName()->string   => .drawingMode ? texts().ui_ReadPageText : texts().ui_ReadText
     mtd const documentName()->string       => .drawingMode ? texts().ui_Drawing : texts().ui_Name
 
-    internal mtd retire()->bool => .load.retire()
+    internal mtd retire()->bool
+    {
+        let opened   = .load.retire()
+        let decoded  = .decoding.retire()
+        let searched = .search.retire()
+        return opened and decoded and searched
+    }
+
+    // Whether the open slide still waits for its content.
+    internal mtd isLoading()->bool
+    {
+        return .load.isPending() or
+               (.decoding.isPending() and
+                .slide < .presentation.slides.count and
+                .presentation.slides[.slide].deferred)
+    }
 
     mtd refreshNavigation()
     {
@@ -213,13 +265,26 @@ private impl Panel
         }
 
         .slide = index
-        .buildSlide()
+        if .presentation.slides[index].deferred
+        {
+            // The previous slide stays on screen until the worker has read this one.
+            Atomic.set(ref .decodingStale, 1)
+            .refreshNavigation()
+            .services.loadingChanged(me)
+        }
+        else
+        {
+            .buildSlide()
+        }
+
         .outline.markReading(index)
         .navigation.currentPage = index
         if .gallery.isVisible()
         {
             .gallery.revealCurrentPage()
         }
+
+        .requestSlides()
     }
 
     internal mtd turn(direction: s32)
@@ -247,10 +312,7 @@ private impl Panel
 
         .textMode  = enabled
         .notesMode = false
-        if .slide < .presentation.slides.count
-        {
-            .buildSlide()
-        }
+        .changeReading()
     }
 
     internal mtd showNotes()
@@ -262,7 +324,24 @@ private impl Panel
 
         .notesMode = true
         .textMode  = false
-        if .slide < .presentation.slides.count
+        .changeReading()
+    }
+
+    // Shows the deck in a new reading mode, whose words are the ones a search finds.
+    mtd changeReading()
+    {
+        .rebuildSlide()
+        if not .load.isPending()
+        {
+            .openSearch()
+            .services.searchChanged(me)
+        }
+    }
+
+    // Shows the open slide again in the current reading mode, once its content is there.
+    mtd rebuildSlide()
+    {
+        if .slide < .presentation.slides.count and not .presentation.slides[.slide].deferred
         {
             .buildSlide()
         }
@@ -272,44 +351,21 @@ private impl Panel
     {
         .view?.hide()
         .view?.destroy()
-        let page  = ref .presentation.slides[.slide]
-        var source: String
-        var style = HtmlStyle.theme()
-        if .notesMode
+        let reading = .reading()
+        let page    = ref .presentation.slides[.slide]
+        var style   = HtmlStyle.theme()
+        .fittedView = reading.isFitted(page)
+        if .fittedView
         {
-            source = "<html><body><h1>"
-            Package.appendHtmlEscaped(ref source, page.title.isEmpty() ? Format.toString(.pageTitle(), .slide + 1) : page.title)
-            source += "</h1>"
-            if page.notesHtml.isEmpty()
-            {
-                source += "<p>"
-                Package.appendHtmlEscaped(ref source, texts().ui_NoNotes)
-                source += "</p>"
-            }
-            else
-            {
-                source += page.notesHtml
-            }
-
-            source += "</body></html>"
-            style.maxContentWidth = 680
-            style.bodyFontSize    = 18
-        }
-        else if .textMode or not page.usesFittedCanvas()
-        {
-            source                = "<html><body>"
-            source                += page.readingHtml()
-            source                += "</body></html>"
-            style.maxContentWidth = 680
-            style.bodyFontSize    = 18
+            style.followTheme = false
         }
         else
         {
-            source = page.canvasHtml(.presentation.width, .presentation.height)
-            style.followTheme = false
+            style.maxContentWidth = 680
+            style.bodyFontSize    = 18
         }
 
-        with .view = HtmlView.createText(me, source, style)
+        with .view = HtmlView.createText(me, reading.html(page, .slide), style)
         {
             .dockStyle = .None
         }
@@ -317,6 +373,10 @@ private impl Panel
         .status.hide()
         .layoutSlide()
         .refreshNavigation()
+        if .marked.length and .marked.major == .slide
+        {
+            discard .view.revealText(.marked.offset, .marked.length)
+        }
     }
 
     mtd layoutSlide()
@@ -333,7 +393,7 @@ private impl Panel
         let roomWidth  = Math.max(area.width - 2 * inset, 1)
         let roomHeight = Math.max(area.height - top - inset, 1)
         var bounds     = Math.Rectangle{inset, top, roomWidth, roomHeight}
-        if not .notesMode and not .textMode and .presentation.slides[.slide].usesFittedCanvas()
+        if .fittedView
         {
             let scale = Math.min(roomWidth / .presentation.width, roomHeight / .presentation.height)
             bounds.width  = Math.round(.presentation.width * scale)
@@ -447,6 +507,151 @@ private impl Panel
     }
 }
 
+// How a deck is read: its fitted slides, their text, or the speaker notes.
+struct SlideReading
+{
+    textMode:    bool
+    notesMode:   bool
+    drawingMode: bool
+    size:        Math.Point
+}
+
+impl SlideReading
+{
+    // Whether the slide keeps its authored canvas.
+    mtd const isFitted(page: *const SlidePage)->bool =>
+        page.failure.isEmpty() and
+        not .notesMode and
+        not .textMode and
+        page.usesFittedCanvas()
+
+    // Writes one slide. The reading view shows this source, so its text is the text a search addresses.
+    mtd const html(page: *const SlidePage, index: u64)->String
+    {
+        if .isFitted(page)
+        {
+            return page.canvasHtml(.size.x, .size.y)
+        }
+
+        var result: String = "<html><body>"
+        if page.failure.isEmpty() and not .notesMode
+        {
+            result += page.readingHtml()
+            result += "</body></html>"
+            return result
+        }
+
+        let name = .drawingMode ? texts().ui_Page : texts().ui_Slide
+        result += "<h1>"
+        Package.appendHtmlEscaped(ref result, page.title.isEmpty() ? Format.toString(name, index + 1) : page.title)
+        result += "</h1>"
+        if page.failure.isEmpty() and not page.notesHtml.isEmpty()
+        {
+            result += page.notesHtml
+        }
+        else
+        {
+            result += "<p>"
+            Package.appendHtmlEscaped(ref result, page.failure.isEmpty() ? texts().ui_NoNotes : page.failure.toString())
+            result += "</p>"
+        }
+
+        result += "</body></html>"
+        return result
+    }
+}
+
+// Search of the whole deck in its current reading mode. A match names its slide, which opens when the
+// match is revealed.
+impl Panel
+{
+    mtd const reading()->SlideReading => {.textMode, .notesMode, .drawingMode, {.presentation.width, .presentation.height}}
+
+    mtd openSearch()
+    {
+        .marked = {}
+        let reading = .reading()
+        .search.open(me, func|view = me, reading|(cursor, text)->bool => view.readSearchText(reading, cursor, text))
+    }
+
+    // Reads the text of one slide on the search worker. A deck that decodes its slides on demand is read
+    // from its package, because the decoded ones come and go with the reader.
+    private mtd readSearchText(reading: SlideReading, cursor: *u64, result: *SearchText)->bool
+    {
+        let index = deref cursor
+        if index >= .presentation.slides.count
+        {
+            return false
+        }
+
+        deref cursor += 1
+        result.places.add({index, 0})
+        var decoded: SlidePage
+        if .presentation.hasSlideSource()
+        {
+            decoded = catch .presentation.decodeSlide(index, ref .searchCache)
+            {
+                result.unreadable = true
+                return true
+            }
+        }
+
+        let page = .presentation.hasSlideSource() ? ref decoded : ref .presentation.slides[index]
+        result.text = (HtmlDocumentText.parse(reading.html(page, index))).text
+        return true
+    }
+
+    // Shows the slide of a match, then marks its words, at once or when the slide has been read.
+    mtd revealMatch(match: Viewer.SearchMatch)->bool
+    {
+        if match.major >= .presentation.slides.count
+        {
+            return false
+        }
+
+        .marked = match
+        if match.major != .slide
+        {
+            // Building the slide marks the match.
+            .showSlide(match.major)
+            return true
+        }
+
+        return .presentation.slides[.slide].deferred or
+               (.view != null and .view.revealText(match.offset, match.length))
+    }
+
+    mtd searchApi()->Viewer.SearchApi
+    {
+        with var result = .search.api()
+        {
+            .revealMatch = func|view = me|(match, _)->bool
+            {
+                return view.revealMatch(match)
+            }
+
+            .explainSearch = func|view = me|(_)->String
+            {
+                return String.from(view.search.incomplete ? texts().ui_SearchIncomplete : "")
+            }
+
+            .matchBounds = func|view = me|(match, bounds)->bool
+            {
+                return match.major == view.slide and view.view != null and view.view.searchMatchRect(bounds)
+            }
+
+            .clear = func|view = me|()
+            {
+                view.search.clear()
+                view.marked = {}
+                view.view?.clearSearch()
+            }
+        }
+
+        return result
+    }
+}
+
 func createViewer(host: Viewer.Host)
 {
     createPresentationViewer(host, ref loadPresentationFile, progressive: true)
@@ -497,6 +702,7 @@ func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentat
     view.createSlideNavigation()
     view.outline.sigSelected += func|view|(_, index) { view.showSlide(index) }
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
+    host.setSearch(view.searchApi())
     view.load.fileName = host.fileName()
     let app = view.app()
     if progressive
@@ -564,6 +770,7 @@ func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentat
 
     view.load.start(readPresentation, view)
     var lifecycle = Viewer.loadLifecycle(view)
+    lifecycle.isLoading = func|view|()->bool => view.isLoading()
     lifecycle.needsLoadingOverlay = func|view|()->bool => view.load.isPending() and not view.earlySlideVisible
     lifecycle.readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.load.isPending() ? Viewer.LoadingProgress{phase: .IndexingDocument} : Viewer.LoadingProgress{}
 

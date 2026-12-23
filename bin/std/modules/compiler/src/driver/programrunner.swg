@@ -153,7 +153,7 @@ impl ProgramRunner
         if .isCompiled
         {
             // Commands run on the main thread, whose stack has 8 MB on Linux.
-            var compiled = catch JitProgram.compile(module, {stackSize: 4 * 1024 * 1024})
+            var compiled = catch JitProgram.compile(module, {stackSize: 7 * 1024 * 1024})
             {
                 return "the system does not give the memory of the program"
             }

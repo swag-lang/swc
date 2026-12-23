@@ -600,14 +600,14 @@ impl ViewerHome
         with result.openButton = PushButton.create(result, texts.home_OpenFile, {}, ViewerCommands.Open)
         {
             .tabIndex = 3
-            .toolTip  = Input.formatKeyShortcut(.Control, .O)
+            .setToolTip(texts.home_OpenFile, Input.formatKeyShortcut(.Control, .O))
             .hide()
         }
 
         with result.exploreButton = PushButton.create(result, texts.cmd_Explore, {}, ViewerCommands.Explore)
         {
             .tabIndex = 4
-            .toolTip  = Input.formatKeyShortcut(.Control, .E)
+            .setToolTip(texts.cmd_Explore, Input.formatKeyShortcut(.Control, .E))
             .hide()
         }
 
@@ -1603,8 +1603,7 @@ impl ViewerHome
 
     mtd openPlace(index: u64)
     {
-        let option = Format.toString("--path=%", .places[index].folder)
-        .window.sendCommandEvent(ViewerCommands.OpenPlace, [option.toString()])
+        .window.sendCommand!{PathOptions}(ViewerCommands.OpenPlace, {path: .places[index].folder})
     }
 
     // Opens row `index` where it was left, or from its start when it has no point.
@@ -1956,7 +1955,6 @@ impl ViewerHome
         // detail, and the invitation to drop under them, faint, on the edge of their names.
         let colors  = .themeColors()
         let metrics = .themeMetrics()
-        let mono    = .theme().createDefaultFontFs(MonoSize)
         let texts   = appStrings()
         SectionLabel.paint(me, painter, {place.places.x, place.actions - LabelGap - LabelHeight, place.places.width, LabelHeight}, texts.home_OpenSection)
         let names:  [2] string     = [texts.home_OpenFile, texts.cmd_Explore]
@@ -1975,8 +1973,7 @@ impl ViewerHome
             glyph.paint(painter, rect.x + PlaceInset, Math.round(rect.vertCenter() - PlaceGlyph * 0.5), colors.softText)
             painter.drawString(rect.x + PlaceInset + PlaceGlyph + PlaceTextGap, body.opticalLineTop(rect.vertCenter()), names[i], body, hot ? colors.text : colors.softText)
             let shortcut = Input.formatKeyShortcut(.Control, keys[i])
-            let width    = Painter.measureString(shortcut, mono).width
-            painter.drawString(rect.right() - PlaceInset - width, mono.opticalLineTop(rect.vertCenter()), shortcut, mono, colors.faintText)
+            paintKeyCaps(me, painter, rect.right() - PlaceInset - keyCapsWidth(me, shortcut), rect.vertCenter(), shortcut)
             if .actionTargets[i].showsFocusRing()
             {
                 .theme().drawFocusRing(painter, rect, metrics.corner_Control)

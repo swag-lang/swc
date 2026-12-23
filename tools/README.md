@@ -51,8 +51,7 @@ python3 tools/tool.py examples test gui1
 python3 tools/tool.py tests functional -bc release
 ```
 
-Without `dm`, the launcher first uses the locally built `bin/swc[.exe]` when available, then the
-published compiler for the host. `dm` uses the locally built `bin/swc.dm[.exe]`.
+Without `dm`, the launcher uses the locally built `bin/swc[.exe]`. `dm` uses the locally built `bin/swc.dm[.exe]`.
 `SWC_COMPILER` and `SWC_DEVMODE_COMPILER` can select an external installation with its runtime.
 These direct commands use normal workspace outputs and caches. Tests detect the available processor
 count; explicit compiler options retain precedence. An existing `SWAG_RUNTIME_THREADS` is preserved.
@@ -415,8 +414,8 @@ session that owns the windows and mounts. The tools describe their input schemas
 All three servers expose their shared command catalog through `list_commands` and
 `run_command`. Use `list_commands` with an optional `query` or `target` to discover stable names,
 descriptions, argument help and contextual examples. Pass the `name`, optional `target`, and
-optional `arguments` to `run_command`. Keep command-line tokens in order and a path with spaces
-in one token.
+optional `arguments` to `run_command`: a JSON object with the names, types and accepted values
+that `list_commands` describes for each command.
 
 The default target, `app`, follows the active application context. A `queued` result means the
 GUI event was posted and the application handles any dialog the operation opens. Capture and
@@ -426,7 +425,7 @@ returns that command's result.
 To turn an open model by 20 degrees in Scope, call `run_command` with these arguments.
 
 ```json
-{"name":"prism.view.camera.move","arguments":["--yaw-degrees=20"]}
+{"name":"prism.view.camera.move","arguments":{"yawDegrees":20}}
 ```
 
 - **Swag Capture** provides `get_foreground_window` and `capture`. Use a native window ID on
@@ -557,12 +556,19 @@ continue with the other modules. Use `--test-file <substring>` to focus these pa
 `python tools/tool.py batches` runs the headless functional tests of `std` and `apps` in parallel
 batches of files. It continues after a test panics, so one pass reports every failing file. It
 builds each test executable first. `--goldens` runs the goldens the same way, in Release.
-Integrations keep their own pass.
+Integrations keep their own pass, except the Vulkan ones: `--vulkan` runs them in Release, on Linux
+with lavapipe unless the caller chose a driver. On lavapipe, compiling the pipelines is most of the
+time. The tests of a process share them, and Mesa keeps their machine code in `~/.cache`, so the
+first run after a shader changed is the slowest. The tests tagged `integration.renderer.vulkan.long`
+draw hundreds of frames each and take from half a minute to several minutes there: `--long` runs
+them, and Windows runs them with the others.
 
 ```text
 python tools/tool.py batches -bc devmode
 python tools/tool.py batches -bc release --module std/prism --module apps/swagscope --workers 4
 python tools/tool.py batches --goldens
+python tools/tool.py batches --vulkan --module std/prism
+python tools/tool.py batches --vulkan --long --module std/prism
 ```
 
 Its logs go to a temporary directory, or to `--log-dir`. The compiler suites, `examples` and
@@ -694,10 +700,8 @@ For a standalone Windows Scope release, audit the built executable and stage it 
 python tools/apps/swagscope/audit-release.py C:\staging\scope --stage-from C:\build\swagscope.exe
 ```
 
-Scope builds automatically link the bundled static Shaderc archive on Windows and Linux.
-The launcher verifies and extracts the archive into the workspace build cache. `swc` links
-the executable with the static x64 Visual C++ runtime on Windows or the static runtime archives
-from GCC 14 or later on Linux. A Vulkan SDK installation is unnecessary.
+Prism's shader compiler is part of the executable, so a Scope build links no C++ archive and needs
+no Vulkan SDK.
 
 ```text
 python tools/tool.py apps build swagscope -bc release
@@ -743,29 +747,11 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 The golden campaign discovers `golden` tags in module case sources under `tests/cases/` and skips workspaces
 that declare no golden tests; quoted tags in reference prose do not select a workspace. Its argument forwarding and failure propagation are checked by the Python runner tests.
 
-On Windows, `setup` adds the checkout's `bin/` and `bin/published/windows/` to the user `PATH` and
+On Windows, `setup` adds the checkout's `bin/` to the user `PATH` and
 sets `SWAG_PATH` to `bin/`. Run it again to refresh an existing setup, then open a new terminal.
 
-## Current Release executables
-
-Compiled Release executables are committed only when the user requests publication. Prompt 1
-publishes them under `bin/published/windows/` and `bin/published/linux/`. Each platform directory
-contains its compiler, the runnable application executables and their required sidecars. Use `.exe`
-on Windows and extensionless names on Linux. Prefix required app-specific sidecars with the
-technical stem. The published compilers find `bin/runtime` and `bin/std` in their own checkout.
-Do not copy build metadata,
-caches, test executables, PDB files or installer archives. Build both hosts
-from the same committed source revision, then commit the complete compiler-and-app artifact set in
-one commit after both platforms are ready. Never publish only one platform. If a later source fix
-changes compiler or app outputs, rebuild the affected outputs on both hosts before publishing the
-replacement set together. These are repository working artifacts, not official application release
-archives. Include `bin/published/release-manifest.json` with the validated source revision,
-`SWC_BUILD_NUM`, and the checkout-relative path, size and SHA-256 of every published executable
-and required sidecar.
-
 On Linux, `python3 tools/tool.py setup --status` reports whether the current Bash or Zsh profile has a setup
-block. Run `python3 tools/tool.py setup --install` to select this checkout's compiler, including
-the published compiler when available. Use `--compiler /absolute/path/to/swc` or pass a `swc.dm`
+block. Run `python3 tools/tool.py setup --install` to select this checkout's compiler. Use `--compiler /absolute/path/to/swc` or pass a `swc.dm`
 binary to select a specific build. The script updates only its marked block in `~/.bashrc` or `~/.zshrc`,
 and `python3 tools/tool.py setup --remove` removes it. Open a new shell after either change. The compiler path
 and this checkout's `bin/` directory are refreshed when setup is rerun after moving the checkout.

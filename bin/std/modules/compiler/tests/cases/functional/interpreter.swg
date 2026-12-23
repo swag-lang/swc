@@ -450,5 +450,5 @@ func smallHost(value: s16)->s8 => cast #wrap (s8, value - 1)
         expected += windowsHost(-1, 0.5, 3, 7, 9 + i, 1) + 2.5
     }
 
-    expectOutput(text, Format.toString("%", cast(s64, (expected + 17) * 2)))
+    expectOutput(text, Format.toString("%", cast(s64, (expected + 17) * 2)), callsAddresses: true)
 }

@@ -435,3 +435,15 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Next: give the module one HTML white-space test (tab, line feed, form feed, carriage
   return, space) and use it at these sites.
 - Done when: `class="РР"` matches `.РР`, and `id=РР` is found by its fragment.
+
+### std.gui.html.043 — Keep relative offsets and negative margins out of the following flow
+
+- Evidence: `layoutBlockChildren` in `controls/html/layout.swg` continues at the bottom of a child's box
+  after `position:relative` has moved it, so a `top` offset also moves the blocks that follow. Adjoining
+  margins collapse with `Math.max` alone, so a negative margin beside a zero one is ignored. Swag Scope
+  works around both when it places slide text.
+- Evidence: some one-pixel borders disappear at fractional positions, as in the text boxes of
+  `viewer.pptx.typography.lines.paper.png`, which show only two or three of their four sides.
+- Next: continue the flow from the box's place before its relative offset, add the largest positive and the
+  smallest negative of adjoining margins, and snap thin borders to at least one device pixel.
+- Done when: focused layout tests cover the three cases and that golden shows every side of its boxes.

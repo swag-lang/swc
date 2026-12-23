@@ -11,6 +11,8 @@ struct Request
     surfacePos: Math.Point     // Anchor in surface coordinates.
     str:        String         // Text to display.
     isMarkup:   bool           // Whether `str` is an inline markup sentence rather than literal text.
+    shortcut:   String         // Shortcut drawn after the text.
+    hints:      Array!{HintLineItem}     // Keys taught under the text.
     delay:      f32            // Remaining delay in seconds.
     startDelay: f32            // Full delay restored after pointer movement.
 }
@@ -59,7 +61,7 @@ impl State
             // tip has read it: `show` starts by hiding, which is what frees `pending`.
             .pending = null
             defer Memory.delete(pending)
-            .present(pending.owner, pending.surfacePos, pending.str, pending.isMarkup, 0_s)
+            .present(pending.owner, pending.surfacePos, pending.str, pending.isMarkup, 0_s, pending.shortcut, pending.hints.toSlice())
         }
     }
 
@@ -190,9 +192,11 @@ impl State
     // with an ellipsis rather than grow, and it never scrolls — so a caller can hand it any length
     // knowing the reader is shown a box, not a viewport onto something longer. Keep a tip to what
     // fits: text the height cap truncates is text nobody reads.
-    public mtd show(owner: *Wnd, surfacePos: Math.Point, str: maybe string, delay: Time.Duration = 500_ms)
+    //
+    // `shortcut` is drawn as key caps after the words, and `hints` one to a line under them.
+    public mtd show(owner: *Wnd, surfacePos: Math.Point, str: maybe string, delay: Time.Duration = 500_ms, shortcut: string = "", hints: [..] const HintLineItem = [])
     {
-        .present(owner, surfacePos, str, false, delay)
+        .present(owner, surfacePos, str, false, delay, shortcut, hints)
     }
 
     // Shows the inline markup sentence `markup` near `surfacePos`, after `delay`, for `owner`.
@@ -208,7 +212,7 @@ impl State
         .present(owner, surfacePos, markup, true, delay)
     }
 
-    mtd present(owner: *Wnd, surfacePos: Math.Point, str: maybe string, isMarkup: bool, delay: Time.Duration)
+    mtd present(owner: *Wnd, surfacePos: Math.Point, str: maybe string, isMarkup: bool, delay: Time.Duration, shortcut: string = "", hints: [..] const HintLineItem = [])
     {
         if str == null or str.count == 0
         {
@@ -227,12 +231,18 @@ impl State
             pending.surfacePos = surfacePos
             pending.str        = str
             pending.isMarkup   = isMarkup
+            pending.shortcut   = shortcut
+            pending.hints.clear()
+            pending.hints.add(hints)
             pending.startDelay = cast(f32, delay.seconds)
             pending.delay      = cast(f32, delay.seconds)
             return
         }
 
         let copy: String = str
+        let keys: String = shortcut
+        var taught: Array!{HintLineItem}
+        taught.add(hints)
         .hide()
 
         let top     = owner.surface!.wnd
@@ -293,7 +303,44 @@ impl State
             state.sigLinkActivated.call(owner, link)
         }
 
-        cur.setPosition(fitToText(label, pos, room, metrics.toolTip_Padding))
+        // The keys stand after the first line of the words, and the hints under them all.
+        let inset      = metrics.toolTip_Padding
+        let keysWidth  = keyCapsWidth(top, keys)
+        let keysRoom   = keysWidth > 0 ? keysWidth + metrics.hintLine_KeyGap * 1.5 : 0
+        let hintsRoom  = cast(f32, taught.count) * metrics.hintLine_Height
+        var hintsWidth = 0_f32
+        for ref hint in taught
+        {
+            hintsWidth = Math.max(hintsWidth, hintWidth(top, hint))
+        }
+
+        var place = fitToText(label, pos, {room.x - keysRoom, room.y - hintsRoom}, inset)
+        place.width = Math.max(place.width + keysRoom, Math.ceil(hintsWidth) + inset.x + inset.z + 1)
+        if keysWidth > 0
+        {
+            place.height = Math.max(place.height, metrics.keycap_Height + inset.y + inset.w)
+        }
+
+        let wordsHeight = place.height
+        place.height += hintsRoom
+        cur.setPosition(place)
+        if keysWidth > 0 or not taught.isEmpty()
+        {
+            label.margin.z = keysRoom
+            label.margin.w = hintsRoom
+            with let words = Wnd.create!{ToolTipKeys}(cur, {0, 0, place.width, place.height})
+            {
+                .dockStyle       = .Float
+                .backgroundStyle = .Transparent
+                .shortcut        = keys
+                .hints           = #move taught
+                .wordsHeight     = Math.min(wordsHeight, label.font().regular!.height * 1.6 + inset.y + inset.w)
+                .keysWidth       = keysWidth
+            }
+
+            cur.applyLayout()
+        }
+
         cur.fitPosInParent()
         cur.bringToFront()
 
@@ -305,10 +352,11 @@ impl State
 
 // Shows a tip for `owner`, in the application `owner` belongs to.
 //
-// `str` is literal text. See [[Gui.ToolTip.State.show]] for how large a tip may become.
-public func show(owner: *Wnd, surfacePos: Math.Point, str: maybe string, delay: Time.Duration = 500_ms)
+// `str` is literal text. See [[Gui.ToolTip.State.show]] for how large a tip may become,
+// and for what `shortcut` and `hints` draw.
+public func show(owner: *Wnd, surfacePos: Math.Point, str: maybe string, delay: Time.Duration = 500_ms, shortcut: string = "", hints: [..] const HintLineItem = [])
 {
-    owner.app().toolTip.show(owner, surfacePos, str, delay)
+    owner.app().toolTip.show(owner, surfacePos, str, delay, shortcut, hints)
 }
 
 // Shows a tip written in inline markup for `owner`, in the application `owner` belongs to.
@@ -323,6 +371,39 @@ public func showMarkup(owner: *Wnd, surfacePos: Math.Point, markup: maybe string
 public func hide(owner: *Wnd)
 {
     owner.app().toolTip.hideOwnedBy(owner)
+}
+
+// The keys of a tip, drawn over the room its words leave.
+private struct ToolTipKeys
+{
+    using wnd:   Wnd
+    shortcut:    String
+    hints:       Array!{HintLineItem}
+    wordsHeight: f32     // Height of the band holding the first line of the words.
+    keysWidth:   f32
+}
+
+impl IWnd for ToolTipKeys
+{
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        let painter = evt.paintContext.painter
+        let metrics = .themeMetrics()
+        let inset   = metrics.toolTip_Padding
+        let body    = .clientRect()
+        let ink     = .themeColors().toolTip_Text
+        if .keysWidth > 0
+        {
+            paintKeyCaps(me, painter, body.right() - inset.z - .keysWidth, .wordsHeight * 0.5, .shortcut, ink)
+        }
+
+        var top = body.bottom() - inset.w - cast(f32, .hints.count) * metrics.hintLine_Height
+        for index in .hints.count
+        {
+            HintLabel.paint(me, painter, {inset.x, top, body.width - inset.x - inset.z, metrics.hintLine_Height}, .hints.toSlice()[index until index + 1], ink)
+            top += metrics.hintLine_Height
+        }
+    }
 }
 
 // Returns the rectangle at `pos` that shows `label` whole, or as much of it as `room` allows.

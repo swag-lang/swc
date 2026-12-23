@@ -163,6 +163,28 @@ impl HtmlDocumentText
         }
     }
 
+    // Records a stretch, continuing the previous one when both follow the bytes of one node: a run for
+    // each word would weigh more than the text of a long document.
+    private mtd addRun(run: HtmlTextRun)
+    {
+        if not .runs.isEmpty()
+        {
+            let last = ref .runs[.runs.count - 1]
+            if last.node == run.node and
+               last.count == last.sourceCount and
+               run.count == run.sourceCount and
+               last.start + last.count == run.start and
+               last.sourceStart + last.sourceCount == run.sourceStart
+            {
+                last.count       += run.count
+                last.sourceCount += run.count
+                return
+            }
+        }
+
+        .runs.add(run)
+    }
+
     private mtd addNode(source: string, node: u32, preserved: bool, space: *bool, spaceAt: *HtmlTextRun)
     {
         var index: u64
@@ -193,7 +215,7 @@ impl HtmlDocumentText
                 deref space   = false
                 spaceAt.start = .text.length
                 .text         += " "
-                .runs.add(deref spaceAt)
+                .addRun(deref spaceAt)
             }
 
             // A no-break space and a soft hyphen are both two bytes opening with 0xC2.
@@ -203,7 +225,7 @@ impl HtmlDocumentText
             {
                 if source[index + 1] == 0xA0
                 {
-                    .runs.add({.text.length, 1, node, index, 2})
+                    .addRun({.text.length, 1, node, index, 2})
                     .text += " "
                 }
 
@@ -221,7 +243,7 @@ impl HtmlDocumentText
                 index += 1
             }
 
-            .runs.add({.text.length, index - first, node, first, index - first})
+            .addRun({.text.length, index - first, node, first, index - first})
             .text += source[first until index]
         }
     }

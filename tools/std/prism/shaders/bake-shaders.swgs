@@ -4,7 +4,7 @@
 //   swc run -f tools/std/prism/shaders/bake-shaders.swgs -bc release --run-arg OUTPUT [--run-arg SCENES]
 // The set is `OUTPUT/shaders`; ship it as `prism-shaders` beside the executable, or name it with
 // `SWAG_PRISM_SHADERS` or `VulkanDeviceOptions.bakedShaders`. The device compiles under the
-// validation layer, with shaderc, and reads no other tier, so the set holds all it drew.
+// validation layer and reads no other tier, so the set holds all it drew.
 #import("core", location: "swag@std")
 #import("prism", location: "swag@std")
 
@@ -28,16 +28,9 @@ using Core
     defer catch Directory.delete(empty, recurse: true)
 
     let device = expect Prism.VulkanDevice.open({validation: true, cacheDirectory: output, bakedShaders: empty})
-    if not device.shaders().canCompile()
-    {
-        Prism.VulkanDevice.close(device)
-        Console.print("bake-shaders: shaderc is not installed\n")
-        return
-    }
-
     let gpu: Prism.IDevice = device
-    let count = expect bake(gpu, scenes)
-    let stats = device.stats()
+    let count  = expect bake(gpu, scenes)
+    let stats  = device.stats()
     Prism.VulkanDevice.close(device)
     Console.printf("bake-shaders: % scenes, % shaders compiled, % validation messages\n", count, stats.shaderCompiles, stats.validationMessages)
 }

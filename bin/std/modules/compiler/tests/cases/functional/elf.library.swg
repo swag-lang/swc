@@ -4,6 +4,7 @@ using Core
 
 const LibraryOptions = NativeOptions{
     output: .SharedLibrary,
+    format: .Elf,
     libraryName: "libsample.so.1",
     constantSize: 32,
     initialize: 0,
@@ -87,12 +88,12 @@ func buildSample()->IrModule
 #test
 {
     var module = buildSample()
-    let bytes  = expect buildNative(ref module, {output: .SharedLibrary})
+    let bytes  = expect buildNative(ref module, {output: .SharedLibrary, format: .Elf})
     let elf    = ElfReader.open(bytes.toSlice(), 3)
     Swag.require(elf.dynamic(1) == Swag.U64.Max and elf.dynamic(14) == Swag.U64.Max and elf.lookUp("getpid") == 1)
 
     module = {}
-    let empty = expect buildNative(ref module, {output: .SharedLibrary})
+    let empty = expect buildNative(ref module, {output: .SharedLibrary, format: .Elf})
     let none  = ElfReader.open(empty.toSlice(), 3)
     none.requireSegments()
     Swag.require(none.symbols(".dynsym").count == 1 and none.lookUp("start") == 0)
@@ -117,7 +118,7 @@ func buildSample()->IrModule
         exports.add(NativeExport{i, names[i].toString()})
     }
 
-    let bytes = expect buildNative(ref module, {output: .SharedLibrary, exports: exports.toSlice()})
+    let bytes = expect buildNative(ref module, {output: .SharedLibrary, format: .Elf, exports: exports.toSlice()})
     let elf   = ElfReader.open(bytes.toSlice(), 3)
     for i in Count where i % 13 == 0
     {

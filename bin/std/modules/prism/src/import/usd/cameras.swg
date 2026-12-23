@@ -6,7 +6,7 @@ using Core, Core.Math
 //
 // Both cameras look along -Z with Y up. USD gives the focal length and the apertures in tenths of a
 // scene unit, and clips in scene units; the distances of a scene camera ignore the scale of its
-// node, so they are brought to world space here. The offset of the aperture has no counterpart.
+// node, so they are brought to world space here.
 func readCamera(builder: *const SceneBuilder, prim: u32, world: Affine)->Camera
 {
     let element = ref builder.stage.prims[prim]
@@ -36,6 +36,13 @@ func cameraAt(element: *const Prim, world: Affine, code: f64, kind: CameraKind)-
     {
         result.verticalFov = Angle.fromRadians(cast(f32, 2 * Math.atan(height / (2 * focal))))
         result.aspect      = cast(f32, width / height)
+    }
+
+    // An offset moves the film, whose place gives what the image shows.
+    if width > 0 and height > 0
+    {
+        result.xShift = cast(f32, element.numberAt("horizontalApertureOffset", code, 0) / (width / 2))
+        result.yShift = cast(f32, element.numberAt("verticalApertureOffset", code, 0) / (height / 2))
     }
 
     // The defaults are the ones of the schema.

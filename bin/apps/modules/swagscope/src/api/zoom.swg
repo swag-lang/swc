@@ -153,7 +153,7 @@ internal func showZoomChoices(owner: *Wnd, anchor: *IconButton, current: u32, id
     let menu = MenuCtrl.createPopup(owner, owner: owner)
     for preset in ZoomPresets
     {
-        let argument = Format.toString("--%=%", option, preset.percent)
+        let argument = Format.toString("%: %", option, preset.percent)
         menu.addItem(preset.label, id, checked: preset.percent == current).setArguments([argument.toString()])
     }
 
@@ -168,8 +168,7 @@ private struct ZoomOptions
 
 internal func sendZoomCommand(owner: *Wnd, id: WndId, percent: u32)
 {
-    let option = Format.toString("--percent=%", percent)
-    owner.sendCommandEvent(id, [option.toString()])
+    owner.sendCommand!{ZoomOptions}(id, {percent: percent})
 }
 
 internal func describeZoomPresets!{T}(entries: *LensEntries, id: WndId, current: u32, view: *T, apply: func(*T, u32))
@@ -180,14 +179,14 @@ internal func describeZoomPresets!{T}(entries: *LensEntries, id: WndId, current:
                                func|view, apply|(arguments)
                                {
                                    var options: ZoomOptions
-                                   discard catch CommandLine.parse(ref options, arguments) { return; }
+                                   discard catch Commands.parse(ref options, arguments) { return; }
                                    if options.percent >= MinZoom and options.percent <= MaxZoom
                                    {
                                        apply(view, options.percent)
                                    }
                                },
                                list: false,
-                               argumentHelp: "Use --percent with a whole-number zoom percentage.",
+                               argumentHelp: "Use percent: with a whole-number zoom percentage.",
                                argumentType: ZoomOptions)
     if entries.prefix == .Line or (entries.query.isEmpty() and entries.prefix == .None)
     {
@@ -196,7 +195,7 @@ internal func describeZoomPresets!{T}(entries: *LensEntries, id: WndId, current:
 
     for preset in ZoomPresets
     {
-        let option = Format.toString("--percent=%", preset.percent)
+        let option = Format.toString("percent: %", preset.percent)
         entries.addInvocation(id, [option.toString()], preset.label, .ZoomLevels, checked: current == preset.percent)
     }
 }

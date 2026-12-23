@@ -97,8 +97,9 @@ impl Document
             .materials = MaterialLibrary.create(baseDirectory, options, bytes.count)
         }
 
-        var reader = LineReader.create(bytes)
-        var lines  = 0_u64
+        let wideText = wideTextOf(bytes)
+        var reader   = LineReader.create(wideText.isEmpty() ? bytes : wideText.toSlice())
+        var lines    = 0_u64
         while reader.readLine()
         {
             lines += 1

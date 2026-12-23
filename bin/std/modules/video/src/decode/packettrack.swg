@@ -1,7 +1,7 @@
 //! Format: Format-neutral packet index of a codec that shows its pictures in decode order.
 //! Supported: Stored packets that show no picture, display ranks, clean decode points, and the packets one picture needs.
 //! Not supported: This file does not decode a concrete picture format, nor reorder pictures for display.
-//! Role: This file owns the packet table and decode position VP8, VP9, AV1 and ProRes tracks share.
+//! Role: This file owns the packet table and decode position VP8, VP9, AV1, ProRes and DNxHD tracks share.
 //
 #global internal
 
@@ -32,6 +32,68 @@ struct PacketSummary
     startsWithKey: bool
 }
 
+// Builds the two packet lists of a `PacketTrack` from packets in decode order.
+//
+// The packets themselves tell whether they are keys and whether they show a picture.
+struct PacketIndex
+{
+    frames:      Array!{SampleEntry}
+    undisplayed: Array!{SampleEntry}
+    waiting:     u32      // Undisplayed packets that no displayed one follows yet.
+    hasKey:      bool     // One of them is a key.
+}
+
+impl PacketIndex
+{
+    // Appends the packet `data` of a VP8, VP9 or AV1 stream, which `sample` places.
+    mtd add(kind: PictureKind, data: [..] const u8, sample: SampleEntry) fail
+    {
+        var summary: PacketSummary
+        switch kind
+        {
+        case .Vp9: summary = Vp9.summarizePacket(data)
+        case .Av1: summary = Av1.summarizePacket(data)
+        default:   summary = {showsPicture: (data[0] & 0x10) != 0, startsWithKey: (data[0] & 1) == 0}
+        }
+
+        try .place(summary, sample)
+    }
+
+    // Appends the packet that `sample` places and `summary` describes.
+    mtd place(summary: PacketSummary, sample: SampleEntry) fail
+    {
+        const MaxPackets = 1 << 22_u64
+        if .frames.count + .undisplayed.count == MaxPackets
+        {
+            fail UnsupportedFormatError{"picture packet index exceeds the decoder limits"}
+        }
+
+        var entry = sample
+        entry.isSync = summary.startsWithKey
+        if not summary.showsPicture
+        {
+            .undisplayed.add(entry)
+            .waiting += 1
+            .hasKey  = .hasKey or summary.startsWithKey
+            return
+        }
+
+        entry.undisplayedBefore    = .waiting
+        entry.undisplayedKeyBefore = .hasKey
+        .frames.add(entry)
+        .waiting = 0
+        .hasKey  = false
+    }
+
+    // Leaves out the packets after the last displayed picture, whose content nothing shows.
+    mtd finish()
+    {
+        .undisplayed.resize(.undisplayed.count - .waiting)
+        .waiting = 0
+        .hasKey  = false
+    }
+}
+
 // Stored packets in decode order and the displayed ranks that select them.
 //
 // These formats show their pictures in the order they decode them, but may store packets that only
@@ -48,6 +110,7 @@ struct PacketTrack
     next:           u64
     decodedThrough: u64 = Swag.U64.Max
     isIntraOnly:    bool     // Every picture decodes alone, whatever the container marked.
+    triesFirst:     bool     // The first packet can start a decode without being a key.
 }
 
 impl PacketTrack
@@ -149,7 +212,7 @@ impl PacketTrack
             first -= 1
         }
 
-        if not .samples[first].isSync
+        if not .samples[first].isSync and not .triesFirst
         {
             fail InvalidFormatError{"picture seek has no preceding key picture"}
         }
@@ -179,7 +242,7 @@ impl PacketTrack
             fail UnsupportedFormatError{"picture packet exceeds the encoded input limit"}
         }
 
-        if .prefix.isEmpty()
+        if .prefix.isEmpty() and not sample.isDeflated
         {
             try source.seek(sample.offset)
             let bytes = try source.peek(sample.size)

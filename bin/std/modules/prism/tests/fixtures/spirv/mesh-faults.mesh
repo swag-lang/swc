@@ -1,0 +1,75 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+
+// Each case does one undefined thing with the outputs of the workgroup, or the same one behind its
+// guard: see spirv.meshfaults.swg.
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 8, max_primitives = 4) out;
+layout(push_constant) uniform Push { uint which; bool guarded; } push;
+taskPayloadSharedEXT uint work[4];
+layout(location = 0) out vec3 color[];
+layout(location = 1) perprimitiveEXT flat out uint tag[];
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    bool bad = !push.guarded;
+    uint unknown[2];
+    unknown[lane & 1u] = 3u;
+    uint other = bad ? unknown[(lane + 1u) & 1u] : 3u;
+
+    if (push.which == 0u && bad)
+        color[0] = vec3(0.0);
+    if (push.which == 1u && bad)
+        SetMeshOutputsEXT(9u, 2u);
+    else if (push.which == 2u && bad)
+        SetMeshOutputsEXT(4u, 5u);
+    else if (push.which == 3u)
+        SetMeshOutputsEXT(other, 1u);
+    else if (push.which == 4u && bad)
+    {
+        if (lane != 2u)
+            SetMeshOutputsEXT(4u, 2u);
+    }
+    else
+        SetMeshOutputsEXT(4u, 2u);
+    if (push.which == 5u && bad && lane == 0u)
+        SetMeshOutputsEXT(4u, 2u);
+
+    uint vertices = push.which == 3u ? 3u : 4u;
+    uint primitives = push.which == 3u ? 1u : 2u;
+    if (lane < vertices)
+    {
+        // Vertex 3 is used by primitive 1 alone.
+        if (push.which != 6u || !bad || lane != 3u)
+            gl_MeshVerticesEXT[lane].gl_Position = vec4(1.0);
+        color[lane].xz = vec2(1.0);
+        if (push.which != 7u || !bad || lane != 1u)
+            color[lane].y = 1.0;
+    }
+
+    if (lane < primitives)
+    {
+        uint corner = push.which == 8u && bad ? 4u : lane + 2u;
+        if (push.which == 9u && lane == 0u)
+            corner = other;
+        if (lane != 1u || (push.which != 13u && (push.which != 10u || !bad)))
+            gl_PrimitiveTriangleIndicesEXT[lane] = uvec3(lane, lane + 1u, corner);
+        if (push.which != 11u || !bad)
+            tag[lane] = push.which == 12u ? work[bad ? 1 : 0] : 5u;
+
+        // Primitive 1 has no vertex in case 13, but nothing draws it.
+        if (push.which == 13u)
+            gl_MeshPrimitivesEXT[lane].gl_CullPrimitiveEXT = lane == 1u;
+        if (push.which != 13u && (push.which != 14u || !bad || lane != 1u))
+            gl_MeshPrimitivesEXT[lane].gl_CullPrimitiveEXT = false;
+    }
+
+    // Past what the group declared, inside what the arrays hold.
+    if (push.which == 15u && lane == 0u)
+        color[bad ? 4 : 3] = vec3(1.0);
+    if (push.which == 16u && lane == 0u)
+        tag[bad ? 3 : 1] = 5u;
+    if (push.which == 17u && lane == 0u)
+        color[bad ? 8u + gl_WorkGroupID.x : 0u] = vec3(1.0);
+}

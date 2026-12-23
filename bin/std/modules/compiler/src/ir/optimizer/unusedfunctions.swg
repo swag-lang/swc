@@ -42,23 +42,38 @@ func removeUnusedFunctions(module: *IrModule, kept: [..] const u32)->Array!{u32}
         reach(ref moved, ref pending, cast(u32, it.target))
     }
 
+    // All the code is read once: this is most of the work.
+    var names: Array!{*IrInst}     // Instructions that name a function
+    markLocal(module, kept)
     while pending.count != 0
     {
-        let function = pending.popBack()
-        for ref inst in module.functions[function].code where namesFunction(inst.op)
+        let function = ref module.functions[pending.popBack()]
+        for ref inst in function.code where inst.op == .Call or inst.op == .FuncAddress
         {
+            names.add(inst)
             reach(ref moved, ref pending, inst.a)
+            if inst.op == .FuncAddress
+            {
+                module.functions[inst.a].isLocal = false
+            }
         }
     }
 
-    markLocal(module, kept)
+    for ref function, i in module.functions where moved[i] == NoValue
+    {
+        for ref inst in function.code where inst.op == .FuncAddress
+        {
+            module.functions[inst.a].isLocal = false
+        }
+    }
+
     var count = 0_u32
     for i in cast(u32, module.functions.count) where moved[i] != NoValue
     {
         moved[i] = count
         if count != i
         {
-            module.functions[count] = #move module.functions[i]
+            deref ref module.functions[count] = #move deref ref module.functions[i]
         }
 
         count += 1
@@ -71,12 +86,9 @@ func removeUnusedFunctions(module: *IrModule, kept: [..] const u32)->Array!{u32}
 
     module.functions.resize(count)
     module.trapped = module.trapped == NoValue ? NoValue : moved[module.trapped]
-    for ref function in module.functions
+    for inst in names
     {
-        for ref inst in function.code where namesFunction(inst.op)
-        {
-            inst.a = moved[inst.a]
-        }
+        inst.a = moved[inst.a]
     }
 
     for ref it in module.relocations where it.isFunction
@@ -96,7 +108,7 @@ private func reach(moved: *Array!{u32}, pending: *Array!{u32}, function: u32)
     }
 }
 
-// Finds the functions whose address is never taken, and that are not in `kept`.
+// Finds the functions that are not in `kept`, and whose address is not in the data.
 private func markLocal(module: *IrModule, kept: [..] const u32)
 {
     for ref function in module.functions
@@ -118,14 +130,4 @@ private func markLocal(module: *IrModule, kept: [..] const u32)
     {
         module.functions[cast(u32, it.target)].isLocal = false
     }
-
-    for ref function in module.functions
-    {
-        for ref inst in function.code where inst.op == .FuncAddress
-        {
-            module.functions[inst.a].isLocal = false
-        }
-    }
 }
-
-private func namesFunction(op: IrOp)->bool => op == .Call or op == .FuncAddress

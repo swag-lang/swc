@@ -44,6 +44,17 @@ struct Scene
 
 impl Scene
 {
+    // Lists `feature` once in `ignoredExtensions`.
+    internal mtd noteIgnored(feature: string)
+    {
+        for known in .ignoredExtensions where deref known == feature
+        {
+            return
+        }
+
+        .ignoredExtensions.add(feature)
+    }
+
     // Returns the transform of every node to world space, indexed like `nodes`.
     //
     // A node that no root reaches keeps the identity.

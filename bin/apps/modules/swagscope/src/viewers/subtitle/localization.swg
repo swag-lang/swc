@@ -14,7 +14,10 @@ struct Texts
     ui_GoToCueNumber:         string = "Go to Cue %"             // Lens row going to the cue numbered after a colon.
     ui_CopyCue:               string = "Copy Cue"                // Puts the words of the current cue on the clipboard.
     ui_CopySelectedCues:      string = "Copy Selected Cues"      // Copies the selected contiguous range with cue numbers and times.
-    ui_SelectCuesHint:        string = "Shift-click or Shift+Up/Down selects a cue range; Ctrl+Shift+C copies it."
+    ui_SelectCuesHint: string = "Select several cues"     // Tooltip of the cue sheet, over the keys that do it.
+    hint_ShiftClick: string = "click: select up to a cue"     // What a click held with Shift does.
+    hint_ExtendRange: string = "extend the selection"     // What the arrows held with Shift do.
+    hint_CopyRange: string = "copy the cues"     // What Ctrl Shift C does.
     ui_CopyDialogue:          string = "Copy Dialogue"     // Puts the words of every cue, without their times, on the clipboard.
     ui_CopyNormalized:        string = "Copy Normalized Transcript…"
     ui_ExportNormalized:      string = "Export Normalized Transcript…"

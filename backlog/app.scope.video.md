@@ -64,14 +64,12 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 - Evidence: container chapters and Matroska editions mark the timeline and drive the chapter
   commands, and deliberate seeks have a back and forward history. A reader cannot mark a time of
-  their own, and a chapter list stored beside the video is ignored. Ordered Matroska editions list
-  their chapters at source times; playback does not follow the order they author, and editions
-  are numbered because the container reader does not report their titles.
+  their own, and a chapter list stored beside the video is ignored. Editions are numbered because
+  the container reader does not report their titles.
 - Next: read sidecar chapter files into the same `ChapterMarks`, then add named session markers
   to it.
 - Done when: temporary named markers and sidecar chapters appear with the container's own at exact
   times, and markers export without modifying the video.
-- Related: std.video.051
 
 ### app.scope.video.005 — Timeline previews do not show their decode cost
 
@@ -180,7 +178,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Done when: the missing facts and original tags are inspectable by stream, rate provenance and
   variable cadence can be inspected across containers and long indexes, attachments open safely,
   warnings can link to track/time, and the report can be copied or exported.
-- Related: app.scope.viewers.006, std.video.047, std.video.051
+- Related: app.scope.viewers.006, std.video.047
 
 ### app.scope.video.011 — Video cannot sample a contact sheet or compare frames
 
@@ -289,7 +287,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Done when: the original Vorbis track is identified in the Technical sheet, the availability
   reason is visible when decoding is unsupported, and picture playback and playable sound
   selection remain available on mixed-codec files.
-- Related: app.scope.video.010, std.video.047, std.video.051
+- Related: app.scope.video.010, std.video.047
 
 ### app.scope.video.021 — Generate a transcript for a film without subtitles
 

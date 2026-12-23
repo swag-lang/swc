@@ -5,10 +5,10 @@ using Core, Core.Math
 // The probes and the screen-space lighting of the CPU device give the light of the Vulkan device,
 // which is the oracle of the goldens: at the same settings and frame count the images agree to
 // rounding. Run it on a software Vulkan driver such as lavapipe.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
-    let vulkan = expect Prism.VulkanDevice.open({validation: false, shaderFallbacks: false})
+    let vulkan = openTestDevice({validation: false, shaderFallbacks: false})
     defer Memory.delete(vulkan)
     let cpu = expect openCpuTestDevice()
     defer closeCpuTestDevice(cpu)

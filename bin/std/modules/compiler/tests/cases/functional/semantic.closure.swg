@@ -282,3 +282,16 @@
         }
         """, "3 4 6 8 10 11 16\n")
 }
+
+// A closure receives a variable whose value is known.
+#test
+{
+    let source =
+        """#main
+           {
+               let big = Swag.S32.Max
+               let f: func||()->s32 = func|big|()->s32 { return big }
+               Swag.print(f(), "\\n")
+           }"""
+    expectOutput(source, "2147483647\n")
+}

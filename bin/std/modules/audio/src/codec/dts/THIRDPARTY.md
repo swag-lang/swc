@@ -1,5 +1,15 @@
 # DTS codec third-party notice
 
+## ETSI TS 102 114
+
+- Copyright: © European Telecommunications Standards Institute. © European Broadcasting Union.
+- Origin: ETSI TS 102 114 V1.6.1 (2019-08), <https://www.etsi.org/deliver/etsi_ts/102100_102199/102114/01.06.01_60/>
+- Used by: the lossless extension of DTS-HD, in `extensiontables.swg`.
+
+The numbers of the reflection coefficients (clause 8.5.4), of the downmix scales and their inverses (clause D.11) and
+of the 64-band filter (clause D.9) were read from the document by a script, and agree with those of V1.3.1. The
+document publishes them for implementations of the format. Nothing else of it is reproduced.
+
 ## FFmpeg DTS ADPCM codebook
 
 - Licence: LGPL-2.1-or-later

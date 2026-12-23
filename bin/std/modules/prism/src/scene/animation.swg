@@ -88,6 +88,8 @@ enum AnimationPath
     FarPlane         // [[Prism.Camera.farPlane]].
     XMagnify         // [[Prism.Camera.xMagnify]].
     YMagnify         // [[Prism.Camera.yMagnify]].
+    XShift           // [[Prism.Camera.xShift]].
+    YShift           // [[Prism.Camera.yShift]].
 }
 
 impl AnimationPath

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns picture storage, edge extension, collocated motion, and planar export.
 //
 #global namespace Hevc
@@ -64,7 +64,8 @@ struct Frame
     height:        u32
     chromaWidth:   u32
     chromaHeight:  u32
-    bitDepth:      u32
+    bitDepth:      u32     // Of the luma samples.
+    chromaDepth:   u32     // Of the chroma ones.
     visibleWidth:  u32
     visibleHeight: u32
     cropLeft:      u32
@@ -108,6 +109,7 @@ impl Frame
         .chromaWidth   = monochrome ? 0 : sps.width / sps.subWidthC
         .chromaHeight  = monochrome ? 0 : sps.height / sps.subHeightC
         .bitDepth      = sps.bitDepthLuma
+        .chromaDepth   = sps.bitDepthChroma
         .visibleWidth  = sps.visibleWidth()
         .visibleHeight = sps.visibleHeight()
         .cropLeft      = sps.cropLeft
@@ -395,10 +397,9 @@ impl Frame
         let height = Math.min(sourceHeight, target.height - y)
         let left   = cast(s32, .cropLeft * .subWidthC) + sourceLeft
         let top    = cast(s32, .cropTop * .subHeightC) + sourceTop
-        let shift  = .bitDepth - 8
         let yPitch = cast(u64, target.strideLuma)
         let yStart = cast(u64, y) * yPitch + cast(u64, x)
-        .reducePlane(target.luma.storage() + yStart, yPitch, .luma.storage(), .strideLuma, left, top, width, height, shift)
+        .reducePlane(target.luma.storage() + yStart, yPitch, .luma.storage(), .strideLuma, left, top, width, height, .bitDepth - 8)
         if not .chromaWidth
         {
             return
@@ -412,6 +413,7 @@ impl Frame
         let chromaHeight = (height + vertical - 1) / vertical
         let chromaPitch  = cast(u64, target.strideChroma)
         let chromaStart  = cast(u64, y / vertical) * chromaPitch + cast(u64, x / horizontal)
+        let shift        = .chromaDepth - 8
         .reducePlane(target.chromaB.storage() + chromaStart, chromaPitch, .chromaB.storage(), .strideChroma, chromaLeft, chromaTop, chromaWidth, chromaHeight, shift)
         .reducePlane(target.chromaR.storage() + chromaStart, chromaPitch, .chromaR.storage(), .strideChroma, chromaLeft, chromaTop, chromaWidth, chromaHeight, shift)
     }
@@ -493,7 +495,7 @@ impl Frame
         }
 
         let rounding       = 1_u32 << (shift - 1)
-        let maximum        = cast(u32, ((1_u32 << .bitDepth) - 1))
+        let maximum        = (256_u32 << shift) - 1
         let packedRounding = Simd.splat(cast(u16, rounding))
         let wideRounding   = Simd.splatWide(cast(u16, rounding))
 

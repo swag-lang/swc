@@ -28,6 +28,8 @@ struct Camera
         yMagnify:    f32        = 1                // Half the height of an orthographic view.
         nearPlane:   f32        = 0.01             // Distance of the near clipping plane, positive.
         farPlane:    f32                           // Distance of the far clipping plane, 0 for none with a perspective camera.
+        xShift:      f32                           // Shift of the view to the right, in halves of its width: 1 centers it on its right edge.
+        yShift:      f32                           // Shift of the view upward, in halves of its height.
     }
 }
 
@@ -37,23 +39,30 @@ impl Camera
     //
     // The clip depth range is [-1, 1], as glTF defines it. A perspective camera with an
     // `aspect` of its own keeps it; without a far plane its projection is infinite. An
-    // orthographic camera keeps its magnifications.
+    // orthographic camera keeps its magnifications. A shift moves the view across the plane it
+    // projects on, without turning it, as the lens of a view camera does.
     mtd const projectionMatrix(aspect: f32)->Matrix4x4
     {
         if .kind == .Orthographic
         {
-            return Matrix4x4.createOrthographic(-.xMagnify, .xMagnify, -.yMagnify, .yMagnify, .nearPlane, .farPlane)
+            var flat = Matrix4x4.createOrthographic(-.xMagnify, .xMagnify, -.yMagnify, .yMagnify, .nearPlane, .farPlane)
+            flat.m[3, 0] -= .xShift
+            flat.m[3, 1] -= .yShift
+            return flat
         }
 
-        let ratio = .aspect > 0 ? .aspect : aspect
-        if .farPlane > .nearPlane
+        let ratio  = .aspect > 0 ? .aspect : aspect
+        let hasEnd = .farPlane > .nearPlane
+        var result = Matrix4x4.createPerspective(.verticalFov.radians, ratio, .nearPlane, hasEnd ? .farPlane : .nearPlane * 2)
+        if not hasEnd
         {
-            return Matrix4x4.createPerspective(.verticalFov.radians, ratio, .nearPlane, .farPlane)
+            result.m[2, 2] = -1
+            result.m[3, 2] = -2 * .nearPlane
         }
 
-        var result = Matrix4x4.createPerspective(.verticalFov.radians, ratio, .nearPlane, .nearPlane * 2)
-        result.m[2, 2] = -1
-        result.m[3, 2] = -2 * .nearPlane
+        // Clip W is the depth in front of the camera, minus Z.
+        result.m[2, 0] = .xShift
+        result.m[2, 1] = .yShift
         return result
     }
 }

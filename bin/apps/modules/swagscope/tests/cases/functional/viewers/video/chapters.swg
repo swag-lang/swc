@@ -31,6 +31,15 @@ func chapterMarks(starts: [..] const f64, end: f64)->Film.ChapterMarks
                  marks.title(1) == "Late")
     Swag.require(Film.ChapterMarks.create(chapters[until 3], 10).warning() == Film.texts().ui_ChaptersOverlap)
     Swag.require(chapterMarks([0.0, 4], 9).warning().count == 0)
+
+    // A chapter of another file is named apart, since nothing here plays it.
+    let linked = Film.ChapterMarks.create([ChapterInfo{title: "Prologue", startSeconds: 1, endSeconds: 1, isEnabled: true, isElsewhere: true},
+                                           ChapterInfo{title: "Here", startSeconds: 1, endSeconds: 6, isEnabled: true}],
+                                          10)
+    Swag.require(linked.list().count == 1 and
+                 linked.elsewhere.count == 1 and
+                 linked.elsewhere[0] == "Prologue" and
+                 not linked.warning().count)
 }
 
 // Steps between chapters: a step back restarts a chapter that has played, and the ends hold.
@@ -101,14 +110,14 @@ func pressChapterKey(host: *Testing.HeadlessHost, view: *Film.Panel, frame: u64,
     pressChapterKey(ref host, view, 10, .Right, .Alt)
 
     // The other edition brings its own marks; its commands address chapters by number.
-    view.selectNamedEdition(["--edition=2"])
+    view.selectNamedEdition(["edition: 2"])
     Swag.require(view.timeline.chapters.count == 3 and view.bottomVeil.chapter == "Harbour")
-    view.goToNamedChapter(["--chapter=4"])
+    view.goToNamedChapter(["chapter: 4"])
     waitForVideoFrame(view)
     view.refreshTime()
     Swag.require(view.frameIndex == 90 and view.bottomVeil.chapter == "Landfall")
-    view.goToNamedChapter(["--chapter=5"])
-    view.selectNamedEdition(["--edition=9"])
+    view.goToNamedChapter(["chapter: 5"])
+    view.selectNamedEdition(["edition: 9"])
     Swag.require(view.frameIndex == 90 and view.chapters.edition == 1)
 }
 

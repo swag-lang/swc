@@ -35,6 +35,11 @@ func lowerProgram(program: *Program)
           checkAttributes(program) or
           dropGlobals(program)
     {
+        if program.canStop and Swag.isCancelled()
+        {
+            return
+        }
+
         if i < program.functions.count
         {
             if program.functions[i].target != NoValue and program.functions[i].kind != .View
@@ -302,7 +307,7 @@ func lowerFunction(program: *Program, index: u32)
         let written   = body.written
         let lendsLets = body.lendsLets
         body.locals.clear()
-        body = start
+        body           = start
         body.lendsLets = lendsLets
         body.written   = written
         for name in names
@@ -325,11 +330,11 @@ func lowerFunction(program: *Program, index: u32)
         body.builder.target.isStrictFloat = true
     }
 
-    program.module.functions[target] = #move body.builder.target
+    deref ref program.module.functions[target] = #move body.builder.target
     keepMarks(program, target, ref body.builder.marks)
 
-    // One that only uses what was refused elsewhere has no code and no error of its own.
-    let isWhole = program.errors == hadErrors and not program.module.functions[target].code.isEmpty()
+    // One that only uses what was refused elsewhere has no error of its own, and lacks some of its code.
+    let isWhole = program.errors == hadErrors and isComplete(ref program.module.functions[target])
     program.function(index).bodyState = isWhole ? .Done : .Failed
 }
 
@@ -341,7 +346,7 @@ private func keepMarks(program: *Program, target: u32, marks: *FunctionMarks)
         program.marks.resize(program.module.functions.count)
     }
 
-    program.marks[target] = #move deref marks
+    deref ref program.marks[target] = #move deref marks
 }
 
 // Writes the code of a function, which can be done again with other variables in memory.
@@ -459,12 +464,12 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
             local.value = place
         }
         else if isLent and
-           content != 0 and
-           info.attributes.flags & .Inline and
-           local.name != 0 and
-           not isLentStruct(program, local.value.type) and
-           lifetimeOf(program, local.value.type) == .Zero and
-           actsBetween(body, firstNode(body.tree(), content) - 1, content)
+                content != 0 and
+                info.attributes.flags & .Inline and
+                local.name != 0 and
+                not isLentStruct(program, local.value.type) and
+                lifetimeOf(program, local.value.type) == .Zero and
+                actsBetween(body, firstNode(body.tree(), content) - 1, content)
         {
             // An inline function holds the value itself, whatever it or the caller then writes.
             var place = body.addStorage(local.value.type)
@@ -619,4 +624,19 @@ private func addAddressed(body: *Body, before, last: NodeId, seen: *Array!{u32})
             add(body, tree.slot(i, 0))
         }
     }
+}
+
+// Tells whether every block that the code goes to was written.
+private func isComplete(function: *const IrFunction)->bool
+{
+    for ref block in function.blocks where block.count != 0
+    {
+        let next = successorsOf(ref function.code[block.first + block.count - 1])
+        if next.count > 0 and function.blocks[next.first].count == 0 or next.count > 1 and function.blocks[next.second].count == 0
+        {
+            return false
+        }
+    }
+
+    return not function.code.isEmpty()
 }

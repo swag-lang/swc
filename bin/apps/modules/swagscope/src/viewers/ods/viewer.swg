@@ -26,5 +26,5 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThum
 
 func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
-    return try Xlsx.renderWorkbookThumbnail(fileName, maxSide, colors, ref load)
+    return try Xlsx.renderWorkbookThumbnail(fileName, maxSide, colors, func(path)->Xlsx.Workbook fail => try load(path))
 }

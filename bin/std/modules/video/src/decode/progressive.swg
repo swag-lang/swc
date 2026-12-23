@@ -1,6 +1,6 @@
 //! Format: Streams without an index of their own, whatever they carry.
 //! Supported: Opening a long file from its beginning, and indexing the rest of it on another thread.
-//! Not supported: Reaching a picture far past the indexed part before the background pass gets there.
+//! Not supported: Giving the rank of a picture far past the indexed part before the background pass gets there.
 //! Role: This file owns the successive indexes of one stream and says which one answers.
 //
 #global internal
@@ -250,6 +250,22 @@ impl ProgressiveIndex
 
     // Returns the index that decodes the picture `select` was last asked for.
     mtd decoding()->*T => unwrap .windows[.current]
+
+    // Reports whether the whole stream is indexed. Fails when it cannot be.
+    mtd const checkComplete()->bool fail
+    {
+        if not Atomic.get(cast #unconst(*u32, ref .isComplete))
+        {
+            return false
+        }
+
+        if .failure.count
+        {
+            fail UnsupportedFormatError{Errors.mkString(.failure.toString())}
+        }
+
+        return true
+    }
 
     mtd requestCancel() { Atomic.exchange(ref .cancel, 1); }
 

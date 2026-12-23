@@ -4,11 +4,12 @@
 using Core
 
 /*
-Imports glTF 2.0 scenes, the built-in [[Prism.ISceneImporter]] for `.gltf` and `.glb` files.
+Imports glTF 2.0 scenes, the built-in [[Prism.ISceneImporter]] for `.gltf`, `.glb` and
+`.vrm` files.
 
 A `.gltf` document is JSON whose buffers and images are `data:` URIs or files next to it. A `.glb`
 file packs the same JSON and one binary chunk in a single container. The two are told apart by
-content.
+content. A `.vrm` avatar is a `.glb` file whose avatar data is among the extensions left out.
 
 The importer reads the default scene, else the first scene, else every root node: the node
 hierarchy with its transforms, cameras, punctual lights, instances and visibility; triangle
@@ -25,10 +26,14 @@ The importer reads these extensions itself: `KHR_materials_emissive_strength`, `
 `_specular`, `_clearcoat`, `_sheen`, `_transmission`, `_volume`, `_iridescence`, `_anisotropy`,
 `_dispersion`, `_diffuse_transmission`, `_unlit` and `_variants`, `KHR_texture_transform`,
 `KHR_lights_punctual`, `KHR_mesh_quantization`, `EXT_mesh_gpu_instancing`, `KHR_node_visibility`,
-`KHR_animation_pointer`, `EXT_texture_webp`, `MSFT_texture_dds`, `KHR_texture_basisu`, `KHR_meshopt_compression`,
+`KHR_animation_pointer`, `KHR_materials_pbrSpecularGlossiness`, `EXT_texture_webp`, `MSFT_texture_dds`, `KHR_texture_basisu`, `KHR_meshopt_compression`,
 `EXT_meshopt_compression` and `KHR_draco_mesh_compression`. Other texture formats are read
 through decoders registered with [[Prism.Gltf.registerDecoder]], which also replace the built-in
 ones. Any other extension the document uses is listed in [[Prism.Scene.ignoredExtensions]].
+
+A specular-glossiness material keeps its reflectance as the specular color of a surface that is not
+metallic, and its glossiness becomes a roughness image. It wins over the metallic-roughness values a
+file gives beside it.
 
 `KHR_animation_pointer` channels animate every property of [[Prism.AnimationPath]] that glTF has.
 A channel that points to another property, or to an object the document lacks, is skipped, and the
@@ -46,7 +51,7 @@ struct Importer {}
 
 impl ISceneImporter for Importer
 {
-    mtd impl format()->SceneFormat => {"glTF 2.0 - GL Transmission Format", ".gltf;.glb"}
+    mtd impl format()->SceneFormat => {"glTF 2.0 - GL Transmission Format", ".gltf;.glb;.vrm"}
 
     // A GLB container starts with its magic word. A JSON document opens an object and names
     // its `asset` early: exporters write it first, but only the head is searched.
@@ -138,9 +143,30 @@ internal func loadGlbRanges(size: u64, directory: maybe string, options: ImportO
 
 private func importDocument(parser: *Parser, json: [..] const u8)->Scene fail
 {
+    // The version alone, for a document whose other properties do not have the types of glTF 2.0.
+    struct VersionEntry
+    {
+        asset: Asset
+    }
+
+    func versionOf(json: [..] const u8)->String
+    {
+        var decoder: Serialization.Decoder!{Serialization.Read.Json}
+        let entry = catch decoder.readAll!{VersionEntry}(json) { return {} }
+        defer Memory.delete(entry)
+        return entry.asset.version
+    }
+
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
     let decoded = catch decoder.readAll!{Document}(json) as e
     {
+        // glTF 1.0 names its objects where 2.0 lists them.
+        let version = versionOf(json)
+        if not version.isEmpty() and not Utf8.startsWith(version, "2.")
+        {
+            fail unsupportedError("glTF version % is not supported", version)
+        }
+
         fail invalidError("glTF JSON is malformed: %", Errors.message(e))
     }
 

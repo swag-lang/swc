@@ -41,12 +41,7 @@ using Core, Pixel
     let revealed = view.revealFileOffset(offset, query)
     Swag.require(revealed)
 
-    var steps = 0_u32
-    while view.isLoading() and steps < 4_000
-    {
-        view.streamStep()
-        steps += 1
-    }
+    completeHtmlDocument(ref host, view)
 
     Swag.require(not view.isLoading())
     Swag.require(view.pendingSearch.isEmpty())
@@ -86,7 +81,7 @@ using Core, Pixel
     let view = HtmlView.createFile(ref host.root, fileName)
     view.resize(640, 360)
     view.applyLayout()
-    let firstParseCount = view.sheet.parseCount
+    let firstParseCount = view.styles.sheet.parseCount
     Swag.require(firstParseCount == 2)     // the built-in rules, then the document's own sheet
     while view.bytesRead < 192 * 1024
     {
@@ -94,9 +89,9 @@ using Core, Pixel
     }
 
     Swag.require(view.nextRefresh == view.bytesRead * 4)
-    Swag.require(view.sheet.parseCount == firstParseCount)
+    Swag.require(view.styles.sheet.parseCount == firstParseCount)
     view.rebuild()
-    Swag.require(view.sheet.parseCount == firstParseCount)
+    Swag.require(view.styles.sheet.parseCount == firstParseCount)
     view.stopLoading()
 }
 
@@ -250,13 +245,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
         view.applyLayout()
         Swag.require(view.encoding == Text.Encoding.Windows1252 and not view.virtualSource)
 
-        var steps = 0_u32
-        while view.isLoading() and steps < 3_000
-        {
-            view.streamStep()
-            steps += 1
-        }
-
+        completeHtmlDocument(ref host, view)
         Swag.require(not view.isLoading() and view.bytesRead == decodedSize)
         let truncated = view.findText("too large to be displayed in full")
         Swag.require(truncated == (decodedSize > DocumentLimit))

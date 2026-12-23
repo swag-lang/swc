@@ -22,7 +22,7 @@ func makeDebugModeAllocator(alloc: *Allocator, electricMode: bool = false, track
     Swag.require(alloc.lastQuarantine == null)
     Swag.require(alloc.firstSegment == null)
     Swag.require(alloc.firstHeap == null)
-    Swag.require(alloc.firstAbandoned == null)
+    Swag.require(alloc.abandonedCount == 0)
 
     let stats = alloc.stats()
     Swag.require(stats.countAlloc == 0)

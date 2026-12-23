@@ -591,8 +591,7 @@ func describeOptions(page: *OptionSheet.Page, view: *Markdown.View, zoom: *ZoomB
                      {
                          widths.addChoice(widthName(index), index == g_ViewerSettings.widthIndex, func|zoom, index|()
                          {
-                             let option = Viewer.enumOption("width", ReadingWidths[index])
-                             zoom.sendCommandEvent(ConfigureReading, [option.toString()])
+                             zoom.sendCommand!{ReadingOptions}(ConfigureReading, {width: ReadingWidths[index]})
                          })
                      }
                  },
@@ -606,8 +605,7 @@ func describeOptions(page: *OptionSheet.Page, view: *Markdown.View, zoom: *ZoomB
                      {
                          themes.addChoice(themeName(index), index == g_ViewerSettings.themeIndex, func|zoom, index|()
                          {
-                             let option = Viewer.enumOption("theme", ReadingThemes[index])
-                             zoom.sendCommandEvent(ConfigureReading, [option.toString()])
+                             zoom.sendCommand!{ReadingOptions}(ConfigureReading, {theme: ReadingThemes[index]})
                          })
                      }
                  },
@@ -688,8 +686,7 @@ func createViewer(host: Viewer.Host)
         {
             if evt is KeyEvent
             {
-                let option = Format.toString("--zoom=%", zoom)
-                zoomButton.sendCommandEvent(ConfigureReading, [option.toString()])
+                zoomButton.sendCommand!{ReadingOptions}(ConfigureReading, {zoom: zoom})
             }
             else
             {

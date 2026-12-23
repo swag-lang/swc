@@ -198,6 +198,7 @@ impl ShortcutEditor
             let row = .list.createLine(command.title)
             row.userData0 = cast #unconst (*void, command)
             row.setItem(1, chord)
+            row.items[1]!.keys = true
             row.setItem(2, reach)
             if command == selected
             {

@@ -595,6 +595,83 @@ func passOwnerAsInterface()->u64
     return read(makePart())
 }
 
+// The operand of 'try' or 'expect' is the whole chain, so the temporary sits inside it.
+func bindViewUnderTry(ready: bool)->u64 fail
+{
+    // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+    let bytes = try tryMakePart(ready).view()     // swc-expected-error {{sanity_err_borrow_temporary}}
+    return bytes.count
+}
+
+func bindViewUnderExpect(ready: bool)->u64
+{
+    // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+    let bytes = expect tryMakePart(ready).view()     // swc-expected-error {{sanity_err_borrow_temporary}}
+    return bytes.count
+}
+
+struct TempReader
+{
+    total: u64
+    kept:  TempPart
+}
+
+impl TempReader
+{
+    // The view reads the result of the call, not the receiver of this method.
+    mtd readExpanded(source: *const TempWhole)->u64
+    {
+        // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+        let owned = copyPart(source).ownedInline()     // swc-expected-error {{sanity_err_borrow_temporary}}
+        return owned ? .total : 0
+    }
+
+    mtd const keptBytes()->maybe [*] const u8 => .kept.ownedInline()
+}
+
+#[Swag.NoInline]
+func copyPart(source: *const TempWhole)->TempPart => source.part
+
+#[Swag.NoInline]
+func afterFirst(text: string)->string => text[1 to]
+
+#[Swag.NoInline]
+func afterFirstIfAny(text: string)->maybe string => text.count ? text[1 to] : null
+
+// A part of a string views the same bytes as the string.
+func bindPartOfText()->u64
+{
+    // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+    let part = afterFirst(makePart())     // swc-expected-error {{sanity_err_borrow_temporary}}
+    return part.count
+}
+
+func bindUnwrappedPartOfText()->u64
+{
+    // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+    let part = unwrap afterFirstIfAny(makePart())     // swc-expected-error {{sanity_err_borrow_temporary}}
+    return part.count
+}
+
+func bindSliceOfView()->u64
+{
+    // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+    let bytes = makePart().view()[1 to]     // swc-expected-error {{sanity_err_borrow_temporary}}
+    return bytes.count
+}
+
+func copyElementOfView()->u8
+{
+    let byte = makePart().view()[1]
+    return byte
+}
+
+func readViewUnderTry(ready: bool)->u64 fail
+{
+    let count = try tryMakePart(ready).view().count
+    return count
+}
+
 // A '#move' parameter takes the result over instead of borrowing it.
 func moveTemporary(bag: *TempBag, bytes: [..] const u8)
 {

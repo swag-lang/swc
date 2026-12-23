@@ -111,14 +111,14 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(not Utf8.contains(document.html, "example.invalid"))
 }
 
-// A published document mixes readable PNG/JPEG drawings with unsupported metafiles.
+// A published document mixes PNG and JPEG drawings with WMF and EMF ones.
 #test
 {
     let document = expect Docx.Document.load(scopeTestFixturePath("docx/poi-pictures.docx"))
-    Swag.require(document.paragraphs > 0 and document.omittedImages > 0)
+    Swag.require(document.paragraphs > 0 and not document.omittedImages and not document.stylesSimplified)
     Swag.require(Utf8.contains(document.html, "data:image/png;base64,"))
     Swag.require(Utf8.contains(document.html, "data:image/jpeg;base64,"))
-    Swag.require(Utf8.contains(document.html, "[Image not shown]"))
+    Swag.require(not Utf8.contains(document.html, "[Image not shown]"))
 }
 
 // A ZIP with no document body is rejected as a damaged Word document.

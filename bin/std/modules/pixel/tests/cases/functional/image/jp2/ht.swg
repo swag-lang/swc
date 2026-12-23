@@ -113,13 +113,48 @@ func assertHighThroughputImage(image: Image, tolerance: s32)
     let preview = expect Jp2.loadPreview(path, 45)
     assertImage(preview, 45, 31, .RGB8)
 
-    // Mixed blocks and other coding modes need their own support.
+    // The other coding modes of a block do not apply to high-throughput coding.
     var bytes = expect File.readAllBytes(getTestFixturePath("jp2-ht-tiles.j2c"))
     let style = Slice.findSubslice(bytes.toSlice(), CodingMarker) + 12
     Swag.require(bytes[style] == 0x40)
-    for mode in [0xC0_u8, 0x41, 0x42, 0x44, 0x60]
+    for mode in [0x80_u8, 0xC1, 0x41, 0x42, 0x44, 0x60]
     {
         bytes[style] = mode
         requireError(try Image.decode("mode.j2c", bytes.toSlice()), UnsupportedFormatError)
     }
+}
+
+// OpenJPH and OpenJPEG coded the blocks of these streams, which hold a ramp of eight rows.
+const CleanupPasses = "/0//UQApQAAAAAAIAAAACAAAAAAAAAAAAAAACAAAAAgAAAAAAAAAAAABBwEB/1AACAACAAAAAv9SAAwAAAACAAAEBEAB/1wABCA4/5AACgAAAAAAngAB/5PDt+BrsxtE83DenFq/xtN4XEICAc6UZpuEERKCPKvolhGmpvEAzsxtbbogmofzztLmEXbWX2uFKUfMpDSgOuTRsQHzgCUA187ewSideL51te0Q7DiVfLwQFZHAc5YNDlU4CCoK+VyLHQYZVqWSD0E05+3a6Q1G6cTzXatu/gAi7ay+1wpSj5lIaZNaAADRswH/2Q=="
+const EmptyPasses   = "/0//UQApQAAAAAAIAAAACAAAAAAAAAAAAAAACAAAAAgAAAAAAAAAAAABBwEB/1AACAACAAAAAv9SAAwAAAACAAAEBEAB/1wABCA4/5AACgAAAAAAXgAB/5PDoADzpQDXzt7BKJ14vnW17RDsOJV8vBAVkcBzlg0OVTgIKgr5XIsdBhlWpZIPQTTn7drpDUbpxPNdq27+ACLtrL7XClKPmUhpk1oAANGzAf/Z"
+const MixedBlocks   = "/0//UQApQAAAAAAQAAAACAAAAAAAAAAAAAAACAAAAAgAAAAAAAAAAAABBwEB/1AACAACAAAAAv9SAAwAAAABAAAEBMAB/1wABCA4/5AACgAAAAAAWwAB/5PAvkrXzt7BKJ14vnW17RDsOJV8vBAVkcBzlg0OVTgIKgr5XIsdBhlWpZIPQTTn7drpDUbpxPNdq27+ACLtrL7XClKPmUhpk1oAANGzAf+QAAoAAQAAAEwAAf+T/tOwBJ7rqjVOZbvWrKaK06iQJ0dif8KzZibZUnqUNp/+Lx3/VAXA1AozMfe0LYiWWOqhH5jr21VVVLgOqx//2Q=="
+const RegionShift   = "/0//UQApQAAAAAAIAAAACAAAAAAAAAAAAAAACAAAAAgAAAAAAAAAAAABBwEB/1AACAACAAAAAv9SAAwAAAABAAAEBEAB/1wABCBA/5AACgAAAAAAhwAB/14ABQAAB/+TwAC9uP9rf+e/9z/4j/7pf+L/fNbVtkOw/3F/6p/8P/4vf+Jf8Y8EAA/gAFbABocq/I8/8af+0T/09/1d/0UdwAIkDIMqlXz4B/9o/s7/bf963/n3/oNRIA1IBJ6Ad626+QANrL9YSlHyQGmTWjnA0bEB/9k="
+
+func assertRamp(encoded: string, width: s32)
+{
+    let bytes = expect Base64.decode(encoded)
+    let image = expect Image.decode("ramp.j2c", bytes.toSlice())
+    assertImage(image, width, 8, .Gray8)
+    for y in 8_u64
+    {
+        for x in cast(u64, width)
+        {
+            Swag.require(image.pixels[(7 - y) * cast(u64, width) + x] == (x * 13 + y * 29) % 200 + 20)
+        }
+    }
+}
+
+#test
+{
+    // The first layer codes half values. The second one codes the block again for its last bit plane.
+    assertRamp(CleanupPasses, 8)
+
+    // The passes of the first layer have no data.
+    assertRamp(EmptyPasses, 8)
+
+    // One tile has a high-throughput block and the other one an arithmetic-coded block.
+    assertRamp(MixedBlocks, 16)
+
+    // The left half is a region of interest, and the other coefficients use every bit below the shift.
+    assertRamp(RegionShift, 8)
 }

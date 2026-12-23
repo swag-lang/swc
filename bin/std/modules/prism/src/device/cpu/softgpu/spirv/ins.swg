@@ -182,6 +182,10 @@ enum Ins: u32
     // `[op, d, s, n, kind]`.
     Deriv
 
+    // Instructions of a whole workgroup, see mesh.swg: `[op, x, y, z, payload]`, `[op, vertices, primitives]`.
+    MeshTasks
+    MeshOutputs
+
     // An image instruction, see imageops.swg.
     Img
 
@@ -205,4 +209,15 @@ enum Ins: u32
 
     // A subgroup operation, see subgroups.swg. The lanes of its subgroup execute it together.
     Subgroup
+
+    // `[op, d]`: whether the lane is a helper, see helper.swg.
+    IsHelper
+
+    // `[op, d, image, coord, coordWords, sample, type]`: a pointer to a texel, see texelpointer.swg.
+    TexelPtr
+
+    // Pointers by device address, see physical.swg.
+    Resolve     // `[op, d, address, alignment]`: the pointer to the bytes at an address.
+    AddrAdd     // `[op, d, address, bytes]`
+    AddrMad     // `[op, d, address, index, stride]`
 }

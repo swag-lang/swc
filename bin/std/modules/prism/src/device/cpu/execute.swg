@@ -70,11 +70,21 @@ struct CpuPass
 // Shades the quads of a draw with the fragment stage of a pipeline.
 struct CpuFragmentRunner
 {
-    module:   *SoftGpu.Spirv.Module
-    entry:    *const SoftGpu.Spirv.EntryPoint
-    bindings: SoftGpu.Spirv.IBindings
-    quad:     SoftGpu.Spirv.FragmentQuad
-    count:    u32     // Varying locations the shader reads.
+    module:       *SoftGpu.Spirv.Module
+    entry:        *const SoftGpu.Spirv.EntryPoint
+    bindings:     SoftGpu.Spirv.IBindings
+    quad:         SoftGpu.Spirv.FragmentQuad
+    count:        u32     // Varying locations the shader reads.
+    shaded:       maybe *SoftGpu.FragmentQuad     // The quad being shaded, whose primitive interpolates the varyings.
+    primitiveIds: [..] const u32 = []             // The primitive ids that a mesh stage gave, empty for a vertex stage.
+}
+
+impl SoftGpu.Spirv.IInterpolator for CpuFragmentRunner
+{
+    mtd impl sampleCount()->u32 => (unwrap .shaded).sampleCount()
+    mtd impl atCentroid(lane, location: u32)->Vector4          => (unwrap .shaded).atCentroid(location, lane)
+    mtd impl atSample(lane, location, sample: u32)->Vector4    => (unwrap .shaded).atSample(location, lane, sample)
+    mtd impl atOffset(lane, location: u32, x, y: f32)->Vector4 => (unwrap .shaded).atOffset(location, lane, x, y)
 }
 
 impl SoftGpu.IFragmentRunner for CpuFragmentRunner
@@ -95,17 +105,21 @@ impl SoftGpu.IFragmentRunner for CpuFragmentRunner
                 into.varyings[location * 4 + 3] = cast #bit (u32, value.w)
             }
 
-            into.fragCoord[0] = from.fragCoord.x
-            into.fragCoord[1] = from.fragCoord.y
-            into.fragCoord[2] = from.fragCoord.z
-            into.fragCoord[3] = from.fragCoord.w
-            into.frontFacing  = from.frontFacing
-            into.helper       = not from.active
-            into.primitiveId  = quad.primitiveId
-            into.sampleId     = quad.sampleId
-            into.sampleMask   = from.sampleMaskIn
+            into.fragCoord[0]  = from.fragCoord.x
+            into.fragCoord[1]  = from.fragCoord.y
+            into.fragCoord[2]  = from.fragCoord.z
+            into.fragCoord[3]  = from.fragCoord.w
+            into.frontFacing   = from.frontFacing
+            into.helper        = not from.active
+            into.primitiveId   = .primitiveIds.count ? .primitiveIds[quad.primitiveId] : quad.primitiveId
+            into.layer         = quad.layer
+            into.viewportIndex = quad.viewportIndex
+            into.sampleId      = quad.sampleId
+            into.sampleMask    = from.sampleMaskIn
         }
 
+        .shaded = quad
+        .quad.interpolator = me
         .module.runFragmentQuad(.entry, .bindings, ref .quad)
 
         for lane in 4
@@ -285,7 +299,7 @@ impl CpuBandDraw
         state.scissor.y      = top
         state.scissor.height = cast(u32, bottom - top)
         var runner = CpuFragmentRunner{module: module, entry: ref module.entryPoints[job.pipeline.fragmentEntry],
-                                       bindings: job.bindings, count: job.pipeline.varyingCount}
+                                       bindings: job.bindings, count: job.pipeline.varyingCount, primitiveIds: job.pipeline.primitiveIds.toSlice()}
         if job.binned
         {
             if job.lists[band].count
@@ -428,7 +442,7 @@ impl CpuEncoder
                 discard try device.structure(command.structure)
 
             case .DrawMeshTasks, .DrawMeshTasksIndirect, .DrawMeshTasksIndirectCount:
-                fail Errors.BadParameterError{"the CPU device has no mesh shaders"}
+                try .validateMeshDraw(command)
 
             default:
                 break
@@ -625,7 +639,7 @@ impl CpuEncoder
             try device.buildStructure(command.structure, command.count, command.keep)
 
         case .DrawMeshTasks, .DrawMeshTasksIndirect, .DrawMeshTasksIndirectCount:
-            fail Errors.BadParameterError{"the CPU device has no mesh shaders"}
+            try .drawMesh(command)
         }
     }
 
@@ -1074,6 +1088,11 @@ impl CpuEncoder
             fail Errors.BadParameterError{"a draw has no graphics pipeline"}
         }
 
+        if .pipeline.meshed
+        {
+            fail Errors.BadParameterError{"a mesh pipeline draws through drawMeshTasks"}
+        }
+
         if not raw.count or not instanceCount
         {
             return
@@ -1325,8 +1344,10 @@ impl CpuEncoder
         module.runVertex(ref module.entryPoints[.pipeline.vertexEntry], bindings, ref inputs, ref outputs)
 
         var result: SoftGpu.VertexOutput
-        result.position  = {outputs.position[0], outputs.position[1], outputs.position[2], outputs.position[3]}
-        result.pointSize = outputs.pointSize
+        result.position      = {outputs.position[0], outputs.position[1], outputs.position[2], outputs.position[3]}
+        result.pointSize     = outputs.pointSize
+        result.layer         = outputs.layer
+        result.viewportIndex = outputs.viewportIndex
         for location in SoftGpu.Raster.MaxVaryings
         {
             let first = location * 4

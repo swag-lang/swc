@@ -67,13 +67,47 @@ floats in 64 bits, which are exact.
 - A front face has its vertices clockwise from the origin of the ray, in a left-handed space of the
   object, as in Direct3D 12 and the Vulkan drivers. The transform of the instance does not change it.
 
+## Task and mesh shaders
+
+`Module.runTask` and `Module.runMesh` run one workgroup of SPV_EXT_mesh_shader each, beside
+`runVertex` and `runCompute`. The payload of a task shader and the output arrays of a mesh shader
+belong to the workgroup, so the decoder places them in the workgroup memory, and the invocations
+advance together to `OpEmitMeshTasksEXT` and `OpSetMeshOutputsEXT` as they do to a barrier. Both
+are in `softgpu/spirv/mesh.swg`.
+
+The CPU device collects the primitives of the mesh workgroups in their order and rasterizes them as
+one draw. What a primitive gives once travels as a flat varying of a first vertex of its own. The
+mesh pipelines are an option, `CpuDeviceOptions.meshShaders`, off by default: a renderer may take
+another path on a device that reports them. The layer and the viewport of a primitive reach the
+fragment shader that reads them, as those of a vertex shader do, and do not select where it is drawn.
+
+## Contracts with the device
+
+- `Spirv.IBindings` gives the buffers, images and samplers of descriptors, and the buffer that holds a device
+  address.
+- `Spirv.IInterpolator` evaluates the inputs of a fragment quad elsewhere in its pixels, for the
+  `InterpolateAt` instructions. `Raster.FragmentQuad` answers for the primitive that it is shading.
+- An image of one dimension is a texture of height one, and `Image.Dimension.CubeArray` counts its layers in cubes.
+- A texture is always resident, so a sparse instruction gives one residency code, which means resident.
+- A specialization constant keeps its default.
+
+## Invocation memory
+
+A lane has one memory for its constants, its variables and the results of its instructions. A lane
+that runs a module again gets back only its variables and the values that the lanes of a quad share,
+which are the only words that an invocation can read before it writes them. An instruction that reads
+a result in the memory of another lane must declare it with `Decoder.shareValue`, and a pointer never
+reaches a word outside the variables. See `softgpu/spirv/lanestart.swg`.
+
 ## Undefined operations
 
 A GPU may give any result for an operation that SPIR-V leaves undefined, so a CPU picture that rests
 on one proves nothing. A module parsed with `checked: true` records these operations as faults, and
 gives the same results as an unchecked one:
 
-- an index outside its array, vector or matrix, or an access outside its buffer;
+- an index outside its array, vector or matrix, an access outside its buffer, or a device address that no
+  buffer holds or that is not aligned as the shader says;
+- an interpolation at a sample that the pixel does not have, or at an offset that a device may refuse;
 - an integer division by zero or one that overflows, a shift by the width or more, and a bit field
   that leaves its value;
 - a math function outside its domain;
@@ -84,7 +118,11 @@ gives the same results as an unchecked one:
   that exclude each other, and an acceleration structure that was not built;
 - a branch, an address, a write or an output that depends on a variable never set. The machine keeps
   one mask for each word of its memory, whose bits have no value, and carries it through every
-  instruction. Copying such a word, or computing with it, is not a fault.
+  instruction. Copying such a word, or computing with it, is not a fault;
+- a task or mesh workgroup that declares more than its maximum, or declares it twice or in some of
+  its invocations only, that writes past the counts it declared or before it declares them, or that
+  leaves a vertex index, a position or another output of a drawn primitive without a value. A culled
+  primitive, and a vertex that no primitive names, may hold anything.
 
 A fault names the instruction, the invocation, and the source line when the module has debug
 information. The decoder adds the checks as instructions of their own, so an unchecked program is

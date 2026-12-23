@@ -63,6 +63,9 @@ const InnerMotionBlock    = 2_u8     // Finer than a quadrant, or not an inter m
 // The most pictures one picture can reference, which is what the frame pool holds.
 const MaxReferenceIdentities = 64
 
+// The order count of a leading picture that was left out, before those of all the others.
+private const SkippedLeadingOrder = -0x4000_0000_s32
+
 // Motion of one 4x4 block on one reference list, in the shape its readers want it.
 //
 // Prediction asks a neighbor for its vector and its reference index, and the loop filter asks
@@ -105,8 +108,14 @@ struct Decoder
     setsRevision:  u64      // Counts the definitions read, so that a lane knows when another one has newer sets.
     setsUncertain: bool     // A seek left the lanes with the sets of different places.
     nalLengthSize: u32
-    rbsp:          Array!{u8}             // Unescape scratch, reused across NAL units.
-    preparedRbsp:  Array!{Array!{u8}}     // Owns the bytes of deferred slices until their lane decodes them.
+
+    // Frame size the container states, or zero. A camera may code whole macroblocks and leave the
+    // rows to hide to the container.
+    containerWidth:  s32
+    containerHeight: s32
+
+    rbsp:         Array!{u8}             // Unescape scratch, reused across NAL units.
+    preparedRbsp: Array!{Array!{u8}}     // Owns the bytes of deferred slices until their lane decodes them.
 
     sps: maybe *Sps     // Active sequence set of the current picture.
     pps: maybe *Pps     // Active picture set of the current picture.
@@ -201,6 +210,9 @@ struct Decoder
     prevPocLsb:         s32
     prevFrameNum:       u32
     prevFrameNumOffset: s32
+    absentReference:    Frame     // Fills the end of a reference list that is longer than the references there are.
+    startsRefresh:      bool      // The next picture starts a gradual refresh, and its references were not decoded.
+    skippedLeading:     u32       // Leading reference pictures left out in front of the next picture.
     prevRefFrameNum:    u32 = Swag.U32.Max     // Frame number of the last reference picture, or this when there is none yet.
 
     // Reference marking of the current picture, parsed from its first slice header.
@@ -333,6 +345,7 @@ impl Decoder
         .prevFrameNum       = 0
         .prevFrameNumOffset = 0
         .prevRefFrameNum    = Swag.U32.Max
+        .skippedLeading     = 0
         .loneField          = 0
         .setsUncertain      = true
     }
@@ -1111,6 +1124,164 @@ impl Decoder
         return false
     }
 
+    // Reads the frame number of the first slice in an access unit of a stream of progressive frames.
+    mtd const pictureNumber(sample: [..] const u8)->PictureNumber
+    {
+        // The fields before the number take less than this, whatever their values are.
+        const MaxPrefix = 32_u64
+        for unit in .unitsOf(sample) where unit.kind == 1 or unit.kind == 2 or unit.kind == 5
+        {
+            var rbsp: Array!{u8}
+            unescapeRbsp(ref rbsp, unit.bytes[until Math.min(unit.bytes.count, MaxPrefix)])
+            var bits: BitReader
+            bits.init(rbsp.toSlice())
+            discard bits.ue()
+            discard bits.ue()
+            let id = bits.ue()
+            if id >= .ppsSet.count or not .ppsSet[id].valid or .ppsSet[id].spsId >= .spsSet.count
+            {
+                break
+            }
+
+            let sps = ref .spsSet[.ppsSet[id].spsId]
+            if not sps.valid or not sps.frameMbsOnly or sps.separateColourPlanes
+            {
+                break
+            }
+
+            let value = bits.read(sps.log2MaxFrameNum)
+            if bits.overran
+            {
+                break
+            }
+
+            return {isFound: true, isIdr: unit.kind == 5, isReference: unit.isReference, value: value, span: 1_u32 << sps.log2MaxFrameNum}
+        }
+
+        return {}
+    }
+
+    // Reports whether an access unit holds slices of a picture.
+    mtd const hasPicture(sample: [..] const u8)->bool
+    {
+        for unit in .unitsOf(sample) where unit.kind == 1 or unit.kind == 2 or unit.kind == 5
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Reports whether an access unit holds a picture that others can predict from.
+    mtd const holdsReference(sample: [..] const u8)->bool
+    {
+        for unit in .unitsOf(sample) where unit.isReference and (unit.kind == 1 or unit.kind == 2 or unit.kind == 5)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Reports whether an access unit holds an IDR picture.
+    mtd const isIdr(sample: [..] const u8)->bool
+    {
+        for unit in .unitsOf(sample) where unit.kind == 5
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Reads which fields the slices of an access unit code, and the frame number of the first one.
+    mtd const codedFields(sample: [..] const u8)->CodedFields
+    {
+        const MaxPrefix = 32_u64
+        var result: #returntype
+        for unit in .unitsOf(sample) where unit.kind == 1 or unit.kind == 2 or unit.kind == 5
+        {
+            var rbsp: Array!{u8}
+            unescapeRbsp(ref rbsp, unit.bytes[until Math.min(unit.bytes.count, MaxPrefix)])
+            var bits: BitReader
+            bits.init(rbsp.toSlice())
+            discard bits.ue()
+            discard bits.ue()
+            result.hasPicture = true
+            let id = bits.ue()
+            if id >= .ppsSet.count or not .ppsSet[id].valid or .ppsSet[id].spsId >= .spsSet.count
+            {
+                return {hasPicture: true}
+            }
+
+            let sps = ref .spsSet[.ppsSet[id].spsId]
+            if not sps.valid or sps.frameMbsOnly or sps.separateColourPlanes
+            {
+                return {hasPicture: true}
+            }
+
+            let frameNum = bits.read(sps.log2MaxFrameNum)
+            let isField  = bits.bit() != 0
+            let isBottom = isField and bits.bit() != 0
+            if bits.overran
+            {
+                return {hasPicture: true}
+            }
+
+            if not result.fields
+            {
+                result.frameNum = frameNum
+            }
+
+            result.fields |= isField ? isBottom ? StructureBottom : StructureTop : StructureFrame
+        }
+
+        return result
+    }
+
+    // Returns the recovery point an access unit states, if any.
+    mtd const recoveryPoint(sample: [..] const u8)->RecoveryPoint
+    {
+        for unit in .unitsOf(sample) where unit.kind == 6
+        {
+            var rbsp: Array!{u8}
+            unescapeRbsp(ref rbsp, unit.bytes)
+            let point = RecoveryPoint.find(rbsp.toSlice())
+            if point.isFound
+            {
+                return point
+            }
+        }
+
+        return {}
+    }
+
+    // Splits a length-prefixed access unit, and stops before a unit that exceeds it.
+    private mtd const unitsOf(sample: [..] const u8)->Array!{SampleUnit}
+    {
+        var units: Array!{SampleUnit}
+        var offset = 0_u64
+        while .nalLengthSize and offset + .nalLengthSize < sample.count
+        {
+            var size = 0_u64
+            for .nalLengthSize
+            {
+                size   = (size << 8) | cast(u64, sample[offset])
+                offset += 1
+            }
+
+            if size < 1 or size > sample.count - offset
+            {
+                break
+            }
+
+            units.add({sample[offset] & 0x1F, (sample[offset] & 0x60) != 0, sample[offset + 1 until offset + size]})
+            offset += size
+        }
+
+        return units
+    }
+
     // Dispatches one NAL unit.
     private mtd handleNal(nal: [..] const u8, prepareOnly: bool = false) fail
     {
@@ -1212,12 +1383,18 @@ impl Decoder
 
             .isRefPicture = refIdc != 0
             .isIdrPicture = isIdr
-            if not isIdr and .sps.gapsAllowed
+            if not isIdr
             {
                 try .fillFrameNumGap(ref slice.header)
             }
 
             let poc = .computePoc(ref slice.header)
+            if .startsRefresh
+            {
+                .startsRefresh = false
+                try .seedReferences(slice.header.frameNum, poc)
+            }
+
             try .startPicture(slice.header.frameNum, poc, deferMotionContexts: not decodeData and not wholePicture)
             if .interlaced
             {
@@ -1402,6 +1579,7 @@ impl Decoder
 
         var parsed: Sps
         try parsed.parse(.rbsp.toSlice(), readVuiTiming)
+        parsed.cropToContainer(.containerWidth, .containerHeight)
         let first = .firstSps()
         if first and first.separateColourPlanes != parsed.separateColourPlanes
         {
@@ -1474,8 +1652,9 @@ impl Decoder
         return id
     }
 
-    // Infers the reference frames of the frame numbers a sequence declares it can skip, section
-    // 8.2.5.2. They push older references out as the frames they stand for would have.
+    // Infers the reference frames of the frame numbers a stream skips, section 8.2.5.2. They push
+    // older references out as the frames they stand for would have. A sequence that does not allow
+    // gaps has lost those frames, and the blocks that predict from them cannot be decoded.
     private mtd fillFrameNumGap(header: *SliceHeader) fail
     {
         let sps         = unwrap .sps
@@ -1497,23 +1676,26 @@ impl Decoder
             missing.structure = StructureFrame
             missing.frameNum  = (header.frameNum - #wrap (count - index)) & (maxFrameNum - 1)
 
-            // Order counts of type 0 come from the pictures themselves, which these do not have.
-            var poc = 0_s32
+            // Order counts of type 0 come from the pictures themselves, which these do not have. The
+            // lists of B slices do without a frame that was never coded, cannot be known when the
+            // frame is lost, and have a leading picture that was left out behind all the others.
+            var poc = sps.gapsAllowed ? 0 : SkippedLeadingOrder
             if sps.pocType != 0
             {
                 poc = .computePoc(ref missing)
             }
             else
             {
-                .fieldPoc = [0, 0]
+                .fieldPoc = [poc, poc]
             }
 
             let frame = try .takeFrame()
             frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome(), bitDepth: sps.bitDepth)
-            frame.frameNum   = missing.frameNum
-            frame.poc        = poc
-            frame.isMissing  = true
-            .prevRefFrameNum = missing.frameNum
+            frame.frameNum     = missing.frameNum
+            frame.poc          = poc
+            frame.isMissing    = true
+            frame.hasLostOrder = sps.pocType == 0 and not sps.gapsAllowed and skipped > .skippedLeading
+            .prevRefFrameNum   = missing.frameNum
             if sps.frameMbsOnly
             {
                 .slideReferenceWindow(frame)
@@ -1522,6 +1704,36 @@ impl Decoder
             {
                 .slideInterlacedWindow(frame)
             }
+        }
+    }
+
+    // Fills the reference buffer with flat pictures for a decode that starts at a gradual refresh.
+    //
+    // The blocks not refreshed yet predict from them. The stream only lets other blocks of the same
+    // kind use the result, and refreshes all of them before the first picture that is shown.
+    private mtd seedReferences(frameNum: u32, poc: s32) fail
+    {
+        let sps = unwrap .sps
+        if not sps.frameMbsOnly or sps.separateColourPlanes
+        {
+            return
+        }
+
+        let maxFrameNum = 1_u32 << sps.log2MaxFrameNum
+        var distance    = Math.max(sps.maxRefFrames, 1)
+        while distance
+        {
+            let frame = try .takeFrame()
+            frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome(), bitDepth: sps.bitDepth)
+            frame.setColorSignal(sps)
+            frame.setWindow(sps)
+            frame.fillFlat()
+            frame.frameNum = (frameNum - #wrap distance) & (maxFrameNum - 1)
+            frame.poc      = poc - #wrap cast(s32, distance) * 2
+            frame.publishParsedRows(frame.progressComplete())
+            frame.publishProgress(frame.progressComplete())
+            .slideReferenceWindow(frame)
+            distance -= 1
         }
     }
 

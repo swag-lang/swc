@@ -15,6 +15,7 @@ const Cases = [
     IvfCase{"av1-aom-motion-field.ivf", 352, 288, 4, "A61843F9D9D5ED0BD8100044B34D6169"},
     IvfCase{"ffmpeg-vp8-sign-bias.ivf", 854, 480, 9, "D6ADDB622433D3BA6D399448110C6E41"},
     IvfCase{"ffmpeg-vp9-hidden.ivf", 96, 64, 14, "7051E81173764E972F4905AE58DDFDE6"},
+    IvfCase{"ffmpeg-vp9-intra-only-start.ivf", 64, 48, 4, "411B62AA87E76122FE4BE832EAEC3D78"},
     IvfCase{"vp80-00-comprehensive-001.ivf", 176, 144, 29, "FAD126074E1BD5363D43B9D1CADDDB71"},
     IvfCase{"vp80-00-comprehensive-002.ivf", 176, 144, 49, "182F03DD264EBAC04E24C7C9499D7CDB"},
     IvfCase{"vp80-00-comprehensive-003.ivf", 176, 144, 49, "E5FE668B033900022C3EB0BA76A44BD1"},
@@ -97,6 +98,27 @@ func hashPicture(digest: *Hash.Md5, picture: *const PlanarFrame)
             expect reader.decodeFramePlanesInto(ref picture, rank)
             Swag.require(picture.luma.toSlice() == pictures[rank].luma.toSlice())
         }
+    }
+}
+
+// A recorded call changes its size at a key picture. Each picture keeps the size it was coded at, also
+// when a seek goes from one size to the other.
+#test
+{
+    const Digests = ["BCABB088DD5C40CFB40F06358ECD4CAD", "07DE5555D25E3C855FAC226BBECD6211", "A128C704A4FDCB558F63714D5FC3A57A", "7A540ED8DF8CCDB3A9D5F74F11BE65C8", "F3D92B208CD99E6C58FB78CFC13DFFBD", "3CA23FEE43F4E36507BCE0332BEF4577", "BCABB088DD5C40CFB40F06358ECD4CAD"]
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-vp8-resized.ivf"))
+    Swag.require(reader.width() == 64 and reader.height() == 48 and reader.frameCount() == Digests.count)
+    var picture: PlanarFrame
+    for index in [0_u64, 1, 2, 3, 4, 5, 6, 4, 1, 5, 0]
+    {
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        let isLarge = index >= 3 and index < 6
+        Swag.require(picture.width == (isLarge ? 98 : 64) and picture.height == (isLarge ? 82 : 48))
+
+        var digest: Hash.Md5
+        digest.reset()
+        hashPicture(ref digest, ref picture)
+        Swag.require(Hash.Md5.toString(digest.finalize()) == Digests[index])
     }
 }
 

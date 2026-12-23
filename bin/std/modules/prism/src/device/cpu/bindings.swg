@@ -196,5 +196,6 @@ impl SoftGpu.Spirv.IBindings for CpuBindings
 
     mtd impl accelerationStructureAt(address: u64)->maybe *const SoftGpu.Ray.TopLevel => CpuDevice.sceneOf(.device.structureAt(address))
 
+    mtd impl memory(address: u64, first: *u64)->[..] u8 => .device.addressedBuffer(address, first)
     mtd impl pushConstants()->[..] const u8 => Swag.makeSlice(.push.buffer, .pushSize)
 }

@@ -14,11 +14,15 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.002 — Support the remaining SPIR-V features
 
-- Evidence: the parser rejects `OpSpecConstantOp`, `OpPtrAccessChain`, physical storage buffers,
-  `OpImageTexelPointer`, `InterpolateAt*`, helper invocation queries, the `MinLod` operand, cube
-  arrays, 1D and rectangle images, and sparse images. The larger features have their own entries:
-  std.softgpu.013 to std.softgpu.017.
-- Next: choose the smallest feature with a concrete test shader and implement its SPIR-V contract.
+- Evidence: some constructs are refused with a message that names them: images of 64-bit integers, a
+  matrix reached through a selected pointer, whose stride is lost, `OpPtrDiff` on device addresses,
+  and atomic operations on floats. Two are accepted and wrong: an input attachment reads the texel at
+  its offset instead of the one of the pixel, and a texel buffer reads whatever texture the bindings
+  give, because `IBindings` has no view of a buffer with a format. Specialization constants keep their
+  defaults, because no interface gives them values. The remaining widths have their own entry:
+  std.softgpu.016.
+- Next: refuse input attachments and texel buffers, or give them a contract with the bindings. Prism
+  uses neither.
 - Done when: supported SPIR-V constructs have exact-answer tests and unsupported ones are reported
   clearly.
 
@@ -42,7 +46,11 @@ math operations use `Core.Math`. The module design lives in
 
 - Evidence: the interpreter benchmark measures instruction throughput, while image operations
   resolve texture and sampler bindings for each instruction. Larger raster workloads have not been
-  profiled independently.
+  profiled independently. Program counter samples of `tests/cases/integration/cpuexplore.swg` (Linux,
+  Release) gave `Machine.exec` itself 31 to 35% of the processor time, `execExtInst` itself 6 to
+  11%, the conversion of half floats 1 to 4% and the math functions 1 to 3.5%. Setting
+  `PRISM_CPU_UNCHECKED` runs that file without the checks of the shaders. Shared atomic counters
+  inside the interpreter distort the result.
 - Next: profile representative image, interpreter and raster workloads; optimize a measured hot path
   without changing its test results.
 - Done when: each optimized workload has a repeatable before-and-after measurement and matching
@@ -100,28 +108,6 @@ math operations use `Core.Math`. The module design lives in
 - Done when: the mixed-depth cases select the expected
   surface and the fully clamped test cases still match.
 - Related: std.softgpu.005
-
-### std.softgpu.013 — Execute fragment shaders that read `gl_PrimitiveID`
-
-- Evidence: of 740 shaders that Prism's tests compile, 65 are refused. 19 of them are the
-  fragment shaders of the visibility buffer, refused only because `gl_PrimitiveID` declares the
-  `Geometry` capability, which the parser rejects whole.
-- Next: accept the capability on a fragment stage, give `PrimitiveId` from the rasterizer, and
-  keep refusing the geometry stage itself with a clear message. Do the same for `Layer` and
-  `ViewportIndex`.
-- Done when: the visibility shaders run on the software device, and tests check the identifier
-  for lists, strips, instances and clipped triangles.
-- Related: std.softgpu.002
-
-### std.softgpu.014 — Execute mesh and task shaders
-
-- Evidence: 14 mesh and 15 task shaders of the same 740 are refused, so no CPU test checks what
-  they emit. Only `spirv-val` and the Vulkan tests cover them.
-- Next: run a task workgroup with its payload and `OpEmitMeshTasksEXT`, then a mesh workgroup
-  with its output arrays and `OpSetMeshOutputsEXT`, and hand the result to the rasterizer.
-- Done when: the meshlet shaders of the renderer run, and their picture is the one of the vertex
-  path for the same geometry.
-- Related: std.softgpu.013
 
 ### std.softgpu.016 — Execute 8, 16 and 64-bit types and subgroups
 

@@ -1,6 +1,6 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
-//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, or ProRes video, AAC-LC, HE-AAC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
+//! Not supported: Classic tracks with more than 1,048,576 samples, picture edits at another rate than the movie, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes, and audio codecs other than AAC-LC, HE-AAC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
@@ -75,9 +75,12 @@ const AvcCodecIds: [2] u32 = [
 
 // `hvc1` keeps its parameter sets in the sample entry alone; `hev1` may repeat them in the access
 // units as well. Both are read the same way, because the decoder accepts either source.
-const HevcCodecIds: [2] u32 = [
+// The Dolby Vision names mean the same two things.
+const HevcCodecIds: [4] u32 = [
     fourCc('h'_u32, 'v'_u32, 'c'_u32, '1'_u32),
-    fourCc('h'_u32, 'e'_u32, 'v'_u32, '1'_u32)]
+    fourCc('h'_u32, 'e'_u32, 'v'_u32, '1'_u32),
+    fourCc('d'_u32, 'v'_u32, 'h'_u32, '1'_u32),
+    fourCc('d'_u32, 'v'_u32, 'h'_u32, 'e'_u32)]
 
 // QuickTime names MPEG video in the sample entry, which then holds no setup headers.
 const Mpeg2CodecIds: [4] u32 = [
@@ -215,6 +218,7 @@ struct FrameEntry
     size:        u64
     fieldOffset: u64     // Where the second field lives when the track stores it as its own sample.
     fieldSize:   u64     // Its size in bytes, or zero.
+    description: u32     // Sample entry of the track that describes the frame, from zero.
 }
 
 // One complete sample described by a movie fragment.
@@ -311,6 +315,7 @@ struct Track
     isAv1:             bool
     isProRes:          bool
     isAac:             bool
+    isHeAac:           bool     // AAC that rebuilds its upper bands.
     isMpegAudio:       bool     // MPEG audio, whose frames state the layer.
     mpegLayer:         SoundFileEncoding
     isAc3:             bool
@@ -329,6 +334,10 @@ struct Track
     infoIndex:  u32     // Entry of the track in the container description.
     textKind:   TimedTextKind
     textDescriptionCount: u32     // Sample entries of a text track, all of the same kind.
+
+    laterDescriptions: Array!{SampleDescription}     // The sample entries of a picture track after the first one.
+    sampleSets:        Array!{Array!{u8}}            // Parameter sets of each entry when the samples use several.
+    hasTooManySamples: bool     // The sample tables exceed the limit and were left out.
 }
 
 private impl Track
@@ -376,6 +385,14 @@ private func trimRuns!{T}(runs: *Array!{T}, count: u64)
 
         left -= samples
     }
+}
+
+// The packets of a sound track in decoding order.
+private struct SoundPackets
+{
+    packets:         Array!{SoundPacket}
+    frameCount:      u64     // Sample frames that all of them decode to.
+    maxPacketFrames: u32
 }
 
 // What walking the movie metadata found.
@@ -911,18 +928,25 @@ impl Layout
             fail InvalidFormatError{"MP4 fragmented video must start with a key frame"}
         }
 
+        // A recorder can cut a fragment short and write its end again in the next one, which then
+        // replaces the pictures from its own start.
+        if isPicture and fragment.samples[0].isKeyFrame
+        {
+            track.dropFragmentSamplesFrom(fragment.samples[0].decodeTime)
+        }
+
         for sample in fragment.samples
         {
             if track.fragments.count and sample.decodeTime < track.fragments.back().endTime()
             {
-                if isPicture
-                {
-                    fail InvalidFormatError{"MP4 fragment decode times overlap"}
-                }
-
                 // Sound and text that go back repeat what the track already holds.
                 if sample.decodeTime <= track.fragments.back().decodeTime
                 {
+                    if isPicture
+                    {
+                        fail InvalidFormatError{"MP4 fragment decode times overlap"}
+                    }
+
                     continue
                 }
             }
@@ -942,6 +966,13 @@ impl Layout
                 var candidate: Track
                 candidate.hasSignedOffsets = .fileType.majorBrand == QuickTimeBrandId
                 try candidate.parse(source, box.end)
+                candidate.foldNegativeOffsets()
+                if candidate.hasTooManySamples and
+                   (candidate.isAac or candidate.isMpegAudio or candidate.isAc3)
+                {
+                    fail UnsupportedFormatError{"MP4 sample count exceeds the supported range"}
+                }
+
                 .trackIds.add(candidate.id)
                 .describeTrack(ref candidate)
                 if candidate.handler == VideoHandlerId or candidate.handler == PictureHandlerId
@@ -1586,7 +1617,7 @@ impl Track
             case SampleDescriptionId: .parseSampleDescription(source, box.end)
             case TimeToSampleId:      .parseTimeToSample(source, box.end)
             case SampleToChunkId:     .parseSampleToChunk(source, box.end)
-            case SampleSizeId:        .parseSampleSizes(source, box.end)
+            case SampleSizeId:        .parseTrackSizes(source, box.end)
             case ChunkOffsetId:       .parseChunkOffsets(source, box.end, false)
             case ChunkOffset64Id:     .parseChunkOffsets(source, box.end, true)
             case SyncSampleId:        .parseSyncSamples(source, box.end)
@@ -1624,6 +1655,14 @@ impl Track
             return
         }
 
+        try .parsePictureEntry(source, entry)
+        try source.seek(entry.end)
+        try .parseLaterDescriptions(source, count - 1, end)
+    }
+
+    // Reads one sample entry of a picture track and the decoder configuration it holds.
+    internal mtd parsePictureEntry(source: *ByteSource, entry: Box) fail
+    {
         if 28 > entry.end - entry.data
         {
             fail InvalidFormatError{"MP4 visual sample entry is truncated"}
@@ -1708,11 +1747,13 @@ impl Track
                 fail InvalidFormatError{"MP4 pixel-aspect-ratio box is truncated"}
             }
 
-            .pixelAspectWidth  = try source.readBigEndian!{u32}()
-            .pixelAspectHeight = try source.readBigEndian!{u32}()
-            if not .pixelAspectWidth or not .pixelAspectHeight
+            // A zero ratio states nothing, and the one of the stream then applies.
+            let width  = try source.readBigEndian!{u32}()
+            let height = try source.readBigEndian!{u32}()
+            if width and height
             {
-                fail InvalidFormatError{"MP4 pixel-aspect-ratio box has a zero dimension"}
+                .pixelAspectWidth  = width
+                .pixelAspectHeight = height
             }
         }
         else if child.kind == ColorInformationId and .colorDescription.kind == .None
@@ -1950,6 +1991,30 @@ impl Track
     }
 
     // Reads the composition offset table.
+    // Reads the offsets of an unsigned table as signed when they reach far past the whole track.
+    //
+    // Some writers store negative offsets in such a table. Taken as stated, one of them would move
+    // its picture two billion ticks ahead.
+    mtd foldNegativeOffsets()
+    {
+        const Limit = 0x8000_0000_s64
+        var duration = 0_u64
+        for entry in .times
+        {
+            duration += #wrap cast(u64, entry.sampleCount) * entry.sampleDelta
+        }
+
+        if duration >= Limit
+        {
+            return
+        }
+
+        for ref entry in .ctsEntries where entry.offset >= Limit
+        {
+            entry.offset -= 2 * Limit
+        }
+    }
+
     mtd parseCompositionOffsets(source: *ByteSource, end: u64) fail
     {
         if 8 > end - source.position()
@@ -2127,6 +2192,19 @@ impl Track
         }
     }
 
+    // Reads the sizes, and leaves out a sound table with too many of them. Uncompressed sound has one
+    // sample for each instant, which only matters when the track is played.
+    #[Swag.Propagate]
+    private mtd parseTrackSizes(source: *ByteSource, end: u64) fail
+    {
+        var error: Swag.Error
+        catch .parseSampleSizes(source, end) into error
+        if not .hasTooManySamples or .handler != AudioHandlerId
+        {
+            error.raise()
+        }
+    }
+
     #[Swag.Propagate]
     mtd parseSampleSizes(source: *ByteSource, end: u64) fail
     {
@@ -2138,8 +2216,10 @@ impl Track
         discard readFullBox(source)
         let fixedSize = source.readBigEndian!{u32}()
         let count     = source.readBigEndian!{u32}()
+
         if count > MaxClassicSampleCount
         {
+            .hasTooManySamples = true
             fail UnsupportedFormatError{"MP4 sample count exceeds the supported range"}
         }
 
@@ -2276,6 +2356,27 @@ impl Track
         .times.add({1, sample.duration})
         .sizes.add(sample.size)
         .fragments.add(sample)
+    }
+
+    // Removes the fragment samples decoded at or after `decodeTime`, unless all of them are.
+    mtd dropFragmentSamplesFrom(decodeTime: u64)
+    {
+        if .fragments.isEmpty() or decodeTime <= .fragments[0].decodeTime
+        {
+            return
+        }
+
+        while .fragments.back().decodeTime >= decodeTime
+        {
+            .fragments.removeBack()
+            .times.removeBack()
+            .sizes.removeBack()
+        }
+
+        while .syncSamples.count and .syncSamples.back() >= .fragments.count
+        {
+            .syncSamples.removeBack()
+        }
     }
 
     // Turns the classic sample tables of the track into the samples of a first fragment.
@@ -2531,7 +2632,7 @@ impl Track
             }
 
             let mapping = .chunks[tableIndex]
-            let descriptionCount = Math.max(.textDescriptionCount, 1)
+            let descriptionCount = Math.max(.textDescriptionCount, cast(u32, .laterDescriptions.count) + 1)
             if not mapping.samplesPerChunk or
                not mapping.descriptionIndex or
                mapping.descriptionIndex > descriptionCount
@@ -2563,7 +2664,7 @@ impl Track
                     fail InvalidFormatError{"MP4 sample runs past the end of the stream"}
                 }
 
-                result.add({offset, size})
+                result.add(FrameEntry{offset: offset, size: size, description: mapping.descriptionIndex - 1})
                 offset      += size
                 sampleIndex += 1
             }
@@ -2580,14 +2681,50 @@ impl Track
     // Selects the decoder of the layer the first packet states.
     mtd const mpegDecoder()->PacketDecoder => .mpegLayer == .Mp2 ? PacketDecoder.mp2() : PacketDecoder.mp3()
 
+    // Expands this track like [[buildSoundPackets]], and states the rate and the channels it decodes to.
+    //
+    // The sample entry of an HE-AAC track describes the coded channels in some files and the decoded
+    // sound in others.
+    mtd describeSound(source: *ByteSource)->SoundPackets fail
+    {
+        let coded = catch Audio.aacFormat(.aacConfig.toSlice(), source, []) orelse {}
+        if not .isAac or not coded.coreSampleRate
+        {
+            return try .buildSoundPackets(source)
+        }
+
+        // The packet durations are those of the coded channels at first.
+        .sampleRate   = coded.coreSampleRate
+        .channelCount = coded.coreChannels
+        var result  = try .buildSoundPackets(source)
+        let decoded = try Audio.aacFormat(.aacConfig.toSlice(), source, result.packets.toSlice())
+        let scale   = decoded.packetFrames / AacFrameSamples
+        .sampleRate   = decoded.sampleRate
+        .channelCount = decoded.channels
+        .isHeAac      = decoded.usesBandReplication
+        for ref packet in result.packets
+        {
+            if packet.sampleFrameCount > Swag.U32.Max / scale
+            {
+                fail UnsupportedFormatError{"MP4 fragments leave a gap in the sound longer than 32 bits of samples"}
+            }
+
+            packet.sampleFrameCount *= scale
+        }
+
+        result.frameCount      *= scale
+        result.maxPacketFrames *= scale
+        return result
+    }
+
     // Expands this AAC, AC-3, or MPEG audio track into the packet index consumed by std/audio.
     //
     // The duration a sample table states is a presentation time, and a writer is free to spread it
     // across packets so that a track's total lands on a clock it cares about. What a packet decodes
-    // to is the codec's business, not the container's: AAC-LC access units have a fixed duration,
+    // to is the codec's business, not the container's: AAC access units have a fixed duration,
     // while MPEG audio packets state theirs in the frame header. The table is still required to
     // describe every packet, because a table that does not is a broken one.
-    mtd buildSoundPackets(source: *ByteSource)->{ packets: Array!{SoundPacket}, frameCount: u64, maxPacketFrames: u32 } fail
+    mtd buildSoundPackets(source: *ByteSource)->SoundPackets fail
     {
         let frames = try .buildFrames(source.size())
         var result: #returntype
@@ -2671,8 +2808,9 @@ impl Track
     // Places the decoded sound of the track on the timeline of the reader.
     //
     // `movieOrigin` is the reader's time at the start of the movie timeline, in seconds. Returns
-    // false when all of the sound comes before that timeline starts.
-    mtd placeSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, frameCount: u64, maxPacketFrames: u32, options: *PacketStreamOptions)->bool fail
+    // false when all of the sound comes before that timeline starts. Packets after the end of the
+    // edit list leave `packets`.
+    mtd placeSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, packets: *SoundPackets, options: *PacketStreamOptions)->bool fail
     {
         const FrameTolerance = 0.001_f64
         if not .timescale
@@ -2688,13 +2826,25 @@ impl Track
         {
             start += edit.movieStart - edit.mediaStart
 
-            // Only the padding of the last packet can be left out at the end.
+            // Packets that start after the edit are left out. The header of a fragmented movie does
+            // not tell where its sound ends.
+            if edits.count == 1 and edit.duration > 0 and .fragments.isEmpty()
+            {
+                let mediaEnd = (edit.mediaStart + edit.duration) * .timescale
+                while packets.packets.count > 1 and cast(f64, times[packets.packets.count - 1]) >= mediaEnd
+                {
+                    packets.frameCount -= packets.packets.back().sampleFrameCount
+                    packets.packets.removeBack()
+                }
+            }
+
+            // The padding of the last packet is left out too.
             let audible   = edit.duration * .sampleRate
-            let remaining = cast(f64, frameCount) - (edit.mediaStart - mediaStart) * .sampleRate
+            let remaining = cast(f64, packets.frameCount) - (edit.mediaStart - mediaStart) * .sampleRate
             if edits.count == 1 and
                audible > 0 and
                audible <= remaining and
-               remaining - audible < maxPacketFrames
+               remaining - audible < packets.maxPacketFrames
             {
                 options.trailingTrimFrames = cast(u64, remaining - Math.ceil(audible - FrameTolerance) + FrameTolerance)
             }
@@ -2707,7 +2857,7 @@ impl Track
         if start < 0
         {
             let leading = Math.ceil(-start * .sampleRate - FrameTolerance)
-            if leading >= frameCount - options.trailingTrimFrames
+            if leading >= packets.frameCount - options.trailingTrimFrames
             {
                 return false
             }
@@ -2730,7 +2880,7 @@ impl Track
 // stream seeks by decoding forward from the nearest sync sample, and its frames are returned
 // in display order whatever order the file stores them in.
 //
-// AAC-LC, AC-3 and MPEG audio tracks are exposed as packetized std/audio streams. Their payload remains
+// AAC, AC-3 and MPEG audio tracks are exposed as packetized std/audio streams. Their payload remains
 // in the MP4 file and each voice opens its own cursor, so sound and picture can stream in parallel.
 #[Swag.ReflectPublic]
 struct Decoder
@@ -2748,7 +2898,9 @@ struct Decoder
         container:             ContainerInfo
         skipsText:             bool     // The reader exposes no subtitle track, so none is read.
         presentationTimes:     Array!{s64}
-        editedPictureRanks:    Array!{u32}
+        editedPictureRanks:    Array!{u32}     // Display ranks of the shown pictures when the edit list leaves some out.
+        editedMediaTimes:      Array!{s64}     // Media time of every display rank of a film cut by its edit list.
+        editedStart:           s64             // Movie time of the first shown picture of such a film.
         presentationTimescale: u32
         presentationEndTime:   s64
 
@@ -2814,9 +2966,10 @@ impl IDecoder for Decoder
         var videoOrigin         = 0_s64
         if layout.hasVideo
         {
-            .info.isoBmffColor  = layout.track.colorDescription
-            frames              = try layout.track.buildFrames(source.size())
-            times               = try layout.track.sampleTimes()
+            .info.isoBmffColor = layout.track.colorDescription
+            frames = try layout.track.buildFrames(source.size())
+            try layout.track.selectDescriptions(frames.toSlice())
+            times = try layout.track.sampleTimes()
             presentationEndTime = try layout.track.samplePresentationEnd(times.toSlice())
             if layout.track.isAvc
             {
@@ -2856,7 +3009,7 @@ impl IDecoder for Decoder
             {
                 try .applyPictureEdits(source, layout.track.editList, layout.movieTimescale, presentationEndTime)
             }
-            else if not .presentationTimes.isEmpty()
+            else if not .applyFilmEdits(source, ref layout, presentationEndTime) and not .presentationTimes.isEmpty()
             {
                 videoOrigin = .presentationTimes[0]
                 for ref time in .presentationTimes
@@ -2887,7 +3040,7 @@ impl IDecoder for Decoder
                     continue
                 }
 
-                let packetLayout = try audioTrack.buildSoundPackets(source)
+                var packetLayout = try audioTrack.describeSound(source)
                 var options: PacketStreamOptions
                 if audioTrack.isAc3
                 {
@@ -2903,7 +3056,7 @@ impl IDecoder for Decoder
                     }
                 }
 
-                if not try audioTrack.placeSound(source, layout.movieTimescale, movieOrigin, packetLayout.frameCount, packetLayout.maxPacketFrames, ref options)
+                if not try audioTrack.placeSound(source, layout.movieTimescale, movieOrigin, ref packetLayout, ref options)
                 {
                     continue
                 }
@@ -2973,13 +3126,17 @@ impl IDecoder for Decoder
                 samples.reserve(frames.count)
                 for frame, index in frames
                 {
+                    // Each group states its sets again when they change along the track.
+                    let startsSets = layout.track.sampleSets.count and
+                                     (syncFlags[index] or frame.description != frames[index - 1].description)
                     samples.add(SampleEntry{
                         offset: frame.offset,
                         size: frame.size,
                         presentationTime: times[index],
                         isSync: syncFlags[index] != 0,
                         fieldOffset: frame.fieldOffset,
-                        fieldSize: frame.fieldSize})
+                        fieldSize: frame.fieldSize,
+                        parameterSets: startsSets ? frame.description + 1 : 0})
                 }
 
                 if layout.track.isMpeg2
@@ -2989,6 +3146,10 @@ impl IDecoder for Decoder
                 else if layout.track.isProRes
                 {
                     try readProResSetup(source, samples.toSlice(), ref layout.track.videoConfig)
+                }
+                else if (layout.track.isAvc or layout.track.isHevc) and samples.count
+                {
+                    try completeConfiguration(source, samples[0], layout.track.pictureKind(), ref layout.track.videoConfig)
                 }
 
                 .isCoded = true
@@ -3041,9 +3202,18 @@ impl IDecoder for Decoder
 
             switch .soundTracks[0].sampleEncoding()
             {
-            case .AacLc: .info.codecName = "AAC-LC audio"
-            case .Ac3:   .info.codecName = "AC-3 audio"
-            default:     .info.codecName = "MPEG audio"
+            case .AacLc:
+                .info.codecName = "AAC-LC audio"
+                if layout.audioTracks[0].isHeAac
+                {
+                    .info.codecName = "HE-AAC audio"
+                }
+
+            case .Ac3:
+                .info.codecName = "AC-3 audio"
+
+            default:
+                .info.codecName = "MPEG audio"
             }
         }
 
@@ -3064,12 +3234,7 @@ impl IDecoder for Decoder
 
         if .editedPictureRanks.count
         {
-            for rank in index until .editedPictureRanks.count where .video.hevc.isSyncRank(.editedPictureRanks[rank])
-            {
-                return rank
-            }
-
-            return .editedPictureRanks.count
+            return .editedSyncFrameAt(index)
         }
 
         return .video.syncRankAt(index)
@@ -3084,12 +3249,11 @@ impl IDecoder for Decoder
 
         if .isCoded
         {
-            let rank = .editedPictureRanks.count ? cast(u64, .editedPictureRanks[index]) : index
-            .video.seekTo(rank)
+            .video.seekTo(.pictureRank(index))
         }
         else
         {
-            .nextIndex = index
+            .nextIndex = .pictureRank(index)
         }
     }
 
@@ -3215,14 +3379,16 @@ impl IFrameDiagnostics for Decoder
             return {}
         }
 
-        let ticks  = .presentationTimes[index]
-        var result = FrameDiagnostics{
+        let ticks      = .presentationTimes[index]
+        let rank       = .pictureRank(index)
+        let mediaTicks = .editedMediaTimes.count ? .editedMediaTimes[rank] : ticks + .presentationOrigin
+        var result     = FrameDiagnostics{
             playback: {ticks, .presentationTimescale},
-            media: {ticks + .presentationOrigin, .presentationTimescale}}
+            media: {mediaTicks, .presentationTimescale}}
 
         if .hasSourceSyncSamples
         {
-            let sample = .isCoded ? .video.sampleIndexAtRank(index) : cast(u32, index)
+            let sample = .isCoded ? .video.sampleIndexAtRank(rank) : cast(u32, rank)
             result.syncSample = Slice.containsSorted(.sourceSyncSamples.toSlice(), sample) ? .Sync : .NonSync
         }
 

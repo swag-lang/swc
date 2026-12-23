@@ -43,6 +43,10 @@ struct CpuDeviceOptions
         // program asks for it.
         rayQuery: bool = false
 
+        // Whether the device reports and runs mesh pipelines ([[Prism.DeviceFeatures.meshShaders]]),
+        // through which a renderer may then draw its mesh clusters.
+        meshShaders: bool = false
+
         // Bytes of the one memory heap the device reports ([[Prism.IDevice.memoryStatus]]), which
         // sizes the streaming budgets of a renderer. Resources take the memory of the process
         // whatever this says.
@@ -274,8 +278,8 @@ internal impl CpuSlots
 // on it unchanged: it draws the shaders of the Vulkan device, compiled with the same prelude, and
 // reads the same bindless tables.
 //
-// The device has no mesh shaders, and has ray queries when [[Prism.CpuDeviceOptions.rayQuery]] asks
-// for them. It runs one queue: the three queue kinds execute in submission order. [[Prism.IDevice.features]] says what it supports. Its timestamps
+// The device has ray queries and mesh shaders only when its options ask for them. It runs one queue: the three queue kinds
+// execute in submission order. [[Prism.IDevice.features]] says what it supports. Its timestamps
 // count `1000` nanoseconds per write, and its pipeline statistics read zero.
 #[Swag.ReflectPublic]
 struct CpuDevice
@@ -336,6 +340,11 @@ impl CpuDevice
         try result.createCaches(options)
         try result.createDefaults()
         result.describe()
+        if options.meshShaders
+        {
+            result.describeMesh()
+        }
+
         return result
     }
 
@@ -365,6 +374,21 @@ impl CpuDevice
     // an empty slice when no buffer holds it.
     mtd resolveAddress(address: u64)->[..] u8
     {
+        var first = 0_u64
+        let bytes = .addressedBuffer(address, ref first)
+        if bytes.count == 0
+        {
+            return []
+        }
+
+        let offset = address - first
+        return Swag.makeSlice(cast #unconst([*] u8, bytes.buffer) + offset, bytes.count - offset)
+    }
+
+    // Returns the bytes of the buffer that holds a fake device address, and writes its first address to `first`. The
+    // slice is empty when no buffer holds the address.
+    mtd addressedBuffer(address: u64, first: *u64)->[..] u8
+    {
         var low  = 0_u64
         var high = .addresses.count
         while low < high
@@ -392,8 +416,8 @@ impl CpuDevice
             return []
         }
 
-        let offset = address - range.first
-        return Swag.makeSlice(buffer.data.storage() + offset, buffer.desc.size - offset)
+        deref first = range.first
+        return Swag.makeSlice(buffer.data.storage(), buffer.desc.size)
     }
 }
 

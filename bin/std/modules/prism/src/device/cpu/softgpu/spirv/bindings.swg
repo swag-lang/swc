@@ -44,6 +44,13 @@ interface IBindings
     // null when the address names none that was built.
     mtd accelerationStructureAt(address: u64)->maybe *const Ray.TopLevel
 
+    // Returns the bytes of the buffer that holds the device address `address`, and writes the address of its first byte
+    // to `first`.
+    //
+    // A shader asks for the buffers that it reaches by address (`GL_EXT_buffer_reference`) and not by descriptor.
+    // An empty slice stands for an address that no buffer holds: a shader reads zero there and writes nothing.
+    mtd memory(address: u64, first: *u64)->[..] u8
+
     // Returns the bytes of the push constant block of the draw or dispatch being run.
     mtd pushConstants()->[..] const u8
 }

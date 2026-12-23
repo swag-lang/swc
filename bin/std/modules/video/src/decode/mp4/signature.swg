@@ -174,5 +174,34 @@ impl IVideoSignatureProbe for Decoder
 impl IVideoContainerProbe for Decoder
 {
     // The movie often lies past the prefix, after the media data or beside long sample tables.
-    mtd impl matchesContainer(bytes: [..] const u8)->bool => bytes.count >= 12 and Utf8.startsWith(bytes[4 to], "ftyp")
+    // QuickTime files need no file type, and may start with either after some free space.
+    mtd impl matchesContainer(bytes: [..] const u8)->bool
+    {
+        var offset = 0_u64
+        while bytes.count - offset >= 12
+        {
+            let size = cast(u64, Math.make32(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]))
+            let kind = Math.make32(bytes[offset + 4], bytes[offset + 5], bytes[offset + 6], bytes[offset + 7])
+            if kind == FileTypeId
+            {
+                return true
+            }
+
+            if kind == MovieId or kind == MediaDataId
+            {
+                return size <= 1 or size >= BoxHeaderSize
+            }
+
+            if (kind != ParsedFreeBoxId and kind != WideBoxId) or
+               size < BoxHeaderSize or
+               size > bytes.count - offset
+            {
+                return false
+            }
+
+            offset += size
+        }
+
+        return false
+    }
 }

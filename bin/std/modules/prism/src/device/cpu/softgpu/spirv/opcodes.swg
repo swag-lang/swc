@@ -259,8 +259,15 @@ enum SpvOp: u32
     ReadPipe                           = 274
     WritePipe                          = 275
     NoLine                             = 317
+    ExecutionModeId                    = 331
     ImageSparseSampleImplicitLod       = 305
+    ImageSparseSampleExplicitLod       = 306
+    ImageSparseSampleDrefImplicitLod   = 307
+    ImageSparseSampleDrefExplicitLod   = 308
     ImageSparseFetch                   = 313
+    ImageSparseGather                  = 314
+    ImageSparseDrefGather              = 315
+    ImageSparseTexelsResident          = 316
     ImageSparseRead                    = 320
     SizeOf                             = 321
     ModuleProcessed                    = 330
@@ -334,6 +341,8 @@ enum SpvOp: u32
     AtomicFAddEXT                      = 6035
     AtomicFMinEXT                      = 5614
     AtomicFMaxEXT                      = 5615
+    EmitMeshTasksEXT                   = 5294
+    SetMeshOutputsEXT                  = 5295
 
     RayQueryGetRayTMinKHR                         = 6016
     RayQueryGetRayFlagsKHR                        = 6017
@@ -371,6 +380,8 @@ enum SpvStorage: u32
     AtomicCounter   = 10
     Image           = 11
     StorageBuffer   = 12
+
+    TaskPayloadWorkgroupEXT = 5402
 }
 
 // Decorations the decoder reads.
@@ -409,6 +420,7 @@ enum SpvDeco: u32
     Offset           = 35
     FPRoundingMode   = 39
     NonUniform       = 5300
+    PerPrimitiveEXT  = 5271
 }
 
 // Built-in variable kinds.
@@ -458,6 +470,11 @@ enum SpvBuiltIn: u32
     BaseInstance         = 4425
     DrawIndex            = 4426
     ViewIndex            = 4440
+
+    PrimitivePointIndicesEXT    = 5294
+    PrimitiveLineIndicesEXT     = 5295
+    PrimitiveTriangleIndicesEXT = 5296
+    CullPrimitiveEXT            = 5299
 }
 
 // GLSL.std.450 extended instruction numbers.

@@ -35,6 +35,8 @@ func isNan(a: f32)->bool   => (cast #bit (u32, a) & 0x7FFF_FFFF) > 0x7F80_0000
             Swag.require(same(Swag.atan(x), x))
             Swag.require(same(Swag.sinh(x), x))
             Swag.require(same(Swag.tanh(x), x))
+            Swag.require(same(Swag.asinh(x), x))
+            Swag.require(same(Swag.atanh(x), x))
             Swag.require(Swag.cos(x) == 1 and Swag.cosh(x) == 1 and Swag.exp(x) == 1 + x)
 
             let y = cast(f32, x)
@@ -44,6 +46,8 @@ func isNan(a: f32)->bool   => (cast #bit (u32, a) & 0x7FFF_FFFF) > 0x7F80_0000
             Swag.require(same(Swag.atan(y), y))
             Swag.require(same(Swag.sinh(y), y))
             Swag.require(same(Swag.tanh(y), y))
+            Swag.require(same(Swag.asinh(y), y))
+            Swag.require(same(Swag.atanh(y), y))
         }
     }
 
@@ -51,6 +55,7 @@ func isNan(a: f32)->bool   => (cast #bit (u32, a) & 0x7FFF_FFFF) > 0x7F80_0000
     Swag.require(isNan(Swag.sin(n)) and isNan(Swag.cos(n)) and isNan(Swag.tan(n)))
     Swag.require(isNan(Swag.asin(n)) and isNan(Swag.acos(n)) and isNan(Swag.atan(n)))
     Swag.require(isNan(Swag.sinh(n)) and isNan(Swag.cosh(n)) and isNan(Swag.tanh(n)))
+    Swag.require(isNan(Swag.asinh(n)) and isNan(Swag.acosh(n)) and isNan(Swag.atanh(n)))
     Swag.require(isNan(Swag.log(n)) and isNan(Swag.log2(n)) and isNan(Swag.log10(n)))
     Swag.require(isNan(Swag.exp(n)) and isNan(Swag.exp2(n)))
     Swag.require(isNan(Swag.atan2(n, 1)) and isNan(Swag.atan2(1, n)))
@@ -60,6 +65,7 @@ func isNan(a: f32)->bool   => (cast #bit (u32, a) & 0x7FFF_FFFF) > 0x7F80_0000
     Swag.require(isNan(Swag.sin(m)) and isNan(Swag.cos(m)) and isNan(Swag.tan(m)))
     Swag.require(isNan(Swag.asin(m)) and isNan(Swag.acos(m)) and isNan(Swag.atan(m)))
     Swag.require(isNan(Swag.sinh(m)) and isNan(Swag.cosh(m)) and isNan(Swag.tanh(m)))
+    Swag.require(isNan(Swag.asinh(m)) and isNan(Swag.acosh(m)) and isNan(Swag.atanh(m)))
     Swag.require(isNan(Swag.log(m)) and isNan(Swag.log2(m)) and isNan(Swag.log10(m)))
     Swag.require(isNan(Swag.exp(m)) and isNan(Swag.exp2(m)))
     Swag.require(isNan(Swag.atan2(m, 1)) and isNan(Swag.atan2(1, m)))
@@ -85,6 +91,22 @@ func isNan(a: f32)->bool   => (cast #bit (u32, a) & 0x7FFF_FFFF) > 0x7F80_0000
                      Swag.cosh(cast(f32, x)) == cast(f32, i))
         Swag.require(Swag.sinh(cast(f32, x)) == cast(f32, x) and Swag.tanh(cast(f32, x)) == (x > 0 ? 1.0 : -1.0))
     }
+
+    for x in numbers
+    {
+        Swag.require(Swag.asinh(x) == x and isNan(Swag.atanh(x)))
+        Swag.require(Swag.asinh(cast(f32, x)) == cast(f32, x) and isNan(Swag.atanh(cast(f32, x))))
+        Swag.require(Swag.atanh(x > 0 ? 1_f64 : -1_f64) == x and Swag.atanh(x > 0 ? 1_f32 : -1_f32) == cast(f32, x))
+    }
+
+    Swag.require(Swag.acosh(i) == i and
+                 same(Swag.acosh(1.0 + z), z) and
+                 isNan(Swag.acosh(0.5 + z)) and
+                 isNan(Swag.acosh(-i)))
+    Swag.require(Swag.acosh(cast(f32, i)) == cast(f32, i) and same(Swag.acosh(1.0 + cast(f32, z)), cast(f32, z)))
+    Swag.require(isNan(Swag.acosh(0.5 + cast(f32, z))) and
+                 isNan(Swag.atanh(1.5 + z)) and
+                 isNan(Swag.atanh(-1.5 + cast(f32, z))))
 
     Swag.require(isNan(Swag.asin(1.5 + z)) and isNan(Swag.acos(-1.5 + z)))
     Swag.require(same(Swag.acos(1.0 + z), z) and Swag.acos(-1.0 + z) == 2 * Swag.asin(1.0 + z))

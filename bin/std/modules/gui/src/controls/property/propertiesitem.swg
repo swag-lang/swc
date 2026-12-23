@@ -44,6 +44,9 @@ struct PropertiesItem
 {
     filter: String
 
+    // Names an array element by its number. The name of a field belongs to its type instead.
+    elementName: String
+
     public
     {
         late line: *Wnd          // Window hosting this row's editor.
@@ -151,6 +154,11 @@ internal impl PropertiesItem
         .typeValue = typeValue
         .data      = data
         .parent    = parent
+        if parent and (Reflection.isStaticArray(parent.type) or Reflection.dynamicArrayElementType(parent.type) != null)
+        {
+            .elementName    = String.from(typeValue.name)
+            .typeValue.name = .elementName.toString()
+        }
     }
 
     mtd assignModified(modified: bool)

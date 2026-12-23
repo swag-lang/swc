@@ -101,13 +101,15 @@ private impl LongTermReference
 #[Swag.NoCopy]
 struct Decoder
 {
-    sps:         [16] Sps
-    pps:         [64] Pps
-    activeSps:   maybe *const Sps
-    activePps:   maybe *const Pps
-    spsBytes:    [16] Array!{u8}     // The definition behind each sequence set, without its unit header.
-    ppsBytes:    [64] Array!{u8}
-    waitingSets: Array!{u8}     // Set units received while a picture is open, each after its 32-bit size.
+    sps:           [16] Sps
+    pps:           [64] Pps
+    activeSps:     maybe *const Sps
+    activePps:     maybe *const Pps
+    spsBytes:      [16] Array!{u8}     // The definition behind each sequence set, without its unit header.
+    ppsBytes:      [64] Array!{u8}
+    setsRevision:  u64            // Counts the definitions read, so that a lane knows when another one has newer sets.
+    setsUncertain: bool           // A seek left the lanes with the sets of different places.
+    waitingSets:   Array!{u8}     // Set units received while a picture is open, each after its 32-bit size.
 
     dpb:            [MaxDpbFrames] Frame
     current:        maybe *Frame
@@ -206,7 +208,8 @@ struct Decoder
     isCuChromaQpOffsetCoded: bool
     isExactUnit:             bool     // The coding unit carries its samples without quantization.
     cuQpDeltaVal:            s32
-    ctbAddrTs:               u32
+    ctbAddrTs:               u32      // Next coding tree block to decode, in tile scan.
+    usesMissingReference:    bool     // A block of the picture refers to one the stream never sent.
     ctbAddrRs:               u32
     sliceIndex:              u32
 
@@ -233,13 +236,14 @@ impl Decoder
         }
 
         .waitingSets.clear()
-        .current      = null
-        .activeSps    = null
-        .activePps    = null
-        .firstPicture = true
-        .pocMsb       = 0
-        .prevPocLsb   = 0
-        .prevPocMsb   = 0
+        .setsUncertain = true
+        .current       = null
+        .activeSps     = null
+        .activePps     = null
+        .firstPicture  = true
+        .pocMsb        = 0
+        .prevPocLsb    = 0
+        .prevPocMsb    = 0
     }
 
     // Starts from the prediction state published by the preceding frame lane.
@@ -260,6 +264,28 @@ impl Decoder
         .firstPicture   = previous.firstPicture
         .noRaslOutput   = previous.noRaslOutput
         .raslSuppressed = previous.raslSuppressed
+    }
+
+    // Takes over the parameter sets that the preceding picture found in band.
+    mtd inheritParameterSets(previous: *const Decoder) fail
+    {
+        if .setsRevision == previous.setsRevision and not .setsUncertain
+        {
+            return
+        }
+
+        for ref sequence, id in previous.sps where sequence.valid
+        {
+            discard try .readParameterSet(NalSps, previous.spsBytes[id].toSlice())
+        }
+
+        for ref picture, id in previous.pps where picture.valid
+        {
+            discard try .readParameterSet(NalPps, previous.ppsBytes[id].toSlice())
+        }
+
+        .setsRevision  = previous.setsRevision
+        .setsUncertain = false
     }
 
     // Releases the frame storage borrowed by this lane's logical decoded-picture buffer.
@@ -344,6 +370,7 @@ impl Decoder
             .spsBytes[identifier].clear()
             .spsBytes[identifier].add(payload)
             .rereadPictureSets(identifier)
+            .setsRevision += #wrap 1
             return {identifier, true}
         }
 
@@ -368,6 +395,7 @@ impl Decoder
         try .readPictureSet(identifier)
         .ppsBytes[identifier].clear()
         .ppsBytes[identifier].add(payload)
+        .setsRevision += #wrap 1
         return {identifier, true}
     }
 
@@ -949,30 +977,23 @@ impl Decoder
                     fail InvalidFormatError{"HEVC reference list modification is out of range"}
                 }
 
-                // A reference the stream names but the buffer never received is replaced by the
-                // nearest picture available, which keeps a stream that starts mid-sequence
-                // decodable instead of failing on its first predicted picture.
-                var frame = temp[list, source]
-                if not frame
+                // A picture can name a reference the buffer never received and not use it, as it does
+                // after a decode that starts in the middle of the stream. Only a block that
+                // predicts from it is wrong: see [[Decoder.usesMissingReference]].
+                let frame = temp[list, source]
+                if frame
                 {
-                    frame = .nearestReference(tempPoc[list, source])
-                }
+                    if frame.width != sps.width or
+                       frame.height != sps.height or
+                       frame.bitDepth != sps.bitDepthLuma
+                    {
+                        fail InvalidFormatError{"HEVC reference picture has different dimensions"}
+                    }
 
-                if not frame
-                {
-                    fail InvalidFormatError{"HEVC slice refers to a picture that was never decoded"}
-                }
-
-                if frame.width != sps.width or
-                   frame.height != sps.height or
-                   frame.bitDepth != sps.bitDepthLuma
-                {
-                    fail InvalidFormatError{"HEVC reference picture has different dimensions"}
-                }
-
-                if (not frame.chromaWidth) != monochrome
-                {
-                    fail UnsupportedFormatError{"HEVC reference picture has different color components"}
+                    if (not frame.chromaWidth) != monochrome
+                    {
+                        fail UnsupportedFormatError{"HEVC reference picture has different color components"}
+                    }
                 }
 
                 .refList.frames[list, index]   = frame
@@ -982,29 +1003,5 @@ impl Decoder
 
             .refList.count[list] = header.numRefIdx[list]
         }
-    }
-
-    // Returns the decoded picture closest in order count to `poc`, for a missing reference.
-    private mtd nearestReference(poc: s32)->maybe *Frame
-    {
-        var best: maybe *Frame
-        var bestDistance = Swag.S32.Max
-        for index in .referenceCount
-        {
-            let frame = unwrap .references[index].frame
-            if frame == .current
-            {
-                continue
-            }
-
-            let distance = Math.abs(frame.poc - poc)
-            if distance < bestDistance
-            {
-                bestDistance = distance
-                best         = frame
-            }
-        }
-
-        return best
     }
 }

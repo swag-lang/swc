@@ -3753,6 +3753,23 @@ The `.pcm` file holds the first 24,000 samples of FFmpeg's decode of the second 
 | `ffmpeg-h264-vorbis-aac.mp4` | 13,584 | `199b3e30b9363f4ea36f2582379c8a08c250ee2d34fdcbf0c393d7ff0c06b267` |
 | `ffmpeg-animation-aac.pcm` | 48,000 | `ceebaadc3a01e5c26cedb867d9eca88ebd680247fdf1fe266ffd15c3fed9666b` |
 
+## HE-AAC sound alone
+
+The `he-aac-v2-32000` files hold the 24 packets of `he-aac-v2-20-32000.aac` from the audio tests, whose
+`README.md` describes them. FFmpeg 6.1.1 remuxed them with `-c copy`, and wrote the `-edit` file with
+`-ss 0.1` from the MP4 file. The first `.pcm` file
+is the one of the audio tests, and the other holds sample frames 13,184 to 17,279 of FFmpeg's decode of
+the `-edit` file.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `he-aac-v2-32000.mp4` | 7,556 | `b8de1e7303c237dc3ec3b79d9552f57e01ebece753ed86a3d48b67f4d0efb065` |
+| `he-aac-v2-32000-edit.mp4` | 7,176 | `39f816a6c00f94ae364d0645f8fe0e15b430055bd1df2d6e32edd2e975a5e219` |
+| `he-aac-v2-32000.mka` | 7,663 | `6995ab640001353d199abdb8e2db5b5be225c08d74f33229457488db630b15f3` |
+| `he-aac-v2-32000.ts` | 9,212 | `34897974fb892ce219523ad584496edc5a3d97fea2dffa6b8d2038c022e48173` |
+| `he-aac-v2-32000.pcm` | 32,768 | `01daac0b87c4a7512b2745acd588995fbba7b7d8d695507c7e56319283228fc3` |
+| `he-aac-v2-32000-edit.pcm` | 16,384 | `809207bcf97dcd6196c281acf712b3f6ed96437686fe8a6eff7be5e2cd0660ee` |
+
 ## Start-code-delimited pictures in AVI
 
 Generated for this repository from the synthetic FFmpeg source `testsrc2=s=64x48:r=25`, 15 pictures each:
@@ -3780,3 +3797,131 @@ ffmpeg $T -t 0.6 -c:v mpeg1video -bf 2 -g 8 -qscale:v 12 $E ffmpeg-mpeg1.avi
 - License: same as this repository.
 
 The digests in the tests come from FFmpeg with `-cpuflags 0 -idct simple`.
+
+## A film cut by its edit list
+
+Generated for this repository. FFmpeg 6.1.1 codes three seconds, and a script then replaces the two edit lists:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -f lavfi -i sine=440:r=16000 -t 3 -c:v libx264 -bf 2 -g 8 -crf 30 \
+  -c:a aac -aac_pns 0 -b:a 24k -map_metadata -1 -bitexact long.mp4
+```
+
+- `ffmpeg-h264-cut-edits.mp4`: the picture edits are 700 ticks from media tick 7,168, 200 empty ticks, and 300
+  ticks from media tick 22,528. The sound edit is 700 ticks from media tick 9,024. The movie clock has
+  1,000 ticks per second.
+  16,768 bytes, SHA-256: `131b93015677262cf3f616fc472bcd82ad7a46d8e564229d041367c8cc3ade00`.
+- License: same as this repository.
+
+The digest in the test comes from FFmpeg, which shows the same ten pictures.
+## Films with two sample entries
+
+Generated for this repository. FFmpeg 6.1.1 codes two films, and a script then joins their samples in one track:
+three pictures of the first film, three of the second, and the last three of the first.
+
+```
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 6 -pix_fmt yuv420p -c:v libx264 \
+  -x264-params keyint=3:min-keyint=3:scenecut=0:bframes=0:cabac=1 -bitexact a.mp4
+ffmpeg -f lavfi -i testsrc=s=96x64:r=25 -frames:v 3 -pix_fmt yuv420p -c:v libx264 \
+  -x264-params keyint=3:min-keyint=3:scenecut=0:bframes=0:cabac=1 -crf 20 -bitexact b.mp4
+```
+
+- `ffmpeg-h264-two-entries.mp4`: H.264 pictures of 64 by 48 and of 96 by 64.
+  4,843 bytes, SHA-256: `ce76e7c9c6d7e0d2f8f8ab5b689fba1e124fc3c158562ee3eabb1963c237c16d`.
+- `ffmpeg-hevc-two-entries.mp4`: the same films coded by `libx265` with the same parameters, without `cabac`.
+  8,177 bytes, SHA-256: `ddd3b209e6390fdea0edb8f2cd034e22bab3a2117d16a86a22ab960b5a52c6de`.
+- License: same as this repository.
+
+The digests in the test come from FFmpeg with `-autoscale 0`.
+## Matroska pictures compressed with zlib
+
+Generated for this repository. FFmpeg 6.1.1 codes six pictures, and a script then writes them in two clusters,
+each block compressed with zlib:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 6 -pix_fmt yuv420p -c:v libx264 \
+  -x264-params keyint=3:min-keyint=3:scenecut=0:bframes=0:cabac=1 -bitexact a.mp4
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 6 -pix_fmt yuv420p -c:v libvpx-vp9 -g 3 \
+  -lag-in-frames 0 -bitexact v.mp4
+```
+
+- `ffmpeg-h264-zlib.mkv`: H.264. 2,544 bytes, SHA-256:
+  `98c56a6963f626a51b23e80d40bbaba1480a223b5eecfa6f7e78bff23c993d1f`.
+- `ffmpeg-vp9-zlib.mkv`: VP9. 2,595 bytes, SHA-256:
+  `6984b37ff185f0fa9312a667090bfc788a95cfd2d5bb041a90fb3cc54afc526b`.
+- License: same as this repository.
+
+The digests in the test come from FFmpeg.
+## VP8, VP9 and AV1 in AVI
+
+Generated for this repository by FFmpeg 6.1.1:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 15 -pix_fmt yuv420p <codec> -g 6 -bitexact <file>
+```
+
+- `ffmpeg-vp8.avi`: `-c:v libvpx -auto-alt-ref 1 -lag-in-frames 8 -b:v 200k`.
+  11,906 bytes, SHA-256: `fbed9a4b2b0c00fe69769ab830836db8e2f5bac292de68df6c90e1a49d78638a`.
+- `ffmpeg-vp9.avi`: `-c:v libvpx-vp9`.
+  9,786 bytes, SHA-256: `fc9c9fd6edac49fc4f7b67428ed30d9e9bda24b3d41bab0fcecd107f3ba78591`.
+- `ffmpeg-av1.avi`: `-c:v libaom-av1 -cpu-used 6`.
+  7,702 bytes, SHA-256: `c7bc9253b3ed102e0c2909491d271f1ddf3655e2192475bcdfa0f833188893aa`.
+- License: same as this repository.
+
+The digests in the test come from FFmpeg.
+
+## H.264 recovery points
+
+Generated for this repository by FFmpeg 6.1.1. Each command is run once for each container; the pictures are the
+same in all three:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=3 -pix_fmt yuv420p -c:v libx264 -g 20 -x264-params \
+  intra-refresh=1:bframes=2:b-pyramid=normal:slices=1:threads=1 ffmpeg-h264-gradual-refresh.<extension>
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=3 -pix_fmt yuv420p -c:v libx264 -g 20 -x264-params \
+  open-gop=1:keyint=10:min-keyint=1:bframes=3:b-pyramid=normal:scenecut=0:threads=1 ffmpeg-h264-open-gop.<extension>
+ffmpeg -f lavfi -i testsrc2=s=32x32:r=25:d=40 -pix_fmt yuv420p -c:v libx264 -crf 45 -g 50 -x264-params \
+  intra-refresh=1:bframes=2:threads=1 -cluster_time_limit 1000 ffmpeg-h264-gradual-refresh-long.mkv
+```
+
+The first command also writes `ffmpeg-ts-h264-gradual-refresh.ts`. `cut.ts` is what follows the first twenty packets
+of 188 bytes of that file, which leaves the end of a refresh in front of a whole one:
+
+```
+ffmpeg -i cut.ts -c copy -copyinkf ffmpeg-h264-cut-refresh.<extension>
+```
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `ffmpeg-h264-gradual-refresh.h264` | 31,871 | `565cbc677d3208935cec8e6c803f4309c9b08e2a5b64dd53b45c4db0164f6168` |
+| `ffmpeg-h264-gradual-refresh.mp4` | 33,372 | `cc1c44d851e600761d939d4fb95f3097e712be767444514040d6be075eebdf4c` |
+| `ffmpeg-h264-gradual-refresh.mkv` | 32,978 | `88a709627ef0669b6330b22f4a4b3c4fe624bc80c376db897f238e01377c3f5e` |
+| `ffmpeg-h264-open-gop.h264` | 32,365 | `bee59d3da38fd0a2f178433beba5b0fb455e6ab31af2a840f6725f0272f37bf1` |
+| `ffmpeg-h264-open-gop.mp4` | 33,815 | `fe5cfabac3cb24161c5bf26b0968a4dea1d3fe024e99ca0b22577875b24722b3` |
+| `ffmpeg-h264-open-gop.mkv` | 33,446 | `859bb46ad353237e1566e8b135f715291f1e11ae4c53eb826c9b913561ec6ae8` |
+| `ffmpeg-h264-gradual-refresh-long.mkv` | 24,331 | `418154d18d50bd839d6e4ac2766dda1df9986e61411a729b8b4a5078627bd501` |
+| `ffmpeg-ts-h264-gradual-refresh.ts` | 53,768 | `67a137ac49925850f56037e3e2f8707854198e9c46b75f3e5b6815c0c8e54029` |
+| `ffmpeg-h264-cut-refresh.mp4` | 31,124 | `10e5da0e1b06f67c45839e147584513a7139d4bfd73929b0945069c0f60158bf` |
+| `ffmpeg-h264-cut-refresh.mkv` | 30,697 | `35f5cc38edcc744f88e7546355496623389e67f9f222da34493153c527f6f047` |
+
+License: same as this repository. FFmpeg decodes the same pictures from the whole streams and from the streams the
+test cuts out of them. The tests of `damaged.swg` damage copies of these files in memory.
+
+## Streams that change size or start without a key picture
+
+Generated for this repository. FFmpeg 6.1.1 codes the pictures, and a script joins their packets:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=<size>:r=10 -frames:v 3 -pix_fmt yuv420p -c:v libvpx -g 9 -b:v 100k <file>
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -frames:v 5 -pix_fmt yuv420p -c:v libvpx-vp9 -g 9 -b:v 100k \
+  -error-resilient 1 -frame-parallel 1 -auto-alt-ref 0 -lag-in-frames 0 v9.ivf
+```
+
+- `ffmpeg-vp8-resized.ivf`: three VP8 pictures of 64x48, three of 98x82, and the first one again.
+  9,080 bytes, SHA-256: `1a97b902ccfec600abb593fdeafe848f160a93d40f7621cadac9a56f02415db5`.
+- `ffmpeg-vp9-intra-only-start.ivf`: the header of the VP9 key picture is rewritten as a hidden intra-only picture
+  that refreshes the eight references, in one packet with the next picture. 1,507 bytes, SHA-256:
+  `b9283794aae680b0e87d163b46e26a0e9c9b13523b0b702caca2cdaf34627777`.
+- License: same as this repository.
+
+The digests in the test come from FFmpeg, with `-autoscale 0` for the first file.

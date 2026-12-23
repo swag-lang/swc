@@ -76,9 +76,9 @@ impl Machine
 {
     // Returns the state of the query that a pointer designates, or null before its initialization.
     // With `create`, a query without a state receives one.
-    mtd queryAt(lane: *Lane, w0, w1: u32, create: bool)->maybe *SoftGpu.Ray.Query
+    mtd queryAt(mod: *const Module, lane: *Lane, w0, w1: u32, create: bool)->maybe *SoftGpu.Ray.Query
     {
-        if (w0 & 15) != SpaceLocal or w1 >= lane.mem.count
+        if (w0 & 15) != SpaceLocal or not mod.holdsVariables(w1, 1)
         {
             return null
         }
@@ -139,7 +139,7 @@ impl Machine
             return
         }
 
-        let query = .queryAt(lane, mem[rec[3]], mem[rec[3] + 1], opcode == SpvOp.RayQueryInitializeKHR)
+        let query = .queryAt(mod, lane, mem[rec[3]], mem[rec[3] + 1], opcode == SpvOp.RayQueryInitializeKHR)
         if query == null
         {
             if d != NoValue
@@ -314,7 +314,7 @@ impl Machine
             return
         }
 
-        let query = .queryAt(lane, mem[q], mem[q + 1], false)
+        let query = .queryAt(mod, lane, mem[q], mem[q + 1], false)
         if query == null or state == null or state[0] != 0
         {
             .reportRay(mod, lane, "uses a ray query before its initialization")

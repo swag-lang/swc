@@ -17,7 +17,9 @@ public struct Module
     moves:        Array!{u32}
     template:     Array!{u32}
     sharedWords:  u32
-    sideEffects:  bool     // Some instruction writes memory that other invocations can see.
+    resets:       Array!{SlotRange}     // Words that an invocation needs back in their initial state, see lanestart.swg.
+    variableEnds: Array!{u32}           // For each word of a variable, the end of the variables around it, else zero.
+    sideEffects:  bool                  // Some instruction writes memory that other invocations can see.
     types:        Array!{TypeInfo}
     members:      Array!{MemberInfo}
     resources:    Array!{ResourceVar}
@@ -29,11 +31,12 @@ public struct Module
 
     // Only for a checked module, see checks.swg.
     checked:     bool
-    unset:       Array!{u32}        // The bits of `template` that hold no value.
-    sharedUnset: Array!{u32}        // The bits of the workgroup memory that hold no value when a group starts.
-    sites:       Array!{Site}       // Instructions that the checks name.
-    files:       Array!{String}     // Source files that the sites name.
-    source:      String             // Text of the source file `sourceFile`.
+    unset:       Array!{u32}           // The bits of `template` that hold no value.
+    sharedUnset: Array!{u32}           // The bits of the workgroup memory that hold no value when a group starts.
+    meshRanges:  Array!{MeshRange}     // The outputs of the mesh shaders in the workgroup memory.
+    sites:       Array!{Site}          // Instructions that the checks name.
+    files:       Array!{String}        // Source files that the sites name.
+    source:      String                // Text of the source file `sourceFile`.
     sourceFile:  u32 = NoValue
 }
 
@@ -179,6 +182,9 @@ impl Machine
             case Ins.Subgroup:
                 length = SubgroupLen
                 .execSubgroups(mod, best)
+
+            case Ins.MeshTasks, Ins.MeshOutputs:
+                length = .declareMesh(mod, best)
 
             default:
                 break
@@ -424,7 +430,9 @@ public impl Module
     mtd runFragmentQuad(entry: *const EntryPoint, bindings: IBindings, quad: *FragmentQuad)
     {
         .machine.begin(me, bindings, 4, true)
-        .machine.stage = .Fragment
+        .machine.stage        = .Fragment
+        .machine.interpolator = quad.interpolator
+        .machine.entry        = entry
         for l in 4
         {
             let lane   = ref .machine.lanes[l]

@@ -154,7 +154,7 @@ void clipLevelFade()
     uint  rank      = ((xy & 1u) << 5) | ((p.y & 1u) << 4) | ((xy & 2u) << 2) | ((p.y & 2u) << 1) | ((xy & 4u) >> 1) | ((p.y & 4u) >> 2);
     float threshold = (float(rank) + 0.5) / 64.0;
     if (fade > 0.0 ? threshold >= fade : threshold < -fade)
-        discard;
+        demote;
 }
 #endif
 
@@ -219,12 +219,14 @@ void main()
         return;
     }
 #endif
+    // The fragments rejected before the material demote themselves: the derivatives and the texture
+    // levels of their neighbors still need them.
 #if defined(LEVEL_FADE) && !defined(PASS_VISIBILITY_RESOLVE)
     clipLevelFade();
 #endif
 #if defined(PASS_TRANSMISSION_DEPTH)
     if (transmissionDepth.z != 0u && gl_FragCoord.z <= sampledPaneDepth(transmissionDepth.z))
-        discard;
+        demote;
 #elif defined(PASS_TRANSPARENT) && (defined(ALPHA_BLEND) || defined(MATERIAL_TRANSMISSION))
     if (transmissionDepth.z != 0u)
     {
@@ -236,26 +238,26 @@ void main()
         if (clip == 0u)
         {
             if (behindNearest)
-                discard;
+                demote;
         }
         else
         {
             if (!behindNearest)
-                discard;
+                demote;
 
             float rear = rearDescriptor != 0u ? sampledPaneDepth(rearDescriptor) : 1.0;
             bool between = rear < 1.0 && gl_FragCoord.z < rear;
             if (between != (clip == 4u))
-                discard;
+                demote;
         }
 #else
         if (clip == 2u)
         {
             if (rearDescriptor != 0u ? gl_FragCoord.z != sampledPaneDepth(rearDescriptor) : gl_FragCoord.z <= nearest)
-                discard;
+                demote;
         }
         else if (gl_FragCoord.z != nearest)
-            discard;
+            demote;
 #endif
     }
 #endif

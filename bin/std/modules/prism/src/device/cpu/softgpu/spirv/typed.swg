@@ -424,7 +424,9 @@ impl Decoder
         let target   = scalarBits(.valueKind(res))
         let fromBits = Math.min(source, 32)
         let toBits   = Math.min(target, 32)
-        if fromBits == toBits
+
+        // A device address has no scalar kind, and holds the words of an integer of 64 bits.
+        if fromBits == toBits or fromBits == 0 or toBits == 0
         {
             return false
         }

@@ -144,7 +144,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(Utf8.contains(canvas, "src=\"data:image/svg+xml;base64,"))
 }
 
-// The licensed Euclidean-distance slide retains both native tables and reports its OLE plot.
+// The licensed Euclidean-distance slide retains both native tables and the preview of its OLE plot.
 #test
 {
     let deck      = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/chap2-data.pptx"))
@@ -156,7 +156,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         tables += Utf8.contains(shape.html, "<table") ? 1 : 0
     }
 
-    Swag.require(tables == 2 and euclidean.simplified and euclidean.omittedImages > 0)
+    Swag.require(tables == 2 and not euclidean.simplified and not euclidean.omittedImages)
 }
 
 // A licensed lecture slide keeps its green heading band and nested text content.
@@ -191,7 +191,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(Utf8.contains(canvas, "overflow:hidden") and Utf8.contains(canvas, "max-width:none"))
 }
 
-// The licensed second lecture deck covers repeated tables and inert embedded OLE frames.
+// The licensed second lecture deck covers repeated tables and the previews of inert OLE objects.
 #test
 {
     let deck = expect Pptx.Presentation.load(scopeTestFixturePath("pptx/chap2-data.pptx"))
@@ -199,8 +199,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let graph = ref deck.slides[15]
     Swag.require(Utf8.contains(graph.title, "Graph Data"))
     Swag.require(Utf8.contains(graph.readingHtml(), "Generic graph and HTML Links"))
-    Swag.require(Utf8.contains(graph.readingHtml(), "Object 3") and Utf8.contains(graph.readingHtml(), "Object 4"))
-    Swag.require(graph.simplified and graph.omittedImages == 2)
+    Swag.require(not graph.simplified and not graph.omittedImages)
 
     let distances = ref deck.slides[52]
     Swag.require(Utf8.contains(distances.title, "Minkowski"))
@@ -257,7 +256,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         Swag.require(Utf8.contains(shape.plainText, "▪ Find less noisy data"))
         Swag.require(Utf8.contains(shape.plainText, "▪ Sometimes we can de-noise"))
         Swag.require(not Utf8.contains(shape.html, "§"))
-        Swag.require(Utf8.contains(shape.html, "<span style=\"color:#0C7B9C;\">▪</span>"))
+        Swag.require(Utf8.contains(shape.html, "color:#0C7B9C;\">▪ </span>"))
     }
 
     var pictures = 0_u32
@@ -395,7 +394,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(Utf8.startsWith(numbered.plainText, "3. First\n4. Second\n(1) Third\n(5) Fourth"))
     Swag.require(Utf8.contains(numbered.html, "3. First") and Utf8.contains(numbered.html, "4. Second"))
 
-    let unsupported = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:pPr><a:buAutoNum type="romanUcPeriod"/></a:pPr><a:r><a:t>Item</a:t></a:r></a:p></p:txBody></p:sp>""", ref images, ref theme, 960)
+    let unsupported = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:pPr><a:buAutoNum type="hindiNumPeriod"/></a:pPr><a:r><a:t>Item</a:t></a:r></a:p></p:txBody></p:sp>""", ref images, ref theme, 960)
     Swag.require(unsupported.requiresSimplified and Utf8.contains(unsupported.plainText, "• Item"))
 }
 

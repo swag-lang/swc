@@ -943,7 +943,7 @@ private impl EditBox
     }
 
     // Returns the selected text, valid until the content changes.
-    mtd const selectedText()->string => .textStorage[.selectionStartIndex() until .selectionEndIndex()]
+    mtd const selectedText()->string => .textStorage.toString()[.selectionStartIndex() until .selectionEndIndex()]
 
     // Deletes the current selection without emitting change notifications.
     #[Swag.Discardable]

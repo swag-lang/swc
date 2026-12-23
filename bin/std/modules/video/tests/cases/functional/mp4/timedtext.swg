@@ -68,15 +68,17 @@ func mp4AssertCues(track: *const Subtitle.Track, expected: [..] const Mp4Expecte
 }
 
 // A stream cut without coding it again keeps its first group of pictures and trims it with an
-// edit. The reader shows that group, so text stays on the pictures it was written for, whether or
-// not the text track is trimmed the same way.
+// edit. The reader leaves those pictures out, so text stays on the pictures it was written for, whether
+// or not the text track is trimmed the same way.
 #test
 {
-    const CutSeconds = 1.05
     var reader = expect Reader.open(videoFixturePath("h264-text-trimmed.mp4"))
-    Swag.require(reader.subtitleTrackCount() == 2)
-    mp4AssertCues(unwrap reader.subtitleTrack(0), [Mp4ExpectedCue{CutSeconds + 0.3, CutSeconds + 0.8, "Placed on the movie"}])
-    mp4AssertCues(unwrap reader.subtitleTrack(1), [Mp4ExpectedCue{CutSeconds, 1.6, "Trimmed with the pictures"}])
+    Swag.require(reader.subtitleTrackCount() == 2 and reader.frameCount() == 19)
+
+    // The cut falls between two pictures, and the timeline starts with the second one.
+    const LeadSeconds = 0.05
+    mp4AssertCues(unwrap reader.subtitleTrack(0), [Mp4ExpectedCue{0.3 - LeadSeconds, 0.8 - LeadSeconds, "Placed on the movie"}])
+    mp4AssertCues(unwrap reader.subtitleTrack(1), [Mp4ExpectedCue{0, 0.55 - LeadSeconds, "Trimmed with the pictures"}])
 
     // Without that edit, the movie starts before the first picture, which waits for its reordering.
     const ReorderSeconds = 0.2

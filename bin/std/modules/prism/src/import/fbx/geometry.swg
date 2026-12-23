@@ -254,6 +254,11 @@ impl GeometrySource
     // Decodes the mesh `object`. Two-corner polygons, which are loose edges, are left out.
     func read(graph: *const ObjectGraph, object: u32, options: ImportOptions)->GeometrySource fail
     {
+        if graph.classOf(object) == "NurbsSurface"
+        {
+            return try readSurface(graph, object, options)
+        }
+
         let document = graph.document
         var result: #returntype
         result.object = object
@@ -319,6 +324,89 @@ impl GeometrySource
         stops.start(graph.document, graph.member(object, "PointsIndex"), maxCorners(options), false)
         try result.setPoints(graph, try coordinates.take())
         try result.setPolygons(graph, try stops.take(), isLines: true)
+        return result
+    }
+
+    // Cuts the `NurbsSurface` object `object` into polygons, by the steps the file asks for each span.
+    // Its coordinates go from 0 to 1 along both directions.
+    func readSurface(graph: *const ObjectGraph, object: u32, options: ImportOptions)->GeometrySource fail
+    {
+        let document = graph.document
+        var result: #returntype
+        result.object = object
+        var surface: NurbsSurface
+        for axis, index in [ref surface.u, ref surface.v]
+        {
+            let member = cast(u32, index)
+            let knots  = graph.member(object, member == 0 ? "KnotVectorU" : "KnotVectorV")
+            let count  = document.integer(graph.member(object, "Dimensions"), member)
+            let order  = document.integer(graph.member(object, "NurbsSurfaceOrder"), member)
+            let steps  = document.integer(graph.member(object, "Step"), member)
+            axis.count = cast(u32, Math.clamp(count, 0, Swag.S32.Max))
+            axis.order = cast(u32, Math.clamp(order, 0, Swag.S32.Max))
+            axis.steps = steps > 0 ? cast(u32, Math.min(steps, Swag.S32.Max)) : 4
+            axis.knots = try document.reals(knots, options.maxVertices)
+            if not axis.isValid()
+            {
+                fail invalidError("FBX surface % has knots that do not go with its order and its points", graph.idOf(object))
+            }
+        }
+
+        // Four numbers per control point: its place, then its weight, which does not multiply it.
+        let numbers = try document.floats(graph.member(object, "Points"), options.maxVertices * 4)
+        if numbers.count / 4 != cast(u64, surface.u.count) * surface.v.count or numbers.count % 4
+        {
+            fail invalidError("FBX surface % has % coordinates for % by % points", graph.idOf(object), numbers.count, surface.u.count, surface.v.count)
+        }
+
+        var controls: Array!{Vector3}
+        for index in numbers.count / 4
+        {
+            controls.add({numbers[index * 4], numbers[index * 4 + 1], numbers[index * 4 + 2]})
+            surface.weights.add(numbers[index * 4 + 3])
+        }
+
+        // Nothing of the grid is allocated before its size is known to fit.
+        if not surface.prepare(Math.min(options.maxVertices, maxCorners(options) / 4))
+        {
+            fail limitError("FBX surface % needs more points than the limits allow", graph.idOf(object))
+        }
+
+        try surface.place(controls.toSlice(), "FBX")
+        for position, index in surface.positions where not position.isFinite()
+        {
+            fail invalidError("FBX surface % reaches a place that is not finite at point %", graph.idOf(object), index)
+        }
+
+        var ends: Array!{u32}
+        surface.addFaces(ref result.corners, ref ends)
+        let isFlipped = document.integer(graph.member(object, "FlipNormals")) != 0
+        var first     = 0_u32
+        for end in ends
+        {
+            result.polygons.add({first, end - first})
+            if isFlipped
+            {
+                Slice.reverse(result.corners[cast(u64, first) until end])
+            }
+
+            first = end
+        }
+
+        result.normals.mapping = .Point
+        result.normals.width   = 3
+        var coordinates = Attribute!{f32}{mapping: .Point, width: 2}
+        for normal, index in surface.normals
+        {
+            let side  = isFlipped ? -1_f32 : 1_f32
+            let place = surface.coordinates(index)
+            result.normals.values.add([normal.x * side, normal.y * side, normal.z * side])
+            coordinates.values.add([place.x, place.y])
+        }
+
+        result.points = #move surface.positions
+        result.texCoords.add(#move coordinates)
+        result.prepareNormals()
         return result
     }
 

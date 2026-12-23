@@ -184,7 +184,7 @@ impl IPropertyNotify for PropHeadlessRoData
         let parent = item!.parent
         if parent and (parent.type == #typeof(data.stat) or parent.type == #typeof(data.dyn))
         {
-            names.add(item!.typeValue.name orelse "")
+            names.add(item.typeValue.name orelse "")
         }
     }
 

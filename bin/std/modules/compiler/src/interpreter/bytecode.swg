@@ -20,6 +20,7 @@ enum ByteOp: u8
     Sub64
     Sub32
     Mul64
+    MulHigh
     Mul64I
     Mul32
     Mul32I
@@ -31,6 +32,13 @@ enum ByteOp: u8
     XorI
     Neg64
     Neg32
+    CountOnes
+    LeadingZeros64
+    LeadingZeros32
+    TrailingZeros64
+    TrailingZeros32
+    SwapBytes64
+    SwapBytes32
     Shl64
     Shl64I
     Shl32

@@ -608,3 +608,35 @@
            #main { Swag.print(limit!{u8}(), " ", limit!{u16}(), " ", limit!{u32}(), "\\n") }"""
     expectOutput(source, "255 65535 1\n")
 }
+
+// A literal shifted at run time is converted in its own arm.
+#test
+{
+    let source =
+        """#[Swag.NoInline]
+           func f(z: u8)->u32 { let s: u32 = z > 5 ? 1 << (z & 15) : 0; return s }
+           #[Swag.NoInline]
+           func g(z: u32)->u32 { let s: u32 = z > 5 ? 1 << z : 1 << 2; return s }
+           #main { Swag.print(f(8), " ", g(8), " ", g(1), "\\n") }"""
+    expectOutput(source, "256 256 4\n")
+}
+
+// A number that still adapts and is computed at run time takes its type in its own arm.
+#test
+{
+    let source =
+        #raw """struct Table { size: s32 }
+           func show(flags: u8, count: s32, other: u64)
+           {
+               var table: Table
+               table.size = flags & 0x80 ? 1 << count : 0
+               let a = flags == 1 ? 1 << count : other
+               let b = flags == 1 ? -1 << count : -1 << (count + 1)
+               let c = flags == 1 ? (1 << count) + 1 : flags == 2 ? 1 << (count + 2) : 9
+               let d: s64 = flags == 1 ? 1 << count : 5
+               let e = flags == 1 ? 7 : 1 << count
+               Swag.print(table.size, " ", a, " ", b, " ", c, " ", d, " ", e, "\n")
+           }
+           #main { show(0xF7, 8, 77); show(1, 8, 77); show(2, 5, 78); show(3, 4, 79) }"""
+    expectOutput(source, "256 77 -512 9 5 256\n0 256 -256 257 256 7\n0 78 -64 128 5 32\n0 79 -32 9 5 16\n")
+}

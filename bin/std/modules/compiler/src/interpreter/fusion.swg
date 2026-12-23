@@ -35,10 +35,12 @@ private func buildByteTraits()->[#typeof(ByteOp).values.count] ByteTraits
         case .Shl64I, .Shl32I, .ShrU64I, .ShrU32I, .ShrS64I, .ShrS32I:     traits = Unary
         case .EqI, .NeI, .LtUI, .LeUI, .LtS64I, .LeS64I, .LtS32I, .LeS32I: traits = Unary
         case .Neg64, .Neg32, .NegF32, .SqrtF32, .NegF64, .SqrtF64:         traits = Unary
+        case .CountOnes, .LeadingZeros64, .LeadingZeros32:                 traits = Unary
+        case .TrailingZeros64, .TrailingZeros32, .SwapBytes64, .SwapBytes32: traits = Unary
         case .SignedToF32, .SignedToF64, .UnsignedToF32, .UnsignedToF64:   traits = Unary
         case .F32ToF64, .F64ToF32, .F32ToInt, .F64ToInt:                   traits = Unary
         case .Add64, .Add32, .Sub64, .Sub32, .Mul64, .Mul32:               traits = Binary
-        case .And, .Or, .Xor, .Shl64, .Shl32:                              traits = Binary
+        case .MulHigh, .And, .Or, .Xor, .Shl64, .Shl32:                    traits = Binary
         case .ShrU64, .ShrU32, .ShrS64, .ShrS32, .AddShifted:              traits = Binary
         case .Eq, .Ne, .LtU, .LeU, .LtS64, .LeS64, .LtS32, .LeS32:         traits = Binary
         case .AddF32, .SubF32, .MulF32, .DivF32, .EqF32, .NeF32:           traits = Binary

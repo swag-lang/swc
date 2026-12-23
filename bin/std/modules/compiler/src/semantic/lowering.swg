@@ -24,6 +24,7 @@ struct LoweringOptions
     public hasTests:      bool                      = true          // Check the `#test` functions; they are left out without it
     public needsStart:    bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`
     public modules:       [..] const LoweringModule = []            // Modules of the sources, or nothing for sources without a name
+    public testFiles:     [..] const String         = []            // Texts of which the path of the tests to keep holds one, or nothing for all
     public testTags:      [..] const String         = []            // Tags of the tests to keep, or of those to leave out after `!`
     public isDevmode:     bool                                      // The allocator of the program looks for its mistakes
     public configuration: string                    = "devmode"     // Value of `#cfg`
@@ -219,16 +220,16 @@ namespace Swag
         return count
     }
     func equalTexts(left, right: maybe string)->bool => (left orelse "") == (right orelse "")
+    #[Swag.Inline]
     func multiplyWide(left, right, first, second: u64, high: *u64)->u64
     {
-        const Mask = 0xFFFF_FFFF_u64
-        let low    = (left & Mask) * (right & Mask)
-        let middle = (left >> 32) * (right & Mask) + (low >> 32)
-        let other  = (left & Mask) * (right >> 32) + (middle & Mask)
-        let sum    = ((other << 32) | (low & Mask)) + #wrap first
-        let total  = sum + #wrap second
-        let top    = (left >> 32) * (right >> 32) + (middle >> 32) + (other >> 32)
-        deref high = top + (sum < first ? 1 : 0) + (total < second ? 1 : 0)
+        var top: u64
+        let low = Swag.mulWide(left, right, ref top)
+        let sum = low + #wrap first
+        top += sum < first ? 1 : 0
+        let total = sum + #wrap second
+        top += total < second ? 1 : 0
+        deref high = top
         return total
     }
     func keepError(target: *Error, error: any)
@@ -333,6 +334,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     program.context  = options.context
     program.system   = options.system
     program.hasTests = options.hasTests
+    program.testFiles.add(options.testFiles)
     program.testTags.add(options.testTags)
     program.isFile        = options.isFile
     program.canStop       = options.canStop
@@ -399,7 +401,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     {
         switch info.kind
         {
-        case .Test where not Semantic.isSelected(program, info.attributes.uses):
+        case .Test where not Semantic.isSelected(program, info):
 
             // Its code is checked all the same.
             break

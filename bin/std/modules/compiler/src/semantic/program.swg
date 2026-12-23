@@ -112,6 +112,7 @@ struct Program
     isFile:          bool                               // The program does not run inside the compiler
     canStop:         bool                               // Nobody wants the result once the task that makes it is cancelled
     hasTests:        bool                               // `#test` functions are checked and written
+    testFiles:       Array!{String}                     // Texts of which the path of the tests to keep holds one, or nothing for all
     testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
     configuration:   String                             // Value of `#cfg`
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
@@ -145,6 +146,7 @@ struct Program
     openLifetimes:   u32                                // Number of times the lifetime of a type could not be known yet
     unions:          HashTable!{u64, u32}               // Last symbol made for each tagged union without a name
     implementers:    HashTable!{u64, bool}              // Sources that implement each type
+    unchecked:       Array!{UncheckedForm}              // Inline functions written again without checks that their callers do not make
     needed:          Array!{u32}                        // Functions that are only written because something calls them
     attributeUses:   Array!{AttributeUse}               // Attributes, in the order they were met
     attributeValues: Array!{AttributeValue}             // Values they give to their parameters
@@ -251,6 +253,7 @@ impl Program
         .hooks.clear()
         .implementers.clear()
         .needed.clear()
+        .unchecked.clear()
         .origins.clear()
         .attributeUses.clear()
         .attributeValues.clear()

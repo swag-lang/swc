@@ -91,6 +91,7 @@ internal struct Optimizer
 {
     plan:       maybe *OptimizationPlan
     alone:      OptimizationPlan     // Used when no other thread takes part
+    lifter:     VectorLifter
     evaluator:  CallEvaluator
     inliner:    Inliner
     indirects:  IndirectResolver
@@ -98,6 +99,7 @@ internal struct Optimizer
     cfg:        CfgSimplifier
     slots:      SlotPromoter
     forwarder:  SlotForwarder
+    zeros:      ZeroTrimmer
     webs:       WebRenamer
     numbers:    ValueNumbering
     deadCode:   DeadCodeEliminator
@@ -160,11 +162,13 @@ internal impl Optimizer
             discard .inliner.run(module, index, ref .plan!.calls, ref .plan.links)
         }
 
+        discard .lifter.run(module, function)
+
         discard .cfg.run(function)
         discard .slots.run(function)
         if level == .Full
         {
-            .forwardSlots(function)
+            discard .forwardSlots(module, function)
         }
 
         .numberValues(module, function)
@@ -207,6 +211,12 @@ internal impl Optimizer
             changed = true
         }
 
+        // The paths that write to the source of a copy can be apart from the ones that read the copy now.
+        if level == .Full and changed and .forwardSlots(module, function)
+        {
+            changed = true
+        }
+
         if level == .Full and .rotateLoops(function)
         {
             changed = true
@@ -229,6 +239,11 @@ internal impl Optimizer
         }
 
         .graph.build(function)
+        if level == .Full and hasMemZero(function) and .zeros.run(function, ref .graph)
+        {
+            .graph.build(function)
+        }
+
         .copies.run(function, ref .graph)
         if level == .Full
         {
@@ -267,7 +282,7 @@ internal impl Optimizer
 
             discard .cfg.run(function)
             discard .slots.run(function)
-            .forwardSlots(function)
+            discard .forwardSlots(module, function)
             .numberValues(module, function)
         }
     }
@@ -299,23 +314,28 @@ internal impl Optimizer
     }
 
     // A copy can be read by another one.
-    mtd forwardSlots(function: *IrFunction)
+    mtd forwardSlots(module: *const IrModule, function: *IrFunction)->bool
     {
         const MaxRounds = 3
+        var changed = false
         for MaxRounds
         {
             .graph.forgetValues()
             if not hasSlotCopy(function)
             {
-                return
+                break
             }
 
             .graph.build(function)
-            if not .forwarder.run(function, ref .graph)
+            if not .forwarder.run(module, function, ref .graph)
             {
-                return
+                break
             }
+
+            changed = true
         }
+
+        return changed
     }
 
     mtd mergeConditions(module: *IrModule, function: *IrFunction)->bool

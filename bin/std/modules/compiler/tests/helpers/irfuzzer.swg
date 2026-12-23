@@ -258,7 +258,8 @@ impl IrFuzzer
         {
         case 0 to 5:
             let left = .pick(type)
-            .keep(b.binary(IntOps[.random(6)], type, left, .pick(type)))
+            let op   = type == .I64 and not .random(8) ? IrOp.MulHigh : IntOps[.random(6)]
+            .keep(b.binary(op, type, left, .pick(type)))
 
         case 6:
             let limit = b.constant(type, widthOf(type) * 8 - 1)
@@ -275,7 +276,9 @@ impl IrFuzzer
             .keep(b.binary(DivideOps[.random(4)], type, .pick(type), divisor))
 
         case 8:
-            .keep(b.unary(.random(2) ? .Neg : .Not, type, .pick(type)))
+            const Bits: [4] IrOp = [.CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes]
+            let isWord = type == .I32 or type == .I64
+            .keep(b.unary(isWord and .random(2) ? Bits[.random(4)] : .random(2) ? .Neg : .Not, type, .pick(type)))
 
         case 9, 10:
             let left = .pick(float)

@@ -14,7 +14,7 @@ using Swag, Core
         let levels = expect Ktx2Levels.parse(bytes[0 until index])
         Swag.require(levels.metadataSize <= bytes.count and levels.levelCount >= 1)
         let metadata = bytes[0 until levels.metadataSize]
-        let reader   = expect ImageReader.decode(name, bytes)
+        var reader   = expect ImageReader.decode(name, bytes)
         Swag.require(reader.info.frames.count == levels.levelCount)
 
         var previous = Swag.U64.Max

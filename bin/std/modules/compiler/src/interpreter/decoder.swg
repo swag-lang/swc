@@ -39,6 +39,7 @@ struct Decoder
     private
     {
         function:    maybe *const IrFunction
+        spilled:     IrFunction     // The function, when its vector values had to go in memory
         values:      Array!{ValueInfo}
         slotOffsets: Array!{u32}
         blockStarts: Array!{u32}
@@ -114,9 +115,9 @@ impl Decoder
     // Adds function `index`, whose code waits for its first call. Returns false when its frame is too large.
     mtd addFunction(index: u32)->bool
     {
-        let function = .sources[index]
-        .function = function
-        let frame = .placeSlots()
+        .select(index)
+        let function = unwrap .function
+        let frame    = .placeSlots()
         if frame > MaxFrameSize
         {
             return false
@@ -148,10 +149,10 @@ impl Decoder
     // Writes the code of function `index`.
     mtd decodeFunction(index: u32)
     {
-        let function = .sources[index]
+        .select(index)
+        let function = unwrap .function
         let first    = cast(u32, .code.count)
-        .function = function
-        .scratch  = cast(u32, function.values.count)
+        .scratch = cast(u32, function.values.count)
         discard .placeSlots()
         .inspectValues()
 
@@ -183,6 +184,19 @@ impl Decoder
 
 private impl Decoder
 {
+    // Makes function `index` the current one, with its vector values in memory.
+    mtd select(index: u32)
+    {
+        var function = .sources[index]
+        if hasVectorValues(function)
+        {
+            spillVectorValues(function, ref .spilled)
+            function = ref .spilled
+        }
+
+        .function = function
+    }
+
     // Returns the index of a function that the code names.
     mtd const placeOf(name: u32)->u32 => .places == null ? name : .places.find(name).value
 
@@ -636,6 +650,21 @@ private impl Decoder
                 .emitNarrow(d, type)
             }
 
+        case .MulHigh:
+            .emit(.MulHigh, d, inst.a, inst.b)
+
+        case .CountOnes:
+            .emit(.CountOnes, d, inst.a)
+
+        case .LeadingZeros:
+            .emit(type == .I32 ? .LeadingZeros32 : .LeadingZeros64, d, inst.a)
+
+        case .TrailingZeros:
+            .emit(type == .I32 ? .TrailingZeros32 : .TrailingZeros64, d, inst.a)
+
+        case .SwapBytes:
+            .emit(type == .I32 ? .SwapBytes32 : .SwapBytes64, d, inst.a)
+
         case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:
             .decodeCompare(inst)
 
@@ -697,6 +726,9 @@ private impl Decoder
         case .MemCopy:
             .emit(.MemCopy, 0, inst.a, inst.b)
             .emitSize(.Next, 0, inst.imm)
+
+        case .Packed:
+            unreachable
 
         case .Vector:
             .emit(.Vector, 0, inst.a, inst.b, cast(u8, type))

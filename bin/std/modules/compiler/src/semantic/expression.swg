@@ -194,7 +194,9 @@ func evaluatePlace(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 func evaluateValue(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 {
     var value = evaluate(body, node, expected)
-    if (value.kind == .Type or value.kind == .Generic) and expected != Native.Invalid and acceptsInfo(body.program, expected)
+    if (value.kind == .Type or value.kind == .Generic) and
+       expected != Native.Invalid and
+       acceptsInfo(body.program, expected)
     {
         value = valueOfType(body, value)
     }
@@ -2217,12 +2219,14 @@ private func typeOfLists(body: *Body, node: NodeId)->TypeId
         return Native.Invalid
     }
 
-    let types = ref body.program.types
+    let types  = ref body.program.types
     var lowLeft, lowRight: Operand
     let left   = elementOfLiteral(body, first, ref lowLeft)
     let right  = elementOfLiteral(body, second, ref lowRight)
     let isOpen = TypeTable.isLiteral(types.kindOf(left.type))
-    if not left.isValue() or not right.isValue() or isOpen == TypeTable.isLiteral(types.kindOf(right.type))
+    if not left.isValue() or
+       not right.isValue() or
+       isOpen == TypeTable.isLiteral(types.kindOf(right.type))
     {
         return Native.Invalid
     }
@@ -2259,6 +2263,8 @@ private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
     let mark     = body.defers.count
     let asked    = expected != 0 ? expected : typeForArm(body, thenNode, elseNode)
     var left     = proven(body, body.detach(evaluateGivenItem(body, thenNode, asked)))
+    let isOpen   = isBareArray(body, elseNode) or left.isError() or TypeTable.isLiteral(types.kindOf(left.type))
+    left         = settleArm(body, left, expected, thenNode, elseNode)
     let leftEnds = setAside(body, mark)
     let thenEnd  = builder.addBlock()
     builder.jump(thenEnd)
@@ -2267,10 +2273,8 @@ private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
     body.isConstant = wasConstant and not (known.isKnown() and known.bits != 0)
     builder.begin(onElse)
     applyFacts(body, tree.child(node, Slot.ConditionalExpr.Condition), false)
-    let isBare = tree.kindOf(elseNode) == .ArrayLiteral and tree.listOf(elseNode, 0).count != 0
-    let isOpen = left.isError() or isBare or TypeTable.isLiteral(types.kindOf(left.type))
-    let hint   = expected != 0 or isOpen ? expected : left.type
-    var right  = proven(body, body.detach(evaluateGivenItem(body, elseNode, hint)))
+    let hint  = expected != 0 or isOpen ? expected : left.type
+    var right = proven(body, body.detach(evaluateGivenItem(body, elseNode, hint)))
     body.isConstant = wasConstant
     mergeFacts(body, passed)
     mergeFacts(body, facts)
@@ -2295,11 +2299,11 @@ private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
     if isInteger and TypeTable.isInteger(types.kindOf(expected))
     {
         // Each literal takes the expected type by itself, or does not fit. One that is never chosen does
-        // not have to.
+        // not have to. One computed at run time is converted at the end of its own arm.
         let takesLeft  = not known.isKnown() or known.bits != 0
         let takesRight = not known.isKnown() or known.bits == 0
-        left  = takesLeft ? convert(body, left, expected, thenNode) : left
-        right = takesRight ? convert(body, right, expected, elseNode) : right
+        left  = takesLeft and left.kind == .Constant ? convert(body, left, expected, thenNode) : left
+        right = takesRight and right.kind == .Constant ? convert(body, right, expected, elseNode) : right
         left  = takesLeft ? left : right
         right = takesRight ? right : left
         if left.isError() or right.isError()
@@ -2331,9 +2335,11 @@ private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     // A choice between two values that are there is never null.
-    let present  = types.allowsNull(expected) ? types.withoutFlags(expected, .Maybe) : expected
-    let isWhole  = present != expected and accepts(body.program, left, present, {}) and accepts(body.program, right, present, {})
-    var type     = isWhole ? present : expected
+    let present = types.allowsNull(expected) ? types.withoutFlags(expected, .Maybe) : expected
+    let isWhole = present != expected and
+                  accepts(body.program, left, present, {}) and
+                  accepts(body.program, right, present, {})
+    var type = isWhole ? present : expected
     if expected == 0 or
        not accepts(body.program, left, expected, {}) or
        not accepts(body.program, right, expected, {})
@@ -2368,6 +2374,27 @@ private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
     var onLeft = takeTemporaries(body, mark)
     joinTemporaries(body, ref onRight, ref onLeft, rightEnd, after)
     return own(body, result)
+}
+
+private func isBareArray(body: *Body, node: NodeId)->bool
+{
+    let tree = body.tree()
+    return tree.kindOf(node) == .ArrayLiteral and tree.listOf(node, 0).count != 0
+}
+
+// Gives its type to the first arm of `?:` when it computes a number that still adapts, as `1 << count` does.
+//
+// The instructions that convert it belong to its arm, which ends before the other one starts.
+private func settleArm(body: *Body, value: Operand, expected: TypeId, node, other: NodeId)->Operand
+{
+    if value.type != Native.IntegerLiteral or value.kind == .Constant
+    {
+        return value
+    }
+
+    let type = expected != 0 ? expected : evaluateItemQuietly(body, other).type
+    let kind = body.kindOf(type)
+    return TypeTable.isInteger(kind) or TypeTable.isFloat(kind) ? convert(body, value, type, node) : settle(body, value, node)
 }
 
 // Returns the type that the other arm of `?:` gives to one that has none of its own, or zero.

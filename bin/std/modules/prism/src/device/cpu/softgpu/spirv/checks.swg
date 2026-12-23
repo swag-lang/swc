@@ -68,6 +68,16 @@ func explicitSize(mod: *const Module, type, context: u32)->u64
 
         return size
 
+    case .Vector:
+
+        // A column of a row-major matrix.
+        if (context & 0x8000_0000) != 0
+        {
+            return cast(u64, context & 0x7FFF_FFFF) * (info.count - 1) + info.elemBytes
+        }
+
+        return cast(u64, info.words) * Math.min(info.elemBytes, 4)
+
     default:
         return cast(u64, info.words) * Math.min(info.elemBytes, 4)
     }

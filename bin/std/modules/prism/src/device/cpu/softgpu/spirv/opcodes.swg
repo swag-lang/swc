@@ -389,6 +389,7 @@ enum SpvDeco: u32
     Binding          = 33
     DescriptorSet    = 34
     Offset           = 35
+    FPRoundingMode   = 39
     NonUniform       = 5300
 }
 

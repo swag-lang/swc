@@ -30,6 +30,10 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -V --target-env vulkan1.3 -S frag  subgroups.frag         -o subgroups-frag.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  subgroups-faults.comp  -o subgroups-faults.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  subgroups-refused.comp -o subgroups-refused.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  half.comp            -o half.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  half-storage.comp    -o half-storage.spv
+    glslangValidator -g -V --target-env vulkan1.3 -S comp  half-faults.comp     -o half-faults.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  row-major.comp       -o row-major.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
     glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
 
@@ -57,6 +61,14 @@ write. The expected words come from a reference with integers of any size.
 The `subgroups` fixtures cover every subgroup operation on whole and partial subgroups, in divergent
 control flow and in a quad with helpers, with a subgroup of 4 invocations.
 [Subgroup tests](../../cases/functional/softgpu/spirv.subgroups.swg)
+
+The `half` fixtures cover 16-bit floats: every operation on ties, subnormals and infinities, their
+layout in each kind of buffer, and what a checked module reports. The expected bits come from a
+reference with exact fractions.
+[16-bit float tests](../../cases/functional/softgpu/spirv.half.swg)
+
+`row-major.comp` reads and writes columns of row-major matrices through pointers.
+[Row-major tests](../../cases/functional/softgpu/spirv.rowmajor.swg)
 
 The `faults` fixtures run undefined operations, each alone and behind a guard. They keep their debug
 information, so a fault has its line. [Fault tests](../../cases/functional/softgpu/spirv.faults.swg)

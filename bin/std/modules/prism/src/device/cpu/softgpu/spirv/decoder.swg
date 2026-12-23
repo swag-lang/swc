@@ -191,6 +191,7 @@ struct Decoder
     firstLoop:   u32      // Position in `Module.loops` of the first loop of the function being emitted.
     loopSlots:   u32      // Counters of its loops.
     typed:       bool     // The module declares types of 8, 16 or 64 bits, see typed.swg.
+    widened:     bool     // The operands of the instruction being emitted moved to 32-bit words, see half.swg.
 }
 
 // The text of the last rejection. An error carries a view of its message, so a message that is
@@ -596,8 +597,13 @@ impl Decoder
         let info = .typeOf(type)
         switch info.kind
         {
-        case .Bool, .Int, .Float, .Vector:
+        case .Bool, .Int, .Float:
             return info.elemBytes >= 4
+
+        case .Vector:
+
+            // The components of a column of a row-major matrix are one stride apart.
+            return info.elemBytes >= 4 and not rowMajor
 
         case .Matrix:
             let column = .typeOf(info.elem)
@@ -653,14 +659,16 @@ impl Decoder
             .typed         = .typed or info.bits != 32
 
         case SpvOp.TypeFloat:
-            if .word(at, 2) != 32
+            if len > 3 or (.word(at, 2) != 16 and .word(at, 2) != 32)
             {
-                fail reject("unsupported SPIR-V float width (only 32-bit floats are executed)")
+                fail reject("unsupported SPIR-V float (only IEEE 754 floats of 16 and 32 bits are executed)")
             }
 
-            info.kind  = .Float
-            info.bits  = 32
-            info.words = 1
+            info.kind      = .Float
+            info.bits      = .word(at, 2)
+            info.words     = 1
+            info.elemBytes = info.bits / 8
+            .typed         = .typed or info.bits != 32
 
         case SpvOp.TypeVector:
             let elem = .ids[.word(at, 2)].type
@@ -975,7 +983,7 @@ impl Decoder
             case 61, 62, 63, 64, 65, 66, 67, 68, 6026:
                 .mod.tangled = true
 
-            case 2, 3, 4, 5, 6, 9, 10, 4429, 4430, 4436, 4472, 5283, 5345:
+            case 2, 3, 4, 5, 6, 10, 4429, 4430, 4436, 4472, 5283, 5345:
                 var message = String.from("unsupported SPIR-V capability ")
                 message += Format.toString("%", cap)
                 fail rejection(message)
@@ -1026,11 +1034,26 @@ impl Decoder
             {
                 switch .word(at, 2)
                 {
-                case 17:         entry.localSize = [.word(at, 3), .word(at, 4), .word(at, 5)]
-                case 7:          entry.originUpperLeft = true
-                case 9:          entry.earlyFragmentTests = true
-                case 12, 14, 15: entry.depthReplacing = true
-                default:         break
+                case 17:
+                    entry.localSize = [.word(at, 3), .word(at, 4), .word(at, 5)]
+
+                case 7:
+                    entry.originUpperLeft = true
+
+                case 9:
+                    entry.earlyFragmentTests = true
+
+                case 12, 14, 15:
+                    entry.depthReplacing = true
+
+                case 4460, 4463:
+                    if .word(at, 3) != 32
+                    {
+                        fail reject("unsupported float control (16 and 64-bit floats keep subnormals and round to nearest even)")
+                    }
+
+                default:
+                    break
                 }
             }
 
@@ -1508,7 +1531,7 @@ impl Decoder
         var constOff   = 0_u32
         var mStride    = base.mStride
         var mRow       = base.mRow
-        var rowPending = false
+        var rowPending = base.mRow and .typeOf(cur).kind == .Vector
         var dyn: Array!{u32}
         let dst        = .slotOf(resId)
 
@@ -1630,7 +1653,7 @@ impl Decoder
 
         let res = ref .ids[resId]
         res.mStride = mStride
-        res.mRow    = mRow
+        res.mRow    = mRow and not isComponent(.typeOf(cur).kind)
         if isStatic and dyn.count == 0
         {
             res.ptrStatic               = true

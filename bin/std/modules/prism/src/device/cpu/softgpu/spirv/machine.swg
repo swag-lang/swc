@@ -409,7 +409,11 @@ func loadExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u6
         let bytes = cast(u64, info.words) * Math.min(info.elemBytes, 4)
         if offset + bytes <= size
         {
-            if info.elemBytes < 4
+            if (context & 0x8000_0000) != 0 and info.kind == .Vector
+            {
+                loadRowMajorColumn(mod, info.elem, context & 0x7FFF_FFFF, base, size, offset, dst, info.count)
+            }
+            else if info.elemBytes < 4
             {
                 loadComponents(dst, base + offset, info.words, info.elemBytes)
             }
@@ -429,11 +433,7 @@ func loadExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u6
             {
                 if info.elemBytes != 4
                 {
-                    for r in column.count
-                    {
-                        loadExplicit(mod, column.elem, 0, base, size, offset + r * stride + c * info.elemBytes, dst + c * column.words + r * column.words / column.count)
-                    }
-
+                    loadRowMajorColumn(mod, column.elem, stride, base, size, offset + c * info.elemBytes, dst + c * column.words, column.count)
                     continue
                 }
 
@@ -485,7 +485,11 @@ func storeExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u
         let bytes = cast(u64, info.words) * Math.min(info.elemBytes, 4)
         if offset + bytes <= size
         {
-            if info.elemBytes < 4
+            if (context & 0x8000_0000) != 0 and info.kind == .Vector
+            {
+                storeRowMajorColumn(mod, info.elem, context & 0x7FFF_FFFF, base, size, offset, src, info.count)
+            }
+            else if info.elemBytes < 4
             {
                 storeComponents(base + offset, src, info.words, info.elemBytes)
             }
@@ -504,11 +508,7 @@ func storeExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u
             {
                 if info.elemBytes != 4
                 {
-                    for r in column.count
-                    {
-                        storeExplicit(mod, column.elem, 0, base, size, offset + r * stride + c * info.elemBytes, src + c * column.words + r * column.words / column.count)
-                    }
-
+                    storeRowMajorColumn(mod, column.elem, stride, base, size, offset + c * info.elemBytes, src + c * column.words, column.count)
                     continue
                 }
 

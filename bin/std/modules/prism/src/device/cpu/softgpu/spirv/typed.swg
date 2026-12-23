@@ -21,6 +21,7 @@ enum TypedFamily: u32
     InsertWide      // `[d, v, c, index, n]`: a component of 64 bits.
     LoopCount       // `[slot, loops]`: counts an iteration, and clears the counters of the loops inside.
     LoopReset       // `[slot, loops]`: clears the counters of the loops of a function.
+    HalfFma         // `[d, a, b, c, lanes]`, see half.swg.
 }
 
 // Position of the first operand of an `Ins.Typed` instruction, after its family.
@@ -112,6 +113,27 @@ func storeComponents(dst: [*] u8, src: [*] const u32, count, bytes: u32)
     }
 }
 
+// Reads a column of a row-major matrix, whose components are `stride` bytes apart.
+func loadRowMajorColumn(mod: *const Module, type, stride: u32, base: [*] u8, size: u64, offset: u32, dst: [*] u32, count: u32)
+{
+    for r in count
+    {
+        loadExplicit(mod, type, 0, base, size, offset + r * stride, dst + r * mod.types[type].words)
+    }
+}
+
+// Writes a column of a row-major matrix, whose components are `stride` bytes apart.
+func storeRowMajorColumn(mod: *const Module, type, stride: u32, base: [*] u8, size: u64, offset: u32, src: [*] u32, count: u32)
+{
+    for r in count
+    {
+        storeExplicit(mod, type, 0, base, size, offset + r * stride, src + r * mod.types[type].words)
+    }
+}
+
+// Returns whether a type is a single component.
+func isComponent(kind: TypeKind)->bool => kind == .Bool or kind == .Int or kind == .Float
+
 impl Decoder
 {
     // Returns the type of the components of a type, `None` when it is not a scalar, a vector or a matrix.
@@ -123,7 +145,7 @@ impl Decoder
         case .Bool:  return .Bool
         case .Int:   return integerKind(info.bits, info.signed)
         case .Vector, .Matrix: return .scalarKind(info.elem)
-        case .Float: return .F32
+        case .Float: return info.bits == 16 ? .F16 : .F32
         default:     return .None
         }
     }
@@ -217,7 +239,7 @@ impl Decoder
     // returns whether it did. What does not depend on the width is left to the common path.
     mtd emitTypedInstruction(at, len: u32, opcode: SpvOp)->bool fail
     {
-        if not .typed or len < 2
+        if not .typed or .widened or len < 2
         {
             return false
         }
@@ -266,9 +288,9 @@ impl Decoder
         case SpvOp.Bitcast:
             return .emitRepack(.word(at, 2), .word(at, 3))
 
-        case SpvOp.UConvert, SpvOp.SConvert, SpvOp.ConvertSToF,
-             SpvOp.ConvertUToF, SpvOp.ConvertFToS, SpvOp.ConvertFToU:
-            return .emitTypedConversion(at, opcode)
+        case SpvOp.UConvert, SpvOp.SConvert, SpvOp.ConvertSToF, SpvOp.ConvertUToF,
+             SpvOp.ConvertFToS, SpvOp.ConvertFToU, SpvOp.FConvert:
+            return try .emitTypedConversion(at, opcode)
 
         case SpvOp.AtomicStore:
             return try .checkAtomicWidth(.word(at, 4), opcode)
@@ -312,6 +334,12 @@ impl Decoder
             return true
         }
 
+        if kind == .F16
+        {
+            try .emitHalf(at, len, opcode)
+            return true
+        }
+
         // The amount of a shift has its own width.
         let shift = opcode == SpvOp.ShiftLeftLogical or
                     opcode == SpvOp.ShiftRightLogical or
@@ -343,7 +371,7 @@ impl Decoder
     }
 
     // Emits a conversion between components of different kinds, when one of them is not 32-bit wide.
-    mtd emitTypedConversion(at: u32, opcode: SpvOp)->bool
+    mtd emitTypedConversion(at: u32, opcode: SpvOp)->bool fail
     {
         let res    = .word(at, 2)
         let src    = .word(at, 3)
@@ -352,6 +380,11 @@ impl Decoder
         if scalarBits(source) >= 32 and scalarBits(target) >= 32
         {
             return false
+        }
+
+        if .decoValue(res, .FPRoundingMode) != 0
+        {
+            fail reject("unsupported rounding mode of a conversion (only to nearest even is executed)")
         }
 
         .emitConvert(source, target, .slotOf(res), .slotOf(src), .componentsOf(res))
@@ -409,6 +442,12 @@ impl Decoder
         if isIntegerKind(kind) and scalarBits(kind) != 32
         {
             try .emitIntegerFunction(at, kind)
+            return true
+        }
+
+        if kind == .F16
+        {
+            try .emitHalf(at, len, .ExtInst)
             return true
         }
 
@@ -496,6 +535,9 @@ func execTyped(mem: [*] u32, rec: [*] u32)
     case TypedFamily.LoopReset:
         Memory.clear(mem + args[0], args[1] * 4)
 
+    case TypedFamily.HalfFma:
+        execHalfFma(mem, args)
+
     default:
         break
     }
@@ -543,6 +585,12 @@ impl Machine
             for i in args[4] * 2
             {
                 unset[args[0] + i] = unset[index] != 0 ? NoValue : (mem[index] == i / 2 ? unset[args[2] + (i & 1)] : unset[args[1] + i])
+            }
+
+        case TypedFamily.HalfFma:
+            for i in args[4]
+            {
+                unset[args[0] + i] = spread(unset[args[1] + i] | unset[args[2] + i] | unset[args[3] + i])
             }
 
         default:

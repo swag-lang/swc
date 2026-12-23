@@ -100,3 +100,18 @@ math operations use `Core.Math`. The module design lives in
 - Done when: the mixed-depth cases select the expected
   surface and the fully clamped test cases still match.
 - Related: std.softgpu.005
+
+### std.softgpu.012 — Report undefined behavior in shaders
+
+- Evidence: the interpreter gives every undefined operation a quiet, repeatable result: a
+  division by zero gives 0 and unset variables start at zero. Such a shader passes here and can
+  misbehave on a GPU. Comparing the GLSL compiler with its reference met several: indices
+  outside constant arrays, unset variables, and divisions moved above the test guarding them.
+- Next: add a checked mode that reports the operation, the shader line when `OpLine` gives it,
+  and the invocation: dynamic indices out of bounds, integer division by zero, shifts by the
+  width or more, math functions outside their domain, implicit derivatives a quad does not
+  fully reach, and results that change with the contents of unset variables. Turn it on in
+  Prism's tests, where a report fails the test, and keep the unchecked path at its speed.
+- Done when: each kind has a test that is reported and a guarded one that is not, the renderer's
+  own shaders run without a report, and the unchecked benchmark is unchanged.
+- Related: std.softgpu.002, std.softgpu.006

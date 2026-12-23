@@ -191,7 +191,7 @@ func requireAiffStorage(compression: string, bits: u16, encoding: SoundFileEncod
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
+    let voice = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
     discard expect voice.seekSampleFrame(1)
     let decoded = expect voice.readBuffer()

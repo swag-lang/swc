@@ -2,7 +2,7 @@
 
 using Core
 
-struct TestValue
+struct LinkedValue
 {
     offset:   u64
     size:     u64
@@ -14,25 +14,21 @@ struct TestValue
 // Writes a program that follows the addresses of some of its values, and leaves the others alone.
 //
 // The functions before `main` return their own number.
-func buildValues(seed: u64, values: *Array!{TestValue})->IrModule
+func buildLinkedValues(seed: u64, values: *Array!{LinkedValue})->IrModule
 {
     var dice = IrDice{seed}
     var module: IrModule
     module.data.resize(16)
-    module.values.add(0)
+    module.variables.add(IrVariable{0, 16, 16, true})
     for 2 + dice.below(24)
     {
         let isLarge = dice.chance(30)
         let size    = isLarge ? 64_u64 + dice.below(200) : 24_u64 + dice.below(40)
-        let offset  = isLarge ? Memory.align(module.data.count + 1, 64) : Memory.align(module.data.count, dice.chance(50) ? 8 : 16)
-        module.data.resize(offset + size + (isLarge ? 1 : 0))
-        module.values.add(offset)
-        values.add(TestValue{offset, size, NoValue, NoValue, NoValue})
-        if isLarge
-        {
-            module.variables.add(IrVariable{offset, size + 1})
-        }
-
+        let align   = isLarge ? 64_u32 : dice.chance(50) ? 8 : 16
+        let offset  = Memory.align(module.data.count, align)
+        module.data.resize(offset + size + 1)
+        module.variables.add(IrVariable{offset, size + 1, align, dice.chance(50)})
+        values.add(LinkedValue{offset, size, NoValue, NoValue, NoValue})
         if size > 32
         {
             module.data[offset + 32] = cast(u8, 1 + dice.below(255))
@@ -128,31 +124,31 @@ func buildValues(seed: u64, values: *Array!{TestValue})->IrModule
 #test
 {
     // What a program computes does not depend on what it never reaches.
-    var removed: u64
+    var before, after: u64
     for seed in 60
     {
-        var values: Array!{TestValue}
-        let source = buildValues(seed, ref values)
+        var values: Array!{LinkedValue}
+        let source = buildLinkedValues(seed, ref values)
         let main   = cast(u32, source.functions.count - 1)
         let wanted = compileVariant(ref source, 0).call(main, 0, 0, 0, 0)
-        for movesData in [false, true]
+        for dropsData in [false, true]
         {
             var module = source
-            let moved  = removeUnusedFunctions(ref module, [main], movesData)
+            let moved  = removeUnusedFunctions(ref module, [main], dropsData)
             Swag.require(verifyModule(ref module).isValid())
-            Swag.require(module.values.isEmpty())
-            Swag.require(movesData or module.data.count == source.data.count)
-            Swag.require(module.data.count <= source.data.count)
+            Swag.require(module.data.count == source.data.count)
+            Swag.require(dropsData or module.variables.count == source.variables.count)
             Swag.require(compileVariant(ref module, 0).call(moved[main], 0, 0, 0, 0) == wanted, Format.toString("seed %", seed).toString())
-            removed += source.data.count - module.data.count
-
-            moveZeros(ref module)
+            discard placeData(ref module)
+            before += source.data.count
+            after  += module.data.count
+            Swag.require(verifyModule(ref module).isValid())
             optimizeModule(ref module)
             Swag.require(compileVariant(ref module, 0).call(moved[main], 0, 0, 0, 0) == wanted, Format.toString("seed %", seed).toString())
         }
     }
 
-    Swag.require(removed > 10_000)
+    Swag.require(after + 10_000 < before)
 }
 
 #test
@@ -160,7 +156,12 @@ func buildValues(seed: u64, values: *Array!{TestValue})->IrModule
     // Only what the kept functions reach stays, with the functions that its values name.
     var module: IrModule
     module.data.resize(16 + 5 * 64)
-    module.values.add([0, 16, 80, 144, 208, 272])
+    module.variables.add(IrVariable{0, 16, 16, true})
+    for i in 5_u64
+    {
+        module.variables.add(IrVariable{16 + i * 64, 64, 8, true})
+    }
+
     for i in 2
     {
         var leaf = IrWriter.start(ref module, i ? "used" : "unused", .I64)
@@ -176,9 +177,10 @@ func buildValues(seed: u64, values: *Array!{TestValue})->IrModule
     module.data[216 + 8] = 7
     var b = IrWriter.start(ref module, "main", .I64)
     b.ret(b.op(.Load, .I64, b.op(.Load, .I64, b.op(.GlobalAddress, .I64, imm: 80)), imm: 16))
-    let moved = removeUnusedFunctions(ref module, [2], movesData: true)
+    let moved = removeUnusedFunctions(ref module, [2], dropsData: true)
     Swag.require(moved.toSlice() == [NoValue, 0, 1])
     Swag.require(module.relocations.count == 2)
-    Swag.require(module.data.count == 16 + 2 * 64)
+    discard placeData(ref module)
+    Swag.require(module.data.count == 128)
     Swag.require(runOnce(ref module, 1, []).value == 7)
 }

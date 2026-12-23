@@ -650,7 +650,7 @@ func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f
         result = Swag.ceil(x)
 
     case .Round:
-        result = Swag.round(x)
+        result = roundAway(x)
 
     case .Trunc:
         result = Swag.trunc(x)
@@ -830,10 +830,8 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return Operand.value(type, builder.compute(.AddF, machine, product, registers[2], imm: RoundedFloat))
     }
 
-    let call   = kind == .Floor ? RuntimeCall.Floor : kind == .Ceil ? RuntimeCall.Ceil : kind == .Round ? RuntimeCall.Round : RuntimeCall.Trunc
-    let source = machine == .F64 ? registers[0] : builder.compute(.FloatToFloat, .F64, registers[0])
-    let result = callRuntime(body, call, .F64, [.F64], [source])
-    return Operand.value(type, machine == .F64 ? result : builder.compute(.FloatToFloat, .F32, result))
+    let op: IrOp = kind == .Floor ? .FloorF : kind == .Ceil ? .CeilF : kind == .Round ? .RoundF : .TruncF
+    return Operand.value(type, builder.compute(op, machine, registers[0]))
 }
 
 // Computes an operation on the bits of a constant of `width` bits.

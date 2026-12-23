@@ -299,4 +299,6 @@ internal impl IPictureDecoder for Stream
     }
 
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail { try decodeThroughPlanes(me, source, target) }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail { try decodeWidened(me, source, target) }
 }

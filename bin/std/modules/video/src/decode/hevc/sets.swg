@@ -263,7 +263,9 @@ struct Sps
 
     temporalMvpEnabled:      bool
     strongIntraSmoothing:    bool
+    hasVideoSignal:          bool     // The full-range flag is explicitly present.
     fullRange:               bool
+    chromaLocation:          ChromaLocation
     transferCharacteristics: u8  = 2     // H.273 transfer_characteristics; 2 means unspecified.
     colourPrimaries:         u8  = 2     // H.273 colour_primaries; 2 means unspecified.
     matrixCoefficients:      u8  = 2     // H.273 matrix_coefficients; 2 means unspecified.
@@ -1142,7 +1144,8 @@ func readVuiParameters(reader: *BitReader, maxSubLayersMinus1: u32, sps: *Sps) f
     if reader.bit()
     {
         discard reader.read(3)
-        sps.fullRange = reader.bit() != 0
+        sps.hasVideoSignal = true
+        sps.fullRange      = reader.bit() != 0
         if reader.bit()
         {
             sps.colourPrimaries         = cast(u8, reader.read(8))
@@ -1153,7 +1156,7 @@ func readVuiParameters(reader: *BitReader, maxSubLayersMinus1: u32, sps: *Sps) f
 
     if reader.bit()
     {
-        discard reader.ue()
+        sps.chromaLocation = chromaLocationOf(reader.ue())
         discard reader.ue()
     }
 

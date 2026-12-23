@@ -660,19 +660,9 @@ private func findOptimized(program: *const Program, known: *const OptimizedFunct
 private func bindHosts(program: *Program, image: *const Image, interpreter: *Interpreter, memory: *CompilerMemory)
 {
     markInterpreter(program, interpreter)
-    if not image.hasHosts
+    if image.hasHosts
     {
-        return
-    }
-
-    bindContext(program, interpreter, memory)
-    for i in program.module.hosts.count
-    {
-        let call = runtimeCallOf(program, cast(u32, i))
-        if call >= cast(u8, RuntimeCall.Floor) and call != Swag.U8.Max
-        {
-            interpreter.bindHost(cast(u32, i), func|call|(request) => runMath(request, call))
-        }
+        bindContext(program, interpreter, memory)
     }
 }
 
@@ -1020,30 +1010,6 @@ private func fillData(program: *Program, image: *Image, running: *Interpreter, t
     }
 }
 
-// Returns the number of the compiler function a host stands for, or `U8.Max`.
-private func runtimeCallOf(program: *const Program, host: u32)->u8
-{
-    for call in RuntimeCall where program.runtimeHosts[call] == host + 1
-    {
-        return cast(u8, call)
-    }
-
-    return Swag.U8.Max
-}
-
-private func runMath(request: *InterpreterHostCall, call: u8)
-{
-    const Kinds: [?] IntrinsicKind = [.Floor, .Ceil, .Round, .Trunc]
-    var values: Array!{Operand}
-    for bits in request.arguments
-    {
-        values.add(Operand.constant(Native.F64, bits))
-    }
-
-    let kind = Kinds[call - cast(u8, RuntimeCall.Floor)]
-    request.result = cast #bit (u64, foldMath(kind, values.toSlice(), false))
-}
-
 // Reports why an evaluation did not end by itself.
 private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->Operand
 {
@@ -1246,7 +1212,7 @@ impl ResultReader
 
             .room -= size
             .run.touch(address - #wrap .start, size)
-            let place = .program.addData(Math.max(size, 1), Math.max(cast(u64, types.get(type).align), 1))
+            let place = .program.addData(Math.max(size, 1), Math.max(cast(u64, types.get(type).align), 1), isVariable: true)
             if not .read(type, address, place)
             {
                 return false
@@ -1340,7 +1306,7 @@ impl ResultReader
                 }
                 else
                 {
-                    place = .program.addData(count * size, .program.types.get(element).align)
+                    place = .program.addData(count * size, .program.types.get(element).align, isVariable: true)
                     for i in count
                     {
                         if not .read(element, address + i * size, place + i * size)

@@ -248,6 +248,7 @@ impl IrFuzzer
         const IntOps:    [6] IrOp = [.Add, .Sub, .Mul, .And, .Or, .Xor]
         const ShiftOps:  [3] IrOp = [.Shl, .ShrS, .ShrU]
         const DivideOps: [4] IrOp = [.DivS, .DivU, .RemS, .RemU]
+        const UnaryOps:  [6] IrOp = [.NegF, .SqrtF, .FloorF, .CeilF, .TruncF, .RoundF]
         const FloatOps:  [4] IrOp = [.AddF, .SubF, .MulF, .DivF]
 
         let b     = ref .builder
@@ -290,7 +291,7 @@ impl IrFuzzer
             .keep(b.emit(.MulAddF, float, float, left, right, .pick(float)))
 
         case 11:
-            .keep(b.unary(.random(3) ? .NegF : .SqrtF, float, .pick(float)))
+            .keep(b.unary(UnaryOps[.random(6)], float, .pick(float)))
 
         case 12:
             let kind = FuzzTypes[.random(6)]

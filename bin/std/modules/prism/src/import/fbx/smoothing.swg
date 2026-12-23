@@ -2,13 +2,6 @@
 
 using Core, Core.Math
 
-// The normals of the polygons that smoothing groups link around one control point.
-private struct MaskSum
-{
-    mask: u32
-    sum:  Vector3
-}
-
 // An edge polygons blend their normals across: a corner of the first polygon at each of its ends.
 private struct SmoothEdge
 {
@@ -99,30 +92,7 @@ private impl Smoother
             fail invalidError("FBX smoothing groups cover % polygons of %", masks.count, source.polygons.count)
         }
 
-        // List the corners of each control point with a counting sort.
-        var starts:      Array!{u32}
-        var next:        Array!{u32}
-        var order:       Array!{u32}
         var cornerMasks: Array!{u32}
-        starts.resize(source.points.count + 1)
-        for point in source.corners
-        {
-            starts[point + 1] += 1
-        }
-
-        for index in source.points.count
-        {
-            starts[index + 1] += starts[index]
-        }
-
-        next.add(starts.toSlice())
-        order.resize(source.corners.count)
-        for point, corner in source.corners
-        {
-            order[next[point]] = cast(u32, corner)
-            next[point]        += 1
-        }
-
         cornerMasks.reserve(source.corners.count)
         for polygon, index in source.polygons
         {
@@ -132,41 +102,7 @@ private impl Smoother
             }
         }
 
-        var result: #returntype
-        var groups: Array!{MaskSum}
-        result.resize(source.corners.count)
-        for point in source.points.count
-        {
-            groups.clear()
-            for slot in starts[point] until starts[point + 1]
-            {
-                // The masks of the groups never meet, so there are at most 32 of them.
-                let corner = order[slot]
-                var linked = MaskSum{cornerMasks[corner], .shares[corner]}
-                for index in reversed(groups.count) where groups[index].mask & linked.mask
-                {
-                    linked.mask |= groups[index].mask
-                    linked.sum  += groups[index].sum
-                    groups.removeAt(index)
-                }
-
-                if linked.mask
-                {
-                    groups.add(linked)
-                }
-            }
-
-            for slot in starts[point] until starts[point + 1]
-            {
-                let corner = order[slot]
-                for group in groups where group.mask & cornerMasks[corner]
-                {
-                    result[corner] = group.sum
-                }
-            }
-        }
-
-        return result
+        return groupedNormals(source.corners.toSlice(), .shares.toSlice(), cornerMasks.toSlice(), source.points.count)
     }
 
     // Blends the polygons around each control point that smooth edges link to each other. An edge

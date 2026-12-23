@@ -114,10 +114,6 @@ enum RuntimeCall: u8
     PrintFloat        // A 64-bit float
     PrintBool         // `true` or `false`
     PrintAddress      // An address
-    Floor             // Largest whole number that is not above
-    Ceil              // Smallest whole number that is not below
-    Round             // Nearest whole number, away from zero when there are two
-    Trunc             // Whole part
 }
 
 // The limits of the numeric types and what the compiler words need, which every program finds in the
@@ -518,7 +514,6 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         }
     }
 
-    program.module.values = #move program.dataMap.starts
     result.testGuard      = program.testGuard
     result.module         = #move program.module
     return result

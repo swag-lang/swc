@@ -320,6 +320,7 @@ impl Program
 
         // Offset zero is never used, so that no constant has the address of the module data.
         .module.data.resize(16)
+        .module.variables.add(IrVariable{0, 16, 16, true})
         .dataMap.starts.add(0)
     }
 
@@ -795,26 +796,20 @@ impl Program
     // --------------------------------------------------------------------------------------------
     // Module data
 
-    // Reserves zeroed bytes in the module data.
+    // Reserves zeroed bytes in the module data, for a constant unless `isVariable` is set.
     //
     // A value of at least one cache line starts on one, as `swc` guarantees for the globals. It can move,
-    // so the bytes around it belong to no other: the address of an end stays apart from a start.
-    mtd addData(size: u64, align: u64)->u64
+    // so the byte after it belongs to no other: the address of an end stays apart from a start.
+    mtd addData(size: u64, align: u64, isVariable = false)->u64
     {
         const CacheLine = 64_u64
-        if size < CacheLine
-        {
-            let offset = Memory.align(.module.data.count, cast(u32, align))
-            .module.data.resize(offset + size)
-            .dataMap.starts.add(offset)
-            return offset
-        }
-
-        let start = Memory.align(.module.data.count + 1, cast(u32, Math.max(align, CacheLine)))
-        .module.data.resize(start + size + 1)
-        .module.variables.add(IrVariable{start, size + 1})
-        .dataMap.starts.add(start)
-        return start
+        let wanted = cast(u32, size < CacheLine ? Math.max(align, 1) : Math.max(align, CacheLine))
+        let offset = Memory.align(.module.data.count, wanted)
+        .module.data.resize(offset + size + 1)
+        .module.variables.add(IrVariable{offset, size + 1, wanted, not isVariable})
+        .module.dataAlign = Math.max(.module.dataAlign, wanted)
+        .dataMap.starts.add(offset)
+        return offset
     }
 
     // Writes the low `size` bytes of `bits` in zeroed data. A null string or slice is longer than them.

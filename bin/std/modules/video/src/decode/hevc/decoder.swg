@@ -107,9 +107,10 @@ struct Decoder
     activePps:     maybe *const Pps
     spsBytes:      [16] Array!{u8}     // The definition behind each sequence set, without its unit header.
     ppsBytes:      [64] Array!{u8}
-    setsRevision:  u64            // Counts the definitions read, so that a lane knows when another one has newer sets.
-    setsUncertain: bool           // A seek left the lanes with the sets of different places.
-    waitingSets:   Array!{u8}     // Set units received while a picture is open, each after its 32-bit size.
+    setsRevision:  u64                   // Counts the definitions read, so that a lane knows when another one has newer sets.
+    setsUncertain: bool                  // A seek left the lanes with the sets of different places.
+    messages:      ColorMessageState     // What the stream says about its colours outside its sequence sets.
+    waitingSets:   Array!{u8}            // Set units received while a picture is open, each after its 32-bit size.
 
     dpb:            [MaxDpbFrames] Frame
     current:        maybe *Frame
@@ -236,6 +237,7 @@ impl Decoder
         }
 
         .waitingSets.clear()
+        .messages.restart()
         .setsUncertain = true
         .current       = null
         .activeSps     = null
@@ -264,6 +266,7 @@ impl Decoder
         .firstPicture   = previous.firstPicture
         .noRaslOutput   = previous.noRaslOutput
         .raslSuppressed = previous.raslSuppressed
+        .messages.inherit(ref previous.messages)
     }
 
     // Takes over the parameter sets that the preceding picture found in band.

@@ -1345,9 +1345,10 @@ private impl Panel
         }
 
         // One row per track: its name, then what it is in mono. An undetermined language says nothing.
-        if audio
+        let silent = .unheardTracks()
+        if audio or not silent.isEmpty()
         {
-            data.add(.Audio, Format.toString("%", audio), group: true)
+            data.add(.Audio, Format.toString("%", audio + silent.count), group: true)
         }
 
         for index in audio
@@ -1374,6 +1375,21 @@ private impl Panel
             measures.add(Format.toString("% Hz", track.sampleRateHz()))
             measures.add(channelsText(cast(u32, track.numChannels())))
             data.addTrack(index + 1, name, joinMeasures(measures.toSlice()))
+        }
+
+        // A track that cannot be heard says why.
+        for index, at in silent
+        {
+            let track    = unwrap .video.track(index)
+            let number   = audio + at + 1
+            let language = knownLanguage(track.language)
+            var name     = String.from(track.title)
+            if name.isEmpty()
+            {
+                name = language.isEmpty() ? trackText(number) : language
+            }
+
+            data.addTrack(number, name, joinMeasures([String.from(track.codecId), String.from(obstacleText(track.obstacle))]))
         }
 
         // The tracks the film carries come first, then the files attached beside it, numbered on
@@ -1422,6 +1438,22 @@ private impl Panel
 
         .information = #move data
         .services.informationChanged(me)
+    }
+
+    // Returns the places, in the list of the container, of the sound tracks that cannot be heard.
+    mtd unheardTracks()->Array!{u32}
+    {
+        var result: #returntype
+        for index in .video.trackCount()
+        {
+            let track = unwrap .video.track(index)
+            if track.kind == .Sound and not track.isPlayable
+            {
+                result.add(index)
+            }
+        }
+
+        return result
     }
 
     // Rebuilds the footer in the active language and reports it: the facts of the film, then what

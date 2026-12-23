@@ -344,6 +344,14 @@ private impl CallEvaluator
             {
                 multiplies = multiplies or (inst.op == .MulF and not isRounded(inst))
                 adds       = adds or ((inst.op == .AddF or inst.op == .SubF) and not isRounded(inst))
+                if inst.op == .Vector or inst.op == .Packed
+                {
+                    let lane     = inst.op == .Vector ? inst.type : packedLane(inst.detail)
+                    let isExact  = canRoundLanes(inst.detail, lane) and selectorOf(inst.detail) != RoundedLanes
+                    let isScaled = vectorOpOf(inst.detail) == .Mul
+                    multiplies = multiplies or (isExact and isScaled)
+                    adds       = adds or (isExact and not isScaled)
+                }
             }
 
             .contracts[index] = multiplies and adds and not function.isStrictFloat ? Answer.Yes : Answer.No

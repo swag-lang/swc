@@ -20,6 +20,21 @@ express keeps its order: [[Audio.SoundFile.hasUnmappedLayout]] reports it, and t
 Converting a Float64 WAVE sample to PCM16 scales it by 32,768, truncates toward zero,
 and saturates to the signed 16-bit range. NaN samples produce silence.
 
+[[Audio.SoundFile.decodeFloat32]] keeps the precision of the source instead. Integer samples of up to 24 bits are
+exact, floating-point ones keep their value, and a lossy codec gives the samples it computes, before they are cut to
+16 bits and saturate. [[Audio.SoundFile.preciseEncoding]] tells which of the two outputs a sound needs, and voices
+play it in that one. PCM16 is enough for a sound of 16 bits, and faster to decode when the sound is long.
+
+```swag
+let master = try Audio.SoundFile.load("assets/master.flac", preloadData: false)
+if master.preciseEncoding() == .Float32
+{
+    var second: Array!{f32}
+    second.resize(cast(u64, master.sampleRateHz()) * master.numChannels())
+    try master.decodeFloat32(0, second.toSlice())
+}
+```
+
 ```swag
 let music = try Audio.SoundFile.load("assets/music.wav", preloadData: false)
 let voice = try Audio.Voice.create(ref music)
@@ -35,7 +50,7 @@ Streaming voices also keep the source path and open the file on demand.
 Container modules can create indexed packet streams with
 [[Audio.SoundFile.openPacketStream]]. AC-3 supports one
 to six channels; AAC-LC, E-AC-3, DTS and Vorbis support up to eight and Opus one or two. All of them decode to interleaved
-16-bit PCM in the module's native Swag codecs. `leadingTrimFrames` removes codec priming from the public timeline, so frame
+PCM16 or Float32 in the module's native Swag codecs. `leadingTrimFrames` removes codec priming from the public timeline, so frame
 zero and a seek to frame zero begin at the first audible sample.
 
 [[Audio.SoundFile.readPayload]] reads an owned, bounded range without changing a

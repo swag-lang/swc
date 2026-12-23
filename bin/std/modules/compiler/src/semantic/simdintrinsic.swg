@@ -206,7 +206,8 @@ func lowerNumberVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         result = code.run(.Trunc, type, a)
 
     case .MulAdd:
-        result = code.run(.Add, type, code.run(.Mul, type, a, body.addressOf(values[1])), body.addressOf(values[2]))
+        let product = code.run(.Mul, type, a, body.addressOf(values[1]), RoundedLanes)
+        result = code.run(.Add, type, product, body.addressOf(values[2]), RoundedLanes)
 
     case .FusedMulAdd:
         result = code.copy(a)
@@ -316,7 +317,10 @@ private func lowerSplat(body: *Body, node, valueNode: NodeId, isWide: bool)->Ope
 
     body.locate(node)
     let shape = vectorOf(body, type, (isWide ? 256 : 128) / bitWidth(kind))
-    return vectorAt(shape.type, splat(body, shape, lane))
+    let filled = splat(body, shape, lane)
+
+    // The lanes of a constant are in the module data, which a variable must not take as its own storage.
+    return lane.kind == .Constant ? Operand.place(shape.type, filled, flags: .Let | .Temporary) : vectorAt(shape.type, filled)
 }
 
 private func lowerGather(body: *Body, node: NodeId, list: [..] const u32)->Operand

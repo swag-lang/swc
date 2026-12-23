@@ -488,7 +488,7 @@ internal impl Eac3Decoder
     }
 
     // Decodes one frame. `destination` holds the frames that its header states, in WAVE channel order.
-    mtd decode(packet: [..] const u8, destination: [*] s16) fail
+    mtd decode!{T}(packet: [..] const u8, destination: [*] T) fail
     {
         var header = BitReader.create(packet.buffer, packet.count)
         let bsi    = try parseEac3Bsi(ref header)
@@ -1029,7 +1029,7 @@ internal impl Eac3Decoder
 
     mtd sourceChannel(destination: u32, bsi: *const Eac3Bsi)->u32 => dolbySourceChannel(destination, bsi.acmod, bsi.nfchans, bsi.lfeon)
 
-    mtd decodeFrame(parsed: BitReader, bsi: Eac3Bsi, destination: [*] s16) fail
+    mtd decodeFrame!{T}(parsed: BitReader, bsi: Eac3Bsi, destination: [*] T) fail
     {
         var reader = parsed
 
@@ -1189,9 +1189,9 @@ internal impl Eac3Decoder
             {
                 switch .channels
                 {
-                case 3: .surroundImdct.processMapped!{3}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
-                case 4: .surroundImdct.processMapped!{4}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
-                case 5: .surroundImdct.processMapped!{5}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
+                case 3: .surroundImdct.processMapped!{3, T}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
+                case 4: .surroundImdct.processMapped!{4, T}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
+                case 5: .surroundImdct.processMapped!{5, T}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
                 }
 
                 continue

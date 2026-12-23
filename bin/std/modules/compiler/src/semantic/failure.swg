@@ -154,15 +154,28 @@ func propagateFailure(body: *Body, state: IrValue)
 private func leaveFailed(body: *Body, state: IrValue)
 {
     let builder = ref body.builder
+    let first   = body.errors.count != 0 ? body.errors.back().defers : 0_u64
+    var cleaner: NodeId
+    for i in first until body.defers.count where body.defers[i].kind == .Statement and body.defers[i].modifiers == NodeModifier.Fail
+    {
+        cleaner = body.defers[i].body
+    }
+
+    // The error holds a copy of its texts: those that the cleanup makes serve nothing after it.
+    let isMaking = cleaner != 0 and not body.program.units[body.unit].isOwn and makesMessages(body.program)
+    let mark     = isMaking ? markMessages(body, cleaner) : MessageMark{}
+    runDefers(body, first, false, true)
+    if isMaking and not builder.isDead
+    {
+        closeMessages(body, mark, Operand.value(body.program.types.pointerTo(errorType(body.program)), state), cleaner)
+    }
+
     if body.errors.count != 0
     {
-        let target = body.errors.back()
-        runDefers(body, target.defers, false, true)
-        builder.jump(target.onFail)
+        builder.jump(body.errors.back().onFail)
         return
     }
 
-    runDefers(body, 0, false, true)
     if builder.isDead
     {
         return
@@ -202,19 +215,141 @@ private func stopWithError(body: *Body, state: IrValue, node: NodeId)
 // ------------------------------------------------------------------------------------------------
 // Raising
 
+// Remembers where the runtime keeps the texts made from now on.
+private func markMessages(body: *Body, node: NodeId)->MessageMark
+{
+    discard loadContext(body.program)
+    var result = MessageMark{errors: body.errors.count}
+    result.start = body.detach(callLibrary(body, "__messagePlace", [], node))
+    result.block = body.detach(callLibrary(body, "__messageBlock", [], node))
+    return result
+}
+
+// Frees the texts made since `mark`, which the error at the address `target` holds copies of.
+private func closeMessages(body: *Body, mark: MessageMark, target: Operand, node: NodeId)
+{
+    discard callLibrary(body, "__closeMessages", [target, mark.start, mark.block], node)
+}
+
+// Marks the texts that the value of a variable makes, when a `fail` of the function uses the variable.
+func markVariable(body: *Body, tokens: [..] const u32, init: NodeId)
+{
+    let program  = body.program
+    let name     = tokens.count == 1 ? program.nameOf(body.unit, tokens[0]) : 0_u32
+    let kind     = body.tree().kindOf(init)
+    let canStart = body.errorAddress != NoValue and body.expansion == 0 and not body.isDeferring and name != 0
+    if not canStart or
+       kind != .CallExpr and kind != .ErrorManagementExpr or
+       program.units[body.unit].isOwn or
+       not makesMessages(program)
+    {
+        return
+    }
+
+    if not body.hasFailNames
+    {
+        body.hasFailNames = true
+        collectFailNames(body, bodyOf(program, program.function(body.function)), false)
+    }
+
+    if body.failNames.contains(name)
+    {
+        var mark = markMessages(body, init)
+        mark.name  = name
+        mark.token = tokens[0]
+        body.messageMarks.add(mark)
+    }
+}
+
+// Adds the names that the operands of the `fail` statements below a node use.
+private func collectFailNames(body: *Body, node: NodeId, isInside: bool)
+{
+    let tree = body.tree()
+    let kind = tree.kindOf(node)
+    if node == 0 or kind == .FunctionDecl
+    {
+        return
+    }
+
+    if isInside and kind == .Identifier
+    {
+        let name = body.nameOf(node)
+        if not body.failNames.contains(name)
+        {
+            body.failNames.add(name)
+        }
+
+        return
+    }
+
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children
+    {
+        collectFailNames(body, child, isInside or kind == .FailExpr)
+    }
+}
+
+// Returns the first mark of the variables that the operand of a `fail` uses, or a new one.
+private func firstMark(body: *Body, valueNode, node: NodeId)->MessageMark
+{
+    if body.expansion == 0 and not body.messageMarks.isEmpty()
+    {
+        for i in body.messageMarks.count
+        {
+            let mark = body.messageMarks[i]
+            if mark.errors == body.errors.count and isLastMark(body, i) and namesLocal(body, valueNode, mark)
+            {
+                return mark
+            }
+        }
+    }
+
+    return markMessages(body, node)
+}
+
+// Tells whether the declaration that a mark precedes was not written again after it.
+private func isLastMark(body: *const Body, index: u64)->bool
+{
+    for i in index + 1 until body.messageMarks.count where body.messageMarks[i].token == body.messageMarks[index].token
+    {
+        return false
+    }
+
+    return true
+}
+
+private func namesLocal(body: *Body, node: NodeId, mark: MessageMark)->bool
+{
+    let tree = body.tree()
+    if node == 0
+    {
+        return false
+    }
+
+    if tree.kindOf(node) == .Identifier and body.nameOf(node) == mark.name
+    {
+        let local = body.findLocal(mark.name)
+        return local != 0 and body.locals[local - 1].token == mark.token
+    }
+
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children where namesLocal(body, child, mark)
+    {
+        return true
+    }
+
+    return false
+}
+
 // Leaves the function, or the block that handles errors, with an error.
 func lowerFail(body: *Body, node: NodeId)
 {
     let program   = body.program
     let valueNode = body.tree().child(node, Slot.FailExpr.Value)
     let isMaking  = body.tree().kindOf(insideParens(body.tree(), valueNode)) != .Identifier and makesMessages(program)
-    var start, block: Operand
-    if isMaking
-    {
-        discard loadContext(program)
-        start = body.detach(callLibrary(body, "__messagePlace", [], node))
-        block = body.detach(callLibrary(body, "__messageBlock", [], node))
-    }
+    let mark     = isMaking ? firstMark(body, valueNode, node) : MessageMark{}
 
     let value = settle(body, evaluateGiven(body, valueNode), valueNode)
     if value.isError()
@@ -314,7 +449,7 @@ func lowerFail(body: *Body, node: NodeId)
             discard callLibrary(body, "keepError", [target, Operand.value(Native.Any, body.addressOf(source), word)], node)
             if isMaking
             {
-                discard callLibrary(body, "__closeMessages", [target, start, block], node)
+                closeMessages(body, mark, target, node)
             }
         }
     }

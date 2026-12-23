@@ -108,9 +108,11 @@ func isLateSlot(body: *Body, node: NodeId)->bool
     case .Identifier, .MemberAccessExpr, .AutoMemberAccessExpr, .ParenExpr:
         let mark  = body.builder.mark()
         let ends  = body.defers.count
+        let facts = saveFacts(body)
         let value = evaluateSlot(body, node, false)
         body.builder.rewind(mark)
         body.defers.resize(ends)
+        restoreFacts(body, ref facts)
         return value.flags & .Late != .Zero
 
     default:

@@ -39,7 +39,7 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
         }
         else if mode == cast(u32, cast(u8, GlobalMode.Namespace))
         {
-            parent = openNamespaces(program, unit, parent, tree.childList(child, Slot.CompilerGlobal.Name))
+            parent = openNamespaces(program, unit, parent, tree.childList(child, Slot.CompilerGlobal.Name), traits.isPrivate)
             program.units[unit].place = parent
         }
         else if mode == cast(u32, cast(u8, GlobalMode.Attributes))
@@ -106,6 +106,12 @@ func resolveAll(program: *Program)
         {
             resolveSignature(program, cast(u32, j))
             checkErased(program, cast(u32, j))
+            let info = deref ref program.functions[j]
+            if info.generic == 0 and info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+            {
+                // It has no code of its own, which would check them.
+                checkDefaults(program, info)
+            }
         }
 
         j += 1
@@ -375,7 +381,9 @@ private func isBlock(program: *Program, item: Postponed)->bool
     return kind == .Impl or kind == .CallExpr
 }
 
-private func openNamespaces(program: *Program, unit: u32, parent: SymbolId, names: [..] const u32)->SymbolId
+// The sources that open the same one share it. One that a single source opens is hidden when the others cannot use
+// what this source declares.
+private func openNamespaces(program: *Program, unit: u32, parent: SymbolId, names: [..] const u32, isPrivate: bool)->SymbolId
 {
     var result = parent
     for token in names
@@ -392,15 +400,22 @@ private func openNamespaces(program: *Program, unit: u32, parent: SymbolId, name
             program.reportToken(unit, .SemaErrReservedSwagNs, token, {"tok", program.names.get(name)})
         }
 
-        let known = program.find(result, name)
-        if known != 0 and program.symbols[known].kind == .Namespace
+        var known = program.find(result, name)
+        while known != 0 and program.symbols[known].kind != .Namespace
         {
-            result = known
+            known = program.symbols[known].next
+        }
+
+        if known != 0
+        {
+            let other = ref program.symbols[known]
+            other.isPrivate = other.isPrivate and isPrivate and other.unit == unit
+            result          = known
             continue
         }
 
         result = declareUnique(program,
-                               {kind: .Namespace, state: .Done, name: name, parent: result, unit: unit, token: token})
+                               {kind: .Namespace, state: .Done, name: name, parent: result, unit: unit, token: token, isPrivate: isPrivate})
     }
 
     return result
@@ -472,7 +487,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         collectAll(program, unit, parent, tree.childList(node, Slot.TopLevelBlock.Children), before, traits)
 
     case .NamespaceDecl:
-        let inner = openNamespaces(program, unit, parent, tree.childList(node, Slot.NamespaceDecl.Name))
+        let inner = openNamespaces(program, unit, parent, tree.childList(node, Slot.NamespaceDecl.Name), traits.isPrivate)
         collectAll(program, unit, inner, tree.childList(node, Slot.NamespaceDecl.Children), before, traits)
 
     case .AccessModifier:
@@ -1474,10 +1489,10 @@ private func resolveVariable(program: *Program, id: SymbolId)
 
     completeType(program, type)
     let record = deref program.types.get(type)
-    if record.align > 64 and not program.isFile
+    if record.align > 4096 and not program.isFile
     {
-        // The memory of a program that runs inside the compiler starts at a multiple of 64.
-        program.reportToken(symbol.unit, .SemaErrNotSupported, symbol.token, {"what", "a global variable aligned on more than 64 bytes outside an executable"})
+        // The memory of a program that runs inside the compiler starts at a page.
+        program.reportToken(symbol.unit, .SemaErrNotSupported, symbol.token, {"what", "a global variable aligned on more than 4096 bytes outside an executable"})
         return
     }
 
@@ -2169,6 +2184,11 @@ private func resolveEnum(program: *Program, index: u32)
             {
                 // The members read by their names, and what joins them, have the type of the enum.
                 value.type = underlying
+            }
+
+            if value.isValue() and body.typeOf(value.type).strict != 0 and body.kindOf(value.type) == .Array
+            {
+                value.type = program.types.withFlags(program.types.plainOf(value.type), .Const)
             }
 
             next = requireKnown(ref body, convert(ref body, value, underlying, init, {role: .Initial}), init)

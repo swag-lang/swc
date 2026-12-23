@@ -875,8 +875,9 @@ func findCast(program: *Program, value: Operand, target: TypeId, context: CastCo
             continue
         }
 
-        // Only an explicit cast leaves a strict alias.
-        let isOther = program.types.plainOf(info.returnType) != program.types.withoutFlags(info.returnType, .Maybe)
+        // Only an explicit cast leaves a strict alias. The type that accepts null as well does not have it.
+        let isLeft  = program.types.allowsNull(target) and not program.types.allowsNull(info.returnType)
+        let isOther = not isLeft and program.types.plainOf(info.returnType) != program.types.withoutFlags(info.returnType, .Maybe)
         if context.role != .Explicit and
            isOther and
            program.types.withoutFlags(info.returnType, .Maybe) != program.types.withoutFlags(target, .Maybe)

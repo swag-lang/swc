@@ -81,6 +81,10 @@ private func writeConfig(program: *Program)
     {
         config = deref cast(*const Swag.Build.Config, program.config)
     }
+    else
+    {
+        config.backend.optimLevel = program.isDevmode ? .O1 : .O2
+    }
 
     if not program.isSetup
     {

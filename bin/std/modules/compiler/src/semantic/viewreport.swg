@@ -47,6 +47,8 @@ func reportViews(program: *Program)
         let group = order.functions.toSlice()[order.starts[i] until order.starts[i + 1]]
         analyzeGroup(program, group, ref isWrong, ref summaries, ref analyzer)
     }
+
+    reportReleases(program, ref order, ref isWrong)
 }
 
 // States what the functions that take a request for memory do: a block that is given back is no view.

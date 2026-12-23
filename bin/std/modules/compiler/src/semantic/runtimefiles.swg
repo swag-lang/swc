@@ -66,6 +66,8 @@ func __storageOf(key, size: u32)->maybe *void
     return cast(s64, made) == -1 ? null : made
 }
 
+func __closeStorage(address: *void, size: u64) { discard __LinuxRT.munmap(address, size) }
+
 func __closePageRegistry()
 {
     let known = Swag.atomicExchange(ref linuxPageRegistryCache, 0)
@@ -73,10 +75,37 @@ func __closePageRegistry()
 }
 """
 
+// The values that the calls hold are those of the program alone, for the same reason as its pages.
+private const BorrowStorageText = """
+
+func __closeBorrows()
+{
+    let registry = Swag.atomicExchange(ref g_ValueBorrowRegistryAddress, 0)
+    let extent   = Swag.atomicExchange(ref g_ValueBorrowExtentAddress, 0)
+    if registry != 0 { __closeStorage(cast(*void, registry), #sizeof(ValueBorrowRegistry)) }
+    if extent != 0 { __closeStorage(cast(*void, extent), #sizeof(ValueBorrowExtent)) }
+}
+
+#[Swag.NoReturn]
+func __borrowPanic(message: string, loc: SourceCodeLocation)
+{
+    if __isInterpreted != 0 { __failWith(__heap.host, 5, message, loc) }
+    Swag.safetyPanic(message, loc)
+}
+
+func __reportHeld(address, size, start, held, place: u64, location: *const SourceCodeLocation)
+{
+    let found = ValueBorrowConflict{address: start, size: held, location: cast(maybe *const SourceCodeLocation, place)}
+    valueBorrowPanic(address, size, ref found, location)
+}
+"""
+
 // Windows keeps the registry of its pages itself. It finds each reservation without help.
 private const WindowsText = """
 
 func __closePageRegistry() {}
+func __closeStorage(address: *void, size: u64) {}
+func __storageOf(key, size: u32)->maybe *void => __hostProcessStorage(key, size)
 """
 
 private const PagesText = """
@@ -204,7 +233,7 @@ impl RuntimeFiles
     {
         for source, i in RuntimeSources
         {
-            .add(RuntimeNames[i], source)
+            .add(RuntimeNames[i], source, RuntimeNames[i] == "valueborrow.swg" ? BorrowStorageText : "")
         }
 
         let isWindows = program.system == .Windows
@@ -240,6 +269,8 @@ impl RuntimeFiles
             // The program can have a registry and a scheduler of its own.
             text.replace("let registry = __hostProcessStorage(", "let registry = __storageOf(")
             text.replace("cast(*Scheduler, __hostProcessSingleton(", "cast(*Scheduler, __schedulerOf(")
+            text.replace("let shared = __hostProcessStorage(", "let shared = __storageOf(")
+            text.replace("Swag.safetyPanic(cast(", "__borrowPanic(cast(")
             text.append(last)
         }
 

@@ -117,9 +117,21 @@ impl SourceProgram
         let tokens = countText(tokenCount, "token")
         .stage("sema", [files.toString(), tokens.toString()], .watch.elapsedMicroseconds())
         .reportWithheld()
-        if .writer.errorCount or last == .Sema or .lowered.errorCount
+
+        // The errors that are expected leave the tests that they do not reach.
+        let isPart = isTest and last != .Sema and .lowered.errorCount != 0 and not .writer.errorCount
+        if last != .Sema
         {
-            // A source whose errors are all expected leaves nothing to run.
+            .expectStops()
+        }
+
+        if isPart
+        {
+            keepWholeTests(ref .lowered)
+        }
+
+        if .writer.errorCount or last == .Sema or .lowered.errorCount and not isPart
+        {
             .reportMissing()
             if isTest
             {
@@ -130,7 +142,7 @@ impl SourceProgram
         }
 
         .reportMissing()
-        if .writer.errorCount
+        if .writer.errorCount and not isTest
         {
             return
         }
@@ -170,8 +182,7 @@ impl SourceProgram
         if isTest
         {
             // One module of a workspace can have no test with the tag.
-            let isFiltered = not options.testTags.isEmpty() or not options.testFiles.isEmpty()
-            if isFiltered and passed + refused == 0 and options.workspace.isEmpty()
+            if .isFiltered() and passed + refused == 0 and options.workspace.isEmpty()
             {
                 .writer.error("cmd_err_test_filter_no_match",
                               "no '#test' function ran with the active test filters",
@@ -337,7 +348,7 @@ impl SourceProgram
     // Returns whether the program has the library that isolates it.
     private mtd const hasSandbox()->bool
     {
-        if .space == "Core"
+        if .space == "Core" and .config
         {
             return true
         }
@@ -374,6 +385,7 @@ impl SourceProgram
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,
+            skipsValues: .options.command == .Test and .options.stage == .Sema,
             canStop: true,
             guardsTests: isTest,
             context: isBuild ? 0 : context}
@@ -433,18 +445,18 @@ impl SourceProgram
         }
     }
 
-    // Reports the expected messages that did not come. Another error can be the reason, so that only a run
-    // without one looks for them.
-    private mtd reportMissing()
+    // Reports the expected messages that did not come. Another error can be the reason, so that only a program
+    // without one looks for them. With `isLate`, they are those that only the program that runs gives.
+    private mtd reportMissing(isLate = false)
     {
-        if .writer.errorCount
+        if .writer.errorCount and not isLate
         {
             return
         }
 
         for i in .set.files.count
         {
-            for ref item in .expected[i].items where not item.isMet and not .set.units[i].tokens.skipped
+            for ref item in .expected[i].items where not item.isMet and item.isLate == isLate and not .set.units[i].tokens.skipped
             {
                 var text: String
                 appendError(ref text,
@@ -590,6 +602,11 @@ impl SourceProgram
     private mtd execute(engine: Engine, passed, refused: *u32)
     {
         let errors = .writer.errorCount
+        for ref expected in .expected
+        {
+            expected.restartStops()
+        }
+
         var watch: Time.Stopwatch
         watch.start()
         if engine == .Native
@@ -674,13 +691,22 @@ impl SourceProgram
                 }
                 else
                 {
-                    isReady = .finishes(runner.call(entry.function))
+                    let stop = runner.call(entry.function)
+                    let isMet = kind == .Run and .meetsStop(stop) or .finishes(stop)
+
+                    // A test does not need the other code that runs before it.
+                    isReady = isMet or isTest and kind == .Run
                 }
             }
         }
 
         if isTest
         {
+            if not .isFiltered()
+            {
+                .reportMissing(isLate: true)
+            }
+
             .stage(name, [testText(deref passed - first, deref refused - firstRefused).toString()], watch.elapsedMicroseconds(), errors)
         }
         else
@@ -706,7 +732,7 @@ impl SourceProgram
             discard .finishes(check)
         }
 
-        let isPassed = .finishes(stop) and .printed.checks.isEmpty()
+        let isPassed = (.meetsStop(stop) or .finishes(stop)) and .printed.checks.isEmpty()
         .printed.checks.clear()
         if isPassed
         {
@@ -719,6 +745,40 @@ impl SourceProgram
         }
 
         .writer.write(Format.toString("[swag.test] event=% executed=% failed=% name=%\n", isPassed ? "pass" : "fail", done + 1, deref refused, place))
+    }
+
+    // Tells that the messages that did not come yet and stop a program are expected from the tests.
+    private mtd expectStops()
+    {
+        for ref expected in .expected
+        {
+            discard expected.expectStops()
+        }
+    }
+
+    // Returns whether the command leaves tests out.
+    private mtd const isFiltered()->bool => not .options.testTags.isEmpty() or not .options.testFiles.isEmpty()
+
+    // Returns whether the sources expect what stopped a test.
+    private mtd meetsStop(stop: ProgramStop)->bool
+    {
+        if not stop.message.length
+        {
+            return false
+        }
+
+        let place = placeOfStop(.sources.toSlice(), ref stop)
+        for i in .set.files.count where place.source and place.source.file == ref .set.files[i]
+        {
+            let line = .set.files[i].locationOf(place.start).line
+            if .expected[i].meetStop(line, stop.id, stop.message)
+            {
+                .printed.flush()
+                return true
+            }
+        }
+
+        return false
     }
 
     // Writes what is left of the output of a function, and why it stopped if it did not return.

@@ -63,6 +63,9 @@ struct FunctionBuilder
     isDead:   bool                      // Whether the current position cannot be reached
     origins:  Array!{ElementOrigin}     // What is known of the addresses of elements
     checks:   SafetyChecks = .All       // Static checks asked for the next instructions
+    isGuarded: bool                     // The next instructions ask before they write what a call can hold
+    guards:   Array!{GuardRange}        // Where that changes
+    levels:   WarningLevels            // What the attributes around them do to each warning
     marks:    FunctionMarks             // What the analysis of the values reads beside the instructions
     extent:   u32                       // Innermost block or statement, from the scopes of `marks`
     room:     u32                       // Innermost block
@@ -104,6 +107,8 @@ impl FunctionBuilder
         .traps.clear()
         .origins.clear()
         .marks.clear()
+        .guards.clear()
+        .isGuarded = false
         .wide.clear()
         .extent   = FunctionScope
         .room     = FunctionScope
@@ -293,6 +298,11 @@ impl FunctionBuilder
         .reached.resize(mark.blocks)
         .traps.resize(mark.traps)
         .marks.rewind(mark.code, mark.values)
+        while not .guards.isEmpty() and .guards.back().at >= mark.code
+        {
+            .guards.removeBack()
+        }
+
         while .origins.count != 0 and .origins.back().address >= mark.values
         {
             .origins.removeBack()
@@ -342,9 +352,15 @@ impl FunctionBuilder
             return
         }
 
-        if .checks != (.marks.ranges.isEmpty() ? .All : .marks.ranges.back().checks)
+        let hasRange = not .marks.ranges.isEmpty()
+        if .checks != (hasRange ? .marks.ranges.back().checks : .All) or .levels != (hasRange ? .marks.ranges.back().levels : 0)
         {
-            .marks.ranges.add(CheckRange{cast(u32, .target.code.count), .checks})
+            .marks.ranges.add(CheckRange{cast(u32, .target.code.count), .checks, .levels})
+        }
+
+        if .isGuarded != (not .guards.isEmpty() and .guards.back().isActive)
+        {
+            .guards.add(GuardRange{cast(u32, .target.code.count), .isGuarded})
         }
 
         if .target.code.count == 0
@@ -439,6 +455,15 @@ impl FunctionBuilder
         if not .isDead
         {
             .marks.renewals.add(cast(u32, .target.code.count - 1))
+        }
+    }
+
+    // Tells the analysis of the releases that the call just written is a request to an allocator.
+    mtd markRequest(kind: RequestKind, offset: u64)
+    {
+        if not .isDead
+        {
+            .marks.requests.add({cast(u32, .target.code.count - 1), kind, offset})
         }
     }
 

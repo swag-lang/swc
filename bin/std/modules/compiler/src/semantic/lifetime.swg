@@ -962,9 +962,14 @@ private func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole =
     }
 
     // The caller still owns what it only lends.
-    if value.flags & .Parameter and lifetimeOf(body.program, value.type) != .Zero
+    if value.flags & .Parameter and lifetimeOf(body.program, value.type) != .Zero and not guardsBorrows(body)
     {
         return body.unsupported(node, "moving a value that the caller keeps")
+    }
+
+    if value.local == 0 or value.flags & .Parameter
+    {
+        guardRange(body, body.addressOf(value), NoValue, body.sizeOf(value.type), node)
     }
 
     value.flags &= ~OperandFlags.Mutable
@@ -1057,7 +1062,7 @@ func endLocal(body: *Body, item: Deferred)
 private func rejectEnd(body: *Body, index: u32)
 {
     let local = ref body.locals[index - 1]
-    body.program.reportToken(body.unit, .SemaErrDefiniteInitDrop, local.token, {"sym", body.program.names.get(local.name)})
+    body.program.reportToken(local.source, .SemaErrDefiniteInitDrop, local.token, {"sym", body.program.names.get(local.name)})
     local.isUnset = false
 }
 
@@ -1092,35 +1097,63 @@ func leavingLocal(body: *Body, value: Operand)->u32
     return value.local
 }
 
-// Returns the variable that every `return` of a function names, when it can be the result itself.
+// Returns whether every `return` after a declaration, in its block, gives the variable `name` that it declares: this
+// variable can then be the result itself.
 //
-// Names are not hidden by others, so that two variables of this name never live together. A `defer`
-// could change the result once it is given.
-func findReturned(body: *Body, before, last: NodeId)->NameId
+// Names are not hidden by others, and what a `return` around gives has another name: no other such variable lives at the
+// same time. A `defer` could change the result once it is given.
+func isReturned(body: *Body, name: NameId, declaration: NodeId)->bool
 {
-    let tree   = body.tree()
-    var result = 0_u32
-    for i in before + 1 to last
+    if name == 0 or body.statements.count == 0 or body.expansion != 0 or body.resultAddress == NoValue
     {
-        if tree.kindOf(i) == .DeferStmt and tree.node(i).modifiers != NodeModifier.Fail
+        return false
+    }
+
+    let tree   = body.tree()
+    let last   = body.statements[body.statements.count - 1]
+    var result = false
+    for i in declaration + 1 to last
+    {
+        if tree.kindOf(i) == .DeferStmt and tree.node(i).modifiers != NodeModifier.Fail and leavesAfter(tree, i, last)
         {
-            return 0
+            return false
         }
 
         if tree.kindOf(i) == .ReturnStmt
         {
             let value = tree.slot(i, 0)
-            let name  = tree.kindOf(value) == .Identifier ? body.nameOf(value) : 0_u32
-            if name == 0 or result != 0 and name != result
+            if tree.kindOf(value) != .Identifier or body.nameOf(value) != name
             {
-                return 0
+                return false
             }
 
-            result = name
+            result = true
         }
     }
 
     return result
+}
+
+// Returns whether a `return` follows a statement in its block. A node comes after those that it holds.
+private func leavesAfter(tree: *const SyntaxTree, statement, last: NodeId)->bool
+{
+    var children: Array!{NodeId}
+    for i in statement + 1 to last
+    {
+        if tree.kindOf(i) == .ReturnStmt
+        {
+            return true
+        }
+
+        children.clear()
+        tree.children(i, ref children)
+        if children.contains(statement)
+        {
+            return false
+        }
+    }
+
+    return false
 }
 
 // Returns whether the nodes from `first` to `last` name something `name`.

@@ -548,7 +548,9 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
     for child in tree.childList(node, Slot.LambdaType.Params)
     {
         let isParam  = tree.kindOf(child) == .LambdaParam
-        let typeNode = isParam ? tree.child(child, Slot.LambdaParam.Type) : child
+        let stated   = isParam ? tree.child(child, Slot.LambdaParam.Type) : child
+        let isMove   = tree.kindOf(stated) == .MoveRefType
+        let typeNode = isMove ? tree.slot(stated, 0) : stated
         let init     = isParam ? tree.child(child, Slot.LambdaParam.Default) : 0_u32
         let isNamed  = isParam and tree.node(child).flags & NodeFlag.LambdaParamNamed != 0
         if typeNode != 0
@@ -575,6 +577,7 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
         completeSignature(body.program, params.back())
         names.add(isNamed ? parameterName(body, tree.node(child).token) : 0)
         defaults.add(init)
+        params[params.count - 1] |= isMove ? MovedParam : 0
         hasNames    = hasNames or names.back() != 0
         hasDefaults = hasDefaults or init != 0
     }
@@ -657,11 +660,18 @@ func checkCompilerDiagnostic(body: *Body, node: NodeId)
 {
     let list = body.tree().childList(node, Slot.CompilerDiagnostic.Children)
     let word = body.operatorOf(node)
-    if (word == .CompilerWarning or word == .CompilerError) and list.count != 0
+    if word != .CompilerAssert and list.count != 0
     {
         var text: String
         if not joinText(body, list, ref text)
         {
+            return
+        }
+
+        if word == .CompilerPrint
+        {
+            body.program.printed.append(text)
+            body.program.printed.append("\n")
             return
         }
 

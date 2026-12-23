@@ -144,6 +144,18 @@ impl BorrowSummaries
         return false
     }
 
+    // Returns whether a value is one that the caller gave, or a copy of one.
+    mtd const isArgument(summary: CallSummary, entry: SummaryEntry)->bool
+    {
+        if entry.placeCount != 1
+        {
+            return false
+        }
+
+        let place = .places[entry.firstPlace]
+        return place.stride == 0 and .regions[summary.firstRegion + place.region].parent == NoValue
+    }
+
     // Returns whether a value that is not always written is more likely a place to work, or a cache, than a view
     // that stays: it is deep in what the caller gave, and is not itself an address that the caller gave.
     mtd const isDoubtful(summary: CallSummary, entry: SummaryEntry)->bool

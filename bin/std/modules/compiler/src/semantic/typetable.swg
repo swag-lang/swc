@@ -97,6 +97,9 @@ enum TypeFlags: u16
 // Bytes that a closure can capture.
 const ClosureCaptureSize = 64_u64
 
+// Added to the type of a parameter, in the list of a function type, when its argument is handed over.
+const MovedParam = 0x8000_0000_u32
+
 // Holds one type.
 struct TypeRecord
 {
@@ -591,7 +594,13 @@ impl TypeTable
     mtd const enumOf(type: TypeId)->*const EnumLayout => ref .enums[.get(type).index]
 
     // Returns the type of a parameter of a function type.
-    mtd const paramOf(function: TypeId, index: u64)->TypeId => .lists[.get(function).index + index]
+    mtd const paramOf(function: TypeId, index: u64)->TypeId => .lists[.get(function).index + index] & ~MovedParam
+
+    // Returns the type of a parameter with [[MovedParam]] when its argument is handed over, as `functionOf` takes it.
+    mtd const statedParamOf(function: TypeId, index: u64)->TypeId => .lists[.get(function).index + index]
+
+    // Returns whether the argument of a parameter is handed over.
+    mtd const movesParam(function: TypeId, index: u64)->bool => .statedParamOf(function, index) & MovedParam != 0
 
     // Returns `type` with `flags` added.
     mtd withFlags(type: TypeId, flags: TypeFlags)->TypeId
@@ -969,7 +978,8 @@ impl TypeTable
                 text.append(": ")
             }
 
-            .appendName(text, .lists[record.index + i], names, owner)
+            text.append(.movesParam(type, i) ? "#move " : "")
+            .appendName(text, .paramOf(type, i), names, owner)
         }
 
         text.append(")")

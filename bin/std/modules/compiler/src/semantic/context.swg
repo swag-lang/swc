@@ -32,6 +32,7 @@ enum MessageKind: u8
     Warning
     Assertion
     Check
+    Safety    // A check of the runtime that a source asks for
 }
 
 // Returns the kind that a program gives as a number.
@@ -57,7 +58,7 @@ namespace Swag
     var __hook: maybe func(maybe string, SourceCodeLocation)
 
     func __processInfo()->*ProcessInfo => ref __process
-    func __jit()->bool => __isCompiler != 0
+    func __jit()->bool => __isCompiler != 0 or __isInterpreted != 0
 
     // Returns whether a file of tests is started as the compiler starts it, which isolates it.
     func __isTestRun()->bool
@@ -398,12 +399,22 @@ namespace Swag
         mtd impl free(request: *AllocatorRequest)
         {
             let old = cast(u64, request.address)
-            if old != 0 { .freeBlock(old) }
+            if old != 0
+            {
+                let guard = __freeGuard
+                if guard != null { guard(old, cast(*const __HeapPage, old & ~0xFFFF_u64).size, request.callerLoc) }
+                .freeBlock(old)
+            }
+
             request.address = null
         }
     }
 
     var __heap:           __Heap
+
+    // Looks whether a call holds a value of a block that goes away, once a call held one.
+    var __freeGuard: maybe func(u64, u64, SourceCodeLocation)
+
     var __firstContext:   Context
     var __currentContext: maybe *Context
 
@@ -501,6 +512,7 @@ namespace Swag
         __closeScheduler()
         __releaseRuntime()
         __closeAllocatorKeys()
+        __closeBorrows()
         __closeArenas()
         __closePageRegistry()
         __closeContextSlot()
@@ -564,6 +576,7 @@ func loadContext(program: *Program)->bool
     library.contextUnit = cast(u32, program.units.count)
     addRuntime(program)
     discard addLibrary(program, "context.link", LinkText, RootSymbol)
+    discard addLibrary(program, "context.borrow", BorrowText, RootSymbol)
     discard addLibrary(program, "context.text", ContextText, RootSymbol)
     discard addLibrary(program, "context.trap", TrapText, RootSymbol)
     finishLibrary(program, first)
@@ -897,6 +910,9 @@ func reportMessage(body: *Body, message: *const CompilerMessage, node: NodeId)
 
     case .Warning:
         problem = .SemaWarnCompilerWarning
+
+    case .Safety:
+        problem = .SafetyErrRuntime
 
     case .Assertion, .Check:
         problem = message.kind == .Check ? .SemaErrCheckFailed : .SemaErrAssertFailed

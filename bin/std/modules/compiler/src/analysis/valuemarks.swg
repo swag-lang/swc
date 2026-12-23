@@ -99,6 +99,22 @@ struct TakeMark
     isCopied:       bool     // The source keeps what it owns, and the target has its own
 }
 
+// Names what a call asks an allocator for.
+enum RequestKind: u8
+{
+    None        // Nothing that gives or takes a block
+    Make        // A block, whose address goes in the request
+    Release     // The end of the block that the request has the address of
+}
+
+// Tells that a call is a request to an allocator.
+struct RequestMark
+{
+    at:     u32     // Index of the call
+    kind:   RequestKind
+    offset: u64     // Place of the address in the request
+}
+
 // Tells from where on the code comes from another macro, or from none.
 struct ExpansionMark
 {
@@ -117,6 +133,7 @@ struct CheckRange
 {
     at:     u32     // Index of the first instruction
     checks: Semantic.SafetyChecks
+    levels: Semantic.WarningLevels     // What the attributes do to each warning
 }
 
 // Holds what the source states about the code of one function, and that the IR does not hold.
@@ -135,6 +152,7 @@ struct FunctionMarks
     takes:      Array!{TakeMark}
     renewals:   Array!{u32}               // Calls that put right a value just copied or moved, by index
     ends:       Array!{u32}               // Calls that run what a value does at its end, by index
+    requests:   Array!{RequestMark}       // In the order of the instructions
     failures:   Array!{u32}               // Returns of a call that failed, whose result nobody reads, by index
     counts:     Array!{IrValue}           // Words that are numbers for the program, and never addresses
     numbers:    Array!{u32}               // Stores in the place of a number, by index: nobody reads an address there
@@ -143,6 +161,7 @@ struct FunctionMarks
     errorValue: IrValue                   // Parameter that shows where an error goes, or `NoValue`
     keepsViews: bool                      // What the function returns is copied before its variables end
     encoded:    Array!{IrValue}           // Addresses that the code turns into numbers
+    returnsAddress: bool                  // The result of the function is a pointer
     isAnalyzed: bool                      // The function was judged, and nothing is left to report
 }
 
@@ -160,6 +179,45 @@ impl FunctionMarks
         return result
     }
 
+    // Returns the checks that the program asks for at instruction `index`, and the levels of its warnings.
+    mtd const checksAt(index: u32)->CheckRange
+    {
+        var result = CheckRange{checks: .All}
+        for ref range in .ranges
+        {
+            if range.at > index
+            {
+                break
+            }
+
+            result = range
+        }
+
+        return result
+    }
+
+    // Returns what the call at instruction `index` asks an allocator for.
+    mtd const requestAt(index: u32)->maybe *const RequestMark
+    {
+        for ref mark in .requests where mark.at == index
+        {
+            return mark
+        }
+
+        return null
+    }
+
+    // Returns whether the call at instruction `index` runs what a value does at its end.
+    mtd const isEnd(index: u32)->bool
+    {
+        for at in .ends where at == index
+        {
+            return true
+        }
+
+        return false
+    }
+
     mtd clear()
     {
         .ranges.clear()
@@ -173,6 +231,7 @@ impl FunctionMarks
         .takes.clear()
         .renewals.clear()
         .ends.clear()
+        .requests.clear()
         .failures.clear()
         .counts.clear()
         .numbers.clear()
@@ -229,6 +288,11 @@ impl FunctionMarks
             .ends.removeBack()
         }
 
+        while .requests.count != 0 and .requests.back().at >= count
+        {
+            .requests.removeBack()
+        }
+
         while .failures.count != 0 and .failures.back() >= count
         {
             .failures.removeBack()
@@ -263,5 +327,13 @@ impl FunctionMarks
         {
             .moves.removeBack()
         }
+    }
+
+    // Follows the instructions, once the one at each index is at the place that `places` tells.
+    mtd moveTo(places: [..] const u32)
+    {
+        for ref item in .ranges { item.at = places[item.at]; }
+        for ref item in .values { item.at = places[item.at]; }
+        for ref item in .moves { item.at = places[item.at]; }
     }
 }

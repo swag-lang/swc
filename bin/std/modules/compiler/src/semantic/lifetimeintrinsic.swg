@@ -152,6 +152,11 @@ func lowerHookCall(body: *Body, hook: LifetimeFlags, node: NodeId)
 
     if not (lifetimeOf(body.program, type) & hook) or range.first.kind != .Place
     {
+        if hook == .Drop and range.first.kind == .Place
+        {
+            guardValues(body, ref range, node)
+        }
+
         return
     }
 
@@ -164,6 +169,20 @@ func lowerHookCall(body: *Body, hook: LifetimeFlags, node: NodeId)
     }
 
     loop.finish(body)
+    if hook == .Drop
+    {
+        // What a value holds can use a part of it until it ends.
+        guardValues(body, ref range, node)
+    }
+}
+
+// Asks the runtime whether these values can be written.
+private func guardValues(body: *Body, range: *const ValueRange, node: NodeId)
+{
+    if guardsBorrows(body)
+    {
+        guardRange(body, body.addressOf(range.first), range.count, body.sizeOf(range.first.type), node)
+    }
 }
 
 // Writes the code of `Swag.init(place, count)(values)`.
@@ -201,6 +220,7 @@ func lowerInit(body: *Body, node: NodeId)
         }
         else
         {
+            guardValues(body, ref range, node)
             var loop = RangeLoop.start(body, ref range)
             initialize(body, loop.value)
             loop.finish(body)

@@ -175,6 +175,7 @@ func glueText()->String
     result.replace(" Error\n", " __Failure\n")
     result.append(InfoText)
     result.append(LinkText)
+    result.append(BorrowText)
     result.append(SelfText)
     return result
 }

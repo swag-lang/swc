@@ -19,7 +19,7 @@ alias WarningLevels = u32
 // The warnings of the language. The first name stands for all of them.
 private const KnownWarnings =
     [
-        "all", "sema_warn_unreachable_code", "sema_warn_assert_in_test", "sema_warn_redundant_try", "sema_warn_compiler_warning"]
+        "all", "sema_warn_unreachable_code", "sema_warn_assert_in_test", "sema_warn_redundant_try", "sema_warn_compiler_warning", "sanity_warn_possible_use_after_free"]
 
 // Sets the level of the warnings that `names` holds, separated by `|`.
 //
@@ -37,7 +37,7 @@ func setWarnings(levels: *WarningLevels, names: string, level: WarningLevel)
 }
 
 // Returns the level of a warning. An attribute that names it wins over one that names all of them.
-private func levelOf(levels: WarningLevels, id: DiagnosticId)->WarningLevel
+func levelOf(levels: WarningLevels, id: DiagnosticId)->WarningLevel
 {
     let name = id.name()
     for known, i in KnownWarnings where known == name

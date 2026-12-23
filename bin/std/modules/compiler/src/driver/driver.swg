@@ -135,7 +135,7 @@ private impl Session
             name = Path.fileNameWithoutExtension(absolutePath(.options.directory, source))
         }
 
-        var program = SourceProgram{options: .options, writer: .writer, name: name}
+        var program = SourceProgram{options: .options, writer: .writer, name: name, space: .options.moduleNamespace.length ? .options.moduleNamespace : spaceNamed(name)}
         .runSources(ref program, paths.toSlice(), .options.artifact == .Default ? .Executable : .options.artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }

@@ -1113,7 +1113,11 @@ func lowerPreset(program: *Program, index: u32)
 // Values
 
 // Returns the name of a declaration with those of the scopes that hold it.
-func scopedName(program: *const Program, symbol: SymbolId)->String
+//
+// It leaves out the module of what only its own source sees, as nothing reaches it through the module.
+func scopedName(program: *const Program, symbol: SymbolId)->String => nameInside(program, symbol, isHidden(program, symbol))
+
+private func nameInside(program: *const Program, symbol: SymbolId, hidesModule: bool)->String
 {
     var parent = program.symbols[symbol].parent
     while parent != 0 and program.symbols[parent].name == 0
@@ -1138,7 +1142,8 @@ func scopedName(program: *const Program, symbol: SymbolId)->String
         name.append("}")
     }
 
-    return parent == 0 ? name : Format.toString("%.%", scopedName(program, parent).toString(), name.toString())
+    let isLast = parent == 0 or hidesModule and isModuleSpace(program, parent)
+    return isLast ? name : Format.toString("%.%", nameInside(program, parent, hidesModule).toString(), name.toString())
 }
 
 // Returns the name of a type with the scopes that hold what it is made of.

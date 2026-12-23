@@ -81,9 +81,9 @@ struct JitProgram
 }
 
 // Every trap, by number.
-private const TrapCodes: [12] IrTrap = [
+private const TrapCodes: [14] IrTrap = [
     .Unreachable, .Assert, .Bounds, .DivideByZero, .Overflow, .NullAddress, .InvalidCast, .Domain, .WrongCase,
-    .Breakpoint, .Uncaught, .BadAddress]
+    .Breakpoint, .Uncaught, .BadAddress, .BadShift, .NegativeCount]
 
 // Marks a stop asked by the host, above the numbers of the trap sites.
 private const HostStop = 0x8000_0000_u32
@@ -215,7 +215,7 @@ impl JitProgram
             deref cast(*u64, data + link.at) = cast(u64, pages + link.target)
         }
 
-        try result.memory.protect(layout.data)
+        try result.memory.protect(layout.data & ~cast(u32, ExecutableMemory.pageSize() - 1))
         result.context  = cast(*X64.Context, pages + layout.data)
         result.context.stackSize = image.stackSize
         result.dataSize = image.dataSize

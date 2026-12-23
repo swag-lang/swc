@@ -21,7 +21,7 @@ func nameLocal(body: *Body)
         return
     }
 
-    let source    = ref program.units[body.unit]
+    let source    = ref program.units[local.source]
     let position  = source.base + source.syntax.tokens.items[local.token].start
     let isDropped = value.kind == .Place and
                     lifetimeOf(program, value.type) & .Drop != .Zero and
@@ -47,7 +47,7 @@ func nameParam(body: *Body, local: *const Local, isCopied: bool)
     }
 
     let program  = body.program
-    let source   = ref program.units[body.unit]
+    let source   = ref program.units[local.source]
     let position = source.base + source.syntax.tokens.items[local.token].start
     let isBox    = body.framed.contains(local.name) and holdsAddress(program, local.value.type)
     let kind     = isBox ? PlaceMarkKind.Frame : isCopied ? PlaceMarkKind.Named : PlaceMarkKind.Parameter
@@ -122,7 +122,7 @@ func nameField(body: *Body, subject: Operand, field: *const Field)
     }
 }
 
-private func hasOwner(program: *Program, field: *const Field)->bool
+func hasOwner(program: *Program, field: *const Field)->bool
 {
     var item = field.uses
     while item != 0

@@ -1417,7 +1417,7 @@ private impl BorrowAnalyzer
     // Returns the mark of what an address shows, when it ends with the function, or `NoValue`.
     //
     // What a variable owns is not judged yet: it can go to another place, or be shown by an element that is read.
-    mtd const sourceOf(region: u32)->u32 => .table.regions[region].kind == .Content ? NoValue : .holderOf(region)
+    mtd const sourceOf(region: u32)->u32 => .holderOf(region)
 
     mtd const isTemporary(mark: u32)->bool => (unwrap .marks).places[mark].kind == .Temporary
 
@@ -1477,8 +1477,7 @@ private impl BorrowAnalyzer
     // Judges addresses written in a region.
     mtd judgeStored(region: u32, all: PlaceSet, position: u32, isCall: bool)
     {
-        // What a call keeps is not judged yet: its summary tells what can be, and not only what is.
-        let set = isCall ? NoPlace : .kept(all, true)
+        let set = isCall and .isUnsure ? NoPlace : .kept(all, true)
         if set <= NullPlace
         {
             return
@@ -1503,7 +1502,9 @@ private impl BorrowAnalyzer
 
         for place in .table.placesOf(set)
         {
-            let source = .sourceOf(place.region)
+            // What the call reached in a value without name can be what it runs, or a place to work.
+            let isReached = isCall and .table.regions[place.region].kind == .Content
+            let source    = isReached ? NoValue : .sourceOf(place.region)
             if source != NoValue and .isTemporary(source)
             {
                 .report(.SanityErrBorrowTemporary, position, source, NoValue, isCall ? "a stored call argument" : "an assignment")
@@ -1681,7 +1682,9 @@ private impl BorrowAnalyzer
         {
             let entry = .leaving.entries[i]
             if entry.isRange or
-               entry.isCall or
+               entry.isCall and
+               .table.isShared(entry.region, entry.stride) or
+               entry.isUnsure or
                entry.set <= NullPlace or
                entry.region == RegisterRegion or
                not .isOutside(entry.region) or
@@ -2179,7 +2182,7 @@ private impl BorrowAnalyzer
 
             .pieces.clear()
             .pieces.add(copies.toSlice()[starts[i] until starts[i + 1]])
-            .isUnsure = entry.region != NoValue and (isWeak or entry.isWeak) or all.isRead(summary, entry)
+            .isUnsure = isWeak or not .isGiven(summary, entry) or entry.isWeak and entry.region != NoValue and not all.isArgument(summary, entry)
             .put(address, entry.size, inst.position, true, isWeak or entry.isWeak, entry.region == NoValue)
         }
 
@@ -2196,6 +2199,31 @@ private impl BorrowAnalyzer
         .lose()
 
         return result
+    }
+
+    // Returns whether what a call writes is a value that it was given, or that it found in a variable of the function.
+    //
+    // What it found elsewhere was there before the call, and the function only knows what can be there.
+    mtd const isGiven(summary: CallSummary, entry: SummaryEntry)->bool
+    {
+        let all = unwrap .summaries
+        for i in entry.placeCount
+        {
+            let index  = all.places[entry.firstPlace + i].region
+            let parent = entry.isRange ? index : all.regions[summary.firstRegion + index].parent
+            if parent == NoValue
+            {
+                continue
+            }
+
+            let places = .table.placesOf(.mapped[parent])
+            if places.count != 1 or .table.regions[places[0].region].kind != .Slot
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     // Returns the addresses of a set that are in the variables of another one, or in what these own.

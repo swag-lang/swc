@@ -665,3 +665,28 @@
            }"""
     expectOutput(source, "abw rich\n")
 }
+
+// A text beside a choice that makes an owner takes the type of the owner, at any depth.
+#test
+{
+    let source =
+        #raw """struct Word { text: string }
+           impl Word
+           {
+               #[Swag.Implicit]
+               mtd const opCast()->string => .text
+               #[Swag.Implicit]
+               mtd opSet(v: string) { .text = v; }
+           }
+           func made()->Word => {"made"}
+           #main
+           {
+               let no   = made().text == ""
+               let one  = no ? "x" : made()
+               let two  = no ? "x" : no ? "y" : made()
+               let last = no ? "x" : not no ? "y" : made()
+               Swag.print(#typeof(one).name, #typeof(two).name, #typeof(last).name, " ")
+               Swag.print(one.text, two.text, last.text, "\n")
+           }"""
+    expectOutput(source, "WordWordWord mademadey\n")
+}

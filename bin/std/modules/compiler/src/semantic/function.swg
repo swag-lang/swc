@@ -257,7 +257,6 @@ func lowerFunction(program: *Program, index: u32)
     }
 
     findAddressed(ref body, info.before, node)
-    body.returnedName = isShort ? 0_u32 : findReturned(ref body, info.before, node)
     if info.isInferred and info.returnType == Native.Invalid
     {
         // The result decides the parameters of the machine code, so it is looked at first.
@@ -313,7 +312,7 @@ func lowerFunction(program: *Program, index: u32)
     var isAgain: bool
     while program.errors == hadErrors
     {
-        let isLent = body.lendsLets or not body.boxed.isEmpty() or not body.written.isEmpty()
+        let isLent = body.lendsLets or not body.boxed.isEmpty() or not body.taken.isEmpty() or not body.written.isEmpty()
         if body.failed.count == failures and (isAgain or not isLent)
         {
             break
@@ -326,12 +325,14 @@ func lowerFunction(program: *Program, index: u32)
         let addressed = body.addressed
         let failed    = body.failed
         let names     = body.boxed
+        let taken     = body.taken
         let written   = body.written
         let lendsLets = body.lendsLets
         body.locals.clear()
         body           = start
         body.lendsLets = lendsLets
         body.written   = written
+        body.taken     = taken
         body.failed    = failed
         body.addressed = addressed
         for name in names
@@ -348,7 +349,9 @@ func lowerFunction(program: *Program, index: u32)
     body.reportUnused()
     reportContracts(ref body, info)
     body.builder.finish()
+    guardWrites(ref body)
     let target = targetOf(program, index)
+    body.builder.marks.returnsAddress = returnsPointer(program, info.returnType)
     body.builder.marks.keepsViews = info.kind == .Run or info.kind == .Compute
     body.builder.target.isKept    = info.attributes.flags & .NoInline != .Zero
     body.builder.target.isOpening = body.builder.target.name == "Swag.__openContext" or body.builder.target.name == "Swag.__findContext"
@@ -507,7 +510,12 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         let isLent = local.value.kind == .Place and local.value.flags & .Parameter
         if isLent and body.written.contains(local.name)
         {
-            // The caller keeps the value that it gave.
+            // The caller keeps the value that it gave. Writing it meanwhile stays a mistake.
+            if guardsBorrows(body) and body.function != NoValue
+            {
+                program.keptParams.add((cast(u64, targetOf(program, body.function)) << 32) | local.value.first)
+            }
+
             var place = body.addStorage(local.value.type)
             body.store(place, local.value)
             place.flags = .Parameter
@@ -518,6 +526,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         else if isLent and
                 content != 0 and
                 info.attributes.flags & .Inline and
+                not guardsBorrows(body) and
                 local.name != 0 and
                 not isLentStruct(program, local.value.type) and
                 lifetimeOf(program, local.value.type) == .Zero and
@@ -680,6 +689,12 @@ private func addAddressed(body: *Body, before, last: NodeId, seen: *Array!{u32})
 }
 
 // Tells whether every block that the code goes to was written.
+private func returnsPointer(program: *const Program, type: TypeId)->bool
+{
+    let kind = program.types.storageKind(type)
+    return kind == .Pointer or kind == .BlockPointer
+}
+
 private func isComplete(function: *const IrFunction)->bool
 {
     for ref block in function.blocks where block.count != 0

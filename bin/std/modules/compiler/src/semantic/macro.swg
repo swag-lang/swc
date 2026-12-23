@@ -47,7 +47,7 @@ struct Expansion
     receiver:     TypeId          // Type whose `impl` holds it
     returnType:   TypeId          // Type of the result
     looseFloat:   TypeId          // Type of a choice between float literals
-    returnedName: NameId          // Variable that every `return` names
+    returnedName: NameId          // Variable being declared that every `return` gives
     propagates:   bool            // Every failure goes to the caller
     instance:     u32             // Generic instance that holds the code
     number:       u32             // Tells `#uniq0` from the one of the other expansions
@@ -60,6 +60,7 @@ struct Expansion
     result:       Operand         // Where `return` writes the value
     firstParam:   u64             // Index of its first parameter among the names
     defers:       u64             // Number of `defer` statements active outside
+    jumps:        u64             // Number of statements that can be left outside
     facts:        Array!{u32}     // What is known at every `return`
 }
 
@@ -266,6 +267,22 @@ private func paramsOfCode(body: *Body, code: *const CodeValue)->[..] const u32
     return tree.childList(item, Slot.CodeType.Params)
 }
 
+// Tells whether the code of a macro being written is in a loop of this macro.
+private func isTurning(body: *const Body)->bool
+{
+    if body.expansion == 0
+    {
+        return false
+    }
+
+    for i in body.expansions[body.expansion].jumps until body.jumps.count where body.jumps[i].kind == .Loop
+    {
+        return true
+    }
+
+    return false
+}
+
 // Writes the code given to the macro around, and returns its value when it has one.
 func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
@@ -293,6 +310,7 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     // The names it gives are declared here, with values that only this side sees.
     let code                    = body.codes[target.first]
     let site                    = siteOf(body)
+    let isInLoop                = isTurning(body)
     let none:    [..] const u32 = []
     let names                   = isShort ? none : tree.childList(node, Slot.CompilerInject.BindingNames)
     let values                  = isShort ? none : tree.childList(node, Slot.CompilerInject.Bindings)
@@ -370,15 +388,16 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
             continue
         }
 
-        declareNamed(body, name, binder != 0 ? binder : names[i], given[i], flags, Operand.nothing(), values[i])
+        declareNamed(body, name, binder != 0 ? binder : names[i], given[i], flags, Operand.nothing(), values[i], binder != 0 ? body.expansions[code.site.expansion].unit : body.unit)
         if binder == 0 and body.locals.count > count
         {
             body.locals.backPtr().isUsed = true
         }
         else if binder != 0 and body.locals.count > count
         {
-            // The caller writes this name.
+            // The caller writes this name. As in `swc`, a loop of the macro can have no use for it.
             body.locals.backPtr().isMixed = code.site.expansion != 0
+            body.locals.backPtr().isUsed  = body.locals.backPtr().isUsed or isInLoop and not code.isLoop
         }
     }
 
@@ -552,7 +571,8 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
         site: site,
         isMixin: isMixin,
         firstParam: body.locals.count,
-        defers: body.defers.count}
+        defers: body.defers.count,
+        jumps: body.jumps.count}
     body.expansions.add(added)
 
     let tree      = program.treeOf(info.unit)
@@ -637,6 +657,7 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
 private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: bool)
 {
     var held = value
+    held.flags &= ~OperandFlags.Late
     if value.kind != .Code and value.isValue()
     {
         let flags = value.flags
@@ -647,7 +668,8 @@ private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: b
         }
 
         let isShared = held.kind == .Place and not body.isAggregate(held.type) and not isMixin
-        if (held.kind == .Value or isShared) and body.addressed.contains(param.name)
+        let isTaken  = body.taken.contains(param.name) and not isMixin and lifetimeOf(body.program, held.type) == .Zero
+        if (held.kind == .Value or isShared) and body.addressed.contains(param.name) or isTaken
         {
             held = body.addStorage(value.type)
             body.store(held, value)
@@ -661,6 +683,8 @@ private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: b
     let local = body.declareLocal(param.name, param.token, held)
     local.isParam    = not isMixin
     local.isExpanded = true
+    local.isTestable = body.program.types.allowsNull(param.type)
+    local.isDefault  = value.isKnown() and value.flags & .Late != .Zero
     local.isMixed    = false
     local.isUsed     = true
     if value.isValue() and value.flags & .Checked

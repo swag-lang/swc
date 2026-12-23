@@ -990,7 +990,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
             return memberOf(body, left, node, access)
         }
 
-        let owner = program.fullName(left.first)
+        let owner = isModuleSpace(program, left.first) ? program.fullName(left.first) : withoutModule(program, left.first, program.fullName(left.first).toString())
         let near  = nearestMember(body, left.first, Native.Invalid, name)
         return near.count == 0
                ? body.reject(.SemaErrUnknownSymbol, node, {"what", "namespace"}, {"type", owner}, {"sym", text})
@@ -2261,6 +2261,21 @@ private func holdsInfo(program: *Program, type: TypeId)->bool
     return isDynamicPointer(program, type)
 }
 
+// Returns whether two types are pointers to descriptions of different shapes, of which only the program can tell that the
+// value has none of the second one.
+private func isOtherInfo(program: *Program, source, target: TypeId)->bool
+{
+    if not isInfoPointer(program, source) or not isInfoPointer(program, target) or program.types.allowsNull(source)
+    {
+        return false
+    }
+
+    let from   = program.types.get(source).element
+    let goal   = program.types.get(target).element
+    var offset = 0_u64
+    return from != goal and not findBase(program, from, goal, ref offset) and not findBase(program, goal, from, ref offset)
+}
+
 private func evaluateCast(body: *Body, node: NodeId)->Operand
 {
     let tree      = body.tree()
@@ -2276,10 +2291,15 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
     completeType(body.program, type)
 
     // The bits of a number say nothing about the type that they are read as.
-    let value = evaluateItem(body, operand, modifiers & NodeModifier.Bit != 0 or keepsItsType(body, operand, type) ? 0 : type)
+    var value = evaluateItem(body, operand, modifiers & NodeModifier.Bit != 0 or keepsItsType(body, operand, type) ? 0 : type)
     if value.isError() or type == Native.Invalid
     {
         return Operand.error()
+    }
+
+    if value.isValue() and modifiers == 0 and isOtherInfo(body.program, value.type, type)
+    {
+        value.type = infoPointer(body.program)
     }
 
     let types      = ref body.program.types
@@ -2669,7 +2689,10 @@ private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
     let isMade = kindOfArm(body, elseNode) == .StructLiteral and
                  expected != 0 and
                  not isMadeOfFields(body, expected)
-    let hint  = isMade and not isOpen ? left.type : expected != 0 or isOpen ? expected : left.type
+    let isOwn = expected == 0 and isOwnerBesideView(body, left.type, elseNode)
+    let hint  = isOwn ? 0_u32 :
+                isMade and not isOpen ? left.type :
+                expected != 0 or isOpen ? expected : left.type
     var right = proven(body, body.detach(evaluateGivenItem(body, elseNode, hint)))
     body.isConstant = wasConstant
     mergeFacts(body, passed)
@@ -2802,6 +2825,17 @@ private func isMadeOfFields(body: *Body, type: TypeId)->bool
     return kind == .Struct or kind == .Record or kind == .Any or kind == .Interface
 }
 
+// Returns whether the second arm of `?:` is another choice that makes the owner of a text or of items, beside a view.
+//
+// The whole is then the owner. Taken as a view, it would name a value that ends with its arm.
+private func isOwnerBesideView(body: *Body, view: TypeId, node: NodeId)->bool
+{
+    let kind = body.kindOf(view)
+    return (kind == .String or kind == .Slice) and
+           kindOfArm(body, node) == .ConditionalExpr and
+           body.kindOf(evaluateItemQuietly(body, node).type) == .Struct
+}
+
 // Returns the type that the other arm of `?:` gives to one that has none of its own, or zero.
 private func typeForArm(body: *Body, node, other: NodeId)->TypeId
 {
@@ -2879,6 +2913,13 @@ private func strictOfArms(types: *TypeTable, left, right: TypeId)->TypeId
     return Native.Invalid
 }
 
+// Returns whether an arm of a type becomes one of the type of the other arm.
+private func canJoin(program: *Program, arm: Operand, type: TypeId)->bool
+{
+    let isTruth = program.types.kindOf(type) == .Bool and program.types.kindOf(arm.type) != .Bool
+    return not isTruth and accepts(program, arm.kind == .Constant ? Operand.value(arm.type, NoValue) : arm, type, {})
+}
+
 // Returns the type both arms of `?:` convert to, or `Invalid`.
 //
 // Constants that still adapt are settled when nothing else decides.
@@ -2947,14 +2988,21 @@ private func commonType(body: *Body, left, right: *Operand, leftNode, rightNode:
         return named
     }
 
-    if accepts(program, deref right, left.type, {})
+    // The first one becomes what the second one is when it can, whatever their values.
+    let bare = program.types.withoutFlags(program.types.plainOf(left.type), .Maybe)
+    if bare == program.types.withoutFlags(program.types.plainOf(right.type), .Maybe) and body.kindOf(bare) != .Null
     {
-        return left.type
+        return program.types.allowsNull(left.type) ? left.type : right.type
     }
 
-    if accepts(program, deref left, right.type, {})
+    if canJoin(program, deref left, right.type)
     {
         return right.type
+    }
+
+    if canJoin(program, deref right, left.type)
+    {
+        return left.type
     }
 
     // `null` beside a value makes a `maybe` of it, which is no longer the strict alias that it has.
@@ -3081,6 +3129,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     // The operand is only looked at: the code it needs is dropped.
     let mark        = body.builder.mark()
     let ends        = body.defers.count
+    let facts       = saveFacts(body)
     let wasConstant = body.isConstant
     let wasLooking  = body.isLooking
     body.isConstant = false
@@ -3109,6 +3158,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     body.isLooking  = wasLooking
     body.builder.rewind(mark)
     body.defers.resize(ends)
+    restoreFacts(body, ref facts)
     if value.isError()
     {
         return value
@@ -3346,7 +3396,9 @@ private func isDefined(body: *Body, node: NodeId)->Operand
 }
 
 // Evaluates an expression without its code and without its errors.
-func lookQuietly(body: *Body, node: NodeId)->Operand
+//
+// `keepsFacts` keeps what it proves, for something else that is only looked at.
+func lookQuietly(body: *Body, node: NodeId, keepsFacts = false)->Operand
 {
     let mark        = body.builder.mark()
     let ends        = body.defers.count
@@ -3362,7 +3414,11 @@ func lookQuietly(body: *Body, node: NodeId)->Operand
     body.builder.rewind(mark)
     body.defers.resize(ends)
     endAttempt(body.program, tried)
-    restoreFacts(body, ref facts)
+    if not keepsFacts
+    {
+        restoreFacts(body, ref facts)
+    }
+
     return value
 }
 
@@ -3411,9 +3467,11 @@ private func offsetOf(body: *Body, node: NodeId)->Operand
 
     let mark  = body.builder.mark()
     let ends  = body.defers.count
+    let facts = saveFacts(body)
     let owner = evaluate(body, tree.child(node, Slot.MemberAccessExpr.Left))
     body.builder.rewind(mark)
     body.defers.resize(ends)
+    restoreFacts(body, ref facts)
     let kind = owner.isError() ? TypeKind.Invalid : body.kindOf(owner.type)
     if owner.isError()
     {
@@ -3581,9 +3639,11 @@ private func nameOfExpression(body: *Body, node: NodeId)->Operand
     default:
         let mark  = body.builder.mark()
         let ends  = body.defers.count
+        let facts = saveFacts(body)
         let value = evaluate(body, node)
         body.builder.rewind(mark)
         body.defers.resize(ends)
+        restoreFacts(body, ref facts)
         if value.kind == .Type
         {
             return body.program.stringOperand(body.program.typeName(value.type).toString())
@@ -3712,6 +3772,7 @@ func evaluateItemQuietly(body: *Body, node: NodeId)->Operand
 {
     let mark        = body.builder.mark()
     let ends        = body.defers.count
+    let facts       = saveFacts(body)
     let wasConstant = body.isConstant
     let wasLooking  = body.isLooking
     body.isConstant = false
@@ -3721,6 +3782,7 @@ func evaluateItemQuietly(body: *Body, node: NodeId)->Operand
     body.isLooking  = wasLooking
     body.builder.rewind(mark)
     body.defers.resize(ends)
+    restoreFacts(body, ref facts)
     return value
 }
 
@@ -3785,7 +3847,7 @@ private func plainScopeName(program: *const Program, scopeSymbol: SymbolId)->Str
         parent = program.symbols[parent].parent
     }
 
-    if parent == 0 or program.symbols[parent].name == 0
+    if parent == 0 or program.symbols[parent].name == 0 or isModuleSpace(program, parent)
     {
         return String.from(program.names.get(name))
     }
@@ -3834,7 +3896,7 @@ private func evaluateCompilerLiteral(body: *Body, node: NodeId)->Operand
 
     case .CompilerScopeName:
         let scopeSymbol = enclosingScope(body)
-        return scopeSymbol != 0 ? program.stringOperand(plainScopeName(program, scopeSymbol).toString()) : body.unsupported(node, "this compiler word outside of any scope")
+        return scopeSymbol != 0 ? program.stringOperand(plainScopeName(program, scopeSymbol).toString()) : program.stringOperand("")
 
     case .CompilerSwcRevision:
         return Operand.constant(Native.IntegerLiteral, #swcrevision)
@@ -3850,6 +3912,9 @@ private func evaluateCompilerLiteral(body: *Body, node: NodeId)->Operand
 
     case .CompilerCallerLocation:
         return body.reject(.SemaErrCallerLocationDefaultOnly, node)
+
+    case .CompilerModule:
+        return program.stringOperand(moduleName(program, body.unit).toString())
 
     default:
         return body.unsupported(node, "this compiler word")

@@ -16,6 +16,7 @@ struct Local
 {
     name:       NameId                       // Name
     token:      TokenId                      // Name in the source
+    source:     u32                          // This source, as an index in [[Program.units]]
     value:      Operand                      // Where it is, or its value when it is constant
     known:      Operand                      // Value for the code that the compiler runs, when it is known but also has a place
     isParam:    bool                         // Declared by the parameter list
@@ -27,6 +28,8 @@ struct Local
     isUnset:    bool                         // Declared without a value that its type needs
     isOuter:    bool                         // Belongs to the function around, which this one cannot reach
     isExpanded: bool                         // Parameter of a macro or of a mixin
+    isDefault:  bool                         // Such a parameter, with its default value
+    isTestable: bool                         // Such a parameter, declared `maybe`: its code can test a value never null
     isMixed:    bool                         // Declared by a macro or by a mixin, which other uses can need
     isTyped:    bool                         // Its declaration states its type
     isMany:     bool                         // Selected code declares another one of the same name in the same block
@@ -72,6 +75,16 @@ struct Absence
     defers: u64     // Entries of `defers` that this path has built
 }
 
+// Remembers where the runtime keeps the texts of the messages made from a position on.
+struct MessageMark
+{
+    name:   NameId      // Variable made right after it, whose value a `fail` uses, or zero
+    token:  TokenId     // Where the variable is declared
+    errors: u64         // Number of handlers around
+    start:  Operand     // Place of the next text
+    block:  Operand     // Last text with its own memory
+}
+
 // Holds a `defer` statement met in the body, or the end of a value.
 struct Deferred
 {
@@ -88,6 +101,7 @@ struct Deferred
     guard:       IrValue = NoValue     // Tells whether the path taken built the value, or `NoValue` when all do
     expansion:   u32                   // Macro that holds the statement, or zero for the function itself
     view:        u32                   // Names the statement can see
+    warnings:    WarningLevels         // What the attributes around the statement do to each warning
 }
 
 // Side of `and` or `or`, whose types are reported together.
@@ -144,6 +158,9 @@ struct Body
     resultAddress:  IrValue        = NoValue     // Where to write a result that lives in memory
     errorAddress:   IrValue        = NoValue     // Where to write the error of a function that can fail
     errors:         Array!{ErrorTarget}          // What handles errors around the current position, the innermost one last
+    messageMarks:   Array!{MessageMark}          // Those of the variables that errors are made from
+    failNames:      Array!{NameId}               // Names that the `fail` statements of the function use
+    hasFailNames:   bool                         // `failNames` is known
     caught:         IrValue        = NoValue     // Address of the error that the handler around the code received
     errorStart:     u64                          // First of them the current code can reach
     failures:       u64                          // Number of operations that can fail met so far
@@ -159,6 +176,7 @@ struct Body
     asksPlace:      bool                         // The next element is needed where it is rather than as a value
     absences:       Array!{Absence}              // Tests of the chains around the code, whose failure ends them
     boxed:          Array!{NameId}               // Names in registers that an `any` refers to, which need an address
+    taken:          Array!{NameId}               // Parameters of macros that a closure captures by address, which need a copy
     qualified:      Operand                      // Value before the `.Interface` just read, or nothing
     openEnums:      Array!{TypeId}               // Enums that a `switch` or a `with` is about, whose members need no dot
     subjects:       Array!{Operand}              // Values that a leading dot refers to, the innermost one last
@@ -180,7 +198,7 @@ struct Body
     statements:     [..] const u32 = []          // Statements of the current block
     openRecord:     NodeId                       // Last tuple or record literal that got its type from its fields
     openFields:     Array!{u32}                  // The name and the type of each one, before a number without type gets one
-    returnedName:   NameId                       // Variable that every `return` names, or zero
+    returnedName:   NameId                       // Variable being declared that every `return` gives, or zero
     destination:    Operand                      // Place the next expression can build its result in
     views:          Array!{NameView}             // Names that the code lowered away from its place cannot see
     view:           u32                          // View of the current code plus one, or zero when it sees every name
@@ -198,6 +216,8 @@ struct Body
     isDeferring:    bool                         // The body of a `defer` is being lowered
     before:         NodeId                       // Node that precedes the current statement
     wholeSwitches:  Array!{NodeId}               // Those over an enum that have a section for every value
+    referred:       Operand                      // Address of the constant that the variable of the last `ref` holds, for the code that the compiler runs
+    referredFrom:   IrValue                      // Address that this `ref` gives when the program runs
     lastElement:    ElementOrigin                // Element of an array the last index named, its address being its place
     side:           ConditionSide                // Last side of `and` or `or` that was evaluated
     isBeforeMore:   bool                         // A statement comes after the one around in the same section of a `switch`
@@ -269,6 +289,8 @@ impl Body
         {
             .builder.position = positionOf(.program, .unit, node)
             .builder.checks   = sanityOf(.checks)
+            .builder.isGuarded = guardsBorrows(me)
+            .builder.levels   = .warnings
         }
     }
 
@@ -354,13 +376,13 @@ impl Body
                 }
 
                 .program.reportToken(.unit, .SemaErrAlreadyDefined, token, {"tok", .program.names.get(name)})
-                .program.reportToken(.unit, .SemaNoteOtherDefinition, known.token, {"tok", .program.names.get(name)})
+                .program.reportToken(known.source, .SemaNoteOtherDefinition, known.token, {"tok", .program.names.get(name)})
                 known.isUsed = true
                 break
             }
         }
 
-        .locals.add(Local{name: name, token: token, value: value, isMixed: .expansion != 0})
+        .locals.add(Local{name: name, token: token, source: .unit, value: value, isMixed: .expansion != 0})
         let local = .locals.backPtr()
         local.value.local = cast(u32, .locals.count)
         .placeLocal(local)
@@ -444,7 +466,7 @@ impl Body
                 continue
             }
 
-            .program.reportToken(.unit, id, local.token, {"sym", .program.names.get(local.name)})
+            .program.reportToken(local.source, id, local.token, {"sym", .program.names.get(local.name)})
         }
 
         .locals.resize(count)

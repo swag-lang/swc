@@ -107,6 +107,9 @@ struct LoweredProgram
     // without one, or without [[Compiler.LoweringOptions.tellsAdded]].
     public addedError: String
 
+    // Functions whose code is not whole because of an error, which nothing can call.
+    public broken: Array!{u32}
+
     public printed:  String             // What the code that ran at compile time printed
     public included: Array!{String}     // Paths of the files that `#include` read
 
@@ -187,7 +190,7 @@ namespace Swag
         {
             const Symbols = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "not", "+", "-", "~",
                              "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="]
-            return Symbols[cast(u32, deref me)]
+            return Symbols[cast(u32, me)]
         }
     }
     struct BaseError { message: maybe string }
@@ -506,6 +509,7 @@ internal impl Lowering
             Semantic.lowerLater(ref .program)
         }
 
+        Semantic.settleBorrows(ref .program)
         var result = .conclude()
         if keys != null
         {
@@ -694,6 +698,11 @@ internal impl Lowering
         for ref source in sources
         {
             result.errorCount += source.diagnostics().errorCount
+        }
+
+        if result.errorCount
+        {
+            result.broken = Semantic.brokenFunctions(program)
         }
 
         for _, id in program.withheld

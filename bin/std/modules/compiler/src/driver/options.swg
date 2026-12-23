@@ -72,6 +72,7 @@ struct Options
 
         artifact:        Artifact         = .Default     // File that `build` writes
         artifactName:    String                          // Name of the file without its extension, or nothing for the name of the source or of the module
+        moduleNamespace: String                          // Namespace that holds the declarations of the sources given one by one or by directory, or nothing for their name
         outputDirectory: String                          // Directory of the file, or nothing for `.output`
         configuration:   BuildConfiguration              // Choices about the generated code
         engines:         Array!{Engine}                  // What executes the program, one after the other; the JIT when empty
@@ -132,6 +133,7 @@ private enum OptionKind: u8
     WorkspaceModule
     ArtifactKind
     ArtifactName
+    ModuleNamespace
     BuildCfg
     OutDir
     NumCores
@@ -171,7 +173,7 @@ private const CommandHelps = [
     "Write the documentation pages that the modules ask for, and the page of the runtime",
     "Remove the written files of a workspace or a module, and the kept code of the scripts"]
 
-private const Specs: [30] OptionSpec = [
+private const Specs: [31] OptionSpec = [
     {"--directory",        "-d",  .Directory,       "",                                         "!clean",                             "Take every source of a directory and of the directories inside; repeat the option to add more"},
     {"--file",             "-f",  .File,            "",                                         "!clean",                             "Take one source; repeat the option to add more"},
     {"--file-filter",      "-ff", .FileFilter,      "",                                         "!clean",                             "Keep the sources of the directories whose path contains this text"},
@@ -180,6 +182,7 @@ private const Specs: [30] OptionSpec = [
     {"--workspace-module", "-m",  .WorkspaceModule, "",                                         "",                                   "With --workspace, take this module and those that it imports from the workspace"},
     {"--artifact-kind",    "-ak", .ArtifactKind,    "executable, shared-library, object, test", "build",                              "Set the kind of file to write"},
     {"--artifact-name",    "-n",  .ArtifactName,    "",                                         "build",                              "Set the name of the file, without its extension"},
+    {"--module-namespace", "",    .ModuleNamespace, "",                                         "sema, test, build, run, suite",      "Set the name of the module of the sources, which holds their declarations"},
     {"--build-cfg",        "-bc", .BuildCfg,        "devmode, release-safe, release",           "!clean",                             "Set the checks and the optimizations of the generated code"},
     {"--out-dir",          "-od", .OutDir,          "",                                         "build, run, test, suite, clean",     "Set the directory of the written files"},
     {"--num-cores",        "-j",  .NumCores,        "",                                         "!clean",                             "Set the largest number of threads; use 0 for one per processor"},
@@ -447,6 +450,9 @@ private impl ArgumentReader
 
         case .ArtifactName:
             options.artifactName = value
+
+        case .ModuleNamespace:
+            options.moduleNamespace = value
 
         case .PageDir:
             options.pageDirectory = value

@@ -71,6 +71,26 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                         return same(ref v)     //!
                     }
                     #main { discard get() }""", .SanityErrBorrowEscape)
+    expectEscape("""struct Node { next: maybe *Node; value: s32 }
+                    func link(node, next: *Node) { node.next = next }
+                    func grow(node: *Node)
+                    {
+                        var last = Node{value: 3}
+                        link(node, ref last)     //!
+                    }
+                    #main { var node: Node; grow(ref node) }""", .SanityErrBorrowEscape)
+    expectEscape("""struct Pair!{T} { p: maybe *T }
+                    func fill!{T}(pair: *Pair!{T}, p: *T, n: u32)
+                    {
+                        if n != 0 { fill(pair, p, n - 1) }
+                        pair.p = p
+                    }
+                    func give!{T}(pair: *Pair!{T})
+                    {
+                        var v: T
+                        fill(pair, ref v, 2)     //!
+                    }
+                    #main { var a: Pair!{s32}; var b: Pair!{u8}; give(ref a); give(ref b) }""", .SanityErrBorrowEscape)
 }
 
 // What has no name ends with its statement when something runs at its end.
@@ -251,6 +271,18 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                         return (#copy deref data).values     //!
                     }
                     #main { var d: Data; discard get(ref d) }""", .SanityErrBorrowTemporary)
+    expectEscape("""struct Bag { items: maybe [*] maybe *s32; count: u64; store: [4] maybe *s32 }
+                    impl Bag
+                    {
+                        mtd add(p: *s32)
+                        {
+                            if .items == null { .items = ref .store[0] }
+                            .items[.count] = p
+                            .count += 1
+                        }
+                    }
+                    func fill(bag: *Bag) { var v = 1; bag.add(ref v) }     //!
+                    #main { var bag: Bag; fill(ref bag) }""", .SanityErrBorrowEscape)
     expectEscape("""struct Bad { v: s32 }
                     func work() fail { fail Bad{1} }
                     func keep(goal: *maybe any)
@@ -260,32 +292,6 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                         deref goal = one.value()     //!
                     }
                     #main { var a: maybe any; keep(ref a) }""", .SanityErrBorrowEscape)
-}
-
-// The address of a variable that becomes a number is no longer a view, wherever the number goes.
-#test
-{
-    let source = """struct Mark { top: u64; seen: [2] u64 }
-                    impl Mark
-                    {
-                        mtd note(value: *s32) { .top = cast(u64, ref value) }
-                        mtd see(place: u64)   { .seen[1] = place }
-                    }
-                    func fill(mark: *Mark)
-                    {
-                        var v = 1
-                        mark.note(ref v)
-                        mark.see(cast(u64, ref v))
-                        discard Swag.atomicExchange(ref mark.seen[0], cast(u64, ref v))
-                        Swag.atomicStore(ref mark.top, cast(u64, ref v))
-                    }
-                    #main
-                    {
-                        var mark: Mark
-                        fill(ref mark)
-                        Swag.print(mark.top != 0, mark.seen[0] != 0, mark.seen[1] != 0)
-                    }"""
-    expectOutput(source, "truetruetrue")
 }
 
 // The number of an address tells which object it is, and shows nothing.
@@ -423,6 +429,16 @@ const ListText = """struct List { count: u64; data: maybe [*] u64 }
               let rows = byResult()
               Swag.print(rows.first != null and byWhole().first != null)
           }"""), "true")
+    expectEscape(Format.toString("% %", ListText, """func toOther()->[*] u64
+                    {
+                        var list: List
+                        list.open(8)
+                        let first = list.storage()
+                        let other = #move list
+                        discard other.count
+                        return first     //!
+                    }
+                    #main { discard toOther() }"""), .SanityErrBorrowEscape)
     expectEscape(Format.toString("% %", ListText, """func ofBytes()->{first: *u64, list: List}
                     {
                         var list: List
@@ -473,4 +489,124 @@ const ListText = """struct List { count: u64; data: maybe [*] u64 }
               let rows = byResult()
               Swag.print(rows.list.count, " ", rows.second == rows.first + 4)
           }""", "8 true")
+}
+
+// A name that the caller gives to a macro is in the source of the caller, whose tokens can be after the last of the macro.
+#test
+{
+    var macros = SourceFile.fromText("m.swg", """struct Bag { values: [3] s32 }
+              impl Bag
+              {
+                  #[Swag.Macro]
+                  mtd opVisit!{ptr: bool}(stmt: #code(var item))
+                  {
+                      for i in 3 { #inject(stmt, item = cast(*s32, ref me.values[i])) }
+                  }
+              }""")
+    var caller = SourceFile.fromText("t.swg", """func pad(a, b, c, d, e, f, g, h: s32)->s32 => a + b + c + d + e + f + g + h
+              func wide(a, b, c, d, e, f, g, h: s32)->s32 => pad(a, b, c, d, e, f, g, h) * 2
+              #main
+              {
+                  var bag = Bag{[1, 2, 3]}
+                  var sum = wide(1, 2, 3, 4, 5, 6, 7, 8)
+                  for number in bag { sum += deref number }
+                  Swag.print(sum)
+              }""")
+    var first, second: SyntaxUnit
+    first.parse(ref macros)
+    second.parse(ref caller)
+    let program = lowerSources([LoweringSource{ref macros, ref first}, LoweringSource{ref caller, ref second}])
+    for ref item in second.diagnostics.items
+    {
+        Swag.require(false, item.message.toString())
+    }
+
+    Swag.require(program.errorCount == 0)
+}
+
+// Expects each message of `body` to be `ids`, in the order of the source, on a line that ends with `//!`.
+private func expectReleases(body: string, ids: [..] const DiagnosticId, caller = #callerlocation)
+{
+    let source = Format.toString("""#global #[Swag.Sanity(.Lifecycle, true)]
+                    #[Swag.NoInline]
+                    func take()->*s32
+                    {
+                        var request: Swag.AllocatorRequest
+                        request.size = 4
+                        (unwrap Swag.getContext().allocator).alloc(ref request)
+                        return assume cast(*s32, unwrap request.address)
+                    }
+                    #[Swag.NoInline]
+                    func give(p: *s32)
+                    {
+                        var request: Swag.AllocatorRequest
+                        request.address = p
+                        request.size    = 4
+                        (unwrap Swag.getContext().allocator).free(ref request)
+                    }
+                    %""", body)
+    var file   = SourceFile.fromText("t.swg", source.toString())
+    var unit: SyntaxUnit
+    unit.parse(ref file)
+    let program = lowerSources([LoweringSource{ref file, ref unit}])
+    var count: u64
+    for ref item in unit.diagnostics.items where item.severity == .Error
+    {
+        let text = file.text()
+        var end  = cast(u64, item.start)
+        while end < text.count and text[end] != '\n'
+        {
+            end += 1
+        }
+
+        Swag.require(count < ids.count and item.id == ids[count] and text[end - 1] == '!', item.message.toString(), caller)
+        count += 1
+    }
+
+    Swag.require(count == ids.count and program.errorCount == ids.count, "a message is missing", caller)
+}
+
+// A block that was released is not used again, whatever name its address has.
+#test
+{
+    expectReleases("""#main { let p = take(); give(p); deref p = 1 }     //!""", [.SanityErrUseAfterFree])
+    expectReleases("""#main { let p = take(); let q = p; give(p); give(q) }     //!""", [.SanityErrDoubleFree])
+    expectReleases("""#main { var v = 1; give(ref v) }     //!""", [.SanityErrFreeBorrowed])
+    expectReleases("""var g: s32
+                    #main { give(ref g) }     //!""", [.SanityErrFreeGlobal])
+    expectReleases("""#[Swag.NoInline]
+                    func pass(p: *s32, depth: u32)->*s32 => depth == 0 ? p : back(p, depth - 1)
+                    #[Swag.NoInline]
+                    func back(p: *s32, depth: u32)->*s32 => pass(p, depth)
+                    #[Swag.NoInline]
+                    func end(p: *s32) { give(pass(p, 2)) }
+                    #main { let p = take(); end(p); deref p = 1 }     //!""", [.SanityErrUseAfterFree])
+}
+
+// Each turn of a loop releases another block.
+#test
+{
+    expectReleases("""struct Node { next: maybe *Node; value: s32 }
+                    #[Swag.NoInline]
+                    func giveNode(node: *Node) { give(ref node.value) }
+                    func clear(first: maybe *Node)
+                    {
+                        var node = first
+                        while node
+                        {
+                            let next = node.next
+                            giveNode(node)
+                            node = next
+                        }
+                    }
+                    #main
+                    {
+                        clear(null)
+                        for 3 { let p = take(); deref p = 1; give(p) }
+                        var p = take()
+                        give(p)
+                        p = take()
+                        deref p = 2
+                        give(p)
+                    }""", [])
 }

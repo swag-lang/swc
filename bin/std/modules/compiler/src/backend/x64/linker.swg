@@ -19,7 +19,12 @@ func layOut(emitter: *const Emitter, pageSize: u64)->Layout fail
 {
     let pool = (emitter.asm.code.count + 15) & ~15_u64
     let end  = pool + emitter.pool.count * 8
-    let data = (end + pageSize - 1) & ~(pageSize - 1)
+
+    // The data starts on a page, for the alignment of its values, and the context ends there. It has its first pages for
+    // itself, because the code cannot be written.
+    let page = cast(u32, pageSize)
+    let open = Memory.align(end, page)
+    let data = Memory.align(open + #sizeof(Context), page) - #sizeof(Context)
     let size = data + #sizeof(Context) + emitter.module.data.count
     if size > cast(u64, Swag.S32.Max)
     {

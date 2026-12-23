@@ -240,6 +240,8 @@ func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
         {
             checkElementRange(body, second, size, 1)
         }
+
+        guardRange(body, first, body.scalar(size), 1, node)
     }
 
     if size.kind == .Constant and kind == .MemCpy

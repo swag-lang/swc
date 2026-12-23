@@ -464,12 +464,13 @@ private impl Interpreter
 
     mtd allocate(module: *const IrModule, dataSize: u64, fill: maybe InterpreterFill)
     {
-        .dataStart  = Memory.align(module.functions.count * FunctionTokenSize, 64)
+        let alignment = Math.max(module.dataAlign, 64)
+        .dataStart  = Memory.align(module.functions.count * FunctionTokenSize, alignment)
         .dataSize   = dataSize
         .stackTop   = Memory.align(.dataStart + .dataSize, 16)
         .memorySize = .stackTop + Memory.align(.options.stackSize, 16)
 
-        let memory = cast([*] u8, Memory.alloc(.memorySize + MemoryTail, alignment: 64))
+        let memory = cast([*] u8, Memory.alloc(.memorySize + MemoryTail, alignment: alignment))
         .memory    = memory
         .registers = cast([*] u64, Memory.alloc(.options.registerCount * 8, alignment: 16))
         .frames    = cast([*] Frame, Memory.alloc(.options.maxDepth * #sizeof(Frame), alignment: 16))

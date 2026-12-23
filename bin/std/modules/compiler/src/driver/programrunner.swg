@@ -394,6 +394,10 @@ private func stopFor(kind: Semantic.MessageKind, text, count, file, fileCount: u
         result.id      = .SemaErrCheckFailed
         result.message = String.join("check does not hold", Semantic.textAfterColon(given))
 
+    case .Safety:
+        result.id      = .SafetyErrRuntime
+        result.message = String.from(given)
+
     default:
         result.id      = .SemaErrCompilerPanic
         result.message = String.join("panic: ", given)

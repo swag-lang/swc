@@ -123,6 +123,13 @@ private impl AggregateWriter
         {
             if isUnion and not body.program.forgetAddresses(offset + .offsets[i], body.sizeOf(.values[i].type))
             {
+                if not body.isConstant
+                {
+                    // Only the program that runs knows the address.
+                    .settle(body, {})
+                    return .finish(body)
+                }
+
                 return body.unsupported(.nodes[i], "a constant that replaces a part of an address")
             }
 
@@ -963,10 +970,12 @@ private func commonElement(body: *Body, children: [..] const u32, first: *Operan
 {
     let mark = body.builder.mark()
     let ends = body.defers.count
+    let facts = saveFacts(body)
     defer
     {
         body.builder.rewind(mark)
         body.defers.resize(ends)
+        restoreFacts(body, ref facts)
     }
 
     var type = Native.Invalid

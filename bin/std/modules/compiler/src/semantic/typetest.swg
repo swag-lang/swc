@@ -183,10 +183,12 @@ func targetInfo(body: *Body, node: NodeId)->Operand
     let ends   = body.defers.count
     let tried  = beginAttempt(body.program)
     let wanted = isChoice ? infoPointer(body.program) : 0_u32
+    let facts  = saveFacts(body)
     let found  = evaluate(body, item, wanted)
     endAttempt(body.program, tried)
     body.builder.rewind(mark)
     body.defers.resize(ends)
+    restoreFacts(body, ref facts)
     if not found.isValue() or not isInfoPointer(body.program, found.type)
     {
         return Operand.nothing()

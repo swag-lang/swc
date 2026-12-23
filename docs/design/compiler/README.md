@@ -266,8 +266,10 @@ it, so discuss the contract before the code.
   with a move. It counts only when it keeps the very address, or pair, that the caller gave. A store in what a
   global only points to, such as a pool, does not count.
 - What the function returns, raises, or stores itself is judged when it shows a variable or a value without name.
-  Two kinds are followed and never reported for now, because their facts are not precise enough: a view that a
-  call keeps, and the address of what a variable owns, such as the buffer of an array.
+  A view that a call keeps counts when the caller gave that very address, and what the call only found in memory
+  does not. The address of what a variable owns, such as the buffer of an array, ends with the variable.
+- `ReleaseAnalyzer` finds what is true on every path: a block used or given back again after its release, and the
+  release of an address that no allocator gave. It names each value, and forgets what an unknown call can write.
 - What a value owns goes where the value is moved, and its views with it.
 - What a value keeps of itself when it ends, in its `opDrop`, is not judged: only a later read of that address is
   wrong.

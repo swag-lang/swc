@@ -447,6 +447,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     image.size     = moved + record.size
     image.dataSize = program.module.data.count
     image.module.interpreted = program.module.interpreted
+    image.module.dataAlign   = program.module.dataAlign
     if image.hasHosts
     {
         image.module.hosts = program.module.hosts
@@ -653,6 +654,11 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     for ref item in program.module.relocations where program.relocationAt(item.offset) != null
     {
         var copy = deref item
+        if item.isFunction and program.function(program.owners[item.target]).bodyState == .Running
+        {
+            continue
+        }
+
         if item.isFunction
         {
             let known = image.places.tryFind(cast(u32, item.target))
@@ -917,6 +923,11 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
             needed = Math.min(needed, i)
             for target in named
             {
+                if hideFunction(program, image, target)
+                {
+                    continue
+                }
+
                 if include(body, image, target, node) == NoValue
                 {
                     return false
@@ -1177,6 +1188,39 @@ private func usesVariable(program: *Program, image: *Image)->bool
     return false
 }
 
+// Gives null for the address of a function being written, which the description of its type has in the functions that an
+// expression calls. Returns whether nothing else needs it: the expression itself cannot name this function.
+private func hideFunction(program: *Program, image: *Image, target: u32)->bool
+{
+    if program.function(program.owners[target]).bodyState != .Running
+    {
+        return false
+    }
+
+    var isNamed = false
+    for i in cast(u32, image.sources.count)
+    {
+        for j in image.functionAt(program, i).code.count
+        {
+            let inst = image.functionAt(program, i).code[j]
+            if inst.op != .FuncAddress or inst.a != target
+            {
+                continue
+            }
+
+            if i == 0
+            {
+                isNamed = true
+                continue
+            }
+
+            image.copyOf(program, i).code[j] = {op: .Const, type: .I64, dst: inst.dst, a: NoValue, b: NoValue, position: inst.position}
+        }
+    }
+
+    return not isNamed
+}
+
 private func isIncludable(program: *Program, target: u32)->bool
 {
     let index = program.owners[target]
@@ -1355,6 +1399,8 @@ func trapText(trap: IrTrap)->string
     case .WrongCase:    return "cannot access the payload because a different tagged-union case is active"
     case .Uncaught:     return "uncaught runtime error"
     case .BadAddress:   return "memory access violation"
+    case .BadShift:     return "shift amount is negative or not below the bit width of the shifted value"
+    case .NegativeCount: return "loop count is negative"
     case .Breakpoint:   return "a breakpoint was reached without a debugger"
     }
 }

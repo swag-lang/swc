@@ -1323,6 +1323,16 @@
 #test
 {
     let source =
+        """struct S { a: s32 }
+           #main { let cb: func(#move S) = func(s: #move S) { discard s } }"""
+    let expected =
+        """2:13 sema_err_unused_variable: unused variable 'cb'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
         """#main { var v = 1
             let p = ref v
             let r = 1 + p }"""
@@ -3408,6 +3418,16 @@
 #test
 {
     let source =
+        """#[Swag.Macro]
+           func m(count: s32, stmt: #code(index: s32, weight: s32)) { for i in count { let index = cast(s32, i)
+            #inject(stmt, index = index, weight = 1) } }
+           #main { m(2) #code(i, w) { Swag.print(w) } }"""
+    expectOutput(source, "11")
+}
+
+#test
+{
+    let source =
         """struct C { count: u64 }
            impl C { mtd opCount() => me.count }
            func f(value: C) { for value { Swag.print(1) } }
@@ -3429,11 +3449,37 @@
 #test
 {
     let source =
+        """struct T1 { x: s32 }
+           func sink(v: #move T1) { Swag.print(v.x) }
+           #main { let f: func(v: #move T1) = ref sink
+            var e = T1{5}
+            f(e)
+            f(#move e) }"""
+    expectOutput(source, "55")
+}
+
+#test
+{
+    let source =
         """#main { var m: [4] u8 = [1, 2, 3, 4]
             let v: [..] u8 = m
             let r: [..] const u8 = m
             Swag.print(v == [1_u8, 2_u8, 3_u8, 4_u8], [1_u8, 2_u8, 3_u8, 4_u8] == r) }"""
     expectOutput(source, "truetrue")
+}
+
+#test
+{
+    let source =
+        """struct P { total: s32 }
+           #[Swag.Macro]
+           func m(payload: P)->s32 { let cb = func|ref payload|()->s32 { payload.total += 2
+            return payload.total }
+            return cb() + cb() }
+           #main { Swag.print(m(P{4}))
+            var q = P{4}
+            Swag.print(m(q), q.total) }"""
+    expectOutput(source, "14144")
 }
 
 #test
@@ -4150,22 +4196,8 @@
         """#[Swag.Macro]
            func m(stmt: #code(a, b: s32)) { for i in 2 { let a = cast(s32, i)
              #inject(stmt, a = a, b = 2) } }
-           #main { m() #code(q, w) { Swag.print(w) } }"""
-    let expected =
-        """4:19 sema_err_unused_variable: unused variable 'q'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """#[Swag.Macro]
-           func m(stmt: #code(a, b: s32)) { for i in 2 { Swag.print(i)
-             #inject(stmt, a = 1, b = 2) } }
-           #main { m() #code(q, w) { Swag.print(w) } }"""
-    let expected =
-        """4:19 sema_err_unused_variable: unused variable 'q'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
-    expectMessages(source, expected)
+           #main { m() #code(i, w) { Swag.print(w) } }"""
+    expectOutput(source, "22")
 }
 
 #test
@@ -5163,4 +5195,2908 @@
                         for r in N to k { Swag.print(#typeof(r).name, " ") }
                         for r in 3_s16 to k { Swag.print(#typeof(r).name, " ") } }"""
     expectOutput(source, "s16 s16 s16 s16 s8 s32 s32 ")
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           #[Swag.Mixin]
+           func d() { const Id = #run b()
+            mtd const twice()->s32 => .x * 2
+            func five()->s32 => 5 }
+           impl S { d() }
+           func b()->s32 => 42
+           #main { let s = S{4}
+            Swag.print(S.Id, s.twice(), S.five()) }"""
+    expectOutput(source, "4285")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Mixin]
+           func d() { const Id = 6
+            func g()->s32 => Id }
+           d()
+           #main { Swag.print(g()) }"""
+    expectOutput(source, "6")
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           impl S { unknown() }
+           #main { }"""
+    let expected =
+        """2:10 sema_err_unknown_symbol: unknown name 'unknown'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct M {}
+           #main { discard #typeof(M) }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct M {}
+           #main { discard M }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """#main { discard s32 }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """#main { let x = 1
+            discard #typeof(x) }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """namespace N { }
+           #main { discard N }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct R { x, y: s32 }
+           #main { var v: R
+            var p: *R = ref v
+            var o: R = {4, 5}
+            p = o
+            o.x = 6
+            Swag.print(v.x, p.x) }"""
+    expectOutput(source, "06")
+}
+
+#test
+{
+    let source =
+        """struct R { x, y: s32 }
+           #main { let o: R = {4, 5}
+            var p: *const R = o
+            Swag.print(p.x) }"""
+    expectOutput(source, "4")
+}
+
+#test
+{
+    let source =
+        """struct W { c: [2] maybe *W; n: u64 }
+           #main { var a: W; var w = ref a
+            var v: maybe *W = w
+            if a.n == 9 { v = null; }
+            if v
+            {
+             for i in 2 { if v.n > 5 { v = null; break; }
+              v = v!.c[i] orelse ref a }
+             if v { Swag.print("yes") }
+            } }"""
+    expectOutput(source, "yes")
+}
+
+#test
+{
+    let source =
+        """struct W { c: [2] *W; n: u64 }
+           func f(a: *W, idx: [..] const u64)
+           { var v: maybe *W = a
+             for i in idx { if i >= v.n { v = null; break; }
+              v = v!.c[i] }
+             if v { Swag.print("yes") }
+            }
+           #main { }"""
+    let expected =
+        """4:26 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct W { c: [2] *W; n: u64 }
+           func f(a: maybe *W, idx: [..] const u64)
+           { var v = a
+             for i in idx { if i >= v.n { v = null; break; }
+              v = v!.c[i] }
+             if v { Swag.print("yes") }
+            }
+           #main { }"""
+    let expected =
+        """4:26 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct W { c: [2] maybe *W; n: u64 }
+           func f(a: maybe *W, idx: [..] const u64)
+           { if not a { return; }
+             var v = a
+             for i in idx { if i >= v.n { v = null; break; }
+              v = v!.c[i] }
+             if v { Swag.print("yes") }
+            }
+           #main { }"""
+    let expected =
+        """5:26 sema_err_nullable_member_access: member access through 'maybe *W' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct B { sig: maybe func||()->s32; n: s32 }
+           struct E { link: maybe *B }
+           func make(b: *B)->*B => b
+           impl E {
+            mtd up(b: *B)
+            {
+             if not .link and b.n == 3
+             {
+              with .link = make(b)
+              {
+                .n = 4
+                .sig = func|editor = me|()->s32 { return editor.link!.n; }
+              }
+             }
+            }
+           }
+           #main { var b = B{n: 3}
+            var e: E
+            e.up(ref b)
+            Swag.print(b.sig!(), "\\n") }"""
+    expectOutput(source, "4\n")
+}
+
+#test
+{
+    let source =
+        """struct B { n: s32 }
+           struct E { link: maybe *B; o: s32 }
+           func open(e: *E, b: *B)
+           {
+             if e.link { e.link!.n = 5; }
+           }
+           #main { }"""
+    let expected =
+        """5:15 sema_err_notnull_already_proven: '!' asserts a value of type '*B' that cannot be null here; [help] remove '!'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func open(shared: maybe *Src, d: *Dev)->Src
+           {
+               var result: #returntype
+               if let existing = shared
+               { result.device = existing.device
+                   discard (unwrap result.device).n }
+               else
+               { result.device = d }
+               let device = unwrap result.device
+               device.n += 1
+               return result
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func open(shared: bool, d: *Dev)
+           {
+               var result: Src
+               if shared
+               { fill(ref result.device, d)
+                   discard (unwrap result.device).n }
+               else
+               { fill(ref result.device, d)
+                   let device = unwrap result.device
+                   discard device.n }
+               let device = unwrap result.device
+               device.n += 1
+           }
+           #main { }"""
+    let expected =
+        """14:25 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func open(shared: bool, d: *Dev)
+           {
+               var result: Src
+               fill(ref result.device, d)
+               if shared { Swag.print(1) }
+               discard (unwrap result.device).n
+               let device = unwrap result.device
+               device.n += 1
+           }
+           #main { }"""
+    let expected =
+        """10:25 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func open(shared: bool, d: *Dev)
+           {
+               var result: Src
+               if shared
+               { fill(ref result.device, d)
+                   let device = unwrap result.device
+                   discard device.n }
+               else
+               { fill(ref result.device, d)
+                   let device = unwrap result.device
+                   discard device.n }
+               let device = unwrap result.device
+               device.n += 1
+           }
+           #main { }"""
+    let expected =
+        """15:25 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func open(shared: bool, d: *Dev)
+           {
+               var result: Src
+               if shared
+               { fill(ref result.device, d)
+                   discard (unwrap result.device).n }
+               else
+               { result.device = d }
+               let device = unwrap result.device
+               device.n += 1
+           }
+           #main { }"""
+    let expected =
+        """12:25 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           func open(shared: bool, d: maybe *Dev)
+           {
+               if shared
+               { let u = unwrap d
+                 discard u.n }
+               else
+               { let u = unwrap d
+                 discard u.n }
+               let device = unwrap d
+               device.n += 1
+           }
+           #main { }"""
+    let expected =
+        """10:25 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(s: bool, e: *Src, d: *Dev)
+           {
+            var r: Src
+            if s {
+             let x = e
+             r.device = x.device
+             use(unwrap r.device) }
+            else {
+             r.device = d }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    let expected =
+        """17:13 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(s: bool, e: *Src, d: *Dev)
+           {
+            var r: Src
+            if s {
+             let x = e.device
+             r.device = x
+             use(unwrap r.device) }
+            else {
+             r.device = d }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    let expected =
+        """17:13 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(s: bool, e: *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = e.device {
+             r.device = x }
+            else {
+             r.device = d }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    let expected =
+        """8:11 sema_err_unused_parameter: unused parameter 's'; [help] name it '_', or keep the name with 'discard s'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(e: maybe *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = e {
+             r.device = x.device
+             use(unwrap r.device) }
+            else {
+             r.device = d }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(s: bool, e: *Src, d: *Dev)
+           {
+            var r: Src
+            if s {
+             var x = e
+             r.device = x.device
+             use(unwrap r.device) }
+            else {
+             r.device = d }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    let expected =
+        """17:13 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(s: bool, e: *Src, d: *Dev)
+           {
+            var r: Src
+            for i in 2 {
+             let x = e
+             r.device = x.device
+             use(unwrap r.device)
+             Swag.print(i) }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    let expected =
+        """8:11 sema_err_unused_parameter: unused parameter 's'; [help] name it '_', or keep the name with 'discard s'
+           8:29 sema_err_unused_parameter: unused parameter 'd'; [help] name it '_', or keep the name with 'discard d'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            with let r = mk(d)
+            {
+             use(unwrap r.device)
+            }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            with let r = mk(d)
+            {
+             .device = d
+            }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            let r = mk(d)
+            with r
+            {
+             use(unwrap r.device)
+            }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            let r = mk(d)
+            use(unwrap r.device)
+            r.go()
+            use(unwrap r.device)
+           }
+           #main { }"""
+    let expected =
+        """13:13 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            let r = mk(d)
+            use(unwrap r.device)
+            with r {
+             .go()
+            }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    let expected =
+        """15:13 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            let r = mk(d)
+            use(unwrap r.device)
+            with r {
+             .device = null
+            }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            with let r = mk(d)
+            {
+             use(unwrap r.device)
+             .go()
+            }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            with let r = mk(d)
+            {
+             use(unwrap r.device)
+            }
+            r.go()
+            use(unwrap r.device)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            with let r = mk(d)
+            {
+             use(unwrap .device)
+            }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            with let r = mk(d)
+            {
+             use(unwrap r.device)
+            }
+            let f = func|r|() => r.go()
+            f()
+            use(unwrap r.device)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            with let r = mk(d)
+            {
+             use(unwrap r.device)
+            }
+            with r {
+             .go()
+             .other = null
+            }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            with let r = mk(d)
+            {
+             r.device!.n = 3
+            }
+            use(unwrap r.device)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           var G: Src
+           func mk(d: *Dev)->*Src { G.device = d
+            return ref G }
+           func use(d: *Dev) { d.n += 1; }
+           impl Src { mtd go() { .other = null; } }
+           func open(d: *Dev)
+           {
+            let r = mk(d)
+            r.device!.n = 3
+            use(unwrap r.device)
+           }
+           #main { }"""
+    let expected =
+        """12:13 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = e {
+             fill(ref r.device, d)
+             use(unwrap r.device)
+             use(x.device orelse d) }
+            else {
+             r.device = d }
+            use(unwrap r.device)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = e {
+             r.device = m
+             use(unwrap r.device)
+             use(x.device orelse d) }
+            else {
+             r.device = d }
+            use(unwrap r.device)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = e {
+             r.device = d
+             use(x.device orelse d) }
+            else {
+             r.device = d }
+            use(unwrap r.device)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = m {
+             r.device = o.device
+             use(unwrap r.device)
+             use(x) }
+            else {
+             r.device = d }
+            use(unwrap r.device)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if e {
+             r.device = m
+             use(unwrap r.device) }
+            else {
+             r.device = d }
+            use(unwrap r.device)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    let expected =
+        """13:13 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = e {
+             use(unwrap r.device)
+             use(x.device orelse d) }
+            else {
+             use(unwrap r.device) }
+            use(unwrap r.device)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = e {
+             if not r.device { return; }
+             use(x.device orelse d) }
+            else {
+             use(unwrap r.device) }
+            use(unwrap r.device)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            r.device = d
+            if let x = e {
+             use(x.device orelse d) }
+            else {
+             use(d) }
+            use(unwrap r.device)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    let expected =
+        """13:13 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = e {
+             use(x.device orelse d)
+             return
+            }
+            r.device = d
+            use(unwrap r.device)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    let expected =
+        """13:13 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = e {
+             r.device = d
+             use(x.device orelse d)
+            }
+            else { return; }
+            use(unwrap r.device)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = e {
+             r.device = d
+             use(x.device orelse d)
+            }
+            else { r.device = d
+            return; }
+            use(unwrap r.device)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if e {
+             use(unwrap m) }
+            else {
+             use(unwrap m) }
+            use(unwrap m)
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    let expected =
+        """12:13 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*Dev' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Dev { n: s32 }
+           struct Src { device, other: maybe *Dev }
+           func fill(p: *maybe *Dev, d: *Dev) { deref p = d }
+           func use(d: *Dev) { d.n += 1; }
+           func open(e: maybe *Src, m: maybe *Dev, o: *Src, d: *Dev)
+           {
+            var r: Src
+            if let x = e {
+             use(unwrap r.device)
+             use(x.device orelse d) }
+            else {
+             r.device = d }
+            if r.device { use(d) }
+            if e { use(d) }
+            if m { use(d) }
+            if o.device { use(d) }
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """func use(d: s32) { Swag.print(d) }
+           func g()->maybe *s32 => null
+           #main {
+            var u: s32 = undefined
+            if let x = g() { u = deref x } else { u = 2 }
+            use(u) }"""
+    let expected =
+        """4:15 sema_err_unknown_symbol: unknown name 'undefined'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func use(d: s32) { Swag.print(d) }
+           func g()->maybe *s32 => null
+           #main {
+            var u: s32 = undefined
+            if let x = g() { u = deref x }
+            use(u) }"""
+    let expected =
+        """4:15 sema_err_unknown_symbol: unknown name 'undefined'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct T { x: s32 }
+           func sink(v: #move T) { Swag.print(v.x, ";") }
+           #main {
+            let f: func(v: #move T) = ref sink
+            var e = T{5}
+            f(e)
+            f(#move e)
+            f(T{7}) }"""
+    expectOutput(source, "5;5;7;")
+}
+
+#test
+{
+    let source =
+        """struct P { t: s32 }
+           #[Swag.Macro]
+           func m(p: P)->s32
+           {
+               let cb = func|ref p|()->s32 { p.t += 2; return p.t; }
+               let a = cb()
+               return a * 10 + cb()
+           }
+           #main { Swag.print(m(P{40}))
+            var q = P{1}
+            Swag.print(";", m(q), ";", q.t) }"""
+    expectOutput(source, "464;35;1")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func rep(n: s32, stmt: #code(index: s32, w: s32)) { for i in n { let index = cast(s32, i)
+            #inject(stmt, index = index, w = 2) } }
+           #main { rep(4) #code(i, w) { Swag.print(w) } }"""
+    expectOutput(source, "2222")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func rep(stmt: #code(index: s32, w: s32)) { #inject(stmt, index = 1, w = 2) }
+           #main { rep() #code(i, w) { Swag.print(w) } }"""
+    let expected =
+        """3:21 sema_err_unused_variable: unused variable 'i'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func rep(stmt: #code(index: s32, w: s32)) { #inject(stmt, index = 1, w = 2) }
+           #main { rep() #code(i, w) { Swag.print(i) } }"""
+    let expected =
+        """3:24 sema_err_unused_variable: unused variable 'w'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func rep(stmt: #code(w: s32)) { #inject(stmt, w = 2) }
+           #main { rep() #code(w) { Swag.print("a") } }"""
+    let expected =
+        """3:21 sema_err_unused_variable: unused variable 'w'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct T { x: s32 }
+           func ap(f: func(v: #move T), t: #move T) { f(#move t) }
+           #main {
+            ap(func(v) { Swag.print(v.x) }, T{3})
+            ap(func(v: #move T) { Swag.print(v.x + 1) }, T{3}) }"""
+    expectOutput(source, "34")
+}
+
+#test
+{
+    let source =
+        """struct T { x: s32 }
+           #main {
+            let f = func(v: #move T) { Swag.print(v.x) }
+            Swag.print(#typeof(f).name)
+            f(T{2}) }"""
+    expectOutput(source, "func(v: #move T)2")
+}
+
+#test
+{
+    let source =
+        """struct T { x: s32 }
+           struct S { cb: maybe func||(#move T) }
+           #main {
+            var s: S
+            var k = 5
+            s.cb = func|k|(v) { Swag.print(v.x + k) }
+            let t = T{2}
+            s.cb!(t) }"""
+    let expected =
+        """8:2 sema_err_notnull_already_proven: '!' asserts a value of type 'func||(#move T)' that cannot be null here; [help] remove '!'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(p: s32)->s32
+           {
+               let cb = func|ref p|()->s32 { p += 2; return p; }
+               return cb()
+           }
+           #main { Swag.print(m(40))
+            var k = 3
+            Swag.print(m(k), k) }"""
+    expectOutput(source, "4253")
+}
+
+#test
+{
+    let source =
+        """struct P { t: s32 }
+           #[Swag.Macro]
+           func m(p: P)->s32
+           {
+               let cb = func|ref p|()->s32 { return p.t; }
+               return cb()
+           }
+           #main { let u = P{4}
+            Swag.print(m(P{40}), m(u))
+            var v = P{5}
+            Swag.print(m(v)) }"""
+    expectOutput(source, "4045")
+}
+
+#test
+{
+    let source =
+        """struct P { t: s32 }
+           func m(p: P)->s32
+           {
+               let cb = func|ref p|()->s32 { return p.t; }
+               return cb()
+           }
+           #main { let u = P{4}
+            Swag.print(m(P{40}), m(u)) }"""
+    expectOutput(source, "404")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func rep(n: s32, stmt: #code(index: s32, w: s32)) { for i in n {
+            #inject(stmt, index = cast(s32, i), w = 2) } }
+           #main { rep(4) #code(i, w) { Swag.print(w) } }"""
+    expectOutput(source, "2222")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func rep(stmt: #code(index: s32, w: s32)) { let index = 4
+            #inject(stmt, index = index, w = 2) }
+           #main { rep() #code(i, w) { Swag.print(w) } }"""
+    let expected =
+        """4:21 sema_err_unused_variable: unused variable 'i'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func rep(n: s32, stmt: #code(index: s32, w: s32)) { if n == 4 {
+            #inject(stmt, index = 3, w = 2) } }
+           #main { rep(4) #code(i, w) { Swag.print(w) } }"""
+    let expected =
+        """4:22 sema_err_unused_variable: unused variable 'i'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(v: s32 = 10)->s32 { let f = func|ref v|() => v + 1
+            return f() }
+           #main { Swag.print(m()) }"""
+    let expected =
+        """2:45 sema_err_take_address_not_lvalue: cannot take the address of this expression because it is not addressable; [help] use a variable, field, or index expression that refers to storage
+           4:20 sema_note_expansion_invoked_here: macro 'm' was expanded from this call"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(v: s32 = 10)->s32 { let f = func|ref v|() => v + 1
+            return f() }
+           #main { Swag.print(m(3)) }"""
+    expectOutput(source, "4")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(v: s32 = 10)->s32 { let f = func|ref v|() => v + 1
+            return f() }
+           #main { let k = 3
+            Swag.print(m(k)) }"""
+    expectOutput(source, "4")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(v: s32)->s32 { let f = func|ref v|() => v + 1
+            return f() }
+           #main { Swag.print(m(3)) }"""
+    expectOutput(source, "4")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(v: s32 = 10)->s32 { let f = func|ref v|()->s32 { return v; }
+            return f() }
+           #main { Swag.print(m()) }"""
+    let expected =
+        """2:45 sema_err_take_address_not_lvalue: cannot take the address of this expression because it is not addressable; [help] use a variable, field, or index expression that refers to storage
+           4:20 sema_note_expansion_invoked_here: macro 'm' was expanded from this call"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """const K = 7
+           #[Swag.Macro]
+           func m(v: s32 = 10)->s32 { let f = func|ref v|() => v + 1
+            return f() }
+           #main { Swag.print(m(K)) }"""
+    expectOutput(source, "8")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            #assert(#typeof(x!.n) == s32)
+            Swag.print(x!.n)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            #assert(#typeof(x!.n) == s32)
+            Swag.print(x.n)
+           }
+           #main { }"""
+    let expected =
+        """7:13 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            Swag.print(#sizeof(x!.n), x!.n)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            Swag.print(#nameof(x), x!.n)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            let z = [x!.n, 2]
+            Swag.print(z[0])
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            let z = [x!.n, x.n]
+            Swag.print(z[0])
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            let z = [x!.n, x!.n]
+            Swag.print(z[0])
+           }
+           #main { }"""
+    let expected =
+        """6:17 sema_err_notnull_already_proven: '!' asserts a value of type '*D' that cannot be null here; [help] remove '!'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            Swag.assert(x!.n == 2)
+            Swag.print(x.n)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            Swag.assert(x!.n == 2)
+            Swag.print(x!.n)
+           }
+           #main { }"""
+    let expected =
+        """7:13 sema_err_notnull_already_proven: '!' asserts a value of type '*D' that cannot be null here; [help] remove '!'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            #static if #defined(x!.n) { Swag.print(x!.n) }
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func p!{T}(a, b: T) { discard a
+            discard b }
+           func t(x: maybe *D)
+           {
+            p(x!.n, x.n)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func p!{T, N: u64}(a: [N] T, b: T) { discard a
+            discard b }
+           func t(x: maybe *D)
+           {
+            p([x!.n, 2], x.n)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func o(a: s32) { discard a }
+           func o(a: string) { discard a }
+           func t(x: maybe *D)
+           {
+            o(x!.n)
+            Swag.print(x.n)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func o(a, b: s32) { discard a
+            discard b }
+           func o(a: string, b: s32) { discard a
+            discard b }
+           func t(x: maybe *D)
+           {
+            o(x!.n, x.n)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            if (unwrap x).n == 1 and x.n == 2 { return; }
+            Swag.print(x.n)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            Swag.print(1 + x!.n + x.n)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            let z: s32 = true ? x!.n : 3
+            Swag.print(z, x.n)
+           }
+           #main { }"""
+    let expected =
+        """7:16 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            let q: maybe *D = x orelse (unwrap g())
+            Swag.print(q.n)
+           }
+           #main { }"""
+    let expected =
+        """7:13 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            var a = 3
+            a += x!.n
+            Swag.print(a, x.n)
+           }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct D { n: s32 }
+           #[Swag.NoInline]
+           func g()->maybe *D { Swag.print("") ; return null }
+           func t(x: maybe *D)
+           {
+            switch x!.n { case 1: Swag.print(x.n)
+            default: break }
+            Swag.print(x.n)
+           }
+           #main { }"""
+    let expected =
+        """8:13 sema_err_nullable_member_access: member access through 'maybe *D' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           func p!{T, N: u64}(a: [N] T, b: T) { Swag.print(a[0], b) }
+           #main { p([f(1), 2], f(3)) }"""
+    expectOutput(source, "1;3;13")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           struct P { a, b: s32 }
+           func p!{T}(a: P, b: T) { Swag.print(a.a, b) }
+           #main { p({f(1), 2}, f(3)) }"""
+    expectOutput(source, "1;3;13")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           struct P { a, b: s32 }
+           func p(a: P, b: s32) { Swag.print(a.a, b) }
+           func p(a: P, b: string) { Swag.print(a.a, b) }
+           #main { p({f(1), 2}, f(3)) }"""
+    expectOutput(source, "1;3;13")
+}
+
+#test
+{
+    let source =
+        """func f(k: *s32)->s32 { deref k = 9; return 1; }
+           func p!{T}(a: func||()->s32, b: T) { Swag.print(a(), b) }
+           #main { var k = 4
+            p(func|k|()->s32 { return k; }, f(ref k)) }"""
+    expectOutput(source, "41")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           func p!{T, N: u64}(a: [N] T, b: [N] T, c: T) { Swag.print(a[0], b[1], c) }
+           #main { p([f(1), 2], [f(2), f(3)], f(4)) }"""
+    expectOutput(source, "1;2;3;4;134")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           struct P { a, b: s32 }
+           impl P { mtd m!{T}(a: P, b: T) { Swag.print(a.a, b, .a) } }
+           #main { let q = P{7, 8}
+            q.m({f(1), 2}, f(3)) }"""
+    expectOutput(source, "1;3;137")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           #[Swag.Macro]
+           func p!{T, N: u64}(a: [N] T, b: T) { Swag.print(a[0], b) }
+           #main { p([f(1), 2], f(3)) }"""
+    expectOutput(source, "1;3;13")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           func p!{T}(a: T, b: s32) { Swag.print(a, b) }
+           #main { let z = f(1) == 1
+            p(z ? f(4) : 3, f(3)) }"""
+    expectOutput(source, "1;4;3;43")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           func p!{T}(a: T, b: s32) { Swag.print(a, b) }
+           #main { let z = f(1) == 1
+            p(z ? 4 : f(5), f(3)) }"""
+    expectOutput(source, "1;3;43")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           struct M { v: s32 }
+           impl M { mtd const opIndex(a: {x, y: s32}, b: s32)->s32 => a.x * 10 + b }
+           #main { let m = M{1}
+            Swag.print(m[{f(1), 2}, f(3)]) }"""
+    let expected =
+        """3:20 sema_err_spec_op_signature: signature of operator overload 'opIndex' does not match its contract
+           3:20 sema_note_expected_signature: expected signature: 'mtd opIndex(index: <type>[, index: <same type>...]) -> <type>'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           func p!{T, N: u64}(a: [N] T, b: T...) { Swag.print(a[0], b[1]) }
+           #main { p([f(1), 2], f(3), f(4)) }"""
+    expectOutput(source, "1;3;4;14")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           func p!{T, N: u64}(a: [N] T, b: any...) { Swag.print(a[0], b.count) }
+           #main { p([f(1), 2], f(3), "x", f(4)) }"""
+    expectOutput(source, "1;3;4;13")
+}
+
+#test
+{
+    let source =
+        """struct T { x: s32 }
+           impl T { mtd opDrop() { Swag.print("d", .x, ";"); } }
+           func mk(k: s32)->T { Swag.print("m", k, ";"); return T{k}; }
+           func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           func p!{U, N: u64}(a: [N] U, b: #move T) { Swag.print(a[0], b.x, ";") }
+           #main { p([f(1), 2], mk(3))
+            var t = T{8}
+            p([f(1), 2], #move t)
+            Swag.print("end;") }"""
+    expectOutput(source, "1;m3;13;d3;1;18;end;d8;")
+}
+
+#test
+{
+    let source =
+        """struct T { x: s32 }
+           impl T { mtd opDrop() { Swag.print("d", .x, ";"); } }
+           func mk(k: s32)->T { Swag.print("m", k, ";"); return T{k}; }
+           func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           func p!{U, N: u64}(a: [N] U, b: T) { Swag.print(a[0], b.x, ";") }
+           #main { p([f(1), 2], mk(3))
+            Swag.print("end;") }"""
+    expectOutput(source, "1;m3;13;d3;end;")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 fail { Swag.print(k, ";"); return k; }
+           func p!{U, N: u64}(a: [N] U, b: s32) { Swag.print(a[0], b, ";") }
+           func t() fail { try p([f(1), 2], f(3)) }
+           #main { catch t()
+            Swag.print("end;") }"""
+    expectOutput(source, "1;3;13;end;")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           func q(a: func||(), b: s32) { a()
+            Swag.print(b) }
+           func q(a: func||(), b: string) { a()
+            Swag.print(b) }
+           #main { var n = 1
+            q(func|ref n|() { n += 1 }, f(n))
+            q(func|n|() { Swag.print(n) }, f(n)) }"""
+    expectOutput(source, "1;12;22")
+}
+
+#test
+{
+    let source =
+        """func f(k: s32)->s32 { Swag.print(k, ";"); return k; }
+           func p!{T, N: u64}(a: [N] T, b: T) { Swag.print(a[0], b) }
+           #main { p(b: f(3), a: [f(1), 2]) }"""
+    expectOutput(source, "3;1;13")
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           func q(v: S) { Swag.print(v.x) }
+           #main { let a = 5_s8
+            q(a) }"""
+    let expected =
+        """4:4 sema_err_cannot_cast: argument 1 for call to 'q' has type 's8', but parameter 'v' needs 'S'
+           4:4 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           #main { let a = 5_s8
+            let s: S = a
+            Swag.print(s.x) }"""
+    expectOutput(source, "5")
+}
+
+#test
+{
+    let source =
+        """struct St { v: s32 }
+           impl St { mtd opSet(s: s32) { .v = s } }
+           #main { var z = true
+            let s = 5_s32
+            let m = z ? s : St{7}
+            Swag.print(#typeof(m).name, " ", m.v) }"""
+    expectOutput(source, "St 5")
+}
+
+#test
+{
+    let source =
+        """struct St { v: s32 }
+           impl St { mtd opSet(s: s32) { .v = s } }
+           #main { var z = true
+            let s = 5_s8
+            let m = z ? s : St{7}
+            Swag.print(#typeof(m).name, " ", m.v) }"""
+    expectOutput(source, "St 5")
+}
+
+#test
+{
+    let source =
+        """struct Set { v: s32 }
+           impl Set { mtd opSet(s: string) { .v = 1 }
+            mtd opSet(s: s32) { .v = 2 } }
+           #main { let a = 5_s8
+            let q: Set = a
+            Swag.print(q.v) }"""
+    let expected =
+        """2:22 sema_err_unused_parameter: unused parameter 's'; [help] name it '_', or keep the name with 'discard s'
+           3:12 sema_err_unused_parameter: unused parameter 's'; [help] name it '_', or keep the name with 'discard s'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Button { on: bool }
+           struct Options { follow: bool }
+           struct Editor { link: maybe *Button, got: bool }
+           impl Editor
+           {
+               mtd send!{T, V}(_: s32, v: V) { .got = v.follow }
+               mtd follow(ed: *Editor) { ed.send!{Options}(1, {follow: ed.link!.on}) }
+           }
+           #main
+           {
+               var button = Button{on: true}
+               var editor = Editor{link: ref button}
+               var other: Editor
+               other.follow(ref editor)
+               Swag.print(other.got, " ", editor.got)
+           }"""
+    expectOutput(source, "false true")
+}
+
+#test
+{
+    let source =
+        """struct B { on: bool }
+           func send!{V}(_: s32, v: V) { Swag.print(v.follow) }
+           #main
+           {
+               var button = B{on: true}
+               send(1, {follow: button.on})
+               var l: maybe *B = ref button
+               send(1, {follow: l!.on})
+           }"""
+    let expected =
+        """7:9 sema_err_nullable_local_contract: 'l' is declared nullable, but it can never hold null; [help] every value it receives is non-null: remove 'maybe'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           func q(z: bool, a: *S, b: S) { let m = z ? a : b; Swag.print(#typeof(m).name, " ", m.x) }
+           #main { var s = S{4}; var t = S{5}; q(true, ref t, s); q(false, ref t, s) }"""
+    expectOutput(source, "S 5S 4")
+}
+
+#test
+{
+    let source =
+        """func q(z: bool, a: [2] s32, b: [..] s32) { let m = z ? a : b; Swag.print(#typeof(m).name, " ", m[1], m.count) }
+           #main { var s = [1, 2]; var t = [1, 2, 3]; q(true, s, t); q(false, s, t) }"""
+    expectOutput(source, "[..] s32 22[..] s32 23")
+}
+
+#test
+{
+    let source =
+        """func q(z: bool, a: [2] s32, b: [..] s32) { let m = z ? b : a; Swag.print(#typeof(m).name, " ", m[1], m.count) }
+           #main { var s = [1, 2]; var t = [1, 2, 3]; q(true, s, t); q(false, s, t) }"""
+    expectOutput(source, "[..] s32 23[..] s32 22")
+}
+
+#test
+{
+    let source =
+        """struct T { n: string }
+           impl T { #[Swag.Implicit] mtd const opCast()->string => .n }
+           #main { let t = T{"q"}
+            let s: string = t
+            Swag.print(s) }"""
+    expectOutput(source, "q")
+}
+
+#test
+{
+    let source =
+        """struct T { n: string }
+           impl T { #[Swag.Implicit] mtd const opCast()->string => .n }
+           #main { let t = T{"q"}
+            let s: string = "ab"
+            let z = true
+            let m: string = z ? t : s
+            Swag.print(#typeof(m).name, m) }"""
+    expectOutput(source, "stringq")
+}
+
+#test
+{
+    let source =
+        """struct T { a: s32 = 0, n: string = "" }
+           impl T { #[Swag.Implicit] mtd const opCast()->string => .n }
+           func q(z: bool, t: T, s: string) { let c1: string = t; discard c1; let m = z ? t : s; Swag.print(#typeof(m).name); }
+           #main { q(true, T{3, "q"}, "ab") }"""
+    expectOutput(source, "string")
+}
+
+#test
+{
+    let source =
+        """struct T { a: s32 = 0, n: string = "" }
+           impl T { #[Swag.Implicit] mtd const opCast()->string => .n }
+           func q(z: bool, t: T, s: string) { let c1: string = t; discard c1; let m = z ? s : t; Swag.print(#typeof(m).name); }
+           #main { q(true, T{3, "q"}, "ab") }"""
+    expectOutput(source, "string")
+}
+
+#test
+{
+    let source =
+        """struct T { a: s32 = 0, n: string = "" }
+           impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .n = s orelse "none" } }
+           func q(z: bool, t: T, s: string) { let c2: T = s; discard c2; let m = z ? s : t; Swag.print(#typeof(m).name, m.n); }
+           #main { q(true, T{3, "q"}, "ab"); q(false, T{3, "q"}, "ab") }"""
+    expectOutput(source, "TabTq")
+}
+
+#test
+{
+    let source =
+        """struct T { a: s32 = 0, n: string = "" }
+           impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .n = s orelse "none" } }
+           func q(z: bool, t: T, s: string) { let c2: T = s; discard c2; let m = z ? t : s; Swag.print(#typeof(m).name, m.n); }
+           #main { q(true, T{3, "q"}, "ab"); q(false, T{3, "q"}, "ab") }"""
+    expectOutput(source, "TqTab")
+}
+
+#test
+{
+    let source =
+        """struct T { a: s32 = 0, n: string = "" }
+           impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .n = s orelse "none" }
+            #[Swag.Implicit] mtd const opCast()->string => .n }
+           func q(z: bool, t: T, s: string) { let c1: string = t; discard c1; let c2: T = s; discard c2; let m = z ? s : t; Swag.print(#typeof(m).name, cast(string, m)); }
+           #main { q(true, T{3, "q"}, "ab"); q(false, T{3, "q"}, "ab") }"""
+    expectOutput(source, "TabTq")
+}
+
+#test
+{
+    let source =
+        """struct T { a: s32 = 0, n: string = "" }
+           impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .n = s orelse "none" }
+            #[Swag.Implicit] mtd const opCast()->string => .n }
+           func q(z: bool, t: T, s: string) { let c1: string = t; discard c1; let c2: T = s; discard c2; let m = z ? t : s; Swag.print(#typeof(m).name, cast(string, m)); }
+           #main { q(true, T{3, "q"}, "ab"); q(false, T{3, "q"}, "ab") }"""
+    expectOutput(source, "stringqstringab")
+}
+
+#test
+{
+    let source =
+        """struct T { a: s32 = 0, n: string = "" }
+           impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .n = s orelse "none" } }
+           func q(z: bool, t: T, s: string) { let c2: T = s; discard c2; let m = z ? s : t; Swag.print(#typeof(m).name, m.n); }
+           #main { q(true, T{3, "q"}, "ab"); q(false, T{3, "q"}, "ab") }"""
+    expectOutput(source, "TabTq")
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           func q(s: S) { let p: *const S = s; Swag.print(p.x) }
+           #main { q(S{4}) }"""
+    expectOutput(source, "4")
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           #main { var s = S{4}
+            let p: *S = s
+            p.x = 5
+            Swag.print(s.x) }"""
+    expectOutput(source, "5")
+}
+
+#test
+{
+    let source =
+        """struct T { a: s32 = 0, n: string = "" }
+           impl T { #[Swag.Implicit] mtd opSet(s: string) { .n = s }
+            #[Swag.Implicit] mtd const opCast()->string => .n }
+           func q(t: T, s: maybe string) { let c: T = "z"; discard c; let m = s orelse t; Swag.print(#typeof(m).name, m) }
+           #main { q(T{3, "q"}, "ab"); q(T{3, "q"}, null) }"""
+    expectOutput(source, "stringabstringq")
+}
+
+#test
+{
+    let source =
+        """func q(t: any, s: maybe string) { let m = s orelse t; discard m }
+           #main { q(1, "a") }"""
+    let expected =
+        """1:52 sema_err_cannot_cast: cannot cast from 'any' to 'string'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func q(t: maybe string, s: maybe string) { let m = s orelse t; Swag.print(#typeof(m).name) }
+           #main { q("a", "b") }"""
+    expectOutput(source, "maybe string")
+}
+
+#test
+{
+    let source =
+        """func q(t: [2] s32, s: maybe [..] s32) { let m = s orelse t; Swag.print(#typeof(m).name, m.count) }
+           #main { q([1, 2], null) }"""
+    expectOutput(source, "[..] s322")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd visit(userPtr: maybe *void = null, stmt: #code(var pix, userData)) { let p = .w
+            let opaque = userPtr
+            #inject(stmt, pix = p, userData = opaque) } }
+           #main { var i = I{3}; var m = I{4}; let mm = ref m
+            i.visit(mm)
+            { let k = cast(*I, unwrap userData); Swag.print(pix, k.w) }
+            }"""
+    let expected =
+        """7:28 sema_err_notnull_already_proven: 'unwrap' asserts a value of type '*I' that cannot be null here; [help] remove 'unwrap'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd visit(userPtr: maybe *void = null, stmt: #code(var pix, userData)) { let p = .w
+            let opaque = userPtr
+            parallel for |opaque| i in 1 { discard i
+            #inject(stmt, pix = p, userData = opaque) } } }
+           #main { var i = I{3}; var m = I{4}; let mm = ref m
+            i.visit(mm)
+            { let k = cast(*I, userData); Swag.print(pix, k.w) }
+            }"""
+    let expected =
+        """5:22 sema_err_closure_capture_missing: closure does not capture outer variable 'p'; [help] capture it by value with 'func|p| ...', or use 'ref p' when the closure needs to modify the outer variable
+           7:2 sema_note_expansion_invoked_here: macro 'visit' was expanded from this call
+           2:101 sema_note_capture_source_declared_here: outer-scope variable 'p' is declared here"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           #main { var s = S{4}; var o = S{6}; let p = ref o
+            for k in 2 { let z = k == 0
+            let m = z ? s : p
+            m.x += 10 }
+            Swag.print(s.x, " ", o.x) }"""
+    expectOutput(source, "14 16")
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           #main { var s = S{4}
+            let p: maybe *S = s
+            Swag.print(p!.x) }"""
+    expectOutput(source, "4")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: s64) { Swag.print(#typeof(a).fullname, a) }
+           #main { var k = 5_s32
+            m(k) }"""
+    expectOutput(source, "s645")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: s64) { Swag.print(#typeof(a).fullname, a) }
+           #main { m(5) }"""
+    expectOutput(source, "s645")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe string) { let q = a orelse "none"
+            Swag.print(q) }
+           #main { var t = "z"
+            t = "b"
+            m(t) }"""
+    expectOutput(source, "b")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe string) { if a { Swag.print(a) } else { Swag.print("n") } }
+           #main { var t = "z"
+            t = "b"
+            m(t); m(null) }"""
+    expectOutput(source, "bn")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: *const void) { Swag.print(#typeof(a).fullname) }
+           #main { var t = 5
+            let p = ref t
+            m(ref t); m(p) }"""
+    expectOutput(source, "*const void*const void")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: any) { Swag.print(#typeof(a).fullname, a is s32) }
+           #main { var t = 5
+            m(t) }"""
+    expectOutput(source, "anytrue")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: [..] const s32) { Swag.print(#typeof(a).fullname, a.count) }
+           #main { var t = [1, 2]
+            m(t) }"""
+    expectOutput(source, "[..] const s322")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe *void) { if a == null { Swag.print("null") } else { Swag.print("some") } }
+           #main { var t = 5
+            let p = ref t
+            m(p); m(null) }"""
+    expectOutput(source, "somenull")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe *void) { Swag.print(#typeof(a).fullname) }
+           #main { var t = 5
+            let p: maybe *s32 = Swag.runtimeFlags() == 77 ? null : ref t
+            m(p)
+            if p { m(p) } }"""
+    expectOutput(source, "maybe *void*void")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: string) { Swag.print(#typeof(a).fullname, a) }
+           struct T { n: string }
+           impl T { #[Swag.Implicit] mtd const opCast()->string => .n }
+           #main { let t = T{"q"}
+            m(t) }"""
+    expectOutput(source, "stringq")
+}
+
+#test
+{
+    let source =
+        """struct B { x: s32 }
+           struct D { using b: B, y: s32 }
+           #[Swag.Macro]
+           func m(a: *B) { Swag.print(#typeof(a).name, a.x) }
+           #main { var d = D{{1}, 2}
+            let p = ref d
+            m(p); m(ref d) }"""
+    let expected =
+        """2:24 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found 's32'; [help] use a struct member, or a pointer to a struct"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           #[Swag.Macro]
+           func m(a: maybe *void) { Swag.print(#typeof(a).name) }
+           #main { var i = I{3}; let p = ref i
+            m(p); m(ref i); m(a: p) }"""
+    expectOutput(source, "maybe *voidmaybe *voidmaybe *void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           #[Swag.Macro]
+           func m(a: maybe *void = null) { Swag.print(#typeof(a).name) }
+           #main { var i = I{3}; let p = ref i
+            m(p); m(ref i); m(a: p); m() }"""
+    expectOutput(source, "maybe *voidmaybe *voidmaybe *voidmaybe *void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: maybe *void) { discard me
+            Swag.print(#typeof(a).name) } }
+           #main { var i = I{3}; let p = ref i
+            i.m(p); i.m(ref i) }"""
+    expectOutput(source, "maybe *voidmaybe *void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           struct J { w: s32 }
+           impl J { #[Swag.Macro] mtd m(a: maybe *void) { discard me
+            Swag.print(#typeof(a).name) } }
+           #main { var i = I{3}; let p = ref i; var j = J{3}; var k = 5
+            j.m(p); j.m(ref i); j.m(ref k) }"""
+    expectOutput(source, "maybe *voidmaybe *voidmaybe *void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           #[Swag.Macro]
+           func m(a: maybe *void, b: s64) { discard b
+            Swag.print(#typeof(a).name) }
+           #main { var i = I{3}; let p = ref i; let q = 4_s32
+            m(p, 5); m(p, q) }"""
+    expectOutput(source, "maybe *voidmaybe *void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           #[Swag.Macro]
+           func m(b: *I, a: *void) { discard b
+            Swag.print(#typeof(a).name) }
+           #main { var i = I{3}; let p = ref i
+            m(p, p); m(ref i, ref i); i.m(p); i.m(ref i) }"""
+    expectOutput(source, "*void*void*void*void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: s64, b: *void, c: [..] const s32, d: any, e: maybe *I) { discard me
+            Swag.print(#typeof(a).name, "|", #typeof(b).name, "|", #typeof(c).name, "|", #typeof(d).name, "|", #typeof(e).name) } }
+           #main { var i = I{3}; let p = ref i; let q = 4_s32; let r = [1, 2]
+            i.m(q, p, r, q, p) }"""
+    expectOutput(source, "s64|*void|[..] const s32|any|*I")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Mixin] mtd m(a: maybe *void) { discard me
+            Swag.print(#typeof(a).name) } }
+           #main { var i = I{3}; let p = ref i
+            i.m(p) }"""
+    expectOutput(source, "maybe *void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: maybe *void = null) { discard me
+            Swag.print(#typeof(a).name) } }
+           #main { var i = I{3}; let p = ref i
+            i.m(p); i.m(ref i); i.m() }"""
+    expectOutput(source, "*I*Imaybe *void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: maybe *void) { discard me
+            let o = a
+            Swag.print(#typeof(a).name, #typeof(o).name) } }
+           #main { var i = I{3}; let p = ref i
+            i.m(p); i.m(ref i) }"""
+    expectOutput(source, "maybe *voidmaybe *voidmaybe *voidmaybe *void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           #[Swag.Macro]
+           func m(a: maybe *void = null) { let o = a
+            Swag.print(#typeof(a).name, #typeof(o).name) }
+           #main { var i = I{3}; let p = ref i
+            m(p); m(ref i); m() }"""
+    expectOutput(source, "maybe *voidmaybe *voidmaybe *voidmaybe *voidmaybe *voidmaybe *void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           #[Swag.Macro]
+           func m(a: maybe *void) { let o = a
+            Swag.print(#typeof(o).name) }
+           #main { var i = I{3}; let p = ref i
+            m(p); m(ref i) }"""
+    expectOutput(source, "maybe *voidmaybe *void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           #[Swag.Macro]
+           func m(a: any, b: s64, c: *void, d: [..] const s32) { let o = a; let p = b; let q = c; let r = d
+            Swag.print(#typeof(o).name, "|", #typeof(p).name, "|", #typeof(q).name, "|", #typeof(r).name) }
+           #main { var i = I{3}; let p = ref i; let k = 5_s32; let ar = [1, 2]
+            m(k, k, p, ar) }"""
+    expectOutput(source, "any|s64|*void|[..] const s32")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           #[Swag.Macro]
+           func m(a: maybe *void) { let o = a
+            if o { let k = cast(*I, o); Swag.print(k.w) } }
+           #main { var i = I{3}; let p = ref i
+            m(p) }"""
+    expectOutput(source, "3")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: s64 = 0) { discard me
+            Swag.print(#typeof(a).name, a + 0x7FFFFFFF) } }
+           #main { var i = I{3}; let k = 5_s32
+            i.m(k) }"""
+    expectOutput(source, "s642147483652")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: any = null) { discard me
+            Swag.print(#typeof(a).name) } }
+           #main { var i = I{3}; let k = 5_s32
+            i.m(k) }"""
+    let expected =
+        """2:39 sema_err_cannot_cast: cannot cast from 'null' to 'any'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: [..] const s32 = null) { discard me
+            Swag.print(#typeof(a).name, a.count) } }
+           #main { var i = I{3}; let k = [1, 2]
+            i.m(k) }"""
+    let expected =
+        """2:50 sema_err_cannot_cast: cannot cast from 'null' to '[..] const s32'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: *const I, b: s32 = 1) { discard me; discard b
+            Swag.print(#typeof(a).name) } }
+           #main { var i = I{3}; let p = ref i
+            i.m(p) }"""
+    expectOutput(source, "*const I")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: maybe *void, b: s32 = 1) { discard me; discard b
+            Swag.print(#typeof(a).name) } }
+           #main { var i = I{3}; let p = ref i
+            i.m(p); i.m(p, 2) }"""
+    expectOutput(source, "maybe *voidmaybe *void")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: maybe string = null) { discard me
+            Swag.print(#typeof(a).name) } }
+           #main { var i = I{3}; var s = "a"
+            s = "b"
+            i.m(s) }"""
+    expectOutput(source, "string")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: f64 = 0) { discard me
+            Swag.print(#typeof(a).name, a / 2) } }
+           #main { var i = I{3}; let k = 5_f32
+            i.m(k) }"""
+    expectOutput(source, "f642.50000000")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Mixin] mtd m(a: maybe *void = null) { discard me
+            Swag.print(#typeof(a).name) } }
+           #main { var i = I{3}; let p = ref i
+            i.m(p) }"""
+    expectOutput(source, "*I")
+}
+
+#test
+{
+    let source =
+        """struct I { w: s32 }
+           impl I { #[Swag.Macro] mtd m(a: *void, b: s32 = 1) { discard me; discard b
+            Swag.print(#typeof(a).name) } }
+           #main { var i = I{3}; let p = ref i
+            i.m(p) }"""
+    expectOutput(source, "*void")
+}
+
+#test
+{
+    let source =
+        """func m(a: any = null) { Swag.print(#typeof(a).name) }
+           #main { m() }"""
+    let expected =
+        """1:17 sema_err_cannot_cast: cannot cast from 'null' to 'any'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func m(a: string = null) { Swag.print(#typeof(a).name) }
+           #main { m("a") }"""
+    let expected =
+        """1:20 sema_err_cannot_cast: cannot cast from 'null' to 'string'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func m(a: *s32 = null) { discard a }
+           #main { }"""
+    let expected =
+        """1:18 sema_err_cannot_cast: cannot cast from 'null' to '*s32'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: string = null) { discard a }
+           #main { m("a") }"""
+    let expected =
+        """2:20 sema_err_cannot_cast: cannot cast from 'null' to 'string'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           impl S { mtd m(a: any = null) { discard a
+            discard me } }
+           #main { var s = S{1}; s.m(5) }"""
+    let expected =
+        """2:25 sema_err_cannot_cast: cannot cast from 'null' to 'any'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe string) { if a == null { Swag.print("n") } else { Swag.print("s") } }
+           #main { var t = "z"
+            t = "b"
+            m(t) }"""
+    expectOutput(source, "s")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe string) { let k = unwrap a
+            Swag.print(k) }
+           #main { var t = "z"
+            t = "b"
+            m(t) }"""
+    expectOutput(source, "b")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe *s32) { if a { Swag.print(deref a) } }
+           #main { var t = 5
+            let p = ref t
+            m(p); m(ref t) }"""
+    expectOutput(source, "55")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe *s32) { if not a { return; }
+            Swag.print(deref a) }
+           #main { var t = 5
+            let p = ref t
+            m(p); m(ref t) }"""
+    expectOutput(source, "55")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe *s32) { let k = unwrap a
+            Swag.print(deref k) }
+           #main { var t = 5
+            let p = ref t
+            m(p) }"""
+    expectOutput(source, "5")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe *s32) { if let k = a { Swag.print(deref k) } }
+           #main { var t = 5
+            let p = ref t
+            m(p) }"""
+    let expected =
+        """2:32 sema_err_conditional_binding_requires_where: a conditional binding of type '*s32' needs an explicit condition; [help] add 'where <condition>' after the declaration
+           5:2 sema_note_expansion_invoked_here: macro 'm' was expanded from this call"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe *const s32) { Swag.print(#typeof(a).name) }
+           #main { var t = 5
+            let p = ref t
+            m(p) }"""
+    expectOutput(source, "maybe *const s32")
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: maybe *s32) { let k = a
+            if k { Swag.print("k") }
+            discard a }
+           #main { var t = 5
+            m(ref t) }"""
+    let expected =
+        """3:5 sema_err_bool_test_not_nullable: a pointer in a condition tests whether it is null, but '*s32' can never be null; [help] test the pointed value with 'deref', or declare the pointer nullable with 'maybe' if absence is the question
+           6:2 sema_note_expansion_invoked_here: macro 'm' was expanded from this call"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m() { var t = 5
+            let p = ref t
+            if p { Swag.print("k") } }
+           #main { m() }"""
+    let expected =
+        """4:5 sema_err_bool_test_not_nullable: a pointer in a condition tests whether it is null, but '*s32' can never be null; [help] test the pointed value with 'deref', or declare the pointer nullable with 'maybe' if absence is the question
+           5:9 sema_note_expansion_invoked_here: macro 'm' was expanded from this call"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: string = null) { discard a }
+           #main { }"""
+    let expected =
+        """2:20 sema_err_cannot_cast: cannot cast from 'null' to 'string'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Mixin]
+           func m(a: string = null) { discard a }
+           #main { }"""
+    let expected =
+        """2:20 sema_err_cannot_cast: cannot cast from 'null' to 'string'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: string = null) { discard a }
+           #main { m("a"); m("b") }"""
+    let expected =
+        """2:20 sema_err_cannot_cast: cannot cast from 'null' to 'string'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { x: s32 }
+           impl S { #[Swag.Macro] mtd m(a: any = null, b: s32 = 1) { discard me
+            discard a
+            discard b } }
+           #main { var s = S{1}
+            s.m(1) }"""
+    let expected =
+        """2:39 sema_err_cannot_cast: cannot cast from 'null' to 'any'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Macro]
+           func m(a: s32 = 5, b = #curlocation, stmt: #code = null) { discard b
+            Swag.print(a) }
+           #main { m() }"""
+    expectOutput(source, "5")
+}
+
+#test
+{
+    let source =
+        """struct T { v: s32 = 0, n: string = "" }
+           impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .v = cast(s32, (s orelse "none").count) + 7 }
+            mtd opDrop() { Swag.print("d", .v, ";") }
+            #[Swag.Implicit] mtd const opCast()->string => .n }
+           func mk(k: s32)->T { return T{k, "m"}; }
+           func q(z: bool, s: string) { let c: T = s; discard c
+            let m = z ? s : mk(3)
+            Swag.print(#typeof(m).name, m.v, m.n, ";") }
+           #main { q(true, "ab"); Swag.print("|"); q(false, "ab") }"""
+    expectOutput(source, "T9;d9;d9;|T3m;d3;d9;")
+}
+
+#test
+{
+    let source =
+        """struct T { v: s32 = 0, n: string = "" }
+           impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .v = cast(s32, (s orelse "none").count) + 7 }
+            mtd opDrop() { Swag.print("d", .v, ";") } }
+           func mk(k: s32)->T { return T{k, "m"}; }
+           func q(z: bool, s: string) { let c: T = s; discard c
+            let m = z ? s : mk(3)
+            let n = z ? mk(4) : s
+            Swag.print(m.v, n.v, ";")
+            z ? s : mk(5)
+            }
+           #main { q(true, "ab"); Swag.print("|"); q(false, "ab") }"""
+    expectOutput(source, "94;d9;d4;d9;d9;|39;d5;d9;d3;d9;")
+}
+
+#test
+{
+    let source =
+        """struct T { v: s32 = 0, n: string = "" }
+           impl T { #[Swag.Implicit] mtd opSet(s: maybe string) { .v = cast(s32, (s orelse "none").count) + 7 }
+            mtd opDrop() { Swag.print("d", .v, ";") } }
+           func mk(k: s32)->T { return T{k, "m"}; }
+           func q(z: bool, s: string)->T { let c: T = s; discard c
+            return z ? s : mk(3) }
+           #main { scope { let a = q(true, "ab"); Swag.print(a.v) }
+            scope { let a = q(false, "ab"); Swag.print(a.v) } }"""
+    expectOutput(source, "d9;9d9;d9;3d3;")
 }

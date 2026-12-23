@@ -134,6 +134,12 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
     if value.isKnown() and value.local == 0
     {
         let stored = constantPlace(body, operand)
+        let form   = body.tree().kindOf(operand)
+        if stored.kind != .Data and form == .UnaryExpr and body.operatorOf(operand) == .KwdDeref
+        {
+            return evaluateValue(body, body.tree().child(operand, Slot.UnaryExpr.Value))
+        }
+
         return stored.kind == .Data
                ? Operand.data(types.pointerTo(value.type, .Const), stored.bits)
                : body.reject(.SemaErrTakeAddressConstant, operand)
@@ -170,6 +176,21 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
         // The address of the first element can also be the one of what holds the array.
         address = address == value.first ? body.builder.compute(.Copy, .I64, address) : address
         body.builder.origins.add({address, element.index, element.known, element.count, element.size})
+    }
+
+    let known = value.local != 0 ? body.locals[value.local - 1].known : Operand.nothing()
+    if known.isKnown() and body.tree().kindOf(operand) == .Identifier
+    {
+        var offset = known.bits
+        if known.kind != .Data or not body.isAggregate(known.type)
+        {
+            let record = deref body.typeOf(known.type)
+            offset = program.addData(record.size, record.align)
+            body.storeData(offset, known)
+        }
+
+        body.referred     = Operand.data(type, offset)
+        body.referredFrom = address
     }
 
     return Operand.value(type, address)
@@ -1116,7 +1137,11 @@ private func shift(body: *Body, isLeft: bool, modifiers: u16, left, right: Opera
         let limit = builder.constant(.I64, width)
         if body.has(.Overflow) and not wraps
         {
-            builder.trapWhen(builder.compare(.LeU, .I64, limit, wide), .Overflow)
+            builder.trapWhen(builder.compare(.LeU, .I64, limit, wide), .BadShift)
+        }
+        else if body.has(.Overflow) and TypeTable.isSigned(rightKind)
+        {
+            builder.trapWhen(builder.compare(.LtS, .I64, wide, builder.constant(.I64, 0)), .BadShift)
         }
 
         let kept = builder.compute(.And, .I64, wide, builder.constant(.I64, width - 1))
@@ -1259,7 +1284,7 @@ private func holdsLike(body: *Body, type: TypeId, kind: TypeKind)->bool
            ? TypeTable.isInteger(kind) or kind == .IntegerLiteral
            : TypeTable.isFloat(stored)
            ? TypeTable.isFloat(kind) or TypeTable.isLiteral(kind)
-           : stored == kind and (kind == .Bool or kind == .String or kind == .Rune)
+           : stored == kind and (kind == .Bool or kind == .String or kind == .Rune) or stored == .Rune and kind == .CharacterLiteral
 }
 
 func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
@@ -2018,6 +2043,24 @@ private func absentFamily(kind: TypeKind)->string
     }
 }
 
+// Returns whether an expression names a parameter of a macro that is declared `maybe`.
+private func isTestableParam(body: *Body, node: NodeId)->bool
+{
+    var item = node
+    while body.tree().kindOf(item) == .ParenExpr
+    {
+        item = body.tree().slot(item, 0)
+    }
+
+    if body.expansion == 0 or body.tree().kindOf(item) != .Identifier
+    {
+        return false
+    }
+
+    let local = body.findLocal(body.nameOf(item))
+    return local != 0 and body.locals[local - 1].isTestable
+}
+
 // Returns a value as the `bool` a condition tests.
 func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
 {
@@ -2037,7 +2080,9 @@ func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     let isPointer = TypeTable.isAddress(kind) or kind == .Closure
-    if (isPointer or TypeTable.isPair(kind) and kind != .Variadic) and not program.types.allowsNull(value.type)
+    if (isPointer or TypeTable.isPair(kind) and kind != .Variadic) and
+       not program.types.allowsNull(value.type) and
+       not isTestableParam(body, node)
     {
         if isLateSlot(body, node)
         {

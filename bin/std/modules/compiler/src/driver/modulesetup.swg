@@ -55,11 +55,7 @@ impl ModuleSetup
     {
         .directory = directory
         .name      = Path.fileName(directory)
-        .space     = .name
-        if .space.length and .space[0] >= 'a' and .space[0] <= 'z'
-        {
-            .space[0] = .space[0] - ('a' - 'A')
-        }
+        .space     = spaceNamed(.name.toString())
 
         let path = Path.combine(directory, "module.swg")
         .file = catch SourceFile.fromFile(path)
@@ -258,6 +254,18 @@ private func artifactOf(kind: Swag.Build.BackendKind)->Artifact
 
 // Returns the checks that a configuration makes before the setup of a module changes them.
 func guardsOf(configuration: BuildConfiguration)->Swag.SafetyWhat => configuration == .Release ? .None : .All
+
+// Returns the namespace that holds the declarations of a program, from its name.
+func spaceNamed(name: string)->String
+{
+    var result = String.from(name)
+    if result.length and result[0] >= 'a' and result[0] <= 'z'
+    {
+        result[0] = result[0] - ('a' - 'A')
+    }
+
+    return result
+}
 
 // Returns the configuration that a module starts with.
 private func presetOf(options: *const Options)->Swag.Build.Config

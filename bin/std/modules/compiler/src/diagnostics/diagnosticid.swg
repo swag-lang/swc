@@ -294,6 +294,13 @@ enum DiagnosticId: u16
     SanityErrBorrowTemporary
     SanityErrBorrowMaterialized
     SanityErrContextEscape
+    SanityErrUseAfterFree
+    SanityWarnPossibleUseAfterFree
+    SanityErrDoubleFree
+    SanityErrReturnReleased
+    SanityErrFreeBorrowed
+    SanityErrFreeGlobal
+    SanityNotePointerReleasedHere
     SemaNoteBorrowSourceDeclaredHere
     SemaNoteBorrowTemporaryHere
     SemaNoteBorrowDestinationDeclaredHere
@@ -876,6 +883,13 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SanityErrBorrowTemporary,                    "sanity_err_borrow_temporary",                       .Error,   "borrowed data from a temporary value escapes through {what}; [help] keep the owner in a scope that outlives the borrow, or return or store an owned copy"},
     {.SanityErrBorrowMaterialized,                 "sanity_err_borrow_materialized",                    .Error,   "borrowed data backed by function-local storage escapes through {what}; [help] copy the data into caller-owned storage"},
     {.SanityErrContextEscape,                      "sanity_err_context_escape",                         .Error,   "'Swag.setContext' stores a pointer to local variable '{sym}' beyond its frame; [help] save the previous context, then restore it with 'defer Swag.setContext(prev)'"},
+    {.SanityErrUseAfterFree,                       "sanity_err_use_after_free",                         .Error,   "cannot dereference a pointer to released memory; [help] handle the null case before dereferencing, or obtain a live address on this path"},
+    {.SanityWarnPossibleUseAfterFree,              "sanity_warn_possible_use_after_free",               .Warning, "pointer may refer to released memory; [help] move the dereference before any release, or keep the allocation live on every path reaching it"},
+    {.SanityErrDoubleFree,                         "sanity_err_double_free",                            .Error,   "cannot free a pointer to released memory; [help] remove the repeated release, or assign a live allocation before freeing the pointer"},
+    {.SanityErrReturnReleased,                     "sanity_err_return_released",                        .Error,   "cannot return a pointer to released memory; [help] return a live allocation, or read the value out before the release"},
+    {.SanityErrFreeBorrowed,                       "sanity_err_free_borrowed",                          .Error,   "cannot free data borrowed from local variable '{sym}'; [help] allocate owned heap storage before calling 'free'"},
+    {.SanityErrFreeGlobal,                         "sanity_err_free_global",                            .Error,   "cannot free a pointer to global storage; [help] release only a pointer the allocator returned"},
+    {.SanityNotePointerReleasedHere,               "sanity_note_pointer_released_here",                 .Note,    "memory release originates here"},
     {.SemaNoteBorrowSourceDeclaredHere,            "sema_note_borrow_source_declared_here",             .Note,    "borrow source '{sym}' is declared here"},
     {.SemaNoteBorrowTemporaryHere,                 "sema_note_borrow_temporary_here",                   .Note,    "the temporary value is created here"},
     {.SemaNoteBorrowDestinationDeclaredHere,       "sema_note_borrow_destination_declared_here",        .Note,    "destination '{value}' is declared here"},

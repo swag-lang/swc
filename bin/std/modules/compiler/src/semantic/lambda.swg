@@ -82,7 +82,8 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
     {
         let isGiven = hasGoal and i + skipped < wanted.count
         let isOwn   = not isGiven or tree.child(child, Slot.LambdaParam.Type) != 0
-        let param   = readParam(ref inner, child, isOwn ? statedNode(tree, children, i) : 0_u32, isGiven ? program.types.paramOf(expected, i + skipped) : Native.Invalid)
+        var param   = readParam(ref inner, child, isOwn ? statedNode(tree, children, i) : 0_u32, isGiven ? program.types.paramOf(expected, i + skipped) : Native.Invalid)
+        param.isMove = param.isMove or not isOwn and program.types.movesParam(expected, i + skipped)
         isWrong = isWrong or param.type == Native.Invalid
         params.add(param)
     }
@@ -213,6 +214,22 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: 
     return isRight
 }
 
+// Returns the copy of a parameter of a macro, which the closure can change without reaching the argument.
+private func takeParam(body: *Body, value: Operand, name: NameId)->Operand
+{
+    var place = value
+    if value.kind != .Place or not body.taken.contains(name)
+    {
+        // The function is written again with a copy made before the code of the macro.
+        body.taken.add(name)
+        place = body.addStorage(value.type)
+        body.store(place, value)
+    }
+
+    place.flags = .Mutable
+    return place
+}
+
 // Evaluates one captured value, or the variable whose address is captured.
 private func readCapture(body: *Body, node: NodeId, isName: bool, item: *ClosureCapture)->Operand
 {
@@ -246,6 +263,15 @@ private func readCapture(body: *Body, node: NodeId, isName: bool, item: *Closure
         if path != 0
         {
             body.locals[rootOf(body, path) - 1].isShared = true
+        }
+
+        if path != 0 and
+           body.locals[rootOf(body, path) - 1].isExpanded and
+           not body.locals[rootOf(body, path) - 1].isDefault and
+           body.paths[path - 1].parent == 0 and
+           lifetimeOf(program, value.type) == .Zero
+        {
+            return takeParam(body, value, body.locals[rootOf(body, path) - 1].name)
         }
 
         if value.kind == .Value and value.local != 0
@@ -372,7 +398,8 @@ private func readParam(body: *Body, node, typeNode: NodeId, given: TypeId)->Para
     let token = tree.node(node).token
     var param = Parameter{token: token, init: tree.child(node, Slot.LambdaParam.Default)}
     param.name     = tree.node(node).flags & NodeFlag.LambdaParamNamed != 0 ? parameterName(body, token) : 0
-    param.typeNode = typeNode
+    param.isMove   = tree.kindOf(typeNode) == .MoveRefType
+    param.typeNode = param.isMove ? tree.slot(typeNode, 0) : typeNode
     if param.typeNode != 0
     {
         param.type = resolveType(body, param.typeNode)
@@ -407,7 +434,7 @@ private func typeOfParams(program: *Program, params: [..] const Parameter, resul
     var hasNames, hasDefaults: bool
     for ref param in params
     {
-        types.add(param.type)
+        types.add(param.type | (param.isMove ? MovedParam : 0))
         names.add(param.name)
         defaults.add(param.init)
         hasNames    = hasNames or param.name != 0
@@ -722,6 +749,7 @@ func describeCallee(body: *Body, target: Operand, node: NodeId)->u32
             token: NoToken,
             type: type,
             init: record.flags & .Default ? types.lists[defaults + i] : given,
+            isMove: types.movesParam(target.type, i),
             isVariadic: types.kindOf(type) == .Variadic})
     }
 

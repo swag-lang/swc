@@ -191,8 +191,8 @@ func openErased(program: *Program, type: TypeId)->TypeId
     for i in record.count
     {
         let given = types.paramOf(type, i)
-        params.add(openErased(program, given))
-        isChanged = isChanged or params.back() != given
+        params.add(openErased(program, given) | (types.movesParam(type, i) ? MovedParam : 0))
+        isChanged = isChanged or params.back() & ~MovedParam != given
     }
 
     if not isChanged
@@ -235,7 +235,7 @@ func fitErased(program: *Program, value: Operand, target: TypeId)->Operand
                      left.flags == right.flags and
                      findBase(program, right.element, left.element, ref offset) and
                      offset == 0
-        params.add(isBase ? wanted : given)
+        params.add((isBase ? wanted : given) | (types.movesParam(value.type, i) ? MovedParam : 0))
     }
 
     let plain  = types.functionOf(params.toSlice(), from.element, from.flags & ~(TypeFlags.Named | .Default))
@@ -1027,7 +1027,7 @@ func hasSameSignature(types: *const TypeTable, left, right: TypeId)->bool
 
     for i in from.count
     {
-        if not isAlike(types, types.paramOf(left, i), types.paramOf(right, i))
+        if types.movesParam(left, i) != types.movesParam(right, i) or not isAlike(types, types.paramOf(left, i), types.paramOf(right, i))
         {
             return false
         }

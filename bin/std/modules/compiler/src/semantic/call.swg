@@ -14,6 +14,8 @@ struct CallArgument
     least:       Operand     // The furthest one below zero, when they are literals and `element` is the furthest one above
     isLiteral:   bool        // `element` is known
     isEvaluated: bool        // `value` is known
+    isLookedAt:  bool        // Only what `value` is matters: one before it has to be computed first
+    isTried:     bool        // It was looked at for what it proves
     isCode:      bool        // One of the functions receives it as code
     isTrailing:  bool        // Block written after the call
 }
@@ -55,6 +57,13 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
         callee        = tree.child(callee, Slot.GenericArgListExpr.What)
     }
 
+    var inner = callee
+    while tree.kindOf(inner) == .ParenExpr
+    {
+        inner = tree.slot(inner, 0)
+    }
+
+    callee         = tree.kindOf(inner) == .MemberAccessExpr ? inner : callee
     site.arguments = body.program.takeArguments()
     defer body.program.giveArguments(#move site.arguments)
     var target: Operand
@@ -1062,12 +1071,15 @@ func specializeFor(body: *Body, function: u32, site: *CallSite)->u32
 // Evaluates the arguments that have a type of their own, and returns whether they are all right.
 func evaluateArguments(body: *Body, site: *CallSite)->bool
 {
-    var isRight = true
+    var isRight   = true
+    var isWaiting = false
+    var facts     = saveFacts(body)
     for ref argument in site.arguments where argument.node != 0
     {
         if argument.isEvaluated
         {
-            isRight = isRight and not argument.value.isError()
+            isRight   = isRight and not argument.value.isError()
+            isWaiting = isWaiting or argument.isLookedAt
             continue
         }
 
@@ -1086,7 +1098,22 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
         case .AutoMemberAccessExpr where not isAroundMember(body, argument.node):
             break
 
-        case .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr:
+        case .StructLiteral, .ArrayLiteral:
+            // It is written once its type is chosen, and what follows it must wait.
+            if not body.isConstant and not argument.isTried and runsCode(body, argument.node)
+            {
+                isWaiting        = true
+                argument.isTried = true
+                discard lookQuietly(body, argument.node, true)
+            }
+
+            isWaiting = isWaiting or argument.isTried
+
+        case .ClosureExpr:
+            let captures = body.tree().childList(insideParens(body.tree(), argument.node), Slot.ClosureExpr.Captures)
+            isWaiting = isWaiting or not body.isConstant and captures.count != 0
+
+        case .FunctionExpr:
             break
 
         case .BinaryExpr where joinsMembers(body, argument.node):
@@ -1096,7 +1123,7 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
             break
 
         case .ConditionalExpr where choosesMembers(body, argument.node):
-            break
+            isWaiting = isWaiting or not body.isConstant and runsCode(body, argument.node)
 
         case .SuffixLiteral, .UnaryExpr where ownSuffixOf(body, argument.node) != 0:
             break
@@ -1106,15 +1133,119 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
             // What it is given to decides the type of the literals.
             argument.value = evaluateItemQuietly(body, argument.node)
             isRight        = isRight and not argument.value.isError()
+            isWaiting      = isWaiting or not body.isConstant and runsCode(body, argument.node)
+
+        case where isWaiting and not body.isConstant and changes(body, argument.node):
+            argument.value       = lookAtArgument(body, argument.node)
+            argument.isEvaluated = true
+            argument.isLookedAt  = true
+            isRight              = isRight and not argument.value.isError()
 
         default:
             argument.value       = body.detach(evaluateGivenItem(body, argument.node))
             argument.isEvaluated = true
             isRight              = isRight and not argument.value.isError()
+            if argument.value.kind == .Place and body.kindOf(argument.value.type) == .Struct and guardsBorrows(body)
+            {
+                // The call holds it while the next ones are computed.
+                isWaiting = true
+            }
+
+            if not isWaiting
+            {
+                facts = saveFacts(body)
+            }
         }
     }
 
+    if isWaiting
+    {
+        // What the ones that wait prove is only known once they are written.
+        restoreFacts(body, ref facts)
+    }
+
     return isRight
+}
+
+// Returns the value of an argument whose code is written later, after the one of an argument before it.
+private func lookAtArgument(body: *Body, node: NodeId)->Operand
+{
+    let mark       = body.builder.mark()
+    let ends       = body.defers.count
+    let wasLooking = body.isLooking
+    body.isLooking = true
+    let value = evaluateGivenItem(body, node)
+    body.isLooking = wasLooking
+    body.builder.rewind(mark)
+    body.defers.resize(ends)
+    return value
+}
+
+// Returns the value of an argument when its turn comes.
+private func takeArgument(body: *Body, argument: *CallArgument, type: TypeId)->Operand
+{
+    if argument.isEvaluated and not argument.isLookedAt
+    {
+        return argument.value
+    }
+
+    let result = argument.isLookedAt ? evaluateGivenItem(body, argument.node) : evaluateArgument(body, argument.node, type)
+    if argument.isLookedAt
+    {
+        argument.value      = result
+        argument.isLookedAt = false
+    }
+
+    return result
+}
+
+// Returns whether the value of an expression can depend on when it is computed.
+private func changes(body: *Body, node: NodeId)->bool
+{
+    switch body.tree().kindOf(insideParens(body.tree(), node))
+    {
+    case .IntegerLiteral, .HexaLiteral, .BinaryLiteral, .FloatLiteral, .SuffixLiteral,
+         .CharacterLiteral, .StringLiteral, .BoolLiteral, .NullLiteral:
+        return false
+
+    default:
+        return true
+    }
+}
+
+// Returns whether computing an expression can change something, or prove something.
+private func runsCode(body: *Body, node: NodeId)->bool
+{
+    let tree = body.tree()
+    if node == 0
+    {
+        return false
+    }
+
+    switch tree.kindOf(node)
+    {
+    case .IntegerLiteral, .HexaLiteral, .BinaryLiteral, .FloatLiteral, .SuffixLiteral,
+         .CharacterLiteral, .StringLiteral, .BoolLiteral, .NullLiteral,
+         .Identifier, .AutoMemberAccessExpr, .FunctionExpr:
+        return false
+
+    case .ParenExpr, .MemberAccessExpr, .ArrayLiteral, .StructLiteral, .NamedArgument,
+         .ConditionalExpr, .BinaryExpr, .RelationalExpr, .LogicalExpr, .CastExpr:
+        var children: Array!{NodeId}
+        tree.children(node, ref children)
+        for child in children where runsCode(body, child)
+        {
+            return true
+        }
+
+        return false
+
+    case .UnaryExpr:
+        return body.operatorOf(node) != .SymMinus or runsCode(body, tree.slot(node, 0))
+
+    default:
+        return true
+    }
 }
 
 // Returns whether an argument is a `.Name`, or some that are joined, of the enum of an argument before it.
@@ -2021,7 +2152,9 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     var values = program.takeOperands()
     defer program.giveOperands(#move values)
     var rest: Array!{Operand}
+    var opened: Array!{Operand}
     var isWrong = false
+    let holds   = guardsBorrows(body) and info.kind != .Foreign and info.kind != .Host
     let count   = info.paramCount
     let owner   = signalOwner(body, site, index)
     values.resize(count)
@@ -2052,7 +2185,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         // Only a name stands for arguments that a function received.
         let isAlone = param.isVariadic and not isPassed and order[place] == i and i + 1 == site.arguments.count
         let isName  = isAlone and body.tree().kindOf(argument.node) == .Identifier
-        var value   = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
+        var value   = takeArgument(body, argument, param.type)
         param.type = signalType(body, base, owner, value)
         if isOpen and info.kind == .Foreign
         {
@@ -2085,6 +2218,12 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             let isNative  = info.kind == .Foreign or info.attributes.flags & .Native != .Zero
             let context   = CastContext{role: .Argument, isOpen: isOpen, isNative: isNative, name: param.name, callee: symbol.name, index: number}
             let hadErrors = program.errors
+            if holds and isOpen and body.sizeOf(value.type) > 8
+            {
+                // The `any` made of it refers to it.
+                value = openBorrow(body, value, ref param, index, argument.node, ref opened)
+            }
+
             value = info.shared != 0 ? fitErased(program, value, param.type) : value
             value = param.isMove and lendsAddress(body, value, param.type)
                     ? rejectLent(body, value, param.type, argument.node, context)
@@ -2106,6 +2245,10 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         }
 
         value = lendArray(body, passValue(body, value, ref param, argument.node))
+        if holds and not param.isVariadic and argument.node != 0 and not isPassedByCopy(body, value, info.attributes.flags & .Native != .Zero)
+        {
+            value = openBorrow(body, value, ref param, index, argument.node, ref opened)
+        }
 
         // An inline function takes the value before the next arguments, which can change it.
         let last = site.arguments.back().node
@@ -2258,6 +2401,12 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     if not canFail
     {
         let value = emitCall(body, op, callee, values.toSlice(), result, site.destination, site.node, capture: capture)
+        closeBorrows(body, ref opened)
+        if isSlot
+        {
+            markRequest(body, info)
+        }
+
         endWhenNoReturn(body, info)
         return value
     }
@@ -2270,6 +2419,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     let value = emitCall(body, op, callee, values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state, capture)
+    closeBorrows(body, ref opened)
     endWhenNoReturn(body, info)
     return value
 }
@@ -2314,6 +2464,32 @@ private func passExtra(body: *Body, given: Operand, node: NodeId)->Operand
     return body.detach(lendArray(body, settleMove(body, settle(body, given, node), node)))
 }
 
+// Returns the type that a parameter of a macro has in its code. One declared `maybe` that is given
+// a value never null is not `maybe` there, and a method that lets a `maybe *void` out keeps the
+// pointer it receives.
+private func typeOfGiven(body: *const Body, given: Operand, param: Parameter, node: NodeId, isMethod: bool)->TypeId
+{
+    let types = ref body.program.types
+    if not types.allowsNull(param.type) or
+       body.kindOf(given.type) == .Null or
+       given.kind == .Constant and body.tree().kindOf(node) == .Identifier or
+       types.allowsNull(given.type) and given.flags & .Checked == .Zero
+    {
+        return param.type
+    }
+
+    let plain  = types.withoutFlags(param.type, .Maybe)
+    let source = types.withoutFlags(given.type, .Maybe)
+    if types.allowsNull(given.type) or
+       types.withoutFlags(types.plainOf(given.type), .Maybe) == types.withoutFlags(types.plainOf(param.type), .Maybe)
+    {
+        return plain
+    }
+
+    let isOpaque = body.kindOf(plain) == .Pointer and body.kindOf(body.typeOf(plain).element) == .Void
+    return isMethod and param.init != 0 and isOpaque and body.kindOf(source) == .Pointer ? source : param.type
+}
+
 // Evaluates the arguments of a call to a macro or to a mixin, then writes its code.
 //
 // A variable is given as it is, so that both sides see its changes.
@@ -2354,7 +2530,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             param.type = body.typeOf(whole).element
         }
 
-        var value = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
+        var value = takeArgument(body, argument, param.type)
         if isPacked and
            i + 1 == site.arguments.count and
            order[place] == i and
@@ -2381,7 +2557,12 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             }
 
             let number = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
+            let given  = value
             value = convert(body, value, param.type, argument.node, {role: .Argument, isOpen: isOpen, name: param.name, callee: symbol.name, index: number})
+            if value.isValue() and not isPacked
+            {
+                value.type = typeOfGiven(body, given, param, argument.node, site.hasReceiver)
+            }
         }
 
         if isPacked
@@ -2411,6 +2592,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
         else if order[i] == NoValue
         {
             values[i] = missingArgument(body, info, param, site.node)
+            values[i].flags |= .Late     // A default value, for `bindParam`
             isWrong   = isWrong or values[i].isError()
         }
     }
@@ -2832,7 +3014,7 @@ func typeOfFunction(body: *Body, first: Symbol, node: NodeId)->TypeId
     flags |= info.isFallible ? .Fail : .Zero
     for ref param in program.paramsOf(first.index) where not (isShape and param.isMe)
     {
-        types.add(param.type)
+        types.add(param.type | (param.isMove ? MovedParam : 0))
         names.add(param.name)
         flags |= param.isMe ? .Method : .Zero
     }
@@ -2895,7 +3077,7 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         var params: Array!{TypeId}
         for ref param in program.paramsOf(item.index)
         {
-            params.add(param.type)
+            params.add(param.type | (param.isMove ? MovedParam : 0))
         }
 
         // One that cannot fail also stands for one that can.

@@ -29,9 +29,6 @@ enum SafetyChecks: u32
     All         = 0xFFFF
 }
 
-// The checks this compiler never generates, which a source cannot ask for.
-private const MissingChecks: SafetyChecks = .ValueBorrow
-
 // Returns the static checks that `checks` holds, or places them where it does.
 #[Swag.Inline]
 {
@@ -146,6 +143,7 @@ private enum AttributeEffect: u8
     Operators       // Tells which operators the compiler writes
     Usage           // Tells what an attribute can be written in front of
     Foreign         // Tells where a function without a body comes from
+    Text            // Takes texts, and changes nothing in the program
     Unsupported     // Has a meaning that this compiler does not implement
 }
 
@@ -195,15 +193,15 @@ const KnownAttributes: [?] KnownAttribute =
         {"Foreign", .Function, .Foreign},
         {"BorrowSummary", .Function, .None},
         {"Propagate", .Function, .Flag, .Propagate},
-        {"Deprecated", .Function | .Struct | .Enum | .EnumValue, .Unsupported},
+        {"Deprecated", .Function | .Struct | .Enum | .EnumValue, .Text},
         {"NoCopy", .Struct, .Flag, .NoCopy},
         {"Signal", .Struct, .Flag, .NoCopy | .Signal},
         {"DynCast", .Struct, .Flag, .DynCast},
         {"Operators", .Struct, .Operators},
         {"OperatorIgnore", .Field, .None},
         {"Owns", .Field, .None},
-        {"PrintMicro", .Function | .Struct | .File, .Unsupported},
-        {"PrintAst", .Function | .Struct | .File, .Unsupported},
+        {"PrintMicro", .Function | .Struct | .File, .Text},
+        {"PrintAst", .Function | .Struct | .File, .Text},
         {"AttrUsage", .Other, .Usage},
         {"AttrMulti", .Other, .Flag, .Multi}]
 
@@ -386,6 +384,16 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
             discard convert(ref body, value, Native.Bool, list[0], context)
         }
 
+    case .Text:
+        var body = Body.forConstants(program, unit, program.units[unit].place)
+        for argument, i in list
+        {
+            let isNull  = tree.kindOf(argument) == .NullLiteral and text == "Deprecated"
+            let value   = isNull ? Operand.error() : evaluateValue(ref body, argument, Native.String)
+            let context = CastContext{role: .Argument, name: program.names.intern(text == "Deprecated" ? "msg" : "stages"), callee: program.names.intern(text), index: cast(u32, i) + 1}
+            discard value.isError() ? value : convert(ref body, value, Native.String, argument, context)
+        }
+
     case .Safety:
         isRead = readSafety(program, unit, list, false, result)
 
@@ -436,8 +444,17 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         {
             let word   = program.tokenText(unit, lastToken(program, unit, argument))
             let number = operatorNamed(word)
-            isRead = isRead and number != NoValue
-            result.commutes |= number != NoValue ? 1_u32 << number : 0_u32
+            if number == NoValue or tree.kindOf(argument) != .AutoMemberAccessExpr and tree.kindOf(argument) != .MemberAccessExpr
+            {
+                var body    = Body.forConstants(program, unit, program.units[unit].place)
+                let type    = runtimeType(program, "Operator")
+                let value   = evaluateValue(ref body, argument, type)
+                let context = CastContext{role: .Argument, name: program.names.intern("operators"), callee: program.names.intern(text), index: 1}
+                discard value.isError() ? value : convert(ref body, value, type, argument, context)
+                continue
+            }
+
+            result.commutes |= 1_u32 << number
         }
 
     case .Align, .Pack:
@@ -639,16 +656,6 @@ private func readSafety(program: *Program, unit: u32, list: [..] const u32, isSt
     if isStatic
     {
         what = asSanity(what)
-    }
-
-    if isEnabled and what & MissingChecks != .Zero
-    {
-        if not program.units[unit].isOwn
-        {
-            return false
-        }
-
-        what &= ~MissingChecks
     }
 
     result.checks = isEnabled ? result.checks | what : result.checks & ~what

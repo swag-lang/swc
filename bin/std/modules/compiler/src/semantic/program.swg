@@ -97,8 +97,11 @@ struct NamedFunction
 struct Program
 {
     units:           Array!{SourceUnit}                 // Sources
-    scanned:         u64                                // Number of them that were searched for `errorAllocator`
-    makesMessages:   bool                               // One of them names it
+    scanned:         u64                                // Number of them that were searched for those names
+    makesMessages:   bool                               // One of the sources names `errorAllocator`
+    asksBorrows:     bool                               // One of them names `Swag.SafetyWhat.ValueBorrow`
+    keptParams:      Array!{u64}                        // Parameters copied at the start of a function, by function of the module and number
+    holdsValues:     bool                               // A call tells the runtime that it holds a value
     types:           TypeTable                          // Types
     names:           NameTable                          // Names
     symbols:         Array!{Symbol}                     // Declarations; the first one means none, the second one is the root
@@ -142,7 +145,7 @@ struct Program
     marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
     foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
     module:          IrModule                           // Result
-    printed:         String                             // What the code that ran at compile time printed, until someone takes it
+    printed:         String                             // What `#print` and the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are

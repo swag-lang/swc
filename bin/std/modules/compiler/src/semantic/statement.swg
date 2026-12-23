@@ -677,8 +677,9 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         return
     }
 
-    let first = body.locals.count
-    let local = declareBinding(body, decl, constraint != 0, no)
+    let before = saveFacts(body)
+    let first  = body.locals.count
+    let local  = declareBinding(body, decl, constraint != 0, no)
     var facts = saveFacts(body)
     if body.locals.count > first
     {
@@ -729,6 +730,16 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     else if not isThenDead
     {
         mergeFacts(body, ref thenFacts)
+    }
+
+    // As in `swc`, what the branches prove ends with the name.
+    for i in reversed(body.checked.count)
+    {
+        let path = body.checked[i]
+        if body.paths[path - 1].name != AssignedName and not before.contains(path)
+        {
+            body.checked.removeAt(i)
+        }
     }
 
     beginAfter(builder, after)
@@ -1064,7 +1075,8 @@ private func lowerDefer(body: *Body, node: NodeId)
         parent: body.parent,
         modifiers: modifiers,
         expansion: body.expansion,
-        view: body.view})
+        view: body.view,
+        warnings: body.warnings})
 }
 
 // Runs the `defer` statements met since there were `count` of them, the last one first.
@@ -1145,10 +1157,13 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false, isJoined
         }
 
         // One that does not run is only checked.
-        let mark    = body.builder.mark()
-        let wasDead = body.builder.isDead
+        let mark     = body.builder.mark()
+        let wasDead  = body.builder.isDead
+        let warnings = body.warnings
         body.builder.isDead = wasDead or isLeftOut
+        body.warnings       = item.warnings
         lowerStatement(body, item.body)
+        body.warnings = warnings
         if isMixin
         {
             swapParamNames(body, ref names)

@@ -239,14 +239,33 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
 // Returns whether a source of the program names `errorAllocator`, where the messages of the errors are made.
 func makesMessages(program: *Program)->bool
 {
+    scanSources(program)
+    return program.makesMessages
+}
+
+// Returns whether a source of the program states where the writes to the values that a call uses are looked for.
+func asksBorrows(program: *Program)->bool
+{
+    scanSources(program)
+    return program.asksBorrows
+}
+
+// Looks for these names in the sources added since the last time.
+private func scanSources(program: *Program)
+{
     while program.scanned < program.units.count
     {
         let unit = ref program.units[program.scanned]
-        program.scanned       += 1
-        program.makesMessages = program.makesMessages or not unit.isOwn and Utf8.contains(cast([..] const u8, unit.source.text()), "errorAllocator")
-    }
+        program.scanned += 1
+        if unit.isOwn
+        {
+            continue
+        }
 
-    return program.makesMessages
+        let text = cast([..] const u8, unit.source.text())
+        program.asksBorrows   = program.asksBorrows or not unit.isLazy and Utf8.contains(text, "ValueBorrow")
+        program.makesMessages = program.makesMessages or Utf8.contains(text, "errorAllocator")
+    }
 }
 
 // Returns whether an assertion that fails can only be a trap: what reports the other ones is not there.

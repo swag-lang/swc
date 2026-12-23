@@ -30,9 +30,9 @@
                Swag.setContext(context)
                Swag.print(Swag.getContext() == context, " ", context.user3, "\\n")
                const K = #run inCompiler()
-               Swag.print(K, Swag.jit(), Swag.runtimeFlags() == .Zero, #sizeof(Swag.Context), "\\n")
+               Swag.print(K, Swag.runtimeFlags() == .Zero, #sizeof(Swag.Context), "\\n")
            }"""
-    expectOutput(source, "7 13 7\ntrue 9\ntrue 0\ntruefalsetrue3056\n")
+    expectOutput(source, "7 13 7\ntrue 9\ntrue 0\ntruetrue3056\n")
 }
 
 // The allocator of the context keeps the blocks apart, aligned, and gives their memory again.

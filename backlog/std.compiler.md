@@ -233,9 +233,9 @@ in the `compiler.*` files.
 
 - Evidence: decision of the owner: `master` moves to `swcs` as soon as every application of `bin/apps` works when
   `swcs` compiles it, tried on Linux first. Debug information, `new`, `fix`, `info`, `smoke`, the sanity analysis
-  and the wording of the errors can follow the switch. `swagvault` and `swagscope` start, draw their first window
-  and end properly under Xvfb. `swagcapture` waits for std.compiler.031.
-- Next: run the tests of the three applications and of `std`, build them for Windows, then point `tools/tool.py`
+  and the wording of the errors can follow the switch. The three applications start, draw their first window
+  and end properly under Xvfb, and `swagscope` shows images, code, Markdown, PDF, fonts, sound, archives and a scene.
+- Next: use them further, with captures and mounted vaults, run their tests and those of `std`, build them for Windows, then point `tools/tool.py`
   at `swcs`. Decide where the first `swcs` comes from once `src/` is gone, since the repository holds no
   executable: a release of the repository can hold one for each system.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and
@@ -344,14 +344,6 @@ in the `compiler.*` files.
 - Next: make the lowering of the first part cheaper.
 - Done when: the window of `chess.swgs` is drawn less than 500 ms after a change.
 - Related: std.compiler.022, std.compiler.023, std.compiler.024
-
-### std.compiler.031 — Give a macro parameter the type that its argument proves
-
-- Evidence: `bin/apps/modules/swagcapture/src/forms/formimage.swg:99` gives a value that is never null to a
-  parameter `maybe *void` of `visitPixels`, and casts it in the block. `swc` accepts the cast; `swcs` asks for `try`.
-- Next: merge the correction, which exists in the tree of its author.
-- Done when: `swcs build -w bin/apps -m swagcapture` succeeds without a change in the application.
-- Related: std.compiler.020
 
 ### std.compiler.032 — Say what ends the global variables of a program
 

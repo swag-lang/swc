@@ -44,6 +44,13 @@ func lowerVariables(body: *Body, node: NodeId)
 
     let isSingle = kind == .SingleVarDecl
     let single   = [tree.slot(node, 0)]
+    if isSingle and single[0] != NoToken
+    {
+        let name = body.program.nameOf(body.unit, single[0])
+        body.returnedName = isReturned(body, name, node) ? name : 0_u32
+    }
+
+    defer body.returnedName = 0
     let tokens   = isSingle ? cast([..] const u32, single) : tree.listOf(node, 0)
     let typeNode = tree.slot(node, 1)
     let init     = tree.slot(node, 2)
@@ -85,6 +92,7 @@ func lowerVariables(body: *Body, node: NodeId)
     }
 
     let name = tokens.count != 0 ? body.program.nameOf(body.unit, tokens[0]) : 0_u32
+    markVariable(body, tokens, init)
     if flags & NodeFlag.VarConst != 0
     {
         let given = evaluateConstant(body, init, type, name)
@@ -312,7 +320,7 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
     ownLocal(body)
 }
 
-// Returns the place of the result for the variable that every `return` names, which nothing then
+// Returns the place of the result for the variable that every `return` gives, which nothing then
 // moves.
 //
 // A small value that owns nothing is better in registers, then written once.
@@ -349,15 +357,17 @@ func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, pla
     }
 }
 
-// Declares the variable `name`, whose token can belong to another source.
-func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0)
+// Declares the variable `name`, whose token can belong to another source, `unit`.
+func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0, unit: u32 = NoValue)
 {
     let program = body.program
     let type    = value.type
     let isLet   = flags & NodeFlag.VarLet != 0
     if value.isError()
     {
-        body.declareLocal(name, token, value).isUsed = true
+        let local = body.declareLocal(name, token, value)
+        local.source = unit == NoValue ? body.unit : unit
+        local.isUsed = true
         return
     }
 
@@ -378,7 +388,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
        not (body.lendsLets and holdsArray(program, type))
     {
         var held = known
-        discard body.declareLocal(name, token, held)
+        body.declareLocal(name, token, held).source = unit == NoValue ? body.unit : unit
         return
     }
 
@@ -423,8 +433,15 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
                  : 0
     let isOfConstant = source != 0 and body.locals[source - 1].known.isKnown()
     let local        = body.declareLocal(name, token, held)
+    local.source     = unit == NoValue ? body.unit : unit
     local.known      = known
     local.isConstant = isOfConstant
+    if isLet and body.referred.isKnown() and value.kind == .Value and value.first == body.referredFrom
+    {
+        local.known = Operand.data(type, body.referred.bits)
+    }
+
+    body.referred = {}
     ownLocal(body)
     if body.program.types.allowsNull(type) and isPresent(body, value)
     {
@@ -964,7 +981,7 @@ private func rejectCapture(body: *Body, index: u32, node: NodeId)->Operand
     let local = body.locals[index - 1]
     let name  = body.program.names.get(local.name)
     body.report(.SemaErrAssignToCapture, node, {"sym", name})
-    body.program.reportToken(body.unit, .SemaNoteCaptureDeclaredHere, local.token, {"sym", name})
+    body.program.reportToken(local.source, .SemaNoteCaptureDeclaredHere, local.token, {"sym", name})
     return Operand.error()
 }
 

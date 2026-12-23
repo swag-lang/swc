@@ -75,6 +75,33 @@ using Core, Core.Math
 
         Swag.require(found)
     }
+
+    // Through a gate, the four places are four records of one indirect draw, whose first instances
+    // name the slots; without them, each place draws alone.
+    let gate = DrawGate{buffer: expect gpu.createBuffer(BufferDesc{size: 256, usage: .Indirect}, []), offset: 40}
+    defer gpu.destroyBuffer(gate.buffer)
+    for placed in [true, false]
+    {
+        device.featureSet.indirectCount = placed
+        var commands: CommandList
+        recordDraws(ref renderer, ref world, renderer.recordedDraws.keys, .Opaque, ref commands, 1, constants.drawIndex, gate: gate)
+        var gated: Array!{Command}
+        for command in commands.commands where command.kind == .DrawIndexedIndirect
+        {
+            gated.add(command)
+        }
+
+        Swag.require(gated.count == (placed ? 1 : Places))
+        for command, position in gated
+        {
+            Swag.require(command.count == (placed ? Places : 1))
+            Swag.require(command.offset == gate.offset + position * DrawGate.ArgumentBytes)
+        }
+
+        Memory.copy(ref constants, unwrap commands.data.buffer, #sizeof(ForwardConstants))
+        Swag.require((constants.drawSlots != 0) == placed)
+        Swag.require(not placed or constants.drawIndex == 0)
+    }
 }
 
 // Deformed placements of one primitive share a draw, with one range per instance. A mirrored

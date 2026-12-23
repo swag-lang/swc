@@ -175,23 +175,7 @@ private func hostFunction(name: string)->maybe *const void
     case "Swag.Ceil":        return cast(*const void, ref ceil)
     case "Swag.Round":       return cast(*const void, ref round)
     case "Swag.Trunc":       return cast(*const void, ref trunc)
-    case "Swag.Pow":         return cast(*const void, ref pow)
-    case "Swag.Sin":         return cast(*const void, ref sin)
-    case "Swag.Cos":         return cast(*const void, ref cos)
-    case "Swag.Tan":         return cast(*const void, ref tan)
-    case "Swag.ASin":        return cast(*const void, ref asin)
-    case "Swag.ACos":        return cast(*const void, ref acos)
-    case "Swag.ATan":        return cast(*const void, ref atan)
-    case "Swag.ATan2":       return cast(*const void, ref atan2)
-    case "Swag.Sinh":        return cast(*const void, ref sinh)
-    case "Swag.Cosh":        return cast(*const void, ref cosh)
-    case "Swag.Tanh":        return cast(*const void, ref tanh)
-    case "Swag.Exp":         return cast(*const void, ref exp)
-    case "Swag.Exp2":        return cast(*const void, ref exp2)
-    case "Swag.Log":         return cast(*const void, ref log)
-    case "Swag.Log2":        return cast(*const void, ref log2)
-    case "Swag.Log10":       return cast(*const void, ref log10)
-    default:                 return null
+    default: return null
     }
 }
 
@@ -242,24 +226,8 @@ private func hostFunction(name: string)->maybe *const void
         printed.text.appendFormat("%", decimal)
     }
 
-    private func floor(x: f64)->f64    => Swag.floor(x)
-    private func ceil(x: f64)->f64     => Swag.ceil(x)
-    private func round(x: f64)->f64    => Swag.round(x)
-    private func trunc(x: f64)->f64    => Swag.trunc(x)
-    private func pow(x, y: f64)->f64   => Swag.pow(x, y)
-    private func sin(x: f64)->f64      => Swag.sin(x)
-    private func cos(x: f64)->f64      => Swag.cos(x)
-    private func tan(x: f64)->f64      => Swag.tan(x)
-    private func asin(x: f64)->f64     => Swag.asin(x)
-    private func acos(x: f64)->f64     => Swag.acos(x)
-    private func atan(x: f64)->f64     => Swag.atan(x)
-    private func atan2(y, x: f64)->f64 => Swag.atan2(y, x)
-    private func sinh(x: f64)->f64     => Swag.sinh(x)
-    private func cosh(x: f64)->f64     => Swag.cosh(x)
-    private func tanh(x: f64)->f64     => Swag.tanh(x)
-    private func exp(x: f64)->f64      => Swag.exp(x)
-    private func exp2(x: f64)->f64     => Swag.exp2(x)
-    private func log(x: f64)->f64      => Swag.log(x)
-    private func log2(x: f64)->f64     => Swag.log2(x)
-    private func log10(x: f64)->f64    => Swag.log10(x)
+    private func floor(x: f64)->f64 => Swag.floor(x)
+    private func ceil(x: f64)->f64  => Swag.ceil(x)
+    private func round(x: f64)->f64 => Swag.round(x)
+    private func trunc(x: f64)->f64 => Swag.trunc(x)
 }

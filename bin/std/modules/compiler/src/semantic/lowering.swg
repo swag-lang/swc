@@ -60,7 +60,7 @@ struct LoweredProgram
 // Names the functions the host provides for what the IR has no operation for.
 //
 // They appear in [[Compiler.IrModule.hosts]] when the program needs them, named `Swag.PrintText`
-// and so on. The mathematical ones take and return 64-bit floats. The printing ones take
+// and so on. The rounding ones take and return a 64-bit float. The printing ones take
 // [[Compiler.LoweringOptions.context]] first.
 enum RuntimeCall: u8
 {
@@ -74,22 +74,6 @@ enum RuntimeCall: u8
     Ceil              // Smallest whole number that is not below
     Round             // Nearest whole number, away from zero when there are two
     Trunc             // Whole part
-    Pow               // First argument raised to the second one
-    Sin               // Sine
-    Cos               // Cosine
-    Tan               // Tangent
-    ASin              // Arc sine
-    ACos              // Arc cosine
-    ATan              // Arc tangent
-    ATan2             // Angle of the point with the ordinate, then the abscissa
-    Sinh              // Hyperbolic sine
-    Cosh              // Hyperbolic cosine
-    Tanh              // Hyperbolic tangent
-    Exp               // Natural exponential
-    Exp2              // Power of two
-    Log               // Natural logarithm
-    Log2              // Logarithm in base two
-    Log10             // Logarithm in base ten
 }
 
 // The limits of the numeric types and what the compiler words need, which every program finds in the
@@ -258,10 +242,11 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
 
     // The limits come first, so that declaring them again is an error in the source that does it.
     var base = 0_u32
-    program.units.add({ref limits, ref syntax, 0, true})
+    program.units.reserve(sources.count + 1 + Semantic.LibrarySources)
+    program.units.add({ref limits, ref syntax, 0, true, true})
     for ref source in sources
     {
-        program.units.add({source.file, source.syntax, base, source.isHost})
+        program.units.add({source.file, source.syntax, base, source.isHost, false})
         base += cast(u32, source.file.count()) + 1
     }
 
@@ -269,9 +254,9 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     Semantic.lowerProgram(ref program)
 
     // What the compiler declares is not seen by the caller, but must not fail in silence.
-    if syntax.diagnostics.hasErrors() and sources.count != 0
+    for ref unit in program.units where unit.isOwn and unit.syntax.diagnostics.hasErrors() and sources.count != 0
     {
-        program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", syntax.diagnostics.items[0].message})
+        program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", unit.syntax.diagnostics.items[0].message})
     }
 
     for ref info in program.functions

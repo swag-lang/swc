@@ -168,8 +168,7 @@ private func hostFunction(name: string)->*const void
     case "Swag.Ceil":        return cast(*const void, ref ceil)
     case "Swag.Round":       return cast(*const void, ref round)
     case "Swag.Trunc":       return cast(*const void, ref trunc)
-    case "Swag.Pow":         return cast(*const void, ref pow)
-    default:                 Swag.panic("no host function has this name", #curlocation)
+    default: Swag.panic("no host function has this name", #curlocation)
     }
 }
 
@@ -219,9 +218,8 @@ private func hostFunction(name: string)->*const void
         output.appendFormat("%", decimal)
     }
 
-    private func floor(x: f64)->f64  => Swag.floor(x)
-    private func ceil(x: f64)->f64   => Swag.ceil(x)
-    private func round(x: f64)->f64  => Swag.round(x)
-    private func trunc(x: f64)->f64  => Swag.trunc(x)
-    private func pow(x, y: f64)->f64 => Swag.pow(x, y)
+    private func floor(x: f64)->f64 => Swag.floor(x)
+    private func ceil(x: f64)->f64  => Swag.ceil(x)
+    private func round(x: f64)->f64 => Swag.round(x)
+    private func trunc(x: f64)->f64 => Swag.trunc(x)
 }

@@ -1157,6 +1157,23 @@ func returnTypeOf(body: *Body, index: u32, node: NodeId)->TypeId
     return Native.Invalid
 }
 
+// Shows the argument that the parameter `name` already has.
+private func notePrevious(body: *Body, site: *const CallSite, order: *const Array!{u32}, params: [..] const Parameter, name: NameId)
+{
+    for i in params.count where params[i].name == name and order[i] != NoValue
+    {
+        let first = ref site.arguments[order[i]]
+        if first.nameNode != 0
+        {
+            discard body.rejectToken(.SemaNotePreviousNamedArgument, first.nameNode, {"value", body.program.names.get(name)})
+        }
+        else if first.node != 0
+        {
+            body.report(.SemaNotePreviousNamedArgument, first.node, {"value", body.program.names.get(name)})
+        }
+    }
+}
+
 private func reportMismatch(body: *Body, index: u32, site: *const CallSite, order: *const Array!{u32})->Operand
 {
     let program = body.program
@@ -1186,7 +1203,9 @@ private func reportMismatch(body: *Body, index: u32, site: *const CallSite, orde
 
         if not isPlaced
         {
-            return body.rejectToken(.SemaErrNamedArgumentDuplicate, argument.nameNode, {"value", program.names.get(argument.name)}, {"sym", name})
+            discard body.rejectToken(.SemaErrNamedArgumentDuplicate, argument.nameNode, {"value", program.names.get(argument.name)}, {"sym", name})
+            notePrevious(body, site, order, params, argument.name)
+            return Operand.error()
         }
     }
 

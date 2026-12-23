@@ -452,6 +452,17 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return Operand.float(type, foldMath(kind, values.toSlice(), machine == .F32))
     }
 
+    if kind != .Floor and
+       kind != .Ceil and
+       kind != .Round and
+       kind != .Trunc and
+       kind != .Sqrt and
+       kind != .MulAdd and
+       kind != .FusedMulAdd
+    {
+        return callMath(body, program.tokenText(body.unit, body.tree().node(node).token), type, values.toSlice(), node)
+    }
+
     for ref value in values
     {
         registers.add(body.scalar(deref value))
@@ -473,42 +484,9 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return Operand.value(type, builder.compute(.AddF, machine, product, registers[2]))
     }
 
-    var call: RuntimeCall
-    switch kind
-    {
-    case .Floor: call = .Floor
-    case .Ceil:  call = .Ceil
-    case .Round: call = .Round
-    case .Trunc: call = .Trunc
-    case .Pow:   call = .Pow
-    case .Sin:   call = .Sin
-    case .Cos:   call = .Cos
-    case .Tan:   call = .Tan
-    case .ASin:  call = .ASin
-    case .ACos:  call = .ACos
-    case .ATan:  call = .ATan
-    case .ATan2: call = .ATan2
-    case .Sinh:  call = .Sinh
-    case .Cosh:  call = .Cosh
-    case .Tanh:  call = .Tanh
-    case .Exp:   call = .Exp
-    case .Exp2:  call = .Exp2
-    case .Log:   call = .Log
-    case .Log2:  call = .Log2
-    default:     call = .Log10
-    }
-
-    var params: Array!{IrType}
-    for ref register in registers
-    {
-        params.add(.F64)
-        if machine == .F32
-        {
-            deref register = builder.compute(.FloatToFloat, .F64, deref register)
-        }
-    }
-
-    let result = callRuntime(body, call, .F64, params.toSlice(), registers.toSlice())
+    let call   = kind == .Floor ? RuntimeCall.Floor : kind == .Ceil ? RuntimeCall.Ceil : kind == .Round ? RuntimeCall.Round : RuntimeCall.Trunc
+    let source = machine == .F64 ? registers[0] : builder.compute(.FloatToFloat, .F64, registers[0])
+    let result = callRuntime(body, call, .F64, [.F64], [source])
     return Operand.value(type, machine == .F64 ? result : builder.compute(.FloatToFloat, .F32, result))
 }
 

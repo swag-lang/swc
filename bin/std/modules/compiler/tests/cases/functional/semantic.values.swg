@@ -602,3 +602,28 @@
            }"""
     expectOutput(source, "true 1593835520")
 }
+
+// The mathematical functions of the runtime are part of the program, with the same bits in every mode and in a
+// constant.
+#test
+{
+    let source =
+        """func bits(x: f64)->u64 => cast #bit (u64, x)
+           func bits32(x: f32)->u32 => cast #bit (u32, x)
+           func wave(x: f64)->f64 => Swag.sin(x) * Swag.exp(x) + Swag.atan2(x, 2.0_f64)
+           const Known = wave(0.75)
+           func sin(x: f64)->f64 => x
+           #main
+           {
+               var x = 5.319e255_f64
+               var y = 0.75_f64
+               var z = 1.5_f32
+               var n = 1e6_f32
+               Swag.print(bits(Swag.cos(x)) == bits(Swag.cos(5.319e255_f64)))
+               Swag.print(bits(Swag.pow(y, 2.5)) == bits(Swag.pow(0.75_f64, 2.5_f64)))
+               Swag.print(bits32(Swag.pow(z, 2.5)) == bits32(Swag.pow(1.5_f32, 2.5_f32)))
+               Swag.print(bits32(Swag.tan(n)) == bits32(Swag.tan(1e6_f32)))
+               Swag.print(bits(wave(y)) == bits(Known), sin(2))
+           }"""
+    expectOutput(source, "truetruetruetruetrue2.0")
+}

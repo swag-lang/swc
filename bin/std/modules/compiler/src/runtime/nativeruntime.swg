@@ -11,9 +11,8 @@ struct NativeRuntime
 
 // Gives a lowered program native functions in place of the host functions of [[Compiler.RuntimeCall]].
 //
-// The printing ones write on the standard output what `Swag.print` writes. They and the rounding ones
-// become functions of the module, and need no library. The other mathematical ones are imported from
-// `libm.so.6`. The host functions of the caller keep an empty import, for the caller to fill.
+// The printing ones write on the standard output what `Swag.print` writes. They become functions of the
+// module, and need no library. The host functions of the caller keep an empty import, for the caller to fill.
 //
 // The trap function writes the place and the reason on the error output, as
 // `source.swg:12:5: error: integer overflow`, then ends the process with code 102. The places come from
@@ -50,10 +49,6 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
         if function != NoValue
         {
             places[i] = linker.require(function)
-        }
-        else
-        {
-            result.imports[i] = NativeImport{mathSymbol(call), "libm.so.6"}
         }
     }
 
@@ -95,31 +90,6 @@ private func lowerRuntime()->LoweredProgram
     var program = lowerSources(sources, options)
     Swag.assert(program.errorCount == 0)
     return program
-}
-
-// Returns the name of a function of the C library.
-private func mathSymbol(call: string)->maybe string
-{
-    switch call
-    {
-    case "Pow":   return "pow"
-    case "Sin":   return "sin"
-    case "Cos":   return "cos"
-    case "Tan":   return "tan"
-    case "ASin":  return "asin"
-    case "ACos":  return "acos"
-    case "ATan":  return "atan"
-    case "ATan2": return "atan2"
-    case "Sinh":  return "sinh"
-    case "Cosh":  return "cosh"
-    case "Tanh":  return "tanh"
-    case "Exp":   return "exp"
-    case "Exp2":  return "exp2"
-    case "Log":   return "log"
-    case "Log2":  return "log2"
-    case "Log10": return "log10"
-    default:      return null
-    }
 }
 
 // Copies functions of one module in another.

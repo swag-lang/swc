@@ -373,8 +373,7 @@ private func runtimeCallOf(program: *const Program, host: u32)->u8
 
 private func runMath(request: *InterpreterHostCall, call: u8)
 {
-    const Kinds: [?] IntrinsicKind = [.Floor, .Ceil, .Round, .Trunc, .Pow, .Sin, .Cos, .Tan, .ASin, .ACos,
-                                      .ATan, .ATan2, .Sinh, .Cosh, .Tanh, .Exp, .Exp2, .Log, .Log2, .Log10]
+    const Kinds: [?] IntrinsicKind = [.Floor, .Ceil, .Round, .Trunc]
     var values: Array!{Operand}
     for bits in request.arguments
     {

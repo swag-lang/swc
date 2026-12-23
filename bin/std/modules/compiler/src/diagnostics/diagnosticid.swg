@@ -306,6 +306,7 @@ enum DiagnosticId: u16
     SemaNoteGenericContext
     SemaNoteGenericInstantiatedWith
     SemaNoteGenericPreviousDeduction
+    SemaNotePreviousNamedArgument
     SemaNoteGenericRequestedHere
     SemaNoteGenericWhereDeclaredHere
 }
@@ -702,5 +703,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteGenericContext,                    "sema_note_generic_context",                      .Note,    "while checking generic {generic-sym-fam} '{generic-sym}' with {generic-values}"},
     {.SemaNoteGenericInstantiatedWith,           "sema_note_generic_instantiated_with",            .Note,    "generic arguments: {values}"},
     {.SemaNoteGenericPreviousDeduction,          "sema_note_generic_previous_deduction",           .Note,    "generic parameter '{value}' was previously deduced from argument {prev-index} here"},
+    {.SemaNotePreviousNamedArgument,             "sema_note_previous_named_argument",              .Note,    "previous argument for '{value}' is here"},
     {.SemaNoteGenericRequestedHere,              "sema_note_generic_requested_here",               .Note,    "this specialization originates here"},
     {.SemaNoteGenericWhereDeclaredHere,          "sema_note_generic_where_declared_here",          .Note,    "the constraint '{value}' is declared here"}]

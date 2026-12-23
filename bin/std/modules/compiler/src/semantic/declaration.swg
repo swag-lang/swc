@@ -6,15 +6,15 @@ using Core
 // Collects the declarations of a source in the root scope.
 //
 // Nothing is evaluated: declarations are resolved when they are first used, in any order.
-func collectUnit(program: *Program, unit: u32)
+func collectUnit(program: *Program, unit: u32, place = RootSymbol)
 {
     let tree          = program.treeOf(unit)
     let root          = tree.root
-    var parent        = RootSymbol
+    var parent        = place
     var isConditional = false
 
     // What the compiler declares is only written when something calls it.
-    var traits = Traits{attributes: {checks: program.checks}, isLazy: unit == 0}
+    var traits = Traits{attributes: {checks: program.checks}, isLazy: program.units[unit].isOwn}
     if tree.kindOf(root) != .File
     {
         return
@@ -78,7 +78,7 @@ func resolveAll(program: *Program)
         if i < program.symbols.count
         {
             // What an instance holds is only checked when something uses it.
-            if instanceOf(program, cast(u32, i)) == 0
+            if instanceOf(program, cast(u32, i)) == 0 and not program.units[program.symbols[i].unit].isOwn
             {
                 resolveSymbol(program, cast(u32, i))
                 completeType(program, program.symbols[i].type)
@@ -88,7 +88,7 @@ func resolveAll(program: *Program)
             continue
         }
 
-        if instanceOf(program, program.functions[j].container) == 0
+        if instanceOf(program, program.functions[j].container) == 0 and not program.units[program.functions[j].unit].isOwn
         {
             resolveSignature(program, cast(u32, j))
         }

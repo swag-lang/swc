@@ -131,14 +131,13 @@ func expectText(source, output: string, error = "", exitCode = 0_s32, caller = #
     module.data.resize(5)
     module.data.fill(7)
     addHost(ref module, "mine", null, .Void, [])
-    addHost(ref module, "Swag.Sin", null, .F64, [.F64])
+    addHost(ref module, "Swag.Ceil", null, .F64, [.F64])
     addHost(ref module, "Swag.Floor", null, .F64, [.F64])
     let b = IrWriter.start(ref module, "first", .F64, [.F64])
     b.ret(b.call(.CallHost, .F64, 1, [0_u32]))
     let runtime = addNativeRuntime(ref module)
-    Swag.require(module.functions[0].name == "first" and module.functions[0].code[0].op == .CallHost)
+    Swag.require(module.functions[0].name == "first" and module.functions[0].code[0].op == .Call)
     Swag.require(module.hosts[0].name == "mine" and runtime.imports[0].library == null)
-    Swag.require((runtime.imports[1].symbol orelse "") == "sin" and (runtime.imports[1].library orelse "") == "libm.so.6")
     for i in 5
     {
         Swag.require(module.data[i] == 7)

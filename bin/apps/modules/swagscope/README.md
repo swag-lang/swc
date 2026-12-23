@@ -442,7 +442,8 @@ are also available.
   `.ppt`/`.pps` presentations and `.pot`/`.potx`/`.potm` templates receive a format-specific
   unsupported notice. It fits one slide at a time at its authored aspect ratio. The first
   visible slide can appear while the rest of the deck is decoded. Text boxes, bounded
-  raster pictures, solid, picture and gradient backgrounds, common shapes, simple connectors, groups,
+  raster pictures, solid, picture, pattern and gradient backgrounds, common shapes, connectors with their
+  authored line ends, inherited bullets and numbering, turned text, groups,
   and static tables keep their supported positions and sizes. Supported shapes and their text follow authored rotation
   and flips, including within groups. Title placeholders inherit layout/master bounds
   and basic theme colors and text sizes. Cached bar, column, line, area, scatter, pie and doughnut

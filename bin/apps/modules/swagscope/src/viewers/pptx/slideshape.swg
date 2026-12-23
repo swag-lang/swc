@@ -12,6 +12,9 @@ struct SlideParagraphStyle
     indent:               s64
     fontSize:             u32
     bulletSizePercent:    u32
+    bulletSizePoints:     u32        // Hundredths of a point; replaces the percentage when it is set.
+    numberType:           String     // The automatic numbering scheme, or empty for a plain bullet.
+    numberStart:          u32
     hasBulletColor:       bool
     hasBulletFont:        bool
     hasBulletSetting:     bool
@@ -35,14 +38,18 @@ struct SlideSpacing
 
 struct SlideParagraphStyles
 {
-    level0: SlideParagraphStyle
-    level1: SlideParagraphStyle
+    levels: [9] SlideParagraphStyle
 }
 
 private struct SlideParagraph
 {
     level:    u32
-    hasDirectBulletStyle: bool
+    direct:   SlideParagraphStyle     // The bullet and the indents that the paragraph states itself.
+    bullet:   SlideBullet             // The authored bullet that already opens the paragraph's markup.
+    tabs:     String                  // The paragraph's tab stops as CSS.
+    runs:     u32
+    unsized:  u32     // How many of the runs take their size from the shape.
+    leadSize: u32     // The size of the first run, which the bullet follows.
     color:    String
     fontSize: u32     // The largest run size, or the paragraph mark's size for an empty paragraph, in hundredths of a point.
     before:   SlideSpacing
@@ -55,6 +62,8 @@ private struct SlideParagraphTextStyle
     alignment: string = ""
     color:     String
     fontSize:  u32     // The level's default size in hundredths of a point, or zero.
+    weight:    u32     // The level's CSS font weight, or zero.
+    slant:     string = ""
     before:    SlideSpacing
     after:     SlideSpacing
     line:      SlideSpacing
@@ -105,7 +114,9 @@ impl SlideParagraphStyle
     {
         if source.hasBulletSetting
         {
-            .bullet = source.bullet
+            .bullet           = source.bullet
+            .numberType       = source.numberType
+            .numberStart      = source.numberStart
             .hasBulletSetting = true
         }
 
@@ -124,6 +135,7 @@ impl SlideParagraphStyle
         if source.hasBulletSizePercent
         {
             .bulletSizePercent    = source.bulletSizePercent
+            .bulletSizePoints     = source.bulletSizePoints
             .hasBulletSizePercent = true
         }
 
@@ -145,24 +157,95 @@ impl SlideParagraphStyle
             .hasMarginLeft = true
         }
     }
+
+    // Reads the indents of a `pPr` or `lvlNpPr` element.
+    mtd readLayout(token: *const Package.Token)
+    {
+        if let marginLeft = token.attribute("marL")
+        {
+            .marginLeft    = Math.min(catch StrConv.toU64(marginLeft) orelse 0, 51_206_400)
+            .hasMarginLeft = true
+        }
+
+        if let indent = token.attribute("indent")
+        {
+            .indent    = Math.clamp(catch StrConv.toS64(indent) orelse 0, -51_206_400_s64, 51_206_400)
+            .hasIndent = true
+        }
+    }
+
+    // Reads one bullet element of a paragraph's properties and reports whether it was one. The caller resolves
+    // the color, which is an element of its own.
+    mtd readBullet(token: *const Package.Token)->bool
+    {
+        if token.isElement("buChar")
+        {
+            .hasBulletSetting = true
+            .bullet = String.from(token.attribute("char") orelse "")
+            .numberType.clear()
+        }
+        else if token.isElement("buNone")
+        {
+            .hasBulletSetting = true
+            .bullet.clear()
+            .numberType.clear()
+        }
+        else if token.isElement("buAutoNum")
+        {
+            .hasBulletSetting = true
+            .bullet.clear()
+            .numberType  = String.from(token.attribute("type") orelse "arabicPeriod")
+            .numberStart = catch StrConv.toU32(token.attribute("startAt") orelse "") orelse 0
+        }
+        else if token.isElement("buFont")
+        {
+            .bulletFont    = String.from(token.attribute("typeface") orelse "")
+            .hasBulletFont = true
+        }
+        else if token.isElement("buSzPct")
+        {
+            .bulletSizePercent    = Math.min(catch StrConv.toU32(token.attribute("val") orelse "") orelse 0, 400_000)
+            .bulletSizePoints     = 0
+            .hasBulletSizePercent = true
+        }
+        else if token.isElement("buSzPts")
+        {
+            .bulletSizePoints     = Math.min(catch StrConv.toU32(token.attribute("val") orelse "") orelse 0, 40_000)
+            .hasBulletSizePercent = true
+        }
+        else if token.isElement("buSzTx")
+        {
+            .bulletSizePercent    = 0
+            .bulletSizePoints     = 0
+            .hasBulletSizePercent = true
+        }
+        else if token.isElement("buClrTx")
+        {
+            .bulletColor.clear()
+            .hasBulletColor = true
+        }
+        else
+        {
+            return false
+        }
+
+        return true
+    }
 }
 
 impl SlideParagraphStyles
 {
-    mtd forLevel(level: u32)->*SlideParagraphStyle
-    {
-        if level == 0
-        {
-            return ref .level0
-        }
+    // The style of a zero-based list level; levels past the ninth share its style.
+    mtd forLevel(level: u32)->*SlideParagraphStyle => ref .levels[Math.min(level, 8)]
 
-        return ref .level1
-    }
+    mtd const at(level: u32)->*const SlideParagraphStyle => ref .levels[Math.min(level, 8)]
 
     mtd merge(source: *const SlideParagraphStyles)
     {
-        .level0.merge(ref source.level0)
-        .level1.merge(ref source.level1)
+        for level in 9
+        {
+            .levels[level].merge(ref source.levels[level])
+        }
     }
 }
 
@@ -191,6 +274,10 @@ struct SlideShape
     textBoldSet:             bool
     textItalic:              bool
     textItalicSet:           bool
+    fontFamily:              String     // The face of the text, as the shape or its master names it and then resolved.
+    fontReference:           string       = ""     // `major` or `minor`, from the shape's style.
+    textDirection:           string       = ""     // The `vert` value of a turned text body.
+    columns:                 u32
     fill:                    String
     fillGradient:            String     // A CSS background gradient that replaces the solid `fill`.
     fillLayers:              String     // Stacked polygon boxes that paint a fill CSS cannot, below the text.
@@ -222,8 +309,11 @@ struct SlideShape
     lineShape:               bool
     lineHead:                bool
     lineTail:                bool
-    blipId:                  String     // The relationship of the picture, or of a picture fill.
-    svgId:                   String     // The SVG alternative that PowerPoint writes beside a bitmap.
+    headArrow:               SlideArrow
+    tailArrow:               SlideArrow
+    blipId:                  String         // The relationship of the picture, or of a picture fill.
+    patternTile:             Array!{u8}     // The PNG tile of a pattern fill.
+    svgId:                   String         // The SVG alternative that PowerPoint writes beside a bitmap.
     blipAlpha:               f32          = 1
     blipCrop:                Math.Vector4     // `srcRect` left, top, right and bottom as signed fractions.
     blipTile:                bool
@@ -328,12 +418,31 @@ private func emuValue(token: *const Package.Token, name: string)->f32
 
 impl SlideShape
 {
+    // Fills the shape with a repeated tile, or marks its paint as missing when there is none.
+    mtd setPattern(tile: Array!{u8})
+    {
+        if tile.isEmpty()
+        {
+            .simplify(SlideOmission.Paint)
+            return
+        }
+
+        .patternTile = tile
+        .blipTile    = true
+        .tileAlign   = "tl"
+        .tileFlip    = "none"
+        .fill.clear()
+    }
+
     // Marks the shape as drawn incompletely and records why.
     mtd simplify(omission: u32)
     {
         .unsupported = true
         .omissions   |= omission
     }
+
+    // Whether a picture, or a pattern that is drawn as one, fills the outline.
+    mtd const hasPictureFill()->bool => not .blipId.isEmpty() or not .patternTile.isEmpty()
 
     // An unsupported shape counts only when the slide would have shown it.
     mtd const isIncomplete()->bool => .unsupported and (.positioned or not .html.isEmpty())
@@ -394,6 +503,8 @@ impl SlideShape
         var styleStart            = Swag.U64.Max     // Where the open `lnRef` or `fillRef` starts.
         var styleIndex            = 0_u64
         var gradientStart         = Swag.U64.Max
+        var patternStart          = Swag.U64.Max
+        var linePaintStart        = Swag.U64.Max     // Where the open gradient or pattern of a stroke starts.
         var inBlipFill            = false
         var inBlip                = false
         var runCount              = 0
@@ -541,24 +652,10 @@ impl SlideShape
                 else if listLevel < 9
                 {
                     paragraphStyleLevel = token.empty ? Swag.U32.Max : listLevel
-                    inParagraphDefaults = not token.empty and listLevel < 2
+                    inParagraphDefaults = not token.empty
                     result.listTextStyles.growResize(cast(u64, listLevel) + 1)
                     result.listTextStyles[listLevel].alignment = drawingParagraphAlignment(token.attribute("algn") orelse "")
-                    if listLevel < 2
-                    {
-                        let style = result.paragraphStyles.forLevel(listLevel)
-                        if let marginLeft = token.attribute("marL")
-                        {
-                            style.marginLeft    = catch StrConv.toU64(marginLeft) orelse 0
-                            style.hasMarginLeft = true
-                        }
-
-                        if let indent = token.attribute("indent")
-                        {
-                            style.indent    = catch StrConv.toS64(indent) orelse 0
-                            style.hasIndent = true
-                        }
-                    }
+                    result.paragraphStyles.forLevel(listLevel).readLayout(ref token)
                 }
                 else if token.isElement("spcBef") or token.isElement("spcAft") or token.isElement("lnSpc")
                 {
@@ -588,63 +685,49 @@ impl SlideShape
                         }
                     }
                 }
-                else if inParagraphDefaults and token.isElement("buChar")
+                else if inParagraphDefaults and result.paragraphStyles.forLevel(paragraphStyleLevel).readBullet(ref token)
                 {
-                    let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
-                    style.hasBulletSetting = true
-                    style.bullet = String.from(token.attribute("char") orelse "")
+                    // The bullet is part of the level's style.
                 }
-                else if inParagraphDefaults and token.isElement("buNone")
+                else if inParagraphProperties and
+                        inParagraph and
+                        result.paragraphs[result.paragraphs.count - 1].direct.readBullet(ref token)
                 {
-                    let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
-                    style.hasBulletSetting = true
-                    style.bullet.clear()
+                    // The paragraph states its own bullet.
                 }
-                else if inParagraphDefaults and token.isElement("buFont")
-                {
-                    let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
-                    style.bulletFont    = String.from(token.attribute("typeface") orelse "")
-                    style.hasBulletFont = true
-                }
-                else if inParagraphDefaults and token.isElement("buSzPct")
-                {
-                    let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
-                    style.bulletSizePercent    = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
-                    style.hasBulletSizePercent = true
-                }
-                else if inParagraphDefaults and token.isElement("buClr")
+                else if (inParagraphDefaults or inParagraphProperties) and token.isElement("buClr")
                 {
                     inBulletColor = not token.empty
                 }
-                else if inBulletColor and (token.isElement("srgbClr") or token.isElement("schemeClr"))
+                else if inBulletColor and SlideTheme.isColorElement(ref token)
                 {
-                    let value = token.attribute("val") orelse ""
-                    let color = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
-                    if Package.isRgbHex(color)
+                    let color = theme.colorElement(ref token)
+                    if not color.isEmpty()
                     {
-                        let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
+                        let style = inParagraphDefaults ? result.paragraphStyles.forLevel(paragraphStyleLevel) :
+                                    ref result.paragraphs[result.paragraphs.count - 1].direct
                         style.bulletColor    = color
                         style.hasBulletColor = true
                     }
                 }
                 else if token.isElement("pPr")
                 {
-                    inParagraphProperties = not token.empty
-                    if inParagraph and result.paragraphs.count
+                    inParagraphProperties = not token.empty and inParagraph
+                    if inParagraph
                     {
                         let paragraph = ref result.paragraphs[result.paragraphs.count - 1]
                         paragraph.level = catch StrConv.toU32(token.attribute("lvl") orelse "0") orelse 0
+                        paragraph.direct.readLayout(ref token)
                     }
                 }
-                else if inParagraphProperties and
-                        (token.isElement("buChar") or
-                         token.isElement("buAutoNum") or
-                         token.isElement("buNone"))
+                else if inParagraphProperties and token.isElement("tab")
                 {
-                    if result.paragraphs.count
-                    {
-                        result.paragraphs[result.paragraphs.count - 1].hasDirectBulletStyle = true
-                    }
+                    let position  = Math.max(emuValue(ref token, "pos"), 0)
+                    let alignment = token.attribute("algn") orelse "l"
+                    let paragraph = ref result.paragraphs[result.paragraphs.count - 1]
+                    let kind      = alignment == "ctr" ? " center" : alignment == "r" ? " right" : alignment == "dec" ? " decimal" : ""
+                    paragraph.tabs += paragraph.tabs.isEmpty() ? "" : ","
+                    paragraph.tabs += Format.toString("%{f4}vw%", position / pageWidth * 100, kind)
                 }
                 else if token.isElement("cNvPr")
                 {
@@ -707,6 +790,14 @@ impl SlideShape
                     result.bodyProperties = token.attribute("anchor") != null
                     result.centered       = token.attribute("anchor") == "ctr"
                     result.bottomed       = token.attribute("anchor") == "b"
+                    if let direction = token.attribute("vert") where not graphicFrame
+                    {
+                        result.textDirection = direction == "vert270" ? "vert270" :
+                                               direction == "vert" or direction == "eaVert" ? "vert" :
+                                               direction == "horz" ? "horz" : "stacked"
+                    }
+
+                    result.columns = catch StrConv.toU32(token.attribute("numCol") orelse "") orelse 0
                     if let wrap = token.attribute("wrap") where not graphicFrame
                     {
                         result.noWrap  = wrap == "none"
@@ -759,9 +850,15 @@ impl SlideShape
                         }
                     }
                 }
-                else if inText and token.isElement("r")
+                else if inText and (token.isElement("r") or token.isElement("fld"))
                 {
                     runCount += 1
+                    if inParagraph
+                    {
+                        let paragraph = ref result.paragraphs[result.paragraphs.count - 1]
+                        paragraph.runs    += 1
+                        paragraph.unsized += 1
+                    }
                 }
                 else if inText and token.isElement("rPr")
                 {
@@ -774,6 +871,11 @@ impl SlideShape
                         {
                             let paragraph = ref result.paragraphs[result.paragraphs.count - 1]
                             paragraph.fontSize = Math.max(paragraph.fontSize, size)
+                            paragraph.unsized  -= Math.min(paragraph.unsized, 1)
+                            if paragraph.runs == 1
+                            {
+                                paragraph.leadSize = size
+                            }
                         }
                     }
                 }
@@ -793,6 +895,20 @@ impl SlideShape
                     if inListStyle and size and paragraphStyleLevel < result.listTextStyles.count
                     {
                         result.listTextStyles[paragraphStyleLevel].fontSize = size
+                    }
+
+                    if inListStyle and paragraphStyleLevel < result.listTextStyles.count
+                    {
+                        let style = ref result.listTextStyles[paragraphStyleLevel]
+                        if let bold = token.attribute("b")
+                        {
+                            style.weight = bold == "1" or bold == "true" or bold == "on" ? 700 : 400
+                        }
+
+                        if let italic = token.attribute("i")
+                        {
+                            style.slant = italic == "1" or italic == "true" or italic == "on" ? "italic" : "normal"
+                        }
                     }
 
                     if inParagraphDefaults and size
@@ -822,18 +938,21 @@ impl SlideShape
 
                     inTextDefaults = not token.empty
                 }
+                else if inTextDefaults and
+                        inListStyle and
+                        paragraphStyleLevel == 0 and
+                        token.isElement("latin")
+                {
+                    result.fontFamily = String.from(token.attribute("typeface") orelse "")
+                }
                 else if inTextDefaults and token.isElement("solidFill")
                 {
                     inTextDefaultFill = not token.empty
                 }
-                else if inTextDefaultFill and
-                        (token.isElement("srgbClr") or
-                         token.isElement("schemeClr") or
-                         token.isElement("sysClr"))
+                else if inTextDefaultFill and SlideTheme.isColorElement(ref token)
                 {
-                    let value = token.attribute("val") orelse ""
-                    let color = token.isElement("schemeClr") ? theme.color(value) : String.from(token.isElement("sysClr") ? token.attribute("lastClr") orelse "" : value)
-                    if Package.isRgbHex(color)
+                    let color = theme.colorElement(ref token)
+                    if not color.isEmpty()
                     {
                         deref result.textColorSlot(paragraphStyleLevel, inParagraph) = color
                         inTextDefaultColor = not token.empty
@@ -940,10 +1059,11 @@ impl SlideShape
                 else if token.isElement("fontRef")
                 {
                     inStyleFont = not token.empty
+                    result.fontReference = token.attribute("idx") == "major" ? "major" : token.attribute("idx") == "minor" ? "minor" : ""
                 }
-                else if inStyleFont and token.isElement("schemeClr")
+                else if inStyleFont and SlideTheme.isColorElement(ref token)
                 {
-                    result.textColor = theme.color(token.attribute("val") orelse "")
+                    result.textColor = theme.colorElement(ref token)
                 }
                 else if inStyleLine and
                         not explicitLine and
@@ -975,11 +1095,13 @@ impl SlideShape
                 {
                     if token.isElement("headEnd")
                     {
-                        result.lineHead = true
+                        result.headArrow = readLineArrow(ref token)
+                        result.lineHead  = result.headArrow.kind.count != 0
                     }
                     else
                     {
-                        result.lineTail = true
+                        result.tailArrow = readLineArrow(ref token)
+                        result.lineTail  = result.tailArrow.kind.count != 0
                     }
                 }
                 else if inLine and token.isElement("prstDash") and token.attribute("val") != "solid"
@@ -1015,6 +1137,21 @@ impl SlideShape
                         gradientStart = scan.offset
                     }
                 }
+                else if inProperties and
+                        inLine and
+                        (token.isElement("gradFill") or token.isElement("pattFill"))
+                {
+                    // One color stands for the gradient or the pattern of a stroke.
+                    explicitLine   = true
+                    linePaintStart = token.empty ? Swag.U64.Max : scan.offset
+                    result.simplify(SlideOmission.Paint)
+                }
+                else if inProperties and token.isElement("pattFill")
+                {
+                    result.hasFill = true
+                    explicitFill   = true
+                    patternStart   = token.empty ? Swag.U64.Max : at
+                }
                 else if inProperties and token.isElement("solidFill")
                 {
                     inFill = not token.empty
@@ -1028,11 +1165,10 @@ impl SlideShape
                         explicitLine = true
                     }
                 }
-                else if inFill and (token.isElement("srgbClr") or token.isElement("schemeClr"))
+                else if inFill and SlideTheme.isColorElement(ref token)
                 {
-                    let value = token.attribute("val") orelse ""
-                    let color = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
-                    if Package.isRgbHex(color)
+                    let color = theme.colorElement(ref token)
+                    if not color.isEmpty()
                     {
                         if inLine
                         {
@@ -1097,6 +1233,21 @@ impl SlideShape
                 {
                     inTextDefaults = false
                 }
+                else if linePaintStart != Swag.U64.Max and (token.isElement("gradFill") or token.isElement("pattFill"))
+                {
+                    let color = theme.transformedColor(source[linePaintStart until scan.offset], linearTintShade: true)
+                    if not color.isEmpty()
+                    {
+                        result.line = color
+                    }
+
+                    linePaintStart = Swag.U64.Max
+                }
+                else if token.isElement("pattFill") and patternStart != Swag.U64.Max
+                {
+                    result.setPattern(drawingPatternTile(source[patternStart until scan.offset], theme))
+                    patternStart = Swag.U64.Max
+                }
                 else if token.isElement("gradFill") and gradientStart != Swag.U64.Max
                 {
                     result.gradient     = readDrawingGradient(source[gradientStart until scan.offset], theme)
@@ -1119,9 +1270,7 @@ impl SlideShape
                         inFill = false
                     }
                 }
-                else if token.isElement("srgbClr") or
-                        token.isElement("schemeClr") or
-                        token.isElement("sysClr")
+                else if SlideTheme.isColorElement(ref token)
                 {
                     if inTextDefaultColor
                     {
@@ -1223,7 +1372,7 @@ impl SlideShape
             let simpleTransform = not result.rotation
             result.connectorReverse = result.flipHorizontal != result.flipVertical
 
-            // The clipped polygon of a diagonal would cut off its arrowheads, so those use the polyline too.
+            // The clipped polygon of a diagonal would cut off its arrowheads, so lines with heads use the polyline too.
             // A dash pattern also needs the polyline, since a clipped polygon cannot carry one.
             let dashed = result.lineStyle != "solid" and not result.dashRatios.isEmpty()
             result.pathStroke = result.bentConnector != 0 or
@@ -1231,7 +1380,8 @@ impl SlideShape
                                 (result.connectorLine and
                                  (not simpleTransform or
                                   dashed or
-                                  (diagonal and (result.lineHead or result.lineTail))))
+                                  result.lineHead or
+                                  result.lineTail))
             result.positioned = result.hasOffset and
                                 (result.pathStroke ?
                                  (result.hasExtent or (result.connectorLine and (horizontal or vertical))) :
@@ -1256,14 +1406,28 @@ impl SlideShape
             result.positioned = result.hasOffset and
                                 (result.hasExtent or
                                  (result.lineShape and (result.bounds.width > 0 or result.bounds.height > 0)))
+            result.pathStroke = result.lineShape and result.positioned and (result.lineHead or result.lineTail)
+        }
+
+        if result.textDirection == "stacked" or result.columns > 1
+        {
+            result.simplify(SlideOmission.Text)
         }
 
         if images
         {
-            let text = try SlideText.parse(source, images, theme, pageWidth)
+            let text = try SlideText.parse(source, images, theme, pageWidth, fontScale: cast(f32, result.fontScale) / 100_000)
             result.html          = text.html
             result.plainText     = text.plainText
             result.omittedImages = text.omittedImages
+            if text.bullets.count == result.paragraphs.count
+            {
+                for ref paragraph, index in result.paragraphs
+                {
+                    paragraph.bullet = text.bullets[index]
+                }
+            }
+
             if text.requiresSimplified
             {
                 result.simplify(SlideOmission.Text)
@@ -1281,6 +1445,11 @@ impl SlideShape
             // The text box moves with the shape once it is stored relative to it.
             result.textBox.x -= result.bounds.x
             result.textBox.y -= result.bounds.y
+        }
+
+        if not result.fontSize and not result.listTextStyles.isEmpty()
+        {
+            result.fontSize = result.listTextStyles[0].fontSize
         }
 
         // Lines follow the text that is drawn: when every run states its size, the largest one replaces the list default.
@@ -1334,11 +1503,11 @@ impl SlideShape
             if .geometryKind == "rect" or .geometryKind == "ellipse"
             {
                 // A picture fill would cover the inner half of a CSS border.
-                .vector = outlined and not .picture and not .blipId.isEmpty()
+                .vector = outlined and not .picture and .hasPictureFill()
             }
             else if .geometryKind == "roundRect"
             {
-                .vector = not .adjustments.isEmpty() or dashed or not .blipId.isEmpty()
+                .vector = not .adjustments.isEmpty() or dashed or .hasPictureFill()
             }
             else if .wedgeRectCallout
             {
@@ -1346,7 +1515,7 @@ impl SlideShape
             }
             else
             {
-                .vector = not polygon or outlined or not .adjustments.isEmpty() or not .blipId.isEmpty()
+                .vector = not polygon or outlined or not .adjustments.isEmpty() or .hasPictureFill()
             }
 
             if .vector and not boxed
@@ -1371,8 +1540,8 @@ impl SlideShape
         let outline        = .geometry()
         let stroke         = .line.isEmpty() ? 0.0_f32 : .lineWidth
         let heads          = stroke > 0 and (.lineHead or .lineTail)
-        let arrow          = Math.max(stroke * 3, 6)
-        let padding        = stroke * 2 + (heads ? arrow : 0.0) + 1
+        let reach          = heads ? Math.max(.headArrow.reach(stroke), .tailArrow.reach(stroke)) : 0.0_f32
+        let padding        = stroke * 2 + reach + 1
         let extent         = outline.extent()
         let left           = Math.min(extent.x, 0) - padding
         let top            = Math.min(extent.y, 0) - padding
@@ -1417,8 +1586,21 @@ impl SlideShape
                 continue
             }
 
+            // The stroke of an open path stops inside its heads.
+            var line = data
+            if heads and path.strokeEnd(true).open
+            {
+                let ends = trimPolyline(trimPolyline(path.polyline().toSlice(), .headArrow.trim(stroke), false).toSlice(), .tailArrow.trim(stroke), true)
+                line.clear()
+                for point, index in ends
+                {
+                    line += index ? "L" : "M"
+                    line += Format.toString("%{f2} %{f2}", point.x + offset.x, point.y + offset.y)
+                }
+            }
+
             source += Format.toString("<path d=\"%\" fill=\"none\" stroke=\"#%\" stroke-width=\"%{f3}\" stroke-opacity=\"%{f3}\" stroke-linejoin=\"%\"",
-                                      data,
+                                      line,
                                       .line,
                                       stroke,
                                       .lineAlpha,
@@ -1441,20 +1623,15 @@ impl SlideShape
                 let end = path.strokeEnd(tail)
                 if end.open
                 {
-                    let deltaX = end.at.x - end.from.x
-                    let deltaY = end.at.y - end.from.y
-                    let length = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
-                    let unit   = Math.Vector2{deltaX / length, deltaY / length}
-                    let tip    = Math.Vector2{end.at.x + offset.x, end.at.y + offset.y}
-                    let foot   = Math.Vector2{tip.x - unit.x * arrow, tip.y - unit.y * arrow}
-                    source += Format.toString("<path d=\"M%{f2} %{f2}L%{f2} %{f2}L%{f2} %{f2}Z\" fill=\"#%\"/>",
-                                              tip.x,
-                                              tip.y,
-                                              foot.x - unit.y * arrow / 2,
-                                              foot.y + unit.x * arrow / 2,
-                                              foot.x + unit.y * arrow / 2,
-                                              foot.y - unit.x * arrow / 2,
-                                              .line)
+                    let mark = tail ? .tailArrow : .headArrow
+                    source += "<path d=\""
+                    for point, index in mark.outline(end.at, end.from, stroke)
+                    {
+                        source += index ? "L" : "M"
+                        source += Format.toString("%{f2} %{f2}", point.x + offset.x, point.y + offset.y)
+                    }
+
+                    source += Format.toString("Z\" fill=\"#%\" fill-opacity=\"%{f3}\"/>", .line, .lineAlpha)
                 }
             }
         }
@@ -1505,6 +1682,39 @@ impl SlideShape
         }
 
         return result
+    }
+
+    mtd const isTextTurned()->bool
+    {
+        return (.textDirection == "vert" or .textDirection == "vert270") and
+               not .picture and
+               not .connector and
+               not .lineShape and
+               not .plainText.isEmpty()
+    }
+
+    // The text of a body that reads downward or upward: a box as wide as the shape is tall, turned by a quarter
+    // about the shape's center.
+    mtd const turnedTextHtml(width, height: f32)->String
+    {
+        let inset    = .textInset()
+        let downward = .textDirection == "vert"
+
+        // The insets belong to the sides of the shape: the first line runs along its right side when the text
+        // reads downward, and along its left side when it reads upward.
+        let padding = downward ? Math.Vector4{inset.z, inset.w, inset.x, inset.y} : Math.Vector4{inset.x, inset.y, inset.z, inset.w}
+        return Format.toString("<div style=\"position:absolute;box-sizing:border-box;left:%{f4}vw;top:%{f4}vh;width:%{f4}vw;height:%{f4}vw;padding:%{f4}vw %{f4}vw %{f4}vw %{f4}vw;display:flex;flex-direction:column;justify-content:%;transform-origin:50%% 50%%;transform:rotate(%deg);z-index:1\">%</div>",
+                               (.bounds.width - .bounds.height) / 2 / width * 100,
+                               (.bounds.height - .bounds.width) / 2 / height * 100,
+                               .bounds.height / width * 100,
+                               .bounds.width / width * 100,
+                               padding.x / width * 100,
+                               padding.y / width * 100,
+                               padding.z / width * 100,
+                               padding.w / width * 100,
+                               .centered ? "center" : .bottomed ? "flex-end" : "flex-start",
+                               downward ? 90 : -90,
+                               .html)
     }
 
     // Lists the corners of an elbow connector in slide space: the preset's polyline, mirrored by
@@ -1595,6 +1805,17 @@ impl SlideShape
             return result
         }
 
+        // Each head lies on an end of the path and points outward. The stroke stops inside it.
+        var heads: Array!{Array!{Math.Vector2}}
+        for tail in [false, true] where tail ? .lineTail : .lineHead
+        {
+            let mark = tail ? .tailArrow : .headArrow
+            let last = points.count - 1
+            heads.add(mark.outline(points[tail ? last : 0], points[tail ? last - 1 : 1], .lineWidth))
+        }
+
+        points = trimPolyline(points.toSlice(), .headArrow.trim(.lineWidth), false)
+        points = trimPolyline(points.toSlice(), .tailArrow.trim(.lineWidth), true)
         var outlines: Array!{Array!{Math.Vector2}}
         if .lineStyle != "solid" and not .dashRatios.isEmpty()
         {
@@ -1615,31 +1836,9 @@ impl SlideShape
             outlines.add(strokeOutline(points.toSlice(), .lineWidth))
         }
 
-        // Arrowheads are triangles: the head sits on the path's first point and the tail on its last,
-        // both pointing outward. HtmlView paints polygons but has no CSS transform to turn a glyph.
-        let arrowLength = Math.max(.lineWidth * 3, 6)
-        var heads: [2] [3] Math.Vector2
-        var drawn: [2] bool
-        for end in 2
+        for ref head in heads
         {
-            drawn[end] = end == 0 ? .lineHead : .lineTail
-            if not drawn[end]
-            {
-                continue
-            }
-
-            let at       = end == 0 ? 0 : points.count - 1
-            let previous = end == 0 ? 1 : points.count - 2
-            let deltaX   = points[at].x - points[previous].x
-            let deltaY   = points[at].y - points[previous].y
-            let length   = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
-            let unitX    = deltaX / length
-            let unitY    = deltaY / length
-            heads[end][0] = points[at]
-            heads[end][1] = Math.Vector2{points[at].x - unitX * arrowLength - unitY * arrowLength / 2,
-                                         points[at].y - unitY * arrowLength + unitX * arrowLength / 2}
-            heads[end][2] = Math.Vector2{points[at].x - unitX * arrowLength + unitY * arrowLength / 2,
-                                         points[at].y - unitY * arrowLength - unitX * arrowLength / 2}
+            outlines.add(head)
         }
 
         var low  = Math.Vector2{Swag.F32.Max, Swag.F32.Max}
@@ -1661,14 +1860,6 @@ impl SlideShape
             }
         }
 
-        for end in 2 where drawn[end]
-        {
-            for corner in 3
-            {
-                include(heads[end][corner], ref low, ref high)
-            }
-        }
-
         let boxWidth  = Math.max(high.x - low.x, 0.01)
         let boxHeight = Math.max(high.y - low.y, 0.01)
         result += Format.toString("<div style=\"position:absolute;box-sizing:border-box;left:%{f4}%%;top:%{f4}%%;width:%{f4}%%;height:%{f4}%%\">",
@@ -1678,7 +1869,7 @@ impl SlideShape
                                   boxHeight / height * 100)
         for outline in outlines where outline.count
         {
-            result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:#%;clip-path:polygon(", .line)
+            result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:%;clip-path:polygon(", alphaColor(.line.toString(), .lineAlpha))
             for index in outline.count
             {
                 if index
@@ -1690,18 +1881,6 @@ impl SlideShape
             }
 
             result += ");\"></div>"
-        }
-
-        for end in 2 where drawn[end]
-        {
-            result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;background-color:#%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);\"></div>",
-                                      .line,
-                                      (heads[end][0].x - low.x) / boxWidth * 100,
-                                      (heads[end][0].y - low.y) / boxHeight * 100,
-                                      (heads[end][1].x - low.x) / boxWidth * 100,
-                                      (heads[end][1].y - low.y) / boxHeight * 100,
-                                      (heads[end][2].x - low.x) / boxWidth * 100,
-                                      (heads[end][2].y - low.y) / boxHeight * 100)
         }
 
         result += "</div>"
@@ -1754,7 +1933,9 @@ impl SlideShape
 
         if not .fontSize
         {
-            .fontSize = parent.fontSize
+            // The list style counts before the size of the parent's sample text.
+            let listed = parent.listTextStyles.isEmpty() ? 0_u32 : parent.listTextStyles[0].fontSize
+            .fontSize = listed ? listed : parent.fontSize
         }
 
         if not .bodyProperties
@@ -1821,6 +2002,19 @@ impl SlideShape
             .textItalicSet = true
         }
 
+        if .fontFamily.isEmpty()
+        {
+            .fontFamily = parent.fontFamily
+        }
+
+        if not .textDirection.count
+        {
+            .textDirection = parent.textDirection
+        }
+
+        var paragraphStyles = parent.paragraphStyles
+        paragraphStyles.merge(ref .paragraphStyles)
+        .paragraphStyles = paragraphStyles
         .listTextStyles.growResize(parent.listTextStyles.count)
         for ref style, level in parent.listTextStyles
         {
@@ -1838,6 +2032,16 @@ impl SlideShape
             if not current.fontSize
             {
                 current.fontSize = style.fontSize
+            }
+
+            if not current.weight
+            {
+                current.weight = style.weight
+            }
+
+            if not current.slant.count
+            {
+                current.slant = style.slant
             }
 
             if not current.before.set
@@ -1866,11 +2070,87 @@ impl SlideShape
         }
     }
 
-    // The CSS that spaces one paragraph: padding for the space above and below, and the line height.
-    private mtd const spacingStyle(input: *const SlideParagraph, style: maybe *const SlideParagraphStyle, index: u64, pageWidth: f32)->String
+    // The size that a paragraph's lines are measured with, in hundredths of a point: its largest run when every
+    // run states a size, else the larger of those runs and what its list level gives the others.
+    private mtd const paragraphSize(input: *const SlideParagraph, style: *const SlideParagraphStyle)->u32
+    {
+        if input.fontSize and not input.unsized
+        {
+            return input.fontSize
+        }
+
+        var inherited = input.level < .listTextStyles.count ? .listTextStyles[input.level].fontSize : 0
+        if not inherited and style.hasFontSize
+        {
+            inherited = style.fontSize
+        }
+
+        if not inherited or input.level == 0
+        {
+            inherited = .fontSize
+        }
+
+        return Math.max(inherited, input.fontSize)
+    }
+
+    private func viewportLength(hundredths, fontScale: u32, pageWidth: f32)->f32
+    {
+        return cast(f32, hundredths) * cast(f32, fontScale) / 100_000 / 100 * 96 / 72 / pageWidth * 100
+    }
+
+    // The size of a paragraph's text, in points.
+    private mtd const paragraphPoints(size: u32)->f32
+    {
+        return Math.clamp(cast(f32, size), 100, 40000) * cast(f32, .fontScale) / 100_000 / 100
+    }
+
+    // The line height of a paragraph as a multiple of its text size, or zero when it keeps the slide's own.
+    private mtd const lineMultiple(input: *const SlideParagraph, size: u32)->f32
+    {
+        var line = input.line
+        if not line.set and input.level < .listTextStyles.count
+        {
+            line = .listTextStyles[input.level].line
+        }
+
+        if not line.set
+        {
+            return 0
+        }
+
+        var multiple = line.points ? line.value / .paragraphPoints(size) : line.value * SlideLineHeight
+        if .lineSpacingReductionSet and not line.points
+        {
+            multiple *= 1.0 - cast(f32, .lineSpacingReduction) / 100_000
+        }
+
+        return multiple > 0.2 and multiple < 20 ? multiple : 0
+    }
+
+    // CSS centers the letters in a taller or tighter line, where a slide moves only the space above them. Returns
+    // how far the letters of a paragraph move down for that, as a percentage of the slide's width.
+    private mtd const lineShift(styles: *const SlideParagraphStyles, index: u64, pageWidth: f32)->f32
+    {
+        if index >= .paragraphs.count
+        {
+            return 0
+        }
+
+        let input = ref .paragraphs[index]
+        var style = deref styles.at(input.level)
+        style.merge(ref input.direct)
+        let size     = .paragraphSize(input, ref style)
+        let multiple = .lineMultiple(input, size)
+        return multiple ? (multiple - SlideLineHeight) / 2 * .paragraphPoints(size) * 96 / 72 / pageWidth * 100 : 0
+    }
+
+    // The CSS that spaces one paragraph: padding for the space above and below, the line height, and margins that
+    // move its letters to where the slide has them.
+    private mtd const spacingStyle(styles: *const SlideParagraphStyles, size: u32, index: u64, pageWidth: f32)->String
     {
         var result:    #returntype
         var inherited: SlideParagraphTextStyle
+        let input = ref .paragraphs[index]
         if input.level < .listTextStyles.count
         {
             inherited = .listTextStyles[input.level]
@@ -1878,24 +2158,7 @@ impl SlideShape
 
         let before = input.before.set ? input.before : inherited.before
         let after  = input.after.set ? input.after : inherited.after
-        let line   = input.line.set ? input.line : inherited.line
-        var size   = input.fontSize
-        if not size and input.level > 0 and inherited.fontSize
-        {
-            size = inherited.fontSize
-        }
-
-        if not size and style and input.level > 0 and style.hasFontSize
-        {
-            size = style.fontSize
-        }
-
-        if not size
-        {
-            size = .fontSize
-        }
-
-        let points = Math.clamp(cast(f32, size), 100, 40000) * cast(f32, .fontScale) / 100_000 / 100
+        let points = .paragraphPoints(size)
 
         func space(value: SlideSpacing, fontPoints, width: f32)->f32
         {
@@ -1912,29 +2175,95 @@ impl SlideShape
             result += Format.toString("padding-bottom:%{f4}vw;", space(after, points, pageWidth))
         }
 
-        if line.set
+        let multiple = .lineMultiple(input, size)
+        if multiple
         {
-            var multiple = line.points ? line.value / points : line.value
-            if not line.points
-            {
-                multiple *= SlideLineHeight
-            }
+            result += Format.toString("line-height:%{f4};", multiple)
+        }
 
-            if .lineSpacingReductionSet and not line.points
-            {
-                multiple *= 1.0 - cast(f32, .lineSpacingReduction) / 100_000
-            }
+        // Two paragraphs share the margin between them, so both state it.
+        let shift = .lineShift(styles, index, pageWidth)
+        let above = shift - (index ? .lineShift(styles, index - 1, pageWidth) : 0.0_f32)
+        let below = .lineShift(styles, index + 1, pageWidth) - shift
+        if Math.abs(above) > 0.01
+        {
+            result += Format.toString("margin-top:%{f4}vw;", above)
+        }
 
-            if multiple > 0.2 and multiple < 20
-            {
-                result += Format.toString("line-height:%{f4};", multiple)
-            }
+        if Math.abs(below) > 0.01
+        {
+            result += Format.toString("margin-bottom:%{f4}vw;", below)
         }
 
         return result
     }
 
-    mtd applyParagraphStyles(styles: maybe *const SlideParagraphStyles, pageWidth: f32, theme: *const SlideTheme)
+    // The bullet or number that opens a paragraph. A hanging indent gives it a column of its own, so the text
+    // starts at the paragraph's margin.
+    private mtd const bulletHtml(label: string, input: *const SlideParagraph, style: *const SlideParagraphStyle, size: u32, pageWidth: f32)->String
+    {
+        var css: String
+        let lead = input.leadSize ? input.leadSize : size
+        var own  = lead
+        if style.hasBulletSizePercent and style.bulletSizePoints
+        {
+            own = style.bulletSizePoints
+        }
+        else if style.hasBulletSizePercent and style.bulletSizePercent
+        {
+            own = cast(u32, cast(u64, lead) * style.bulletSizePercent / 100_000)
+        }
+
+        if style.hasIndent and style.indent < 0
+        {
+            // The column keeps its width unless the label may be wider.
+            let column = cast(f32, -style.indent) / 9525
+            let letter = cast(f32, own) * cast(f32, .fontScale) / 100_000 / 100 * 96 / 72
+            let count  = cast(f32, Utf8.countRunes(label))
+            let fits   = letter * (count > 1 ? count * 0.65 : 1.0) <= column
+            css += Format.toString("display:inline-block;text-indent:0;%:%{f4}vw;", fits ? "width" : "min-width", column / pageWidth * 100)
+        }
+
+        if own > size
+        {
+            // A larger bullet does not spread the lines.
+            css += Format.toString("line-height:%{f4};", cast(f32, size) / cast(f32, own))
+        }
+
+        if own != size
+        {
+            css += Format.toString("font-size:%{f4}vw;", viewportLength(own, .fontScale, pageWidth))
+        }
+
+        if style.hasBulletColor and not style.bulletColor.isEmpty()
+        {
+            css += Format.toString("color:#%;", style.bulletColor)
+        }
+
+        var text: String
+        Package.appendHtmlEscaped(ref text, label)
+        return css.isEmpty() ? Format.toString("% ", text) : Format.toString("<span style=\"%\">% </span>", css, text)
+    }
+
+    // Resolves the face of the text: the one the shape or its master names, else the theme's body face.
+    mtd applyFontFamily(theme: *const SlideTheme)
+    {
+        if .fontFamily.isEmpty() and .placeholder
+        {
+            .fontFamily = theme.placeholderStyle(.placeholderKind.toString()).family
+        }
+
+        if .fontFamily.isEmpty()
+        {
+            .fontFamily = .isTitle() or .fontReference == "major" ? "+mj-lt" : "+mn-lt"
+        }
+
+        .fontFamily = theme.fontFamily(.fontFamily.toString())
+    }
+
+    // Applies what the paragraphs inherit from `styles`, the list styles of the shape, its placeholders and the
+    // master, and what they state themselves.
+    mtd applyParagraphStyles(styles: *const SlideParagraphStyles, pageWidth: f32)
     {
         if .paragraphs.isEmpty() or .html.isEmpty()
         {
@@ -1942,7 +2271,8 @@ impl SlideShape
         }
 
         let source         = .html.toString()
-        var html: String
+        var html:      String
+        var numbering: SlideNumbering
         var at             = 0_u64
         var paragraphIndex = 0_u64
         while at < source.count and paragraphIndex < .paragraphs.count
@@ -1971,12 +2301,9 @@ impl SlideShape
 
             let contentEnd = contentStart + end
             let input      = ref .paragraphs[paragraphIndex]
-            var style: maybe *const SlideParagraphStyle
-            if styles and input.level <= 1
-            {
-                style = input.level == 0 ? ref styles.level0 : ref styles.level1
-            }
-
+            let empty      = contentEnd == contentStart or source[contentStart until contentEnd] == "&nbsp;"
+            var style      = deref styles.at(input.level)
+            style.merge(ref input.direct)
             html += source[at until start]
             var paragraphStyle: String
             var color = input.color.toString()
@@ -1992,47 +2319,45 @@ impl SlideShape
                 {
                     paragraphStyle += Format.toString("text-align:%;", defaults.alignment)
                 }
-            }
 
-            if style
-            {
-                if input.level > 0 and style.hasFontSize
+                if input.level > 0 and defaults.weight and (defaults.weight == 700) != .textBold
                 {
-                    let fontPixels = cast(f32, style.fontSize) * cast(f32, .fontScale) / 100_000 / 100 * 96 / 72
-                    paragraphStyle += Format.toString("font-size:%{f4}vw;", fontPixels / pageWidth * 100)
+                    paragraphStyle += Format.toString("font-weight:%;", defaults.weight)
                 }
 
-                if style.hasMarginLeft
+                if input.level > 0 and
+                   defaults.slant.count and
+                   (defaults.slant == "italic") != .textItalic
                 {
-                    let marginLeft = cast(f32, style.marginLeft) / 9_144_000 * 100
-                    paragraphStyle += Format.toString("margin-left:%{f4}vw;", marginLeft)
-                }
-
-                if style.hasIndent
-                {
-                    let indent = cast(f32, style.indent) / 9_144_000 * 100
-                    paragraphStyle += Format.toString("text-indent:%{f4}vw;", indent)
+                    paragraphStyle += Format.toString("font-style:%;", defaults.slant)
                 }
             }
 
-            // A deeper level takes the size its list style or the master states; an empty paragraph keeps
-            // the size of its paragraph mark.
-            let levelSize = input.level < .listTextStyles.count ? .listTextStyles[input.level].fontSize : 0
-            let markSize  = source[contentStart until contentEnd] == "&nbsp;" ? input.fontSize : 0
-            if markSize or (input.level > 1 and levelSize)
+            // Lines take the size of their own text; an empty paragraph keeps the size of its paragraph mark.
+            let size = .paragraphSize(input, ref style)
+            if size != .fontSize or (empty and input.fontSize)
             {
-                let fontPixels = cast(f32, markSize ? markSize : levelSize) * cast(f32, .fontScale) / 100_000 / 100 * 96 / 72
-                paragraphStyle += Format.toString("font-size:%{f4}vw;", fontPixels / pageWidth * 100)
+                paragraphStyle += Format.toString("font-size:%{f4}vw;", viewportLength(size, .fontScale, pageWidth))
+            }
+
+            if style.hasMarginLeft and style.marginLeft
+            {
+                paragraphStyle += Format.toString("margin-left:%{f4}vw;", cast(f32, style.marginLeft) / 9525 / pageWidth * 100)
+            }
+
+            if style.hasIndent and style.indent
+            {
+                paragraphStyle += Format.toString("text-indent:%{f4}vw;", cast(f32, style.indent) / 9525 / pageWidth * 100)
+            }
+
+            if not input.tabs.isEmpty()
+            {
+                paragraphStyle += Format.toString("-swc-tab-stops:%;", input.tabs)
             }
 
             // Spacing: Impress ignores the space above the first paragraph and below the last, adds the space
             // below one paragraph to the space above the next, and measures a percentage against the font size.
-            var spacing = .spacingStyle(input, style, paragraphIndex, pageWidth)
-            if not spacing.isEmpty()
-            {
-                paragraphStyle += spacing
-            }
-
+            paragraphStyle += .spacingStyle(styles, size, paragraphIndex, pageWidth)
             if paragraphStyle.isEmpty()
             {
                 html += source[start until contentStart]
@@ -2047,20 +2372,36 @@ impl SlideShape
                 html += Format.toString("<p style=\"%\">", paragraphStyle)
             }
 
-            let hasContent = contentEnd > contentStart and source[contentStart until contentEnd] != "&nbsp;"
-            if style and
-               style.hasBulletSetting and
-               not style.bullet.isEmpty() and
-               not input.hasDirectBulletStyle and
-               hasContent
+            var textStart = contentStart
+            if not empty
             {
-                let bullet      = style.bulletFont == "Wingdings" and style.bullet == "§" ? "▪" : style.bullet
-                let bulletColor = style.hasBulletColor ? style.bulletColor : theme.color("tx1")
-                html += Format.toString("<span style=\"color:#%;\">%</span> ", bulletColor, bullet)
+                var label = input.bullet.label
+                if not label.isEmpty()
+                {
+                    textStart += Math.min(input.bullet.length, contentEnd - contentStart)
+                }
+                else if not input.direct.hasBulletSetting and not style.numberType.isEmpty()
+                {
+                    label = autoNumberLabel(style.numberType.toString(), numbering.next(input.level, style.numberType.toString(), style.numberStart))
+                }
+                else if not input.direct.hasBulletSetting and style.hasBulletSetting
+                {
+                    label = bulletGlyph(style.bulletFont.toString(), style.bullet.toString())
+                }
+
+                if style.numberType.isEmpty()
+                {
+                    numbering.interrupt(input.level)
+                }
+
+                if not label.isEmpty()
+                {
+                    html += .bulletHtml(label, input, ref style, size, pageWidth)
+                }
             }
 
-            let content = source[contentStart until contentEnd]
-            if color.count and color != .textColor and hasContent
+            let content = source[textStart until contentEnd]
+            if color.count and color != .textColor and not empty
             {
                 html += Format.toString("<span style=\"color:#%;\">%</span>", color, content)
             }
@@ -2156,10 +2497,36 @@ impl SlideShape
 
     mtd const isTitle()->bool => .placeholderKind == "title" or .placeholderKind == "ctrTitle"
 
-    mtd const placeholderIn(shapes: [..] const SlideShape)->maybe *const SlideShape
+    // Whether the shape takes the master's body text style: every placeholder but titles and slide furniture.
+    mtd const isBody()->bool
+    {
+        return .placeholder and
+               not .isTitle() and
+               .placeholderKind != "dt" and
+               .placeholderKind != "ftr" and
+               .placeholderKind != "sldNum" and
+               .placeholderKind != "hdr"
+    }
+
+    // The placeholder that this one continues: the one with the same index in a layout, or the one with the same
+    // role in a master.
+    mtd const placeholderIn(shapes: [..] const SlideShape, inMaster = false)->maybe *const SlideShape
     {
         if not .placeholder
         {
+            return null
+        }
+
+        if inMaster
+        {
+            for shape in shapes where shape.placeholder and
+                                      (shape.placeholderKind == .placeholderKind or
+                                       (.isTitle() and shape.isTitle()) or
+                                       (.isBody() and shape.isBody()))
+            {
+                return shape
+            }
+
             return null
         }
 

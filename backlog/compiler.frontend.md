@@ -205,3 +205,16 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   for the retired marks of suffixes and of generic arguments.
 - Done when: every help of a lexer or parser message shows source that compiles.
 - Related: language.design.076.
+
+### compiler.frontend.033 — A `let` array converts to a mutable slice
+
+- Evidence: a function that takes `[..] u8` accepts `a` from `let a = make(n)` without a message, and its
+  writes change `a`. When the compiler knows the value, as for `let a: [4] u8 = [1, 2, 3, 4]`, the array is
+  in constant storage: the write is lost in a JIT test, and the executable stops on an access violation.
+- Evidence: about 20 calls of `Crypto.secureClear` under `bin/std/modules/core/src/crypto` depend on the
+  first behaviour to clear secrets that are declared with `let`. A conversion that copies the array
+  would leave these secrets in memory without a message.
+- Next: declare these secrets with `var`, then reject the conversion of an immutable array to a slice of
+  mutable elements, with a note that names the declaration.
+- Done when: both forms above are errors, and `core` compiles without them.
+- Related: language.design.073.

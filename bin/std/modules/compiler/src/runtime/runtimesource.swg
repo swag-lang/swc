@@ -1,0 +1,492 @@
+#global internal
+#global namespace Runtime
+
+// The functions of the Linux system that [[NativeText]] and [[LinuxText]] need. The first one returns the number of
+// bytes written, or an error below zero.
+const LinuxSystemText = #raw """
+namespace System
+{
+    func write(descriptor: s32, text: [*] const u8, count: u64)->s64;
+    func exit(code: s32);
+    func open(path: [*] const u8, flags, mode: s32)->s64;
+    func read(descriptor: s32, buffer: u64, count: u64)->s64;
+    func close(descriptor: s32)->s64;
+    func map(address, size: u64, protection, flags, descriptor: s32, offset: u64)->s64;
+    func unmap(address, size: u64)->s64;
+}
+"""
+
+// What the system does for a program that has no host.
+const LinuxText = #raw """
+namespace Host
+{
+    // Private pages that can be read and written, without a file.
+    func __ReserveMemory(_: u64, size: u64)->u64
+    {
+        let address = System.map(0, size, 3, 0x22, -1, 0)
+        return address > 0 ? cast(u64, address) : 0
+    }
+
+    func __ReleaseMemory(_: u64, address, size: u64) { discard System.unmap(address, size) }
+
+    // Reads the arguments from the system, as a library has them too.
+    func __ReadArguments(_: u64, buffer, capacity: u64)->u64
+    {
+        const Path = "/proc/self/cmdline\0"
+
+        let file = System.open(Path.buffer, 0, 0)
+        if file < 0 { return 0 }
+        var rest:  [512] u8
+        var total: u64
+        while true
+        {
+            let isKept = total < capacity
+            let count  = System.read(cast(s32, file), isKept ? buffer + total : cast(u64, ref rest[0]), isKept ? capacity - total : 512)
+            if count == -4 { continue }
+            if count <= 0 { break }
+            total += cast(u64, count)
+        }
+
+        discard System.close(cast(s32, file))
+        return total
+    }
+}
+"""
+
+// The functions of `kernel32.dll` that [[WindowsText]] needs.
+const WindowsSystemText = #raw """
+namespace Kernel
+{
+    func GetStdHandle(which: u32)->u64;
+    func WriteFile(file: u64, text: [*] const u8, count: u32, written: *u32, overlapped: u64)->s32;
+    func ExitProcess(code: u32);
+    func GetCommandLineW()->[*] const u16;
+    func VirtualAlloc(address, size: u64, kind, protection: u32)->u64;
+    func VirtualFree(address, size: u64, kind: u32)->s32;
+}
+"""
+
+// The same for Windows, under the names that [[LinuxSystemText]] gives where [[NativeText]] uses them.
+const WindowsText = #raw """
+namespace System
+{
+    func write(descriptor: s32, text: [*] const u8, count: u64)->s64
+    {
+        const Largest = 0x4000_0000_u64
+
+        var written: u32
+        let file = Kernel.GetStdHandle(descriptor == 1 ? 0xFFFF_FFF5_u32 : 0xFFFF_FFF4)
+        let size = cast(u32, count < Largest ? count : Largest)
+        return Kernel.WriteFile(file, text, size, ref written, 0) != 0 ? cast(s64, written) : -1
+    }
+
+    func exit(code: s32) { Kernel.ExitProcess(cast #bit (u32, code)) }
+}
+
+namespace Host
+{
+    // Pages that can be read and written.
+    func __ReserveMemory(_: u64, size: u64)->u64 => Kernel.VirtualAlloc(0, size, 0x3000, 4)
+
+    func __ReleaseMemory(_: u64, address, size: u64) { discard Kernel.VirtualFree(address, 0, 0x8000) }
+
+    // The bytes of the arguments, of which only the first ones are kept.
+    struct ArgumentText
+    {
+        buffer:   u64
+        capacity: u64
+        count:    u64
+    }
+
+    func addByte(text: *ArgumentText, value: u32)
+    {
+        if text.count < text.capacity { deref cast(*u8, text.buffer + text.count) = cast(u8, value) }
+        text.count += 1
+    }
+
+    // Adds the character at `at` in UTF-8, and returns the place of the next one. Half a pair alone becomes the
+    // character that stands for an error.
+    func addCharacter(text: *ArgumentText, line: [*] const u16, at: u64)->u64
+    {
+        var value = cast(u32, line[at])
+        var next  = at + 1
+        if value >= 0xD800 and value < 0xE000
+        {
+            let low    = cast(u32, line[next])
+            let isPair = value < 0xDC00 and low >= 0xDC00 and low < 0xE000
+            value = isPair ? 0x10000 + ((value - 0xD800) << 10) + (low - 0xDC00) : 0xFFFD
+            next  += isPair ? 1 : 0
+        }
+
+        if value < 0x80
+        {
+            addByte(text, value)
+            return next
+        }
+
+        if value < 0x800 { addByte(text, 0xC0 | value >> 6) }
+        else if value < 0x10000
+        {
+            addByte(text, 0xE0 | value >> 12)
+            addByte(text, 0x80 | value >> 6 & 0x3F)
+        }
+        else
+        {
+            addByte(text, 0xF0 | value >> 18)
+            addByte(text, 0x80 | value >> 12 & 0x3F)
+            addByte(text, 0x80 | value >> 6 & 0x3F)
+        }
+
+        addByte(text, 0x80 | value & 0x3F)
+        return next
+    }
+
+    // Splits the line of the process, by the rules of `bin/runtime/commandline.swg`: a change there is a change
+    // here.
+    func __ReadArguments(_: u64, buffer, capacity: u64)->u64
+    {
+        const Space     = 32_u16
+        const Tab       = 9_u16
+        const Quote     = 34_u16
+        const Backslash = 92_u16
+
+        var text: ArgumentText
+        text.buffer   = buffer
+        text.capacity = capacity
+        let line = Kernel.GetCommandLineW()
+
+        // The name of the program has no escape.
+        let isQuoted = line[0] == Quote
+        var at = isQuoted ? 1_u64 : 0
+        while line[at] != 0 and (isQuoted ? line[at] != Quote : line[at] != Space and line[at] != Tab)
+        {
+            at = addCharacter(ref text, line, at)
+        }
+
+        if isQuoted and line[at] != 0 { at += 1 }
+        addByte(ref text, 0)
+        while true
+        {
+            while line[at] == Space or line[at] == Tab { at += 1 }
+            if line[at] == 0 { break }
+
+            var isInside = false
+            while line[at] != 0 and (isInside or line[at] != Space and line[at] != Tab)
+            {
+                var slashes = 0_u64
+                while line[at] == Backslash
+                {
+                    slashes += 1
+                    at      += 1
+                }
+
+                let isEscape = line[at] == Quote
+                for isEscape ? slashes / 2 : slashes { addByte(ref text, Backslash) }
+                if isEscape
+                {
+                    at += 1
+                    if slashes % 2 != 0 { addByte(ref text, Quote) }
+                    else if isInside and line[at] == Quote
+                    {
+                        addByte(ref text, Quote)
+                        at       += 1
+                        isInside = false
+                    }
+                    else { isInside = not isInside }
+                }
+                else if slashes == 0 { at = addCharacter(ref text, line, at) }
+            }
+
+            addByte(ref text, 0)
+        }
+
+        return text.count
+    }
+}
+"""
+
+// The functions of the program that has no host, in the subset that the semantic layer accepts.
+//
+// Those of `Host` have the names and the parameters of `RuntimeCall`. The text of the numbers is the
+// one of `bin/runtime/print.swg`: a change there is a change here.
+const NativeText = #raw """
+namespace Host
+{
+    func __StopWithPanic(_: u64, text, count, file, fileCount: u64, line, column: u32)
+    {
+        if fileCount != 0
+        {
+            var buffer: [48] u8
+            var at = Text.append(buffer, 0, ":")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, line)), ":")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, column)), ": ")
+            Text.write(2, Swag.makeSlice(cast([*] const u8, file), fileCount), fileCount)
+            Text.write(2, buffer, at)
+        }
+
+        Text.writeString(2, "error: panic: ")
+        if count != 0 { Text.write(2, Swag.makeSlice(cast([*] const u8, text), count), count) }
+        Text.writeString(2, "\n")
+        System.exit(Stop.ExitCode)
+    }
+
+    func PrintText(_: u64, text: [*] const u8, count: u64, _: u8)
+    {
+        Text.write(1, Swag.makeSlice(text, count), count)
+    }
+
+    func PrintSigned(_: u64, value: s64)
+    {
+        var buffer: [32] u8
+        let end = Text.appendSigned(buffer, 0, value)
+        Text.write(1, buffer, end)
+    }
+
+    func PrintUnsigned(_: u64, value: u64)
+    {
+        var buffer: [32] u8
+        let end = Text.appendUnsigned(buffer, 0, value)
+        Text.write(1, buffer, end)
+    }
+
+    func PrintAddress(context: u64, value: u64) { PrintUnsigned(context, value) }
+
+    func PrintBool(_: u64, value: bool)
+    {
+        Text.writeString(1, value ? "true" : "false")
+    }
+
+    func PrintFloat(_: u64, value: f64)
+    {
+        var buffer: [64] u8
+        let end = Text.appendFloat(buffer, value)
+        Text.write(1, buffer, end)
+    }
+
+    // Clears the bits of the fraction. A whole number, an infinity or a NaN has none.
+    func Trunc(value: f64)->f64
+    {
+        let bits     = cast #bit (u64, value)
+        let exponent = (bits >> 52) & 0x7FF
+        if exponent >= 1075 { return value }
+        if exponent < 1023 { return cast #bit (f64, bits & 0x8000_0000_0000_0000_u64) }
+        let fraction = 0x000F_FFFF_FFFF_FFFF_u64 >> cast(u32, exponent - 1023)
+        return cast #bit (f64, bits & ~fraction)
+    }
+
+    func Floor(value: f64)->f64
+    {
+        let whole = Trunc(value)
+        return whole > value ? whole - 1.0 : whole
+    }
+
+    func Ceil(value: f64)->f64
+    {
+        let whole = Trunc(value)
+        return whole < value ? whole + 1.0 : whole
+    }
+
+    func Round(value: f64)->f64
+    {
+        let whole    = Trunc(value)
+        let fraction = value - whole
+        if fraction >= 0.5 { return whole + 1.0 }
+        if fraction <= -0.5 { return whole - 1.0 }
+        return whole
+    }
+}
+
+namespace Text
+{
+    // Writes the first `count` bytes, or stops at the first error that does not come from a signal.
+    func write(descriptor: s32, text: [..] const u8, count: u64)
+    {
+        const Interrupted = -4_s64
+
+        var offset = 0_u64
+        while offset < count
+        {
+            let written = System.write(descriptor, text.buffer + offset, count - offset)
+            if written > 0 { offset += cast(u64, written) }
+            else if written != Interrupted { break }
+        }
+    }
+
+    func writeString(descriptor: s32, text: string)
+    {
+        if text.count != 0 { write(descriptor, Swag.makeSlice(text.buffer, text.count), text.count) }
+    }
+
+    // Each of these writes at `at`, and returns the place that follows.
+
+    func append(buffer: [..] u8, at: u64, text: string)->u64
+    {
+        for i in text.count { buffer[at + i] = text[i] }
+        return at + text.count
+    }
+
+    func appendUnsigned(buffer: [..] u8, at, value: u64)->u64
+    {
+        var count = 1_u64
+        var rest  = value / 10
+        while rest != 0
+        {
+            rest  /= 10
+            count += 1
+        }
+
+        rest = value
+        var place = at + count
+        while place > at
+        {
+            place         -= 1
+            buffer[place] = cast(u8, 48 + rest % 10)
+            rest          /= 10
+        }
+
+        return at + count
+    }
+
+    func appendSigned(buffer: [..] u8, at: u64, value: s64)->u64
+    {
+        if value >= 0 { return appendUnsigned(buffer, at, cast(u64, value)) }
+        buffer[at] = 45
+        return appendUnsigned(buffer, at + 1, 0_u64 - #wrap cast #bit (u64, value))
+    }
+
+    // Writes a finite value whose whole part does not fit in 64 bits.
+    func appendScientific(buffer: [..] u8, value: f64)->u64
+    {
+        var mantissa = value < 0 ? -value : value
+        var exponent = 0_u64
+        while mantissa >= 10
+        {
+            mantissa /= 10
+            exponent += 1
+        }
+
+        var at = 0_u64
+        if value < 0 { at = append(buffer, 0, "-") }
+        for i in 17
+        {
+            let digit = cast(u8, mantissa)
+            buffer[at] = 48 + digit
+            at         += 1
+            mantissa   = (mantissa - cast(f64, digit)) * 10
+            if i == 0 { at = append(buffer, at, ".") }
+        }
+
+        return appendUnsigned(buffer, append(buffer, at, "e+"), exponent)
+    }
+
+    func appendFloat(buffer: [..] u8, value: f64)->u64
+    {
+        const Scale = 100_000_000_s64
+
+        if value != value { return append(buffer, 0, "nan") }
+        if value > Swag.F64.Max { return append(buffer, 0, "inf") }
+        if value < -Swag.F64.Max { return append(buffer, 0, "-inf") }
+        if value >= 9223372036854775808.0 or value < -9223372036854775808.0 { return appendScientific(buffer, value) }
+
+        var whole    = cast(s64, value)
+        var fraction = value - cast(f64, whole)
+        if fraction < 0 { fraction = -fraction }
+        for 8 { fraction *= 10 }
+
+        var decimals = cast(s64, fraction)
+        if fraction - cast(f64, decimals) > 0.5 { decimals += 1 }
+        if decimals == Scale
+        {
+            whole    += value < 0 ? -1_s64 : 1_s64
+            decimals = 0
+        }
+
+        // A whole part of zero has no sign of its own.
+        var at = 0_u64
+        if whole == 0 and value < 0 { at = append(buffer, 0, "-") }
+        at = append(buffer, appendSigned(buffer, at, whole), ".")
+        if decimals != 0
+        {
+            var place = Scale / 10
+            while decimals < place
+            {
+                at    = append(buffer, at, "0")
+                place /= 10
+            }
+        }
+
+        return appendSigned(buffer, at, decimals)
+    }
+}
+
+namespace Stop
+{
+    // The exit code of a program that `swc` builds, after a panic.
+    const ExitCode = 102_s32
+
+    // A source of the program, as `nativeruntime.swg` writes it. The places count from the first record.
+    struct Source
+    {
+        first:     u32     // Position of its first byte in the program
+        path:      u32     // Place of its path
+        pathCount: u32
+        lines:     u32     // Place of the offset of each line
+        lineCount: u32
+    }
+
+    func reason(trap: u32)->string
+    {
+        switch trap
+        {
+        case 0:  return "code marked as unreachable was reached"
+        case 1:  return "assertion does not hold"
+        case 2:  return "index is outside the collection"
+        case 3:  return "division by zero"
+        case 4:  return "integer overflow"
+        case 5:  return "value is null"
+        case 6:  return "dynamic cast does not match the concrete type"
+        case 7:  return "argument is outside the accepted domain"
+        case 8:  return "cannot access the payload because a different tagged-union case is active"
+        case 9:  return "uncaught runtime error"
+        default: return "runtime error"
+        }
+    }
+
+    // Reports why the program stops, on the error output, and ends the process. A position without a
+    // bit at zero is not in a source.
+    func report(sources: [*] const Source, sourceCount, trap, position: u32)
+    {
+        let bytes = cast([*] const u8, sources)
+        var index = 0_u32
+        while index + 1 < sourceCount and position >= sources[index + 1].first { index += 1 }
+
+        if position != 0xFFFF_FFFF and index < sourceCount
+        {
+            let source = ref sources[index]
+            let lines  = cast([*] const u32, bytes + source.lines)
+            let offset = position - source.first
+            var low    = 0_u32
+            var high   = source.lineCount
+            while high - low > 1
+            {
+                let middle = (low + high) / 2
+                if lines[middle] <= offset { low = middle }
+                else { high = middle }
+            }
+
+            var buffer: [48] u8
+            var at = Text.append(buffer, 0, ":")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, low + 1)), ":")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, offset - lines[low] + 1)), ": ")
+            let count = cast(u64, source.pathCount)
+            Text.write(2, Swag.makeSlice(bytes + source.path, count), count)
+            Text.write(2, buffer, at)
+        }
+
+        Text.writeString(2, "error: ")
+        Text.writeString(2, reason(trap))
+        Text.writeString(2, "\n")
+        System.exit(ExitCode)
+    }
+}
+"""

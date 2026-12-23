@@ -1,0 +1,532 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Holds the blocks of a loop being lowered.
+private struct Loop
+{
+    test:    u32             // Decides whether to go on
+    step:    u32             // Prepares the next iteration
+    after:   u32             // Follows the loop
+    facts:   Array!{u32}     // What is known before every iteration
+    doubted: Array!{u32}     // Facts that could be asserted again around the loop
+}
+
+private func openLoop(body: *Body, nodes: NodeId...)->Loop
+{
+    forgetChanged(body, nodes)
+    let doubted = body.doubted
+    doubtFacts(body, nodes)
+    let builder = ref body.builder
+    var loop    = Loop{test: builder.addBlock(), step: builder.addBlock(), after: builder.addBlock()}
+    loop.facts   = saveFacts(body)
+    loop.doubted = doubted
+    body.jumps.add(JumpScope{kind: .Loop, onBreak: loop.after, onContinue: loop.step, defers: body.defers.count})
+    return loop
+}
+
+private func closeLoop(body: *Body, loop: *const Loop)
+{
+    body.jumps.removeBack()
+    beginAfter(ref body.builder, loop.after)
+    restoreFacts(body, ref loop.facts)
+    body.doubted = loop.doubted
+}
+
+func lowerWhile(body: *Body, node: NodeId)
+{
+    let tree      = body.tree()
+    let builder   = ref body.builder
+    let condition = tree.child(node, Slot.WhileStmt.Condition)
+    let inner     = tree.child(node, Slot.WhileStmt.Body)
+    var loop      = openLoop(body, condition, inner)
+    let enter     = builder.addBlock()
+    builder.begin(loop.test)
+    discard lowerCondition(body, condition, enter, loop.after)
+    builder.begin(enter)
+    applyFacts(body, condition, true)
+    lowerStatement(body, inner)
+    builder.jump(loop.step)
+    beginStep(builder, loop.step)
+    builder.jump(loop.test)
+    closeLoop(body, ref loop)
+}
+
+// Begins the block that ends an iteration, without a trap when no iteration ends.
+private func beginStep(builder: *FunctionBuilder, step: u32)
+{
+    beginAfter(builder, step)
+}
+
+func lowerForever(body: *Body, node: NodeId)
+{
+    let builder = ref body.builder
+    let inner   = body.tree().child(node, Slot.InfiniteLoopStmt.Body)
+    var loop    = openLoop(body, inner)
+    builder.begin(loop.test)
+    lowerStatement(body, inner)
+    beginStep(builder, loop.step)
+    builder.jump(loop.test)
+    closeLoop(body, ref loop)
+}
+
+func lowerForStyle(body: *Body, node: NodeId)
+{
+    let tree      = body.tree()
+    let builder   = ref body.builder
+    let mark      = openScope(body)
+    let condition = tree.child(node, Slot.ForCStyleStmt.Condition)
+    let step      = tree.child(node, Slot.ForCStyleStmt.Step)
+    let inner     = tree.child(node, Slot.ForCStyleStmt.Body)
+    lowerVariables(body, tree.child(node, Slot.ForCStyleStmt.Var))
+    var loop  = openLoop(body, condition, step, inner)
+    let enter = builder.addBlock()
+    builder.begin(loop.test)
+    discard lowerCondition(body, condition, enter, loop.after)
+    builder.begin(enter)
+    applyFacts(body, condition, true)
+    lowerStatement(body, inner)
+    restoreFacts(body, ref loop.facts)
+    beginStep(builder, loop.step)
+    lowerStatement(body, step)
+    builder.jump(loop.test)
+    closeLoop(body, ref loop)
+    closeScope(body, mark)
+}
+
+// Reports a loop that names more than an element and its position.
+private func rejectNames(body: *Body, names: [..] const u32, node: NodeId)
+{
+    body.program.reportName(body.unit, .SemaErrForeachTooManyNames, names[2], node, {"value", Format.toString("%", names.count)})
+}
+
+func lowerFor(body: *Body, node: NodeId)
+{
+    let tree  = body.tree()
+    let what  = tree.slot(node, 1)
+    let names = tree.listOf(node, 0)
+    if tree.node(node).modifiers != 0
+    {
+        discard body.unsupported(node, "a visit chosen by '#'")
+        return
+    }
+
+    // Only a struct that defines the loop can give more.
+    let isMany = names.count > 2
+    if isMany and tree.kindOf(what) == .RangeExpr
+    {
+        rejectNames(body, names, node)
+        return
+    }
+
+    if tree.kindOf(what) == .RangeExpr
+    {
+        if names.count == 2
+        {
+            body.report(.SemaErrTypeNotIndexable, what, {"type", "integer"})
+            return
+        }
+
+        lowerRange(body, node, names, what)
+        return
+    }
+
+    let value = evaluate(body, what)
+    if value.isError()
+    {
+        return
+    }
+
+    if value.kind == .Type and body.kindOf(value.type) == .Enum
+    {
+        if isMany
+        {
+            rejectNames(body, names, node)
+            return
+        }
+
+        lowerElements(body, node, names, enumValues(body, value.type))
+        return
+    }
+
+    if not value.isValue()
+    {
+        discard rejectNonValue(body, value, what)
+        return
+    }
+
+    if visitSpecial(body, node, value)
+    {
+        return
+    }
+
+    if isMany
+    {
+        rejectNames(body, names, node)
+        return
+    }
+
+    let kind = body.kindOf(value.type)
+    if kind == .CString
+    {
+        lowerElements(body, node, names, viewCString(body, value, what))
+        return
+    }
+
+    if kind == .Array or kind == .Slice or kind == .String or kind == .Variadic
+    {
+        // A value that is null has no element.
+        lowerElements(body, node, names, value)
+        return
+    }
+
+    let told = names.count == 0 ? tellSpecial(body, value, "opCount", what) : Operand.nothing()
+    if told.isError()
+    {
+        return
+    }
+
+    if told.isValue()
+    {
+        lowerCounter(body, node, names, Operand.constant(Native.U64, 0), told, false)
+        return
+    }
+
+    if kind == .Struct or kind == .Record
+    {
+        body.report(.SemaErrTypeNotVisitable, what, {"type", body.program.typeName(value.type)})
+        return
+    }
+
+    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    {
+        body.report(.SemaErrInvalidCountofType, what, {"type", body.program.typeName(value.type)})
+        return
+    }
+
+    if names.count == 2
+    {
+        body.report(.SemaErrTypeNotIndexable, what, {"type", body.program.typeName(value.type)})
+        return
+    }
+
+    if value.kind == .Constant and body.program.isNegative(value)
+    {
+        body.report(.SemaErrCountNegative, what, {"value", body.program.constantText(value)})
+        return
+    }
+
+    // A literal counts without sign, but a constant with a name has the type that a variable would have.
+    let count = settle(body, value, what, not hasName(body, what))
+    lowerCounter(body, node, names, Operand.constant(count.type, 0), count, false)
+}
+
+// Tells whether an expression uses the name of something else than a number of elements.
+private func hasName(body: *Body, node: NodeId)->bool
+{
+    let tree = body.tree()
+    let kind = tree.kindOf(node)
+    if kind == .Identifier
+    {
+        return true
+    }
+
+    if kind == .MemberAccessExpr
+    {
+        return body.program.names.get(body.nameOf(tree.slot(node, 1))) != "count"
+    }
+
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children where child != 0 and hasName(body, child)
+    {
+        return true
+    }
+
+    return false
+}
+
+private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range: NodeId)
+{
+    let program     = body.program
+    let tree        = body.tree()
+    let lowNode     = tree.child(range, Slot.RangeExpr.Low)
+    let highNode    = tree.child(range, Slot.RangeExpr.High)
+    let isInclusive = tree.node(range).flags & NodeFlag.RangeInclusive != 0
+    let left        = body.detach(evaluateValue(body, lowNode))
+    let right       = body.detach(evaluateValue(body, highNode))
+    if left.isError() or right.isError()
+    {
+        return
+    }
+
+    for side, i in [left, right]
+    {
+        let kind = body.kindOf(side.type)
+        if not TypeTable.isInteger(kind) and not TypeTable.isLiteral(kind) and kind != .Rune
+        {
+            body.report(.SemaErrInvalidRangeType, i == 0 ? lowNode : highNode, {"type", program.typeName(side.type)})
+            return
+        }
+    }
+
+    if left.type == Native.FloatLiteral or right.type == Native.FloatLiteral
+    {
+        body.report(.SemaErrInvalidCountofType, range, {"type", "float"})
+        return
+    }
+
+    var low  = settle(body, settleBeside(body, left, right, lowNode), lowNode)
+    var high = settle(body, settleBeside(body, right, low.isError() ? left : low, highNode), highNode)
+    if low.isError() or high.isError()
+    {
+        return
+    }
+
+    var type = promote(program, low.type, high.type)
+    if type == Native.Invalid
+    {
+        // Only the widest type without a sign has none in common with the others, whose value can fit it.
+        let other = low.type == Native.U64 ? high : low
+        type = accepts(program, other, Native.U64, {}) ? Native.U64 : type
+    }
+
+    if type == Native.Invalid
+    {
+        discard rejectOperands(body, left, right, range, lowNode, highNode)
+        return
+    }
+
+    low  = convert(body, low, type, lowNode, {role: .Explicit})
+    high = convert(body, high, type, highNode, {role: .Explicit})
+    if low.kind == .Constant and high.kind == .Constant
+    {
+        let order = compareValues(body, .SymGreater, low, high, range, lowNode, highNode)
+        if order.isKnown() and order.bits != 0
+        {
+            body.report(.SemaErrRangeInvalidBounds, range, {"left", program.constantText(low)}, {"right", program.constantText(high)})
+            return
+        }
+    }
+
+    lowerCounter(body, node, names, low, high, isInclusive)
+}
+
+// Lowers a loop over the numbers from `low` to `high`, which have the same type.
+private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low, high: Operand, includesHigh: bool)
+{
+    let builder  = ref body.builder
+    let kind     = body.kindOf(low.type)
+    let type     = body.irType(low.type)
+    let isSigned = TypeTable.isSigned(kind)
+    let mark     = openScope(body)
+    let inner    = body.tree().slot(node, 3)
+    let isNamed  = names.count != 0 and names[0] != NoToken
+    let name     = isNamed ? body.program.nameOf(body.unit, names[0]) : 0_u32
+
+    // Stopping before the next number is simpler, when there is one and the counter cannot jump over it.
+    let highest = maskOf(type) >> (isSigned ? 1 : 0)
+    let hasNext = includesHigh and
+                  high.kind == .Constant and
+                  (high.bits & maskOf(type)) != highest and
+                  not (isNamed and changesCounter(body, inner, name))
+    let isInclusive = includesHigh and not hasNext
+    let last        = hasNext
+                      ? builder.constant(type, (high.bits + #wrap 1) & maskOf(type))
+                      : body.scalar(body.detach(high))
+
+    // The body can change the counter itself, which then decides the next iteration.
+    var held = variableStorage(body, name, low.type)
+    held.flags = held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
+    body.store(held, low)
+
+    var loop  = openLoop(body, body.tree().slot(node, 2), inner)
+    let enter = builder.addBlock()
+    let below = isSigned ? IrOp.LtS : IrOp.LtU
+    let upTo  = isSigned ? IrOp.LeS : IrOp.LeU
+    if isInclusive
+    {
+        // The test after the first one happens before the step, which could pass the last number.
+        builder.branch(builder.compare(upTo, type, body.scalar(held), last), loop.test, loop.after)
+        builder.begin(loop.test)
+    }
+    else
+    {
+        builder.begin(loop.test)
+        builder.branch(builder.compare(below, type, body.scalar(held), last), enter, loop.after)
+        builder.begin(enter)
+    }
+
+    if isNamed
+    {
+        discard body.declareLocal(name, names[0], held)
+    }
+
+    lowerInside(body, node, ref loop)
+    beginStep(builder, loop.step)
+    if isInclusive
+    {
+        let next = builder.addBlock()
+        builder.branch(builder.compare(upTo, type, last, body.scalar(held)), loop.after, next)
+        beginAfter(builder, next)
+    }
+
+    let next = builder.compute(.Add, type, body.scalar(held), builder.constant(type, 1))
+    body.store(held, Operand.value(low.type, next))
+
+    builder.jump(loop.test)
+    if isInclusive
+    {
+        beginAfter(builder, enter)
+    }
+
+    closeLoop(body, ref loop)
+    closeScope(body, mark)
+}
+
+private func advance(body: *Body, counter: IrValue, type: IrType)
+{
+    let builder = ref body.builder
+    builder.copyTo(counter, builder.compute(.Add, type, counter, builder.constant(type, 1)))
+}
+
+// Returns whether the body of a loop can change the counter called `name`.
+private func changesCounter(body: *Body, inner: NodeId, name: NameId)->bool
+{
+    var written = WrittenPlace{isLoose: true}
+    written.names.add(name)
+    return changesPlace(body, inner, ref written)
+}
+
+// Declares a name of a loop. The body gets its own copy of the counter only when it changes it.
+private func declareCounter(body: *Body, names: [..] const u32, place: u64, counter: Operand, inner: NodeId)
+{
+    if names.count <= place or names[place] == NoToken
+    {
+        return
+    }
+
+    let name = body.program.nameOf(body.unit, names[place])
+    var held = counter
+    if changesCounter(body, inner, name)
+    {
+        held = variableStorage(body, name, counter.type)
+        body.store(held, counter)
+    }
+
+    held.flags = held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
+    discard body.declareLocal(name, names[place], held)
+}
+
+// Lowers the body of a `for`, and the condition that chooses its iterations.
+private func lowerInside(body: *Body, node: NodeId, loop: *const Loop)
+{
+    let tree       = body.tree()
+    let constraint = tree.slot(node, 2)
+    if constraint != 0
+    {
+        let chosen = body.builder.addBlock()
+        discard lowerCondition(body, constraint, chosen, loop.step)
+        body.builder.begin(chosen)
+        applyFacts(body, constraint, true)
+    }
+
+    lowerStatement(body, tree.slot(node, 3))
+}
+
+// Returns an array with every value of an enum.
+private func enumValues(body: *Body, type: TypeId)->Operand
+{
+    let program = body.program
+    completeType(program, type)
+    let layout = deref program.types.enumOf(type)
+    let size   = program.types.sizeOf(type)
+    let offset = program.addData(size * layout.memberCount, Math.max(size, 1))
+    for i in layout.memberCount
+    {
+        body.storeData(offset + i * size, memberValue(type, ref program.types.members[layout.firstMember + i]))
+    }
+
+    return Operand.data(program.types.arrayOf(type, layout.memberCount), offset)
+}
+
+// Lowers a loop over the elements of an array, of a slice or of a string.
+private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, value: Operand)
+{
+    let builder   = ref body.builder
+    let types     = ref body.program.types
+    let isJoined  = types.get(value.type).flags & .Joined
+    let record    = deref types.get(isJoined ? types.flatten(value.type) : value.type)
+    let inner     = body.tree().slot(node, 3)
+    let flags     = body.tree().kindOf(node) == .ForeachStmt ? body.tree().node(node).flags : 0_u8
+    let element   = record.kind == .String ? Native.U8 : record.element
+    let size      = body.sizeOf(element)
+    let mark      = openScope(body)
+    let isArray   = record.kind == .Array
+    let isMutable = isArray
+                    ? cast(bool, value.flags & .Mutable) and not (record.flags & .Const)
+                    : record.kind == .Slice and not (record.flags & .Const)
+    var first, count: IrValue
+    if isArray
+    {
+        first = builder.compute(.Copy, .I64, body.addressOf(value))
+        count = builder.constant(.I64, record.count)
+    }
+    else
+    {
+        let held = body.detach(value)
+        first = body.pair(held).first
+        count = body.pair(held).second
+    }
+
+    let index = builder.newValue(.I64)
+    builder.copyTo(index, builder.constant(.I64, 0))
+    var loop  = openLoop(body, body.tree().slot(node, 2), inner)
+    let enter = builder.addBlock()
+    builder.begin(loop.test)
+    builder.branch(builder.compare(.LtU, .I64, index, count), enter, loop.after)
+    builder.begin(enter)
+    if names.count != 0 and names[0] != NoToken and flags & NodeFlag.LoopIndexOnly == 0
+    {
+        let distance = size == 1 ? index : builder.compute(.Mul, .I64, index, builder.constant(.I64, size))
+        let address  = builder.compute(.Add, .I64, first, distance)
+        let kind     = types.kindOf(element)
+        let byRef    = flags & NodeFlag.LoopByAddress != 0
+        let name     = body.program.nameOf(body.unit, names[0])
+
+        // The elements that are structs are not copied: the name is their address.
+        if byRef or kind == .Struct or kind == .Record
+        {
+            let type = types.pointerTo(element, byRef and isMutable ? .Zero : .Const)
+            var held = variableStorage(body, name, type)
+            body.store(held, Operand.value(type, address))
+            held.flags = .Let
+            discard body.declareLocal(name, names[0], held)
+        }
+        else
+        {
+            var held = variableStorage(body, name, element)
+            body.store(held, Operand.place(element, address))
+            held.flags = held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
+            discard body.declareLocal(name, names[0], held)
+        }
+    }
+
+    var place = Operand.value(Native.U64, index)
+    let indexer = isArray ? types.get(value.type).index : 0_u32
+    if indexer != 0
+    {
+        // The values of an enum index this array.
+        let stored = body.irType(indexer)
+        place = Operand.value(indexer, stored == .I64 ? index : builder.compute(.Truncate, stored, index))
+    }
+
+    declareCounter(body, names, 1, place, inner)
+    lowerInside(body, node, ref loop)
+    beginStep(builder, loop.step)
+    advance(body, index, .I64)
+    builder.jump(loop.test)
+    closeLoop(body, ref loop)
+    closeScope(body, mark)
+}

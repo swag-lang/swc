@@ -87,6 +87,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [runtime.allocator.md](runtime.allocator.md) | Runtime allocator |
 | [std.assets.md](std.assets.md) | Asset pipeline in `std/prism`: streaming, packs and cooking |
 | [std.audio.md](std.audio.md) | `std/audio` |
+| [std.compiler.md](std.compiler.md) | `std/compiler`, the self-hosted Swag compiler |
 | [std.core.md](std.core.md) | `std/core` |
 | [std.gui.html.md](std.gui.html.md) | HTML engine in `std/gui` |
 | [std.gui.markdown.md](std.gui.markdown.md) | Markdown engine in `std/gui` |

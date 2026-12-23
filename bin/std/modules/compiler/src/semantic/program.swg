@@ -1,0 +1,989 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Holds one source of the program.
+struct SourceUnit
+{
+    source: *const SourceFile         // Text
+    syntax: *SyntaxUnit               // Tokens, tree and diagnostics
+    base:   u32                       // Position of its first byte among the sources, which follow each other
+    isHost: bool                      // Declares the functions of the host, without their body
+    isOwn:  bool                      // Belongs to the compiler
+    isLazy: bool                      // Only what something uses is checked and written
+    module: u32      = NoModule       // Module it is a part of
+    place:  SymbolId = RootSymbol     // Scope that holds its declarations
+    usings: u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
+}
+
+// Fills one placeholder of a message.
+struct Argument
+{
+    placeholder: string     // Placeholder name
+    insertion:   String     // Text to insert
+}
+
+// Holds a top-level statement that can only be looked at once every name is collected.
+struct Postponed
+{
+    unit:   u32              // Source
+    parent: SymbolId         // Scope that holds it
+    node:   NodeId           // Statement
+    before: NodeId           // Node that precedes all of its own
+    traits: Traits           // What the declarations inside inherit
+    state:  ResolveState     // Whether it was applied
+}
+
+// Lends the names of a scope to another one, for the code of a module or of one source.
+struct Using
+{
+    place:     SymbolId     // Scope that receives the names
+    unit:      u32          // Source that has the declaration
+    from:      SymbolId     // Namespace, struct or enum that has them
+    isPrivate: bool         // Only this source can use them there
+    next:      u32          // Next one of the same source plus one, or zero
+}
+
+// Holds a `using` declaration whose targets are not known yet.
+struct WaitingUsing
+{
+    unit:      u32          // Source
+    place:     SymbolId     // Scope that receives the names
+    node:      NodeId       // Declaration
+    isPrivate: bool         // The rest of the module does not receive them
+}
+
+// Holds what the declarations of a list inherit.
+struct Traits
+{
+    isPublic:   bool           // Visible from the modules that need this one
+    isPrivate:  bool           // Visible from their own source only
+    attributes: Attributes     // Attributes written around them
+    isLazy:     bool           // The functions are only written when something calls them
+}
+
+// Tells whether the compiler provides what a name of the runtime tells, once it was asked.
+enum Provision: u8
+{
+    Unknown
+    No
+    Yes
+}
+
+// A function, and the next one of the same name in any scope.
+struct NamedFunction
+{
+    symbol: SymbolId     // Its declaration
+    next:   u32          // Place in the list plus one, or zero
+}
+
+// Holds what is known about the whole program while it is analyzed and lowered.
+struct Program
+{
+    units:           Array!{SourceUnit}                 // Sources
+    scanned:         u64                                // Number of them that were searched for `catchPanic`
+    catchesPanics:   bool                               // One of them names it
+    types:           TypeTable                          // Types
+    names:           NameTable                          // Names
+    symbols:         Array!{Symbol}                     // Declarations; the first one means none, the second one is the root
+    erased:          HashSet!{SymbolId}                 // What stands for the erased parameters in the code that calls share
+    hasErased:       bool                               // One of the sources has an erased parameter
+    functions:       Array!{FunctionInfo}               // Functions, in the order they were met
+    params:          Array!{Parameter}                  // Parameters of every function
+    pending:         Array!{u32}                        // Functions whose body must be lowered
+    postponed:       Array!{Postponed}                  // Declarations that need the others to be known
+    named:           Array!{NamedFunction}              // Functions, linked by name
+    receivers:       HashTable!{u32, bool}              // Whether each function read for it writes its receiver
+    usings:          Array!{Using}                      // Scopes whose names can be used from another one
+    sharedUsings:    Array!{u32}                        // Those that the other sources of their module can use too, once each
+    waitingUsings:   Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
+    modules:         Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
+    library:         Library                            // Sources of the runtime that something needed
+    isFile:          bool                               // The program does not run inside the compiler
+    hasTests:        bool                               // `#test` functions are checked and written
+    testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
+    configuration:   String                             // Value of `#cfg`
+    isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
+    hasRuntime:      bool                               // Its sources include those of the runtime
+    system:          Swag.TargetOs                      // System the program is made for
+    runtimeHosts:    [RuntimeCall] u32                  // Place of each one in the hosts plus one
+    context:         u64                                // First argument of the printing functions
+    checks:          SafetyChecks                       // Checks to generate, unless a source changes them
+    marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
+    foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
+    module:          IrModule                           // Result
+    messages:        Array!{TrapMessage}                // Texts of the assertions
+    dataMap:         DataMap                            // Where the values and the addresses of its data are
+    owners:          Array!{u32}                        // Record of each function of the module
+    steps:           s64                                // Instructions that compile-time evaluations can still run
+    depth:           u32                                // Weight of the expressions and declarations under way
+    isTooDeep:       bool                               // An expression that nests too deeply was reported
+    isPartial:       bool                               // Something unsupported was reported, and left out
+    withheld:        HashTable!{u64, DiagnosticId}      // Errors not reported since then, by the place of each
+    errors:          u32                                // Number of errors reported by the analysis
+    equalities:      HashTable!{u32, u32}               // Function that compares two values of each type that needs one
+    identities:      HashTable!{TypeId, u64}            // Records of each struct whose values tell the whole they are in
+    views:           HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
+    interfaces:      InterfaceTable                     // Implementations of the interfaces
+    infos:           TypeInfoTable                      // Descriptions of the types that the program can look at
+    lifetimes:       HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
+    hooks:           HashTable!{u64, u32}               // Function that runs a part of the lifetime of the values of a type
+    openStructs:     u32                                // Number of structs being laid out, whose instances wait to declare what depends on a condition
+    conditions:      Array!{SymbolId}                   // Scopes of the conditions being evaluated, one inside the other
+    assumed:         u64 = Swag.U64.Max                 // First of them whose outcome was assumed, or the maximum
+    openLifetimes:   u32                                // Number of times the lifetime of a type could not be known yet
+    unions:          HashTable!{u64, u32}               // Last symbol made for each tagged union without a name
+    implementers:    HashTable!{u64, bool}              // Sources that implement each type
+    needed:          Array!{u32}                        // Functions that are only written because something calls them
+    attributeUses:   Array!{AttributeUse}               // Attributes, in the order they were met
+    attributeValues: Array!{AttributeValue}             // Values they give to their parameters
+    checkedUses:     u64                                // Number of attributes already checked
+    origins:         Array!{ForeignOrigin}              // Where the functions without a body come from
+    foreignHosts:    Array!{ForeignHost}                // Places of these functions in the hosts, one for each way they are called
+    generics:        Array!{GenericDecl}                // Generic declarations
+    mixins:          Array!{MixinName}                  // Macros and mixins
+    firstMixins:     HashTable!{NameId, u32}            // Place of the first one of each name
+    captures:        Array!{Capture}                    // Names around the functions declared in others
+    lambdas:         Array!{Lambda}                     // Functions made from the function values
+    closureCaptures: Array!{ClosureCapture}             // Values that the closures capture
+    closureData:     HashTable!{u32, u32}               // Closure made from each function without captures, plus one
+    noClosure:       u64                                // Data of a null closure plus one, or zero
+    lambdaPlaces:    HashTable!{u64, u32}               // Last one made from each node, plus one
+    expansionCalls:  Array!{ExpansionCall}              // Calls replaced by the code of a macro, by number
+    genericParams:   Array!{GenericParam}               // Parameters of every generic declaration
+    genericArgs:     Array!{Operand}                    // Arguments of every instance
+    instances:       Array!{GenericInstance}            // Instances, in the order they were asked for
+    instanceKeys:    HashTable!{String, u32}            // Place of the instance for a declaration and its arguments, plus one
+    instance:        u32                                // Instance being checked plus one, or zero
+    quiet:           u32                                // Number of attempts under way, whose errors only count
+    hushed:          u32                                // Number of errors that were not shown
+    lastHushed:      DiagnosticId                       // The last of them
+    wasReported:     bool                               // The last error was added to the messages
+    isFlushing:      bool                               // The statements that wait for every name are being handled
+    isApplying:      bool                               // The `using` declarations that wait are being applied
+    expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
+    lastExpansion:   u32                                // Number of the last one
+    provided:        Array!{Provision}                  // Whether the compiler provides what each name of the runtime tells
+    compared:        WrittenPlace                       // Storage of the last place compared with another one
+    texts:           u32                                // Function that finds the texts of an error plus one, or zero
+    globalDrop:      u32                                // Function that ends the global variables, once one of them needs it
+    droppedGlobals:  u32                                // Number of variables that it ends
+
+    private
+    {
+        tokenNames:  Array!{Array!{NameId}}           // For each source, the name that each token spells once it was asked for, or zero
+        nameScopes:  Array!{u64}                      // For each name, one bit for the scopes that declare it, by the end of their number
+        lookup:      HashTable!{u64, SymbolId}        // First declaration of a scope and a name
+        relocated:   HashTable!{u64, u32}             // Relocation of each patched data offset, plus one
+        literals:    NameTable                        // Texts of the string constants
+        literalData: Array!{u64}                      // Data offset of each text, plus one
+        lists:       Array!{Array!{u32}}              // Empty lists that nothing uses, which keep their storage for the next ones
+        operands:    Array!{Array!{Operand}}          // The same for operands
+        arguments:   Array!{Array!{CallArgument}}     // The same for the arguments of a call
+        nameHeads:   HashTable!{NameId, u32}          // Last function of each name, in `named` plus one
+    }
+}
+
+// The most the expressions and the declarations under way can weigh, which bounds the native stack.
+//
+// The parser bounds what nests inside delimiters, but neither a long sum nor a chain of
+// declarations that need each other. A thread has 8 MB: written by the `devmode` compiler, the worst
+// sum needs 7.6 MB for a limit of 4096, and this one leaves a quarter of the stack free.
+const DepthLimit = 3072_u32
+
+// What a declaration weighs beside an expression.
+const DeclarationWeight = 8_u32
+
+// The module of a source that belongs to none.
+const NoModule = Swag.U32.Max
+
+// The scope that holds the declarations of the sources without a module, and the modules.
+const RootSymbol = 1_u32
+
+impl Program
+{
+    // Forgets the previous program.
+    mtd clear()
+    {
+        .units.clear()
+        .modules.clear()
+        .types.clear()
+        .names.clear()
+        .symbols.clear()
+        .functions.clear()
+        .params.clear()
+        .pending.clear()
+        .postponed.clear()
+        .usings.clear()
+        .sharedUsings.clear()
+        .waitingUsings.clear()
+        .tokenNames.clear()
+        .nameScopes.clear()
+        .provided.clear()
+        .messages.clear()
+        .lookup.clear()
+        .nameHeads.clear()
+        .named.clear()
+        .receivers.clear()
+        .relocated.clear()
+        .equalities.clear()
+        .identities.clear()
+        .views.clear()
+        .infos.clear()
+        .interfaces.clear()
+        .lifetimes.clear()
+        .hooks.clear()
+        .implementers.clear()
+        .needed.clear()
+        .origins.clear()
+        .attributeUses.clear()
+        .attributeValues.clear()
+        .checkedUses = 0
+        .foreignHosts.clear()
+        .generics.clear()
+        .mixins.clear()
+        .firstMixins.clear()
+        .captures.clear()
+        .lambdas.clear()
+        .lambdaPlaces.clear()
+        .closureCaptures.clear()
+        .closureData.clear()
+        .noClosure = 0
+        .expansionCalls.clear()
+        .genericParams.clear()
+        .genericArgs.clear()
+        .instances.clear()
+        .instanceKeys.clear()
+        .conditions.clear()
+        .assumed             = Swag.U64.Max
+        .instance            = 0
+        .expansion           = 0
+        .lastExpansion       = 0
+        .quiet               = 0
+        .hushed              = 0
+        .texts               = 0
+        .library.spaceName   = 0
+        .library.mathScope   = 0
+        .library.memoryScope = 0
+        .library.vectorScope = 0
+        .library.rangeScope  = 0
+        .library.threadScope = 0
+        .library.hasCpu      = false
+        .library.hasBuild    = false
+        .library.hasReversed = false
+        .library.infoUnit    = 0
+        .library.infoType    = Native.Invalid
+        .library.processUnit = 0
+        .library.contextUnit = 0
+        .library.names.clear()
+        .library.count = 0
+        .literals.clear()
+        .literalData.clear()
+        .owners.clear()
+        .steps  = TotalSteps
+        .module = {}
+        .dataMap.clear()
+        .errors = 0
+        .depth  = 0
+        .withheld.clear()
+        .isPartial = false
+        .isTooDeep = false
+        for ref known in .runtimeHosts
+        {
+            deref known = 0
+        }
+
+        .symbols.add(Symbol{})
+        .symbols.add(Symbol{kind: .Namespace, state: .Done})
+
+        // Offset zero is never used, so that no constant has the address of the module data.
+        .module.data.resize(16)
+        .dataMap.starts.add(0)
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Storage
+
+    // Returns an empty list, with the storage of one that was given back.
+    mtd takeList()->Array!{u32}
+    {
+        if .lists.isEmpty()
+        {
+            return {}
+        }
+
+        return .lists.popBack()
+    }
+
+    // Gives back a list from [[takeList]].
+    mtd giveList(list: #move Array!{u32})
+    {
+        list.clear()
+        .lists.add(#move list)
+    }
+
+    // Returns an empty list of operands, with the storage of one that was given back.
+    mtd takeOperands()->Array!{Operand}
+    {
+        if .operands.isEmpty()
+        {
+            return {}
+        }
+
+        return .operands.popBack()
+    }
+
+    // Gives back a list from [[takeOperands]].
+    mtd giveOperands(list: #move Array!{Operand})
+    {
+        list.clear()
+        .operands.add(#move list)
+    }
+
+    // Returns an empty list of arguments, with the storage of one that was given back.
+    mtd takeArguments()->Array!{CallArgument}
+    {
+        if .arguments.isEmpty()
+        {
+            return {}
+        }
+
+        return .arguments.popBack()
+    }
+
+    // Gives back a list from [[takeArguments]].
+    mtd giveArguments(list: #move Array!{CallArgument})
+    {
+        list.clear()
+        .arguments.add(#move list)
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Sources and messages
+
+    // Returns the syntax tree of a source.
+    #[Swag.Inline]
+    mtd const treeOf(unit: u32)->*const SyntaxTree => ref .units[unit].syntax.tree
+
+    // Returns the kind of a token.
+    mtd const tokenKind(unit: u32, token: TokenId)->TokenKind
+    {
+        return token == NoToken ? .Invalid : .units[unit].syntax.tokens.items[token].kind
+    }
+
+    // Returns the text of a token.
+    mtd const tokenText(unit: u32, token: TokenId)->string
+    {
+        if token == NoToken
+        {
+            return ""
+        }
+
+        let tokens = ref .units[unit].syntax.tokens
+        return .units[unit].source.slice(tokens.items[token].start, tokens.lengthOf(token))
+    }
+
+    // Returns the name a token spells.
+    mtd nameOf(unit: u32, token: TokenId)->NameId
+    {
+        if unit < .tokenNames.count
+        {
+            let known = ref .tokenNames[unit]
+            if token < known.count and known[token] != 0
+            {
+                return known[token]
+            }
+        }
+
+        return token == NoToken ? 0 : .readName(unit, token)
+    }
+
+    // Finds the name of a token that was not asked for yet, or that changes.
+    #[Swag.NoInline]
+    private mtd readName(unit: u32, token: TokenId)->NameId
+    {
+        if .tokenNames.count <= unit
+        {
+            .tokenNames.resize(.units.count)
+        }
+
+        let known = ref .tokenNames[unit]
+        let text  = .tokenText(unit, token)
+        if text.count != 0 and text[0] == '#' and .tokenKind(unit, token).isCompilerUniq()
+        {
+            return .names.intern(Format.toString("%:%", text, .expansion))
+        }
+
+        if known.isEmpty()
+        {
+            known.resize(.units[unit].syntax.tokens.items.count)
+        }
+
+        known[token] = .names.intern(text)
+        return known[token]
+    }
+
+    // Returns the name of a type as the source would write it.
+    mtd const typeName(type: TypeId)->String
+    {
+        var result: String
+        .types.appendName(ref result, type, ref .names)
+        return result
+    }
+
+    // Returns the text of a scalar constant.
+    mtd const constantText(value: Operand)->String
+    {
+        let kind = .types.storageKind(value.type)
+        switch kind
+        {
+        case .Bool:
+            return value.bits != 0 ? "true" : "false"
+
+        case .F32:
+            return Format.toString("%", cast(f32, value.toFloat()))
+
+        case .F64, .FloatLiteral:
+            return Format.toString("%", value.toFloat())
+
+        case .Null:
+            return "null"
+
+        case .S8, .S16, .S32, .S64, .IntegerLiteral:
+            let wide = WideInteger.fromBits(value.bits, kind != .IntegerLiteral or .isNegative(value))
+            return wide.isNegative
+                   ? Format.toString("-%", wide.magnitude)
+                   : Format.toString("%", wide.magnitude)
+
+        default:
+            return Format.toString("%", value.bits)
+        }
+    }
+
+    // Returns whether an integer constant is below zero.
+    //
+    // The `count` of an integer literal tells its sign, since its bits cover more than one type.
+    mtd const isNegative(value: Operand)->bool
+    {
+        let kind = .types.storageKind(value.type)
+        if kind == .IntegerLiteral
+        {
+            return value.count != 0
+        }
+
+        return TypeTable.isSigned(kind) and (value.bits >> 63) != 0
+    }
+
+    // Returns the sign and the magnitude of an integer constant.
+    mtd const wideOf(value: Operand)->WideInteger
+    {
+        return WideInteger.fromBits(value.bits, .isNegative(value))
+    }
+
+    // Reports a message on a name, or on the start of the node that holds it when it is `_`, which has no token.
+    mtd reportName(unit: u32, id: DiagnosticId, name: u32, node: NodeId, args: Argument...)
+    {
+        if name == NoToken
+        {
+            .reportToken(unit, id, .treeOf(unit).node(node).token, args)
+        }
+        else
+        {
+            .reportToken(unit, id, name, args)
+        }
+    }
+
+    // Reports a message over `length` bytes from `start` in a source.
+    mtd reportAt(unit: u32, id: DiagnosticId, start, length: u32, args: Argument...)
+    {
+        .wasReported = false
+        if .quiet != 0
+        {
+            let count = isError(id) ? 1_u32 : 0_u32
+            .errors += count
+            .hushed += count
+            if count != 0
+            {
+                .lastHushed = id
+            }
+
+            return
+        }
+
+        // What was left out can declare a name, use it, or give a meaning to an operation.
+        if .isPartial and isConsequence(id)
+        {
+            let key = cast(u64, unit) << 32 | start
+            if not .withheld.contains(key)
+            {
+                .withheld.add(key, id)
+            }
+
+            return
+        }
+
+        .isPartial = .isPartial or id == .SemaErrNotSupported
+
+        // The same code can be looked at more than once, such as the body of a `defer`.
+        let list    = ref .units[unit].syntax.diagnostics
+        var isKnown = false
+        var first   = 0_u64
+        for ref known, i in list.items where known.id == id and known.start == start and known.length == length
+        {
+            if known.severity != .Note
+            {
+                .errors += known.severity == .Error ? 1 : 0
+                return
+            }
+
+            isKnown = true
+            first   = i
+        }
+
+        var values: Array!{DiagnosticArgument}
+        values.add(DiagnosticArgument{"", ""})
+        for arg in args
+        {
+            values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
+        }
+
+        let count = list.errorCount
+        list.report(id, start, length, values.toSlice())
+        if isKnown and list.items.back().message == list.items[first].message
+        {
+            // A note is only repeated when it says something else.
+            discard list.items.popBack()
+        }
+
+        .errors      += list.errorCount - count
+        .wasReported = true
+        if (.instance != 0 or .expansion != 0) and list.errorCount != count
+        {
+            noteInstances(me)
+            noteExpansions(me)
+        }
+    }
+
+    // Adds a note to the error that was just reported, unless it was not shown.
+    mtd note(unit: u32, id: DiagnosticId, first, last: TokenId, args: Argument...)
+    {
+        if not .wasReported
+        {
+            return
+        }
+
+        var values: Array!{DiagnosticArgument}
+        values.add(DiagnosticArgument{"", ""})
+        for arg in args
+        {
+            values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
+        }
+
+        let tokens = ref .units[unit].syntax.tokens
+        let start  = tokens.items[first].start
+        .units[unit].syntax.diagnostics.report(id, start, tokens.items[last].start + tokens.lengthOf(last) - start, values.toSlice())
+    }
+
+    // Reports a message at a token.
+    mtd reportToken(unit: u32, id: DiagnosticId, token: TokenId, args: Argument...)
+    {
+        let tokens = ref .units[unit].syntax.tokens
+        .reportAt(unit, id, tokens.items[token].start, tokens.lengthOf(token), args)
+    }
+
+    // Reports a message over the source of a node.
+    mtd report(unit: u32, id: DiagnosticId, node: NodeId, args: Argument...)
+    {
+        let tokens      = ref .units[unit].syntax.tokens
+        var first, last = 0_u32
+        .extentOf(unit, node, ref first, ref last)
+        let start = tokens.items[first].start
+        .reportAt(unit, id, start, tokens.items[last].start + tokens.lengthOf(last) - start, args)
+    }
+
+    // Finds the first and the last token of a node.
+    //
+    // It stops looking inside of what nests too deeply, whose extent is then only a part.
+    mtd const extentOf(unit: u32, node: NodeId, first, last: *TokenId, level = 0_u32)
+    {
+        let tree   = .treeOf(unit)
+        let kind   = tree.kindOf(node)
+        let tokens = ref .units[unit].syntax.tokens
+        var children: Array!{NodeId}
+        deref first = tree.node(node).token
+        deref last  = deref first
+        if level < DepthLimit
+        {
+            tree.children(node, ref children)
+        }
+
+        for child in children
+        {
+            var childFirst, childLast = 0_u32
+            .extentOf(unit, child, ref childFirst, ref childLast, level + 1)
+            deref first = Math.min(deref first, childFirst)
+            deref last  = Math.max(deref last, childLast)
+        }
+
+        // A declaration is shown by its name or its first word, and a value entirely.
+        switch kind
+        {
+        case .SingleVarDecl, .StructDecl, .UnionDecl, .EnumDecl, .FunctionDecl, .AliasDecl:
+            deref first = tree.slot(node, 0) == NoToken ? tree.node(node).token : tree.slot(node, 0)
+            deref last  = deref first
+
+        case .CallExpr, .IntrinsicCallExpr, .IntrinsicCall, .IndexExpr, .IndexListExpr, .ParenExpr,
+             .StructLiteral, .ArrayLiteral, .StructInitializerList, .CastExpr, .CompilerCallOne:
+            var depth = 0
+            for i in deref first until cast(u32, tokens.items.count)
+            {
+                switch tokens.items[i].kind
+                {
+                case .SymLeftParen, .SymLeftBracket, .SymLeftCurly, .SymAttrStart:
+                    depth += 1
+
+                case .SymRightParen, .SymRightBracket, .SymRightCurly:
+                    depth -= 1
+                    if depth <= 0 and i >= deref last
+                    {
+                        deref last = depth < 0 ? deref last : i
+                        return
+                    }
+
+                case .EndOfFile:
+                    return
+
+                default:
+                    break
+                }
+            }
+
+        default:
+            break
+        }
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Declarations
+
+    // Adds a declaration to `parent`, after the others of the same name.
+    mtd declare(symbol: Symbol)->SymbolId
+    {
+        let id  = cast(u32, .symbols.count)
+        let key = (cast(u64, symbol.parent) << 32) | symbol.name
+        .symbols.add(symbol)
+
+        // The other modules see a namespace once it has something for them.
+        var space = symbol.isPublic and symbol.name != 0 ? symbol.parent : 0_u32
+        while space != 0 and .symbols[space].kind == .Namespace and not .symbols[space].isPublic
+        {
+            .symbols[space].isPublic = true
+            space = .symbols[space].parent
+        }
+
+        if symbol.name == 0
+        {
+            return id
+        }
+
+        if symbol.kind == .Function
+        {
+            let head = .nameHeads.tryFind(symbol.name)
+            .named.add({id, head ? head.value : 0_u32})
+            .nameHeads[symbol.name] = cast(u32, .named.count)
+        }
+
+        let entry = .lookup.tryFind(key)
+        if entry == null
+        {
+            if .nameScopes.count <= symbol.name
+            {
+                .nameScopes.resize(cast(u64, symbol.name) + 1)
+            }
+
+            .nameScopes[symbol.name] |= 1_u64 << (symbol.parent & 63)
+            .symbols[id].last        = id
+            .lookup.add(key, id)
+            return id
+        }
+
+        let first = ref .symbols[entry.value]
+        .symbols[first.last].next = id
+        first.last = id
+        return id
+    }
+
+    // Returns the first declaration of `name` in `parent`, or zero.
+    mtd const find(parent: SymbolId, name: NameId)->SymbolId
+    {
+        // Most scopes around the code do not have the name.
+        if name >= .nameScopes.count or (.nameScopes[name] >> (parent & 63)) & 1 == 0
+        {
+            return 0
+        }
+
+        let entry = .lookup.tryFind((cast(u64, parent) << 32) | name)
+        return entry == null ? 0 : entry.value
+    }
+
+    // Returns the place in `named` plus one of the last function `name`, or zero.
+    mtd const firstNamed(name: NameId)->u32
+    {
+        let entry = .nameHeads.tryFind(name)
+        return entry ? entry.value : 0_u32
+    }
+
+    // Returns a function record.
+    #[Swag.Inline]
+    mtd function(index: u32)->*FunctionInfo => ref .functions[index]
+
+    // Returns the parameters of a function.
+    mtd const paramsOf(index: u32)->[..] const Parameter
+    {
+        let info = ref .functions[index]
+        return Swag.makeSlice(
+            cast([*] const Parameter, .params.storage() + info.firstParam), cast(u64, info.paramCount))
+    }
+
+    // Returns the full name of a symbol, such as `Shapes.Circle.area`.
+    mtd const fullName(symbol: SymbolId)->String
+    {
+        var result: String
+        .appendFullName(ref result, symbol)
+        return result
+    }
+
+    private mtd const appendFullName(result: *String, symbol: SymbolId)
+    {
+        let item = ref .symbols[symbol]
+        if .symbols[item.parent].name != 0
+        {
+            .appendFullName(result, item.parent)
+            result.append(".")
+        }
+
+        result.append(.names.get(item.name))
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Module data
+
+    // Reserves zeroed bytes in the module data.
+    //
+    // A value of at least one cache line starts on one, as `swc` guarantees for the globals. It can move,
+    // so the bytes around it belong to no other: the address of an end stays apart from a start.
+    mtd addData(size: u64, align: u64)->u64
+    {
+        const CacheLine = 64_u64
+        if size < CacheLine
+        {
+            let offset = Memory.align(.module.data.count, cast(u32, align))
+            .module.data.resize(offset + size)
+            .dataMap.starts.add(offset)
+            return offset
+        }
+
+        let start = Memory.align(.module.data.count + 1, cast(u32, Math.max(align, CacheLine)))
+        .module.data.resize(start + size + 1)
+        .module.variables.add(IrVariable{start, size + 1})
+        .dataMap.starts.add(start)
+        return start
+    }
+
+    // Writes the low `size` bytes of `bits` in zeroed data. A null string or slice is longer than them.
+    mtd writeData(offset, size, bits: u64)
+    {
+        for i in Math.min(size, 8)
+        {
+            .module.data[offset + i] = cast(u8, (bits >> cast(u32, i * 8)) & 0xFF)
+        }
+    }
+
+    // Reads `size` bytes as an unsigned number.
+    mtd const readData(offset, size: u64)->u64
+    {
+        var result = 0_u64
+        for i in size
+        {
+            result |= cast(u64, .module.data[offset + i]) << cast(u32, i * 8)
+        }
+
+        return result
+    }
+
+    // Asks for the address of `target` to be written at `offset`.
+    mtd relocate(offset, target: u64, isFunction = false)
+    {
+        let known = .relocated.tryFind(offset)
+        if known != null
+        {
+            .module.relocations[known.value - 1] = {offset, isFunction, target}
+            return
+        }
+
+        .module.relocations.add({offset, isFunction, target})
+        .relocated.add(offset, cast(u32, .module.relocations.count))
+        .dataMap.noteAddress(offset)
+    }
+
+    // Forgets the addresses that a plain value of `size` bytes replaces at `offset`. Returns false when it
+    // only replaces a part of one.
+    mtd forgetAddresses(offset, size: u64)->bool
+    {
+        var place = offset & ~7_u64
+        while place < offset + size
+        {
+            let known = .relocated.tryFind(place)
+            if known != null
+            {
+                if place < offset or place + 8 > offset + size
+                {
+                    return false
+                }
+
+                // The last one takes its place in the list.
+                let index = known.value
+                let last  = .module.relocations.popBack()
+                if last.offset != place
+                {
+                    .module.relocations[index - 1]     = last
+                    .relocated.find(last.offset).value = index
+                }
+
+                .relocated.remove(place)
+            }
+
+            place += 8
+        }
+
+        return true
+    }
+
+    // Returns the address to write at `offset`, or null when it holds a plain value.
+    mtd const relocationAt(offset: u64)->maybe *const IrRelocation
+    {
+        let known = .relocated.tryFind(offset)
+        return known == null ? null : ref .module.relocations[known.value - 1]
+    }
+
+    // Returns the characters of a string constant.
+    mtd const dataText(value: Operand)->String
+    {
+        var text: String
+        for i in value.count
+        {
+            text.append(.module.data[value.bits + i])
+        }
+
+        return text
+    }
+
+    // Tells whether bytes of the module data are all zeros, and hold no address.
+    mtd isZeroData(offset, size: u64)->bool
+    {
+        // An address is always aligned.
+        for i in size
+        {
+            if .module.data[offset + i] != 0 or i % 8 == 0 and .relocated.tryFind(offset + i) != null
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Copies bytes of the module data with the addresses they hold.
+    mtd copyData(target, source, size: u64)
+    {
+        for i in size
+        {
+            let byte = .module.data[source + i]
+            .module.data[target + i] = byte
+        }
+
+        // An address is always aligned.
+        for i in size / 8
+        {
+            let known = .relocated.tryFind(source + i * 8)
+            if known != null
+            {
+                let relocation = deref ref .module.relocations[known.value - 1]
+                .relocate(target + i * 8, relocation.target, relocation.isFunction)
+            }
+        }
+    }
+
+    // Returns the data offset of a text, stored once and followed by a zero byte.
+    mtd addText(text: string)->u64
+    {
+        if text.count == 0
+        {
+            return 0
+        }
+
+        let id = .literals.intern(text)
+        while .literalData.count <= id
+        {
+            .literalData.add(0)
+        }
+
+        if .literalData[id] == 0
+        {
+            let offset = .addData(text.count + 1, 1)
+            for i in text.count
+            {
+                .module.data[offset + i] = text[i]
+            }
+
+            .literalData[id] = offset + 1
+        }
+
+        return .literalData[id] - 1
+    }
+
+    // Returns the constant text of `value`, valid until the module data changes.
+    mtd const textOf(value: Operand)->string
+    {
+        return Swag.makeString(.module.data.storage() + value.bits, value.count)
+    }
+
+    // Makes a string constant.
+    mtd stringOperand(text: string)->Operand
+    {
+        return Operand.data(Native.String, .addText(text), text.count)
+    }
+}
+
+// Returns whether a message is an error, rather than a note about one.
+private func isError(id: DiagnosticId)->bool
+{
+    for ref template in DiagnosticTemplates where template.id == id
+    {
+        return template.severity == .Error
+    }
+
+    return true
+}
+
+// Returns whether a message can come from a part of the program that was already refused.
+private func isConsequence(id: DiagnosticId)->bool
+{
+    switch id
+    {
+    case .SemaErrUnknownSymbol, .SemaErrUnusedVariable, .SemaErrUnusedParameter,
+         .SemaErrCannotCast, .SemaErrTypeNotIndexable, .SemaErrTypeNotVisitable,
+         .SemaErrBinaryOperandType, .SemaErrCompareOperandType:
+        return true
+
+    default: return false
+    }
+}
+
+// Returns the position of a node in the sources, as in [[Compiler.IrInst.position]].
+func positionOf(program: *const Program, unit: u32, node: NodeId)->u32
+{
+    let source = ref program.units[unit]
+    return source.base + source.syntax.tokens.items[source.syntax.tree.node(node).token].start
+}

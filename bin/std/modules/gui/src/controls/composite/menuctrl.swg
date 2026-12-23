@@ -1694,7 +1694,7 @@ public impl MenuCtrl
         }
 
         let current = .selectedIdx < count ? cast(u64, .selectedIdx) : count - 1
-        let matcher = expect Text.NameMatcher.create(letter, {mode: .StartsWith, comparisonType: .UnicodeNoCase})
+        var matcher = expect Text.NameMatcher.create(letter, {mode: .StartsWith, comparisonType: .UnicodeNoCase})
         for offset in count
         {
             let index = (current + offset + 1) % count

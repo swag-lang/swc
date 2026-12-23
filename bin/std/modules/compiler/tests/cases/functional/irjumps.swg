@@ -1,0 +1,178 @@
+#global private
+
+using Core
+
+// Tells what separates two reads of a byte that is zero past the end of the text.
+private enum JumpShape
+{
+    Peek
+    Constant        // The join compares what a path wrote with a constant
+    Looped          // The reads are in a loop that they end
+    Rewritten       // The condition of the second read is another one
+    Storing         // Memory changes between them
+    Dividing        // The join does something too long to copy
+}
+
+private const FirstKept = JumpShape.Rewritten
+
+// Writes `at < count ? text[at] : 0` twice, with a test of the first one before the second one.
+//
+// The parameters are the text, the number of bytes, and the index.
+private func addPeeks(module: *IrModule, shape: JumpShape)
+{
+    var b       = IrWriter.start(module, "peek", .I64, [.I64, .I64, .I64])
+    let start   = b.addBlock()
+    let second  = b.addBlock()
+    let more    = b.addBlock()
+    let done    = b.addBlock()
+    let slot    = b.op(.SlotAddress, .I64, b.slot(16))
+    let at      = b.value(.I64)
+    let sum     = b.value(.I64)
+    let isValid = b.value(.I8)
+    let one     = b.integer(.I64, 1)
+
+    func peek(b: *IrWriter, condition, at: u32)->u32
+    {
+        let read   = b.addBlock()
+        let none   = b.addBlock()
+        let join   = b.addBlock()
+        let result = b.value(.I8)
+        b.branch(condition, read, none)
+        b.begin(read)
+        b.copy(result, b.op(.Load, .I8, b.op(.Add, .I64, 0, at)))
+        b.jump(join)
+        b.begin(none)
+        b.copy(result, b.integer(.I8, 0))
+        b.jump(join)
+        b.begin(join)
+        return result
+    }
+
+    b.store(.I64, slot, one)
+    b.copy(at, 2)
+    b.copy(sum, b.integer(.I64, 0))
+    b.jump(start)
+    b.begin(start)
+    b.copy(isValid, b.op(.LtU, .I64, at, 1))
+    let first = peek(ref b, isValid, at)
+    if shape == .Dividing
+    {
+        b.copy(sum, b.op(.DivU, .I64, b.op(.Add, .I64, at, b.integer(.I64, 1000)), b.op(.ExtendU, .I64, b.op(.Or, .I8, first, b.integer(.I8, 1)))))
+    }
+
+    let limit = shape == .Constant ? 0_s64 : 'x'
+    b.branch(b.op(.Eq, .I8, first, b.integer(.I8, limit)), done, second)
+    b.begin(second)
+    if shape == .Rewritten
+    {
+        b.copy(isValid, b.op(.LtU, .I64, b.op(.Add, .I64, at, one), 1))
+    }
+
+    if shape == .Storing
+    {
+        b.store(.I8, 0, b.integer(.I8, 7))
+    }
+
+    let other = peek(ref b, isValid, at)
+    b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), b.op(.ExtendU, .I64, other)))
+    b.branch(b.op(.Eq, .I8, other, b.integer(.I8, 0)), done, more)
+    b.begin(more)
+    b.copy(at, b.op(.Add, .I64, at, one))
+    if shape == .Looped
+    {
+        b.jump(start)
+    }
+    else
+    {
+        b.jump(done)
+    }
+
+    b.begin(done)
+    let total = b.op(.Mul, .I64, b.op(.Add, .I64, sum, at), b.op(.Load, .I64, slot))
+    b.ret(total)
+    Swag.require(verifyModule(module).isValid())
+}
+
+private func countOf(module: *const IrModule, op: IrOp, type: IrType)->u32
+{
+    var count = 0_u32
+    for ref inst in module.functions[0].code where inst.op == op and inst.type == type
+    {
+        count += 1
+    }
+
+    return count
+}
+
+// The second read of a byte costs nothing when the first one tells it.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Peek = func(*u8, u64, u64)->u64
+
+    for shape in JumpShape
+    {
+        var plain, threaded: IrModule
+        addPeeks(ref plain, shape)
+        addPeeks(ref threaded, shape)
+        optimizeModule(ref threaded)
+        let loads = countOf(ref threaded, .Load, .I8)
+        Swag.require((loads == 1) == (shape < FirstKept), Format.toString("% loads for %", loads, shape).toString())
+
+        let expected = expect JitProgram.compile(ref plain)
+        let found    = expect JitProgram.compile(ref threaded)
+        for count in 9_u64
+        {
+            for at in 10_u64
+            {
+                var a: [10] u8 = [97, 98, 120, 99, 0, 100, 101, 120, 102, 103]
+                var b = a
+                let x = cast(Peek, expected.address(0))(ref a, count, at)
+                let y = cast(Peek, found.address(0))(ref b, count, at)
+                Swag.require(x == y)
+                for i in 10
+                {
+                    Swag.require(a[i] == b[i])
+                }
+            }
+        }
+    }
+}
+
+// A constant that several paths write is only known where all of them do.
+//
+// The entry can reach the second definition without the first one, and the last block reads either.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Choose = func(u64, u64)->u64
+
+    var module: IrModule
+    var b      = IrWriter.start(ref module, "choose", .I64, [.I64, .I64])
+    let first  = b.addBlock()
+    let second = b.addBlock()
+    let last   = b.addBlock()
+    let zero   = b.integer(.I64, 0)
+    let value  = b.value(.I64)
+    let seven  = IrInst{op: .Const, type: .I64, dst: value, imm: 7}
+    b.branch(b.op(.Ne, .I64, 0, zero), first, second)
+    b.begin(first)
+    b.emit(seven)
+    b.branch(b.op(.Ne, .I64, 1, zero), last, second)
+    b.begin(second)
+    b.emit(seven)
+    b.jump(last)
+    b.begin(last)
+    b.ret(b.op(.Add, .I64, value, 1))
+    optimizeModule(ref module)
+    Swag.require(verifyModule(ref module).isValid())
+
+    let program = expect JitProgram.compile(ref module)
+    for x in 2_u64
+    {
+        for y in 3_u64
+        {
+            Swag.require(cast(Choose, program.address(0))(x, y) == 7 + y)
+        }
+    }
+}

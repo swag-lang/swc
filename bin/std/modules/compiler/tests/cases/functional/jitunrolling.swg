@@ -1,0 +1,291 @@
+#global private
+#global #[Swag.Safety(.Overflow, false)]
+
+using Core
+
+const Elements = 80_u32
+
+// Writes functions with a small loop inside another, that the machine code can hold several times.
+struct LoopWriter
+{
+    b:       IrBuilder
+    dice:    IrDice
+    type:    IrType
+    counter: IrType
+    memory:  u32
+    index:   u32
+    locals:  Array!{u32}
+    totals:  [3] u32
+}
+
+impl LoopWriter
+{
+    mtd next(count: u32)->u32 => .dice.below(count)
+
+    // Returns an address of the table, close to the element of the counter.
+    mtd address()->u32
+    {
+        var at = .index
+        switch .next(5)
+        {
+        case 0:
+            at = .b.binary(.Sub, .counter, .b.constant(.counter, Elements - 1), at)
+
+        case 1:
+            at = .totals[.next(3)]
+            if .type != .counter
+            {
+                at = .b.emit(.type == .I64 ? .Truncate : .ExtendU, .counter, .counter, at)
+            }
+
+            at = .b.binary(.And, .counter, at, .b.constant(.counter, 63))
+
+        default:
+            break
+        }
+
+        if .counter != .I64
+        {
+            at = .b.emit(.ExtendU, .I64, .I64, at)
+        }
+
+        let scaled = .b.binary(.Shl, .I64, at, .b.constant(.I64, X64.sizeLog2(.type)))
+        return .b.binary(.Add, .I64, .memory, scaled)
+    }
+
+    // Returns the counter in the type of the elements.
+    mtd position()->u32
+    {
+        if .type == .counter
+        {
+            return .index
+        }
+
+        return .b.emit(.type == .I64 ? .ExtendU : .Truncate, .type, .type, .index)
+    }
+
+    mtd operand()->u32
+    {
+        switch .next(5)
+        {
+        case 0:  return .position()
+        case 1:  return .b.constant(.type, .next(200))
+        case 2:  return .b.load(.type, .address(), cast(u64, .next(2)) << X64.sizeLog2(.type))
+        case 3:  return .locals.count ? .locals[.next(cast(u32, .locals.count))] : .totals[0]
+        default: return .totals[.next(3)]
+        }
+    }
+
+    mtd statement(isNested = false)
+    {
+        const Ops: [6] IrOp = [.Add, .Sub, .And, .Or, .Xor, .Mul]
+        const Tests: [4] IrOp = [.Eq, .Ne, .LtS, .LtU]
+        switch .next(7)
+        {
+        case 0, 1:
+            let left  = .operand()
+            let value = .b.binary(Ops[.next(6)], .type, left, .operand())
+            if not isNested
+            {
+                .locals.add(value)
+            }
+
+            .b.copy(.totals[.next(3)], value)
+
+        case 2:
+            let value = .operand()
+            .b.store(.type, .address(), value, cast(u64, .next(2)) << X64.sizeLog2(.type))
+
+        case 3:
+            let left  = .operand()
+            let truth = .b.compare(Tests[.next(4)], .type, left, .operand())
+            let yes   = .totals[.next(3)]
+            .b.raw(.Select, .type, .totals[.next(3)], yes, .totals[.next(3)], cast(u64, truth))
+
+        case 4:
+            if isNested
+            {
+                return
+            }
+
+            let half  = .b.constant(.counter, .next(40))
+            let truth = .next(2) ? .b.compare(Tests[.next(4)], .counter, .index, half) : .b.compare(.LtS, .type, .operand(), .operand())
+            let yes   = .b.newBlock()
+            let join  = .b.newBlock()
+            .b.branch(truth, yes, join)
+            .b.enter(yes)
+            .statement(isNested: true)
+            .b.jump(join)
+            .b.enter(join)
+
+        default:
+            .b.copy(.totals[.next(3)], .b.binary(.Add, .type, .totals[.next(3)], .operand()))
+        }
+    }
+
+    mtd write(seed: u64)
+    {
+        const Counts: [14] u32 = [1, 2, 3, 7, 8, 9, 15, 16, 17, 18, 32, 60, 63, 64]
+        .dice    = IrDice{seed}
+        .type    = .next(2) ? .I32 : .I64
+        .counter = .next(2) ? .I32 : .I64
+        discard .b.begin("loops", .I64, [.I64, .I64, .I64, .I64])
+        .memory = .b.emit(.SlotAddress, .I64, .I64, .b.slot((Elements + 2) * 8), NoValue)
+        .b.raw(.MemZero, .Void, NoValue, .memory, NoValue, (Elements + 2) * 8)
+        for i in 3_u32
+        {
+            .totals[i] = .b.value(.type)
+            .b.copy(.totals[i], .type == .I64 ? i : .b.emit(.Truncate, .type, .type, i))
+            .b.store(.I64, .memory, i, i * 40)
+        }
+
+        // The outer loop starts the counter again, except when it does so only once.
+        let outer = .b.value(.I64)
+        let next  = .b.newBlock()
+        let loop  = .b.newBlock()
+        let after = .b.newBlock()
+        let end   = .b.newBlock()
+        let step  = 1 + .next(3) / 2
+        let start = .next(3) ? 0 : .next(8)
+        .index = .b.value(.counter)
+        .b.copy(outer, .b.constant(.I64, 0))
+        let isShared = .next(8) == 0
+        if isShared
+        {
+            .b.copy(.index, .b.constant(.counter, start))
+        }
+
+        .b.jump(next)
+        .b.enter(next)
+        if not isShared
+        {
+            .b.copy(.index, .b.constant(.counter, start))
+        }
+
+        .b.copy(.totals[0], .b.binary(.Mul, .type, .totals[0], .b.constant(.type, 7)))
+        .b.jump(loop)
+        .b.enter(loop)
+        for 1 + .next(4)
+        {
+            .statement()
+        }
+
+        // A loop can end early, before what follows changes the values.
+        let hasBreak = .next(4) == 0
+        if hasBreak
+        {
+            let rest = .b.newBlock()
+            .b.branch(.b.compare(.Eq, .type, .totals[1], .operand()), after, rest)
+            .b.enter(rest)
+            .statement()
+        }
+
+        // The number of turns is a multiple of the number of copies, or not.
+        let limit = start + step * Counts[.next(14)] + .next(4) / 3
+        .b.copy(.index, .b.binary(.Add, .counter, .index, .b.constant(.counter, step)))
+        if not .next(8)
+        {
+            .b.copy(.totals[0], .b.binary(.Xor, .type, .totals[0], .position()))
+        }
+
+        let bound = .b.constant(.counter, Math.min(limit, Elements - 1))
+        switch .next(7)
+        {
+        case 6:
+
+            // The test reads the counter of the turn that ends.
+            let old = .b.binary(.Sub, .counter, .index, .b.constant(.counter, step))
+            .b.branch(.b.compare(.LtU, .counter, old, .b.constant(.counter, Math.min(limit, Elements - 5))), loop, after)
+
+        case 0:  .b.branch(.b.compare(.LtU, .counter, bound, .index), after, loop)
+        case 1:  .b.branch(.b.compare(.LeS, .counter, bound, .index), after, loop)
+        case 2:  .b.branch(.b.compare(.LeU, .counter, .index, bound), loop, after)
+        case 3:  .b.branch(.b.compare(.LtU, .counter, .index, bound), loop, after)
+        default: .b.branch(.b.compare(.LtS, .counter, .index, bound), loop, after)
+        }
+
+        .b.enter(after)
+        if .next(2)
+        {
+            .b.copy(.totals[1], .b.binary(.Add, .type, .totals[1], .position()))
+        }
+
+        if .locals.count and not hasBreak and .next(2)
+        {
+            .b.copy(.totals[2], .b.binary(.Xor, .type, .totals[2], .locals[.next(cast(u32, .locals.count))]))
+        }
+
+        .b.copy(outer, .b.binary(.Add, .I64, outer, .b.constant(.I64, 1)))
+        .b.branch(.b.compare(.LtU, .I64, outer, .b.constant(.I64, isShared and limit > 60 ? 1 : 3)), next, end)
+        .b.enter(end)
+        var result = .b.constant(.I64, 0)
+        for i in 13_u32
+        {
+            var value = i < 3 ? .totals[i] : .b.load(.I64, .memory, i * 48)
+            if i < 3 and .type != .I64
+            {
+                value = .b.emit(.ExtendU, .I64, .I64, value)
+            }
+
+            result = .b.binary(.Add, .I64, .b.binary(.Mul, .I64, result, .b.constant(.I64, 31)), value)
+        }
+
+        .b.ret(.I64, result)
+    }
+}
+
+// Returns how many blocks are left of a loop that adds elements `turns` times.
+func countBlocks(turns: u32)->u64
+{
+    var b: IrBuilder
+    discard b.begin("sum", .I64, [.I64])
+    let index = b.value(.I64)
+    let total = b.value(.I64)
+    b.copy(index, b.constant(.I64, 0))
+    b.copy(total, b.constant(.I64, 0))
+    let loop = b.newBlock()
+    let done = b.newBlock()
+    b.jump(loop)
+    b.enter(loop)
+    let value = b.load(.I64, b.binary(.Add, .I64, 0, b.binary(.Shl, .I64, index, b.constant(.I64, 3))))
+    b.copy(total, b.binary(.Add, .I64, total, value))
+    b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
+    b.branch(b.compare(.LtU, .I64, index, b.constant(.I64, turns)), loop, done)
+    b.enter(done)
+    b.ret(.I64, total)
+    optimizeModule(ref b.module, .Full)
+    return b.module.functions[0].blocks.count
+}
+
+// A loop of a few turns is written without a loop.
+#test
+{
+    Swag.require(countBlocks(turns: 1) == 1)
+    Swag.require(countBlocks(turns: 8) == 1)
+    Swag.require(countBlocks(turns: 17) > 1)
+}
+
+// Runs the loops as they are written, and once optimized.
+#test
+{
+    for seed in seedCount(500)
+    {
+        var writer: LoopWriter
+        writer.write(seed)
+        let source = ref writer.b.module
+        let check  = verifyModule(source)
+        if not check.isValid()
+        {
+            Console.println(check.message)
+            Swag.require(false)
+        }
+
+        var module = deref source
+        optimizeModule(ref module, .Full)
+        if not checkModule(source) or not checkModule(ref module, source)
+        {
+            Console.println("seed ", seed)
+            Swag.require(false)
+        }
+    }
+}

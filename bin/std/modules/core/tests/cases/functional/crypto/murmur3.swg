@@ -155,14 +155,14 @@ func assertMurmur3Pair(a, b: u64)
     var backing: [41] u8
     let base   = cast(u64, cast([*] const u8, backing.buffer))
     let offset = (1 + 8 - (base & 7)) & 7
-    var view   = backing[offset to offset + 33]
+    var view   = backing[offset until offset + 33]
     fillBytePattern(view, 151, 7)
     Swag.require((cast(u64, cast([*] const u8, view.buffer)) & 7) == 1)
 
     var copiedBacking: [40] u8
     let copiedBase   = cast(u64, cast([*] const u8, copiedBacking.buffer))
     let copiedOffset = (8 - (copiedBase & 7)) & 7
-    var copied       = copiedBacking[copiedOffset to copiedOffset + 33]
+    var copied       = copiedBacking[copiedOffset until copiedOffset + 33]
     Swag.require((cast(u64, cast([*] const u8, copied.buffer)) & 7) == 0)
     for i in 33
     {

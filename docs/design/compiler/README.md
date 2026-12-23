@@ -1,0 +1,385 @@
+# The compiler module
+
+`bin/std/modules/compiler` is a Swag compiler written in Swag, as a library. It is meant to replace
+the C++ compiler in `src/`, and to serve every program that has to read or run Swag: an editor, a
+formatter, a documentation tool, a game that embeds scripts. This page states its design for the
+people who change it. Remaining work is in
+[std.compiler.md](../../../backlog/std.compiler.md).
+
+The C++ compiler still builds this module, this repository and every shipped application. Read the
+status of each layer below before relying on it.
+
+## Goals
+
+1. **One implementation, several hosts.** A formatter stops after the tree, a scripting host goes on
+   to machine code, and both use the same lexer and parser.
+2. **No global state.** Everything a compilation knows is in values that its caller owns. Two
+   compilations can run in one process, on two threads, with different options.
+3. **As fast as the C++ compiler, in less memory.** A claim of speed or size names the input, the
+   machine and the command that measured it.
+4. **The same language.** `src/` and `bin/unittests/` decide what a program means until the C++
+   compiler retires. A difference is a defect of this module, or is listed
+   [below](#differences-with-the-c-compiler).
+5. **Hostile input is ordinary input.** Any bytes produce tokens and diagnostics. They never crash
+   the host.
+
+## Layers
+
+Each layer reads the one above it through plain data, so it can be tested, replaced or stopped at.
+
+| Layer | Sources | Data it publishes | Status |
+| --- | --- | --- | --- |
+| Text | `src/syntax/sourcefile.swg` | `SourceFile`: padded bytes, lines on demand | Exists |
+| Tokens | `src/syntax/lexer.swg`, `token*.swg`, `keywordtable.swg` | `TokenList` | Exists |
+| Diagnostics | `src/diagnostics/` | `DiagnosticList` | Exists |
+| Tree | `src/syntax/parser.swg`, `syntaxtree.swg`, `astkind.swg` | `SyntaxTree` | Exists |
+| Semantic | `src/semantic/` | `LoweredProgram`: an `IrModule` and its entry points | Exists for a core subset; the rest is refused |
+| Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds, domains and moved values |
+| IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
+| Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
+| x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux and Windows, checked under Wine only |
+| Native | `src/backend/native/` | ELF or PE executable, shared library or object, from an `IrModule` | Exists for Linux and Windows on x86-64, from either host |
+| Driver | `src/driver/` | The commands of `swc` as a library: options in, records out | Exists for sources, modules and workspaces |
+| Formatter | `src/format/` | The formatted text of a source | Exists |
+| Documentation | `src/doc/` | `Model`: the public API of a module. Then the pages, as names and bytes | Exists |
+| Runtime | `src/runtime/` | What a program needs without a host: printing and the report of a trap | Exists for Linux and Windows |
+
+The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
+it runs on every target, and a program that behaves differently in the two shows a defect of one.
+
+An evaluation at compile time gives the interpreter only what it uses. The data of the module is copied by
+pages when the program first reads them. A short evaluation runs the code as it was lowered. One that
+passes a first limit starts again, after the optimizer and `interpreter/fusion.swg`, which makes one
+instruction of several ones. Both forms of the decoded code must give the same result.
+
+Threads share the optimizer and the generation of machine code, and their number never changes the result. A
+thread takes a function when all those it can reach are optimized, except the ones that reach it too: between
+these, a function only waits for the ones it can copy, which are not recursive, and `FunctionQueue` gives the
+order. So a pass only writes in its function, never reads the code of the other functions of the same cycle, and
+keeps nothing from one function to the next that could change what it does. The machine code is written in parts
+of consecutive functions, which are then joined in order.
+
+## Contracts
+
+These files are the boundaries between layers. Changing one is a change to every layer that reads
+it, so discuss the contract before the code.
+
+### Text and tokens
+
+- A `SourceFile` ends with 64 zero bytes that are not part of the text. A scanner can load a vector
+  at any offset of the text, and stops on the zero that follows it. A zero inside the text is an
+  invalid byte: compare the position with the end before treating it as the end.
+- A token is an offset, a 16-bit length, a kind and flags, in eight bytes. A longer token stores its
+  length beside the list: read it with `TokenList.lengthOf`, never from `shortLength`.
+- Trivia leaves no token. `BlankBefore` and `EolBefore` state what the grammar needs from it, and
+  the bytes between two tokens hold the rest. A tool that needs comments reads them there.
+- A list ends with exactly one `EndOfFile` token, also when `#global if` excludes the source.
+- `TokenKind` families are contiguous ranges. Add a kind inside its family.
+- Reserved words are found with a perfect hash built at compile time. A new word needs only its kind
+  and its spelling, and fits 16 bytes.
+- The names of the `Swag` namespace that the compiler implements are identifiers for the lexer.
+  `IntrinsicKind` names them, for the parser to resolve.
+
+### Tree
+
+- A node is a kind, flags, modifiers, one token and up to two inline slots. A kind with more slots,
+  and every list, keeps them in one pool of `u32`. The tree is two arrays: it is copied, stored and
+  dropped without visiting its nodes.
+- Slots are read with `slot` and `listOf` and the names of the `Slot` namespace. No other code knows
+  where a slot is stored.
+- `AstKind.layout` tells which slots are nodes, lists, tokens or plain values. A generic visitor uses
+  it and needs no case for a new kind.
+- Node zero is the absent node. Children come before their parent in the array.
+- The tree keeps no semantic result. Those belong to the layer that computes them.
+
+### Diagnostics
+
+- A diagnostic is an identifier, a severity, a byte range and a complete English text. Notes and
+  helps follow the error they belong to. The caller chooses how to print them.
+- The identifiers and the texts are those of `src/Support/Report/Msg/`, except three helps that still
+  teach a retired syntax there: `lex_err_invalid_number_suffix`, `parser_err_empty_literal_suffix` and
+  `parser_err_type_pattern_binding_position`.
+- A message can have several templates. The first one that the given arguments fill is used, so list
+  them from the most to the least specific.
+- A token reports its first error only.
+
+### Modules
+
+- A program is made of its own module and of all those behind its imports, compiled together from their
+  sources. There is no published interface, no library to load and no second way to read a declaration.
+- Each module has a namespace under the root scope, where it finds itself, the modules it needs and
+  those that they need. A bare name finds only the module itself: the others need `using`.
+- `SourceUnit.module` tells who writes, and `Symbol.isPublic` and `Field.isPublic` what it shows.
+  `isReachable` and `isForeign` in `src/semantic/module.swg` are the only places that decide.
+- What a module declares is checked and written in a program that needs it only when something uses it. The
+  module itself is checked whole, once, before those that need it.
+- The `#init` functions of the needed modules run before any `#run`, and their `#drop` ones last. Their
+  `#test`, `#main` and `#run` belong to their own program and are left out.
+- `ImportedSources` parses the sources of a module once for all the programs of a command.
+
+### IR
+
+- A value is a register of a function with a machine type, and can be written several times. The IR is
+  not in SSA form: a pass that needs that property computes it.
+- An integer has no sign and a pointer is an `I64`. The operation states how it reads its operands,
+  and arithmetic wraps. The checks of the language are explicit branches to a `Trap`.
+- A block is a run of instructions ended by exactly one `Jump`, `Branch`, `Return` or `Trap`.
+- A variable whose address is taken is a stack slot. Module data is one block of bytes, with the
+  addresses to write in it listed as relocations.
+- Host functions are declared by the host with their machine types. A module calls nothing else
+  outside itself. One with a library is a foreign function: the driver looks it up, and the native writer
+  imports it.
+- The IR has no structure, so `src/semantic/foreign.swg` places the arguments of a C call: one word per
+  register, zeros in the registers that a structure on the stack must not take, then the stack. The two
+  registers of a structure that comes back are written at the address that is the last stack word.
+- A function receives the address of a result that needs memory, its arguments, the address where an
+  error goes, then the captures of a closure. A call by address always gives what the function type
+  announces, and the function ignores the addresses at the end that it does not know: a function that
+  cannot fail fits a type that can, and a plain function fits a closure type, without a wrapper.
+- A closure is 72 bytes, as `Swag.ClosureValue` describes them: the address of the function and 64 bytes
+  of captures, zero where nothing is captured. It is passed by address, and is null when its first word is.
+- A call out of the module always states how many float registers it uses, as a variadic C function needs.
+  Each list of argument types of such a function is a host function of its own.
+- An instruction holds the source offset it comes from.
+
+### Native
+
+- `buildNative` returns the bytes of a file and calls no other tool. The code comes from the emitter of
+  the JIT, and `code.swg` is all that a file format sees of it.
+- `NativeFormat` chooses the system and the calling convention, never the host: `swcs build --os windows` writes
+  the same file on Linux and on Windows.
+- A Windows program asks everything from `kernel32.dll`, since the numbers of the system calls change there. The
+  process ends with `ExitProcess`, also when other threads still run.
+- The convention of C is that of the target system. The IR has no structure, so `foreign.swg` turns each one into
+  words: on Linux in the registers that its parts choose, on Windows in one integer register for 1, 2, 4 or 8
+  bytes and by the address of a copy for the rest. The backend only sees integers and floats.
+- A program reads the sources of the runtime of its target: `os.win32.swg` or the `os.linux.*.swg` ones.
+- Windows finds how to leave a function from its prologue: pushes, one move of the stack pointer, then the vector
+  registers. The epilogue is read from its instructions, so it must stay `add rsp`, `pop`, `ret`.
+- A host function becomes an imported symbol. A Linux program that needs none is a static executable.
+- `contractFloats` rounds a product and the sum that follows once instead of twice. The library leaves it
+  off. The driver sets it for what it builds in `release`, as `swc` does, so a release executable can
+  differ in the last digit from the interpreter, the JIT, `run`, and the code run at compile time. A function
+  under `Swag.StrictFloat` always rounds twice, and the inliner never copies its products and sums in a
+  caller that is not strict.
+- `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
+  gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
+  result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
+- A module states which bytes at the start of its data never change. Only an executable can protect
+  them when the rest of the data changes.
+
+- Every change of the stack pointer and every source line is recorded while the code is emitted, and
+  becomes unwind tables, and DWARF lines on Linux. A new way to move the stack pointer must call `noteFrame`.
+- The runtime is a Swag source lowered with the program. `compileProgram` adds it; a host that provides
+  its own functions leaves it out.
+
+### Semantic
+
+- `lowerSources` checks parsed sources together and writes their IR in one pass over each body. Its
+  types, symbols and constants are internal until a tool needs them.
+- Messages go to the unit of the source they concern. The module of a program with errors is not
+  usable, and nothing else reports the failure.
+- A construct that is not supported yet reports `sema_err_not_supported`. The errors that could follow
+  from the missing part are then left out.
+- What the IR has no operation for, such as printing, is a host function named by `RuntimeCall`.
+
+### Analysis of the values
+
+- It judges the IR of each function after every body is lowered and before the optimizer, so its answer never
+  depends on the optimization level. A function that runs at compile time is judged before it runs.
+- `FunctionMarks` is a table beside each function, for what the IR does not hold: the static checks asked
+  for from an instruction on, and the operands of an operation that a check of the program tests first. The
+  optimizer never sees it.
+- A fact holds on every path to an instruction. Paths that disagree leave nothing, and nothing never gives a
+  message: a missed mistake is a defect of the analysis, a correct program that is refused is a worse one.
+- A path that a known condition excludes is not followed. The check of `0 * x` divides by zero on such a path.
+- A variable whose address goes where the analysis does not follow it is forgotten at each call and at each
+  write to an unknown place.
+- A moved value is a mask of abandoned bytes for each word of its variable. A write gives them a value again,
+  and a call can do so for all of them. A pointer older than the move cannot write there, a new one can.
+- `Swag.Safety(.Lifecycle)` fills what is moved or dropped with `0xDD`, except a value that holds the identity
+  of its place. A build has it only where the source asks for it, while `swc` puts it in `devmode`.
+- Only the known facts are kept, and only where paths meet. A function of any size is judged: one with loops
+  that settle too slowly loses facts instead.
+- `ValueAnalyzer` owns all its state, so functions can be judged at the same time. `skipsValues` leaves the
+  analysis out.
+- `Swag.Sanity` selects the messages of this analysis. The borrow rules will use the same facts, and are
+  rules of the language: no attribute turns them off.
+
+### Documentation
+
+- `makeModel` reads the public API of a module from its trees, with the trees of the modules it imports
+  and of the runtime. `makeApiPage` writes the page of a model. A tool that needs the API and no page
+  stops at the model.
+- The trees are enough: no body is checked, no code is generated, and an import is read from its sources
+  instead of the interface that a build publishes.
+- `ISemantics` answers what a tree cannot say: the type of an inferred variable, the declaration behind a
+  name, a condition. A host that has compiled the module gives one, and `Unknown` falls back to the tree.
+  Nothing implements it yet. `Model.unread` and `Model.inexact` count what was left without an answer;
+  both are zero for the modules of `bin/std`.
+- The page of a declaration has its complete name as its anchor. A link is written only to an anchor that
+  exists.
+- Nothing in `src/doc` reads or writes a file. The `doc` command of the driver does.
+
+## Differences with the C++ compiler
+
+They concern structure, except where the table says otherwise.
+
+| C++ compiler | This module | Reason |
+| --- | --- | --- |
+| Process-wide services and command line | Options and storage passed by the caller | Several compilations in one process |
+| Whitespace and comments can be kept as trivia tokens | Comments stay in the source, between two tokens | One token list serves the compiler and the tools |
+| Lines are recorded while lexing | Lines are indexed by the first location query | A clean compilation never asks |
+| Nodes are C++ classes in an arena | Nodes are fixed-size records that refer to each other by index | Copied, stored and dropped as two arrays, without a visitor per class |
+| A diagnostic is built with typed arguments and spans | A diagnostic is a finished text and one range | A host needs no knowledge of the compiler to show it |
+
+The lexer also differs in its results, where the C++ lexer has a defect:
+
+- The range of a bad escape holds a whole character and stays inside the text. The C++ lexer always
+  marks two bytes, which cuts a character that is not ASCII and passes the end of the file.
+- `EolBefore` holds for every line ending between two tokens. The C++ lexer looks at the last
+  comment or run of whitespace only.
+
+The formatter counts a tab as one level of indentation. With tabs and a `tab-width` other than
+`indent-width`, the C++ formatter indents a little more at each level.
+
+Two results of the vector types follow the language reference, where the C++ compiler has a defect:
+
+- `Swag.vecReduceAdd`, `vecReduceMin` and `vecReduceMax` on floats combine adjacent lanes first, then
+  their results. The C++ compiler combines each lane with the one half a vector away.
+- Unary minus on a float lane changes its sign, so `-(+0)` is `-0` as on a scalar. The C++ compiler
+  subtracts the lane from zero, which gives `+0`.
+
+The pages of the documentation were first made identical to those of `swc doc`, then corrected where
+the C++ generator has a defect:
+
+- Colored code keeps its encoding, goes on after a byte that is not a character, gives a color to character
+  literals, and leaves the dots of `1..2` out of the number.
+- `\|` is a bar inside a cell of a table.
+- The search index holds the characters of a heading, never their entities.
+- A type written in an `impl` has its complete name and anchor, a place in the table of its owner, and
+  links from other modules. The runtime page shows the types and the constants of its `impl` blocks.
+- The comment before a `case` of a tagged union documents its member.
+- The members of a generic type, a constant given as a value and a type given as a value have their links.
+  The link of `Core.Array!{T}` is on `Array`, and the runtime page links to its own namespaces.
+- `maybe` is written once when an alias already says it, and a type that another module cannot name has no
+  link.
+- One link is missing: `settings.setQuality(.High)`, in the block that computes a constant of `prism`,
+  needs the type of a local variable.
+
+The `doc` command has a `syntax` record where `swc` has a `sema` one, and counts the sources of the
+imported modules where `swc` counts their published interfaces.
+
+The semantic layer differs on purpose in these cases:
+
+- A variable declared `public` can be used by the modules that need its own, as the reference says. `swc`
+  leaves it out of the published interface.
+- A name that a module takes from another with `using` is not one of its own names. `swc` finds
+  `Beta.Depth` when the published interface of `beta` holds `using Delta`.
+- The checks and the optimization of a program are those of its own module, also in the code of the modules it
+  needs.
+- Arguments run in the order they are written, also when they are named. `swc` uses the order of the
+  parameters.
+- A method that changes its receiver is refused on a `let` value. `swc` accepts the call, and the
+  program stops with an invalid memory access.
+- The name of a function without a call is an error where its value would be dropped.
+- A struct literal that a function returns is built in the place that receives it, also when the function
+  is expanded in its caller. No `opPostMove` runs. `native/operators/fresh_aggregate_ownership.swg` counts
+  the one that the C++ compiler runs, so it fails here.
+- A `const` method cannot write a field of its receiver, as the reference says. The C++ compiler accepts it.
+- `ref p` on a struct parameter gives a `*const`, and `func|ref p|` a capture that cannot be written. With
+  `swc` the write goes to a copy of the argument, and the caller never sees it.
+- A function value that reads a variable around it without capturing it is refused. `swc` accepts it, and
+  the program reads something else.
+- A function value without captures is a constant, also as the default value of a field.
+- A program has one `Swag.Context`, so one that starts a thread and uses it is refused. The fields that hold
+  the errors in flight, the panic stack and the identity of the thread storage are refused too: the errors of a
+  function are on its stack.
+- The `panic` hook of the context runs for `Swag.panic` only. A failed check stops the program at once.
+- `Swag.jit()` is true in what runs at compile time, and false in a program that the driver runs.
+- The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
+- The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc`
+  shows them in the descriptions of all of these, also when `Swag.AttrUsage` refuses them there.
+
+## Defects not to repeat
+
+The [frontend](../../../backlog/compiler.frontend.md) and
+[code generation](../../../backlog/compiler.codegen.md) backlogs of the C++ compiler, and the fixes that
+closed their entries, show the same few causes again and again. This module is designed against the
+cause, and does not wait for the symptom. The C++ sources stay as they are.
+
+| Rule | What the C++ compiler did without it |
+| --- | --- |
+| A step that fails has reported one located error, or depends on a declaration that did. | Jobs ended on "returned an error without a diagnostic". |
+| A probe that fails leaves nothing behind. A rejected `where` rejects a candidate, whether the generic arguments are written or deduced. | Written arguments stopped at the first overload. |
+| `=> expr`, `return`, a function literal, an argument and an initializer convert through one path. | An expression body returned garbage in its upper bits, or lost its return storage. |
+| A written cast is never merged with the conversion around it. | A bit cast passed to an inlined function became a numeric conversion. |
+| The type of a literal beside a typed operand does not depend on its value, and the arms of `?:` join as the operands of an operator. | `[0.5_f32, 0.35]` was `f64` beside `[0.5_f32, 0.25]` in `f32`. |
+| A name resolves where it is written. Inlining is a pass of the IR, and never clones a tree. | Expanded bodies saw the names of their caller, and arguments were analyzed twice. |
+| Arguments run once, from left to right, before the body. | An inlined body ran before some of its arguments. |
+| Each lowered value states whether it is owned or borrowed. A copy runs its hook, a move does not, and an owned value that nothing takes is dropped at the end of its statement, on every path. | Each kind of expression decided for itself: leaks and second drops in conditionals, `catch`, record literals and narrow results. |
+| A hook or a type that is not supported yet is refused with an error, never ignored. | Narrow results skipped `opPostCopy` in silence. |
+| An address written as an integer is plain data, and only the address of a constant is a relocation. | The default value of a struct field stopped the compiler. |
+| Collections are equal when their elements are. | Slices compared bytes, and disagreed with their elements. |
+| Attributes belong to one declaration, not to the types written inside it. | An anonymous record inherited `NoCopy`. |
+| Results follow the order of the source, never the order of jobs, hashes or addresses. | Failures that no rerun reproduced. |
+| An optimization ends by construction. A budget only limits its cost, and counts real progress. | Budgets ran out on long chains of tests. |
+
+A literal alone keeps the rule of the reference: `f32` when it holds the value exactly, else `f64`.
+
+The last two rows hold for the lexer, the parser and the optimizer, with tests. The semantic layer
+follows the others for the subset it accepts: a case enters its tests with the feature it needs.
+
+## Embedding
+
+- The caller owns the source, the unit and the results. A result refers to the source by offset, so
+  the source lives at least as long.
+- A unit is reused from one source to the next, and keeps its storage. A host that compiles all day
+  allocates while it warms up.
+- Nothing prints. Nothing reads the environment, the current directory or the target of the process,
+  except as the default value of an option that the caller can set.
+- Errors in the compiled text are diagnostics. The `fail` of Swag is for what the host asked and the
+  machine refused, such as reading a file.
+- A script reaches the host only through the functions that the host declares. This is a boundary of
+  names, not a sandbox: a script that writes through an address can write anywhere.
+- No layer exists only for embedding. A host combines the same layers as the compiler.
+
+## The road to self-hosting
+
+The C++ compiler retires in stages. Each one is a command that passes or fails, and none starts by
+trusting the previous one: the corpus is `bin/`, and the C++ compiler is the oracle.
+
+| Stage | Proof |
+| --- | --- |
+| 1. Tokens | Same tokens as the C++ lexer on every `.swg` of the repository. Reached during development; the comparison is not yet a repository command. |
+| 2. Tree | Same tree as the C++ parser on every source of the repository. Reached during development; the comparison is not yet a repository command. Every parser and lexer error test must also report its identifier at its place. |
+| 3. Tools | The public API pages of `bin/help` come out identical, the differences listed above aside. Reached during development. `swc format` written on the tree leaves `bin/` as the C++ formatter leaves it. Reached during development, on clean and on damaged sources with several configurations. |
+| 4. Semantic | `bin/unittests/sema` passes, errors included. |
+| 5. Execution | `bin/unittests/jit` passes in the interpreter and in the JIT, compile-time code included. |
+| 6. Native | `bin/unittests/native`, `safety` and `workspace` pass with executables emitted by this module, on Linux and Windows. |
+| 7. Bootstrap | The compiler builds itself (A), A builds B, B builds C, and B and C are identical files. |
+| 8. Parity | Build time, memory and speed of the generated programs are within the agreed bounds of the C++ compiler, on `bench/`. |
+| 9. Switch | The shipped `swc` is this one for a whole release, then `src/` is removed. |
+
+Stage 7 needs a published compiler to start from. `bin/published/` holds one for each host, and keeps
+that role after the C++ sources are gone.
+
+## Trying it
+
+`tools/compiler/swcs` is the program over the driver. It takes the commands of `swc` for sources that
+the semantic pass accepts:
+
+```text
+bin/swc build --module tools/compiler/swcs -bc release -od <output>
+<output>/swcs run -f hello.swg
+```
+
+## Validation
+
+```text
+python tools/tool.py std test compiler -bc release
+```
+
+The tests and their organization are described in
+[tests/README.md](../../../bin/std/modules/compiler/tests/README.md). A defect found on a real source
+is reduced to the smallest text that shows it, and added there.

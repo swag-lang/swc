@@ -1,0 +1,899 @@
+#global internal
+#global namespace Driver
+
+using Core
+
+#static if #os == Swag.TargetOs.Linux
+{
+    #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
+    {
+        private func chmod(path: [*] const u8, mode: u32)->s32
+    }
+}
+
+// Compiles the sources of one command as one program, then runs it or writes it.
+#[Swag.NoCopy]
+struct SourceProgram
+{
+    options:  *const Options
+    writer:   *RecordWriter
+    name:     String     // Name of the files to write, without extension
+    artifact: Artifact = .Executable     // Kind of file that `build` writes
+
+    space:       String                     // Namespace that holds the declarations, or nothing
+    guards:      Swag.SafetyWhat            // Checks to make besides those of the configuration
+    isUnguarded: bool                       // The checks of the configuration are left out
+    imports:     Array!{ImportedModule}     // Modules that the sources need, each one after those that it needs itself
+
+    passed: u32     // Number of tests that passed
+
+    private
+    {
+        set:       SourceSet
+        isRuntime: bool                        // The sources are those of the runtime
+        sources:   Array!{LoweringSource}      // Sources without a syntax error, those of the imports first
+        modules:   Array!{LoweringModule}      // The imports, then the module of the sources
+        needs:     Array!{u32}                 // Index of every import
+        expected:  Array!{ExpectationList}     // What each source expects, for the test command
+        reported:  Array!{u64}                 // Number of diagnostics of each source already written
+        lowered:   LoweredProgram
+        printed:   Printed
+    }
+}
+
+impl SourceProgram
+{
+    // Does everything that the command asks for, and reports it. The writer counts the errors.
+    mtd compile(paths: [..] const String)
+    {
+        let options = .options
+        let isTest  = options.command == .Test
+        var last    = isTest ? options.stage : .All
+        if options.command == .Syntax or options.command == .Sema
+        {
+            last = options.command == .Syntax ? .Syntax : .Sema
+        }
+
+        var watch: Time.Stopwatch
+        watch.start()
+        .load(paths, isTest, last == .Lex)
+        .report()
+
+        let files = countText(paths.count + .importedCount(), "file")
+        if last == .Lex or last == .Syntax
+        {
+            .stage("syntax", [files.toString()], watch.elapsedMicroseconds())
+            .reportMissing()
+            return
+        }
+
+        if not .writer.errorCount
+        {
+            .lower()
+            .report()
+            if not .lowered.addedError.isEmpty()
+            {
+                .writer.error("sema_err_not_supported", .lowered.addedError.toString(), note: "this source belongs to the runtime or to the compiler, which adds it to the program")
+            }
+        }
+
+        var tokenCount = .set.tokenCount()
+        for ref item in .imports
+        {
+            tokenCount += item.sources().tokenCount()
+        }
+
+        let tokens = countText(tokenCount, "token")
+        .stage("sema", [files.toString(), tokens.toString()], watch.elapsedMicroseconds())
+        .reportWithheld()
+        if .writer.errorCount or last == .Sema or .lowered.errorCount
+        {
+            // A source whose errors are all expected leaves nothing to run.
+            .reportMissing()
+            if isTest
+            {
+                .stage("test", ["0 tests"], watch.elapsedMicroseconds())
+            }
+
+            return
+        }
+
+        .reportMissing()
+        if .writer.errorCount
+        {
+            return
+        }
+
+        if options.command == .Build
+        {
+            discard .build(.artifact)
+            return
+        }
+
+        var passed, refused = 0_u32
+        defer .passed = passed
+        if options.engines.isEmpty()
+        {
+            .execute(.Jit, ref passed, ref refused)
+        }
+
+        for engine in options.engines
+        {
+            .execute(engine, ref passed, ref refused)
+        }
+
+        if isTest
+        {
+            // One module of a workspace can have no test with the tag.
+            if not options.testTags.isEmpty() and passed + refused == 0 and options.workspace.isEmpty()
+            {
+                .writer.error("cmd_err_test_filter_no_match",
+                              "no '#test' function ran with the active test filters",
+                              help: "check '--test-tag', or run without it")
+            }
+
+            .stage("test", [testText(passed, refused).toString()], watch.elapsedMicroseconds())
+        }
+    }
+
+    // Ends a stage, which is wrong when the writer has more errors than the `errors` it started with.
+    private mtd stage(name: string, parts: [..] const string, elapsed: u64, errors = 0_u32)
+    {
+        .writer.stage(name, .writer.errorCount != errors ? .Error : .Ok, parts, elapsed)
+    }
+
+    private mtd load(paths: [..] const String, isTest, isLexed: bool)
+    {
+        .isRuntime = isRuntimeSource(paths)
+        .set.load(paths, .options.workers, {os: .options.os, command: isTest ? Swag.CompilerCommand.Test : .Build, allowReserved: .isRuntime}, isLexed)
+        .reported.resize(paths.count)
+        .expected.resize(paths.count)
+        for i in paths.count
+        {
+            let failure = .set.failure(i)
+            if failure.count
+            {
+                .writer.error("cmd_err_invalid_file", Format.toString("cannot use file '%': %", displayPath(.options.directory, paths[i]), failure))
+            }
+
+            if isTest
+            {
+                .expected[i].read(ref .set.files[i], ref .set.units[i].tokens)
+            }
+        }
+    }
+
+    // Returns the number of sources of the modules that this one needs.
+    mtd const importedCount()->u64
+    {
+        var count = 0_u64
+        for ref item in .imports
+        {
+            count += item.sources().files.count
+        }
+
+        return count
+    }
+
+    // Returns the checks of the program: those of the configuration, changed by the setup of the module.
+    private mtd const safety(isTest: bool)->SafetyOptions
+    {
+        let isChecked = .options.configuration != .Release and not .isUnguarded
+        return {
+            overflow: isChecked or .guards & .Overflow,
+            bounds: isChecked or .guards & .BoundCheck,
+            math: isChecked or .guards & .Math,
+            nullness: isChecked or .guards & .Expect,
+            asserts: isChecked or isTest or .guards & .Assert,
+            cases: isChecked or .guards & .Switch}
+    }
+
+    private mtd lower()
+    {
+        for ref item, i in .imports
+        {
+            .modules.add({space: item.space, needs: item.needs.toSlice(), isImported: true})
+            for j in item.sources().files.count
+            {
+                // The messages of the program before this one are not its own.
+                item.sources().units[j].diagnostics.clear()
+                .sources.add(LoweringSource{ref item.sources().files[j], ref item.sources().units[j], module: cast(u32, i)})
+            }
+        }
+
+        for i in .imports.count
+        {
+            .needs.add(cast(u32, i))
+        }
+
+        if .space.length or .imports.count
+        {
+            .modules.add({space: .space, needs: .needs.toSlice()})
+        }
+
+        for i in .set.files.count where not .set.units[i].diagnostics.hasErrors()
+        {
+            .sources.add(LoweringSource{ref .set.files[i], ref .set.units[i], module: cast(u32, .imports.count)})
+        }
+
+        .printed.write = .writer.output
+        .printed.arguments.clear()
+        .printed.arguments.append(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
+        .printed.arguments.append(0_u8)
+        for ref argument in .runArguments(.sandboxArgument().toString())
+        {
+            .printed.arguments.append(argument.toString())
+            .printed.arguments.append(0_u8)
+        }
+
+        .lowered = lowerSources(.sources.toSlice(), .loweringOptions(cast(u64, ref .printed)))
+    }
+
+    // Returns what the program receives after its name: what `swc` gives to the tests, or the arguments of a script.
+    //
+    // They ask the library to keep the tests away from the machine: what these write goes to a directory of their
+    // own, or to the workspace that holds their sources.
+    private mtd const runArguments(sandbox: string)->Array!{String}
+    {
+        var result: #returntype
+        if .options.command != .Test
+        {
+            return .options.arguments
+        }
+
+        result.add("swag.test")
+        for ref tag in .options.testTags
+        {
+            result.add(String.join("swag.test-tag=", tag.toString()))
+        }
+
+        result.add(sandbox)
+        let corpus = .options.workspace.length ? .options.workspace.toString() : .options.module.toString()
+        if corpus.count
+        {
+            result.add(String.join("swag.sandbox.corpus=", absolutePath(.options.directory, corpus).toString()))
+        }
+
+        return result
+    }
+
+    // Asks for a directory that the program picks from the number of the process.
+    //
+    // It has the number of this one. When this one is isolated too, the directory would be its own, which the
+    // program would empty: it gets one inside.
+    private mtd const sandboxArgument()->String
+    {
+        return Env.isSandboxed() ? String.join("swag.sandbox=", sandboxOfTests().toString()) : "swag.sandbox"
+    }
+
+    // Returns whether the program has the library that isolates it.
+    private mtd const hasSandbox()->bool
+    {
+        if .space == "Core"
+        {
+            return true
+        }
+
+        for ref item in .imports where item.space == "Core"
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns how to check the sources, for a program whose host functions receive `context`.
+    //
+    // A file that is written must not hold an address of this process.
+    private mtd const loweringOptions(context: u64)->LoweringOptions
+    {
+        let isBuild = .options.command == .Build
+        let isTest  = .options.command == .Test or isBuild and .artifact == .Test
+        return {
+            safety: .safety(isTest),
+            hasTests: isTest,
+            testTags: .options.testTags.toSlice(),
+            needsStart: .options.command == .Test,
+            modules: .modules.toSlice(),
+            isDevmode: .options.configuration != .Release,
+            configuration: configurationName(.options.configuration),
+            isRuntime: .isRuntime,
+            system: .options.os,
+            tellsAdded: true,
+            isFile: isBuild,
+            context: isBuild ? 0 : context}
+    }
+
+    // Writes the diagnostics that are new and that no source expects.
+    private mtd report()
+    {
+        for ref item in .imports
+        {
+            // A warning is for the one who compiles the module itself.
+            for i in item.sources().files.count where item.sources().units[i].diagnostics.hasErrors()
+            {
+                .writer.diagnostics(ref item.sources().files[i], ref item.sources().units[i].diagnostics)
+            }
+        }
+
+        for i in .set.files.count
+        {
+            let file  = ref .set.files[i]
+            let list  = ref .set.units[i].diagnostics
+            var text: String
+            var first = .reported[i]
+            while first < list.items.count
+            {
+                let next  = nextDiagnostic(list, first)
+                let items = list.items[first until next]
+                if not .expected[i].meet(file, items)
+                {
+                    appendDiagnostic(ref text, .options.directory, file, items)
+                    .writer.errorCount   += items[0].severity == .Error ? 1 : 0
+                    .writer.warningCount += items[0].severity == .Warning ? 1 : 0
+                }
+
+                first = next
+            }
+
+            .reported[i] = first
+            .writer.write(text)
+        }
+    }
+
+    // Tells how many errors were left out, so that the count of the others is not taken for all of them.
+    private mtd reportWithheld()
+    {
+        let names  = .lowered.withheldNames
+        let others = .lowered.withheldOthers
+        if names + others != 0
+        {
+            .writer.write(Format.toString("note: % and % not reported because of parts that are not supported yet\n",
+                                          countText(names, "unknown name").toString(),
+                                          countText(others, "other error").toString()))
+        }
+    }
+
+    // Reports the expected messages that did not come. Another error can be the reason, so that only a run
+    // without one looks for them.
+    private mtd reportMissing()
+    {
+        if .writer.errorCount
+        {
+            return
+        }
+
+        for i in .set.files.count
+        {
+            for ref item in .expected[i].items where not item.isMet and not .set.units[i].tokens.skipped
+            {
+                var text: String
+                appendError(ref text,
+                            .options.directory,
+                            ref .set.files[i],
+                            item.start,
+                            item.length,
+                            "unittest_err_not_raised",
+                            "source declares an expected diagnostic, but this run did not raise it")
+                .writer.errorCount += 1
+                .writer.write(text)
+            }
+        }
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////////////////////
+    // Execution
+
+    // Runs `#main`, or the tests, and counts the tests.
+    private mtd execute(engine: Engine, passed, refused: *u32)
+    {
+        let errors = .writer.errorCount
+        var watch: Time.Stopwatch
+        watch.start()
+        if engine == .Native
+        {
+            .executeFile(passed, refused)
+            return
+        }
+
+        let isTest = .options.command == .Test
+        if not isTest and not .hasEntry(.Main)
+        {
+            .reportNoMain()
+            return
+        }
+
+        // What nothing runs is not worth compiling.
+        let other = isTest ? EntryKind.Main : .Test
+        var kept: Array!{u32}
+        for ref entry in .lowered.entries where entry.kind != other
+        {
+            kept.add(entry.function)
+        }
+
+        let moved = removeUnusedFunctions(ref .lowered.module, kept.toSlice())
+        for ref entry in .lowered.entries where entry.kind != other
+        {
+            entry.function = moved[entry.function]
+        }
+
+        optimizeModule(ref .lowered.module, levelOf(.options.configuration), .options.workers)
+        var runner: ProgramRunner
+        let reason = runner.load(ref .lowered.module, engine, ref .printed)
+        if reason.length
+        {
+            .writer.error("cmd_err_program_not_loaded", reason)
+            return
+        }
+
+        // The directory that the program makes shows that it is isolated.
+        let isIsolated = isTest and .hasSandbox()
+        let sandbox    = isIsolated ? sandboxOfTests() : String{}
+        if isIsolated and not removeSandbox(sandbox)
+        {
+            .writer.error("cmd_err_program_not_loaded", Format.toString("cannot empty the sandbox of the tests, '%'", sandbox))
+            return
+        }
+
+        defer if isIsolated
+        {
+            discard removeSandbox(sandbox)
+        }
+
+        let name         = engine == .Jit ? "jit" : "interpreter"
+        let first        = deref passed
+        let firstRefused = deref refused
+        var isReady      = true
+        for kind in [EntryKind.Need, EntryKind.Run, EntryKind.Init, isTest ? EntryKind.Test : .Main, EntryKind.Drop, EntryKind.Stop] where isReady
+        {
+            if kind == .Test and isIsolated and .hasEntry(.Test) and not Directory.exists(sandbox)
+            {
+                .writer.error("cmd_err_program_not_loaded", "the tests do not run: the program is not isolated from the machine")
+                break
+            }
+
+            for entry in .lowered.entries where entry.kind == kind and isReady
+            {
+                if kind == .Test
+                {
+                    .runTest(ref runner, name, entry, passed, refused)
+                }
+                else
+                {
+                    isReady = .finishes(runner.call(entry.function))
+                }
+            }
+        }
+
+        if isTest
+        {
+            .stage(name, [testText(deref passed - first, deref refused - firstRefused).toString()], watch.elapsedMicroseconds(), errors)
+        }
+        else
+        {
+            .stage("run", [name], watch.elapsedMicroseconds(), errors)
+        }
+    }
+
+    // Runs one test between the lines that a tool reads to follow the run.
+    private mtd runTest(runner: *ProgramRunner, engine: string, entry: LoweredEntry, passed, refused: *u32)
+    {
+        let place = .placeOfTest(entry.position)
+        let done  = deref passed + deref refused
+        .writer.write(Format.toString("[swag.test] event=start executed=% failed=% name=%\n", done, deref refused, place))
+        let isPassed = .finishes(runner.call(entry.function))
+        if isPassed
+        {
+            deref passed += 1
+        }
+        else
+        {
+            deref refused += 1
+            .writer.write(Format.toString("note: '#test' at % did not pass with the engine '%'\n", place, engine))
+        }
+
+        .writer.write(Format.toString("[swag.test] event=% executed=% failed=% name=%\n", isPassed ? "pass" : "fail", done + 1, deref refused, place))
+    }
+
+    // Writes what is left of the output of a function, and why it stopped if it did not return.
+    private mtd finishes(stop: ProgramStop)->bool
+    {
+        .printed.flush()
+        if not stop.message.length
+        {
+            return true
+        }
+
+        let id    = stop.id.name()
+        let place = placeOfStop(.sources.toSlice(), ref stop)
+        if not place.source
+        {
+            .writer.error(id, stop.message)
+            return false
+        }
+
+        var text: String
+        let file = cast #unconst (*SourceFile, place.source.file)
+        appendError(ref text, .options.directory, file, place.start, place.length, id, stop.message)
+        .writer.errorCount += 1
+        .writer.write(text)
+        return false
+    }
+
+    // Names a test by the file and the line of its `#test`.
+    private mtd placeOfTest(position: u32)->String
+    {
+        let place = placeOf(.sources.toSlice(), position)
+        if not place.source
+        {
+            return "test"
+        }
+
+        let line = (cast #unconst (*SourceFile, place.source.file)).locationOf(place.start).line
+        return Format.toString("%:%", Path.fileName(place.source.file.path), line)
+    }
+
+    private mtd const hasEntry(kind: EntryKind)->bool
+    {
+        for entry in .lowered.entries where entry.kind == kind
+        {
+            return true
+        }
+
+        return false
+    }
+
+    private mtd reportNoMain()
+    {
+        .writer.error("cmd_err_native_main_missing", "native executable needs a '#main' function", "", "add '#main { ... }' to the executable's sources")
+    }
+
+    ////////////////////////////////////////////////////////////////////////////////////////////////
+    // Files
+
+    // Writes the program, runs it as another process and reports what it did.
+    private mtd executeFile(passed, refused: *u32)
+    {
+        let isTest = .options.command == .Test
+        let errors = .writer.errorCount
+        let path   = .build(isTest ? .Test : .Executable)
+        if .writer.errorCount != errors
+        {
+            return
+        }
+
+        var watch: Time.Stopwatch
+        watch.start()
+        let shown = displayPath(.options.directory, path)
+        let given = .runArguments("swag.sandbox")
+        var arguments: Array!{string}
+        for ref argument in given
+        {
+            arguments.add(argument.toString())
+        }
+
+        let info    = Env.StartInfo{fileName: path, arguments: arguments.toSlice(), standardOutput: .Pipe, standardError: .Pipe}
+        let process = catch Env.runProcess(info)
+        {
+            .writer.error("cmd_err_native_artifact_start_failed", Format.toString("cannot start '%': the system refuses it", shown))
+            return
+        }
+
+        .writer.write(process.standardOutput())
+        .writer.write(process.standardError())
+        var count = 0_u32
+        for entry in .lowered.entries where entry.kind == .Test
+        {
+            count += 1
+        }
+
+        if process.exitCode() != 0
+        {
+            .writer.error("cmd_err_native_artifact_failed", Format.toString("generated executable '%' exited with code % (0x%{X08})", shown, process.exitCode(), process.exitCode()))
+            deref refused += isTest ? 1 : 0
+        }
+        else if isTest
+        {
+            deref passed += count
+        }
+
+        .stage("run", ["native"], watch.elapsedMicroseconds(), errors)
+    }
+
+    // Writes a file, and returns its path.
+    private mtd build(artifact: Artifact)->String
+    {
+        const Suffixes        = ["", ".so", ".o", ".test", ""]
+        const WindowsSuffixes = [".exe", ".dll", ".obj", ".test.exe", ".exe"]
+        let isWindows = .options.os == .Windows
+        let errors    = .writer.errorCount
+        var watch: Time.Stopwatch
+        watch.start()
+        if artifact == .Executable and not .hasEntry(.Main)
+        {
+            .reportNoMain()
+            return {}
+        }
+
+        var names: Array!{String}
+        if artifact == .SharedLibrary or artifact == .Object
+        {
+            names = .collectExports()
+        }
+
+        var exports: Array!{FunctionExport}
+        for ref name in names
+        {
+            exports.add(FunctionExport{name.toString()})
+        }
+
+        let file   = String.join(.name, (isWindows ? WindowsSuffixes : Suffixes)[cast(u64, artifact)])
+        var native = NativeOptions{format: isWindows ? .Pe : .Elf, contractFloats: contractsFloats(.options.configuration)}
+        native.libraryName = isWindows and artifact == .SharedLibrary ? file.toString() : ""
+        switch artifact
+        {
+        case .Executable, .Test, .Default: native.output = .Executable
+        case .SharedLibrary: native.output = .SharedLibrary
+        case .Object:        native.output = .Object
+        }
+
+        let choices = ProgramOptions{
+            lowering: .loweringOptions(0),
+            level: levelOf(.options.configuration),
+            exports: exports.toSlice(),
+            hasDebugInfo: .options.configuration == .DevMode,
+            isTest: artifact == .Test,
+            workers: .options.workers,
+            native: native}
+
+        // The tests can have run already with another engine, which changes the program.
+        let functions = countText(.lowered.module.functions.count, "function")
+        let program   = catch (.options.command == .Build
+                               ? finishProgram(ref .lowered, .sources.toSlice(), choices)
+                               : compileProgram(.sources.toSlice(), choices)) as error
+        {
+            let because = (catch cast(Swag.BaseError, error) orelse {}).message orelse "the file cannot be made"
+            .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", because))
+            return {}
+        }
+
+        if program.errorCount
+        {
+            // The sources had no error the first time.
+            for ref source in .sources where source.syntax.diagnostics.hasErrors()
+            {
+                .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", source.syntax.diagnostics.items[0].message))
+                break
+            }
+
+            return {}
+        }
+
+        let path = Path.combine(outputDirectoryOf(.options), file)
+        if not writeProgram(path, program.bytes.toSlice(), artifact != .Object)
+        {
+            .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write '%': the system refuses it", displayPath(.options.directory, path)))
+            return {}
+        }
+
+        .stage("build", [functions.toString(), file.toString()], watch.elapsedMicroseconds(), errors)
+        return path
+    }
+
+    // Lists the functions of the program that its sources declare public.
+    private mtd collectExports()->Array!{String}
+    {
+        var result: #returntype
+        let prefix = .space.length ? String.join(.space, ".") : String{}
+        for ref source in .sources where source.module == .imports.count
+        {
+            let tree = ref source.syntax.tree
+            var isPublic: bool
+            for directive in tree.listOf(tree.root, cast(u32, Slot.File.Globals)) where tree.kindOf(directive) == .CompilerGlobal
+            {
+                isPublic = isPublic or tree.slot(directive, cast(u32, Slot.CompilerGlobal.Mode)) == cast(u32, GlobalMode.Public)
+            }
+
+            .collectExports(ref result, source, tree.listOf(tree.root, cast(u32, Slot.File.Children)), prefix, isPublic)
+        }
+
+        return result
+    }
+
+    private mtd collectExports(result: *Array!{String}, source: *const LoweringSource, nodes: [..] const NodeId, prefix: string, isPublic: bool)
+    {
+        let tree   = ref source.syntax.tree
+        let tokens = ref source.syntax.tokens
+        for node in nodes where node != 0
+        {
+            switch tree.kindOf(node)
+            {
+            case .TopLevelBlock:
+                .collectExports(result, source, tree.listOf(node, cast(u32, Slot.TopLevelBlock.Children)), prefix, isPublic)
+
+            case .NamespaceDecl:
+                var inner = String.from(prefix)
+                for token in tree.listOf(node, cast(u32, Slot.NamespaceDecl.Name))
+                {
+                    inner.appendFormat("%.", source.file.slice(tokens.items[token].start, tokens.lengthOf(token)))
+                }
+
+                .collectExports(result, source, tree.listOf(node, cast(u32, Slot.NamespaceDecl.Children)), inner, isPublic)
+
+            case .AccessModifier:
+                let isMarked = tokens.items[tree.node(node).token].kind == .KwdPublic
+                .collectExports(result, source, [tree.slot(node, cast(u32, Slot.AccessModifier.What))], prefix, isMarked)
+
+            case .AttributeList:
+                .collectExports(result, source, [tree.slot(node, cast(u32, Slot.AttributeList.Body))], prefix, isPublic)
+
+            case .FunctionDecl:
+                if isPublic
+                {
+                    let token = tree.slot(node, cast(u32, Slot.FunctionDecl.Name))
+                    let name  = String.join(prefix, source.file.slice(tokens.items[token].start, tokens.lengthOf(token)))
+                    .addExport(result, name)
+                }
+
+            default:
+                break
+            }
+        }
+    }
+
+    // Adds a function if the program has it: a generic one, or one for another system, has no code.
+    private mtd addExport(result: *Array!{String}, name: string)
+    {
+        for ref function in .lowered.module.functions where function.name == name
+        {
+            result.add(function.name)
+            return
+        }
+    }
+}
+
+// Returns the directory where the tests that this process runs write their files.
+//
+// Outside a sandbox, it is the one that the library picks itself.
+private func sandboxOfTests()->String
+{
+    return Path.combine(Env.getSpecialDirectory(.Temp).toString(), "swag-sandbox", Format.toString("run-%", Env.Process.currentProcessId()).toString())
+}
+
+// Removes the directory of the tests. Returns whether nothing is left.
+private func removeSandbox(path: string)->bool
+{
+    if Directory.exists(path)
+    {
+        discard catch Directory.delete(path, recurse: true)
+    }
+
+    return not Directory.exists(path)
+}
+
+// Returns the directory where the options ask for the files.
+func outputDirectoryOf(options: *const Options)->String
+{
+    return absolutePath(options.directory, options.outputDirectory.length ? options.outputDirectory : ".output")
+}
+
+// Writes the bytes of a program, which the system can start when `isProgram` is set.
+//
+// The file that was there is deleted first: a process that still runs it keeps its own copy.
+func writeProgram(path: string, bytes: [..] const u8, isProgram: bool)->bool
+{
+    let directory = Path.directoryName(path) orelse "."
+    if not Directory.exists(directory)
+    {
+        catch Directory.create(directory, recurse: true)
+        {
+            return false
+        }
+    }
+
+    if File.exists(path)
+    {
+        catch File.delete(path)
+        {
+            return false
+        }
+    }
+
+    catch File.writeAllBytes(path, bytes)
+    {
+        return false
+    }
+
+    #static if #os == Swag.TargetOs.Linux
+    {
+        const ReadAndRun = 0x1ED_u32
+        if isProgram
+        {
+            var name = String.from(path)
+            name.append(0_u8)
+            return chmod(name.storage(), ReadAndRun) == 0
+        }
+    }
+    else
+    {
+        discard isProgram     // Its name tells it
+    }
+
+    return true
+}
+
+// Locates a position of a program in one of its sources.
+struct ProgramPlace
+{
+    source: maybe *const LoweringSource = null
+    start:  u32     // Byte offset in the source
+    length: u32     // Length of the token there
+}
+
+// Returns the source that holds a position, as `lowerSources` numbers them.
+func placeOf(sources: [..] const LoweringSource, position: u32)->ProgramPlace
+{
+    var first = 0_u32
+    for ref source in sources where position != NoValue
+    {
+        let next = first + cast(u32, source.file.count()) + 1
+        if position < next
+        {
+            let start  = position - first
+            let tokens = ref source.syntax.tokens
+            for token, i in tokens.items where token.start == start
+            {
+                return {source, start, tokens.lengthOf(cast(u32, i))}
+            }
+
+            return {source, start, 0}
+        }
+
+        first = next
+    }
+
+    return {}
+}
+
+// Returns the place of what stopped a program: the one that a panic names, or the instruction that ran.
+func placeOfStop(sources: [..] const LoweringSource, stop: *const ProgramStop)->ProgramPlace
+{
+    var first = 0_u32
+    for ref source in sources where not stop.file.isEmpty()
+    {
+        if source.file.path == stop.file
+        {
+            return placeOf(sources, first + (cast #unconst (*SourceFile, source.file)).offsetOf(stop.line, stop.column))
+        }
+
+        first += cast(u32, source.file.count()) + 1
+    }
+
+    return placeOf(sources, stop.position)
+}
+
+// Returns the counts of a line about tests.
+func testText(passed, refused: u32)->String
+{
+    if not passed and not refused
+    {
+        return "0 tests"
+    }
+
+    return refused ? Format.toString("% passed, % did not pass", passed, refused) : Format.toString("% passed", passed)
+}
+
+// Returns the checks of a configuration.
+func safetyOf(configuration: BuildConfiguration, isTest: bool)->SafetyOptions
+{
+    let isChecked = configuration != .Release
+    return {isChecked, isChecked, isChecked, isChecked, isChecked or isTest, isChecked}
+}
+
+// Returns the optimizations of a configuration.
+func levelOf(configuration: BuildConfiguration)->OptimizationLevel => configuration == .DevMode ? .Fast : .Full
+
+// Tells whether the executables and libraries of a configuration can round a product and a sum once.
+//
+// The programs that the driver runs itself never do: they give the results of the interpreter.
+func contractsFloats(configuration: BuildConfiguration)->bool => configuration == .Release

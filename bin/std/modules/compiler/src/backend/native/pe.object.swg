@@ -1,0 +1,310 @@
+#global internal
+#global namespace Pe
+
+using Core
+
+private const FileHeaderSize   = 20_u64
+private const SectionEntrySize = 40_u64
+
+// Tells what a section holds, what the program can do with it, and how it is aligned.
+#[Swag.EnumFlags]
+private enum ObjectFlags: u32
+{
+    Zero       = 0
+    Code       = 0x0000_0020
+    Data       = 0x0000_0040
+    Zeros      = 0x0000_0080
+    Align4     = 0x0030_0000
+    Align16    = 0x0050_0000
+    ManyFields = 0x0100_0000     // The first relocation holds their number
+    Execute    = 0x2000_0000
+    Read       = 0x4000_0000
+    Write      = 0x8000_0000
+}
+
+// Names how the linker writes an address in the bytes of a section, where the addend already is.
+private enum FieldType: u16
+{
+    Address64   = 1
+    ImageOffset = 3     // 32-bit distance from the start of the file
+    Distance    = 4     // 32-bit distance from the end of the field
+}
+
+private struct Field
+{
+    offset: u32
+    symbol: u32
+    type:   FieldType
+}
+
+private struct ObjectSection
+{
+    name:   string = ""
+    flags:  ObjectFlags
+    offset: u64     // Place in the file, or zero when nothing is there
+    size:   u64
+    fields: Array!{Field}
+}
+
+private struct ObjectWriter
+{
+    program:  *const Native.Program
+    bytes:    Array!{u8}
+    sections: Array!{ObjectSection}
+    symbols:  Array!{u8}
+    names:    Array!{u8}     // The long names, after the four bytes of their size
+    count:    u32            // Number of symbols
+}
+
+// Names the symbol of a section, which has the number of the section.
+private const Text      = 0_u32
+private const Constants = 1_u32
+private const Data      = 2_u32
+private const Frames    = 3_u32
+
+// Writes a relocatable object for Windows.
+//
+// Its sections are `.text`, `.rdata` for the constants of the code, one section for the module data, then the
+// descriptions of the frames and the table that finds them. The data is never split, since the code can go from
+// any byte of it to any other.
+func writeObject(program: *const Native.Program)->Array!{u8} fail
+{
+    let module = program.module
+    let code   = ref program.code
+    if module.data.count + code.text.count * 3 + module.relocations.count * 10 > cast(u64, Swag.S32.Max)
+    {
+        fail Swag.SystemError{"the module does not fit in two gigabytes"}
+    }
+
+    var writer = ObjectWriter{program: program}
+    writer.write()
+    return #move writer.bytes
+}
+
+private impl ObjectWriter
+{
+    mtd write()
+    {
+        let program = .program
+        let code    = ref program.code
+        let module  = program.module
+        let table   = program.hasUnwind ? buildUnwind(code) : UnwindTable{}
+        let count   = table.entries.isEmpty() ? 3_u64 : 5
+        .zeros(FileHeaderSize + count * SectionEntrySize)
+
+        .add(".text", .Code | .Execute | .Read | .Align16, code.text.storage(), code.text.count)
+        .add(".rdata", .Data | .Read | .Align16, code.constants.storage(), code.constants.count * 8)
+        let isConstant = module.data.count and program.constantSize == module.data.count
+        if not isConstant and Elf.filledSize(module) == 0
+        {
+            .sections.add(ObjectSection{name: ".bss", flags: .Zeros | .Read | .Write | .Align16, size: module.data.count})
+        }
+        else
+        {
+            .add(isConstant ? ".rdata" : ".data", isConstant ? .Data | .Read | .Align16 : .Data | .Read | .Write | .Align16, module.data.storage(), module.data.count)
+        }
+
+        if count == 5
+        {
+            .add(".xdata", .Data | .Read | .Align4, table.bytes.storage(), table.bytes.count)
+            var entries: Array!{u8}
+            for ref it in table.entries
+            {
+                entries.addLittleEndian(it.start)
+                entries.addLittleEndian(it.end)
+                entries.addLittleEndian(it.info)
+            }
+
+            .add(".pdata", .Data | .Read | .Align4, entries.storage(), entries.count)
+            let fields = ref .sections[.sections.count - 1].fields
+            for i in cast(u32, table.entries.count)
+            {
+                fields.add(Field{i * 12, Text, .ImageOffset})
+                fields.add(Field{i * 12 + 4, Text, .ImageOffset})
+                fields.add(Field{i * 12 + 8, Frames, .ImageOffset})
+            }
+        }
+
+        .names.addLittleEndian(0_u32)
+        let firstImport = .writeSymbols()
+        .writeFields(firstImport)
+        .finish()
+    }
+
+    mtd zeros(count: u64)
+    {
+        Memory.clear(.bytes.emplaceAddress(cast(u32, count)), count)
+    }
+
+    mtd copy(source: *const void, count: u64)
+    {
+        Memory.copy(.bytes.emplaceAddress(cast(u32, count)), source, count)
+    }
+
+    mtd add(name: string, flags: ObjectFlags, source: *const void, count: u64)
+    {
+        .zeros((0 - #wrap .bytes.count) & 15)
+        .sections.add(ObjectSection{name: name, flags: flags, offset: count ? .bytes.count : 0, size: count})
+        .copy(source, count)
+    }
+
+    // Adds a symbol. Section zero is that of another file, and the others count from one.
+    mtd symbol(name: string, value, section: u32, isFunction, isExternal: bool)
+    {
+        const Function = 0x20_u16
+        const External = 2_u8
+        const Static   = 3_u8
+
+        .name(ref .symbols, name, false)
+        .symbols.addLittleEndian(value)
+        .symbols.addLittleEndian(cast(u16, section))
+        .symbols.addLittleEndian(isFunction ? Function : 0_u16)
+        .symbols.add(isExternal ? External : Static)
+        .symbols.add(0_u8)
+        .count += 1
+    }
+
+    // Writes a name on eight bytes, or its place among the long ones.
+    mtd name(bytes: *Array!{u8}, name: string, isSection: bool)
+    {
+        const Size = 8_u64
+
+        let end = bytes.count + Size
+        if name.count <= Size
+        {
+            bytes.add(cast([..] const u8, name))
+            bytes.resize(end)
+            return
+        }
+
+        Swag.assert(not isSection)
+        bytes.addLittleEndian(0_u32)
+        bytes.addLittleEndian(cast(u32, .names.count))
+        .names.add(cast([..] const u8, name))
+        .names.add(0_u8)
+    }
+
+    // Writes the symbols of the program, and returns the number of its first import.
+    mtd writeSymbols()->u32
+    {
+        let program = .program
+        let code    = ref program.code
+        for i in cast(u32, .sections.count)
+        {
+            .symbol(.sections[i].name, 0, i + 1, false, false)
+        }
+
+        var isExported: Array!{bool}
+        isExported.resize(code.functions.count)
+        for ref it in program.exports
+        {
+            isExported[it.function] = true
+            .symbol(it.symbol, code.functions[it.function].start, Text + 1, true, true)
+        }
+
+        for ref range, i in code.functions where program.hasSymbols and not isExported[i]
+        {
+            .symbol(program.module.functions[i].name.toString(), range.start, Text + 1, true, false)
+        }
+
+        if code.trap.size and program.hasSymbols
+        {
+            .symbol("_trap", code.trap.start, Text + 1, true, false)
+        }
+
+        // The name that linkers look for when nothing else is asked.
+        if code.start.size
+        {
+            .symbol("mainCRTStartup", code.start.start, Text + 1, true, true)
+        }
+
+        // The library that the linker reads names the slots of the addresses, not the functions.
+        let first = .count
+        for ref it in program.imports
+        {
+            .symbol(String.join("__imp_", it.symbol).toString(), 0, 0, false, true)
+        }
+
+        return first
+    }
+
+    // Writes the addends in the sections, and lists the fields.
+    mtd writeFields(firstImport: u32)
+    {
+        let bytes = .bytes.storage()
+        let text  = ref .sections[Text]
+        for ref it in .program.code.relocations
+        {
+            var symbol: u32
+            switch it.kind
+            {
+            case .Constants: symbol = Constants
+            case .Data:      symbol = Data
+            case .Import:    symbol = firstImport + it.target
+            case .Image, .Loaded, .Protected, .ProtectedLimit: unreachable
+            }
+
+            Math.writeLittleEndian(bytes + text.offset + it.offset, cast(s32, it.addend + 4))
+            text.fields.add(Field{it.offset, symbol, .Distance})
+        }
+
+        let data = ref .sections[Data]
+        for ref it in .program.module.relocations
+        {
+            let target = it.isFunction ? cast(u64, .program.code.functions[it.target].start) : it.target
+            Math.writeLittleEndian(bytes + data.offset + it.offset, target)
+            data.fields.add(Field{cast(u32, it.offset), it.isFunction ? Text : Data, .Address64})
+        }
+    }
+
+    // Writes the lists of fields and the symbols, then the headers at the start, where their bytes were left.
+    mtd finish()
+    {
+        const MachineX64 = 0x8664_u16
+        const MaxCount   = 0xFFFF_u64
+
+        var headers: Array!{u8}
+        for ref section in .sections
+        {
+            let count  = section.fields.count
+            let isMany = count >= MaxCount
+            .name(ref headers, section.name, true)
+            headers.addLittleEndian(0_u64)
+            headers.addLittleEndian(cast(u32, section.size))
+            headers.addLittleEndian(cast(u32, section.offset))
+            headers.addLittleEndian(count ? cast(u32, .bytes.count) : 0_u32)
+            headers.addLittleEndian(0_u32)
+            headers.addLittleEndian(cast(u16, isMany ? MaxCount : count))
+            headers.addLittleEndian(0_u16)
+            headers.addLittleEndian(cast(u32, isMany ? section.flags | .ManyFields : section.flags))
+            if isMany
+            {
+                .bytes.addLittleEndian(cast(u32, count + 1))
+                .bytes.addLittleEndian(0_u32)
+                .bytes.addLittleEndian(0_u16)
+            }
+
+            for ref it in section.fields
+            {
+                .bytes.addLittleEndian(it.offset)
+                .bytes.addLittleEndian(it.symbol)
+                .bytes.addLittleEndian(cast(u16, it.type))
+            }
+        }
+
+        var start: Array!{u8}
+        start.addLittleEndian(MachineX64)
+        start.addLittleEndian(cast(u16, .sections.count))
+        start.addLittleEndian(0_u32)     // No date: the same program is always the same file
+        start.addLittleEndian(cast(u32, .bytes.count))
+        start.addLittleEndian(.count)
+        start.addLittleEndian(0_u32)
+        Swag.assert(start.count == FileHeaderSize and headers.count == .sections.count * SectionEntrySize)
+        Memory.copy(.bytes.storage(), start.storage(), start.count)
+        Memory.copy(.bytes.storage() + FileHeaderSize, headers.storage(), headers.count)
+
+        .copy(.symbols.storage(), .symbols.count)
+        Math.writeLittleEndian(.names.storage(), cast(u32, .names.count))
+        .copy(.names.storage(), .names.count)
+    }
+}

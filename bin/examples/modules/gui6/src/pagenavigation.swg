@@ -12,13 +12,13 @@ func createPageNavigation(parent: *Wnd, previous, next: func(*Button))->*StackLa
 
     with let backButton = PushButton.create(nav, "Previous", {0, 0, 84, 32}, form: .Flat)
     {
-        .toolTip    = "Previous page (F2)"
+        .setToolTip("Previous page", "F2")
         .sigPressed += previous
     }
 
     with let nextButton = PushButton.create(nav, "Next", {0, 0, 84, 32}, form: .Flat)
     {
-        .toolTip    = "Next page (F1)"
+        .setToolTip("Next page", "F1")
         .sigPressed += next
     }
 

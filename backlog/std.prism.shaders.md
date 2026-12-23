@@ -243,14 +243,3 @@ Correctness and performance work centered on GLSL, including material sampling, 
   version that used shaderc took as long, and an unused constant in the code does not defeat that cache.
 - Next: compare both versions with an empty driver cache, then find the pipelines that cost most.
 - Done when: a first open on a machine that never ran Prism shows the model within a few seconds.
-
-### std.prism.shaders.085 — Compile an unbalanced shader source in devmode
-
-- Evidence: on 2026-12-23 the test at `glsl.malformed.swg:59` stopped in devmode with an integer overflow at
-  `glsl/statements.swg:293`, in `Body.findWritten`. The same test passes in release.
-- Reproduction: `python tools/tool.py batches -bc devmode --module std/prism`.
-- Analysis: a damaged source can close more than it opens. `depth -= #wrap 1` then passes below zero, and
-  the checked `depth += 1` of the next opening token overflows.
-- Impact: a program built in devmode stops on such a source, where the compiler promises a diagnostic.
-- Next: add with `#wrap` too, or refuse the source at the token that closes nothing.
-- Done when: the Prism tests pass in devmode.

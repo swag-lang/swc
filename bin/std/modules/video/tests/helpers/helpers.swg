@@ -268,3 +268,29 @@ func videoPlanesDigest(reader: *Reader, count = 0_u64)->String
 
     return Hash.Md5.toString(digest.finalize())
 }
+
+// Returns the first byte of `tag`, or the byte count when it is absent.
+func mp4FindTag(bytes: [..] const u8, tag: string)->u64
+{
+    if tag.count > bytes.count
+    {
+        return bytes.count
+    }
+
+    for offset in bytes.count - tag.count + 1
+    {
+        var matches = true
+        for index in tag.count where bytes[offset + index] != tag[index]
+        {
+            matches = false
+            break
+        }
+
+        if matches
+        {
+            return offset
+        }
+    }
+
+    return bytes.count
+}

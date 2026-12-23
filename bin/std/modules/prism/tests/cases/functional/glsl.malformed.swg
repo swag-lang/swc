@@ -55,6 +55,15 @@ func requireHandled(text: string)
     }
 }
 
+// A body that closes more than it opens, then opens again, is refused.
+#test
+{
+    for body in ["int x; ) ( x = 1;", "int x; ] [ x = 1;", "} } { int x = 1;"]
+    {
+        Swag.require(glslFailure(Format.toString("#version 450\nvoid main() { % }\n", body), .Compute).count > 0)
+    }
+}
+
 // A source with damaged, removed or doubled bytes compiles or is refused.
 #test
 {
@@ -122,6 +131,7 @@ func nested(nesting: Nesting, count: u32)->String
         {"",      "x = ",                     "1",      "",     ";"},
         {"x = ",  "- ",                       "x",      "",     ";"},
         {"int b", "[1]",                      "",       "",     ";"},
+        {"",      "struct { int m; ",         "",       "} s;", ""},
         {"",      "{ ",                       "x = 2;", " }",   ""},
         {"",      "if (x == 1) ",             "x = 2;", "",     ""},
         {"",      "if (x == 1) x = 2; else ", "x = 3;", "",     ""},
@@ -131,6 +141,36 @@ func nested(nesting: Nesting, count: u32)->String
     {
         discard expect compileGlsl(nested(nesting, 100))
         requireHandled(nested(nesting, 20000))
+    }
+}
+
+// Long chains of structs, each a member of the next, and of functions, each called by the next, compile
+// or are refused in the same way.
+#test
+{
+    func chained(count: u32)->[2] String
+    {
+        var structs:   String = "#version 450\nstruct S0 { int m; };\n"
+        var functions: String = "#version 450\nint f0(int x) { return x; }\n"
+        for level in 1 until count
+        {
+            structs.appendFormat("struct S% { S% m; };\n", level, level - 1)
+            functions.appendFormat("int f%(int x) { return f%(x) + 1; }\n", level, level - 1)
+        }
+
+        structs.appendFormat("S% last;\nvoid main() { S% s = last; }\n", count - 1, count - 1)
+        functions.appendFormat("void main() { int x = f%(1); }\n", count - 1)
+        return [#move structs, #move functions]
+    }
+
+    for text in chained(100)
+    {
+        discard expect compileGlsl(deref text)
+    }
+
+    for text in chained(4000)
+    {
+        requireHandled(deref text)
     }
 }
 

@@ -559,7 +559,11 @@ impl IWnd for SceneSwitcherList
         }
 
         painter.fillRect(0, area.height - 35, area.width, 1, colors.line)
-        painter.drawString(12, area.height - 25, Painter.elideString(text.scene_SwitchHint, detail, area.width - 24, .deviceScale()), detail, colors.faintText)
+        let hints: [3] HintLineItem = [
+            {Input.formatKeyShortcut(.Control, .Tab), text.scene_SwitchNext},
+            {Input.formatKeyShortcut(.CtrlShift, .Tab), text.scene_SwitchPrevious},
+            {"", text.scene_SwitchOpen}]
+        HintLabel.paint(me, painter, {12, area.height - 34, area.width - 24, 34}, hints)
     }
 
     mtd impl onMouseEvent(evt: *MouseEvent)

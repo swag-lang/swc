@@ -1,6 +1,6 @@
 //! Format: DTS Coherent Acoustics Core elementary streams.
-//! Supported: Native `.dts` files containing consecutive 14- or 16-bit big- or little-endian core frames.
-//! Not supported: DTS extension substreams, transport wrappers, and writing.
+//! Supported: Native `.dts` files containing consecutive 14- or 16-bit big- or little-endian core frames, and `.dtshd` files, whose chunks surround the same stream. The extension substreams between the frames are skipped.
+//! Not supported: Streams without a core, transport wrappers, and writing.
 //! Role: This file walks native DTS Core frames and builds the packet index used for streamed decoding.
 //
 #global namespace Dts
@@ -12,11 +12,62 @@ using Core, Core.Errors
 // what the walk peeks at each frame.
 private const HeaderBytes = 18_u64
 
+// Chunks of a `.dtshd` file, whose sizes are eight bytes behind their names.
+private const HeaderChunk     = "DTSHDHDR"
+private const StreamChunk     = "STRMDATA"
+private const ChunkHeaderSize = 16_u64
+
+// Finds the DTS stream of a file: all of it, or the content of one chunk of a `.dtshd` file.
+private func findStream(source: *ByteSource)->{start: u64, end: u64, isCut: bool} fail
+{
+    var offset  = 0_u64
+    var isFirst = true
+    while source.size() - offset >= ChunkHeaderSize
+    {
+        var header: [ChunkHeaderSize] u8
+        try source.seek(offset)
+        try source.readExact(header)
+        let name = cast(string, header[until 8])
+        if isFirst and name != HeaderChunk
+        {
+            return {0, source.size(), false}
+        }
+
+        isFirst = false
+        offset  += ChunkHeaderSize
+        let size      = Math.readBigEndian!{u64}(header, 8)
+        let available = source.size() - offset
+        if name == StreamChunk
+        {
+            return {offset, offset + Math.min(size, available), size > available}
+        }
+
+        if size > available
+        {
+            break
+        }
+
+        offset += size
+    }
+
+    if isFirst
+    {
+        return {0, source.size(), false}
+    }
+
+    fail InvalidFormatError{"DTS-HD file has no stream"}
+}
+
 internal func matchesFileHeader(bytes: [..] const u8)->bool
 {
     if bytes.count < 16
     {
         return false
+    }
+
+    if bytes[until 8] == cast([..] const u8, HeaderChunk)
+    {
+        return true
     }
 
     let info = catch frameInfo(bytes[until Math.min(HeaderBytes, bytes.count)]) { return false }
@@ -26,10 +77,11 @@ internal func matchesFileHeader(bytes: [..] const u8)->bool
 internal func openElementaryStream(path: string)->SoundFile fail
 {
     var source    = try ByteSource.openFile(path)
-    let fileBytes = source.size()
+    let stream    = try findStream(ref source)
+    let fileBytes = stream.end
 
     var packets:        Array!{SoundPacket}
-    var byteOffset   = 0_u64
+    var byteOffset   = stream.start
     var totalFrames  = 0_u64
     var sampleRate   = 0_u32
     var channelCount = 0_u32
@@ -39,7 +91,7 @@ internal func openElementaryStream(path: string)->SoundFile fail
     var previousHeader: [HeaderBytes] u8
     var previousSize:   u64
     var info:           FrameInfo
-    var incomplete:     bool
+    var incomplete   = stream.isCut
 
     for
     {
@@ -65,6 +117,31 @@ internal func openElementaryStream(path: string)->SoundFile fail
 
         let headerOffset = byteOffset - windowStart
         let header       = window[headerOffset until headerOffset + headerSize]
+
+        if Math.readBigEndian!{u32}(header, 0) == ExtensionSubstreamSync
+        {
+            if not packets.count
+            {
+                fail UnsupportedFormatError{"DTS-HD sound without a core is not supported"}
+            }
+
+            let extensionBytes = extensionSubstreamBytes(header)
+            if extensionBytes > fileBytes - byteOffset
+            {
+                incomplete = true
+                break
+            }
+
+            byteOffset += extensionBytes
+            continue
+        }
+
+        // The last chunk size of a file can count the bytes that align the stream.
+        if byteOffset and packets.count and stream.start and not Math.readBigEndian!{u32}(header, 0)
+        {
+            byteOffset = fileBytes
+            break
+        }
 
         // Repeated core headers carry the same decoded dimensions and packet size.
         // Own the previous bytes so a window refill cannot invalidate the comparison.

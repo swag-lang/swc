@@ -808,11 +808,21 @@ impl Panel
         return Format.toString(texts().ui_CuePosition, .currentCue + 1, .track!.cueCount())
     }
 
+    // Teaches the keys that select and copy cues in the tooltip of the sheet.
+    private mtd teachSelection()
+    {
+        let words = texts()
+        .sheet.setToolTip(words.ui_SelectCuesHint)
+        .sheet.addToolTipHint("Shift", words.hint_ShiftClick)
+        .sheet.addToolTipHint("Shift ↑, Shift ↓", words.hint_ExtendRange)
+        .sheet.addToolTipHint(Input.formatKeyShortcut(.CtrlShift, .C), words.hint_CopyRange)
+    }
+
     mtd retranslate()
     {
         .timeButton.toolTip = texts().ui_GoToTime
         .rhythm.toolTip     = texts().ui_OverlapMarkerHint
-        .sheet.toolTip      = texts().ui_SelectCuesHint
+        .teachSelection()
         .refreshReadings()
         .sheet.invalidate()
     }
@@ -1659,8 +1669,9 @@ impl Panel
             .backgroundStyle = .Transparent
             .focusPolicy     = .Tab
             .wndFlags        |= WndFlags.NoFocusRing
-            .toolTip         = texts().ui_SelectCuesHint
         }
+
+        result.teachSelection()
 
         let info = host.createInfoGroup(160)
         with result.timeButton = IconButton.createQuiet(info, "scope.subtitle.time", menu: false)

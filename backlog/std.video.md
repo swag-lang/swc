@@ -419,12 +419,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 
-- Evidence: `mp4.swg` offers AAC-LC, AC-3 and MPEG audio only. The audio module also decodes Opus, FLAC,
-  E-AC-3, DTS core, Vorbis, ALAC, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
+- Evidence: `mp4.swg` offers AAC-LC, AC-3, ALAC and MPEG audio only. The audio module also decodes Opus, FLAC,
+  E-AC-3, DTS core, Vorbis, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
   and `SoundFile.openPcmPacketStream` takes all the fixed-width ones. PCM tables have one entry per
   sample frame, and the 1,048,576-entry limit refuses them. QuickTime version 2 entries are refused.
-- Next: replace the `isAac`, `isAc3` and `isMpegAudio` flags of `Track` by one encoding, and move sound
-  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `alac`, `.mp3`, `ms` tags and
+- Next: replace the `isAac`, `isAc3`, `isAlac` and `isMpegAudio` flags of `Track` by one encoding, and move sound
+  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `.mp3`, `ms` tags and
   esds types 0xA9 and 0xDD. Index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`,
   `alaw`, `ipcm`, `fpcm`, with `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when
   the only `stts` duration is one. Split an E-AC-3 sample into its frames. Cut PCM chunks at the edit

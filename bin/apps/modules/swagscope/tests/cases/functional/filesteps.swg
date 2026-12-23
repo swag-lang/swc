@@ -77,7 +77,7 @@ func selectedPath(explorer: *Explorer)->string
     Swag.require(nodes[1].name == "Previous File" and nodes[1].state.has(.Unavailable))
     Swag.require(nodes[2].name == "Next File" and nodes[2].actions.has(.Invoke))
     Swag.require(steps.previous.flags.has(.IconOnly) and steps.next.flags.has(.IconOnly))
-    Swag.require(Utf8.contains(steps.next.toolTip, "F8"))
+    Swag.require(steps.next.toolTipShortcut == "F8")
 
     host.keyPress(.Tab)
     Swag.require(window.focusedWindow() != steps.previous)

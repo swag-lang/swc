@@ -405,7 +405,7 @@ impl Panel
                            {
                                view.sendCommandEvent(FilmCommands.Chapter, [Format.toString("--chapter=%", index + 1).toString()])
                            },
-                           shortcut: Viewer.timeText(chapter.startSeconds))
+                           reading: Viewer.timeText(chapter.startSeconds))
         }
     }
 

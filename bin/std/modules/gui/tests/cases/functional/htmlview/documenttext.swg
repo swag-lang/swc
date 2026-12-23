@@ -130,20 +130,14 @@ using Core, Pixel
     Swag.require(not view.followLink("absent.html") and Path.equals(view.sourceFileName(), first))
 
     Swag.require(view.followLink("%C3%A9t%C3%A9%201.html#caf%C3%A9"))
-    for 1000 where view.isLoading()
-    {
-        view.streamStep()
-    }
+    completeHtmlDocument(ref host, view)
 
     Swag.require(Path.equals(view.sourceFileName(), named) and view.scroll.scrollPosition().y > 1000)
     let place  = view.readingPosition()
     let scroll = view.scroll.scrollPosition().y
     Swag.require(view.followLink("guide/") and Path.equals(view.sourceFileName(), index))
     view.openFile(named, place)
-    for 1000 where view.isLoading()
-    {
-        view.streamStep()
-    }
+    completeHtmlDocument(ref host, view)
 
     Swag.require(Math.abs(view.scroll.scrollPosition().y - scroll) < 1)
 }

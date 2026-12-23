@@ -102,3 +102,9 @@ func longFile(marker: string, dataSize: u64, shortDataSize: u32, samples: [..] c
         requireError(try SoundFile.load(path), InvalidFormatError)
     }
 }
+
+// A recording grows into an RF64 file at the first flush that needs 64-bit sizes.
+#test
+{
+    requireRf64Growth(silenceBytes: 4_096, shortSizeLimit: 4_300)
+}

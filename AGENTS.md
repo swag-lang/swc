@@ -130,6 +130,11 @@ When adding, migrating, renaming, styling, packaging, or testing an official app
 uses a two-word `Swag Name` display identity and a lowercase technical stem, a specific generated icon, the Silence window
 (nothing on screen but the work), and the application-workspace validation flow.
 
+Every keyboard shortcut an interface shows is drawn as key caps, one cap per key, by
+`Gui.paintKeyCaps` or by a control that calls it. Never write a shortcut as text: not in
+parentheses after a name, not in a tooltip string, not inside a sentence. Follow
+[the charter](docs/design/silence/README.md) for the field that carries it in each control.
+
 When adding a feature, include the named `Core.Commands` operations needed to drive or
 inspect it from a tool. Follow the [command contract](.agents/skills/design-swag-bin-modules/SKILL.md#design-commands-with-the-feature)
 for canonical names, target ownership, typed arguments, and validation.

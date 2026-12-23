@@ -242,3 +242,14 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   closures.
 - Done when: the program is an error at `n`, for a `var`, a `let` and a parameter, and a constant of the
   outer function is still accepted.
+
+### compiler.frontend.035 — Refuse to write a field in a `const` method
+
+- Evidence: `struct S { x: s32 }` with `mtd const set() { .x = 5 }` compiles. A call on `let s = S{1}` writes in
+  constant storage, and the executable stops on an access violation (exit code 139). The reference
+  (`006_002_impl.swg`) says that `mtd const` has a read-only receiver.
+- Evidence: `native/specops/operator_cast.swg` counts its calls in a field from a `const` method, so it
+  depends on the defect.
+- Next: treat the receiver of a `const` method as read-only storage for assignments, `ref` and calls of
+  methods that are not `const`, then correct the sources that this rejects.
+- Done when: the method above is an error at the assignment, and `core` and the unit tests compile.

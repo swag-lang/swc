@@ -132,6 +132,24 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
     if operator == .KwdNot
     {
         let value = evaluateValue(body, operand)
+        let told  = value.isError() ? value : applySpecialUnary(body, operator, value, node)
+        if told.kind != .Nothing
+        {
+            return told
+        }
+
+        let kind   = body.kindOf(value.type)
+        let isTest = kind != .Array and
+                     kind != .Record and
+                     kind != .Struct and
+                     (kind != .Enum or program.types.enumOf(value.type).isFlags)
+        if value.isValue() and
+           not isTest and
+           (kind != .Struct or findCast(program, value, Native.Bool, {}) == NoValue)
+        {
+            return body.reject(.SemaErrUnaryOperandType, node, {"tok", "not"}, {"type", program.typeName(value.type)})
+        }
+
         let truth = conditionOf(body, value, operand)
         body.locate(node)
         return truth.isError() ? truth : invert(body, truth)
@@ -147,6 +165,12 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
     if value.isError()
     {
         return value
+    }
+
+    let told = operator == .KwdDeref ? Operand.nothing() : applySpecialUnary(body, operator, value, node)
+    if told.kind != .Nothing
+    {
+        return told
     }
 
     let type = value.type
@@ -415,6 +439,15 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
     if left.isError() or right.isError()
     {
         return Operand.error()
+    }
+
+    if modifiers == 0
+    {
+        let told = applySpecialBinary(body, operator, left, right, node, leftNode, rightNode)
+        if told.kind != .Nothing
+        {
+            return told
+        }
     }
 
     // A strict alias keeps its type through an operation on what it stands for.
@@ -1007,6 +1040,12 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
         return rejectNonValue(body, right, rightNode)
     }
 
+    let told = compareSpecial(body, operator, left, right, node, leftNode, rightNode)
+    if told.kind != .Nothing
+    {
+        return told
+    }
+
     let leftKind  = body.kindOf(left.type)
     let rightKind = body.kindOf(right.type)
     if leftKind == .Null or rightKind == .Null
@@ -1326,7 +1365,7 @@ private func isComparable(body: *Body, type: TypeId, met: *Array!{TypeId})->bool
         }
 
         // A struct can hold a slice of itself.
-        if met.contains(type)
+        if met.contains(type) or equalsOf(body.program, type) != NoValue
         {
             return true
         }
@@ -1428,6 +1467,11 @@ private func compareData(body: *Body, left, right: Operand)->Operand
         return Operand.boolean(true)
 
     case .Struct, .Record:
+        if left.type == right.type and equalsOf(program, left.type) != NoValue
+        {
+            return Operand.error()
+        }
+
         let layout = deref program.types.structOf(left.type)
         for i in layout.fieldCount
         {
@@ -1491,8 +1535,14 @@ private func equalValues(body: *Body, left, right: Operand)->IrValue
         return equalElements(body, record.element, body.addressOf(left), body.addressOf(right), count)
 
     case .Struct, .Record:
-        let a      = body.placeOf(left)
-        let b      = body.placeOf(right)
+        let a    = body.placeOf(left)
+        let b    = body.placeOf(right)
+        let hook = left.type == right.type ? equalsOf(program, left.type) : NoValue
+        if hook != NoValue
+        {
+            return body.scalar(emitCall(body, .Call, targetOf(program, hook), [a, b], Native.Bool, {}, 0))
+        }
+
         let layout = deref program.types.structOf(left.type)
         var result = builder.constant(.I8, 1)
         for i in layout.fieldCount
@@ -1608,6 +1658,11 @@ func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
         var stored = value
         stored.type = isFlags ? body.typeOf(value.type).element : value.type
         return kind == .FloatLiteral ? Operand.boolean(value.toFloat() != 0) : testNonZero(body, stored)
+    }
+
+    if kind == .Struct and findCast(program, value, Native.Bool, {}) != NoValue
+    {
+        return convert(body, value, Native.Bool, node)
     }
 
     return body.reject(.SemaErrCannotCast, node, {"type", name}, {"requested-type", "bool"})

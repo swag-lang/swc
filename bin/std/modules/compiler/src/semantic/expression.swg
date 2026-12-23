@@ -25,6 +25,15 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
         return Operand.error()
     }
 
+    if expected != 0 and program.types.storageKind(expected) == .Struct
+    {
+        let made = literalStruct(body, expected, node)
+        if made.kind != .Nothing
+        {
+            return made
+        }
+    }
+
     switch tree.kindOf(node)
     {
     case .Invalid:
@@ -1267,13 +1276,13 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     var position = index
     if record.kind == .Array and record.index != 0
     {
-        if index.type != record.index
+        if program.types.plainOf(index.type) != record.index
         {
             let wanted = program.typeName(record.index)
             return body.reject(.SemaErrIndexEnumMismatch, indexNode, {"requested-type", wanted}, {"type", program.typeName(index.type)})
         }
 
-        position.type = body.typeOf(index.type).element
+        position.type = body.typeOf(record.index).element
     }
 
     let offset = indexValue(body, position, indexNode)
@@ -1771,7 +1780,7 @@ func invert(body: *Body, value: Operand)->Operand
 //
 // Either arm is copied there when its type can be, so that the result does not depend on which one
 // builds its value. The arm then ends its own. A choice inside another one already holds a copy, and
-// `#move` in one arm asks for the values themselves.
+// `#move` in one arm, or an arm that is converted, asks for the values themselves.
 private func giveArm(body: *Body, target, value: Operand, node: NodeId, isTaken: bool)
 {
     let flags = lifetimeOf(body.program, target.type)
@@ -1888,7 +1897,8 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
         return rejectArms(body, left, right, node)
     }
 
-    let isTaken = (left.flags | right.flags) & .Moved != .Zero
+    let isMoved = (left.flags | right.flags) & .Moved != .Zero
+    let isTaken = isMoved or left.type != type or right.type != type
     let result  = types.kindOf(type) == .Invalid ? Operand.error() : body.isAggregate(type) ? body.addStorage(type) : newRegister(body, type)
     let slot    = cast(u32, builder.target.slots.count)
     giveArm(body, result, convert(body, right, type, elseNode, joinRole(body, type)), elseNode, isTaken)

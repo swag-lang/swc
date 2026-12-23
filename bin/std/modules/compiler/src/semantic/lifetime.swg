@@ -475,7 +475,7 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
 
         // What `#relocate` names is forgotten, unless its block still ends it.
         let isEnded = value.local != 0 and body.locals[value.local - 1].isOwner
-        return value.flags & .Relocated and not isEnded or resetSource(body, source, node)
+        return value.flags & .Relocated and not isEnded or consume(body, source, node) or resetSource(body, source, node)
     }
 
     if flags & .Unique
@@ -663,7 +663,7 @@ func evaluateWith(body: *Body, node: NodeId, expected: TypeId, modifiers: u16)->
 // Returns whether a unary expression is `#move`, or `#fwd` in the form of a function that moves.
 //
 // The parser leaves nothing for `#fwd` in the other form.
-private func isMoveWord(body: *Body, node: NodeId)->bool
+func isMoveWord(body: *Body, node: NodeId)->bool
 {
     let word = body.operatorOf(node)
     return word == .ModifierMove or word == .ModifierFwd
@@ -744,7 +744,9 @@ func ownLocal(body: *Body)
         return
     }
 
-    local.isOwner = true
+    local.isOwner  = true
+    local.unit     = body.unit
+    local.siblings = body.statements
     if flags & .Drop
     {
         // What its end does is a use.
@@ -899,7 +901,15 @@ func replace(body: *Body, target, value: Operand, node: NodeId, isDropped: bool)
             emitHook(body, .Drop, target)
         }
 
-        return give(body, target, value, node)
+        if value.kind != .Data
+        {
+            return give(body, target, value, node)
+        }
+
+        // A constant is built aside, then takes the place of the other value.
+        body.store(target, value)
+        emitHook(body, value.flags & .Constant and not (flags & .Unique) ? .PostCopy : .PostMove, target)
+        return true
     }
 
     if flags & .Unique and not (value.flags & .Moved)

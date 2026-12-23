@@ -663,3 +663,733 @@
         """5:14 sema_err_type_not_visitable: type 'V' cannot be iterated with 'for'; [help] use an iterable type, or define 'opVisit' for this type"""
     expectMessages(source, expected)
 }
+
+#test
+{
+    let source =
+        """struct V { x, y: s32 }
+           impl V {
+               mtd const opBinary!{op: Swag.Operator}(o: V)->V
+               {
+                   #static if op == .Add {
+                       return {.x + o.x, .y + o.y}
+                   } else {
+                       return {.x - o.x, .y - o.y}
+                   }
+               }
+               mtd const opBinary!{op: Swag.Operator}(k: s32)->V => {.x * k, .y * k}
+           }
+           #main {
+               let a = V{1, 2}
+               let b = V{10, 20}
+               let c = a + b
+               Swag.print(c.x, " ", c.y, "\\n")
+               let d = b - a - a
+               Swag.print(d.x, " ", d.y, "\\n")
+               let e = a * 5
+               Swag.print(e.x, " ", e.y, "\\n")
+               let p = ref a
+               let q = ref b
+               let f = p + q
+               Swag.print(f.x, " ", f.y, "\\n")
+           }"""
+    expectOutput(source, "11 22\n8 16\n5 10\n11 22\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd const opBinaryRight!{op: Swag.Operator}(k: s32)->V => {k * 100 + .x}
+           }
+           #main {
+               let v = V{7}
+               let w = 3 - v
+               Swag.print(w.x, "\\n")
+           }"""
+    expectOutput(source, "307\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               #[Swag.Commutative]
+               mtd const opBinary!{op: Swag.Operator}(k: s32)->V => {.x * k}
+           }
+           #main {
+               let v = V{7}
+               let w = 3 * v
+               Swag.print(w.x, " ", (v * 4).x, "\\n")
+           }"""
+    expectOutput(source, "21 28\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd const opBinary!{op: Swag.Operator}(k: s32)->V => {.x * k}
+           }
+           #main {
+               let v = V{7}
+               let w = 3 * v
+               Swag.print(w.x, "\\n")
+           }"""
+    let expected =
+        """7:15 sema_err_binary_operand_type: binary operator '*' cannot be applied to types 'integer' and 'V'
+           7:17 sema_note_operand_has_type: operand has type 'V'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd const opUnary!{op: Swag.Operator}()->V
+               {
+                   #static if op == .Neg {
+                       return {-.x}
+                   }
+                   #static if op == .BitNot {
+                       return {~.x}
+                   }
+                   #static if op == .Not {
+                       return {.x + 1000}
+                   }
+                   return {.x}
+               }
+           }
+           #main {
+               let v = V{7}
+               Swag.print((-v).x, " ", (~v).x, " ", (not v).x, " ", (+v).x, "\\n")
+           }"""
+    expectOutput(source, "-7 -8 1007 7\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd opAssign!{op: Swag.Operator}(k: s32)
+               {
+                   #static if op == .AddAssign {
+                       .x += k
+                   } else {
+                       .x = .x * 10 + k
+                   }
+               }
+           }
+           #main {
+               var v = V{7}
+               v += 3
+               Swag.print(v.x, "\\n")
+               v -= 4
+               Swag.print(v.x, "\\n")
+               let p = ref v
+               (deref p) += 1
+               Swag.print(v.x, "\\n")
+           }"""
+    expectOutput(source, "10\n104\n105\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd const opBinary!{op: Swag.Operator}(o: V)->V => {.x + o.x}
+           }
+           #main {
+               var v = V{7}
+               v += V{5}
+               Swag.print(v.x, "\\n")
+           }"""
+    let expected =
+        """7:7 sema_err_binary_operand_type: binary operator '+=' cannot be applied to types 'V' and 'V'
+           7:5 sema_note_operand_has_type: operand has type 'V'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { x, y: s32 }
+           impl V {
+               mtd const opEquals(o: V)->bool => .x == o.x
+               mtd const opEquals(k: s32)->bool => .x == k
+           }
+           #main {
+               let a = V{1, 2}
+               let b = V{1, 3}
+               Swag.print(a == b, " ", a != b, " ", a == 1, " ", a == 2, " ", 1 == a, " ", 2 != a, "\\n")
+           }"""
+    expectOutput(source, "true false true false true true\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd const opCompare(o: V)->s32 => .x <=> o.x
+               mtd const opCompare(k: s32)->s32 => .x <=> k
+           }
+           #main {
+               let a = V{1}
+               let b = V{2}
+               Swag.print(a < b, a <= b, a > b, a >= b, " ", a <=> b, " ", b <=> a, "\\n")
+               Swag.print(a < 1, a <= 1, a > 0, " ", 5 < a, 0 < a, 1 <= a, " ", 5 <=> a, "\\n")
+           }"""
+    expectOutput(source, "truetruefalsefalse -1 1\nfalsetruetrue falsetruetrue 1\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x, y: s32 }
+           impl V { mtd const opEquals(o: V)->bool => .x == o.x }
+           struct W { v: V, k: s32 }
+           #main {
+               let a = W{{1, 2}, 5}
+               let b = W{{1, 3}, 5}
+               Swag.print(a == b, "\\n")
+               let u: [2] V = [{1, 2}, {3, 4}]
+               let w: [2] V = [{1, 5}, {3, 6}]
+               Swag.print(u == w, "\\n")
+           }"""
+    expectOutput(source, "true\ntrue\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd opSet(k: s32) { .x = k * 2 }
+               mtd opSet(b: bool) { .x = b ? 100 : 200 }
+           }
+           #main {
+               var a: V = 5
+               Swag.print(a.x, " ")
+               a = 6
+               Swag.print(a.x, " ")
+               a = true
+               Swag.print(a.x, " ")
+               let c = cast(V, 9)
+               Swag.print(c.x, "\\n")
+           }"""
+    expectOutput(source, "10 12 100 18\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               #[Swag.Implicit]
+               mtd opSet(k: s32) { .x = k * 2 }
+           }
+           func f(v: V)->s32 => v.x
+           func g()->V => 4
+           #main {
+               Swag.print(f(5), " ", g().x, "\\n")
+           }"""
+    expectOutput(source, "10 8\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32, y: s32 }
+           impl V {
+               mtd opSet(k: s32) { .x = k * 2 }
+           }
+           func f(v: V)->s32 => v.x
+           #main {
+               Swag.print(f(5), "\\n")
+           }"""
+    let expected =
+        """7:18 sema_err_cannot_cast: argument 1 for call to 'f' has type 'integer', but parameter 'v' needs 'V'
+           7:18 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd opSet(k: s32) { .x = k * 2 }
+               mtd opDrop() { Swag.print("~", .x, " ") }
+           }
+           #main {
+               var a: V = 5
+               a = 6
+               discard cast(V, 7)
+               Swag.print("|")
+           }"""
+    expectOutput(source, "~14 |~12 ")
+}
+
+#test
+{
+    let source =
+        """struct V { n: u64 }
+           impl V {
+               mtd opSet(s: string) { .n = s.count }
+           }
+           struct H { w: V }
+           #main {
+               let a: V = "hello"
+               let h = H{w: "ab"}
+               let t: [2] V = ["a", "bcd"]
+               Swag.print(a.n, " ", h.w.n, " ", t[0].n, t[1].n, "\\n")
+           }"""
+    expectOutput(source, "5 2 13\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd const opCast()->s32 => .x
+               #[Swag.Implicit]
+               mtd const opCast()->string => "text"
+           }
+           func f(s: string)->u64 => s.count
+           #main {
+               let v = V{7}
+               Swag.print(cast(s32, v), " ", cast(string, v), " ", f(v), "\\n")
+               let s: string = v
+               Swag.print(s, "\\n")
+           }"""
+    expectOutput(source, "7 text 4\ntext\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd const opCast()->bool => .x != 0
+           }
+           #main {
+               let v = V{7}
+               let b: bool = v
+               Swag.print(b, "\\n")
+           }"""
+    let expected =
+        """7:19 sema_err_cannot_cast: 'b' needs 'bool', but its initial value has type 'V'
+           7:19 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               #[Swag.Implicit]
+               mtd const opCast()->bool => .x != 0
+           }
+           #main {
+               let v = V{7}
+               let w = V{0}
+               if v { Swag.print("yes ") }
+               if not w { Swag.print("no ") }
+               Swag.print(v and w, " ", v or w, "\\n")
+           }"""
+    expectOutput(source, "yes no false true\n")
+}
+
+#test
+{
+    let source =
+        """struct D { ms: s64 }
+           impl D {
+               mtd opSetLiteral!{suffix: string}(value: s64)
+               {
+                   #static if suffix == "s" {
+                       .ms = value * 1000
+                   } else {
+                       .ms = value
+                   }
+               }
+           }
+           #main {
+               let a: D = 5_s
+               let b: D = 7_ms
+               var c: D
+               c = -2_s
+               Swag.print(a.ms, " ", b.ms, " ", c.ms, "\\n")
+           }"""
+    expectOutput(source, "5000 7 -2000\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           #main {
+               let a = V{1}
+               let b = a + a
+               Swag.print(b.x, "\\n")
+           }"""
+    let expected =
+        """4:15 sema_err_binary_operand_type: binary operator '+' cannot be applied to types 'V' and 'V'
+           4:13 sema_note_operand_has_type: operand has type 'V'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd const opBinary!{op: Swag.Operator}(o: V)->V => {.x + o.x}
+           }
+           #main {
+               let a = V{1}
+               let b = a + "x"
+               Swag.print(b.x, "\\n")
+           }"""
+    let expected =
+        """7:17 sema_err_cannot_cast: argument 1 for call to 'opBinary' has type 'string', but parameter 'o' needs 'V'
+           3:44 sema_note_parameter_declared_here: parameter 'o' of 'opBinary' is declared here"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd const opBinary!{op: Swag.Operator}(o: V)->V where op == .Add => {.x + o.x}
+           }
+           #main {
+               let a = V{1}
+               Swag.print((a + a).x, "\\n")
+               let b = a - a
+               Swag.print(b.x, "\\n")
+           }"""
+    let expected =
+        """8:13 sema_err_function_where_failed: cannot use function 'opBinary' because its 'where' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint
+           8:13 sema_note_generic_instantiated_with: generic arguments: op = 1
+           3:53 sema_note_generic_where_declared_here: the constraint 'where op == .Add' is declared here"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V!{T} { x: T }
+           impl V {
+               mtd const opBinary!{op: Swag.Operator}(o: V)->V => {.x + o.x}
+               mtd const opEquals(o: V)->bool => .x == o.x
+               mtd opSet(k: T) { .x = k }
+           }
+           #main {
+               let a = V!{s32}{1}
+               let b = V!{f64}{1.5}
+               var c: V!{s32} = 40
+               Swag.print((a + a).x, " ", (b + b).x, " ", a == a, " ", (c + a).x, "\\n")
+           }"""
+    expectOutput(source, "2 3.0 true 41\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd const opBinary!{op: Swag.Operator}(o: V)->V => {.x + o.x}
+               mtd opDrop() { Swag.print("~", .x, " ") }
+           }
+           #main {
+               let a = V{1}
+               let b = V{10}
+               let c = a + b + b
+               Swag.print("|", c.x, " ")
+           }"""
+    expectOutput(source, "~11 |21 ~21 ~10 ~1 ")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V { mtd opSet(k: s32) { .x = k } }
+           #main {
+               var v: V
+               v = "abc"
+           }"""
+    let expected =
+        """5:9 sema_err_cannot_cast: argument 1 for call to 'opSet' has type 'string', but parameter 'k' needs 's32'
+           2:20 sema_note_parameter_declared_here: parameter 'k' of 'opSet' is declared here"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           #main {
+               let a = V{1}
+               Swag.print(a < a, "\\n")
+           }"""
+    let expected =
+        """4:18 sema_err_compare_operand_type: cannot compare 'V' with 'V' using '<'
+           4:16 sema_note_operand_has_type: operand has type 'V'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           #main {
+               let a: V = 5_zz
+               discard a
+           }"""
+    let expected =
+        """3:18 sema_err_unknown_symbol: unknown name 'zz'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { n: u64 }
+           impl V {
+               #[Swag.Implicit]
+               mtd opSet(s: string) { .n = s.count }
+           }
+           #main {
+               let t: [2] V = ["a", "bcd"]
+               let s: [..] const V = ["ab", "cde", "f"]
+               Swag.print(t[0].n, t[1].n, s[0].n, s[1].n, s[2].n, "\\n")
+           }"""
+    expectOutput(source, "13231\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x, n: s32 }
+           impl V {
+               #[Swag.Implicit]
+               mtd opSet(k: s32) { .x = k; .n += 1 }
+               #[Swag.Implicit]
+               mtd const opCast()->s32 => .x + 100
+           }
+           #main {
+               var a = V{1, 0}
+               let b = V{2, 0}
+               a = b
+               Swag.print(a.x, " ", a.n, "\\n")
+           }"""
+    expectOutput(source, "102 1\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x, n: s32 }
+           impl V { mtd opSet(k: s32) { .x = k; .n += 1 } }
+           #main {
+               var a = V{1, 0}
+               let b = V{2, 5}
+               a = b
+               Swag.print(a.x, " ", a.n, "\\n")
+           }"""
+    expectOutput(source, "2 5\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V { mtd opSet(k: s32) { .x += k } }
+           #main {
+               var a, b: V
+               a, b = 5
+               a, b = 6
+               Swag.print(a.x, " ", b.x, "\\n")
+           }"""
+    expectOutput(source, "11 11\n")
+}
+
+#test
+{
+    let source =
+        """struct A { x: s32 }
+           struct B { x: s32 }
+           impl A { mtd const opBinary!{op: Swag.Operator}(o: B)->A => {.x * 10 + o.x} }
+           impl B { mtd const opBinaryRight!{op: Swag.Operator}(o: A)->B => {.x * 100 + o.x} }
+           #main {
+               let a = A{1}
+               let b = B{2}
+               Swag.print((a + b).x, "\\n")
+           }"""
+    let expected =
+        """8:17 sema_err_ambiguous_symbol: ambiguous function name 'opBinary'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V { mtd const opCast()->s32 => .x }
+           #main {
+               let v = V{1}
+               let f = cast(f32, v)
+               let s = cast(string, v)
+           }"""
+    let expected =
+        """5:13 sema_err_cannot_cast: cannot cast from 'V' to 'f32'
+           6:13 sema_err_cannot_cast: cannot cast from 'V' to 'string'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V { mtd const opBinary!{op: Swag.Operator}(o: V)->V fail { return {.x + o.x} } }
+           #main { }"""
+    expectOutput(source, "")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V {
+               mtd const opBinary!{op: Swag.Operator}(k: s32)->V where op == .Shl or op == .Shr
+               {
+                   #static if op == .Shl {
+                       return {.x << cast(u32, k)}
+                   } else {
+                       return {.x >> cast(u32, k)}
+                   }
+               }
+           }
+           #main {
+               let v = V{8}
+               Swag.print((v << 2).x, " ", (v >> 1).x, "\\n")
+           }"""
+    expectOutput(source, "32 4\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V { mtd opSet(k: s32) { .x = k } }
+           #main {
+               var v: V
+               let p = ref v
+               (deref p) = 6
+               Swag.print(v.x, "\\n")
+           }"""
+    expectOutput(source, "6\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x, y: s32 = 9 }
+           impl V { mtd opSet(k: s32) { .x = k } }
+           #main {
+               let v: V = 4
+               Swag.print(v.x, v.y, "\\n")
+           }"""
+    expectOutput(source, "49\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V { #[Swag.Implicit]
+            mtd opSet(k: s32) { .x = k * 2 } }
+           #main {
+               var f = true
+               let w = V{7}
+               let v: V = f ? 4 : 5
+               let u: V = f ? w : 5
+               Swag.print(v.x, u.x, "\\n")
+           }"""
+    expectOutput(source, "87\n")
+}
+
+#test
+{
+    let source =
+        """struct V { x: s32 }
+           impl V { mtd const opEquals(k: s32)->bool => .x == k }
+           #main {
+               let v = V{7}
+               switch v
+               {
+               case 7: Swag.print("seven\\n")
+               default: Swag.print("no\\n")
+               }
+           }"""
+    let expected =
+        """5:12 sema_err_switch_invalid_type: cannot switch on values of type 'V'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct V { x: string }
+           impl V { mtd const opEquals(k: string)->bool => .x == k }
+           #main {
+               let v = V{"ab"}
+               Swag.print(v == "ab", " ", "ab" == v, " ", v != "c", "\\n")
+           }"""
+    expectOutput(source, "true true true\n")
+}
+
+#test
+{
+    let source =
+        """struct B { x: s32 }
+           impl B { mtd const opEquals(k: s32)->bool => .x == k
+            mtd const opBinary!{op: Swag.Operator}(k: s32)->B => {.x + k} }
+           struct D {
+               using b: B
+               z: s32
+           }
+           #main {
+               let d = D{{7}, 1}
+               Swag.print(d == 7, "\\n")
+           }"""
+    expectOutput(source, "true\n")
+}
+
+#test
+{
+    let source =
+        """struct B { x: s32 }
+           impl B { mtd const opBinary!{op: Swag.Operator}(k: s32)->B => {.x + k} }
+           struct D {
+               using b: B
+               z: s32
+           }
+           #main {
+               let d = D{{7}, 1}
+               Swag.print((d + 7).x, "\\n")
+           }"""
+    expectOutput(source, "14\n")
+}

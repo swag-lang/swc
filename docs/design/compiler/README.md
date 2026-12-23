@@ -216,6 +216,14 @@ The semantic layer differs on purpose in these cases:
 - A method that changes its receiver is refused on a `let` value. `swc` accepts the call, and the
   program stops with an invalid memory access.
 - The name of a function without a call is an error where its value would be dropped.
+- A struct literal that a function returns is built in the place that receives it, also when the function
+  is expanded in its caller. No `opPostMove` runs. `native/operators/fresh_aggregate_ownership.swg` counts
+  the one that the C++ compiler runs, so it fails here.
+- The address of a parameter that is passed by value is not the address of the argument, even when the
+  function is expanded. `native/functions/value_borrow_injection.swg` compares the two, so it fails here.
+- A `const` method cannot write a field of its receiver, as the reference says. The C++ compiler accepts it.
+- `ref` on a struct parameter gives a read-only pointer. The C++ compiler gives a writable pointer, and what
+  is written through it is lost.
 
 ## Defects not to repeat
 

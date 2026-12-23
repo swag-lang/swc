@@ -18,6 +18,8 @@ struct Local
     isFresh:    bool        // Nothing can have given a value to its `late` fields yet
     jumpCount:  u32         // Number of statements that can be left around the declaration
     isOwner:    bool        // Its value ends with its block, and can leave with the function
+    unit:       u32         // Source of the statements of its block
+    siblings:   [..] const u32 = []     // Statements of its block
     hasEnd:     IrValue = NoValue     // Whether it received a value, when only the execution tells
 }
 
@@ -108,6 +110,7 @@ struct Body
     slotNode:       NodeId                  // Expression whose place is asked for, whether it has a value or not
     keepsParts:     bool                    // The values built by the next condition live until the end of the statement
     lendsLets:      bool                    // The arrays declared with `let` need a place, since something can write in one
+    statements:     [..] const u32 = []       // Statements of the current block
     returnedName:   NameId                  // Variable that every `return` names, or zero
     destination:    Operand                 // Place the next expression can build its result in
     views:          Array!{NameView}        // Names that the code lowered away from its place cannot see

@@ -199,6 +199,9 @@ func lowerBlock(body: *Body, children: [..] const u32)
 func lowerList(body: *Body, children: [..] const u32)
 {
     var isTaken = false
+    let outer   = body.statements
+    defer body.statements = outer
+    body.statements = children
     for child, i in children
     {
         if isTaken

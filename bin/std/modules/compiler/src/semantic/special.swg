@@ -88,19 +88,6 @@ func isSpecialName(name: string)->bool
 // Returns whether the language gives a meaning to a name of this kind.
 func isReserved(name: string)->bool => findSpecial(name) != null
 
-// Returns whether an operator calls the functions of this name.
-func isKnownSpecial(name: string)->bool
-{
-    switch name
-    {
-    case "opCount", "opData", "opSlice", "opIndex", "opIndexPtr", "opIndexSet", "opIndexAssign", "opVisit":
-        return true
-
-    default:
-        return false
-    }
-}
-
 // Reports a function that an operator could not call the way it is declared.
 func checkSpecialFunction(program: *Program, index: u32)
 {
@@ -123,7 +110,9 @@ func checkSpecialFunction(program: *Program, index: u32)
 private func hasRightShape(program: *Program, info: FunctionInfo, known: *const SpecialName)->bool
 {
     let types = ref program.types
-    if types.kindOf(info.receiver) != .Struct or info.paramCount < known.first or info.paramCount > known.last
+    if types.kindOf(info.receiver) != .Struct or
+       info.paramCount < known.first or
+       info.paramCount > known.last
     {
         return false
     }
@@ -135,7 +124,15 @@ private func hasRightShape(program: *Program, info: FunctionInfo, known: *const 
 
     if info.generic != 0
     {
-        return true
+        // The types of its parameters are not known yet, except that of the value.
+        let isRead = known.name == "opUnary" or known.name == "opBinary" or known.name == "opBinaryRight"
+        let taken  = types.get(program.params[info.firstParam].type)
+        if known.name == "opIndexAssign" and not hasOneIndexType(program, info)
+        {
+            return false
+        }
+
+        return not isRead or taken.kind != .Pointer or cast(bool, taken.flags & .Const)
     }
 
     for param in program.paramsOf(program.symbols[info.symbol].index)
@@ -209,6 +206,27 @@ private func hasRightShape(program: *Program, info: FunctionInfo, known: *const 
     }
 }
 
+// Returns whether the indices of a generic function have one type, as far as their names tell.
+private func hasOneIndexType(program: *Program, info: FunctionInfo)->bool
+{
+    let tree   = program.treeOf(info.unit)
+    let params = program.paramsOf(program.symbols[info.symbol].index)
+    let first  = params[1].typeNode
+    for i in 2_u64 until Math.max(params.count - 1, 2)
+    {
+        let other = params[i].typeNode
+        if tree.kindOf(first) == .BuiltinType and
+           tree.kindOf(other) == .BuiltinType and
+           tree.node(first).token != tree.node(other).token and
+           program.tokenKind(info.unit, tree.node(first).token) != program.tokenKind(info.unit, tree.node(other).token)
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 // Returns whether a declaration has the generic parameter that its operator gives, and no other.
 private func hasRightGeneric(program: *Program, info: FunctionInfo, wanted: string)->bool
 {
@@ -274,7 +292,7 @@ func hasSpecial(body: *Body, value: Operand, name: string)->bool
     completeType(body.program, type)
     let id     = body.program.names.intern(name)
     var target = Operand.place(type, 0)
-    if hasCallee(body, type, id)
+    if ownsSpecial(body.program, type, id)
     {
         return true
     }
@@ -287,7 +305,7 @@ func hasSpecial(body: *Body, value: Operand, name: string)->bool
             return false
         }
 
-        if hasCallee(body, next, id)
+        if ownsSpecial(body.program, next, id)
         {
             return true
         }
@@ -298,6 +316,14 @@ func hasSpecial(body: *Body, value: Operand, name: string)->bool
     return false
 }
 
+// Returns whether the `impl` of a struct declares an operator, whatever the sources that see it: what an
+// operator means does not depend on the place that uses it.
+private func ownsSpecial(program: *const Program, type: TypeId, name: NameId)->bool
+{
+    let symbol = program.types.structOf(type).symbol
+    return symbol != 0 and program.find(symbol, name) != 0
+}
+
 // Returns the type of the field that lends a function to a struct, or `Invalid`.
 private func lentType(body: *Body, type: TypeId, name: NameId)->TypeId
 {
@@ -306,7 +332,9 @@ private func lentType(body: *Body, type: TypeId, name: NameId)->TypeId
     for i in layout.fieldCount
     {
         let field = deref ref types.fields[layout.firstField + i]
-        if field.isUsing and types.kindOf(field.type) == .Struct and hasCallee(body, field.type, name)
+        if field.isUsing and
+           types.kindOf(field.type) == .Struct and
+           ownsSpecial(body.program, field.type, name)
         {
             return field.type
         }
@@ -343,11 +371,11 @@ func chooseSpecial(body: *Body, site: *CallSite, name: string)->SpecialChoice
     for 8
     {
         completeType(program, target.type)
-        let first = findVisible(program, body.unit, program.types.structOf(target.type).symbol, id)
+        let first = program.find(program.types.structOf(target.type).symbol, id)
         if first != 0 and program.symbols[first].kind == .Function
         {
             site.arguments[0].value = target
-            result.hasAny           = true
+            result.hasAny = true
             if not evaluateArguments(body, site)
             {
                 result.isWrong = true
@@ -395,9 +423,16 @@ private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId)->u32
             continue
         }
 
+        let known = program.functions.count
         let tried = beginAttempt(program)
         let index = specializeFor(body, item.index, site)
         endAttempt(program, tried)
+        if index != NoValue and index >= known
+        {
+            // The types of a generic one are only known now.
+            checkSpecialFunction(program, index)
+        }
+
         if index == NoValue or not acceptsArguments(body, site, index)
         {
             continue
@@ -448,7 +483,7 @@ func callSpecial(body: *Body, site: *CallSite, name: string, choice: SpecialChoi
     // The only one there is tells what is wrong.
     let target = site.arguments[0].value
     let owner  = program.types.structOf(specialOwner(program, target)).symbol
-    let first  = findVisible(program, body.unit, owner, program.names.intern(name))
+    let first  = program.find(owner, program.names.intern(name))
     let errors = program.errors
     if first != 0 and program.symbols[first].next == 0
     {
@@ -679,21 +714,59 @@ private func isSpecialSide(program: *const Program, value, other: Operand)->bool
            not (isPointer and TypeTable.isAddress(program.types.storageKind(other.type)))
 }
 
-// Writes a value in a struct with the function it has for that, or returns `Nothing`.
+// Writes a value in a struct with the function it has for that, and returns whether it did, or
+// reported why it cannot.
 //
 // `operator` is the one before `=`, or `Invalid` for a plain assignment.
-func setSpecial(body: *Body, target, value: Operand, operator: TokenKind, node, valueNode: NodeId)->Operand
+func setSpecial(body: *Body, target, value: Operand, operator: TokenKind, node, valueNode: NodeId)->bool
 {
     let isPlain = operator == .Invalid
     let name    = isPlain ? "opSet" : "opAssign"
-    if not hasSpecial(body, target, name)
+    if body.program.types.storageKind(target.type) != .Struct or
+       not hasSpecial(body, target, name)
     {
-        return Operand.nothing()
+        return false
     }
 
     var site = openSpecial(target, node, isPlain ? Operand.nothing() : operatorNumber(body.program, operator, true))
     site.arguments.add(CallArgument{node: valueNode, value: value, isEvaluated: true})
-    return trySpecial(body, ref site, name)
+    let choice = chooseSpecial(body, ref site, name)
+    if choice.function == NoValue and
+       not choice.isWrong and
+       isPlain and
+       planCast(body.program, value, target.type, {}).step != .Fail
+    {
+        return false
+    }
+
+    discard callSpecial(body, ref site, name, choice)
+    return true
+}
+
+// Returns the function `opEquals` that compares two values of one type, or `NoValue`.
+func equalsOf(program: *Program, type: TypeId)->u32
+{
+    let owner  = program.types.kindOf(type) == .Struct ? program.types.structOf(type).symbol : 0_u32
+    var symbol = owner != 0 ? program.find(owner, program.names.intern("opEquals")) : 0_u32
+    while symbol != 0
+    {
+        let item = deref ref program.symbols[symbol]
+        symbol = item.next
+        if item.kind != .Function
+        {
+            continue
+        }
+
+        resolveSignature(program, item.index)
+        let info  = deref program.function(item.index)
+        let other = info.paramCount == 2 ? program.params[info.firstParam + 1].type : 0_u32
+        if other == type or other != 0 and program.types.kindOf(other) == .Pointer and program.types.get(other).element == type
+        {
+            return item.index
+        }
+    }
+
+    return NoValue
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -702,9 +775,12 @@ func setSpecial(body: *Body, target, value: Operand, operator: TokenKind, node, 
 // Returns the function `opSet` of a struct that takes a value, or `NoValue`.
 func findSet(program: *Program, value: Operand, target: TypeId, context: CastContext)->u32
 {
-    let isAsked = context.role == .Explicit or context.role == .Initial or context.role == .Field
-    var best    = NoValue
-    var symbol  = findVisible(program, 0, program.types.structOf(target).symbol, program.names.intern("opSet"))
+    let isAsked = context.isGiven or
+                  context.role == .Explicit or
+                  context.role == .Initial or
+                  context.role == .Field
+    var best   = NoValue
+    var symbol = program.find(program.types.structOf(target).symbol, program.names.intern("opSet"))
     while symbol != 0
     {
         let item = deref ref program.symbols[symbol]
@@ -742,7 +818,7 @@ func findSet(program: *Program, value: Operand, target: TypeId, context: CastCon
 func findCast(program: *Program, value: Operand, target: TypeId, context: CastContext)->u32
 {
     var best   = NoValue
-    var symbol = findVisible(program, 0, program.types.structOf(value.type).symbol, program.names.intern("opCast"))
+    var symbol = program.find(program.types.structOf(value.type).symbol, program.names.intern("opCast"))
     while symbol != 0
     {
         let item = deref ref program.symbols[symbol]
@@ -785,7 +861,9 @@ private func givesAlike(program: *Program, given, target: TypeId)->bool
     let plain = types.plainOf(target)
     let other = types.plainOf(given)
     return other == plain or
-           types.allowsNull(target) and not types.allowsNull(given) and types.withoutFlags(plain, .Maybe) == other
+           types.allowsNull(target) and
+           not types.allowsNull(given) and
+           types.withoutFlags(plain, .Maybe) == other
 }
 
 // Converts a value with the function that a conversion found.
@@ -825,7 +903,9 @@ private func ownSuffixOf(body: *Body, node: NodeId)->NodeId
 {
     let tree = body.tree()
     var item = node
-    while tree.kindOf(item) == .ParenExpr or tree.kindOf(item) == .InitializerExpr or tree.kindOf(item) == .UnaryExpr
+    while tree.kindOf(item) == .ParenExpr or
+          tree.kindOf(item) == .InitializerExpr or
+          tree.kindOf(item) == .UnaryExpr
     {
         let isSign = tree.kindOf(item) != .UnaryExpr or
                      body.operatorOf(item) == .SymMinus or
@@ -999,7 +1079,10 @@ func assignSpecial(body: *Body, value: Operand, node: NodeId, operator: TokenKin
 
     site.arguments.add(CallArgument{node: valueNode})
     let choice = chooseSpecial(body, ref site, name)
-    if choice.function != NoValue or choice.isWrong or not isPlain or not hasSpecial(body, value, "opIndexPtr")
+    if choice.function != NoValue or
+       choice.isWrong or
+       not isPlain or
+       not hasSpecial(body, value, "opIndexPtr")
     {
         discard callSpecial(body, ref site, name, choice)
         return true

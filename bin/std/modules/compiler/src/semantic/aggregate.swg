@@ -460,12 +460,6 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
                                {"value", Format.toString("%", wanted.count)})
         }
 
-        if children.count < wanted.count
-        {
-            let source = Format.toString("[%] %", children.count, program.typeName(element).toString())
-            return body.reject(.SemaErrCannotCast, node, {"type", source}, {"requested-type", program.typeName(expected)})
-        }
-
         count = wanted.count
     }
 
@@ -491,12 +485,12 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
                   ? expected
                   : types.arrayOf(element, count, isSlice ? .Zero : wanted.flags & (TypeFlags.Const | .Joined))
     let size   = types.sizeOf(element)
-    var writer = AggregateWriter{type: type}
+    var writer = AggregateWriter{type: type, isPartial: children.count < count}
     for child, i in children
     {
         let offset = i * size
         let value  = evaluateElement(body, ref writer, child, element, offset)
-        writer.add(body, offset, convert(body, value, element, child), child, placed)
+        writer.add(body, offset, convert(body, value, element, child, {isGiven: true}), child, placed)
     }
 
     var result = writer.finish(body)

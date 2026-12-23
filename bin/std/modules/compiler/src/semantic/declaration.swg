@@ -520,7 +520,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     let tree  = program.treeOf(item.unit)
     let flags = tree.node(item.node).flags
 
-    // These would run by themselves or give a meaning to an operator, and nothing calls them yet.
+    // These run by themselves or give a meaning to an operator.
     let name      = program.tokenText(item.unit, tree.slot(item.node, 0))
     let place     = program.symbols[item.parent].kind
     let isSpecial = isSpecialName(name)
@@ -547,13 +547,6 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     {
         program.reportToken(item.unit, .SemaErrSpecOpUnknown, tree.slot(item.node, 0), {"tok", name})
         program.reportToken(item.unit, .SemaNoteSpecOpReserved, tree.slot(item.node, 0))
-        return
-    }
-
-    if isSpecial and not isLifetimeName(name) and not isKnownSpecial(name) and place == .Struct
-    {
-        let what = Format.toString("the special function '%'", name)
-        program.reportToken(item.unit, .SemaErrNotSupported, tree.slot(item.node, 0), {"what", what})
         return
     }
 
@@ -1458,7 +1451,14 @@ private func resolveEnum(program: *Program, index: u32)
         let init = tree.child(child, Slot.EnumValue.Init)
         if init != 0
         {
-            next = requireKnown(ref body, evaluateInitial(ref body, init, underlying, 0), init)
+            var value = evaluate(ref body, init, underlying)
+            if value.type == layout.type and value.isValue()
+            {
+                // The members read by their names, and what joins them, have the type of the enum.
+                value.type = underlying
+            }
+
+            next = requireKnown(ref body, convert(ref body, value, underlying, init, {role: .Initial}), init)
         }
 
         var member = EnumMember{token: tree.node(child).token, bits: next.bits}
@@ -1743,7 +1743,11 @@ private func reportSameSignature(program: *Program, index: u32)
                      left[i].type != Native.Invalid
         }
 
-        if isSame
+        // Conversions differ by what they give.
+        let isCast = program.names.get(symbol.name) == "opCast" and
+                     info.receiver != Native.Invalid and
+                     program.function(known.index).returnType != info.returnType
+        if isSame and not isCast
         {
             program.reportToken(symbol.unit, .SemaErrAlreadyDefined, symbol.token, {"tok", program.names.get(symbol.name)})
             if known.unit == symbol.unit

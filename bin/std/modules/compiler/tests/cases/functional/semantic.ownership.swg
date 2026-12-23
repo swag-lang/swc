@@ -50,7 +50,7 @@
             r = {14}
             Swag.print("\\nend:")
            }"""
-    expectOutput(source, "if:+1 body ~1 \nifelse:+0 else ~0 \nwhile:+2 ~2 body +1 ~1 body +0 ~0 \nand:+1 ~1 +2 ~2 +0 ~0 else \nswitch:+3 three ~3 \ntake:+4 t4 ~4 \ntake lit:t5 t6 \ndiscard:+7 ~7 \nvar:+8 ~8 after 8 \ncond:+9 ~9 after 9 \nand value:+9 ~9 +0 ~0 after false \nassign:+11 +12 ~11 m12 ~12 ~13 \nend:~14 ")
+    expectOutput(source, "if:+1 body ~1 \nifelse:+0 else ~0 \nwhile:+2 ~2 body +1 ~1 body +0 ~0 \nand:+1 ~1 +2 ~2 +0 ~0 else \nswitch:+3 three ~3 \ntake:+4 t4 ~4 \ntake lit:t5 t6 \ndiscard:+7 ~7 \nvar:+8 ~8 after 8 \ncond:+9 ~9 after 9 \nand value:+9 ~9 +0 ~0 after false \nassign:+11 +12 ~11 m12 ~12 m13 ~13 m14 \nend:~14 ")
 }
 
 #test
@@ -146,7 +146,7 @@
             let k3 = #copy a
             Swag.print("\\nend:")
            }"""
-    expectOutput(source, "+1 \ncopy:c1 \nmove:m1 0\nassign copy:~1 c1 \nassign move:~1 m1 0\nself:\ntake:t1 m1 t1 ~1 \ntakeM:~0 c2 t2 ~2 | t2 | +3 t3 ~3 | t4 ~4 \ntakeM2:~2 c2 m2 t2 ~2 ~0 | m2 t2 ~2 | +3 m3 t3 ~3 ~0 \nfields:+5 m5 c0 m0 | c0 +6 m6 | ~0 ~5 c0 c6 | +7 ~0 m7 \narray:+8 m8 c0 m0 | c8 c0 ~8 ~0 ~8 ~0 \nnamed:+1 in ~1 | +2 in | +0 +1 m0 ~1 | +1 +2 m2 ~1 | +1 c1 defer1 ~1 \ncond:+20 c20 ~20 | m0 \n#copy:c0 t0 ~0 | c0 \nend:~0 ~0 ~20 ~1 ~2 ~0 ~2 ~6 ~0 ~6 ~7 ~0 ~0 ~0 ")
+    expectOutput(source, "+1 \ncopy:c1 \nmove:m1 0\nassign copy:~1 c1 \nassign move:~1 m1 0\nself:\ntake:t1 m1 t1 ~1 \ntakeM:~0 m2 c2 t2 ~2 | t2 | +3 t3 ~3 | t4 ~4 \ntakeM2:~2 m2 c2 m2 t2 ~2 ~0 | m2 t2 ~2 | +3 m3 t3 ~3 ~0 \nfields:+5 m5 c0 m0 | c0 +6 m6 | ~0 ~5 c0 c6 | +7 ~0 m7 \narray:+8 m8 c0 m0 | c8 c0 ~8 ~0 ~8 ~0 \nnamed:+1 in ~1 | +2 in | +0 +1 m0 ~1 | +1 +2 m2 ~1 | +1 c1 defer1 ~1 \ncond:+20 c20 ~20 | m0 \n#copy:c0 t0 ~0 | c0 \nend:~0 ~0 ~20 ~1 ~2 ~0 ~2 ~6 ~0 ~6 ~7 ~0 ~0 ~0 ")
 }
 
 #test
@@ -225,7 +225,7 @@
             discard [x.id, y.id, w.a.id, t.id, a.id, c.id, u.id, k.id, k1.id]
             Swag.print("\\nend:")
            }"""
-    expectOutput(source, "lit nonconst:t5 ~5 \nlit in expr:~5 5| \narray:+1 m1 +2 m2 t1 ~1 ~2 \npass:+3 c3 ~3 | c3 ~3 m3 \nrecord:+1 m1 +2 m2 m1 m2 | +1 m1 +2 m2 | +1 m1 +2 m2 c1 ~2 ~1 \nearly:+1 +2 ~2 D ~1 | +1 +2 +3 e ~3 ~2 D ~1 \nloop:+0 b ~0 +1 ~1 +2 ~2 \nfor ref:+1 m1 +2 m2 1 2 \nptr:c1 | ~0 c1 \nparen:c3 +4 \nfield lit:| ~7 m5 | ~8 ~5 \ndefault struct:\nend:~0 ~55 ~10 ~9 ~4 ~3 ~1 ~1 ~1 ~2 ~1 ~2 ~1 ~2 ~1 ~3 ")
+    expectOutput(source, "lit nonconst:t5 ~5 \nlit in expr:~5 5| \narray:+1 m1 +2 m2 t1 ~1 ~2 \npass:+3 c3 ~3 | c3 ~3 m3 \nrecord:+1 m1 +2 m2 m1 m2 | +1 m1 +2 m2 | +1 m1 +2 m2 c1 ~2 ~1 \nearly:+1 +2 ~2 D ~1 | +1 +2 +3 e ~3 ~2 D ~1 \nloop:+0 b ~0 +1 ~1 +2 ~2 \nfor ref:+1 m1 +2 m2 1 2 \nptr:c1 | ~0 c1 \nparen:c3 +4 \nfield lit:| ~7 m5 | ~8 ~5 m9 m10 \ndefault struct:\nend:~0 ~55 ~10 ~9 ~4 ~3 ~1 ~1 ~1 ~2 ~1 ~2 ~1 ~2 ~1 ~3 ")
 }
 
 #test
@@ -263,7 +263,7 @@
             var fill: [2] R = z
             discard [a2[0].id, fill[0].id]
            }"""
-    expectOutput(source, "c4 c3 |c3 |c1 c3 |c4 |c4 c4 ")
+    expectOutput(source, "c4 c3 |c3 |c1 c3 |c4 m1 |c4 c4 ")
 }
 
 #test
@@ -300,7 +300,7 @@
             var e: [2] B = [c, d]
             Swag.print("| ")
             discard [c.n, d.n, e[0].n] }"""
-    expectOutput(source, "cA1 cA2 cB | mA1 mA2 mB | cA1 cA2 cB cA1 cA2 cB | ~B ~A2 ~A1 ~B ~A2 ~A1 ~B ~A2 ~A1 ~B ~A2 ~A1 ~B ~A0 ~A0 ")
+    expectOutput(source, "cA1 cA2 cB | mA1 mA2 mB | cA1 cA2 cB cA1 cA2 cB | ~B ~A2 ~A1 ~B ~A2 ~A1 ~B ~A2 ~A1 ~B ~A2 ~A1 ")
 }
 
 #test
@@ -579,7 +579,7 @@
             Swag.print("|")
             v.a = #relocate w.a
             Swag.print("|") }"""
-    expectOutput(source, "c3 c3 c4 |~3 ~4 c3 c4 |~3 ~4 ~3 m3 m3 m4 ||m3 |~3 ~4 ~3 ~3 ~3 ~3 ")
+    expectOutput(source, "c3 c3 c4 |~3 ~4 c3 c4 |~3 ~4 ~3 m3 m3 m4 |m5 |m3 |~3 ~4 ~3 ~3 ~3 ~3 ")
 }
 
 #test
@@ -773,7 +773,7 @@
             let f = b.id > 2 ? mk(8) : mk(9)
             discard [c.id, f.id]
             Swag.print("|") }"""
-    expectOutput(source, "~3 ~2 ~1 52|~8 ~5 ~2 ~1 ~4 ~0 ")
+    expectOutput(source, "~3 ~2 ~1 52|~8 ~5 ~2 ~1 ~4 ")
 }
 
 #test

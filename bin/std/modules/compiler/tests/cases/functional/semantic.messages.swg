@@ -91,41 +91,6 @@
 #test
 {
     let source =
-        """struct S { x: s32 }
-           impl S { mtd opSet(v: s32) { .x = v } }
-           #main
-           {
-               var s: S = 4
-               Swag.print(s.x)
-           }"""
-    let expected =
-        """2:14 sema_err_not_supported: the special function 'opSet' is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """struct S { x: s32 }
-           impl S { mtd opSet(value: s32) {} }
-           #main
-           {
-               let s = S{1}
-               for i in s
-               {
-                   discard i
-               }
-
-               Swag.print(s.count)
-           }"""
-    let expected =
-        """2:14 sema_err_not_supported: the special function 'opSet' is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
         """struct P { x: s32 }
            #main
            {

@@ -260,7 +260,14 @@ private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u6
         let layout = program.types.enumOf(value.type)
         for i in layout.memberCount
         {
-            if program.types.members[layout.firstMember + i].bits != i
+            // The members can be written in any order.
+            var isFound: bool
+            for j in layout.memberCount
+            {
+                isFound = isFound or program.types.members[layout.firstMember + j].bits == i
+            }
+
+            if not isFound
             {
                 let last = Format.toString("%", layout.memberCount - 1)
                 body.report(.SemaErrArrayDimEnumNotDense, node, {"type", program.typeName(value.type)}, {"value", last})

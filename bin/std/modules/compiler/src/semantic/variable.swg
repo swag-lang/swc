@@ -428,8 +428,10 @@ private func unpack(body: *Body, pattern: NodeId, value: Operand, flags: u8)
             piece.flags |= .Owned
         }
 
-        // The fields of a value being replaced are all read first.
-        assignPiece(body, child, flags == 0 ? body.detach(piece) : piece, flags)
+        // The fields of a value being replaced are all read first. One with a lifetime is copied once, straight
+        // to its new place.
+        let isRead = flags == 0 and (isSplit or lifetimeOf(program, piece.type) == .Zero)
+        assignPiece(body, child, isRead ? body.detach(piece) : piece, flags)
     }
 }
 
@@ -468,6 +470,39 @@ private func assignPiece(body: *Body, node: NodeId, piece: Operand, flags: u8)
 // ------------------------------------------------------------------------------------------------
 // Assignments
 
+// Returns whether no target of a pattern is a part of the local variable `local`, whatever they are.
+private func isApart(body: *Body, pattern: NodeId, local: u32)->bool
+{
+    let tree = body.tree()
+    if local == 0 or not body.locals[local - 1].isOwner
+    {
+        return false
+    }
+
+    for child in tree.childList(pattern, Slot.AssignList.Children)
+    {
+        let kind = tree.kindOf(child)
+        if kind == .AssignList and not isApart(body, child, local)
+        {
+            return false
+        }
+
+        if kind == .AssignIgnore or kind == .AssignList
+        {
+            continue
+        }
+
+        let path = pathOf(body, child)
+        let root = path == 0 ? 0_u32 : rootOf(body, path)
+        if root == 0 or root == local or not body.locals[root - 1].isOwner
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 func lowerAssignment(body: *Body, node: NodeId)
 {
     let tree      = body.tree()
@@ -482,9 +517,11 @@ func lowerAssignment(body: *Body, node: NodeId)
     {
         if isPlain and tree.node(left).flags & NodeFlag.PatternDestructuring != 0
         {
-            // A tuple of variables is read before any of them is written.
+            // A tuple of variables is read before any of them is written. One with a lifetime is copied once.
             var value = settle(body, evaluateWith(body, right, Native.Invalid, modifiers), right)
-            if value.kind == .Place and value.flags & .Temporary == .Zero
+            if value.kind == .Place and
+               value.flags & .Temporary == .Zero and
+               (lifetimeOf(body.program, value.type) == .Zero or not isApart(body, left, value.local))
             {
                 value = ownCopy(body, value, right)
             }
@@ -565,6 +602,12 @@ func lowerAssignment(body: *Body, node: NodeId)
 
     if isPlain
     {
+        let made = isDropped ? setLiteral(body, target, right) : Operand.nothing()
+        if made.kind != .Nothing
+        {
+            return
+        }
+
         let value = evaluateWith(body, right, target.type, modifiers)
         body.locate(node)
         write(body, target, value, left, right, isDropped)
@@ -606,6 +649,17 @@ private func lowerCompound(body: *Body, operator: TokenKind, modifiers: u16, tar
        value.isValue()
     {
         other = convert(body, value, target.type, right)
+    }
+
+    if value.isValue() and modifiers == 0 and setSpecial(body, target, value, operator, node, right)
+    {
+        return
+    }
+
+    if value.isValue() and body.program.types.storageKind(target.type) == .Struct
+    {
+        discard rejectOperands(body, target, value, node, left, right)
+        return
     }
 
     var current = target
@@ -651,6 +705,11 @@ private func proveTarget(body: *Body, node: NodeId, target, value: Operand)
 
 func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropped = true)
 {
+    if isDropped and value.isValue() and setSpecial(body, target, value, .Invalid, node, valueNode)
+    {
+        return
+    }
+
     let result = convert(body, value, target.type, valueNode)
     if target.kind == .Place and
        not result.isError() and

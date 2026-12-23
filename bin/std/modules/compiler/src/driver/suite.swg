@@ -337,7 +337,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         return {.Wrong, placed(ref file, item.start, item.length, cause), cause, 0}
     }
 
-    if unit.diagnostics.hasErrors() or options.stage != .All or isOnlyChecked(paths[index].toString())
+    if unit.diagnostics.hasErrors() or options.stage != .All or isOnlyChecked(options, paths[index].toString())
     {
         return {}
     }
@@ -355,10 +355,23 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
 }
 
 // Returns whether a source is in a directory whose programs are checked, and never run.
-private func isOnlyChecked(path: string)->bool
+//
+// Only the directory that the command names, and those inside, tell it: a checkout can be anywhere.
+private func isOnlyChecked(options: *const Options, path: string)->bool
 {
+    var outer = 0_u64
+    for ref directory in options.directories
+    {
+        let isInside = path.count > directory.length and path[0 until directory.length] == directory.toString()
+        let parent   = Path.directoryName(directory.toString())
+        if isInside and parent != null
+        {
+            outer = Math.max(outer, parent.count)
+        }
+    }
+
     var rest = Path.directoryName(path)
-    while rest != null and rest.count != 0
+    while rest != null and rest.count > outer
     {
         let name = Path.fileName(rest)
         if name != null and (name == "sema" or name == "errors")

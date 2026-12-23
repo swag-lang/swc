@@ -58,7 +58,8 @@ func arrangeShortBlocks(model: *Model)
                 joinBlock(model, block)
             }
 
-        case .Preserve, .Source: break
+        case .Preserve, .Source:
+            break
         }
     }
 }
@@ -107,15 +108,22 @@ func shortStyleOf(model: *const Model, block: *const Block)->ShortBlockStyle
         }
 
         // An anonymous aggregate keeps its shape, since its list lays out its members too.
-        let keepsSource = block.kind == .Struct and options.allowShortStructsOnSingleLine == .Source and wasOneLine(model, block)
+        let keepsSource = block.kind == .Struct and
+                          options.allowShortStructsOnSingleLine == .Source and
+                          wasOneLine(model, block)
         return keepsSource ? ShortBlockStyle.Source : ShortBlockStyle.Preserve
     }
 
     switch block.kind
     {
-    case .Function: return options.allowShortFunctionsOnSingleLine
-    case .Struct:   return options.allowShortStructsOnSingleLine
-    case .Enum:     return options.allowShortEnumsOnSingleLine
+    case .Function:
+        return options.allowShortFunctionsOnSingleLine
+
+    case .Struct:
+        return options.allowShortStructsOnSingleLine
+
+    case .Enum:
+        return options.allowShortEnumsOnSingleLine
 
     case .Control, .Plain:
         var allowed = Toggle.Preserve
@@ -123,7 +131,7 @@ func shortStyleOf(model: *const Model, block: *const Block)->ShortBlockStyle
         {
         case .KwdIf, .KwdElse:   allowed = options.allowShortIfStatementsOnSingleLine
         case .KwdWhile, .KwdFor: allowed = options.allowShortLoopsOnSingleLine
-        default:                 break
+        default: break
         }
 
         if allowed == .Preserve
@@ -208,7 +216,7 @@ private func findGroupLayouts(model: *const Model, layouts: *Array!{GroupLayout}
         while i != NoPiece
         {
             layouts[model.pieces[model.branches[i].open].block] = .Split
-            i                                                   = model.branches[i].next
+            i = model.branches[i].next
         }
     }
 }
@@ -228,7 +236,9 @@ private func isMixedChain(model: *const Model, chain: *const BranchChain)->bool
     while i != NoPiece
     {
         let branch = model.branches[i]
-        if branch.keyword == NoPiece or branch.open == NoPiece or not model.canEditRange(branch.keyword, branch.last)
+        if branch.keyword == NoPiece or
+           branch.open == NoPiece or
+           not model.canEditRange(branch.keyword, branch.last)
         {
             return false
         }
@@ -236,7 +246,7 @@ private func isMixedChain(model: *const Model, chain: *const BranchChain)->bool
         let oneLine = isOneLine(model, branch.open, branch.last)
         hasOneLine  = hasOneLine or oneLine
         hasExpanded = hasExpanded or not oneLine
-        i           = branch.next
+        i = branch.next
     }
 
     return hasOneLine and hasExpanded
@@ -282,7 +292,10 @@ private func joinBlock(model: *Model, block: *const Block)
         }
 
         statements += isStatement(piece, depth) ? 1 : 0
-        if statements > 1 or piece.comment != .None or piece.kind == .SymLeftCurly or (i != first and model.hasBreak(i))
+        if statements > 1 or
+           piece.comment != .None or
+           piece.kind == .SymLeftCurly or
+           (i != first and model.hasBreak(i))
         {
             return
         }
@@ -357,7 +370,11 @@ private func isolateBraces(model: *Model, block: *const Block)
 {
     let base  = model.indentOf(block.head)
     let first = model.next(block.open)
-    if first != NoPiece and first != block.close and not model.hasBreak(first) and model.pieces[first].comment == .None and model.canEditGap(first)
+    if first != NoPiece and
+       first != block.close and
+       not model.hasBreak(first) and
+       model.pieces[first].comment == .None and
+       model.canEditGap(first)
     {
         model.setBreak(first, 1, model.deeper(base))
     }
@@ -376,8 +393,8 @@ private func placeElse(model: *Model)
         switch model.options.braceStyle
         {
         case .Allman, .Stroustrup: isBroken = .Yes
-        case .Attach:              isBroken = .No
-        case .Preserve:            return
+        case .Attach:   isBroken = .No
+        case .Preserve: return
         }
     }
 

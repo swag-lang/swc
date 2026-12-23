@@ -72,7 +72,7 @@ impl SegmentSorter
                 let gap = i == range.first ? .ranges[position].first : i
                 model.pieces[write] = .pieces[i - first]
                 model.gaps[write]   = .gaps[gap - first]
-                write               += 1
+                write += 1
             }
 
             if position + 1 == .order.count
@@ -84,7 +84,7 @@ impl SegmentSorter
             {
                 model.pieces[write] = .pieces[i - first]
                 model.gaps[write]   = .gaps[i - first]
-                write               += 1
+                write += 1
             }
         }
     }

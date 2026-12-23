@@ -242,3 +242,11 @@
 
     requireFormat(Source, Expected, "style = swag")
 }
+
+// The lines that a reflow adds take the line ending of the style.
+#test
+{
+    requireFormat("// one two three four\r\n// five six seven eight nine ten\r\nconst A = 1\r\n",
+                  "// one two three\n// four five six\n// seven eight nine\n// ten\nconst A = 1\n",
+                  "comment-reflow = reflow\ncolumn-limit = 20\nend-of-line-style = lf")
+}

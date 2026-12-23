@@ -1950,3 +1950,26 @@
     requireUnchanged("func f(v: s32)\n{\n    switch v\n    {\n    case 1, /* Shared group. */ 2, 3: consume(v)\n    }\n}\n", Style)
     requireUnchanged("func f(v: s32)\n{\n    switch v\n    {\n    // swc-format off\n    case 1, 2, 3: consume(v)\n    // swc-format on\n    }\n}\n", Style)
 }
+
+// A table on one line wraps in a linear time, and its rows line up.
+#test
+{
+    var source: String
+    source += "const A = [0"
+    for i in 1 until 50000
+    {
+        source += Format.toString(", %", i % 10)
+    }
+
+    source += "]\n"
+    var options = Formatting.Options{}
+    expect options.load("column-limit = 80\nsource-selects-literal-layout = preserve")
+    let file = SourceFile.fromText("a.swg", source)
+    var formatter: Formatting.Formatter
+    let text = formatter.format(ref file, ref options) orelse ""
+    Swag.require(Utf8.startsWith(text, "const A = [0, 1, 2"))
+    for line in Tokenize.split(text, '\n'_u8)
+    {
+        Swag.require(line.count <= 80 and (line[0] == 'c' or Utf8.startsWith(line, "           ")))
+    }
+}

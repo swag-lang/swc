@@ -41,11 +41,11 @@ private struct Aligner
 {
     model:    *Model
     lines:    Array!{AlignedLine}
-    allRoles: Roles              // Of all the lines
-    group:    Array!{u32}        // Pieces to align with each other, or first pieces of their lines
+    allRoles: Roles           // Of all the lines
+    group:    Array!{u32}     // Pieces to align with each other, or first pieces of their lines
     anchors:  Array!{Anchor}
-    order:    Array!{u32}        // Anchors by natural column
-    cells:    Array!{u32}        // First piece of each element of an array, row by row
+    order:    Array!{u32}     // Anchors by natural column
+    cells:    Array!{u32}     // First piece of each element of an array, row by row
 }
 
 // Lines up the columns of neighbour lines.
@@ -129,7 +129,9 @@ private impl Aligner
         }
 
         let depth = .model.pieces[line.start].depth
-        for i in line.start to line.end where .model.pieces[i].has(role) and .model.pieces[i].depth == depth and not .model.pieces[i].removed
+        for i in line.start to line.end where .model.pieces[i].has(role) and
+                                              .model.pieces[i].depth == depth and
+                                              not .model.pieces[i].removed
         {
             return i
         }
@@ -150,15 +152,32 @@ private impl Aligner
         let first = ref .model.pieces[line.start]
         switch category
         {
-        case .Declarations: return .isDeclaration(category, line) ? .findAfter(line, .DeclColon) : NoPiece
-        case .StructFields: return .isDeclaration(category, line) ? .findAfter(line, .DeclColon) : NoPiece
-        case .Constants:    return .isDeclaration(category, line) ? .find(line, .InitAssign) : NoPiece
-        case .TaggedCases:  return .findAfter(line, .TaggedCaseColon)
-        case .Aliases:      return line.roles & .AliasDeclStart != .Zero ? .find(line, .InitAssign) : NoPiece
-        case .Assignments:  return first.has(.AssignStart) ? .find(line, .AssignOp) : NoPiece
-        case .EnumValues:   return first.has(.EnumValueStart) ? .find(line, .EnumAssign) : NoPiece
-        case .FatArrows:    return line.roles & .FuncDeclStart != .Zero ? .find(line, .FatArrow) : NoPiece
-        case .CaseBodies:   return first.has(.CaseLabel) ? .findAfter(line, .CaseColon) : NoPiece
+        case .Declarations:
+            return .isDeclaration(category, line) ? .findAfter(line, .DeclColon) : NoPiece
+
+        case .StructFields:
+            return .isDeclaration(category, line) ? .findAfter(line, .DeclColon) : NoPiece
+
+        case .Constants:
+            return .isDeclaration(category, line) ? .find(line, .InitAssign) : NoPiece
+
+        case .TaggedCases:
+            return .findAfter(line, .TaggedCaseColon)
+
+        case .Aliases:
+            return line.roles & .AliasDeclStart != .Zero ? .find(line, .InitAssign) : NoPiece
+
+        case .Assignments:
+            return first.has(.AssignStart) ? .find(line, .AssignOp) : NoPiece
+
+        case .EnumValues:
+            return first.has(.EnumValueStart) ? .find(line, .EnumAssign) : NoPiece
+
+        case .FatArrows:
+            return line.roles & .FuncDeclStart != .Zero ? .find(line, .FatArrow) : NoPiece
+
+        case .CaseBodies:
+            return first.has(.CaseLabel) ? .findAfter(line, .CaseColon) : NoPiece
 
         case .Attributes:
             if line.hasAttribute and not first.has(.AttrOpen)
@@ -220,7 +239,9 @@ private impl Aligner
             if .group.count != 0
             {
                 var isEnd = isMember and line.indent != indent
-                isEnd = isEnd or (mode == .Consecutive and line.breaks > 1) or (mode == .AcrossBlanks and line.breaks > 2)
+                isEnd = isEnd or
+                        (mode == .Consecutive and line.breaks > 1) or
+                        (mode == .AcrossBlanks and line.breaks > 2)
                 if not isMember
                 {
                     let first = ref .model.pieces[line.start]
@@ -385,7 +406,7 @@ private impl Aligner
             while at != 0 and .anchors[.order[at - 1]].natural > .anchors[i].natural
             {
                 .order[at] = .order[at - 1]
-                at        -= 1
+                at         -= 1
             }
 
             .order[at] = i
@@ -429,8 +450,10 @@ private impl Aligner
         .anchors.clear()
         for ref line in .lines
         {
-            let isTrailing = line.end != line.start and .model.pieces[line.end].comment != .None and .model.canEditGap(line.end)
-            let column     = isTrailing ? .model.indentColumns(line.start) : 0_u32     // The line can have moved
+            let isTrailing = line.end != line.start and
+                             .model.pieces[line.end].comment != .None and
+                             .model.canEditGap(line.end)
+            let column = isTrailing ? .model.indentColumns(line.start) : 0_u32     // The line can have moved
             if line.breaks > 1 or not isTrailing or column != indent
             {
                 .flushComments(spaces)
@@ -471,7 +494,9 @@ private impl Aligner
         for hanging in .model.hangingLines
         {
             let line = hanging.lineStart
-            if not .model.canEditGap(line) or not .model.hasBreak(line) or .model.pieces[hanging.open].removed
+            if not .model.canEditGap(line) or
+               not .model.hasBreak(line) or
+               .model.pieces[hanging.open].removed
             {
                 continue
             }
@@ -571,7 +596,10 @@ private impl Aligner
                 continue
             }
 
-            if piece.kind != .SymLeftCurly or piece.match == NoPiece or piece.match >= close or not .model.hasStart(i)
+            if piece.kind != .SymLeftCurly or
+               piece.match == NoPiece or
+               piece.match >= close or
+               not .model.hasStart(i)
             {
                 return 0
             }

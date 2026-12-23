@@ -112,7 +112,11 @@ private func reflowComments(model: *Model)
         let next    = model.next(line)
         let isAlone = model.pieces[line].comment == .Line and (next == NoPiece or model.hasBreak(next))
         let text    = model.textOf(line)
-        let isText  = isAlone and model.canEditGap(line) and Utf8.startsWith(text, "// ") and separatorOf(text) == 0 and not isMarker(model, text)
+        let isText  = isAlone and
+                      model.canEditGap(line) and
+                      Utf8.startsWith(text, "// ") and
+                      separatorOf(text) == 0 and
+                      not isMarker(model, text)
         if not isText or (run.count != 0 and model.breaksBefore(line) > 1)
         {
             // The line that ends a run is in none, even when it is text.

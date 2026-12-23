@@ -6,8 +6,8 @@ using Core
 // Describes one arm of a `switch`.
 private struct Arm
 {
-    label = NoPiece          // `case` or `default`
-    body  = NoPiece          // First piece of the body
+    label = NoPiece     // `case` or `default`
+    body  = NoPiece     // First piece of the body
     editable:       bool
     oneLine:        bool     // The body is on the line of the label
     joinable:       bool     // The body is one statement on one line
@@ -72,11 +72,13 @@ private func readArm(model: *const Model, colon: u32)->Arm
         }
 
         arm.multilineLabel = arm.multilineLabel or (model.options.caseValuesWrap != .Preserve and model.hasBreak(i))
-        i                  = model.previous(i)
+        i = model.previous(i)
     }
 
     let body = model.next(colon)
-    if body == NoPiece or model.pieces[body].has(.CaseLabel) or model.pieces[body].kind == .SymRightCurly
+    if body == NoPiece or
+       model.pieces[body].has(.CaseLabel) or
+       model.pieces[body].kind == .SymRightCurly
     {
         return arm
     }
@@ -145,7 +147,10 @@ private func endOfBody(model: *const Model, colon: u32)->u32
         if piece.depth == depth and piece.has(.CaseLabel)
         {
             // The comments that line up with the next label belong to it.
-            while last != NoPiece and model.pieces[last].comment != .None and model.hasBreak(last) and model.view(model.indentOf(last)) == model.view(model.indentOf(i))
+            while last != NoPiece and
+                  model.pieces[last].comment != .None and
+                  model.hasBreak(last) and
+                  model.view(model.indentOf(last)) == model.view(model.indentOf(i))
             {
                 last = model.previous(last)
             }

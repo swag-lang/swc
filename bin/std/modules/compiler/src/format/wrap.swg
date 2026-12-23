@@ -67,12 +67,11 @@ private struct SortedIndex
     isChain: bool
 }
 
-private struct PendingWrap
+// Describes a place where a long line can break.
+private struct LineWrap
 {
-    line:           u32
-    anchor        = NoPiece     // First operand of the wrapped expression
-    indent:         TextSpan
-    isContinuation: bool
+    target: u32     // Index in `columns` of the piece that starts the next line, or `NoPiece`
+    best:   u32     // Best rank from there to the end of the line
 }
 
 // Holds the best way to put the first values of a `case` on lines.
@@ -94,19 +93,34 @@ private struct Wrapper
     items:      Array!{u32}
     chains:     Array!{LogicalChain}     // One per logical expression of the model, when their options ask for it
     boundaries: Array!{Boundary}
+    owners:     Array!{u32}     // List of each comma and chain of each boundary, with a column limit only
 
     sorted:  Array!{SortedIndex}
-    guarded: Array!{u32}             // End of the last arranged expression of each depth
-    breaks:  Array!{u32}             // Pieces to put on their own line
+    guarded: Array!{u32}     // End of the last arranged expression of each depth
+    breaks:  Array!{u32}     // Pieces to put on their own line
     saved:   Array!{Gap}
-    columns: Array!{PieceColumn}     // Pieces of the current line
     rows:    Array!{CaseRow}
+
+    // State of the line being wrapped. The columns are the ones of the whole line, before any break.
+    columns:    Array!{PieceColumn}
+    wraps:      Array!{LineWrap}     // One per column
+    lineEnd:    u32
+    lineFirst:  u32      // Index in `columns` of the first piece of the part being wrapped
+    lineColumn: u32      // Column of this piece
+    frozenEnd:  u32      // Index after the last frozen piece
+    hasTabs:    bool     // The width of the pieces depends on their column
 }
 
 func arrangeWraps(model: *Model)
 {
     let options = ref model.options
     var wrapper = Wrapper{model}
+    if options.columnLimit != 0
+    {
+        wrapper.owners.resize(model.count())
+        wrapper.owners.fill(NoPiece)
+    }
+
     wrapper.collectLists()
     wrapper.collectChains()
 
@@ -168,7 +182,9 @@ private impl Wrapper
         for i in .model.count()
         {
             let open = ref .model.pieces[i]
-            if open.removed or open.match == NoPiece or not open.has(Roles.CallOpenParen | Roles.DeclOpenParen | Roles.LiteralOpen)
+            if open.removed or
+               open.match == NoPiece or
+               not open.has(Roles.CallOpenParen | Roles.DeclOpenParen | Roles.LiteralOpen)
             {
                 continue
             }
@@ -178,8 +194,10 @@ private impl Wrapper
                 continue
             }
 
-            let policy   = .policyOf(open)
-            let isRuled  = policy.forceSingle == .Yes or policy.sourceSelects != .Preserve or policy.hugLast == .Yes
+            let policy  = .policyOf(open)
+            let isRuled = policy.forceSingle == .Yes or
+                          policy.sourceSelects != .Preserve or
+                          policy.hugLast == .Yes
             let isShaped = policy.layout != .Preserve or policy.binPack != .Preserve or policy.columnLimit != 0
             if isRuled or isShaped
             {
@@ -203,12 +221,33 @@ private impl Wrapper
         {
             let next  = .model.next(i)
             let piece = ref .model.pieces[i]
-            if piece.kind == .SymComma and piece.depth == open.depth + 1 and not piece.has(.ClosureCaptureComma) and next < open.match
+            if piece.kind == .SymComma and
+               piece.depth == open.depth + 1 and
+               not piece.has(.ClosureCaptureComma)
             {
-                .items.add(next)
+                if .owners.count != 0
+                {
+                    .owners[i] = cast(u32, .lists.count)
+                }
+
+                if next < open.match
+                {
+                    .items.add(next)
+                }
             }
 
             i = next
+        }
+    }
+
+    // Gives a piece to the last chain, or leaves it to a smaller one.
+    mtd ownBoundary(piece: u32)
+    {
+        let owner = .owners[piece]
+        let chain = .chains.backPtr()
+        if owner == NoPiece or chain.last - chain.first < .chains[owner].last - .chains[owner].first
+        {
+            .owners[piece] = cast(u32, .chains.count - 1)
         }
     }
 
@@ -216,7 +255,9 @@ private impl Wrapper
     {
         let options  = ref .model.options
         let isRuled  = options.forceSingleLineLogicalExpressions == .Yes or options.sourceSelectsLogicalExpressionLayout != .Preserve
-        let isShaped = options.logicalExpressionLayout != .Preserve or options.logicalOperatorBreakPosition != .Preserve or options.logicalOperandPacking != .Preserve
+        let isShaped = options.logicalExpressionLayout != .Preserve or
+                       options.logicalOperatorBreakPosition != .Preserve or
+                       options.logicalOperandPacking != .Preserve
         if not isRuled and not isShaped
         {
             return
@@ -240,6 +281,14 @@ private impl Wrapper
             }
 
             .chains.add(LogicalChain{expression.first, expression.last, start, cast(u32, .boundaries.count) - start})
+            if .owners.count != 0
+            {
+                for boundary in .boundariesOf(.chains.backPtr())
+                {
+                    .ownBoundary(boundary.operation)
+                    .ownBoundary(boundary.operand)
+                }
+            }
         }
     }
 
@@ -277,7 +326,7 @@ private impl Wrapper
     }
 
     mtd const spaceIf(option: Toggle)->u32 => option == .Yes ? 1 : 0
-    mtd const spacesAfterComma()->u32 => .model.options.spaceAfterComma != .No ? 1 : 0
+    mtd const spacesAfterComma()->u32      => .model.options.spaceAfterComma != .No ? 1 : 0
 
     mtd const spacesAfterOpen(list: *const ItemList)->u32
     {
@@ -285,7 +334,7 @@ private impl Wrapper
         {
         case .SymLeftBracket: return .spaceIf(.model.options.spaceInsideBrackets)
         case .SymLeftCurly:   return .spaceIf(.model.options.spaceInsideBraces)
-        default:              return .spaceIf(.model.options.spaceInsideParentheses)
+        default: return .spaceIf(.model.options.spaceInsideParentheses)
         }
     }
 
@@ -297,7 +346,7 @@ private impl Wrapper
         {
         case .SymRightBracket: return .spaceIf(options.spaceInsideBrackets)
         case .SymRightCurly:   return .spaceIf(isEmpty ? options.spaceInEmptyBraces : options.spaceInsideBraces)
-        default:               return .spaceIf(isEmpty ? options.spaceInEmptyParentheses : options.spaceInsideParentheses)
+        default: return .spaceIf(isEmpty ? options.spaceInEmptyParentheses : options.spaceInsideParentheses)
         }
     }
 
@@ -355,7 +404,9 @@ private impl Wrapper
             }
 
             var hasBreak: bool
-            if not .findBreaks(expression, style, ref hasBreak, ref frozenEnd) or .breaks.count < 2 or .isForcedSingle(expression)
+            if not .findBreaks(expression, style, ref hasBreak, ref frozenEnd) or
+               .breaks.count < 2 or
+               .isForcedSingle(expression)
             {
                 continue
             }
@@ -420,9 +471,13 @@ private impl Wrapper
     mtd const isForcedSingle(expression: Expression)->bool
     {
         let options = ref .model.options
-        if options.forceSingleLineArgumentLists == .Yes or options.forceSingleLineLiteralLists == .Yes or options.forceSingleLineParameterLists == .Yes
+        if options.forceSingleLineArgumentLists == .Yes or
+           options.forceSingleLineLiteralLists == .Yes or
+           options.forceSingleLineParameterLists == .Yes
         {
-            for ref list in .lists where list.policy.forceSingle == .Yes and list.open < expression.first and list.close > expression.last
+            for ref list in .lists where list.policy.forceSingle == .Yes and
+                                         list.open < expression.first and
+                                         list.close > expression.last
             {
                 return true
             }
@@ -823,7 +878,10 @@ private impl Wrapper
     // Fills the lines of a list that has several, with one break left.
     mtd packList(list: *const ItemList)
     {
-        if list.isHugged or list.policy.binPack != .Pack or list.hasComment or not .spansLines(list.open, list.close)
+        if list.isHugged or
+           list.policy.binPack != .Pack or
+           list.hasComment or
+           not .spansLines(list.open, list.close)
         {
             return
         }
@@ -976,7 +1034,18 @@ private impl Wrapper
             return
         }
 
-        const Structural = Roles.StmtStart | Roles.CaseLabel | Roles.AttrOpen | Roles.ElseKeyword | Roles.EnumValueStart | Roles.FieldDeclStart | Roles.BlockOpen | Roles.BlockClose | Roles.LiteralOpen | Roles.LiteralClose | Roles.DestructuringClose | Roles.WhereKeyword
+        const Structural = Roles.StmtStart |
+                           Roles.CaseLabel |
+                           Roles.AttrOpen |
+                           Roles.ElseKeyword |
+                           Roles.EnumValueStart |
+                           Roles.FieldDeclStart |
+                           Roles.BlockOpen |
+                           Roles.BlockClose |
+                           Roles.LiteralOpen |
+                           Roles.LiteralClose |
+                           Roles.DestructuringClose |
+                           Roles.WhereKeyword
         let base      = .model.indentColumns(item)
         let depth     = .model.pieces[item].depth
         let width     = Math.max(.model.options.indentWidth, 1)
@@ -1170,218 +1239,195 @@ private impl Wrapper
 {
     mtd wrapLongLines()
     {
-        if .model.options.columnLimit == 0
+        let limit = .model.options.columnLimit
+        if limit == 0
         {
             return
         }
 
         .model.collectLineStarts()
-        for line in .model.lineStarts
+        for line in .model.lineStarts where .model.lineColumns(line) > limit
         {
-            var pending  = PendingWrap{line: line}
-            var isBroken = true
-            while isBroken
-            {
-                isBroken = .wrapLine(ref pending)
-            }
+            .wrapLine(line)
         }
     }
 
-    // Breaks a line when it is too long, and moves `pending` to the new line.
+    // Breaks a line until each part fits or has no place to break.
     //
-    // All the breaks of a statement share the indent of the first one.
-    mtd wrapLine(pending: *PendingWrap)->bool
+    // All the breaks share the indent of the first one, or the column of the first operand.
+    mtd wrapLine(line: u32)
     {
-        let width = .model.lineColumns(pending.line, ref .columns)
-        if width <= .model.options.columnLimit or .columns.count < 2 or not .isLineEditable()
+        var anchor = NoPiece     // First operand of the wrapped expression
+        var indent: TextSpan
+        .measureLine(line)
+        while .lineFirst >= .frozenEnd and .lineEnd - .columns[.lineFirst].column + .lineColumn > .model.options.columnLimit
         {
-            return false
-        }
-
-        let piece = .chooseBreak()
-        if piece == NoPiece
-        {
-            return false
-        }
-
-        if pending.anchor == NoPiece
-        {
-            pending.anchor = .operandAnchorOf(piece)
-        }
-
-        if pending.anchor != NoPiece
-        {
-            for column in .columns where column.piece == pending.anchor
+            let index = .chooseBreak()
+            if index == NoPiece
             {
-                pending.indent = .model.indentTo(column.column)
-                break
+                return
             }
 
-            .model.addHangingLine(piece, pending.anchor, 0)
-        }
-        else if not pending.isContinuation
-        {
-            pending.indent = .wrapIndent(pending.line, piece)
-        }
+            let piece = .columns[index].piece
+            if anchor == NoPiece
+            {
+                anchor = .operandAnchorOf(index)
+            }
 
-        .model.setBreak(piece, 1, pending.indent)
-        pending.line           = piece
-        pending.isContinuation = true
-        return true
+            if anchor != NoPiece
+            {
+                let column = .columnOfAnchor(anchor)
+                indent = column != NoColumn ? .model.indentTo(column) : indent
+                .model.addHangingLine(piece, anchor, 0)
+            }
+            else if .columns[.lineFirst].piece == line
+            {
+                indent = .wrapIndent(line, piece)
+            }
+
+            .model.setBreak(piece, 1, indent)
+            if .hasTabs
+            {
+                .measureLine(piece)
+            }
+            else
+            {
+                .lineFirst  = index
+                .lineColumn = .model.columnsOf(.model.view(indent))
+            }
+        }
     }
 
-    mtd const isLineEditable()->bool
+    // Finds the columns and the places to break of a whole line.
+    //
+    // The parts of the line use them again, shifted, so that a table on one line takes a linear time.
+    mtd measureLine(line: u32)
     {
-        for column in .columns where .model.pieces[column.piece].frozen or .model.gaps[column.piece].frozen
+        .lineEnd    = .model.lineColumns(line, ref .columns)
+        .lineFirst  = 0
+        .lineColumn = .columns[0].column
+        .frozenEnd  = 0
+        .hasTabs    = false
+        .wraps.resize(.columns.count)
+        var best = Swag.U32.Max
+        for k in .columns.count
         {
-            return false
-        }
+            let i     = .columns.count - 1 - k
+            let index = .columns[i].piece
+            let piece = ref .model.pieces[index]
+            let wrap  = .breakAfter(i)
+            if wrap != NoPiece
+            {
+                best = Math.min(best, piece.depth * 8 + rankOf(piece.kind))
+            }
 
-        return true
+            if .frozenEnd == 0 and (piece.frozen or .model.gaps[index].frozen)
+            {
+                .frozenEnd = cast(u32, i + 1)
+            }
+
+            .wraps[i] = LineWrap{wrap, best}
+            .hasTabs  = .hasTabs or Utf8.contains(.model.textOf(index), "\t")
+        }
     }
 
-    // Returns the piece of the line that a break at `columns[index]` moves, or `NoPiece` when none is allowed.
+    mtd const columnAt(index: u64)->u32 => .columns[index].column - .columns[.lineFirst].column + .lineColumn
+
+    // Returns the index in `columns` of the piece that a break after `columns[index]` moves, or `NoPiece`.
     mtd const breakAfter(index: u64)->u32
     {
         let options = ref .model.options
         let i       = .columns[index].piece
         let piece   = ref .model.pieces[i]
-        let next    = index + 1 < .columns.count ? .columns[index + 1].piece : NoPiece
-        var result  = NoPiece
-        if piece.kind == .SymComma and not piece.has(.ClosureCaptureComma) and not .isInSingleList(i)
+        let isItem  = piece.kind == .SymComma and not piece.has(.ClosureCaptureComma)
+        var style   = OperatorWrapStyle.None
+        if isItem and (.owners[i] == NoPiece or .lists[.owners[i]].mode != .Single)
         {
-            result = next
+            style = .After
         }
         else if piece.has(.BinaryOp)
         {
-            let style = .wrapStyleOf(i)
-            result = style == .Before ? i : style == .After ? next : NoPiece
+            style = .wrapStyleOf(i)
         }
         else if (piece.has(.TernaryOp) and options.breakBeforeTernaryOperators == .Yes) or (piece.has(.Arrow) and options.breakAfterReturnType == .Yes)
         {
-            result = i
+            style = .Before
         }
 
-        let isAllowed = result != NoPiece and result != .columns[0].piece and .model.pieces[result].comment == .None
-        return isAllowed ? result : NoPiece
-    }
-
-    // Returns whether a comma separates the items of a list that stays on one line.
-    mtd const isInSingleList(comma: u32)->bool
-    {
-        let depth = .model.pieces[comma].depth
-        for ref list in .lists where list.mode == .Single and list.open < comma and list.close > comma and .model.pieces[list.open].depth + 1 == depth
-        {
-            return true
-        }
-
-        return false
+        let result    = style == .Before ? index : index + 1
+        let isAllowed = (style == .Before or style == .After) and
+                        result < .columns.count and
+                        .model.pieces[.columns[result].piece].comment == .None
+        return isAllowed ? cast(u32, result) : NoPiece
     }
 
     mtd const wrapStyleOf(operation: u32)->OperatorWrapStyle
     {
-        if .model.pieces[operation].has(.LogicalOp)
+        if .model.pieces[operation].has(.LogicalOp) and .owners[operation] != NoPiece
         {
-            let chain = .chainOf(operation)
-            if chain != NoPiece
-            {
-                if .chains[chain].mode == .Single
-                {
-                    return .None
-                }
-
-                return .logicalStyle()
-            }
+            return .chains[.owners[operation]].mode == .Single ? OperatorWrapStyle.None : .logicalStyle()
         }
 
         return .model.options.breakBeforeBinaryOperators
     }
 
-    // Returns the index of the smallest chain that has `piece` as an operator or as an operand after one.
-    mtd const chainOf(piece: u32)->u32
-    {
-        var result = NoPiece
-        for ref chain, i in .chains where chain.first <= piece and chain.last >= piece
-        {
-            if result != NoPiece and chain.last - chain.first >= .chains[result].last - .chains[result].first
-            {
-                continue
-            }
-
-            for boundary in .boundariesOf(chain) where boundary.operation == piece or boundary.operand == piece
-            {
-                result = cast(u32, i)
-                break
-            }
-        }
-
-        return result
-    }
-
-    // Returns the piece to put on the next line: the last that fits among the best places.
+    // Returns the index in `columns` of the piece to put on the next line: the last that fits among the best places.
     //
     // The best places are the ones with the fewest brackets around, then with the loosest operator.
     mtd const chooseBreak()->u32
     {
-        var bestDepth = Swag.U32.Max
-        var bestRank  = Swag.U32.Max
-        for i in .columns.count
+        // A part cannot break before its own first piece.
+        let first   = .lineFirst
+        let onFirst = .wraps[first].target != NoPiece and .wraps[first].target != first
+        var best    = first + 1 < .columns.count ? .wraps[first + 1].best : Swag.U32.Max
+        best = onFirst ? .wraps[first].best : best
+        if best == Swag.U32.Max
         {
-            let piece = ref .model.pieces[.columns[i].piece]
-            let rank  = rankOf(piece.kind)
-            if piece.depth > bestDepth or (piece.depth == bestDepth and rank >= bestRank) or .breakAfter(i) == NoPiece
-            {
-                continue
-            }
-
-            bestDepth = piece.depth
-            bestRank  = rank
+            return NoPiece
         }
 
         var result = NoPiece
-        for item, i in .columns
+        for i in first until .columns.count
         {
-            let piece = ref .model.pieces[item.piece]
-            if piece.depth != bestDepth or rankOf(piece.kind) != bestRank
+            let item = .columns[i]
+            if result != NoPiece and .columnAt(i) > .model.options.columnLimit
             {
-                continue
+                break
             }
 
-            let candidate = .breakAfter(i)
-            if candidate == NoPiece
+            let target = .wraps[i].target
+            let piece  = ref .model.pieces[item.piece]
+            if target == NoPiece or target == first or piece.depth * 8 + rankOf(piece.kind) != best
             {
                 continue
             }
 
             // A token before the break stays on the line.
-            let end = candidate == item.piece ? item.column : item.column + .model.columnsOf(.model.textOf(item.piece), item.column)
+            let end = target == i ? .columnAt(i) : .columnAt(i) + .model.columnsOf(.model.textOf(item.piece), .columnAt(i))
             if result == NoPiece or end <= .model.options.columnLimit
             {
-                result = candidate
+                result = target
             }
         }
 
         return result
     }
 
-    // Returns the first operand of the statement when `piece` starts a new line of its operands.
-    mtd const operandAnchorOf(piece: u32)->u32
+    // Returns the first operand of the statement when a break at `columns[index]` starts a new line of its operands.
+    mtd const operandAnchorOf(index: u32)->u32
     {
         if .model.options.alignOperands != .Yes
         {
             return NoPiece
         }
 
-        let first    = ref .model.pieces[.columns[0].piece]
+        let line     = .columns.toSlice()[.lineFirst until .columns.count]
+        let first    = ref .model.pieces[line[0].piece]
         var isBinary = false
-        for item, i in .columns
+        for i in Math.max(index - 1, .lineFirst) to index where .wraps[i].target == index
         {
-            let operation = ref .model.pieces[item.piece]
-            if operation.depth == first.depth and operation.has(.BinaryOp) and .breakAfter(i) == piece
-            {
-                isBinary = true
-                break
-            }
+            let operation = ref .model.pieces[.columns[i].piece]
+            isBinary = isBinary or (operation.depth == first.depth and operation.has(.BinaryOp))
         }
 
         if not isBinary
@@ -1389,20 +1435,33 @@ private impl Wrapper
             return NoPiece
         }
 
-        for item, i in .columns where .model.pieces[item.piece].has(Roles.AssignOp | Roles.InitAssign)
+        for item, i in line where .model.pieces[item.piece].has(Roles.AssignOp | Roles.InitAssign)
         {
-            return i + 1 < .columns.count ? .columns[i + 1].piece : NoPiece
+            return i + 1 < line.count ? line[i + 1].piece : NoPiece
         }
 
-        return .columns[first.has(.ControlKeyword) ? 1 : 0].piece
+        return line[first.has(.ControlKeyword) ? 1 : 0].piece
+    }
+
+    // Returns the column of a piece of the current part, or `NoColumn` for another piece.
+    mtd const columnOfAnchor(piece: u32)->u32
+    {
+        for i in .lineFirst until .columns.count where .columns[i].piece >= piece
+        {
+            return .columns[i].piece == piece ? .columnAt(i) : NoColumn
+        }
+
+        return NoColumn
     }
 
     // Returns the indent of the line that starts with `piece`, out of the current line.
     mtd wrapIndent(line, piece: u32)->TextSpan
     {
         let options = ref .model.options
-        let chain   = .chainOf(piece)
-        if chain != NoPiece and .chains[chain].mode != .Single and options.logicalExpressionLayout != .Preserve
+        let chain   = .model.pieces[piece].kind != .SymComma ? .owners[piece] : NoPiece
+        if chain != NoPiece and
+           .chains[chain].mode != .Single and
+           options.logicalExpressionLayout != .Preserve
         {
             return .chainIndent(ref .chains[chain])
         }
@@ -1459,10 +1518,14 @@ private func rankOf(kind: TokenKind)->u32
 {
     switch kind
     {
-    case .SymComma:                                                                                                           return 0
-    case .KwdAnd, .KwdOr, .SymAmpersandAmpersand, .SymPipePipe:                                                               return 1
-    case .SymEqualEqual, .SymBangEqual, .SymLess, .SymLessEqual, .SymLessEqualGreater, .SymGreater, .SymGreaterEqual, .KwdIs: return 2
-    default:                                                                                                                  return isExpressionOperator(kind) ? 3 : 4
+    case .SymComma: return 0
+    case .KwdAnd, .KwdOr, .SymAmpersandAmpersand, .SymPipePipe: return 1
+
+    case .SymEqualEqual, .SymBangEqual, .SymLess, .SymLessEqual,
+         .SymLessEqualGreater, .SymGreater, .SymGreaterEqual, .KwdIs:
+        return 2
+
+    default: return isExpressionOperator(kind) ? 3 : 4
     }
 }
 
@@ -1526,7 +1589,9 @@ private impl Wrapper
         for i in first to last where not .model.pieces[i].removed
         {
             let piece = ref .model.pieces[i]
-            if piece.comment != .None or (i != first and .model.hasBreak(i)) or hasEol(.model.view(piece.text))
+            if piece.comment != .None or
+               (i != first and .model.hasBreak(i)) or
+               hasEol(.model.view(piece.text))
             {
                 return NoColumn
             }

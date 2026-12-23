@@ -51,11 +51,15 @@ func isExpressionOperator(kind: TokenKind)->bool
 {
     switch kind
     {
-    case .SymPlus, .SymMinus, .SymAsterisk, .SymSlash, .SymPercent:                                       return true
-    case .SymAmpersand, .SymPipe, .SymCircumflex, .SymLowerLower, .SymGreaterGreater:                     return true
-    case .SymEqualEqual, .SymBangEqual, .SymLess, .SymLessEqual, .SymLessEqualGreater:                    return true
-    case .SymGreater, .SymGreaterEqual, .KwdIs, .SymAmpersandAmpersand, .SymPipePipe, .KwdAnd, .KwdOr: return true
-    default:                                                                                               return false
+    case .SymPlus, .SymMinus, .SymAsterisk, .SymSlash, .SymPercent: return true
+    case .SymAmpersand, .SymPipe, .SymCircumflex, .SymLowerLower, .SymGreaterGreater:  return true
+    case .SymEqualEqual, .SymBangEqual, .SymLess, .SymLessEqual, .SymLessEqualGreater: return true
+
+    case .SymGreater, .SymGreaterEqual, .KwdIs,
+         .SymAmpersandAmpersand, .SymPipePipe, .KwdAnd, .KwdOr:
+        return true
+
+    default: return false
     }
 }
 
@@ -216,9 +220,14 @@ private func spaceBeforeParen(model: *const Model, open: u32)->Toggle
 {
     switch model.options.spaceBeforeParentheses
     {
-    case .Never:                      return .No
-    case .Always, .ControlStatements: return .Yes
-    case .Functions, .Preserve:       return .Preserve
+    case .Never:
+        return .No
+
+    case .Always, .ControlStatements:
+        return .Yes
+
+    case .Functions, .Preserve:
+        return .Preserve
 
     case .NonEmpty:
         let next = model.next(open)

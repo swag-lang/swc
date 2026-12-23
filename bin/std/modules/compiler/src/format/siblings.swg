@@ -6,14 +6,14 @@ using Core
 // Tells how a function body is written and what it can become.
 struct BodyShape
 {
-    first = NoPiece         // First piece inside the body
-    last  = NoPiece         // Last piece inside the body
-    valid:       bool       // Known, and nothing in it is frozen
+    first = NoPiece       // First piece inside the body
+    last  = NoPiece       // Last piece inside the body
+    valid:       bool     // Known, and nothing in it is frozen
     braced:      bool
     oneLine:     bool
-    compact:     bool       // One statement that reads on one line
-    unbraceable: bool       // Compact, and can follow `=>`
-    braceable:   bool       // Can be put between braces
+    compact:     bool     // One statement that reads on one line
+    unbraceable: bool     // Compact, and can follow `=>`
+    braceable:   bool     // Can be put between braces
 }
 
 // Sums up the shapes of a group of bodies.
@@ -21,7 +21,7 @@ struct GroupShape
 {
     hasOneLine:  bool
     hasExpanded: bool
-    compact    = true     // Every body is compact
+    compact = true     // Every body is compact
 }
 
 impl GroupShape
@@ -177,13 +177,16 @@ func shapeOf(model: *const Model, body: *const FunctionBody)->BodyShape
     shape.last    = isBraced ? model.previous(body.last) : body.last
     shape.valid   = model.canEditRange(body.head, body.last)
     shape.oneLine = isOneLine(model, intro, body.last)
-    if shape.first == NoPiece or shape.last == NoPiece or shape.first > shape.last or model.pieces[shape.first].kind == .SymRightCurly
+    if shape.first == NoPiece or
+       shape.last == NoPiece or
+       shape.first > shape.last or
+       model.pieces[shape.first].kind == .SymRightCurly
     {
         return shape
     }
 
     let hasTrailingComment = isTrailingComment(model, model.next(shape.last))
-    let isCompact          = not hasTrailingComment and hasOneStatement(model, shape.first, shape.last)
+    let isCompact = not hasTrailingComment and hasOneStatement(model, shape.first, shape.last)
     shape.compact = isCompact and isOneLine(model, shape.first, shape.last)
     if not isBraced
     {
@@ -193,7 +196,11 @@ func shapeOf(model: *const Model, body: *const FunctionBody)->BodyShape
 
     // The signature must give the type of the value, which `=>` would infer otherwise.
     let value = model.next(shape.first)
-    if isCompact and body.hasReturnType and model.pieces[shape.first].kind == .KwdReturn and value != NoPiece and value <= shape.last
+    if isCompact and
+       body.hasReturnType and
+       model.pieces[shape.first].kind == .KwdReturn and
+       value != NoPiece and
+       value <= shape.last
     {
         shape.unbraceable = not hasWhere(model, body.head, body.open) and not isExpanded(model, body.head)
     }
@@ -247,7 +254,9 @@ private func hasOneStatement(model: *const Model, first, last: u32)->bool
     for i in first until last + 1 where not model.pieces[i].removed
     {
         let piece = ref model.pieces[i]
-        if piece.comment != .None or piece.has(.BlockOpen) or (i != first and listDepth == 0 and model.hasBreak(i))
+        if piece.comment != .None or
+           piece.has(.BlockOpen) or
+           (i != first and listDepth == 0 and model.hasBreak(i))
         {
             return false
         }
@@ -361,7 +370,9 @@ private func assignedStatementOf(model: *const Model, head, last: u32)->u32
     let next = model.nextCode(last)
     if next != NoPiece and model.pieces[next].depth >= depth
     {
-        let isStart = model.pieces[next].depth == depth and model.pieces[next].has(.StmtStart) and model.hasBreak(next)
+        let isStart = model.pieces[next].depth == depth and
+                      model.pieces[next].has(.StmtStart) and
+                      model.hasBreak(next)
         return isStart ? start : NoPiece
     }
 

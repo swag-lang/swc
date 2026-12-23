@@ -26,6 +26,8 @@ There are no fixture files.
 - `cases/functional/runtime.swg`: the printing functions of the native runtime.
 - `cases/functional/native.*.linux.swg`: executables and libraries that run in a temporary directory, including random
   programs compared with the interpreter. Only Linux runs them.
+- `cases/functional/format.*.swg`: one file for each family of options of the formatter, from the tests
+  of the C++ one. An expected text must also stay as it is when it is formatted again.
 - `cases/functional/sourcefile.swg`, `diagnostics.swg`: text ownership, locations, message templates.
 
 `helpers/lexer/helpers.swg` holds the shared checks. `requireDiagnostic` compares the identifier, the

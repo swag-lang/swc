@@ -56,7 +56,9 @@ private func removeConditionParentheses(model: *Model)
     for i in model.count()
     {
         let piece = ref model.pieces[i]
-        if (piece.kind != .KwdIf and piece.kind != .KwdWhile and piece.kind != .KwdSwitch) or not piece.has(.ControlKeyword) or not model.canEditPiece(i)
+        if (piece.kind != .KwdIf and piece.kind != .KwdWhile and piece.kind != .KwdSwitch) or
+           not piece.has(.ControlKeyword) or
+           not model.canEditPiece(i)
         {
             continue
         }
@@ -69,7 +71,9 @@ private func removeConditionParentheses(model: *Model)
         }
 
         let after = model.next(close)
-        if after == NoPiece or model.pieces[after].kind != .SymLeftCurly or not isOneLine(model, open, close)
+        if after == NoPiece or
+           model.pieces[after].kind != .SymLeftCurly or
+           not isOneLine(model, open, close)
         {
             continue
         }
@@ -89,12 +93,17 @@ private func splitStatements(model: *Model)
     for i in model.count() where model.pieces[i].kind == .SymSemiColon and model.canEditPiece(i)
     {
         let next = model.next(i)
-        if next == NoPiece or model.pieces[next].comment != .None or model.hasBreak(next) or model.pieces[next].depth != model.pieces[i].depth
+        if next == NoPiece or
+           model.pieces[next].comment != .None or
+           model.hasBreak(next) or
+           model.pieces[next].depth != model.pieces[i].depth
         {
             continue
         }
 
-        if model.pieces[next].has(.StmtStart) and model.canEditGap(next) and not isInOneLineBlock(model, i)
+        if model.pieces[next].has(.StmtStart) and
+           model.canEditGap(next) and
+           not isInOneLineBlock(model, i)
         {
             model.setBreak(next, 1, model.indentOf(i))
             model.pieces[i].removed = true
@@ -122,7 +131,10 @@ private func splitMembers(model: *Model, block: *const Block)
     // An anonymous aggregate inside an expression keeps its shape.
     let isEnum   = block.kind == .Enum and model.options.oneEnumValuePerLine == .Yes
     let isStruct = block.kind == .Struct and model.options.oneStructFieldPerLine == .Yes
-    if (not isEnum and not isStruct) or block.exprLevel or not model.canEditRange(block.open, block.close) or keepsOneLine(model, block)
+    if (not isEnum and not isStruct) or
+       block.exprLevel or
+       not model.canEditRange(block.open, block.close) or
+       keepsOneLine(model, block)
     {
         return
     }
@@ -179,7 +191,9 @@ private func splitMembers(model: *Model, block: *const Block)
 // Returns whether a piece starts a member. The member of a `case` stays on the line of its label.
 private func isMember(model: *const Model, piece, depth: u32, role: Roles)->bool
 {
-    if model.pieces[piece].removed or model.pieces[piece].depth != depth or not model.pieces[piece].has(role)
+    if model.pieces[piece].removed or
+       model.pieces[piece].depth != depth or
+       not model.pieces[piece].has(role)
     {
         return false
     }
@@ -190,7 +204,9 @@ private func isMember(model: *const Model, piece, depth: u32, role: Roles)->bool
 
 private func isSeparator(model: *const Model, piece, depth: u32)->bool
 {
-    return model.pieces[piece].kind == .SymComma and model.pieces[piece].depth == depth and not model.pieces[piece].removed
+    return model.pieces[piece].kind == .SymComma and
+           model.pieces[piece].depth == depth and
+           not model.pieces[piece].removed
 }
 
 // Marks the fields that start after the comma of a complete field, and stores these commas.
@@ -212,7 +228,10 @@ private func markFieldsAfterCommas(model: *Model, block: *const Block, depth: u3
 private func completesField(model: *const Model, block: *const Block, comma, depth: u32)->bool
 {
     let next = model.next(comma)
-    if next == NoPiece or next >= block.close or model.pieces[next].depth != depth or model.pieces[next].has(.FieldDeclStart)
+    if next == NoPiece or
+       next >= block.close or
+       model.pieces[next].depth != depth or
+       model.pieces[next].has(.FieldDeclStart)
     {
         return false
     }
@@ -270,7 +289,9 @@ private func joinModifiers(model: *Model)
         }
 
         let next = model.canEditPiece(i) ? model.next(i) : NoPiece
-        if next == NoPiece or model.pieces[next].comment != .None or model.pieces[next].kind == .SymLeftCurly
+        if next == NoPiece or
+           model.pieces[next].comment != .None or
+           model.pieces[next].kind == .SymLeftCurly
         {
             continue
         }

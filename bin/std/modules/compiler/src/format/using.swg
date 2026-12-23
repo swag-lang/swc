@@ -45,7 +45,9 @@ func arrangeUsings(model: *Model)
 
 private func isUsing(model: *const Model, piece: u32)->bool
 {
-    return model.pieces[piece].kind == .KwdUsing and model.pieces[piece].has(.UsingStart) and not model.pieces[piece].frozen
+    return model.pieces[piece].kind == .KwdUsing and
+           model.pieces[piece].has(.UsingStart) and
+           not model.pieces[piece].frozen
 }
 
 // Collects the statements that follow each other from a line. Returns whether they are plain names.
@@ -56,7 +58,9 @@ private func collectRun(model: *Model, firstLine: u64, sorter: *SegmentSorter)->
     for line in firstLine until model.lineStarts.count
     {
         let first = model.lineStarts[line]
-        if not isUsing(model, first) or not model.canEditGap(first) or (line != firstLine and model.breaksBefore(first) > 1)
+        if not isUsing(model, first) or
+           not model.canEditGap(first) or
+           (line != firstLine and model.breaksBefore(first) > 1)
         {
             break
         }

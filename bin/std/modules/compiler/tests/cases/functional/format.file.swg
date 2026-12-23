@@ -526,7 +526,7 @@
     const Source = "func foo()\n{\n  bar([1,\n    2])\n  if a\n  {\n    baz(1,\n     2)\n  }\n}\n"
     const Style  = "style = swag\nindent-style = tabs\nindent-width = 4\nargument-list-layout = vertical"
     var texts:     [2] String
-    let file      = SourceFile.fromText("a.swg", Source)
+    let file = SourceFile.fromText("a.swg", Source)
     var formatter: Formatting.Formatter
     for width, i in ["4", "8"]
     {

@@ -30,7 +30,7 @@ private struct Classifier
     model:   *Model
     tree:    *const SyntaxTree
     spans:   Array!{NodeSpan}
-    chains:  Array!{u32}          // Chain that each `else if` continues
+    chains:  Array!{u32}     // Chain that each `else if` continues
     pending: Array!{Visit}
     nodes:   Array!{NodeId}
 }
@@ -105,7 +105,10 @@ private impl Classifier
         for ref piece, at in .model.pieces
         {
             let isOpen = piece.kind == .SymLeftCurly and piece.match != NoPiece
-            if not isOpen or piece.has(.LiteralOpen) or piece.has(.GenericArgsOpen) or piece.block != NoPiece
+            if not isOpen or
+               piece.has(.LiteralOpen) or
+               piece.has(.GenericArgsOpen) or
+               piece.block != NoPiece
             {
                 continue
             }
@@ -195,7 +198,9 @@ private impl Classifier
             // `Swag.name` has the name for anchor.
             let dot  = .previousIf(anchor, .SymDot)
             let swag = dot != NoPiece ? .model.previousCode(dot) : NoPiece
-            if swag != NoPiece and .model.isText(swag, "Swag") and IntrinsicKind.fromName(.model.textOf(anchor)) != .None
+            if swag != NoPiece and
+               .model.isText(swag, "Swag") and
+               IntrinsicKind.fromName(.model.textOf(anchor)) != .None
             {
                 return Math.min(first, swag)
             }
@@ -246,7 +251,8 @@ private impl Classifier
             let open = .isDestructuring(node) ? .patternBefore(anchor) : NoPiece
             return open != NoPiece ? open : first
 
-        default: return first
+        default:
+            return first
         }
     }
 
@@ -401,7 +407,8 @@ private impl Classifier
             case .SymRightCurly, .SymRightParen, .SymRightBracket, .SymSemiColon:
                 return NoPiece
 
-            default: break
+            default:
+                break
             }
         }
 
@@ -486,8 +493,7 @@ private impl Classifier
             close: .model.pieces[open].match,
             head: head == NoPiece ? open : head,
             kind: kind,
-            exprLevel: exprLevel,
-        })
+            exprLevel: exprLevel})
     }
 
     mtd markGenericParams(token: u32)
@@ -760,10 +766,12 @@ private impl Classifier
         case .DeferStmt:
             .visitLoop(span, .childOf(node, Slot.DeferStmt.Body))
 
-        case .ReturnStmt, .BreakStmt, .ScopedBreakStmt, .ContinueStmt, .FallThroughStmt, .UnreachableStmt, .FailExpr, .DiscardExpr:
+        case .ReturnStmt, .BreakStmt, .ScopedBreakStmt, .ContinueStmt,
+             .FallThroughStmt, .UnreachableStmt, .FailExpr, .DiscardExpr:
             .mark(span.first, .ControlKeyword)
 
         case .ErrorManagementExpr:
+
             // The token is a keyword before the value, or a `!` after it.
             let policy = .anchorOf(node)
             if policy != NoPiece and .model.pieces[policy].kind.isKeyword()
@@ -833,7 +841,9 @@ private impl Classifier
             .markPair(.afterOperandIf(what.last, .SymLeftCurly), .LiteralOpen, .LiteralClose)
 
         case .TupleType, .ArrayLiteral, .StructLiteral:
-            if .isKind(span.first, .SymLeftCurly) or .isKind(span.first, .SymLeftBracket) or .isKind(span.first, .SymLeftParen)
+            if .isKind(span.first, .SymLeftCurly) or
+               .isKind(span.first, .SymLeftBracket) or
+               .isKind(span.first, .SymLeftParen)
             {
                 .markPair(span.first, .LiteralOpen, .LiteralClose)
                 .markTupleComma(span.first)
@@ -843,6 +853,7 @@ private impl Classifier
             .mark(.nextIf(span.first, .SymColon), .NamedArgumentColon)
 
         case .AttributeList:
+
             // The attributes of a parameter stay before it.
             if visit.parent != .FunctionParamList
             {
@@ -861,7 +872,8 @@ private impl Classifier
         case .ScopeStmt:
             .mark(.spanAt(node, Slot.ScopeStmt.Body).first, .StmtStart)
 
-        default: break
+        default:
+            break
         }
 
         return visit.parentBody
@@ -1205,7 +1217,10 @@ private impl Classifier
                 .model.logicalExpressions.add(Expression{span.first, span.last, operator})
             }
         }
-        else if kind == .BinaryExpr and (.isKind(operator, .SymPipe) or .isKind(operator, .SymAmpersand) or .isKind(operator, .SymCircumflex))
+        else if kind == .BinaryExpr and
+                (.isKind(operator, .SymPipe) or
+                 .isKind(operator, .SymAmpersand) or
+                 .isKind(operator, .SymCircumflex))
         {
             .model.bitwiseExpressions.add(Expression{span.first, span.last, operator})
         }
@@ -1214,7 +1229,6 @@ private impl Classifier
     mtd visitCast(span: NodeSpan)
     {
         let keyword = .isKind(span.first, .KwdAssume) ? .model.nextCode(span.first) : span.first
-        .mark(keyword, .CastKeyword)
 
         // Modifiers can stand before the parenthesis.
         var open  = .nextIf(keyword, .SymLeftParen)
@@ -1255,8 +1269,14 @@ func isAssignOperator(kind: TokenKind)->bool
 {
     switch kind
     {
-    case .SymEqual, .SymPlusEqual, .SymMinusEqual, .SymAsteriskEqual, .SymSlashEqual, .SymPercentEqual:           return true
-    case .SymAmpersandEqual, .SymPipeEqual, .SymCircumflexEqual, .SymLowerLowerEqual, .SymGreaterGreaterEqual: return true
-    default:                                                                                                    return false
+    case .SymEqual, .SymPlusEqual, .SymMinusEqual,
+         .SymAsteriskEqual, .SymSlashEqual, .SymPercentEqual:
+        return true
+
+    case .SymAmpersandEqual, .SymPipeEqual, .SymCircumflexEqual,
+         .SymLowerLowerEqual, .SymGreaterGreaterEqual:
+        return true
+
+    default: return false
     }
 }

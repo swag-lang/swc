@@ -18,7 +18,7 @@ struct TextSpan
 #[Swag.EnumFlags]
 enum Roles: u64
 {
-    Zero                = 0
+    Zero = 0
     CallOpenParen           // `(` of a call argument list
     DeclOpenParen           // `(` of a parameter list
     DeclColon               // `:` between a declaration name and its type
@@ -49,7 +49,6 @@ enum Roles: u64
     EnumValueStart          // First piece of an enum value
     AssignStart             // First piece of an assign statement
     FuncDeclStart           // First piece of a function declaration
-    CastKeyword             // `cast`
     TernaryOp               // `?` or `:` of a conditional expression
     TypeDeclStart           // First piece of a type, `impl` or namespace
     WhereKeyword            // `where` of a constraint
@@ -85,9 +84,9 @@ struct Block
 {
     open:      u32
     close:     u32
-    head:      u32           // First piece of the owning statement or declaration
+    head:      u32     // First piece of the owning statement or declaration
     kind:      BlockKind
-    exprLevel: bool          // Embedded in an expression or a type
+    exprLevel: bool     // Embedded in an expression or a type
 }
 
 // Describes one branch of an `if` chain, or a lone `if`.
@@ -111,10 +110,10 @@ struct BranchChain
 // Describes the body of a function declaration or of a closure.
 struct FunctionBody
 {
-    head  = NoPiece          // First piece of the declaration, or the `func` of the closure
-    open  = NoPiece          // `{` of a braced body
-    arrow = NoPiece          // `=>` of an expression body
-    last  = NoPiece          // Last piece of the body
+    head  = NoPiece     // First piece of the declaration, or the `func` of the closure
+    open  = NoPiece     // `{` of a braced body
+    arrow = NoPiece     // `=>` of an expression body
+    last  = NoPiece     // Last piece of the body
     hasReturnType: bool
     closure:       bool
 }
@@ -158,12 +157,12 @@ struct Piece
 {
     roles:   Roles
     text:    TextSpan
-    match  = NoPiece          // Matching bracket
-    block  = NoPiece          // Block that the piece opens or closes
-    depth:   u32              // Number of brackets around the piece
+    match = NoPiece     // Matching bracket
+    block = NoPiece     // Block that the piece opens or closes
+    depth:   u32        // Number of brackets around the piece
     kind:    TokenKind
     comment: CommentKind
-    frozen:  bool             // Inside a region that asks not to be formatted
+    frozen:  bool     // Inside a region that asks not to be formatted
     removed: bool
 }
 
@@ -224,16 +223,16 @@ struct Model
 
     private
     {
-        text:           Array!{u8}      // The source, a run of spaces, then the texts of the passes
-        sourceLength:   u32
-        prefixLength:   u32             // Byte order mark
-        blanks:         TextSpan        // Longest run of spaces
-        eol:            string = "\n"
-        newlineLimit:   u32             // Line breaks kept in a gap
-        trailingLimit:  u32
-        leadingLimit:   u32
-        stack:          Array!{u32}
-        hasFrozen:      bool
+        text:          Array!{u8}     // The source, a run of spaces, then the texts of the passes
+        sourceLength:  u32
+        prefixLength:  u32          // Byte order mark
+        blanks:        TextSpan     // Longest run of spaces
+        eol:           string = "\n"
+        newlineLimit:  u32     // Line breaks kept in a gap
+        trailingLimit: u32
+        leadingLimit:  u32
+        stack:         Array!{u32}
+        hasFrozen:     bool
     }
 }
 
@@ -311,7 +310,8 @@ impl Model
 
                 piece.depth = cast(u32, .stack.count)
 
-            default: break
+            default:
+                break
             }
         }
     }
@@ -673,7 +673,7 @@ impl Model
         while i != piece
         {
             column += .columnsOf(.textOf(i), column)
-            i       = .next(i)
+            i      = .next(i)
             column += .gapColumns(i)
         }
 
@@ -753,7 +753,7 @@ private impl Model
 
         // The mark is three bytes when there is one, since the source was accepted.
         .prefixLength = .sourceLength >= 3 and .text[0] == 0xEF and .text[1] == 0xBB and .text[2] == 0xBF ? 3 : 0
-        var at        = .prefixLength
+        var at = .prefixLength
         for ref token, i in tokens.items
         {
             at = .splitTrivia(at, token.start)
@@ -900,7 +900,7 @@ private impl Model
 
         if not enabled
         {
-            .hasFrozen             = true
+            .hasFrozen = true
             .gaps.backPtr().frozen = true
         }
     }
@@ -1026,7 +1026,7 @@ impl Model
             {
                 output.add(c)
                 atLineStart = false
-                i           += 1
+                i += 1
                 continue
             }
 
@@ -1061,7 +1061,7 @@ impl Model
     {
         if not piece.frozen
         {
-            if piece.comment == .Block and .options.endOfLineStyle != .Preserve
+            if piece.comment != .None and .options.endOfLineStyle != .Preserve
             {
                 return .renderLines(output, .view(piece.text))
             }
@@ -1264,7 +1264,7 @@ private func closerOf(open: TokenKind)->TokenKind
     {
     case .SymLeftParen: return .SymRightParen
     case .SymLeftCurly: return .SymRightCurly
-    default:            return .SymRightBracket
+    default: return .SymRightBracket
     }
 }
 

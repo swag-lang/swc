@@ -144,15 +144,6 @@ in the `compiler.*` files.
   does, and builds with 1 and 8 workers give identical files.
 - Related: compiler.build.007, compiler.build.124
 
-### std.compiler.014 — Move the formatter to the new tree
-
-- Evidence: `src/Format` holds about 10700 lines, and is the smallest command that needs only the
-  front end. It is the first real user of the tree.
-- Next: port the formatter with its options, reading the comments between two tokens from the source.
-- Done when: it leaves every source of `bin/` byte-identical to the output of `swc format`, and the
-  test cases of the C++ formatter pass.
-- Related: std.compiler.002, compiler.command.format.002, compiler.command.format.003
-
 ### std.compiler.015 — Move the documentation to the new tree
 
 - Next: build the documentation model of a public API from the tree and the semantic pass, apart from
@@ -201,4 +192,4 @@ in the `compiler.*` files.
   time, the peak memory and the speed of the programs of each.
 - Done when: `bin/published/` holds this compiler for one release without a return to the previous
   one, and `src/` is removed with its tools and its rules in `.agents/skills/`.
-- Related: std.compiler.012, std.compiler.014, std.compiler.015, std.compiler.017, std.compiler.019
+- Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019

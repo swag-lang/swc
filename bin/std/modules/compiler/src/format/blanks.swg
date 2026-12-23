@@ -34,7 +34,10 @@ func arrangeCaseBlanks(model: *Model)
         for i in block.open + 1 until block.close
         {
             let piece = ref model.pieces[i]
-            if piece.has(.CaseLabel) and piece.depth == depth and not piece.removed and model.hasStart(i)
+            if piece.has(.CaseLabel) and
+               piece.depth == depth and
+               not piece.removed and
+               model.hasStart(i)
             {
                 labels.add(i)
             }
@@ -54,8 +57,12 @@ func arrangeCaseBlanks(model: *Model)
             {
                 // A comment that introduces several cases keeps the blank line it has.
                 let after    = i + 1 < labels.count ? groupStartOf(model, labels[i + 1]) : block.close
-                let isHeader = target != labels[i] and model.pieces[target].comment != .None and model.breaksBefore(target) > 1
-                isWanted = isHeader or not isOneLine(model, labels[i - 1], previous) or not isOneLine(model, labels[i], model.previous(after))
+                let isHeader = target != labels[i] and
+                               model.pieces[target].comment != .None and
+                               model.breaksBefore(target) > 1
+                isWanted = isHeader or
+                           not isOneLine(model, labels[i - 1], previous) or
+                           not isOneLine(model, labels[i], model.previous(after))
             }
 
             setBreaks(model, target, isWanted ? 2 : 1, isExact: not isWanted)
@@ -69,7 +76,10 @@ func arrangeCaseBlanks(model: *Model)
 private func setBreaks(model: *Model, piece, count: u32, isExact: bool)
 {
     let current = model.breaksBefore(piece)
-    if current == 0 or current == count or (not isExact and current > count) or not model.canEditGap(piece)
+    if current == 0 or
+       current == count or
+       (not isExact and current > count) or
+       not model.canEditGap(piece)
     {
         return
     }
@@ -170,9 +180,9 @@ private func blankBeforeDefinitions(model: *Model)
         var style = BlankLineStyle.Preserve
         switch block.kind
         {
-        case .Function:                                       style = model.options.blankLineBeforeFunctionDefinition
+        case .Function: style = model.options.blankLineBeforeFunctionDefinition
         case .Struct, .Enum, .Interface, .Impl, .Namespace: style = model.options.blankLineBeforeTypeDefinition
-        case .Plain, .Control, .Switch:                       break
+        case .Plain, .Control, .Switch: break
         }
 
         if style == .Preserve or not spansLines(model, block)
@@ -198,11 +208,20 @@ private func blankBeforeComments(model: *Model)
         return
     }
 
-    const Starts = Roles.StmtStart | Roles.CaseLabel | Roles.FieldDeclStart | Roles.EnumValueStart | Roles.AttrOpen | Roles.UsingStart | Roles.FuncDeclStart | Roles.TypeDeclStart
+    const Starts = Roles.StmtStart |
+                   Roles.CaseLabel |
+                   Roles.FieldDeclStart |
+                   Roles.EnumValueStart |
+                   Roles.AttrOpen |
+                   Roles.UsingStart |
+                   Roles.FuncDeclStart |
+                   Roles.TypeDeclStart
     for line in model.lineStarts where model.pieces[line].comment != .None
     {
         let previous = model.previous(line)
-        if previous == NoPiece or model.pieces[previous].comment != .None or model.pieces[previous].kind == .SymLeftCurly
+        if previous == NoPiece or
+           model.pieces[previous].comment != .None or
+           model.pieces[previous].kind == .SymLeftCurly
         {
             continue
         }
@@ -254,11 +273,20 @@ private func blankAfterBraces(model: *Model)
         return
     }
 
-    const Starts = Roles.StmtStart | Roles.FieldDeclStart | Roles.EnumValueStart | Roles.AttrOpen | Roles.UsingStart | Roles.FuncDeclStart | Roles.TypeDeclStart
+    const Starts = Roles.StmtStart |
+                   Roles.FieldDeclStart |
+                   Roles.EnumValueStart |
+                   Roles.AttrOpen |
+                   Roles.UsingStart |
+                   Roles.FuncDeclStart |
+                   Roles.TypeDeclStart
     for ref block in model.blocks where not block.exprLevel or block.kind == .Function
     {
         let next = model.next(block.close)
-        if next == NoPiece or not model.hasBreak(next) or not model.hasStart(block.close) or not spansLines(model, block)
+        if next == NoPiece or
+           not model.hasBreak(next) or
+           not model.hasStart(block.close) or
+           not spansLines(model, block)
         {
             continue
         }

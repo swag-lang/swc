@@ -12,7 +12,10 @@ func arrangeAttributes(model: *Model)
         for i in model.count()
         {
             let piece = ref model.pieces[i]
-            if piece.has(.AttrOpen) and model.canEditPiece(i) and piece.match != NoPiece and collectArguments(model, i, ref sorter)
+            if piece.has(.AttrOpen) and
+               model.canEditPiece(i) and
+               piece.match != NoPiece and
+               collectArguments(model, i, ref sorter)
             {
                 sorter.sort(model, ignoreCase: false)
             }
@@ -114,7 +117,13 @@ private func placeLists(model: *Model)
         return
     }
 
-    const Starts = Roles.AttrOpen | Roles.StmtStart | Roles.FuncDeclStart | Roles.VarDeclStart | Roles.ConstDeclStart | Roles.FieldDeclStart | Roles.EnumValueStart
+    const Starts = Roles.AttrOpen |
+                   Roles.StmtStart |
+                   Roles.FuncDeclStart |
+                   Roles.VarDeclStart |
+                   Roles.ConstDeclStart |
+                   Roles.FieldDeclStart |
+                   Roles.EnumValueStart
     for i in model.count()
     {
         let piece = ref model.pieces[i]
@@ -124,7 +133,10 @@ private func placeLists(model: *Model)
         }
 
         let next = model.next(i)
-        if next == NoPiece or not model.canEditGap(next) or model.pieces[next].comment != .None or not model.pieces[next].has(Starts)
+        if next == NoPiece or
+           not model.canEditGap(next) or
+           model.pieces[next].comment != .None or
+           not model.pieces[next].has(Starts)
         {
             continue
         }

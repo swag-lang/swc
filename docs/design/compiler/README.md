@@ -38,6 +38,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
 | Native | `src/backend/native/` | ELF object, executable or shared library, from an `IrModule` | Exists for Linux on x86-64 |
+| Formatter | `src/format/` | The formatted text of a source | Exists |
 | Runtime | `src/runtime/` | What a program needs without a host: printing and the report of a trap | Exists for Linux |
 
 The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
@@ -142,6 +143,9 @@ The lexer also differs in its results, where the C++ lexer has a defect:
 - `EolBefore` holds for every line ending between two tokens. The C++ lexer looks at the last
   comment or run of whitespace only.
 
+The formatter counts a tab as one level of indentation. With tabs and a `tab-width` other than
+`indent-width`, the C++ formatter indents a little more at each level.
+
 The semantic layer differs on purpose in these cases:
 
 - Arguments run in the order they are written, also when they are named. `swc` uses the order of the
@@ -202,7 +206,7 @@ trusting the previous one: the corpus is `bin/`, and the C++ compiler is the ora
 | --- | --- |
 | 1. Tokens | Same tokens as the C++ lexer on every `.swg` of the repository. Reached during development; the comparison is not yet a repository command. |
 | 2. Tree | Same tree as the C++ parser on every source of the repository. Reached during development; the comparison is not yet a repository command. Every parser and lexer error test must also report its identifier at its place. |
-| 3. Formatter | `swc format` written on the tree leaves `bin/` as the C++ formatter leaves it. |
+| 3. Formatter | `swc format` written on the tree leaves `bin/` as the C++ formatter leaves it. Reached during development, on clean and on damaged sources with several configurations. |
 | 4. Semantic | `bin/unittests/sema` passes, errors included. The public API pages of `bin/help` come out identical. |
 | 5. Execution | `bin/unittests/jit` passes in the interpreter and in the JIT, compile-time code included. |
 | 6. Native | `bin/unittests/native`, `safety` and `workspace` pass with executables emitted by this module, on Linux and Windows. |

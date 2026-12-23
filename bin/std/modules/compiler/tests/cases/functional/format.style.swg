@@ -230,8 +230,8 @@ const Mangled = """struct   Point {
                         """
     requireFormat(Mangled, Expected, "style = swag")
 
-    let options   = Formatting.Options{}
-    let file      = SourceFile.fromText("a.swg", Mangled)
+    let options = Formatting.Options{}
+    let file    = SourceFile.fromText("a.swg", Mangled)
     var formatter: Formatting.Formatter
     Swag.require((formatter.format(ref file, ref options) orelse "") == Expected)
 }
@@ -269,9 +269,9 @@ const Mangled = """struct   Point {
 // A text with an error gives nothing, and the formatter still works after it.
 #test
 {
-    let options   = Formatting.Options{}
-    let broken    = SourceFile.fromText("a.swg", "func (\n")
-    let valid     = SourceFile.fromText("b.swg", "const  A=1\n")
+    let options = Formatting.Options{}
+    let broken  = SourceFile.fromText("a.swg", "func (\n")
+    let valid   = SourceFile.fromText("b.swg", "const  A=1\n")
     var formatter: Formatting.Formatter
     Swag.require(formatter.format(ref broken, ref options) == null)
     Swag.require(formatter.unit.diagnostics.hasErrors())

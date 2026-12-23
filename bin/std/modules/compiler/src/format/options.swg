@@ -114,7 +114,7 @@ enum SortOrder: u8
 enum BinPackStyle: u8
 {
     Preserve
-    Pack           // As many as fit on each line
+    Pack     // As many as fit on each line
     OnePerLine
 }
 
@@ -174,8 +174,8 @@ enum CaseValuesWrap: u8
 enum CaseValuesPacking: u8
 {
     Preserve
-    Pack           // As many as fit on each line
-    Balanced       // The fewest lines, then the most even widths
+    Pack         // As many as fit on each line
+    Balanced     // The fewest lines, then the most even widths
     OnePerLine
 }
 
@@ -209,7 +209,7 @@ struct ConfigError
     public
     {
         using base: Swag.BaseError     // Holds the message
-        line: u32     // Line number, from one
+        line:       u32     // Line number, from one
     }
 }
 
@@ -221,162 +221,162 @@ struct Options
 {
     public
     {
-        preserveBom: Toggle = .Yes     // Preserve UTF-8 BOM markers already present in the file
-        preserveTrailingWhitespace: Toggle = .No     // Keep trailing whitespace on existing lines unchanged
-        insertFinalNewline: Toggle = .Yes     // Ensure the file ends with a single newline
-        trimTrailingNewlines: Toggle = .Yes     // Collapse multiple trailing newlines to one
-        trimLeadingBlankLines: Toggle = .Yes     // Remove blank lines at the very start of the file
-        maxConsecutiveEmptyLines: u32 = 1     // Max blank lines in a row (0 = no limit)
-        blankLineAfterOpeningBrace: BlankLineStyle = .Never     // Blank line immediately after a multi-line `{`
-        blankLineBeforeClosingBrace: BlankLineStyle = .Never     // Blank line immediately before a multi-line `}`
-        blankLineBeforeFunctionDefinition: BlankLineStyle = .Always     // Blank line before a multi-line function definition
-        blankLineBeforeTypeDefinition: BlankLineStyle = .Always     // Blank line before a multi-line type / impl / namespace definition
-        blankLineBeforeCommentBlock: BlankLineStyle = .Always     // Blank line before a whole-line comment block that follows code
+        preserveBom:                          Toggle         = .Yes        // Preserve UTF-8 BOM markers already present in the file
+        preserveTrailingWhitespace:           Toggle         = .No         // Keep trailing whitespace on existing lines unchanged
+        insertFinalNewline:                   Toggle         = .Yes        // Ensure the file ends with a single newline
+        trimTrailingNewlines:                 Toggle         = .Yes        // Collapse multiple trailing newlines to one
+        trimLeadingBlankLines:                Toggle         = .Yes        // Remove blank lines at the very start of the file
+        maxConsecutiveEmptyLines:             u32            = 1           // Max blank lines in a row (0 = no limit)
+        blankLineAfterOpeningBrace:           BlankLineStyle = .Never      // Blank line immediately after a multi-line `{`
+        blankLineBeforeClosingBrace:          BlankLineStyle = .Never      // Blank line immediately before a multi-line `}`
+        blankLineBeforeFunctionDefinition:    BlankLineStyle = .Always     // Blank line before a multi-line function definition
+        blankLineBeforeTypeDefinition:        BlankLineStyle = .Always     // Blank line before a multi-line type / impl / namespace definition
+        blankLineBeforeCommentBlock:          BlankLineStyle = .Always     // Blank line before a whole-line comment block that follows code
         blankLineAfterStandaloneClosingBrace: BlankLineStyle = .Always     // Blank line after a standalone `}` followed by code
-        blankLineBeforeAccessBlock: BlankLineStyle = .Always     // Blank line before a braced access group
-        blankLineAfterAccessBlock: BlankLineStyle = .Always     // Blank line after a braced access group
+        blankLineBeforeAccessBlock:           BlankLineStyle = .Always     // Blank line before a braced access group
+        blankLineAfterAccessBlock:            BlankLineStyle = .Always     // Blank line after a braced access group
 
         endOfLineStyle: EndOfLineStyle     // Line-ending style written back to the file
 
-        indentStyle: IndentStyle = .Spaces     // Use spaces, tabs, or keep the existing style
-        indentWidth: u32 = 4     // Width of one indent level when using spaces
-        tabWidth: u32 = 4     // Visual width assumed for a tab character
-        continuationIndentWidth: u32 = 4     // Extra indent for wrapped statements
-        indentNamespaceBody: Toggle = .Yes     // Indent content inside `namespace { ... }`
-        indentImplBody: Toggle = .Yes     // Indent content inside `impl ... { ... }`
-        indentStructBody: Toggle = .Yes     // Indent content inside `struct { ... }`
-        indentEnumBody: Toggle = .Yes     // Indent content inside `enum { ... }`
-        indentCaseLabels: Toggle = .No     // Indent `case X:` one extra level under `switch`
-        indentCaseBlocks: Toggle = .Yes     // Indent the block inside a case
-        indentAttributes: Toggle = .Yes     // Attributes follow the declaration's indent
-        indentInsideParens: Toggle = .No     // Indent wrapped args relative to the open paren
+        indentStyle:             IndentStyle = .Spaces     // Use spaces, tabs, or keep the existing style
+        indentWidth:             u32         = 4           // Width of one indent level when using spaces
+        tabWidth:                u32         = 4           // Visual width assumed for a tab character
+        continuationIndentWidth: u32         = 4           // Extra indent for wrapped statements
+        indentNamespaceBody:     Toggle      = .Yes        // Indent content inside `namespace { ... }`
+        indentImplBody:          Toggle      = .Yes        // Indent content inside `impl ... { ... }`
+        indentStructBody:        Toggle      = .Yes        // Indent content inside `struct { ... }`
+        indentEnumBody:          Toggle      = .Yes        // Indent content inside `enum { ... }`
+        indentCaseLabels:        Toggle      = .No         // Indent `case X:` one extra level under `switch`
+        indentCaseBlocks:        Toggle      = .Yes        // Indent the block inside a case
+        indentAttributes:        Toggle      = .Yes        // Attributes follow the declaration's indent
+        indentInsideParens:      Toggle      = .No         // Indent wrapped args relative to the open paren
 
-        columnLimit: u32     // Soft column limit (0 disables wrapping)
-        bitwiseChainColumnLimit: u32 = 100     // Split long bitwise chains into operands (0 disables)
-        logicalChainColumnLimit: u32 = 100     // Split long homogeneous logical chains (0 disables)
-        breakBeforeBinaryOperators: OperatorWrapStyle = .After     // Where to wrap around binary operators
-        breakBeforeTernaryOperators: Toggle = .No     // Break before `?` and `:` in `cond ? a : b`
-        breakAfterReturnType: Toggle = .No     // Newline before `->` in `func foo(...)->T`
-        breakBeforeElse: Toggle = .Yes     // Place `else` on its own line
-        breakBeforeWhere: Toggle = .Yes     // Place `where` clauses on their own line
-        binPackArguments: BinPackStyle = .OnePerLine     // Call argument layout when wrapping
-        binPackParameters: BinPackStyle = .OnePerLine     // Declaration parameter layout when wrapping
-        forceSingleLineArgumentLists: Toggle = .No     // Place editable call argument lists on one line, regardless of the column limit
-        forceSingleLineParameterLists: Toggle = .No     // Place editable declaration parameter lists on one line, regardless of the column limit
-        sourceSelectsArgumentLayout: Toggle = .Yes     // Let the first two call arguments select single-line or multiline layout
-        singleLineArgumentColumnLimit: u32 = 100     // Break an authored single-line call when its full line exceeds this width
-        sourceSelectsParameterLayout: Toggle = .Yes     // Let the first two declaration parameters select single-line or multiline layout
-        argumentListLayout: ListLayout = .HangingAlign     // Layout of multiline call argument lists
-        parameterListLayout: ListLayout = .HangingAlign     // Layout of multiline declaration parameter lists
-        binPackLiteralItems: BinPackStyle     // Literal item layout when wrapping
-        forceSingleLineLiteralLists: Toggle = .No     // Place editable literal item lists on one line, regardless of the column limit
-        sourceSelectsLiteralLayout: Toggle = .Yes     // Let the literal's source shape select single-line or multiline layout
-        literalListLayout: ListLayout = .HangingAlign     // Layout of multiline array / struct literal item lists
-        hugTrailingBlockArgument: Toggle = .Yes     // Keep the arguments before a trailing multiline block argument on the call line
-        hugTrailingBlockItem: Toggle = .Yes     // Keep the items before a trailing multiline block item on the literal's opening line
+        columnLimit:                   u32     // Soft column limit (0 disables wrapping)
+        bitwiseChainColumnLimit:       u32               = 100               // Split long bitwise chains into operands (0 disables)
+        logicalChainColumnLimit:       u32               = 100               // Split long homogeneous logical chains (0 disables)
+        breakBeforeBinaryOperators:    OperatorWrapStyle = .After            // Where to wrap around binary operators
+        breakBeforeTernaryOperators:   Toggle            = .No               // Break before `?` and `:` in `cond ? a : b`
+        breakAfterReturnType:          Toggle            = .No               // Newline before `->` in `func foo(...)->T`
+        breakBeforeElse:               Toggle            = .Yes              // Place `else` on its own line
+        breakBeforeWhere:              Toggle            = .Yes              // Place `where` clauses on their own line
+        binPackArguments:              BinPackStyle      = .OnePerLine       // Call argument layout when wrapping
+        binPackParameters:             BinPackStyle      = .OnePerLine       // Declaration parameter layout when wrapping
+        forceSingleLineArgumentLists:  Toggle            = .No               // Place editable call argument lists on one line, regardless of the column limit
+        forceSingleLineParameterLists: Toggle            = .No               // Place editable declaration parameter lists on one line, regardless of the column limit
+        sourceSelectsArgumentLayout:   Toggle            = .Yes              // Let the first two call arguments select single-line or multiline layout
+        singleLineArgumentColumnLimit: u32               = 100               // Break an authored single-line call when its full line exceeds this width
+        sourceSelectsParameterLayout:  Toggle            = .Yes              // Let the first two declaration parameters select single-line or multiline layout
+        argumentListLayout:            ListLayout        = .HangingAlign     // Layout of multiline call argument lists
+        parameterListLayout:           ListLayout        = .HangingAlign     // Layout of multiline declaration parameter lists
+        binPackLiteralItems:           BinPackStyle     // Literal item layout when wrapping
+        forceSingleLineLiteralLists:   Toggle            = .No               // Place editable literal item lists on one line, regardless of the column limit
+        sourceSelectsLiteralLayout:    Toggle            = .Yes              // Let the literal's source shape select single-line or multiline layout
+        literalListLayout:             ListLayout        = .HangingAlign     // Layout of multiline array / struct literal item lists
+        hugTrailingBlockArgument:      Toggle            = .Yes              // Keep the arguments before a trailing multiline block argument on the call line
+        hugTrailingBlockItem:          Toggle            = .Yes              // Keep the items before a trailing multiline block item on the literal's opening line
 
-        forceSingleLineLogicalExpressions: Toggle = .No     // Place editable logical expressions on one line, regardless of the column limit
-        sourceSelectsLogicalExpressionLayout: Toggle = .Yes     // Let the first two logical operands select single-line or multiline layout
-        logicalExpressionLayout: LogicalLayout = .HangingAlign     // Alignment of multiline logical expressions
-        logicalOperatorBreakPosition: LogicalBreakStyle = .After     // Side of `and` / `or` that owns the line break
-        logicalOperandPacking: LogicalPacking = .OnePerLine     // Packing of operands in multiline logical expressions
+        forceSingleLineLogicalExpressions:    Toggle            = .No               // Place editable logical expressions on one line, regardless of the column limit
+        sourceSelectsLogicalExpressionLayout: Toggle            = .Yes              // Let the first two logical operands select single-line or multiline layout
+        logicalExpressionLayout:              LogicalLayout     = .HangingAlign     // Alignment of multiline logical expressions
+        logicalOperatorBreakPosition:         LogicalBreakStyle = .After            // Side of `and` / `or` that owns the line break
+        logicalOperandPacking:                LogicalPacking    = .OnePerLine       // Packing of operands in multiline logical expressions
 
-        braceStyle: BraceStyle = .Allman     // Opening brace placement policy
-        compactEmptyBraces: Toggle = .Yes     // Keep `{}` inline on the opening line
-        allowShortFunctionsOnSingleLine: ShortBlockStyle = .Source     // When to keep function bodies on one line
-        allowShortBlocksOnSingleLine: ShortBlockStyle = .Source     // When to keep generic `{ ... }` blocks on one line
-        allowShortEnumsOnSingleLine: ShortBlockStyle = .Source     // When to keep `enum` bodies on one line
-        allowShortStructsOnSingleLine: ShortBlockStyle = .Source     // When to keep `struct` bodies on one line
-        allowShortClosuresOnSingleLine: ShortBlockStyle = .Source     // When to keep closure bodies embedded in expressions on one line
-        allowShortIfStatementsOnSingleLine: Toggle = .No     // Allow short braced if bodies on one line
-        allowShortLoopsOnSingleLine: Toggle = .No     // Allow short `while`/`for` bodies on one line
+        braceStyle:                         BraceStyle      = .Allman     // Opening brace placement policy
+        compactEmptyBraces:                 Toggle          = .Yes        // Keep `{}` inline on the opening line
+        allowShortFunctionsOnSingleLine:    ShortBlockStyle = .Source     // When to keep function bodies on one line
+        allowShortBlocksOnSingleLine:       ShortBlockStyle = .Source     // When to keep generic `{ ... }` blocks on one line
+        allowShortEnumsOnSingleLine:        ShortBlockStyle = .Source     // When to keep `enum` bodies on one line
+        allowShortStructsOnSingleLine:      ShortBlockStyle = .Source     // When to keep `struct` bodies on one line
+        allowShortClosuresOnSingleLine:     ShortBlockStyle = .Source     // When to keep closure bodies embedded in expressions on one line
+        allowShortIfStatementsOnSingleLine: Toggle          = .No         // Allow short braced if bodies on one line
+        allowShortLoopsOnSingleLine:        Toggle          = .No         // Allow short `while`/`for` bodies on one line
 
-        caseValuesWrap: CaseValuesWrap = .ColumnLimit     // When the values of a `case` list wrap
-        caseValuesColumnLimit: u32 = 100     // Width of `case` value lists, including indentation (0 disables the limit)
-        binPackCaseValues: CaseValuesPacking = .Balanced     // How values share lines once a `case` list wraps
-        caseBodyStyle: CaseBodyStyle = .Uniform     // How `case` bodies are laid out
-        blankLineBetweenCases: CaseBlankStyle = .MultiLine     // Blank lines between `case` arms
-        alignCaseBodies: AlignMode = .Consecutive     // Align the bodies of consecutive one-line `case` arms
+        caseValuesWrap:        CaseValuesWrap    = .ColumnLimit     // When the values of a `case` list wrap
+        caseValuesColumnLimit: u32               = 100              // Width of `case` value lists, including indentation (0 disables the limit)
+        binPackCaseValues:     CaseValuesPacking = .Balanced        // How values share lines once a `case` list wraps
+        caseBodyStyle:         CaseBodyStyle     = .Uniform         // How `case` bodies are laid out
+        blankLineBetweenCases: CaseBlankStyle    = .MultiLine       // Blank lines between `case` arms
+        alignCaseBodies:       AlignMode         = .Consecutive     // Align the bodies of consecutive one-line `case` arms
 
-        uniformGuardBodies: AlignMode = .Consecutive     // Align consecutive `if` blocks without `else`
-        uniformClosureBodies: AlignMode = .AcrossBlanks     // Give sibling closures one body layout: all on one line, or all expanded
-        uniformFunctionBodies: AlignMode = .None     // Put sibling single-statement functions on one line when some already are
+        uniformGuardBodies:    AlignMode = .Consecutive      // Align consecutive `if` blocks without `else`
+        uniformClosureBodies:  AlignMode = .AcrossBlanks     // Give sibling closures one body layout: all on one line, or all expanded
+        uniformFunctionBodies: AlignMode = .None             // Put sibling single-statement functions on one line when some already are
 
-        removeRedundantSemicolons: Toggle = .Yes     // Drop `;` at end of line (same-line separators stay)
-        removeTrailingCommas: Toggle = .Yes     // Drop a `,` sitting directly before its closing bracket
+        removeRedundantSemicolons:  Toggle = .Yes     // Drop `;` at end of line (same-line separators stay)
+        removeTrailingCommas:       Toggle = .Yes     // Drop a `,` sitting directly before its closing bracket
         removeConditionParentheses: Toggle = .Yes     // Drop `( ... )` wrapping a whole control condition
-        oneStatementPerLine: Toggle = .Yes     // Split independent statements separated by `;`
-        oneEnumValuePerLine: Toggle = .Yes     // Put every value of a multi-value enum on its own line
-        oneStructFieldPerLine: Toggle = .Yes     // Put every field declaration of a multi-field struct on its own line
-        inlineAccessModifiers: Toggle = .Yes     // Join an unbraced access modifier to the declaration it governs
+        oneStatementPerLine:        Toggle = .Yes     // Split independent statements separated by `;`
+        oneEnumValuePerLine:        Toggle = .Yes     // Put every value of a multi-value enum on its own line
+        oneStructFieldPerLine:      Toggle = .Yes     // Put every field declaration of a multi-field struct on its own line
+        inlineAccessModifiers:      Toggle = .Yes     // Join an unbraced access modifier to the declaration it governs
 
-        alignConsecutiveAssignments: AlignMode = .Consecutive     // Align `=` in adjacent assignments
-        alignConsecutiveDeclarations: AlignMode = .Consecutive     // Align names/types of adjacent `let`/`var` declarations
-        alignConsecutiveConstants: AlignMode = .Consecutive     // Align values of adjacent `const` declarations
-        alignConsecutiveAliases: AlignMode = .AcrossBlanks     // Align `=` in adjacent `alias` declarations
-        alignStructFields: AlignMode = .Consecutive     // Align `:` and types of adjacent struct fields
-        alignEnumValues: AlignMode = .Consecutive     // Align `=` on enum value definitions
+        alignConsecutiveAssignments:  AlignMode = .Consecutive      // Align `=` in adjacent assignments
+        alignConsecutiveDeclarations: AlignMode = .Consecutive      // Align names/types of adjacent `let`/`var` declarations
+        alignConsecutiveConstants:    AlignMode = .Consecutive      // Align values of adjacent `const` declarations
+        alignConsecutiveAliases:      AlignMode = .AcrossBlanks     // Align `=` in adjacent `alias` declarations
+        alignStructFields:            AlignMode = .Consecutive      // Align `:` and types of adjacent struct fields
+        alignEnumValues:              AlignMode = .Consecutive      // Align `=` on enum value definitions
 
-        alignDeclarationInitializers: Toggle = .Yes     // Also align the `=` column of `let`/`var` declarations (needs alignConsecutiveDeclarations)
-        alignStructFieldInitializers: Toggle = .Yes     // Also align the `=` column of struct fields (needs alignStructFields)
-        alignConstantTypes: Toggle = .Yes     // Also align the type column of `const` declarations (needs alignConsecutiveConstants)
-        alignAttributes: AlignMode = .Consecutive     // Align adjacent `#[...]` attributes
-        alignFatArrows: AlignMode = .Consecutive     // Align `=>` of adjacent short function bodies
-        alignTrailingComments: Toggle = .Yes     // Align `//` trailing comments into a shared column
-        trailingCommentMinSpaces: u32 = 5     // Minimum spaces before a trailing `//`
-        trailingCommentMaxColumn: u32     // 0 = no limit on trailing comment column
-        alignOutlierGap: u32 = 8     // Column distance past which a line is an outlier its alignment group leaves alone; 0 = never
-        alignOperands: Toggle = .Yes     // Align operands of wrapped binary expressions
-        alignAfterOpenBracket: Toggle = .Yes     // Align wrapped lines with the item the opening `(` / `[` / `{` carries on its own line
-        alignArrayColumns: Toggle = .Yes     // Align the columns of multi-line array-of-struct literals
+        alignDeclarationInitializers: Toggle    = .Yes             // Also align the `=` column of `let`/`var` declarations (needs alignConsecutiveDeclarations)
+        alignStructFieldInitializers: Toggle    = .Yes             // Also align the `=` column of struct fields (needs alignStructFields)
+        alignConstantTypes:           Toggle    = .Yes             // Also align the type column of `const` declarations (needs alignConsecutiveConstants)
+        alignAttributes:              AlignMode = .Consecutive     // Align adjacent `#[...]` attributes
+        alignFatArrows:               AlignMode = .Consecutive     // Align `=>` of adjacent short function bodies
+        alignTrailingComments:        Toggle    = .Yes             // Align `//` trailing comments into a shared column
+        trailingCommentMinSpaces:     u32       = 5                // Minimum spaces before a trailing `//`
+        trailingCommentMaxColumn:     u32     // 0 = no limit on trailing comment column
+        alignOutlierGap:              u32       = 8                // Column distance past which a line is an outlier its alignment group leaves alone; 0 = never
+        alignOperands:                Toggle    = .Yes             // Align operands of wrapped binary expressions
+        alignAfterOpenBracket:        Toggle    = .Yes             // Align wrapped lines with the item the opening `(` / `[` / `{` carries on its own line
+        alignArrayColumns:            Toggle    = .Yes             // Align the columns of multi-line array-of-struct literals
 
-        normalizeHorizontalWhitespace: Toggle = .Yes     // Collapse non-semantic same-line whitespace and enforce exact configured spacing
-        spaceBeforeColonInDeclarations: Toggle = .No     // `a : u8`
-        spaceAfterColonInDeclarations: Toggle = .Yes     // `a: u8`
-        spaceBeforeColonInNamedArguments: Toggle = .No     // `field : value`
-        spaceAfterColonInNamedArguments: Toggle = .Yes     // `field: value`
-        spaceBeforeColonInBaseClause: Toggle = .No     // `enum E: u32`
-        spaceAroundAssignmentOperator: Toggle = .Yes     // `a = 1`
-        spaceAroundBinaryOperators: Toggle = .Yes     // `a + b`
-        spaceAroundArrow: Toggle = .No     // `func()->int` vs `func() -> int`
-        spaceAroundFatArrow: Toggle = .Yes     // `func() => x` vs `func()=>x`
-        spaceAroundRangeOperator: Toggle = .No     // `0..10` vs `0 .. 10`
-        spaceAfterComma: Toggle = .Yes     // `a, b`
-        spaceBeforeComma: Toggle = .No     // `a ,b`
-        spaceAfterKeyword: Toggle = .Yes     // `if (x)` vs `if(x)`
-        spaceAfterUnaryOperator: Toggle = .No     // `- x` vs `-x`
-        spaceInsideParentheses: Toggle = .No     // `( a, b )`
-        spaceInsideBrackets: Toggle = .No     // `[ 0 ]`
-        spaceInsideBraces: Toggle = .No     // `{ 1, 2 }`
-        spaceInEmptyParentheses: Toggle = .No     // `( )`
-        spaceInEmptyBraces: Toggle = .No     // `{ }`
-        spaceBeforeAttributeBracket: Toggle = .Yes     // `foo #[attr]`
-        spaceBeforeParentheses: SpaceBeforeParens = .ControlStatements     // When to insert a space between an identifier and `(`
+        normalizeHorizontalWhitespace:    Toggle = .Yes     // Collapse non-semantic same-line whitespace and enforce exact configured spacing
+        spaceBeforeColonInDeclarations:   Toggle = .No      // `a : u8`
+        spaceAfterColonInDeclarations:    Toggle = .Yes     // `a: u8`
+        spaceBeforeColonInNamedArguments: Toggle = .No      // `field : value`
+        spaceAfterColonInNamedArguments:  Toggle = .Yes     // `field: value`
+        spaceBeforeColonInBaseClause:     Toggle = .No      // `enum E: u32`
+        spaceAroundAssignmentOperator:    Toggle = .Yes     // `a = 1`
+        spaceAroundBinaryOperators:       Toggle = .Yes     // `a + b`
+        spaceAroundArrow:                 Toggle = .No      // `func()->int` vs `func() -> int`
+        spaceAroundFatArrow:              Toggle = .Yes     // `func() => x` vs `func()=>x`
+        spaceAroundRangeOperator:         Toggle = .No      // No effect: ranges have words, which keep their spaces
+        spaceAfterComma:                  Toggle = .Yes     // `a, b`
+        spaceBeforeComma:                 Toggle = .No      // `a ,b`
+        spaceAfterKeyword:                Toggle = .Yes     // `if (x)` vs `if(x)`
+        spaceAfterUnaryOperator:          Toggle = .No      // `- x` vs `-x`
+        spaceInsideParentheses:           Toggle = .No      // `( a, b )`
+        spaceInsideBrackets:              Toggle = .No      // `[ 0 ]`
+        spaceInsideBraces:                Toggle = .No      // `{ 1, 2 }`
+        spaceInEmptyParentheses:          Toggle = .No      // `( )`
+        spaceInEmptyBraces:               Toggle = .No      // `{ }`
+        spaceBeforeAttributeBracket:      Toggle = .Yes     // `foo #[attr]`
+        spaceBeforeParentheses:           SpaceBeforeParens = .ControlStatements     // When to insert a space between an identifier and `(`
 
-        attributePlacement: AttributePlacement = .OwnLine     // How to place `#[Attr]` relative to its declaration
-        breakAfterAttribute: Toggle = .Yes     // Force a line break between attribute and declaration
+        attributePlacement:       AttributePlacement = .OwnLine     // How to place `#[Attr]` relative to its declaration
+        breakAfterAttribute:      Toggle = .Yes     // Force a line break between attribute and declaration
         spaceAfterAttributeComma: Toggle = .Yes     // Insert a space after `,` inside `#[A, B, C]`
-        sortAttributeArguments: Toggle = .No     // Sort attribute argument lists alphabetically
+        sortAttributeArguments:   Toggle = .No      // Sort attribute argument lists alphabetically
 
-        commentReflow: CommentReflow = .Normalize     // How aggressively to rewrite comments for the column limit
-        normalizeSectionSeparators: Toggle = .No     // Rewrite `// ####...` banners to a common width
-        sectionSeparatorWidth: u32 = 78     // Target column count for `// ### ... ###` banners
-        spaceAfterLineCommentPrefix: Toggle = .Yes     // `// text` vs `//text`
+        commentReflow:               CommentReflow = .Normalize     // How aggressively to rewrite comments for the column limit
+        normalizeSectionSeparators:  Toggle        = .No            // Rewrite `// ####...` banners to a common width
+        sectionSeparatorWidth:       u32           = 78             // Target column count for `// ### ... ###` banners
+        spaceAfterLineCommentPrefix: Toggle        = .Yes           // `// text` vs `//text`
 
-        sortUsingStatements: SortOrder = .Ascending     // Sort order for top-of-file `using` statements
-        mergeUsingStatements: Toggle = .No     // Collapse adjacent `using` onto one line
-        blankLineAfterUsingBlock: BlankLineStyle = .Always     // Blank line after the initial `using` block
-        blankLineAfterGlobalBlock: BlankLineStyle = .Always     // Blank line after the leading `#global` directives
+        sortUsingStatements:       SortOrder      = .Ascending     // Sort order for top-of-file `using` statements
+        mergeUsingStatements:      Toggle         = .No            // Collapse adjacent `using` onto one line
+        blankLineAfterUsingBlock:  BlankLineStyle = .Always        // Blank line after the initial `using` block
+        blankLineAfterGlobalBlock: BlankLineStyle = .Always        // Blank line after the leading `#global` directives
 
-        hexLiteralCase: LiteralCase = .Upper     // Case of hex digits (`0xABCD` vs `0xabcd`)
-        hexLiteralPrefixCase: LiteralCase = .Lower     // `0x` vs `0X` (also applies to `0b` / `0B`)
-        floatExponentCase: LiteralCase = .Lower     // `1e10` vs `1E10`
-        normalizeDigitSeparators: Toggle = .No     // Rewrite literals to use canonical `_` digit separators
-        hexDigitSeparatorGroupSize: u32 = 4     // Group size for `0x` / `0b` literals when normalizing separators
-        decimalDigitSeparatorGroupSize: u32 = 3     // Group size for decimal and float literals when normalizing separators
+        hexLiteralCase:                 LiteralCase = .Upper     // Case of hex digits (`0xABCD` vs `0xabcd`)
+        hexLiteralPrefixCase:           LiteralCase = .Lower     // `0x` vs `0X` (also applies to `0b` / `0B`)
+        floatExponentCase:              LiteralCase = .Lower     // `1e10` vs `1E10`
+        normalizeDigitSeparators:       Toggle      = .No        // Rewrite literals to use canonical `_` digit separators
+        hexDigitSeparatorGroupSize:     u32         = 4          // Group size for `0x` / `0b` literals when normalizing separators
+        decimalDigitSeparatorGroupSize: u32         = 3          // Group size for decimal and float literals when normalizing separators
 
         formatOffComment: string = "swc-format off"     // Comment marker that disables formatting until the matching on-comment
-        formatOnComment: string = "swc-format on"     // Comment marker that re-enables formatting after a format-off marker
+        formatOnComment:  string = "swc-format on"      // Comment marker that re-enables formatting after a format-off marker
     }
 }
 
@@ -570,7 +570,7 @@ private impl ConfigReader
         {
             switch String.toLower(.value).toString()
             {
-            case "preserve":              return cast(u8, Toggle.Preserve)
+            case "preserve": return cast(u8, Toggle.Preserve)
             case "true", "yes", "on", "1":  return cast(u8, Toggle.Yes)
             case "false", "no", "off", "0": return cast(u8, Toggle.No)
             }

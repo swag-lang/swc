@@ -30,7 +30,7 @@ private struct PendingComment
 // Gives the column of a continuation line and the piece it follows, if any.
 private struct Anchor
 {
-    column: u32
+    column:      u32
     piece = NoPiece
     pieceColumn: u32
 }
@@ -44,14 +44,14 @@ private struct Indenter
     comments: Array!{PendingComment}     // Comments that wait for the indent of the next line
     columns:  Array!{PieceColumn}        // Pieces of the current line
 
-    scanned:              u32          // First piece whose block is not entered yet
-    codeColumn:           u32          // Indent of the last line of code
-    statementOldColumn:   u32          // Indent of the last statement in the source
-    statementColumn:      u32
-    operandColumn       = NoColumn     // First operand of the last statement
-    operandPiece        = NoPiece
-    isAfterOperator:      bool         // The previous line ends with an operator
-    isStatementCase:      bool         // The last statement is a `case`
+    scanned:            u32     // First piece whose block is not entered yet
+    codeColumn:         u32     // Indent of the last line of code
+    statementOldColumn: u32     // Indent of the last statement in the source
+    statementColumn:    u32
+    operandColumn = NoColumn     // First operand of the last statement
+    operandPiece  = NoPiece
+    isAfterOperator:    bool     // The previous line ends with an operator
+    isStatementCase:    bool     // The last statement is a `case`
 }
 
 // Gives each line the indent of its place in the source.
@@ -93,7 +93,16 @@ private impl Indenter
             }
         }
 
-        const Starts = Roles.StmtStart | Roles.CaseLabel | Roles.AttrOpen | Roles.ElseKeyword | Roles.EnumValueStart | Roles.FieldDeclStart | Roles.BlockOpen | Roles.BlockClose | Roles.DestructuringClose | Roles.WhereKeyword
+        const Starts = Roles.StmtStart |
+                       Roles.CaseLabel |
+                       Roles.AttrOpen |
+                       Roles.ElseKeyword |
+                       Roles.EnumValueStart |
+                       Roles.FieldDeclStart |
+                       Roles.BlockOpen |
+                       Roles.BlockClose |
+                       Roles.DestructuringClose |
+                       Roles.WhereKeyword
         let isStatement = piece.has(Starts)
         let isAnchor    = isStatement and piece.kind != .KwdElse and not piece.has(.DestructuringClose)
         let old         = .model.indentColumns(line)
@@ -214,10 +223,10 @@ private impl Indenter
         var isIndented = Toggle.Yes
         switch block.kind
         {
-        case .Namespace:                                      isIndented = .model.options.indentNamespaceBody
-        case .Impl:                                           isIndented = .model.options.indentImplBody
-        case .Struct:                                         isIndented = .model.options.indentStructBody
-        case .Enum:                                           isIndented = .model.options.indentEnumBody
+        case .Namespace: isIndented = .model.options.indentNamespaceBody
+        case .Impl:      isIndented = .model.options.indentImplBody
+        case .Struct:    isIndented = .model.options.indentStructBody
+        case .Enum:      isIndented = .model.options.indentEnumBody
         case .Interface, .Function, .Control, .Plain, .Switch: break
         }
 
@@ -330,7 +339,9 @@ private impl Indenter
                 let next = i + 1 < .columns.count ? .columns[i + 1].column : NoColumn
                 .brackets.add(OpenBracket{item.piece, item.column, next, next})
             }
-            else if piece.kind == .SymRightParen or piece.kind == .SymRightBracket or piece.has(.LiteralClose)
+            else if piece.kind == .SymRightParen or
+                    piece.kind == .SymRightBracket or
+                    piece.has(.LiteralClose)
             {
                 if .brackets.count != 0
                 {

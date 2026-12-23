@@ -211,7 +211,7 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
         stats = view.frameStats()
         timings.add(ref stats)
         let step = Math.max(1, options.motionFrames / Pairs)
-        if index % step >= step - 2
+        if index % step + 2 >= step
         {
             try save(ref image, "move", index)
             saved.add(index)

@@ -119,7 +119,7 @@ private func runProgram(source: string, mode: RunMode, options: LoweringOptions,
         Swag.panic(unit.diagnostics.items[0].message.toString(), caller)
     }
 
-    for ref host in program.module.hosts where not host.isIndirect
+    for ref host in program.module.hosts where not host.isIndirect and not host.isWindows
     {
         host.address = host.library.isEmpty()
                        ? hostFunction(host.name.toString())

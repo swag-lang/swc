@@ -118,7 +118,7 @@ impl ProgramRunner
         printed.releaseMemory()
         for ref host in module.hosts
         {
-            if host.isIndirect
+            if host.isIndirect or host.isWindows
             {
                 continue
             }
@@ -283,6 +283,7 @@ func trapText(trap: IrTrap)->string
     case .InvalidCast:  return "dynamic cast does not match the concrete type"
     case .Domain:       return "argument is outside the accepted domain"
     case .WrongCase:    return "cannot access the payload because a different tagged-union case is active"
+    case .Breakpoint:   return "a breakpoint was reached without a debugger"
     }
 }
 

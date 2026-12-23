@@ -30,6 +30,8 @@ struct Decoder
     lists:        *Array!{u32}     // Registers of the call arguments
     functions:    *Array!{ByteFunction}
     signatures:   HashTable!{String, u32}     // Index of each signature, by its types
+    wideMultiply: u32              // Function that one instruction replaces, or `NoValue`
+    fuses:        bool             // Works on the code to make it run faster
     shorter:      *Array!{u32}     // Signature without the last parameter of each one, when that is an address
 
     private
@@ -103,6 +105,12 @@ impl Decoder
         {
             .blockStarts.add(cast(u32, .code.count))
             .decodeBlock(block, cast(u32, i))
+        }
+
+        if .fuses
+        {
+            var fuser = ByteFuser{.code, .positions, .lists, ref .fixups, ref .blockStarts}
+            fuser.run(first, .scratch + 2)
         }
 
         // A jump goes to an instruction relative to the one that follows it.
@@ -265,17 +273,19 @@ private impl Decoder
         }
     }
 
-    // Tells whether a load or a store works inside of a slot, at an offset known now.
+    // Tells whether a load, a store or a `MemZero` works inside of a slot, at an offset known now.
     mtd slotAccess(inst: *const IrInst)->bool
     {
-        if inst.op != .Load and inst.op != .Store
+        let clears = inst.op == .MemZero
+        if inst.op != .Load and inst.op != .Store and not clears
         {
             return false
         }
 
         let info = ref .values[inst.a]
-        let at   = info.bits + #wrap inst.imm
-        return info.origin == .Slot and at <= info.slotEnd and sizeOf(inst.type) <= info.slotEnd - at
+        let at   = info.bits + #wrap (clears ? 0 : inst.imm)
+        let size = clears ? inst.imm : sizeOf(inst.type)
+        return info.origin == .Slot and at <= info.slotEnd and size <= info.slotEnd - at
     }
 
     mtd emit(op: ByteOp, d: u32, a: u32 = 0, b: u32 = 0, size: u8 = 0, extra: u16 = 0)
@@ -286,7 +296,13 @@ private impl Decoder
 
     mtd emitConstant(d: u32, bits: u64)
     {
-        .emit(.Const, d, cast(u32, bits & 0xFFFF_FFFF), cast(u32, bits >> 32))
+        .emitSize(.Const, d, bits)
+    }
+
+    // Emits an instruction that holds a 64-bit number.
+    mtd emitSize(op: ByteOp, d: u32, bits: u64)
+    {
+        .emit(op, d, cast(u32, bits & 0xFFFF_FFFF), cast(u32, bits >> 32))
     }
 
     // Emits a jump to a block, whose `d` is resolved once the function is decoded.
@@ -394,11 +410,11 @@ private impl Decoder
         case .Return:
             if inst.type == .Void
             {
-                .emit(.ReturnVoid, 0)
+                .emit(.Return, 0)
             }
             else
             {
-                .emit(.Return, 0, inst.a)
+                .emit(.Return, 0, inst.a, size: 1)
             }
 
         default:
@@ -591,7 +607,7 @@ private impl Decoder
 
         case .MulAddF:
             .emit(type == .F32 ? .MulAddF32 : .MulAddF64, d, inst.a, inst.b)
-            .emit(.Move, 0, cast(u32, inst.imm))
+            .emit(.Next, 0, cast(u32, inst.imm))
 
         case .EqF:
             .emit(type == .F32 ? .EqF32 : .EqF64, d, inst.a, inst.b)
@@ -607,7 +623,7 @@ private impl Decoder
 
         case .Select:
             .emit(.Select, d, inst.a, inst.b)
-            .emit(.Move, 0, cast(u32, inst.imm))
+            .emit(.Next, 0, cast(u32, inst.imm))
 
         case .IntToFloatS:
             let source = .emitSigned(inst.a, .typeOf(inst.a), .scratch)
@@ -628,29 +644,39 @@ private impl Decoder
 
         case .MemCopy:
             .emit(.MemCopy, 0, inst.a, inst.b)
-            .emitConstant(0, inst.imm)
+            .emitSize(.Next, 0, inst.imm)
 
         case .Vector:
             .emit(.Vector, 0, inst.a, inst.b, cast(u8, type))
-            .emit(.Move, inst.detail, cast(u32, inst.imm))
+            .emit(.Next, inst.detail, cast(u32, inst.imm))
 
         case .MemEqual:
             .emit(.MemEqual, d, inst.a, inst.b)
-            .emit(.Move, 0, cast(u32, inst.imm))
+            .emit(.Next, 0, cast(u32, inst.imm))
 
         case .MemZero:
-            .emit(.MemZero, 0, inst.a)
-            .emitConstant(0, inst.imm)
+            if .slotAccess(inst)
+            {
+                .emitSize(inst.imm == 8 ? .ZeroSlot64 : .ZeroSlot, lowBits(.values[inst.a].bits), inst.imm)
+            }
+            else
+            {
+                .emit(.MemZero, 0, inst.a)
+                .emitSize(.Next, 0, inst.imm)
+            }
 
         case .Prefetch:
             break
+
+        case .Breakpoint:
+            .emit(.Trap, 0, cast(u32, IrTrap.Breakpoint))
 
         case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
              .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
             let into = d == NoValue ? .scratch : d
             let size = cast(u8, Math.trailingZeros(sizeOf(type)))
             .emit(.Atomic, into, inst.a, inst.op == .AtomicLoad ? inst.a : inst.b, size, cast(u8, inst.op))
-            .emit(.Move, 0, inst.op == .AtomicCompare ? cast(u32, inst.imm) : 0)
+            .emit(.Next, 0, inst.op == .AtomicCompare ? cast(u32, inst.imm) : 0)
 
         case .Call, .CallHost, .CallIndirect:
             .decodeCall(inst)
@@ -859,11 +885,12 @@ private impl Decoder
         }
 
         .lists.add(arguments)
+        let count = cast(u16, arguments.count)
         switch inst.op
         {
-        case .Call:     .emit(.Call, d, inst.a, first)
-        case .CallHost: .emit(.CallHost, d, inst.a, first)
-        default:        .emit(.CallIndirect, d, inst.a, first)
+        case .Call:     .emit(inst.a == .wideMultiply ? .MulWide : .Call, d, inst.a, first, extra: count)
+        case .CallHost: .emit(.CallHost, d, inst.a, first, extra: count)
+        default:        .emit(.CallIndirect, d, inst.a, first, extra: count)
         }
     }
 }

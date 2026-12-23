@@ -409,3 +409,68 @@
            #main { var s = S{1000}; Swag.print(s.both(), " ", s.join(4, 5, 6)) }"""
     expectOutput(source, "1123 456")
 }
+
+// A function declared in a method can take the same receiver, named or not.
+#test
+{
+    let source =
+        """struct S { n: s32 }
+           impl S
+           {
+               mtd run(k: s32)->s32
+               {
+                   func one(me, a: s32)->s32 => .n + a
+                   mtd const two(a: s32)->s32 => .n * a
+                   mtd rec(a: s32)->s32 { if a == 0 { return 0 }
+            .n += 1; return rec(me, a - 1) + .two(a) }
+                   return one(me, k) + two(me, k) + .one(1) + .two(5) + .rec(2)
+               }
+           }
+           #main { var s = S{3}; Swag.print(s.run(2)) }"""
+    expectOutput(source, "45")
+}
+
+// A method declared in a function with the receiver works on any value of the type.
+#test
+{
+    let source =
+        """struct S { n: s32 }
+           struct T { n: s32 }
+           impl S
+           {
+               mtd run() { mtd two()->s32 => .n; let t = S{1}; Swag.print(t.two(), .two()) }
+           }
+           #main { var s = S{3}; s.run() }"""
+    expectOutput(source, "13")
+}
+
+// A local function can ask for the type of a variable of the one around.
+#test
+{
+    let source =
+        """struct S { p: s32 }
+           impl S
+           {
+               #[Swag.Macro]
+               mtd each(user: maybe *void = null, stmt: #code(var pix, data: maybe *void)) { var q = .p; #inject(stmt, pix = q, data = user) }
+           }
+           #main
+           {
+               let values = {g: 5}
+               let show = func(u: *const void)
+               {
+                   let q = deref cast(*const #decltype(values), u)
+                   Swag.print(q.g, #sizeof(values))
+               }
+               show(ref values)
+               var s = S{4}
+               var given = {fixed: 1.5, flag: true}
+               s.each(ref given)
+               {
+                   let p = deref cast(*const #decltype(given), unwrap data)
+                   pix += 1
+                   Swag.print(p.fixed, p.flag, pix)
+               }
+           }"""
+    expectOutput(source, "541.50000000true5")
+}

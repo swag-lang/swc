@@ -248,3 +248,16 @@ in the `compiler.*` files.
   compare the options of the shared commands with `swc help <command>`.
 - Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.
 - Related: std.compiler.009, std.compiler.015, std.compiler.020
+
+### std.compiler.024 — Run long compile-time evaluations as machine code
+
+- Evidence: most of the 1261 evaluations of the semantic pass of `core` run a few instructions, and four run
+  millions. The P-256 table alone charges 38 million, after the fusion of instructions. The interpreter
+  spends about 3 ns on each, and a third of that finds the next one, so fusing more brings little.
+- Next: compile an evaluation that passes the first limit with the JIT, where the optimizer already runs. The
+  code must keep what the interpreter guarantees: a budget charged by each loop and each call, and accesses
+  that stay in the memory of the evaluation. Both can be instructions added to the IR. The interpreter
+  stays for the short evaluations, and for the targets without a JIT.
+- Done when: an endless `#run` and an access out of the program are still reported at their place, and the
+  semantic pass of `core` spends less than 20 ms in its evaluations.
+- Related: std.compiler.012, std.compiler.021

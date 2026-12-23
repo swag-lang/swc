@@ -97,35 +97,74 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     switch kind
     {
-    case .Min, .Max: return lowerExtreme(body, node, list, values[0], values[1], kind == .Max)
-    case .Abs:       return lowerAbs(body, node, values[0])
+    case .Min, .Max:
+        return lowerExtreme(body, node, list, values[0], values[1], kind == .Max)
+
+    case .Abs:
+        return lowerAbs(body, node, values[0])
 
     case .Sqrt, .Floor, .Ceil, .Round, .Trunc, .Pow, .Sin, .Cos, .Tan, .ASin, .ACos, .ATan,
          .ATan2, .Sinh, .Cosh, .Tanh, .Exp, .Exp2, .Log, .Log2, .Log10, .MulAdd, .FusedMulAdd:
         return lowerMath(body, kind, node, list, ref values)
 
-    case .MakeSlice, .MakeString: return lowerView(body, kind, node, list, ref values)
-    case .MemCpy, .MemMove, .MemSet, .MemCmp: return lowerMemory(body, kind, node, list, ref values)
-    case .Prefetch: return lowerPrefetch(body, node, values[0])
+    case .MakeSlice, .MakeString:
+        return lowerView(body, kind, node, list, ref values)
+
+    case .MemCpy, .MemMove, .MemSet, .MemCmp:
+        return lowerMemory(body, kind, node, list, ref values)
+
+    case .Prefetch:
+        return lowerPrefetch(body, node, values[0])
+
+    case .Breakpoint:
+        body.builder.emit({op: .Breakpoint, dst: NoValue, a: NoValue, b: NoValue})
+        return Operand.nothing()
 
     case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor,
          .AtomicXchg, .AtomicCmpXchg, .AtomicGet, .AtomicSet:
         return lowerAtomic(body, kind, node, list, ref values)
 
-    case .Rol, .Ror, .CountOnes, .TrailingZeros, .LeadingZeros, .ByteSwap:      return lowerBits(body, kind, node, list, ref values)
-    case .KindOf:                                                               return lowerKindOf(body, values[0], list[0], node)
-    case .MakeAny:                                                              return lowerMakeAny(body, values[0], values[1], list[0], list[1])
-    case .MakeInterface:                                                        return lowerMakeInterface(body, values[0], values[1], values[2], list)
-    case .TableOf:                                                              return lowerTableOf(body, node, list, ref values)
-    case .TypeCmp:                                                              return lowerTypeCmp(body, node, list, ref values)
-    case .X64CpuId, .X64ReadXcr0:                                               return lowerCpu(body, kind, node, list, ref values)
-    case .Compiler where not body.program.hasRuntime:                           return lowerCompiler(body, node)
-    case .MulWide:                                                              return lowerMulWide(body, node, list, ref values)
-    case .GetContext, .SetContext, .ProcessInfo, .Args, .Jit, .RtFlags, .Panic: return lowerContext(body, kind, node, list, ref values)
-    case .Compiler, .Modules, .GlobalsToDrop where body.program.hasRuntime:     return lowerContext(body, kind, node, list, ref values)
-    case .CompilerError, .CompilerWarning:                                      return lowerContext(body, kind, node, list, ref values)
-    case .StringCmp:                                                            return lowerStringCmp(body, node, list, ref values)
-    default:                                                                    return body.unsupported(node, "this intrinsic")
+    case .Rol, .Ror, .CountOnes, .TrailingZeros, .LeadingZeros, .ByteSwap:
+        return lowerBits(body, kind, node, list, ref values)
+
+    case .KindOf:
+        return lowerKindOf(body, values[0], list[0], node)
+
+    case .MakeAny:
+        return lowerMakeAny(body, values[0], values[1], list[0], list[1])
+
+    case .MakeInterface:
+        return lowerMakeInterface(body, values[0], values[1], values[2], list)
+
+    case .TableOf:
+        return lowerTableOf(body, node, list, ref values)
+
+    case .TypeCmp:
+        return lowerTypeCmp(body, node, list, ref values)
+
+    case .X64CpuId, .X64ReadXcr0:
+        return lowerCpu(body, kind, node, list, ref values)
+
+    case .Compiler where not body.program.hasRuntime:
+        return lowerCompiler(body, node)
+
+    case .MulWide:
+        return lowerMulWide(body, node, list, ref values)
+
+    case .GetContext, .SetContext, .ProcessInfo, .Args, .Jit, .RtFlags, .Panic:
+        return lowerContext(body, kind, node, list, ref values)
+
+    case .Compiler, .Modules, .GlobalsToDrop where body.program.hasRuntime:
+        return lowerContext(body, kind, node, list, ref values)
+
+    case .CompilerError, .CompilerWarning:
+        return lowerContext(body, kind, node, list, ref values)
+
+    case .StringCmp:
+        return lowerStringCmp(body, node, list, ref values)
+
+    default:
+        return body.unsupported(node, "this intrinsic")
     }
 }
 

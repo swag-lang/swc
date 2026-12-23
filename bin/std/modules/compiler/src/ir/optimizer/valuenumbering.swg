@@ -464,7 +464,7 @@ private impl ValueNumbering
             // Another thread can change the memory: what follows reads it again.
             .visitCall(inst)
 
-        case .Jump, .Return, .Trap, .Prefetch:
+        case .Jump, .Return, .Trap, .Prefetch, .Breakpoint:
             .emit(deref inst)
 
         default:

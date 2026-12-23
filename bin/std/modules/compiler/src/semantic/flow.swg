@@ -55,12 +55,12 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
     }
 
     let kind = tree.kindOf(node)
-    if namesCode(body, node)
+    if kind == .Identifier and namesCode(body, node)
     {
         return codeChangesPlace(body, body.codes[body.locals[body.findLocal(body.nameOf(node)) - 1].value.first], place, depth + 1)
     }
 
-    if kind == .CompilerInject and not namesCode(body, tree.slot(node, 0)) or nextMixin(body, node, 0) != Swag.U64.Max
+    if kind == .CompilerInject and not namesCode(body, tree.slot(node, 0)) or kind == .CallExpr and nextMixin(body, node, 0) != Swag.U64.Max
     {
         // What it writes is somewhere else.
         return true
@@ -106,13 +106,13 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
         }
     }
 
-    let layout = kind.layout()
+    let layout = kind.layoutPtr()
     for i in cast(u32, layout.count)
     {
         switch layout.slots[i]
         {
         case .Node:
-            if changesPlace(body, tree.slot(node, i), place, depth + 1)
+            if changesPlace(body, tree.slotAt(node, i), place, depth + 1)
             {
                 return true
             }

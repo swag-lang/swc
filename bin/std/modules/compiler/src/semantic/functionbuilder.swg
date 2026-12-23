@@ -76,8 +76,23 @@ impl FunctionBuilder
     // Starts a function, forgetting the previous one.
     mtd start(name: string, returnType: IrType)
     {
-        .target            = {}
-        .target.name       = name
+        // The function of a constant that needed no code keeps its storage.
+        if .target.name.isEmpty() and
+           name.count == 0 and
+           .target.blocks.count == 1 and
+           .target.code.isEmpty()
+        {
+            .target.values.clear()
+            .target.slots.clear()
+            .target.blocks.clear()
+            .target.arguments.clear()
+        }
+        else
+        {
+            .target      = {}
+            .target.name = name
+        }
+
         .target.returnType = returnType
         .reached.clear()
         .reached.reserve(FirstBlocks)
@@ -317,9 +332,10 @@ impl FunctionBuilder
             .target.code.reserve(FirstCapacity)
         }
 
-        var located = inst
-        located.position = .position
-        .target.emit(.block, located)
+        let added = ref .target.code.emplaceAddress()[0]
+        deref added    = inst
+        added.position = .position
+        .target.blocks[.block].count += 1
     }
 
     // Adds an operation that writes a new value of type `type`.

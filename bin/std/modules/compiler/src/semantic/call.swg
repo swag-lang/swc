@@ -423,8 +423,11 @@ func matchArguments(body: *Body, site: *const CallSite, function: u32, order: *A
 {
     let params = body.program.paramsOf(function)
     order.clear()
-    order.resize(params.count)
-    order.fill(NoValue)
+    for ref place in order.emplaceAddress(cast(u32, params.count))[0 until params.count]
+    {
+        deref place = NoValue
+    }
+
     let isOpen   = params.count != 0 and params[params.count - 1].isVariadic
     var isOk     = isOpen or site.arguments.count <= params.count
     var position = 0_u64

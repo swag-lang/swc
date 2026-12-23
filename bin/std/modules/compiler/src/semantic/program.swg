@@ -136,6 +136,8 @@ struct Program
     isApplying:      bool                               // The `using` declarations that wait are being applied
     expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
     lastExpansion:   u32                                // Number of the last one
+    acts:            Array!{NodeId}                     // Nodes of functions that can change what a parameter points to, each list ending with zero
+    firstActs:       Array!{u32}                        // Place in `acts` of the first one of each function plus one, or zero
     compared:        WrittenPlace                       // Storage of the last place compared with another one
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
 
@@ -190,6 +192,8 @@ impl Program
         .tokenNames.clear()
         .nameScopes.clear()
         .firstNamed.clear()
+        .acts.clear()
+        .firstActs.clear()
         .lastNamed.clear()
         .nextNamed.clear()
         .lookup.clear()
@@ -354,23 +358,29 @@ impl Program
     // Returns the name a token spells.
     mtd nameOf(unit: u32, token: TokenId)->NameId
     {
-        if token == NoToken
+        if unit < .tokenNames.count
         {
-            return 0
+            let known = ref .tokenNames[unit]
+            if token < known.count and known[token] != 0
+            {
+                return known[token]
+            }
         }
 
+        return token == NoToken ? 0 : .readName(unit, token)
+    }
+
+    // Finds the name of a token that was not asked for yet, or that changes.
+    #[Swag.NoInline]
+    private mtd readName(unit: u32, token: TokenId)->NameId
+    {
         if .tokenNames.count <= unit
         {
             .tokenNames.resize(.units.count)
         }
 
         let known = ref .tokenNames[unit]
-        if token < known.count and known[token] != 0
-        {
-            return known[token]
-        }
-
-        let text = .tokenText(unit, token)
+        let text  = .tokenText(unit, token)
         if text.count != 0 and text[0] == '#' and .tokenKind(unit, token).isCompilerUniq()
         {
             return .names.intern(Format.toString("%:%", text, .expansion))

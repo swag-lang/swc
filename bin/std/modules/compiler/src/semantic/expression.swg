@@ -717,7 +717,7 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
     let inner   = body.tree().slot(chain, 0)
     let tests   = body.absences.count
     body.destination = {}
-    var value = body.detach(settle(body, evaluate(body, inner, expected), inner))
+    var value   = body.detach(settle(body, evaluate(body, inner, expected), inner))
     var isWrong = value.isError()
     if not isWrong and value.kind != .Nothing and not value.isValue()
     {
@@ -966,11 +966,17 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
     let own     = directField(program, layout, name)
     for i in layout.fieldCount
     {
-        let field = deref ref program.types.fields[layout.firstField + i]
+        // The own field of a struct hides the ones that it borrows.
+        let known = ref program.types.fields[layout.firstField + i]
+        if not isTuple and known.name != name and (own or not known.isUsing)
+        {
+            continue
+        }
+
+        let field = deref known
         let isIt  = isTuple ? Format.toString("item%", i) == text : field.name == name
         if not isIt
         {
-            // The own field of a struct hides the ones that it borrows.
             if not field.isUsing or own
             {
                 continue

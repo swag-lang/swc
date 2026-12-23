@@ -168,10 +168,14 @@ impl SyntaxTree
     mtd const kindOf(id: NodeId)->AstKind => .nodes[id].kind
 
     // Returns the slot at `index`, one of the values of the [[Compiler.Slot]] enum of its kind.
-    mtd const slot(id: NodeId, index: u32)->u32
+    mtd const slot(id: NodeId, index: u32)->u32 => .slotAt(id, index)
+
+    // Does what [[Compiler.SyntaxTree.slot]] does, in the code of the caller.
+    #[Swag.Inline]
+    internal mtd const slotAt(id: NodeId, index: u32)->u32
     {
         let node = ref .nodes[id]
-        if node.kind.slotCount() > 2
+        if node.kind.isWide()
         {
             return .pool[node.a + index]
         }
@@ -212,10 +216,10 @@ impl SyntaxTree
     // Appends the children of a node to `result`, in source order, without the absent ones.
     mtd const children(id: NodeId, result: *Array!{NodeId})
     {
-        let layout = .nodes[id].kind.layout()
-        for i in layout.count
+        let layout = .nodes[id].kind.layoutPtr()
+        for i in cast(u32, layout.count)
         {
-            let value = .slot(id, i)
+            let value = .slotAt(id, i)
             if value == 0
             {
                 continue

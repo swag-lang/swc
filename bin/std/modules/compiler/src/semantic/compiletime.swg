@@ -197,7 +197,7 @@ func evaluateConstant(outer: *Body, node: NodeId, type: TypeId, name: NameId)->O
 }
 
 // Returns whether a node is a value written as it is, without a suffix.
-private func isLiteral(kind: AstKind)->bool
+func isLiteral(kind: AstKind)->bool
 {
     switch kind
     {
@@ -415,7 +415,7 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
     var i       = 0_u64
     var needed  = Swag.U64.Max
     var isPlain = image.isPlain
-    var named: Array!{{function: u64, position: u64}}
+    var named:   Array!{{function: u64, position: u64}}
     var known   = 0_u64
     var reached: Array!{IrRelocation}
     while i < image.module.functions.count

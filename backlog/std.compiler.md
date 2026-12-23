@@ -365,3 +365,13 @@ in the `compiler.*` files.
   count runs no iteration.
 - Done when: `bin/reference/modules/language/src/005_002_for.swg` and a test agree.
 - Related: std.compiler.020
+
+### std.compiler.034 — Fuse the multiplications that `swc` fuses in a release program
+
+- Evidence: the test of `bin/std/modules/pixel/tests` in `image.exr.j2k.swg:29` accepts a relative distance of
+  1e-3 after a second lossy pass. In a release executable of this compiler, one sample of 1360 is at 1.27e-3. The
+  largest distance is 0.32e-3 with `swc`. In devmode, where nothing is fused, both compilers give 0.954e-3.
+- Evidence: the release library of `pixel` has 3346 fused instructions with `swc`, and 1621 with this compiler.
+- Next: find which products of the wavelet of JPEG 2000 are not fused, and why. Decide then whether the tolerance
+  of the test, which the exact computation nearly reaches, is too small.
+- Done when: the native tests of `pixel` pass in release with this compiler.

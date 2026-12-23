@@ -397,8 +397,8 @@ private func resolveUnion(body: *Body, node: NodeId)->TypeId
         return resolveTagged(body, node)
     }
 
-    var fields: Array!{u32}
-    if not collectMembers(body, tree.childList(list, Slot.AggregateBody.Children), ref fields, null)
+    var fields, starts: Array!{u32}
+    if not collectMembers(body, tree.childList(list, Slot.AggregateBody.Children), ref fields, ref starts)
     {
         return Native.Invalid
     }
@@ -415,13 +415,13 @@ private func resolveUnion(body: *Body, node: NodeId)->TypeId
         }
     }
 
-    return body.program.types.recordOf(fields.toSlice(), .Union)
+    return body.program.types.recordOf(fields.toSlice(), .Union, starts.toSlice())
 }
 
 // Adds the name and the type of each member of an unnamed struct. Returns false after an error.
 //
 // `starts` receives where the module data holds the default value of each one, and stays empty when none has any.
-private func collectMembers(body: *Body, children: [..] const u32, fields: *Array!{u32}, starts: maybe *Array!{u32})->bool
+private func collectMembers(body: *Body, children: [..] const u32, fields, starts: *Array!{u32})->bool
 {
     let tree    = body.tree()
     let program = body.program
@@ -452,7 +452,7 @@ private func collectMembers(body: *Body, children: [..] const u32, fields: *Arra
         }
 
         let init = kind == .SingleVarDecl or kind == .MultiVarDecl ? tree.slot(child, 2) : 0_u32
-        if (kind != .SingleVarDecl and kind != .MultiVarDecl) or init != 0 and starts == null
+        if kind != .SingleVarDecl and kind != .MultiVarDecl
         {
             discard body.unsupported(child, "this member of an unnamed struct")
             return false
@@ -487,11 +487,6 @@ private func collectMembers(body: *Body, children: [..] const u32, fields: *Arra
                 fields.add(program.nameOf(body.unit, token) | lending)
                 fields.add(type)
             }
-        }
-
-        if starts == null
-        {
-            continue
         }
 
         var start = NoValue

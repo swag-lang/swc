@@ -809,10 +809,11 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
     let isWritable = not (result.flags & .Const) and not context.unconst
     if source.kind == .Pointer or source.kind == .BlockPointer
     {
-        let isView  = result.element == Native.Void or source.element == Native.Void
-        let pointed = program.types.get(source.element)
-        let isFirst = pointed.kind == .Array and
-                      (pointed.element == result.element or program.types.leafOf(source.element) == result.element)
+        let isView   = result.element == Native.Void or source.element == Native.Void
+        let isLocked = source.flags & .Const and not (value.flags & .Unlocked)
+        let pointed  = program.types.get(source.element)
+        let isFirst  = pointed.kind == .Array and
+                       (pointed.element == result.element or program.types.leafOf(source.element) == result.element)
         let isAsWide = source.kind == .BlockPointer or result.kind == .Pointer or explicit
         let isAlike  = source.element == result.element or
                        isAsWide and
@@ -824,7 +825,7 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
             var offset = 0_u64
             if findBase(program, source.element, result.element, ref offset)
             {
-                return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ToBase)
+                return isLocked and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ToBase)
             }
         }
 
@@ -848,7 +849,7 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
 
         // The elements of an array tell by themselves that they are read-only.
         let isArray = program.types.get(result.element).flags & .Const
-        return source.flags & .Const and isWritable and not isArray ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
+        return isLocked and isWritable and not isArray ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
     }
 
     if source.kind == .Interface
@@ -1697,14 +1698,7 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
     switch step
     {
     case .Integer:
-        let result    = convertInteger(body, value, target, context)
-        let isPresent = TypeTable.isAddress(body.kindOf(target)) and not body.program.types.allowsNull(target)
-        if isPresent and body.has(.Null)
-        {
-            builder.trapWhen(builder.compare(.Eq, .I64, result, builder.constant(.I64, 0)), .NullAddress)
-        }
-
-        return Operand.value(target, result)
+        return Operand.value(target, convertInteger(body, value, target, context))
 
     case .IntegerToFloat:
         let op = TypeTable.isSigned(source) ? IrOp.IntToFloatS : IrOp.IntToFloatU

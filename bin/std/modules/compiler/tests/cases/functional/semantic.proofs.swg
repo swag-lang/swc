@@ -458,3 +458,41 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
     expectMessages("struct D { b: maybe [*] const u8 }\nfunc f(d: *D, v: [..] const u8)\n{\n    d.b = v.buffer\n    discard d.b![0]\n    d.b = v.buffer\n    discard d.b[0]\n}\n#main {}",
                    "7:13 sema_err_nullable_index: cannot index a 'maybe [*] const u8' value that can still be null; [help] test the indexed value against null before indexing. Use '!' only when null would break an invariant")
 }
+
+// What the condition of a loop over numbers proves is not known in its body, which can change it for the next number.
+#test
+{
+    let source =
+        #raw """struct Count  { v: s32 }
+           struct Window { t: maybe *Count }
+           func fire(t: *Count) { t.v += 1; }
+           #main
+           {
+               var t: Count
+               var w = Window{t: ref t}
+               for 3 where w.t
+               {
+                   fire(unwrap w.t)
+                   w.t = null
+               }
+
+               Swag.print(t.v, "\n")
+           }"""
+    expectOutput(source, "1\n")
+}
+
+// What the condition of a `while` asserts holds after the loop.
+#test
+{
+    let source =
+        #raw """struct Event  { isSeen: bool; p: s32 }
+           struct Window { e: maybe *Event }
+           #main
+           {
+               var e = Event{true, 7}
+               var w = Window{e: ref e}
+               while w.e!.isSeen { e.isSeen = false; }
+               Swag.print(w.e.p, "\n")
+           }"""
+    expectOutput(source, "7\n")
+}

@@ -1812,17 +1812,24 @@ private func fitOf(body: *Body, argument: *const CallArgument, param: Parameter)
                   : argument.isLiteral
                   ? isExact(body, argument.element, body.typeOf(param.type).element)
                   : isExactLambda(body, argument.node, param.type)
-    let isNear = not isSame and isNearest(body, argument, param.type)
+    let isNear = (not isSame or argument.isLiteral) and isNearest(body, argument, param.type)
     return (isAsked ? isSame ? 6_u32 : 4 : isSame ? 2 : 0) + (isNear ? 1 : 0)
 }
 
 // Returns whether a parameter is the natural one for an argument that has another type, or none: the elements of an
-// array that can be written stay so, and a name after a dot is first one of the enum around it.
+// array that can be written stay so, those of a literal do not, and a name after a dot is first one of the enum
+// around it.
 private func isNearest(body: *Body, argument: *const CallArgument, type: TypeId)->bool
 {
+    let node = argument.node != 0 ? insideParens(body.tree(), argument.node) : 0_u32
+    if node != 0 and body.tree().kindOf(node) == .ArrayLiteral
+    {
+        return body.kindOf(type) == .Slice and cast(bool, body.typeOf(type).flags & .Const)
+    }
+
     if not argument.isEvaluated
     {
-        return body.openEnums.contains(type) and body.tree().kindOf(insideParens(body.tree(), argument.node)) == .AutoMemberAccessExpr
+        return body.openEnums.contains(type) and body.tree().kindOf(node) == .AutoMemberAccessExpr
     }
 
     return argument.value.type != 0 and

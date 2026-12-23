@@ -1199,7 +1199,7 @@ func openCapture(body: *Body, info: FunctionInfo)
     }
 
     // An error in the code of a macro tells where the macro was called.
-    program.expansion  = known.number
+    program.expansion = known.number
     body.builder.markExpansion(known.number)
     body.expansions[0] = Expansion{
         function: body.function,

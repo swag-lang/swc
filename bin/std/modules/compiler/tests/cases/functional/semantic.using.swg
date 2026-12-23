@@ -288,3 +288,55 @@
            #main { Swag.print(Fmt.toStr(4), Fmt.own(), "\n") }"""
     expectOutput(other, "43\n")
 }
+
+// The whole that a field belongs to is found from the field itself, and not only from its address.
+#test
+{
+    let source =
+        #raw """#[Swag.DynCast] struct Window { v: s32 }
+           struct Button { using window: Window; k: s32 }
+           #main
+           {
+               var b: Button
+               b.k = 7
+               let children: [2] *Window = [ref b.window, ref b.window]
+               for child in children
+               {
+                   let button = assume cast(*Button, deref child)
+                   button.k += 1
+               }
+
+               Swag.print(b.k, "\n")
+           }"""
+    expectOutput(source, "9\n")
+}
+
+// The address of a part that its name alone reaches can become one that writes there, as swc accepts it. What a
+// written `me` or another address reaches stays read-only.
+#test
+{
+    let source =
+        #raw """struct Item { v: u8 }
+           struct Buffer { at: maybe [*] u8; store: [4] u8; items: [2] Item }
+           impl Buffer
+           {
+               #[Swag.NoInline] mtd const isOwn()->bool => at == cast([*] u8, ref store[0])
+               #[Swag.NoInline] mtd const item(i: u64)->*u8 => ref .items[i].v
+           }
+           #[Swag.NoInline] func read(p: [*] u16, i: u64)->u16 => p[i]
+           #main
+           {
+               var b: Buffer
+               b.at = ref b.store[0]
+               deref b.item(1) = 5
+               let values = [1_u16, 2, 3]
+               for value, index in values { Swag.print(read(ref values[index], 0) == value, " ") }
+               Swag.print(b.isOwn(), " ", b.items[1].v, "\n")
+           }"""
+    expectOutput(source, "true true true true 5\n")
+    let refused =
+        #raw """struct Buffer { store: [4] u8 }
+           impl Buffer { mtd const at(i: u64)->*u8 => ref me.store[i] }
+           #main {}"""
+    expectMessages(refused, "2:44 sema_err_cannot_cast_const: cannot cast from '*const u8' to '*u8', because it would remove the 'const' qualifier")
+}

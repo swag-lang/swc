@@ -50,7 +50,7 @@ private func keyOfProof(body: *const Body, node: NodeId, path: u32)->u64
     {
         let record = ref body.paths[item - 1]
         let name   = record.parent != 0 ? record.name : body.locals[record.name - 1].name
-        result = (result ^ name) *#wrap 0x0000_0100_0000_01B3
+        result = (result ^ name) * #wrap 0x0000_0100_0000_01B3
         item   = record.parent
     }
 
@@ -93,6 +93,9 @@ func lowerWhile(body: *Body, node: NodeId)
     let enter     = builder.addBlock()
     builder.begin(loop.test)
     discard lowerCondition(body, condition, enter, loop.after)
+
+    // The condition was evaluated whatever ends the loop: what it asserts still holds, unless the body changes it.
+    loop.facts = saveFacts(body)
     builder.begin(enter)
     applyFacts(body, condition, true)
     lowerStatement(body, inner)
@@ -101,6 +104,7 @@ func lowerWhile(body: *Body, node: NodeId)
     beginStep(builder, loop.step)
     builder.jump(loop.test)
     closeLoop(body, ref loop)
+    forgetChanged(body, inner)
 }
 
 // Begins the block that ends an iteration, without a trap when no iteration ends.
@@ -340,8 +344,8 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
         return
     }
 
-    var low    = settle(body, settleBeside(body, first, second, lowNode), lowNode)
-    var high   = settle(body, settleBeside(body, second, low.isError() ? first : low, highNode), highNode)
+    var low  = settle(body, settleBeside(body, first, second, lowNode), lowNode)
+    var high = settle(body, settleBeside(body, second, low.isError() ? first : low, highNode), highNode)
     if low.isError() or high.isError()
     {
         return
@@ -442,7 +446,7 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
         discard body.declareLocal(name, names[0], held)
     }
 
-    lowerInside(body, node, ref loop)
+    lowerInside(body, node, ref loop, false)
     beginStep(builder, loop.step)
     if isInclusive
     {
@@ -499,7 +503,9 @@ private func declareCounter(body: *Body, names: [..] const u32, place: u64, coun
 }
 
 // Lowers the body of a `for`, and the condition that chooses its iterations.
-private func lowerInside(body: *Body, node: NodeId, loop: *const Loop)
+//
+// As in `swc`, the condition of a loop over numbers proves nothing to its body.
+private func lowerInside(body: *Body, node: NodeId, loop: *const Loop, provesBody: bool)
 {
     let tree       = body.tree()
     let constraint = tree.slot(node, 2)
@@ -509,7 +515,10 @@ private func lowerInside(body: *Body, node: NodeId, loop: *const Loop)
         discard lowerCondition(body, constraint, chosen, loop.step)
         body.builder.begin(chosen)
         confirmProofs(body, body.jumps.count - 1)
-        applyFacts(body, constraint, true)
+        if provesBody
+        {
+            applyFacts(body, constraint, true)
+        }
     }
 
     lowerStatement(body, tree.slot(node, 3))
@@ -604,7 +613,7 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
     }
 
     declareCounter(body, names, 1, place, inner)
-    lowerInside(body, node, ref loop)
+    lowerInside(body, node, ref loop, true)
     beginStep(builder, loop.step)
     advance(body, index, .I64)
     builder.jump(loop.test)

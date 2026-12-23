@@ -100,6 +100,65 @@ private func lendsParameter(body: *Body, value: Operand, operand: NodeId, expect
     return true
 }
 
+// Returns the type of a part of the receiver or of a `let` variable that names and indices reach without following an
+// address, or `Native.Invalid`.
+//
+// `.x`, `x` and `values[i]` are read-only where `me` or `values` is, but a cast can take their address to write there.
+// The whole variable, what a written `me` reaches and what is known at compile time stay read-only. `isWhole` is set
+// for the whole, and `isComputed` once an index is only known when the program runs.
+private func partByName(body: *Body, node: NodeId, isWhole: bool, isComputed = false)->TypeId
+{
+    let tree  = body.tree()
+    let types = ref body.program.types
+    switch tree.kindOf(node)
+    {
+    case .Identifier:
+        let name  = body.nameOf(node)
+        let index = body.findLocal(name)
+        if index != 0
+        {
+            let local   = ref body.locals[index - 1]
+            let isFixed = isWhole or
+                          local.isParam or
+                          not (local.value.flags & .Let) or
+                          local.known.isKnown() and
+                          not isComputed
+            return isFixed ? Native.Invalid : local.value.type
+        }
+
+        let field = body.receiver != Native.Invalid ? findField(types, types.structOf(body.receiver), name) : NoValue
+        return field == NoValue ? Native.Invalid : types.fields[field].type
+
+    case .AutoMemberAccessExpr:
+        let name  = body.nameOf(tree.child(node, Slot.AutoMemberAccessExpr.Name))
+        let field = body.receiver != Native.Invalid ? findField(types, types.structOf(body.receiver), name) : NoValue
+        return field == NoValue ? Native.Invalid : types.fields[field].type
+
+    case .MemberAccessExpr:
+        let name = tree.child(node, Slot.MemberAccessExpr.Name)
+        let left = partByName(body, tree.child(node, Slot.MemberAccessExpr.Left), false, isComputed)
+        if tree.kindOf(name) != .Identifier or
+           left == Native.Invalid or
+           body.kindOf(left) != .Struct and
+           body.kindOf(left) != .Record
+        {
+            return Native.Invalid
+        }
+
+        let field = findField(types, types.structOf(left), body.nameOf(name))
+        return field == NoValue ? Native.Invalid : types.fields[field].type
+
+    case .IndexExpr:
+        let index    = evaluate(body, tree.child(node, Slot.IndexExpr.Index))
+        let isLooked = isComputed or not index.isKnown()
+        let left     = partByName(body, tree.child(node, Slot.IndexExpr.Value), false, isLooked)
+        return body.kindOf(left) == .Array ? body.typeOf(left).element : Native.Invalid
+
+    default:
+        return Native.Invalid
+    }
+}
+
 private func evaluateReference(body: *Body, node, operand: NodeId, expected: TypeId)->Operand
 {
     let program = body.program
@@ -193,7 +252,13 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
         body.referredFrom = address
     }
 
-    return Operand.value(type, address)
+    var result = Operand.value(type, address)
+    if not isWritable and partByName(body, operand, true) != Native.Invalid
+    {
+        result.flags |= .Unlocked
+    }
+
+    return result
 }
 
 func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand

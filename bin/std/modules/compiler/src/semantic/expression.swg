@@ -2303,6 +2303,21 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
     }
 
     let types      = ref body.program.types
+    if modifiers == 0 and
+       value.kind == .Place and
+       body.kindOf(value.type) == .Struct and
+       body.kindOf(type) == .Pointer and
+       body.kindOf(body.typeOf(type).element) == .Struct and
+       planCast(body.program, value, type, {role: .Explicit}).step == .Fail
+    {
+        // The whole that a place belongs to is looked for from its address.
+        value = convert(body, value, types.pointerTo(value.type, value.flags & .Mutable ? .Zero : .Const), operand, {role: .Explicit})
+        if value.isError()
+        {
+            return value
+        }
+    }
+
     let isDynamic  = body.kindOf(value.type) == .Any and body.kindOf(type) != .Any or isDynamicCast(body.program, value.type, type, value.isKnown())
     let isPresence = types.allowsNull(value.type) and
                      value.isValue() and

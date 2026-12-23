@@ -898,9 +898,18 @@ impl SourceProgram
         }
 
         var exports: Array!{FunctionExport}
+        var symbols: HashSet!{string}
         for ref name in names
         {
-            exports.add(FunctionExport{name.toString()})
+            // Another function has the short name already: the whole name tells them apart. Two functions with the
+            // same whole name only differ by their parameters, which a symbol does not tell: the first one keeps it.
+            let short  = lastPart(name.toString())
+            let symbol = symbols.contains(short) ? name.toString() : short
+            if not symbols.contains(symbol)
+            {
+                symbols.add(symbol)
+                exports.add(FunctionExport{name.toString(), symbol})
+            }
         }
 
         let file      = .fileNameOf(artifact)

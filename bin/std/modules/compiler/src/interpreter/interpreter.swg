@@ -233,7 +233,7 @@ impl Interpreter
         .release()
         var check: IrVerification
         .options = options
-        .allocate(module, dataSize, fill)
+        .allocate(module, sources.count != 0 ? sources.count : module.functions.count, dataSize, fill)
 
         let decoder = ref .decoder
         decoder.module       = module
@@ -462,10 +462,10 @@ private impl Interpreter
 {
     mtd const addressAt(offset: u64)->u64 => cast(u64, .memory) + offset
 
-    mtd allocate(module: *const IrModule, dataSize: u64, fill: maybe InterpreterFill)
+    mtd allocate(module: *const IrModule, functionCount, dataSize: u64, fill: maybe InterpreterFill)
     {
         let alignment = Math.max(module.dataAlign, 64)
-        .dataStart  = Memory.align(module.functions.count * FunctionTokenSize, alignment)
+        .dataStart  = Memory.align(functionCount * FunctionTokenSize, alignment)
         .dataSize   = dataSize
         .stackTop   = Memory.align(.dataStart + .dataSize, 16)
         .memorySize = .stackTop + Memory.align(.options.stackSize, 16)

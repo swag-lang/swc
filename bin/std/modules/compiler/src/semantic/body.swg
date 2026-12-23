@@ -723,7 +723,10 @@ impl Body
         // The number that tells which object it is shows nothing where it is kept.
         let type  = .irType(target.type)
         var given = .scalar(value)
-        if type == .I64 and target.local == 0 and .builder.marks.encoded.contains(given) and isNumber(.program, target.type)
+        if type == .I64 and
+           target.local == 0 and
+           .builder.marks.encoded.contains(given) and
+           isNumber(.program, target.type)
         {
             given = .builder.markCount(.builder.compute(.Copy, .I64, given))
         }

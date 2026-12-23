@@ -174,8 +174,17 @@ impl HtmlView
     // Shows the beginning of `source` and completes the document on a worker.
     mtd prepareText(source: string)
     {
-        var opening = HtmlOpeningSize
-        while opening > 0 and (source[opening] & 0xC0) == 0x80
+        .feedOpening(source)
+
+        // The opening took the size the interface has now; the whole document follows the same one.
+        .startPreparation(.Load, source)
+    }
+
+    // Lays out the first screens of `source`, whose document stays unfinished.
+    mtd feedOpening(source: string)
+    {
+        var opening = Math.min(source.count, HtmlOpeningSize)
+        while opening > 0 and opening < source.count and (source[opening] & 0xC0) == 0x80
         {
             opening -= 1
         }
@@ -184,9 +193,6 @@ impl HtmlView
         .bytesRead  = opening
         .sourceDone = false
         .rebuild()
-
-        // The opening took the size the interface has now; the whole document follows the same one.
-        .startPreparation(.Load, source)
     }
 
     // Leaves a pass over a large document to a worker. Returns false when the view does it itself.

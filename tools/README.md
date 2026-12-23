@@ -556,12 +556,19 @@ continue with the other modules. Use `--test-file <substring>` to focus these pa
 `python tools/tool.py batches` runs the headless functional tests of `std` and `apps` in parallel
 batches of files. It continues after a test panics, so one pass reports every failing file. It
 builds each test executable first. `--goldens` runs the goldens the same way, in Release.
-Integrations keep their own pass.
+Integrations keep their own pass, except the Vulkan ones: `--vulkan` runs them in Release, on Linux
+with lavapipe unless the caller chose a driver. On lavapipe, compiling the pipelines is most of the
+time. The tests of a process share them, and Mesa keeps their machine code in `~/.cache`, so the
+first run after a shader changed is the slowest. The tests tagged `integration.renderer.vulkan.long`
+draw hundreds of frames each and take from half a minute to several minutes there: `--long` runs
+them, and Windows runs them with the others.
 
 ```text
 python tools/tool.py batches -bc devmode
 python tools/tool.py batches -bc release --module std/prism --module apps/swagscope --workers 4
 python tools/tool.py batches --goldens
+python tools/tool.py batches --vulkan --module std/prism
+python tools/tool.py batches --vulkan --long --module std/prism
 ```
 
 Its logs go to a temporary directory, or to `--log-dir`. The compiler suites, `examples` and

@@ -50,10 +50,10 @@ func arcadeGiDistance(a, b: *const ArcadeGiReading)->f32
 
 // The diffuse gather warms up from a cold probe volume and keeps its settled light across
 // consecutive scale changes, including two returns to the output resolution.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
-    let device = expect VulkanDevice.open({shaderFallbacks: false})
+    let device = openTestDevice({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
     if not gpu.features().rayQuery or
@@ -157,10 +157,10 @@ func accumulatedScreenShare(gpu: IDevice, graph: *const RenderGraph, name: strin
 
 // Keep the lighting and output accumulation across render-scale changes at a fixed camera and
 // output size, including a return to the native render size and the next scale down.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
-    let device = expect VulkanDevice.open({shaderFallbacks: false})
+    let device = openTestDevice({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
     if not gpu.features().rayQuery or

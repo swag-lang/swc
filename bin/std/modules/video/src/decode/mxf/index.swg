@@ -105,7 +105,7 @@ impl EssenceTrack
 
     // Tells how the essence is wrapped and coded, ST 379-1 clause 7.1.
     #[Swag.Inline]
-    mtd const elementType()->u8 => cast(u8, .number >> 8)
+    mtd const elementType()->u8 => cast(u8, (.number >> 8) & 0xFF)
 
     mtd const isPicture()->bool => .item() == PackagePicture or .item() == GenericPicture or .item() == GenericCompound
     mtd const isSound()->bool   => .item() == PackageSound or .item() == GenericSound

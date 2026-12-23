@@ -38,11 +38,6 @@ const IndexOfIndexes  = 0_u8
 const IndexOfChunks   = 1_u8
 private const OpenDmlNonKeyFlag = 0x8000_0000_u32
 
-// WAVE format tag used by uncompressed integer PCM streams.
-private const PcmFormatTag = 1_u16
-private const Mp3FormatTag = 0x55_u16
-private const Mp2FormatTag = 0x50_u16
-
 // Identifier of the list an OpenDML file groups its frames into.
 private const RecordListId = fourCc('r'_u32, 'e'_u32, 'c'_u32, ' '_u32)
 
@@ -590,7 +585,11 @@ private impl Layout
 private impl AudioFormat
 {
     // Reports whether chunks hold MPEG audio frames, whose headers state the layer.
-    mtd const isMpeg()->bool => .formatTag == Mp3FormatTag or .formatTag == Mp2FormatTag
+    mtd const isMpeg()->bool
+    {
+        let encoding = .encoding()
+        return encoding == .Mp2 or encoding == .Mp3
+    }
 
     // Reports whether std/audio can stream this interleaved AVI format without conversion.
     mtd const isPlayable()->bool
@@ -605,36 +604,18 @@ private impl AudioFormat
             return .channels <= 2
         }
 
-        if .formatTag != PcmFormatTag
+        switch .encoding()
         {
-            return false
-        }
-
-        if .bitsPerSample != 8 and
-           .bitsPerSample != 16 and
-           .bitsPerSample != 24 and
-           .bitsPerSample != 32
-        {
-            return false
+        case .Pcm8, .Pcm16, .Pcm24, .Pcm32: break
+        default: return false
         }
 
         let bytesPerFrame = cast(u32, .channels) * cast(u32, (.bitsPerSample / 8))
         return bytesPerFrame <= Swag.U16.Max and .blockAlign == bytesPerFrame
     }
 
-    // Returns the std/audio encoding matching this validated PCM format.
-    mtd const encoding()->SoundFileEncoding
-    {
-        switch .bitsPerSample
-        {
-        case 8:  return .Pcm8
-        case 16: return .Pcm16
-        case 24: return .Pcm24
-        case 32: return .Pcm32
-        }
-
-        return .Unknown
-    }
+    // Returns the encoding std/audio reads this format as. MPEG audio frames state their own layer.
+    mtd const encoding()->SoundFileEncoding => Wav.formatEncoding(.formatTag, .bitsPerSample)
 }
 
 // Reads AVI files one frame at a time.
@@ -1050,7 +1031,7 @@ private impl Decoder
                 return
             }
 
-            if format.formatTag == PcmFormatTag
+            if not format.isMpeg()
             {
                 if chunk.size % format.blockAlign
                 {

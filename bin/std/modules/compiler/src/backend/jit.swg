@@ -75,8 +75,9 @@ struct JitProgram
 }
 
 // Every trap, by number.
-private const TrapCodes: [9] IrTrap = [
-    .Unreachable, .Assert, .Bounds, .DivideByZero, .Overflow, .NullAddress, .InvalidCast, .Domain, .WrongCase]
+private const TrapCodes: [10] IrTrap = [
+    .Unreachable, .Assert, .Bounds, .DivideByZero, .Overflow, .NullAddress, .InvalidCast, .Domain, .WrongCase,
+    .Breakpoint]
 
 // Marks a stop asked by the host, above the numbers of the trap sites.
 private const HostStop = 0x8000_0000_u32
@@ -158,7 +159,7 @@ impl JitProgram
     {
         for host in module.hosts
         {
-            if not host.address and not host.isIndirect
+            if not host.address and not host.isIndirect and not host.isWindows
             {
                 fail Swag.SystemError{"a host function of the module has no address"}
             }
@@ -167,7 +168,7 @@ impl JitProgram
         var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats}
         for ref host in module.hosts
         {
-            emitter.isOpen = emitter.isOpen or host.library.length != 0 or host.isIndirect
+            emitter.isOpen = emitter.isOpen or host.library.length != 0 or host.isIndirect or host.isWindows
         }
 
         emitter.begin()

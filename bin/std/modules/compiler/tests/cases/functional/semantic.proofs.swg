@@ -411,3 +411,24 @@ private func expectKept(code: string, caller = #callerlocation)
     expectMessages("struct Dec { n: s32 }\nstruct P { dec: maybe *Dec; qp: s32 }\nimpl P\n{\n    #[Swag.Mixin]\n    mtd bump() { .dec = null }\n    mtd read()->s32 { .bump(); return .qp }\n    mtd run()->s32\n    {\n        if not .dec { return 0 }\n        discard .read()\n        return .dec.n + .qp\n    }\n}\n#main { var d = Dec{4}; var p = P{ref d, 1}; Swag.print(p.run()) }",
                    "12:16 sema_err_nullable_member_access: member access through 'maybe *Dec' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant")
 }
+
+// What the search for the type of a result proves does not make a `!` of the code useless.
+#test
+{
+    let source =
+        """struct S { p: maybe *s32 }
+           #[Swag.Inline] func some(x: s32)->s32 => x
+           struct R { v: s32 }
+           struct St { refr: maybe *R }
+           struct W { style: St }
+           impl W
+           {
+               #[Swag.Inline]
+               {
+                   mtd metrics()->s32 { return .style.refr!.v }
+                   mtd met2() => ref .style.refr!.v
+               }
+           }
+           #main { var r = R{3}; var w: W; w.style.refr = ref r; Swag.print(w.metrics(), deref w.met2(), w.metrics()) }"""
+    expectOutput(source, "333")
+}

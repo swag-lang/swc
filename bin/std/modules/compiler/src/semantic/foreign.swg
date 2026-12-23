@@ -162,18 +162,19 @@ private func visit(program: *const Program, type: TypeId, offset: u64, result: *
 // Tells whether a function takes and returns nothing that needs more than one register.
 func hasPlainSignature(program: *const Program, index: u32)->bool
 {
-    func isPlain(program: *const Program, type: TypeId)->bool
-    {
-        let kind = program.types.storageKind(type)
-        return not TypeTable.isPair(kind) and not TypeTable.isAggregate(kind)
-    }
-
     for ref param in program.paramsOf(index) where not isPlain(program, param.type)
     {
         return false
     }
 
     return isPlain(program, program.functions[index].returnType)
+}
+
+// Tells whether one register holds the values of a type.
+private func isPlain(program: *const Program, type: TypeId)->bool
+{
+    let kind = program.types.storageKind(type)
+    return not TypeTable.isPair(kind) and not TypeTable.isAggregate(kind)
 }
 
 // Tells whether a function follows the C convention.
@@ -183,6 +184,14 @@ func isNative(program: *const Program, index: u32)->bool
     return info.kind == .Foreign
            ? program.origins[info.attributes.foreign - 1].convention == .C
            : info.attributes.flags & .Native != .Zero
+}
+
+// Returns the flag that the convention of a function gives to its type.
+func conventionOf(program: *const Program, index: u32)->TypeFlags
+{
+    let isWindows = program.functions[index].kind != .Foreign and
+                    program.functions[index].attributes.flags & .Windows != .Zero
+    return not isNative(program, index) ? .Zero : isWindows ? TypeFlags.Native | .Windows : .Native
 }
 
 // Refuses a foreign function that takes or returns a vector, for which the C convention has no rule.
@@ -438,6 +447,53 @@ private func addValue(body: *Body, arguments: *NativeArguments, value: Operand, 
 }
 
 // Returns the place in the hosts of a foreign function called with these arguments.
+// Calls the function at `address`, which follows the x64 convention of Windows, in a program for
+// another system.
+func emitWindowsCall(body: *Body, address: IrValue, values: [..] const Operand, result: TypeId, node: NodeId)->Operand
+{
+    let program  = body.program
+    var isSimple = result == Native.Void or isPlain(program, result)
+    var arguments: Array!{IrValue}
+    var params:    Array!{IrType}
+    for ref value in values
+    {
+        isSimple = isSimple and isPlain(program, value.type)
+        if isSimple
+        {
+            arguments.add(body.scalar(value))
+            params.add(body.irType(value.type))
+        }
+    }
+
+    if not isSimple
+    {
+        return body.unsupported(node, "a structure in a call with the convention of Windows")
+    }
+
+    // The host that makes the call receives the address after the arguments.
+    arguments.add(address)
+    params.add(.I64)
+    let type = result == Native.Void ? IrType.Void : body.irType(result)
+    var host = cast(u32, program.module.hosts.count)
+    for ref known, i in program.module.hosts
+        where known.isWindows and
+              known.returnType == type and
+              Slice.equals(known.params.toSlice(), params.toSlice())
+    {
+        host = cast(u32, i)
+        break
+    }
+
+    if host == program.module.hosts.count
+    {
+        program.module.hosts.add(IrHostFunction{returnType: type, params: params, isWindows: true})
+    }
+
+    body.locate(node)
+    let first = body.builder.call(.CallHost, type, host, arguments.toSlice())
+    return result == Native.Void ? Operand.nothing() : Operand.value(result, first)
+}
+
 private func hostFor(body: *Body, function: u32, arguments: [..] const IrValue, type: IrType, words: [2] const IrType)->u32
 {
     var params: Array!{IrType}

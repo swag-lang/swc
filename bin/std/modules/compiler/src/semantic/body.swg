@@ -97,6 +97,7 @@ struct Body
     isDiscardable:  bool                         // The last function called allows its result to be ignored
     checks:         SafetyChecks                 // Mistakes the code detects
     isNative:       bool                         // The function types follow the C convention
+    isWindows:      bool                         // They follow the one of Windows, for a program of another system
     warnings:       WarningLevels                // Levels that the attributes around give to the warnings
     isStrictFloat:  bool                         // `Swag.StrictFloat` holds around, which the declarations inherit
     resultAddress:  IrValue        = NoValue     // Where to write a result that lives in memory
@@ -117,6 +118,7 @@ struct Body
     onAbsent:       u32                          // Block to go to when the value before `?.` is null
     boxed:          Array!{NameId}               // Names in registers that an `any` refers to, which need an address
     qualified:      Operand                      // Value before the `.Interface` just read, or nothing
+    openEnums:      Array!{TypeId}               // Enums that a `switch` or a `with` is about, whose members need no dot
     subjects:       Array!{Operand}              // Values that a leading dot refers to, the innermost one last
     paths:          Array!{AccessPath}           // Places about which something was proven
     caseTests:      Array!{CaseTest}             // What was told about tagged unions, in the order of the code
@@ -333,6 +335,12 @@ impl Body
             // What an instance does not use can depend on its arguments.
             // An error can hide a use. The runtime leaves names unused in some configurations.
             if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0 or .program.hasRuntime
+            {
+                continue
+            }
+
+            // The methods that an interface already has are often there to do nothing.
+            if local.isParam and .program.types.kindOf(.receiver) == .Interface
             {
                 continue
             }

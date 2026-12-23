@@ -298,6 +298,36 @@ private func planToAny(program: *Program, value: Operand, target: TypeId, contex
     return isConst and not (result.flags & .Const) ? refuse(.SemaErrCannotCastConst) : plan(.Box)
 }
 
+// Returns whether two structs have the same types at the same places, whatever the names of their fields.
+//
+// Each one can do its own things with a value that has a lifetime.
+private func hasSameFields(program: *Program, first, second: TypeId)->bool
+{
+    let types = ref program.types
+    let left  = types.structOf(first)
+    let right = types.structOf(second)
+    if left.fieldCount != right.fieldCount or
+       left.fieldCount == 0 or
+       types.sizeOf(first) != types.sizeOf(second) or
+       lifetimeOf(program, first) != .Zero or
+       lifetimeOf(program, second) != .Zero
+    {
+        return false
+    }
+
+    for i in left.fieldCount
+    {
+        let from = ref types.fields[left.firstField + i]
+        let into = ref types.fields[right.firstField + i]
+        if from.type != into.type or from.offset != into.offset
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 // A record becomes any struct or record with the same names, and a struct does when it is asked.
 private func planToFields(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
@@ -307,6 +337,11 @@ private func planToFields(program: *Program, value: Operand, target: TypeId, con
     if (source.flags | result.flags) & .Union
     {
         return refuse()
+    }
+
+    if source.kind == .Struct and result.kind == .Struct and hasSameFields(program, value.type, target)
+    {
+        return plan(.Retype)
     }
 
     let isCast = source.kind == .Struct and result.kind == .Struct and context.role == .Explicit
@@ -763,7 +798,7 @@ func hasSameSignature(types: *const TypeTable, left, right: TypeId)->bool
     if not isFirst or
        not isSecond or
        from.strict != result.strict or
-       (from.flags ^ result.flags) & .Native != .Zero or
+       (from.flags ^ result.flags) & (TypeFlags.Native | .Windows) != .Zero or
        from.count != result.count or
        not isAlike(types, from.element, result.element)
     {

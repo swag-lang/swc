@@ -754,10 +754,10 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         unit: item.unit,
         node: item.node,
         before: before,
-        receiver: isInType ? owner.type : Native.Invalid,
+        receiver: isInType ? owner.type : receiverAround(program, item.parent),
         attributes: item.attributes}
 
-    if info.isMethod and not isInType
+    if info.isMethod and info.receiver == Native.Invalid
     {
         program.report(item.unit, .SemaErrMethodOutsideImpl, item.node)
         return
@@ -818,6 +818,15 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     added.index = addFunction(program, info)
     let id = declareUnique(program, added)
     program.function(added.index).symbol = id
+}
+
+// Returns the type that the function around a block is for, which those declared inside are for too.
+private func receiverAround(program: *Program, parent: SymbolId)->TypeId
+{
+    let owner = ref program.symbols[parent]
+    return owner.kind == .Block and owner.value.count < program.functions.count
+           ? program.function(cast(u32, owner.value.count)).receiver
+           : Native.Invalid
 }
 
 // Returns the place of a function in the module, which it now needs.
@@ -1065,7 +1074,8 @@ func resolveSymbol(program: *Program, id: SymbolId)
             return
         }
 
-        body.isNative = cast(bool, program.symbols[id].attributes.flags & .Native)
+        body.isNative  = cast(bool, program.symbols[id].attributes.flags & .Native)
+        body.isWindows = cast(bool, program.symbols[id].attributes.flags & .Windows)
         var meaning = resolveType(ref body, target)
         if program.symbols[id].attributes.flags & .Strict != .Zero and meaning != Native.Invalid
         {
@@ -1310,8 +1320,9 @@ private func layoutStruct(program: *Program, index: u32)
     let list = membersOf(tree, symbol.node)
     let kind = tree.kindOf(symbol.node)
     var body = Body.forConstants(program, symbol.unit, layout.symbol)
-    body.checks   = symbol.attributes.checks
-    body.isNative = cast(bool, symbol.attributes.flags & .Native)
+    body.checks    = symbol.attributes.checks
+    body.isNative  = cast(bool, symbol.attributes.flags & .Native)
+    body.isWindows = cast(bool, symbol.attributes.flags & .Windows)
 
     // The types of the fields can lay out other structs, so the fields are gathered on the side.
     var fields: Array!{Field}
@@ -1741,7 +1752,7 @@ private func resolveEnum(program: *Program, index: u32)
     program.types.enums[index].state = .Running
     let outer = enterDeclaration(program, symbol.parent)
     defer leaveDeclaration(program, outer)
-    var use    = symbol.attributes.uses
+    var use     = symbol.attributes.uses
     var isFlags = first.isFlags
     while use != 0
     {
@@ -1751,7 +1762,7 @@ private func resolveEnum(program: *Program, index: u32)
     }
 
     program.types.enums[index].isFlags = isFlags
-    let layout = deref ref program.types.enums[index]
+    let layout     = deref ref program.types.enums[index]
     let tree       = program.treeOf(symbol.unit)
     let typeNode   = tree.child(symbol.node, Slot.EnumDecl.Type)
     var body       = Body.forConstants(program, symbol.unit, symbol.parent)
@@ -1919,6 +1930,7 @@ func resolveSignature(program: *Program, index: u32)
     body.isPattern = info.generic != 0
     body.takesCode = info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
     body.isNative  = cast(bool, info.attributes.flags & .Native)
+    body.isWindows = cast(bool, info.attributes.flags & .Windows)
     var params: Array!{Parameter}
     if info.isMethod
     {

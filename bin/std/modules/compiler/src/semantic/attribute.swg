@@ -34,29 +34,31 @@ private const MissingChecks: SafetyChecks = .DynCast | .Bool | .NaN | .Memory | 
 enum AttributeFlags: u32
 {
     Zero         = 0x00
-    Flags        = 0x01         // `Swag.EnumFlags`
-    Strict       = 0x02         // `Swag.Strict`
-    Discardable  = 0x04         // `Swag.Discardable`
-    Distinct     = 0x08         // `Swag.NoDuplicate`
-    Open         = 0x10         // `Swag.Incomplete`
-    Propagate    = 0x20         // `Swag.Propagate`
-    NoInline     = 0x40         // `Swag.NoInline`
-    NoCopy       = 0x80         // `Swag.NoCopy`
-    Inline       = 0x100        // `Swag.Inline`
-    StrictFloat  = 0x200        // `Swag.StrictFloat`, which the declarations inside inherit
-    DynCast      = 0x400        // `Swag.DynCast`
-    Methods      = 0x800        // `Swag.ExportType` with the methods
-    Reflect      = 0x1000       // `Swag.ReflectPublic`
-    Macro        = 0x2000       // `Swag.Macro`
-    Mixin        = 0x4000       // `Swag.Mixin`
-    CalleeReturn = 0x8000       // `Swag.CalleeReturn`
-    Native       = 0x10000      // `Swag.CallingConvention(.C)`, which the declarations inside inherit
-    NoReturn     = 0x20000      // `Swag.NoReturn`
-    Implicit     = 0x40000      // `Swag.Implicit`
-    Commutative  = 0x80000      // `Swag.Commutative`
-    Multi        = 0x100000     // `Swag.AttrMulti`
-    Equals       = 0x200000     // `Swag.Operators(opEquals)`
-    Compare      = 0x400000     // `Swag.Operators(opCompare)`
+    Flags        = 0x01          // `Swag.EnumFlags`
+    Strict       = 0x02          // `Swag.Strict`
+    Discardable  = 0x04          // `Swag.Discardable`
+    Distinct     = 0x08          // `Swag.NoDuplicate`
+    Open         = 0x10          // `Swag.Incomplete`
+    Propagate    = 0x20          // `Swag.Propagate`
+    NoInline     = 0x40          // `Swag.NoInline`
+    NoCopy       = 0x80          // `Swag.NoCopy`
+    Inline       = 0x100         // `Swag.Inline`
+    StrictFloat  = 0x200         // `Swag.StrictFloat`, which the declarations inside inherit
+    DynCast      = 0x400         // `Swag.DynCast`
+    Methods      = 0x800         // `Swag.ExportType` with the methods
+    Reflect      = 0x1000        // `Swag.ReflectPublic`
+    Macro        = 0x2000        // `Swag.Macro`
+    Mixin        = 0x4000        // `Swag.Mixin`
+    CalleeReturn = 0x8000        // `Swag.CalleeReturn`
+    Native       = 0x10000       // `Swag.CallingConvention(.C)`, which the declarations inside inherit
+    NoReturn     = 0x20000       // `Swag.NoReturn`
+    Implicit     = 0x40000       // `Swag.Implicit`
+    Commutative  = 0x80000       // `Swag.Commutative`
+    Multi        = 0x100000      // `Swag.AttrMulti`
+    Equals       = 0x200000      // `Swag.Operators(opEquals)`
+    Compare      = 0x400000      // `Swag.Operators(opCompare)`
+    Signal       = 0x1000000     // `Swag.Signal`, with `NoCopy`
+    Windows      = 0x800000      // `Swag.CallingConvention(.WindowsX64)`, with `Native`, for a program of another system
 }
 
 // Names a calling convention.
@@ -182,7 +184,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"Propagate", .Function, .Flag, .Propagate},
         {"Deprecated", .Function | .Struct | .Enum | .EnumValue, .Unsupported},
         {"NoCopy", .Struct, .Flag, .NoCopy},
-        {"Signal", .Struct, .Unsupported},
+        {"Signal", .Struct, .Flag, .NoCopy | .Signal},
         {"DynCast", .Struct, .Flag, .DynCast},
         {"Operators", .Struct, .Operators},
         {"OperatorIgnore", .Field, .None},
@@ -390,8 +392,11 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
             return
         }
 
-        isRead       = list.count == 1 and convention != .Windows
-        result.flags = convention == .C ? result.flags | .Native : result.flags & ~.Native
+        // It is the one of C on Windows.
+        isRead       = list.count == 1
+        result.flags &= ~(AttributeFlags.Native | .Windows)
+        result.flags |= convention != .Swag ? .Native : .Zero
+        result.flags |= convention == .Windows and program.system != .Windows ? .Windows : .Zero
 
     case .Foreign:
         isRead = readForeign(program, unit, list, result)

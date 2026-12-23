@@ -67,6 +67,7 @@ enum IrOp: u8
     FloatToFloat       // d: T = float a of the other width
     BitCast            // d: T = the bits of a, of the same width
     Prefetch           // brings the memory at a closer, whatever the address; changes nothing
+    Breakpoint         // stops in the debugger, or ends the program when there is none
     Load               // d: T = memory at a + imm (signed offset)
     Store              // memory at a + imm = b, of type T
     SlotAddress        // d = address of stack slot a, plus imm
@@ -106,6 +107,7 @@ enum IrTrap: u8
     InvalidCast      // A cast lost information
     Domain           // A mathematical function does not accept its argument
     WrongCase        // A tagged union does not hold the case that was read
+    Breakpoint       // A `Swag.breakpoint` was reached, where no debugger looks
 }
 
 // Refers to a value of a function, a register that can be written several times.
@@ -220,6 +222,10 @@ struct IrHostFunction
     // The parameter before the address of `words` is that of the function to call, which only the program
     // knows. `address`, `library` and `name` then mean nothing.
     public isIndirect: bool
+
+    // The function follows the x64 convention of Windows, whatever the system. Its address is the last
+    // parameter, and `address`, `library` and `name` mean nothing.
+    public isWindows: bool
 }
 
 // Asks for the address of a function or of module data to be written in the module data.

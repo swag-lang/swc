@@ -390,6 +390,15 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
         }
     }
 
+    for item in body.openEnums.toSlice().reversed()
+    {
+        let value = enumValue(body.program, item, name)
+        if value.kind != .Nothing
+        {
+            return value
+        }
+    }
+
     return body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
 }
 
@@ -424,6 +433,12 @@ func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
     local.isFresh = false
     if local.isOuter and node != 0
     {
+        if body.isLooking
+        {
+            // Only its type matters.
+            return Operand.place(local.value.type, body.builder.constant(.I64, 0))
+        }
+
         return rejectOuter(body, index, node)
     }
 
@@ -1757,8 +1772,8 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
         return body.unsupported(node, "a cast to a type known at run time")
     }
 
-    let type      = resolveType(body, tree.child(node, Slot.CastExpr.Type))
-    let operand   = tree.child(node, Slot.CastExpr.Value)
+    let type    = resolveType(body, tree.child(node, Slot.CastExpr.Type))
+    let operand = tree.child(node, Slot.CastExpr.Value)
     completeType(body.program, type)
 
     // The bits of a number say nothing about the type that they are read as.

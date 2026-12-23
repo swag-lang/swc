@@ -645,6 +645,9 @@ private impl Decoder
         case .Prefetch:
             break
 
+        case .Breakpoint:
+            .emit(.Trap, 0, cast(u32, IrTrap.Breakpoint))
+
         case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
              .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
             let into = d == NoValue ? .scratch : d

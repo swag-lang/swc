@@ -217,7 +217,7 @@ func applyUsings(program: *Program, isLast: bool)
         let item = program.waitingUsings[i]
         if applyUsing(program, item, isLast)
         {
-            program.waitingUsings.removeAt(i)
+            program.waitingUsings.removeAtOrdered(i)
             i = 0
             continue
         }

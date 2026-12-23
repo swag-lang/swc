@@ -1134,10 +1134,26 @@ private func lowerScope(body: *Body, node: NodeId)
     beginAfter(ref body.builder, after)
 }
 
+// Gives the subject of a `with`, which the block uses as one that is there. It is checked once, before.
+private func expectSubject(body: *Body, subject: Operand, node: NodeId)->Operand
+{
+    var held = body.detach(subject)
+    if not (subject.flags & .Checked) and body.has(.Null)
+    {
+        body.locate(node)
+        body.builder.trapWhen(body.scalar(invert(body, testNonZero(body, held))), .NullAddress)
+    }
+
+    held.path  = subject.path
+    held.local = subject.local
+    held.type  = body.program.types.withoutFlags(subject.type, .Maybe)
+    return held
+}
+
 private func lowerWith(body: *Body, node: NodeId)
 {
     let tree       = body.tree()
-    let what       = tree.slot(node, 0)
+    var what       = tree.slot(node, 0)
     let inner      = tree.slot(node, 1)
     let isDeclared = tree.kindOf(node) == .WithVarDecl
     var subject: Operand
@@ -1167,6 +1183,13 @@ private func lowerWith(body: *Body, node: NodeId)
     let mark = openScope(body)
     if not isDeclared
     {
+        if tree.kindOf(what) == .AssignStmt
+        {
+            // The subject is the place it has just written.
+            lowerAssignment(body, what)
+            what = tree.child(what, Slot.AssignStmt.Left)
+        }
+
         subject = evaluate(body, what)
         if subject.kind == .Scope
         {
@@ -1179,9 +1202,11 @@ private func lowerWith(body: *Body, node: NodeId)
         }
 
         let isAddress = subject.isValue() and TypeTable.isAddress(body.kindOf(subject.type))
+        let isMade    = tree.kindOf(insideParens(tree, what)) == .CallExpr
         if subject.isValue() and
-           not isAddress and
-           (subject.kind != .Place and (subject.kind != .Data or not (subject.flags & .Let)) or subject.flags & .Temporary)
+           (isMade or not isAddress) and
+           body.kindOf(subject.type) != .Enum and
+           (isMade or subject.kind != .Place and (subject.kind != .Data or not (subject.flags & .Let)) or subject.flags & .Temporary)
         {
             subject = body.reject(.SemaErrWithNeedsAPlace, what)
         }
@@ -1197,8 +1222,22 @@ private func lowerWith(body: *Body, node: NodeId)
 
     if not subject.isError()
     {
+        if body.typeOf(subject.type).flags & .Maybe and TypeTable.isAddress(body.kindOf(subject.type))
+        {
+            subject = expectSubject(body, subject, what)
+        }
+
+        // The members of an enum need no dot either.
+        let opened = body.openEnums.count
+        if body.kindOf(subject.type) == .Enum
+        {
+            completeType(body.program, subject.type)
+            body.openEnums.add(subject.type)
+        }
+
         body.subjects.add(subject)
         lowerStatement(body, inner)
+        body.openEnums.resize(opened)
     }
 
     closeScope(body, mark)

@@ -44,7 +44,7 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
         case .LtS, .LeS, .LtU, .LeU, .LtF, .LeF:                               traits = Binary | IrTraits.Compares
         case .MulAddF:                                                         traits = Binary | IrTraits.ReadsImm
         case .Select:                                                          traits = Binary | IrTraits.ReadsImm
-        case .Load:                                                            traits = Unary | IrTraits.LoadsMemory
+        case .Load, .LoadThread:                                               traits = Unary | IrTraits.LoadsMemory
         case .MemEqual:                                                        traits = Binary | IrTraits.ReadsImm | IrTraits.LoadsMemory
         case .Store, .MemCopy:                                                 traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
         case .MemZero, .Prefetch:                                              traits = IrTraits.ReadsA | IrTraits.Effect

@@ -78,9 +78,10 @@ enum IrOp: u8
     Prefetch           // brings the memory at a closer, whatever the address; changes nothing
     Breakpoint         // stops in the debugger, or ends the program when there is none
     Load               // d: T = memory at a + imm (signed offset)
+    LoadThread         // d: I64 = memory of the running thread, at a from the address the system keeps for it; zero in an interpreter
     Store              // memory at a + imm = b, of type T
     SlotAddress        // d = address of stack slot a, plus imm
-    GlobalAddress      // d = address of byte imm of the module data; `detail` is one when they never change, which can be left out
+    GlobalAddress      // d = address of byte imm of the module data; `detail` is one when what is there never changes and holds no address, which can be left out
     FuncAddress        // d = address of function a of the module
     HostAddress        // d = address of host function a of the module
     MemCopy            // copies imm bytes from b to a; the ranges do not overlap, and `detail` is one when they hold a vector

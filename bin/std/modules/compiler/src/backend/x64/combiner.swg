@@ -68,6 +68,10 @@ impl Combiner
                         .factor(inst)
                     }
 
+                case .Add:
+                    // The two parts share no bit.
+                    discard .rotate(inst)
+
                 case .And:
                     .invertOperand(inst)
 

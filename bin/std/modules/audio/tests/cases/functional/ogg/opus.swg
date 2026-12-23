@@ -301,7 +301,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 
     var sound  = expect SoundFile.load(audioGetTestFixturePath("opus-transient-48000.opus").toString())
     let wanted = expect audioDecodeSoundPcm16(ref sound)
-    let voice  = expect Voice.create(ref sound)
+    let voice  = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
 
     const Target = 30_000_u64

@@ -166,28 +166,21 @@ internal impl IBackend for FAudioBackend
             fail BadParameterError{"FAudio source sample rate must be between 1000 and 200000 Hz"}
         }
 
+        let encoding = file.voiceEncoding()
         var format: FAudio.FAudioWaveFormatExtensible
         format.Format.wFormatTag     = FAudio.FAUDIO_FORMAT_EXTENSIBLE
         format.Format.nChannels      = cast(u16, file.channelCount)
         format.Format.nSamplesPerSec = file.sampleRate
-        format.Format.wBitsPerSample = cast(u16, file.bitsPerSample)
+        format.Format.wBitsPerSample = cast(u16, pcmSampleBits(encoding))
         format.Format.cbSize         = 22
         format.dwChannelMask         = file.waveSpeakerMask
         format.SubFormat             = {Data1: 1, Data2: 0, Data3: 0x0010, Data4: [0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]}
-        switch file.encoding
+        if encoding == .Float32
         {
-        case .Pcm8, .Pcm16, .Pcm24, .Pcm32:
-            voice.requestedEncoding = file.encoding
-
-        case .Float32:
-            format.SubFormat.Data1  = 3
-            voice.requestedEncoding = .Float32
-
-        default:
-            format.Format.wBitsPerSample = 16
-            voice.requestedEncoding      = .Pcm16
+            format.SubFormat.Data1 = 3
         }
 
+        voice.requestedEncoding            = encoding
         format.Samples.wValidBitsPerSample = format.Format.wBitsPerSample
         format.Format.nBlockAlign          = cast(u16, file.channelCount * (format.Format.wBitsPerSample / 8))
         format.Format.nAvgBytesPerSec      = file.sampleRate * format.Format.nBlockAlign

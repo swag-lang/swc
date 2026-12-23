@@ -229,3 +229,57 @@ const HeaderBytes = 80_u32
     expect sound.decodePcm16(frames, last)
     Swag.require(Slice.equals(last, [5_s16, -5]))
 }
+
+// A 24-bit file stores exact samples of both widths, saturates loud ones, and continues after an odd size.
+#test
+{
+    let path = audioTempPath("writer-24", "wav")
+    defer discard catch File.delete(path)
+    requireError(try Wav.Writer.create(path.toString(), 1, 48_000, .Float32), BadParameterError)
+    const Step = 1.0_f32 / 8_388_608
+    const Deep:  [6] f32 = [-1, 1 - Step, -Step, 0.5 + Step, 3.5, -3.5]
+    const Plain: [1] s16 = [-2]
+    let nan = cast #bit(f32, 0x7FC0_0000_u32)
+    scope
+    {
+        var writer = expect Wav.Writer.create(path.toString(), 1, 48_000, .Pcm24)
+        expect writer.addFloat32Frames(Deep)
+        expect writer.addFrames(Plain)
+        expect writer.addFloat32Frames([nan, 0.25])
+        expect writer.end()
+    }
+
+    // The chunk of 27 bytes is filled to an even size, which its own size does not count.
+    Swag.require((expect File.info(path)).size == HeaderBytes + 28)
+    scope
+    {
+        var writer = expect Wav.Writer.resume(path.toString())
+        Swag.require(writer.sampleFrameCount() == 9 and writer.writtenByteCount() == HeaderBytes + 27)
+        expect writer.addSilence(1)
+        expect writer.end()
+    }
+
+    Swag.require((expect File.info(path)).size == HeaderBytes + 30)
+    let sound = expect SoundFile.load(path.toString())
+    Swag.require(sound.sampleEncoding() == .Pcm24 and sound.sampleFrameCount() == 10)
+    let decoded = expect audioDecodeSoundFloat32(sound)
+    Swag.require(Slice.equals(decoded.toSlice(), [-1.0_f32, 1 - Step, -Step, 0.5 + Step, 1 - Step, -1, -2.0 / 32_768, 0, 0.25, 0]))
+}
+
+// A 16-bit file rounds Float32 samples to the nearest value.
+#test
+{
+    let path = audioTempPath("writer-16-from-float", "wav")
+    defer discard catch File.delete(path)
+    let source = expect SoundFile.load(audioGetTestFixturePath("fate-24bit-stereo.ape"))
+    let deep   = expect audioDecodeSoundFloat32(source)
+    var writer = expect Wav.Writer.create(path.toString(), 2, source.sampleRateHz())
+    expect writer.addFloat32Frames(deep.toSlice())
+    expect writer.end()
+    let written = expect audioDecodeSoundPcm16(expect SoundFile.load(path.toString()))
+    Swag.require(written.count == deep.count)
+    for sample, index in written
+    {
+        Swag.require(Math.abs(sample - cast(f64, deep[index]) * 32_768) <= 0.5)
+    }
+}

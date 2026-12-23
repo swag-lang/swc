@@ -17,34 +17,6 @@ const HelmetTextures: [5] HelmetTexture = [
     {"metalparts",   24},
     {"rubberwood",   30}]
 
-// Peak signal-to-noise ratio of `actual` against `expected`, over RGB or RGBA.
-func psnr(actual, expected: Image, withAlpha: bool)->f64
-{
-    Swag.require(actual.width == expected.width and actual.height == expected.height)
-    var squared: f64
-    for y in actual.height
-    {
-        for x in actual.width
-        {
-            let a = actual.pixelColor(x, y)
-            let e = expected.pixelColor(x, y)
-            let channels: [4] f64 = [cast(f64, a.r) - e.r, cast(f64, a.g) - e.g, cast(f64, a.b) - e.b, withAlpha ? cast(f64, a.a) - e.a : 0]
-            for c in channels
-            {
-                squared += c * c
-            }
-        }
-    }
-
-    let samples = cast(f64, actual.width) * actual.height * (withAlpha ? 4.0 : 3.0)
-    return squared ? 10.0 * Math.log10(255.0 * 255.0 * samples / squared) : 100.0
-}
-
-func loadFixtureBytes(fileName: string)->Array!{u8}
-{
-    return expect File.readAllBytes(getTestFixturePath(fileName))
-}
-
 // Every ETC1S texture of FlightHelmet decodes close to its source image.
 #test
 {

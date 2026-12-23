@@ -7,34 +7,6 @@ const HelmetNames: [5] string = ["glassplastic", "leatherparts", "lenses", "meta
 const AstcOptions: DecodeOptions = {transcodeTarget: .ASTC4x4}
 const Etc2Options: DecodeOptions = {transcodeTarget: .ETC2}
 
-// Squared error of `actual` against `expected`, over RGB or RGBA, as a PSNR.
-func psnr(actual, expected: Image, withAlpha: bool)->f64
-{
-    Swag.require(actual.width == expected.width and actual.height == expected.height)
-    var squared: f64
-    for y in actual.height
-    {
-        for x in actual.width
-        {
-            let a = actual.pixelColor(x, y)
-            let e = expected.pixelColor(x, y)
-            let channels: [4] f64 = [cast(f64, a.r) - e.r, cast(f64, a.g) - e.g, cast(f64, a.b) - e.b, withAlpha ? cast(f64, a.a) - e.a : 0]
-            for c in channels
-            {
-                squared += c * c
-            }
-        }
-    }
-
-    let samples = cast(f64, actual.width) * actual.height * (withAlpha ? 4.0 : 3.0)
-    return squared ? 10.0 * Math.log10(255.0 * 255.0 * samples / squared) : 100.0
-}
-
-func loadFixtureBytes(fileName: string)->Array!{u8}
-{
-    return expect File.readAllBytes(getTestFixturePath(fileName))
-}
-
 // Every level of every FlightHelmet ETC1S texture transcodes to ETC2 RGB blocks that decode to
 // exactly the RGBA8 path, and to ASTC blocks within 32 to 58 dB of it, like BC7.
 #test

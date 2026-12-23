@@ -193,13 +193,11 @@ func tw16(cb: *ConcatBuffer, le: bool, v: u16)
 {
     if le
     {
-        cb.addNative(cast(u8, (v & 0xFF)))
-        cb.addNative(cast(u8, (v >> 8)))
+        cb.addLittleEndian(v)
     }
     else
     {
-        cb.addNative(cast(u8, (v >> 8)))
-        cb.addNative(cast(u8, (v & 0xFF)))
+        cb.addBigEndian(v)
     }
 }
 
@@ -207,17 +205,11 @@ func tw32(cb: *ConcatBuffer, le: bool, v: u32)
 {
     if le
     {
-        cb.addNative(cast(u8, (v & 0xFF)))
-        cb.addNative(cast(u8, ((v >> 8) & 0xFF)))
-        cb.addNative(cast(u8, ((v >> 16) & 0xFF)))
-        cb.addNative(cast(u8, ((v >> 24) & 0xFF)))
+        cb.addLittleEndian(v)
     }
     else
     {
-        cb.addNative(cast(u8, ((v >> 24) & 0xFF)))
-        cb.addNative(cast(u8, ((v >> 16) & 0xFF)))
-        cb.addNative(cast(u8, ((v >> 8) & 0xFF)))
-        cb.addNative(cast(u8, (v & 0xFF)))
+        cb.addBigEndian(v)
     }
 }
 

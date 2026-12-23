@@ -1,31 +1,5 @@
 #global private
 
-// Parses a lowercase hexadecimal literal into bytes, so the RFC 7693 vectors can
-// be written exactly as the specification prints them.
-func hexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, ((hexDigit(text[index]) << 4) | hexDigit(text[index + 1]))))
-        index += 2
-    }
-
-    return result
-}
-
-func hexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
 func assertBlake2b(data: [..] const u8, expected: string)
 {
     let reference = hexBytes(expected)

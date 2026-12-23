@@ -241,9 +241,7 @@ private func flacMonoTestConfig(samples = 2_u8, depth = 16_u64)->Array!{u8}
             flacTestAppendBits(ref frame, ref bits, 0, 1)
         }
 
-        let checksum = Flac.frameCrc16(frame.toSlice())
-        frame.add(cast(u8, checksum >> 8))
-        frame.add(cast(u8, checksum & 0xFF))
+        frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
 
         var codec:   Flac.Codec
         let decoder: IPacketCodec = ref codec
@@ -303,9 +301,7 @@ private func flacLinearShiftFrame(shift: u32)->Array!{u8}
         flacTestAppendBits(ref frame, ref bitCount, 0, 1)
     }
 
-    let checksum = Flac.frameCrc16(frame.toSlice())
-    frame.add(cast(u8, checksum >> 8))
-    frame.add(cast(u8, checksum & 0xFF))
+    frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
     return frame
 }
 
@@ -343,9 +339,7 @@ private func flacOverflowingLinearShiftFrame()->Array!{u8}
         flacTestAppendBits(ref frame, ref bitCount, 0, 1)
     }
 
-    let checksum = Flac.frameCrc16(frame.toSlice())
-    frame.add(cast(u8, checksum >> 8))
-    frame.add(cast(u8, checksum & 0xFF))
+    frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
     return frame
 }
 
@@ -384,9 +378,7 @@ private func flacOverflowingLinearAdditionFrame()->Array!{u8}
         flacTestAppendBits(ref frame, ref bitCount, 0, 1)
     }
 
-    let checksum = Flac.frameCrc16(frame.toSlice())
-    frame.add(cast(u8, checksum >> 8))
-    frame.add(cast(u8, checksum & 0xFF))
+    frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
     return frame
 }
 
@@ -422,9 +414,7 @@ private func flac24BitStereoTestFrame()->Array!{u8}
         flacTestAppendBits(ref frame, ref bitCount, 0, 1)
     }
 
-    let checksum = Flac.frameCrc16(frame.toSlice())
-    frame.add(cast(u8, checksum >> 8))
-    frame.add(cast(u8, checksum & 0xFF))
+    frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
     return frame
 }
 
@@ -449,9 +439,7 @@ private func flacWideMidSideFrame()->Array!{u8}
         flacTestAppendBits(ref frame, ref bitCount, 0, 1)
     }
 
-    let checksum = Flac.frameCrc16(frame.toSlice())
-    frame.add(cast(u8, checksum >> 8))
-    frame.add(cast(u8, checksum & 0xFF))
+    frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
     return frame
 }
 
@@ -474,9 +462,7 @@ private func flacFrameWithInvalidSampleNumberPrefix()->Array!{u8}
     frame.add(flacTestHeaderCrc8(frame.toSlice()))
     frame.add(valid[7 until valid.count - 2])
 
-    let checksum = Flac.frameCrc16(frame.toSlice())
-    frame.add(cast(u8, checksum >> 8))
-    frame.add(cast(u8, checksum & 0xFF))
+    frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
     return frame
 }
 
@@ -495,9 +481,7 @@ private func flacFrameWithInvalidSampleNumberContinuation()->Array!{u8}
     frame.add(flacTestHeaderCrc8(frame.toSlice()))
     frame.add(valid[7 until valid.count - 2])
 
-    let checksum = Flac.frameCrc16(frame.toSlice())
-    frame.add(cast(u8, checksum >> 8))
-    frame.add(cast(u8, checksum & 0xFF))
+    frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
     return frame
 }
 
@@ -582,9 +566,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
             flacTestAppendBits(ref frame, ref bitCount, 0, 1)
         }
 
-        let checksum = Flac.frameCrc16(frame.toSlice())
-        frame.add(cast(u8, checksum >> 8))
-        frame.add(cast(u8, checksum & 0xFF))
+        frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
 
         var codec:   Flac.Codec
         let decoder: IPacketCodec = ref codec
@@ -703,9 +685,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         flacTestAppendBits(ref frame, ref bits, 0, 1)
     }
 
-    let checksum = Flac.frameCrc16(frame.toSlice())
-    frame.add(cast(u8, checksum >> 8))
-    frame.add(cast(u8, checksum & 0xFF))
+    frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
 
     var codec:   Flac.Codec
     let decoder: IPacketCodec = ref codec
@@ -760,9 +740,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         flacTestAppendBits(ref frame, ref bits, 0, 1)
     }
 
-    let checksum = Flac.frameCrc16(frame.toSlice())
-    frame.add(cast(u8, checksum >> 8))
-    frame.add(cast(u8, checksum & 0xFF))
+    frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
 
     var codec:   Flac.Codec
     let decoder: IPacketCodec = ref codec
@@ -811,9 +789,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
             flacTestAppendBits(ref frame, ref bits, 0, 1)
         }
 
-        let checksum = Flac.frameCrc16(frame.toSlice())
-        frame.add(cast(u8, checksum >> 8))
-        frame.add(cast(u8, checksum & 0xFF))
+        frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
 
         var codec:   Flac.Codec
         let decoder: IPacketCodec = ref codec

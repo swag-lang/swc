@@ -786,19 +786,9 @@ func assertPackedPngExpansion(bitDepth, multiplier: u8, sampleCount: u64)
     }
 }
 
-func addPngU16Be(result: *ConcatBuffer, value: u16)
-{
-    result.addNative(cast(u8, ((value >> 8) & 0xFF)))
-    result.addNative(cast(u8, (value & 0xFF)))
-}
+func addPngU16Be(result: *ConcatBuffer, value: u16) => result.addBigEndian(value)
 
-func addPngU32Be(result: *ConcatBuffer, value: u32)
-{
-    result.addNative(cast(u8, ((value >> 24) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 16) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 8) & 0xFF)))
-    result.addNative(cast(u8, (value & 0xFF)))
-}
+func addPngU32Be(result: *ConcatBuffer, value: u32) => result.addBigEndian(value)
 
 func addPngChunk(result: *ConcatBuffer, chunkType: string, data: [..] const u8)
 {

@@ -2,13 +2,7 @@
 
 using Swag, Core
 
-func ddsAddU32(result: *ConcatBuffer, value: u32)
-{
-    result.addNative(cast(u8, (value & 0xFF)))
-    result.addNative(cast(u8, ((value >> 8) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 16) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 24) & 0xFF)))
-}
+func ddsAddU32(result: *ConcatBuffer, value: u32) => result.addLittleEndian(value)
 
 func ddsBc1Fixture(height: u32 = 4, hasAlpha = false)->ConcatBuffer
 {

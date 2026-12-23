@@ -60,8 +60,8 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   deferred, and creating one fails without `meshShaders` or with vertex attributes.
 - Sources follow `Vulkan.Shader.Dialect.Implicit`: varyings may omit their locations. Each stage
   is compiled on its own; `Vulkan.Shader.Remap` then gives the fragment inputs the locations of
-  the vertex outputs of the same name. Shaderc performance optimization is enabled, with debug
-  names retained so this remap and resource matching work as before. A stage that declares a
+  the vertex outputs of the same name. The compiler keeps the names of the sources for this
+  remap and for resource matching. A stage that declares a
   resource other than the tables fails pipeline creation: shaders read push constants and the
   tables only.
 - SPIR-V is cooked by `Prism.ShaderCache` on `Prism.Cook`: a stage is an asset keyed by its text, every
@@ -69,20 +69,21 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   the prelude. The tiers are the local one, `<cacheDirectory>/shaders`; the baked set,
   read-only, `VulkanDeviceOptions.bakedShaders`, else the `SWAG_PRISM_SHADERS` variable, else
   `prism-shaders` beside the executable; and an optional shared one,
-  `VulkanDeviceOptions.sharedShaders`. A stage no tier holds is compiled with shaderc and
-  published to the writable tiers. shaderc is optional: without it the device runs from the
-  tiers alone, and each tier names in `shader-toolchains.txt` the compilers whose cooks it holds.
+  `VulkanDeviceOptions.sharedShaders`. A stage no tier holds is compiled by
+  `Vulkan.Shader.Compiler`, which is part of Prism, and published to the writable tiers. With
+  `VulkanDeviceOptions.compileShaders` off the device runs from the tiers alone. Each tier names in
+  `shader-toolchains.txt` the compilers whose cooks it holds.
 - A pipeline whose stages no tier holds and whose `PipelineDesc.fallback` stages a tier holds is
   created from the fallback at once. Its own stages cook on a pipeline lane of the device, which
   also builds the pipeline from them, with the format variants drawn meanwhile; the next
-  `submit` swaps it in under the same handle, so no frame waits for a compile. Without shaderc
-  the fallback stays. `VulkanDeviceOptions.shaderFallbacks` off compiles at once instead, for
+  `submit` swaps it in under the same handle, so no frame waits for a compile. With
+  `compileShaders` off the fallback stays. `VulkanDeviceOptions.shaderFallbacks` off compiles at once instead, for
   frames that are read back and must be exact: the test devices and views turn it off. The renderer gives each material permutation the neutral permutation of
   its pass as fallback (`ShaderKey.fallback`). It samples base colors and alpha coverage from the
   same material and vertex data as the specialized pipeline.
 - `VulkanDevice.preparePipeline` and `prepareComputePipeline` build a pipeline on a pipeline lane
   ahead of its creation: its stages are found or compiled (compilations on different
-  threads run in parallel, each with a shaderc compiler of its own), then the driver builds it.
+  threads run in parallel), then the driver builds it.
   `createPipeline` or `createComputePipeline` of the same stages and state takes it built, or
   waits for its job when it still runs; `stats()` counts the prepared, adopted and awaited
   pipelines. The jobs start in the order the pipelines were prepared. A creation that comes
@@ -93,8 +94,8 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   processors and at most eight. The shared pool admits one background job at a time when memory runs
   short, and decodes share it: pipelines on that pool ended up compiling one after the other. A lane
   takes the neutral materials of a scene first, then the prepared passes, then the exact materials.
-- shaderc does not optimize the SPIR-V: the driver does. Inlining every call before it made the traced
-  shaders take tens of seconds in shaderc and as long again in the driver. For the same reason a traced
+- The compiler does not inline the functions of a device shader: the driver does. Inlining every call
+  before it makes the traced shaders take tens of seconds more in the driver. For the same reason a traced
   shader calls each function that traces rays from as few places as it can, through a loop when needed,
   and holds one traversal (`RayScene.traversalDefine`).
 - The baked set is made by `tools/std/prism/shaders/bake-shaders.swgs`, which opens a device on an empty local

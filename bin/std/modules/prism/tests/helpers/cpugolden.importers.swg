@@ -112,12 +112,6 @@ func goldenCheck(image: *const Pixel.Image, name: string, loc = #callerlocation)
     Pixel.Testing.assertImageGolden(image, name, {}, loc)
 }
 
-// Selects an exact Windows reference for cases affected by host floating-point differences.
-func windowsGoldenName(name: string)->String
-{
-    return #os == Swag.TargetOs.Windows ? Format.toString("%.windows", name) : String.from(name)
-}
-
 // Requires that `a` and `b` show a different image: the feature that separates them is not inert.
 func requireDifferent(a, b: Pixel.Image, least: u32, what: string)
 {

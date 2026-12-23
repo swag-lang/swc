@@ -297,6 +297,62 @@ func atanhPrint(count: u64)->u64
     return hash
 }
 
+#[Swag.ConstExpr, Swag.Safety(.Math, false)]
+func expm1Print(count: u64)->u64
+{
+    var hash, state = 1_u64
+    for count
+    {
+        state = next(state)
+        hash  = mix(hash, cast #bit (u64, Swag.expm1(argument64(state))))
+        hash  = mix(hash, cast(u64, cast #bit (u32, Swag.expm1(argument32(state)))))
+    }
+
+    return hash
+}
+
+#[Swag.ConstExpr, Swag.Safety(.Math, false)]
+func log1pPrint(count: u64)->u64
+{
+    var hash, state = 1_u64
+    for count
+    {
+        state = next(state)
+        hash  = mix(hash, cast #bit (u64, Swag.log1p(argument64(state))))
+        hash  = mix(hash, cast(u64, cast #bit (u32, Swag.log1p(argument32(state)))))
+    }
+
+    return hash
+}
+
+#[Swag.ConstExpr, Swag.Safety(.Math, false)]
+func cbrtPrint(count: u64)->u64
+{
+    var hash, state = 1_u64
+    for count
+    {
+        state = next(state)
+        hash  = mix(hash, cast #bit (u64, Swag.cbrt(argument64(state))))
+        hash  = mix(hash, cast(u64, cast #bit (u32, Swag.cbrt(argument32(state)))))
+    }
+
+    return hash
+}
+
+#[Swag.ConstExpr, Swag.Safety(.Math, false)]
+func hypotPrint(count: u64)->u64
+{
+    var hash, state = 1_u64
+    for count
+    {
+        state = next(state)
+        hash  = mix(hash, cast #bit (u64, Swag.hypot(argument64(state), argument64(state * #wrap 31))))
+        hash  = mix(hash, cast(u64, cast #bit (u32, Swag.hypot(argument32(state), argument32(state * #wrap 31)))))
+    }
+
+    return hash
+}
+
 #test
 {
     var count = 20000_u64
@@ -319,6 +375,10 @@ func atanhPrint(count: u64)->u64
     Swag.check(asinhPrint(count) == 0xD88BE53040B5DA38)
     Swag.check(acoshPrint(count) == 0xEDC9189DC6DE6660)
     Swag.check(atanhPrint(count) == 0x6C37D0D3B0743A5D)
+    Swag.check(expm1Print(count) == 0xB0C80D04261F1E79)
+    Swag.check(log1pPrint(count) == 0xEAFE0A972FD3446C)
+    Swag.check(cbrtPrint(count) == 0x033CA875316440DE)
+    Swag.check(hypotPrint(count) == 0x3F7A5A0C540483D3)
 }
 
 // The compiler runs the same code.
@@ -341,3 +401,7 @@ func atanhPrint(count: u64)->u64
 #assert(asinhPrint(20000) == 0xD88BE53040B5DA38)
 #assert(acoshPrint(20000) == 0xEDC9189DC6DE6660)
 #assert(atanhPrint(20000) == 0x6C37D0D3B0743A5D)
+#assert(expm1Print(20000) == 0xB0C80D04261F1E79)
+#assert(log1pPrint(20000) == 0xEAFE0A972FD3446C)
+#assert(cbrtPrint(20000) == 0x033CA875316440DE)
+#assert(hypotPrint(20000) == 0x3F7A5A0C540483D3)

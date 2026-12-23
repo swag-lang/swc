@@ -107,7 +107,7 @@ using Core, Gui, Viewers
 {
     const Source = """
         <table:table><table:table-row table:number-rows-repeated="2">
-          <table:table-cell table:number-columns-spanned="65"><text:p>Oversized</text:p></table:table-cell>
+          <table:table-cell table:number-columns-spanned="257"><text:p>Oversized</text:p></table:table-cell>
           <table:table-cell table:number-rows-spanned="2"><text:p>Repeated merge</text:p></table:table-cell>
         </table:table-row></table:table>"""
     let path = odtTestPackage(Source)
@@ -278,7 +278,7 @@ using Core, Gui, Viewers
     Swag.require(Utf8.indexOf(html, "Rule") < Utf8.indexOf(html, "Stop"))
 }
 
-// Column styles keep their saved widths, expanding repeated definitions, and row styles keep
+// Column styles keep their saved widths, which stretch to the width of the table, and row styles keep
 // their minimum height on the row's cells. Covered cells stay out of the reading flow.
 #test
 {
@@ -286,8 +286,8 @@ using Core, Gui, Viewers
     let html     = document.html
     Swag.require(document.tables == 2)
     Swag.require(Utf8.contains(html, "<colgroup><col style=\"width:56.693pt;\"></colgroup><colgroup><col style=\"width:170.079pt;\"></colgroup><colgroup><col style=\"width:113.386pt;\"></colgroup><thead><tr>"), html)
-    Swag.require(Utf8.contains(html, "<colgroup><col style=\"width:56.693pt;\"><col style=\"width:56.693pt;\"><col style=\"width:56.693pt;\"></colgroup><tr>"), html)
-    Swag.require(Utf8.contains(html, "<td colspan=\"2\" style=\"padding:2.835pt;border:0.500pt solid #000000;box-sizing:border-box;min-height:42.520pt;\">"), html)
+    Swag.require(Utf8.contains(html, "<colgroup><col style=\"width:33.333%;\"><col style=\"width:33.333%;\"><col style=\"width:33.333%;\"></colgroup><tr>"), html)
+    Swag.require(Utf8.contains(html, "<td colspan=\"2\" style=\"padding:2.835pt;box-sizing:border-box;min-height:42.520pt;border-left:1px solid #000000;"), html)
     Swag.require(Utf8.contains(html, "<td rowspan=\"2\" "), html)
     Swag.require(not Utf8.contains(document.details(), "simplified"), document.details())
 }

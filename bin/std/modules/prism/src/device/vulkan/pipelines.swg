@@ -204,8 +204,8 @@ impl VulkanDevice
     // Returns the cook source of a stage whose text [[VulkanDevice.stageText]] returned.
     mtd stageSource(glsl: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source
     {
-        // The driver optimizes the SPIR-V itself. The pass of shaderc before it copies every function to
-        // each of its callers: a traced shader then took tens of seconds there, and as long again in the driver.
+        // The driver optimizes the SPIR-V itself. Inlining before it copies every function to each of
+        // its callers: a traced shader then takes tens of seconds more in the driver.
         return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, compileOptions: {optimization: .None}, features: .shaderFeatures}
     }
 
@@ -243,7 +243,7 @@ impl VulkanDevice
     //
     // The stages are read one by one, and not merged: the texture shapes alias one binding, so a
     // stage that indexes one shape declares a runtime array where the unused shape keeps the one
-    // element glslang gives an unsized array, which [[Prism.Vulkan.Shader.Layout.merge]] refuses.
+    // element the compiler gives an unsized array, which [[Prism.Vulkan.Shader.Layout.merge]] refuses.
     func checkBindings(stages: [..] const Vulkan.Shader.Reflection) fail
     {
         for index in stages.count
@@ -260,7 +260,7 @@ impl VulkanDevice
             fail Errors.BadParameterError{"the push constants of the pipeline exceed 128 bytes"}
         }
 
-        // An unused table keeps the one element glslang gives an unsized array.
+        // An unused table keeps the one element the compiler gives an unsized array.
         for binding in stage.bindings
         {
             let known = binding.set == 0 and

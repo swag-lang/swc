@@ -30,7 +30,7 @@ struct CpuDeviceOptions
         cacheDirectory: string = ""
         bakedShaders:   string = ""       // Shaders baked with the program, a read-only cook tier; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
         sharedShaders:  string = ""       // Shared tier of cooked shaders, read and written; empty for none.
-        compileShaders: bool   = true     // Whether a shader that no tier holds is compiled with shaderc, when the library is installed.
+        compileShaders: bool   = true     // Whether a shader that no tier holds is compiled; off, only the tiers answer.
 
         // Whether [[Prism.IDevice.submit]] fails with a [[Prism.ShaderFaultError]] when a shader it
         // ran did something undefined, which gives a result here and may give another on a GPU:
@@ -328,8 +328,9 @@ impl CpuDevice
 {
     // Creates a CPU device.
     //
-    // Fails when a creation of its null resources does. Without shaderc, the device runs from the
-    // shaders its cook tiers hold, and creating a pipeline whose shaders are in no tier fails.
+    // Fails when a creation of its null resources does. With `compileShaders` off, the device runs
+    // from the shaders its cook tiers hold, and creating a pipeline whose shaders are in no tier
+    // fails.
     func open(options: CpuDeviceOptions = {})->*CpuDevice fail
     {
         let result = Memory.new!{CpuDevice}()

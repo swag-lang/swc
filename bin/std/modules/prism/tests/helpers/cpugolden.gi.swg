@@ -85,7 +85,6 @@ struct GiCase
     exposure:    f32  = 1
     environment: f32  = 1     // Scale of the sky: zero leaves the emissive surfaces the only lights.
     reflections: bool = true
-    hostImage:   bool     // Windows rounds a few pixels its own way and keeps its own reference.
 }
 
 // Returns the settings of `item` with global illumination and screen-space lighting on, or both off.
@@ -114,7 +113,7 @@ func checkGiCase(gpu: Prism.IDevice, item: GiCase, size: u32 = 96)->u32
     let hash  = Hash.hashBytes32(lit.pixels.toSlice())
     Swag.check(Hash.hashBytes32(plain.pixels.toSlice()) != hash, "the lighting effects change nothing")
     let golden = Format.toString("cpu/gi/%", item.golden)
-    Pixel.Testing.assertImageGolden(ref lit, item.hostImage ? windowsGoldenName(golden) : golden)
+    Pixel.Testing.assertImageGolden(ref lit, golden)
     return hash
 }
 

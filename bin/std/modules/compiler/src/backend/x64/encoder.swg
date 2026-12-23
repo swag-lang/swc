@@ -592,6 +592,9 @@ impl Assembler
     // `dst = ~a & b`.
     mtd andNot(wide: bool, dst, a: Reg, b: Operand) { .vex(false, .None, .Op0F38, 0xF2, dst, a, b, w: wide) }
 
+    // Counts bits: `opcode` is 0xB8 for the ones, 0xBC for the low zeros and 0xBD for the high ones.
+    mtd countBits(opcode: u8, wide: bool, dst: Reg, src: Operand) { .op(0xF3, 0x100 | cast(u32, opcode), wide ? 0x48 : 0, dst, src) }
+
     // Exchanges the bytes of an integer of `1 << sizeLog2` bytes, more than one. Two bytes leave the rest of
     // the register as it is.
     mtd swapBytes(sizeLog2: u8, reg: Reg)

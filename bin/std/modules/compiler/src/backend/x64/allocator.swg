@@ -559,7 +559,7 @@ private impl Allocator
             }
 
         case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not,
-             .AddF, .SubF, .MulF, .DivF, .NegF, .Select:
+             .AddF, .SubF, .MulF, .DivF, .NegF, .Select, .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
             .intervals[inst.dst].hintValue = inst.form == .None or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
 
         case .Packed:

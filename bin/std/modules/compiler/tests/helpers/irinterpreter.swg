@@ -301,6 +301,42 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
     case .Not:
         return a ^ mask
 
+    case .CountOnes:
+        var count = 0_u64
+        for i in bits
+        {
+            count += a >> i & 1
+        }
+
+        return count
+
+    case .LeadingZeros:
+        var count = 0_u64
+        while count < bits and not (a >> cast(u32, bits - 1 - count) & 1)
+        {
+            count += 1
+        }
+
+        return count
+
+    case .TrailingZeros:
+        var count = 0_u64
+        while count < bits and not (a >> cast(u32, count) & 1)
+        {
+            count += 1
+        }
+
+        return count
+
+    case .SwapBytes:
+        var result = 0_u64
+        for i in bits / 8
+        {
+            result = result << 8 | (a >> (i * 8) & 0xFF)
+        }
+
+        return result
+
     case .Eq:
         return a == b ? 1 : 0
 

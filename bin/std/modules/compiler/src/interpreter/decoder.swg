@@ -574,6 +574,18 @@ private impl Decoder
                 .emitNarrow(d, type)
             }
 
+        case .CountOnes:
+            .emit(.CountOnes, d, inst.a)
+
+        case .LeadingZeros:
+            .emit(type == .I32 ? .LeadingZeros32 : .LeadingZeros64, d, inst.a)
+
+        case .TrailingZeros:
+            .emit(type == .I32 ? .TrailingZeros32 : .TrailingZeros64, d, inst.a)
+
+        case .SwapBytes:
+            .emit(type == .I32 ? .SwapBytes32 : .SwapBytes64, d, inst.a)
+
         case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:
             .decodeCompare(inst)
 

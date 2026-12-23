@@ -1472,6 +1472,15 @@ private impl Emitter
         case .Not:
             .emitUnary(inst, 2)
 
+        case .CountOnes, .LeadingZeros, .TrailingZeros:
+            .emitCountBits(inst)
+
+        case .SwapBytes:
+            let target = .intTarget(inst.dst)
+            .load(target, inst.a)
+            .asm.swapBytes(sizeLog2(inst.type), target)
+            .storePlace(inst.dst, target)
+
         case .AddF, .MulAddF:
             .emitFloat(inst, 0x58)
 
@@ -1980,6 +1989,22 @@ private impl Emitter
         let target = .intTarget(inst.dst)
         .load(target, inst.a)
         .asm.unary(extension, inst.type == .I64, regOperand(target))
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitCountBits(inst: *const Inst)
+    {
+        let target = .intTarget(inst.dst)
+        let source = inst.flags & .MemA ? memOperand(.addressOf(inst.c)) : .source(inst.a, target)
+
+        // Many processors wait for the old value of the target, unless it is cleared.
+        if source.reg == NoReg ? source.mem.base != target and source.mem.index != target : source.reg != target
+        {
+            .asm.movImm(target, 0)
+        }
+
+        let opcode: u8 = inst.op == .CountOnes ? 0xB8 : inst.op == .TrailingZeros ? 0xBC : 0xBD
+        .asm.countBits(opcode, inst.type == .I64, target, source)
         .storePlace(inst.dst, target)
     }
 

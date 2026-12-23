@@ -1773,6 +1773,10 @@ private impl Vectorizer
             let a = .operand(inst.a, inst.type, at)
             return a != NoValue and .addBinary(inst.dst, inst.type, .Xor, a, .constantOp(inst.type, Swag.U64.Max))
 
+        case .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
+            let a = inst.flags & .MemA ? .loadOp(inst.c, inst.type, at) : .operand(inst.a, inst.type, at)
+            return a != NoValue and .setVector(inst.dst, .bitsOp(inst.op, inst.type, a))
+
         case .NegF:
             let a    = .operand(inst.a, inst.type, at)
             let sign = inst.type == .F64 ? 0x8000_0000_0000_0000_u64 : 0x8000_0000
@@ -1888,6 +1892,71 @@ private impl Vectorizer
     mtd binaryOp(op: IrOp, type: IrType, a, b: u32)->u32
     {
         return .addOp(VectorOp{shape: .Binary, type: type, code: vectorCodeOf(op, type), a: a, b: b})
+    }
+
+    // Counts the bits of each lane, or exchanges its bytes, which no instruction does.
+    mtd bitsOp(op: IrOp, type: IrType, a: u32)->u32
+    {
+        const Pairs   = 0x5555_5555_5555_5555_u64
+        const Nibbles = 0x3333_3333_3333_3333_u64
+        const Bytes   = 0x0F0F_0F0F_0F0F_0F0F_u64
+        const Even    = 0x00FF_00FF_00FF_00FF_u64
+        const Words   = 0x0000_FFFF_0000_FFFF_u64
+
+        let width = cast(u64, 8) << sizeLog2(type)
+        var value = a
+        if op == .SwapBytes
+        {
+            for step in [8_u64, 16, 32]
+            {
+                if step * 2 > width
+                {
+                    break
+                }
+
+                var low  = value
+                var high = .shiftOp(.ShrU, type, value, step)
+                if step * 2 < width
+                {
+                    let mask = .constantOp(type, step == 8 ? Even : Words)
+                    low  = .binaryOp(.And, type, low, mask)
+                    high = .binaryOp(.And, type, high, mask)
+                }
+
+                value = .binaryOp(.Or, type, .shiftOp(.Shl, type, low, step), high)
+            }
+
+            return value
+        }
+
+        if op == .TrailingZeros
+        {
+            // The bits below the lowest one.
+            let ones = .constantOp(type, Swag.U64.Max)
+            value = .binaryOp(.And, type, .binaryOp(.Xor, type, value, ones), .binaryOp(.Add, type, value, ones))
+        }
+        else if op == .LeadingZeros
+        {
+            // The bits above the highest one.
+            for step in [1_u64, 2, 4, 8, 16, 32] where step < width
+            {
+                value = .binaryOp(.Or, type, value, .shiftOp(.ShrU, type, value, step))
+            }
+
+            value = .binaryOp(.Xor, type, value, .constantOp(type, Swag.U64.Max))
+        }
+
+        // By groups of two, four, then eight, whose sums are added.
+        let nibbles = .constantOp(type, Nibbles)
+        value = .binaryOp(.Sub, type, value, .binaryOp(.And, type, .shiftOp(.ShrU, type, value, 1), .constantOp(type, Pairs)))
+        value = .binaryOp(.Add, type, .binaryOp(.And, type, value, nibbles), .binaryOp(.And, type, .shiftOp(.ShrU, type, value, 2), nibbles))
+        value = .binaryOp(.And, type, .binaryOp(.Add, type, value, .shiftOp(.ShrU, type, value, 4)), .constantOp(type, Bytes))
+        for step in [8_u64, 16, 32] where step < width
+        {
+            value = .binaryOp(.Add, type, value, .shiftOp(.ShrU, type, value, step))
+        }
+
+        return .binaryOp(.And, type, value, .constantOp(type, 0x7F))
     }
 
     // Converts integers of at most 32 bits to floats of 32 bits.

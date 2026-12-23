@@ -405,6 +405,12 @@ private impl IrVerifier
         case .Neg, .Not:
             return .requireInteger(type) and .require("dst", inst.dst, type) and .require("a", inst.a, type)
 
+        case .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
+            return .requireInteger(type) and
+                   (type == .I32 or type == .I64 or .fails("works on 32 or 64 bits, not on %", nameOf(type))) and
+                   .require("dst", inst.dst, type) and
+                   .require("a", inst.a, type)
+
         case .NegF, .SqrtF:
             return .requireFloat(type) and .require("dst", inst.dst, type) and .require("a", inst.a, type)
 

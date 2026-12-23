@@ -275,7 +275,9 @@ impl IrFuzzer
             .keep(b.binary(DivideOps[.random(4)], type, .pick(type), divisor))
 
         case 8:
-            .keep(b.unary(.random(2) ? .Neg : .Not, type, .pick(type)))
+            const Bits: [4] IrOp = [.CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes]
+            let isWord = type == .I32 or type == .I64
+            .keep(b.unary(isWord and .random(2) ? Bits[.random(4)] : .random(2) ? .Neg : .Not, type, .pick(type)))
 
         case 9, 10:
             let left = .pick(float)

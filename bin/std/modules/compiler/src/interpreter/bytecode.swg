@@ -31,6 +31,13 @@ enum ByteOp: u8
     XorI
     Neg64
     Neg32
+    CountOnes
+    LeadingZeros64
+    LeadingZeros32
+    TrailingZeros64
+    TrailingZeros32
+    SwapBytes64
+    SwapBytes32
     Shl64
     Shl64I
     Shl32

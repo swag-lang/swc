@@ -780,6 +780,27 @@ private impl Interpreter
             case .Neg32:
                 registers[inst.d] = 0_u32 - #wrap low32(registers[inst.a])
 
+            case .CountOnes:
+                registers[inst.d] = Swag.countOnes(registers[inst.a])
+
+            case .LeadingZeros64:
+                registers[inst.d] = Swag.leadingZeros(registers[inst.a])
+
+            case .LeadingZeros32:
+                registers[inst.d] = Swag.leadingZeros(low32(registers[inst.a]))
+
+            case .TrailingZeros64:
+                registers[inst.d] = Swag.trailingZeros(registers[inst.a])
+
+            case .TrailingZeros32:
+                registers[inst.d] = Swag.trailingZeros(low32(registers[inst.a]))
+
+            case .SwapBytes64:
+                registers[inst.d] = Swag.byteSwap(registers[inst.a])
+
+            case .SwapBytes32:
+                registers[inst.d] = Swag.byteSwap(registers[inst.a]) >> 32
+
             case .Shl64:
                 registers[inst.d] = registers[inst.a] << (registers[inst.b] & 63)
 

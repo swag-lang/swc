@@ -927,7 +927,7 @@ private impl ValueNumbering
         let source = traitsOf(fact.op) & .ReadsA ? .holderOf(fact.a) : NoValue
         switch inst.op
         {
-        case .Neg, .Not, .NegF:
+        case .Neg, .Not, .NegF, .SwapBytes:
             if fact.op == inst.op
             {
                 return fact.a
@@ -1007,7 +1007,7 @@ private impl ValueNumbering
     {
         switch fact.op
         {
-        case .ExtendU:
+        case .ExtendU, .CountOnes, .LeadingZeros, .TrailingZeros:
             return true
 
         case .And, .ShrU:

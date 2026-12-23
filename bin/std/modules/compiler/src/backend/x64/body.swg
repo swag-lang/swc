@@ -1189,6 +1189,13 @@ private impl Body
         case .ExtendS, .ExtendU, .Truncate:
             .simplifyExtension(inst)
 
+        case .CountOnes, .LeadingZeros, .TrailingZeros:
+            inst.c = .foldLoad(inst.a, inst.type)
+            if inst.c != NoValue
+            {
+                inst.flags |= .MemA
+            }
+
         case .CallIndirect:
             .simplifyCall(inst)
 

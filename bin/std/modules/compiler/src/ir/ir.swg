@@ -71,6 +71,10 @@ enum IrOp: u8
     FloatToIntU        // d: T = float a toward zero, unsigned
     FloatToFloat       // d: T = float a of the other width
     BitCast            // d: T = the bits of a, of the same width
+    CountOnes          // d = number of bits of a that are one; `T` is `I32` or `I64` here and in the next ones
+    LeadingZeros       // d = number of bits above the highest one of a, or the width when a is zero
+    TrailingZeros      // d = number of bits below the lowest one of a, or the width when a is zero
+    SwapBytes          // d = the bytes of a in the other order
     Prefetch           // brings the memory at a closer, whatever the address; changes nothing
     Breakpoint         // stops in the debugger, or ends the program when there is none
     Load               // d: T = memory at a + imm (signed offset)

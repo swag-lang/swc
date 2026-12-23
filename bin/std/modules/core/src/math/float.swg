@@ -366,27 +366,16 @@ alias ConstF64 = Const!{f64}
     func tanh(x: f64) => Swag.tanh(x)
 
     // Returns the inverse hyperbolic sine of `x`.
-    func asinh(x: f32)->f32
-    {
-        let magnitude = abs(x)
-        let result    = magnitude > 1e19_f32 ? log(magnitude) + log(2_f32) : log(magnitude + sqrt(magnitude * magnitude + 1))
-        return x < 0 ? -result : result
-    }
-
-    func asinh(x: f64)->f64
-    {
-        let magnitude = abs(x)
-        let result    = magnitude > 1e154_f64 ? log(magnitude) + log(2_f64) : log(magnitude + sqrt(magnitude * magnitude + 1))
-        return x < 0 ? -result : result
-    }
+    func asinh(x: f32) => Swag.asinh(x)
+    func asinh(x: f64) => Swag.asinh(x)
 
     // Returns the inverse hyperbolic cosine of `x`, for `x` greater than or equal to one.
-    func acosh(x: f32)->f32 => x > 1e19_f32 ? log(x) + log(2_f32) : log(x + sqrt(x - 1) * sqrt(x + 1))
-    func acosh(x: f64)->f64 => x > 1e154_f64 ? log(x) + log(2_f64) : log(x + sqrt(x - 1) * sqrt(x + 1))
+    func acosh(x: f32) => Swag.acosh(x)
+    func acosh(x: f64) => Swag.acosh(x)
 
     // Returns the inverse hyperbolic tangent of `x`, for `x` in [-1, 1].
-    func atanh(x: f32)->f32 => 0.5_f32 * log((1_f32 + x) / (1_f32 - x))
-    func atanh(x: f64)->f64 => 0.5_f64 * log((1_f64 + x) / (1_f64 - x))
+    func atanh(x: f32) => Swag.atanh(x)
+    func atanh(x: f64) => Swag.atanh(x)
 
     // Returns the arc sine of `x`, in radians within [-π/2, π/2].
     func asin(x: f32) => Swag.asin(x)

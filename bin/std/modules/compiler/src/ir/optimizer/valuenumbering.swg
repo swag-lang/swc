@@ -1041,6 +1041,21 @@ private impl ValueNumbering
                 return NoValue
             }
 
+            if left.isKnown != right.isKnown and traitsOf(inst.op) & .Compares and .facts[left.isKnown ? b : a].op == .Sub
+            {
+                let previous = inst.a
+                let order    = .simplifyOrder(inst, left.isKnown ? b : a, left.isKnown ? left.bits : right.bits, left.isKnown)
+                if order != NoValue
+                {
+                    return order
+                }
+
+                if inst.a != previous
+                {
+                    continue
+                }
+            }
+
             // A constant goes last, where the rules below and the backends expect it.
             if left.isKnown and traitsOf(inst.op) & .Commutes
             {
@@ -1066,6 +1081,69 @@ private impl ValueNumbering
         }
 
         return NoValue
+    }
+
+    // Compares two values in place of their order, `(y < x) - (x < y)`, and a constant.
+    //
+    // `order` is minus one, zero or one, so that three answers tell what the comparison asks.
+    mtd simplifyOrder(inst: *IrInst, order: u32, bits: u64, isLeft: bool)->u32
+    {
+        let sum   = .facts[order]
+        let above = .conditionOf(sum.a)
+        let below = .conditionOf(sum.b)
+        if above == NoValue or below == NoValue
+        {
+            return NoValue
+        }
+
+        let first  = .facts[above]
+        let second = .facts[below]
+        if first.op != second.op or first.type != second.type or first.a != second.b or first.b != second.a
+        {
+            return NoValue
+        }
+
+        var answers = 0_u32
+        for i in 3_u32
+        {
+            let value  = cast #bit (u64, cast(s64, i) - 1) & maskOf(inst.type)
+            let answer = foldBinary(inst.op, inst.type, isLeft ? bits : value, isLeft ? value : bits)
+            answers |= cast(u32, answer.bits) << i
+        }
+
+        if answers == 0 or answers == 7
+        {
+            return .numberOfConstant(.I8, answers & 1)
+        }
+
+        if answers == 1 or answers == 4
+        {
+            return answers == 1 ? below : above
+        }
+
+        // With a float that is not a number, none of the other comparisons is the same.
+        let x = .holderOf(second.a)
+        let y = .holderOf(second.b)
+        if isFloat(first.type) or x == NoValue or y == NoValue
+        {
+            return NoValue
+        }
+
+        let isSigned = first.op == .LtS
+        inst.op   = answers == 2 ? .Eq : answers == 5 ? .Ne : isSigned ? .LeS : .LeU
+        inst.type = first.type
+        inst.a    = answers == 6 ? y : x
+        inst.b    = answers == 6 ? x : y
+        return NoValue
+    }
+
+    // Returns the number of the strict comparison whose truth value `number` is, or `NoValue`.
+    mtd conditionOf(number: u32)->u32
+    {
+        let fact      = .facts[number]
+        let condition = fact.op == .ExtendU ? fact.a : number
+        let op        = .facts[condition].op
+        return op == .LtS or op == .LtU or op == .LtF ? condition : NoValue
     }
 
     // Rewrites a product or a quotient as a cheaper operation that rounds in the same way.

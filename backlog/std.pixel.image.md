@@ -270,14 +270,6 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.066 — Read the remaining old-style JPEG TIFF pages
-
-- Evidence: the TIFF decoder rejects old-style JPEG pages with separate planes or several complete
-  streams.
-- Next: find a redistributable page of each kind, then decode every stream into its own area.
-- Done when: both pages match libtiff.
-- Related: std.pixel.image.044
-
 ### std.pixel.image.068 — Preserve Photoshop layer masks and blend state
 
 - Evidence: `Psd.Decoder` exposes every raster layer with its own transparency, and skips the mask

@@ -3,6 +3,11 @@
 
 using Core
 
+// What the selector of a [[IrVector.MulAdd]] of the body tells about its product and the operand `b`.
+private const PackedSum        = 0_u8     // The product plus `b`
+private const PackedDifference = 1_u8     // The product minus `b`
+private const PackedNegated    = 2_u8     // `b` minus the product
+
 // Folding.
 impl Body
 {
@@ -23,6 +28,12 @@ impl Body
                 inst.flags |= .ImmB
             }
 
+            return
+        }
+
+        if op == .MulAdd
+        {
+            .foldFactor(inst, packedType(detail))
             return
         }
 
@@ -60,6 +71,64 @@ impl Body
         }
     }
 
+    // Makes a sum of lanes compute one of its operands, a product, without rounding it.
+    //
+    // The result is `c * a + b`, which the selector turns into `c * a - b` or `b - c * a`. With flag `MemB`, `c` is
+    // the address of the factor.
+    mtd contractPacked(inst: *Inst)->bool
+    {
+        let detail = cast(u32, inst.imm)
+        let op     = vectorOpOf(detail)
+        let lane   = packedLane(detail)
+        if op != .Add and op != .Sub or not canRoundLanes(detail, lane) or selectorOf(detail) == RoundedLanes or inst.a == inst.b
+        {
+            return false
+        }
+
+        let product = packedDetail(.Mul, lane, isWideVector(detail))
+        for isFirst in [false, true]
+        {
+            let value = isFirst ? inst.a : inst.b
+            let other = isFirst ? inst.b : inst.a
+            let info  = ref .values[value]
+            let def   = .onlyDef(value)
+            if .values[other].defs > 1 or
+               not def or
+               def.op != .Packed or
+               cast(u32, def.imm) != product or
+               info.uses != 1 or
+               info.lastDef <= .first or
+               not .isStable(def.a, info.lastDef)
+            {
+                continue
+            }
+
+            let isMemory = def.flags & .MemB
+            if isMemory ? .lastWrite > info.lastDef or not .isAddressStable(def.c, info.lastDef)
+               : not .isStable(def.b, info.lastDef)
+            {
+                continue
+            }
+
+            let selector: u8 = op == .Add ? PackedSum : isFirst ? PackedDifference : PackedNegated
+            inst.imm = packedDetail(.MulAdd, lane, isWideVector(detail), selector)
+            inst.b   = other
+            inst.a   = isMemory ? def.a : def.b
+            inst.c   = isMemory ? def.c : def.a
+            if isMemory
+            {
+                inst.flags |= .MemB
+            }
+
+            deref def = Inst{op: .Nop, dst: NoValue}
+            info.defs = 0
+            info.uses = 0
+            return true
+        }
+
+        return false
+    }
+
     private mtd foldPacked(inst: *Inst, isFirst: bool, type: IrType)
     {
         let address = .foldLoad(isFirst ? inst.a : inst.b, type)
@@ -90,11 +159,11 @@ private func commutes(op: IrVector, lane: IrType)->bool
 {
     switch op
     {
-    case .Add, .Mul, .And, .Or, .Xor, .Eq:                                       return true
-    case .MulWideU, .MulWideS, .MulHighU, .MulHighS, .MulHighRound:              return true
+    case .Add, .Mul, .And, .Or, .Xor, .Eq: return true
+    case .MulWideU, .MulWideS, .MulHighU, .MulHighS, .MulHighRound: return true
     case .MulAddPairs, .SumAbsDiff, .AddSatU, .AddSatS, .AverageU, .MinU, .MaxU: return true
-    case .MinS, .MaxS:                                                           return not isFloat(lane)
-    default:                                                                     return false
+    case .MinS, .MaxS: return not isFloat(lane)
+    default: return false
     }
 }
 
@@ -215,7 +284,11 @@ impl Emitter
             var first    = isUnary(op) ? NoValue : isTurned ? inst.b : inst.a
             var last     = isUnary(op) or isTurned ? inst.a : inst.b
             let isMemory = inst.flags & (.MemA | .MemB) != .Zero
-            if first != NoValue and not isMemory and commutes(op, lane) and .regOf(first) == NoReg and .regOf(last) != NoReg
+            if first != NoValue and
+               not isMemory and
+               commutes(op, lane) and
+               .regOf(first) == NoReg and
+               .regOf(last) != NoReg
             {
                 swap(ref first, ref last)
             }
@@ -232,15 +305,31 @@ impl Emitter
         .storePlace(inst.dst, target)
     }
 
-    // `dst = c * a + b`, in the form that writes the operand `dst` already holds.
+    // `dst = c * a + b` or what the selector tells, in the form that writes the operand `dst` already holds.
     private mtd emitVectorMulAdd(inst: *const Inst, form: PackedForm, isWide: bool)
     {
         let scratch = .abi.floatScratch
         let target  = .floatTarget(inst.dst)
-        if target != scratch and target == .regOf(inst.b) and not .body.values[inst.b].remat
+        let opcode  = form.opcode + 2 * selectorOf(cast(u32, inst.imm))
+        let inPlace = target != scratch and target == .regOf(inst.b) and not .body.values[inst.b].remat
+        if inst.flags & .MemB
+        {
+            let factor = memOperand(.addressOf(inst.c))
+            if inPlace
+            {
+                .asm.vex(isWide, form.prefix, form.map, opcode + 0x10, target, .vectorIn(inst.a, scratch), factor, w: form.w)
+            }
+            else
+            {
+                let sum = .vectorIn(inst.b, scratch + 1)
+                .load(target, inst.a)
+                .asm.vex(isWide, form.prefix, form.map, opcode - 0x10, target, sum, factor, w: form.w)
+            }
+        }
+        else if inPlace
         {
             let first = .vectorIn(inst.c, scratch)
-            .asm.vex(isWide, form.prefix, form.map, 0xB8, target, first, .source(inst.a, NoReg), w: form.w)
+            .asm.vex(isWide, form.prefix, form.map, opcode + 0x10, target, first, .source(inst.a, NoReg), w: form.w)
         }
         else
         {
@@ -251,7 +340,7 @@ impl Emitter
                 .load(target, inst.c)
             }
 
-            .asm.vex(isWide, form.prefix, form.map, form.opcode, target, first, .source(inst.b, NoReg), w: form.w)
+            .asm.vex(isWide, form.prefix, form.map, opcode, target, first, .source(inst.b, NoReg), w: form.w)
         }
 
         .storePlace(inst.dst, target)

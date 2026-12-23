@@ -677,7 +677,8 @@ private impl Allocator
 
         case .Packed:
             let op = vectorOpOf(cast(u32, inst.imm))
-            .intervals[inst.dst].hintValue = op >= .MulAdd and op <= .MulAdd52High ? inst.c : inst.a != NoValue ? inst.a : inst.b
+            let isSum = op >= .MulAdd and op <= .MulAdd52High and not (inst.flags & .MemB)
+            .intervals[inst.dst].hintValue = isSum ? inst.c : inst.a != NoValue ? inst.a : inst.b
 
         case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:
             if inst.dst != NoValue

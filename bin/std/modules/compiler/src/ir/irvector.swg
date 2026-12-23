@@ -157,7 +157,7 @@ func acceptsLanes(op: IrVector, type: IrType)->bool
     let isInt   = type >= .I8 and type <= .I64
     switch op
     {
-    case .Add, .Sub, .Eq, .Gt:                                  return isInt or isFloat
+    case .Add, .Sub, .Eq, .Gt, .Splat:                          return isInt or isFloat
     case .Mul:                                                  return type == .I16 or type == .I32 or isFloat
     case .Div, .Ge, .Ne, .Sqrt, .Floor, .Ceil, .Trunc, .MulAdd: return isFloat
     case .MulHighU, .MulHighS, .MulHighRound:                   return type == .I16

@@ -269,3 +269,35 @@ func countOps(function: *const IrFunction, op: IrOp)->u32
         }
     }
 }
+
+// A vector made from a float reads its register, without the integer of the same bits in between.
+#test
+{
+    for type in [IrType.F32, .F64]
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "f", type == .F32 ? .I32 : .I64, [type, type])
+        let word   = type == .F32 ? IrType.I32 : .I64
+        let result = b.op(.SlotAddress, .I64, b.slot(32, 16))
+        let sum    = b.op(.AddF, type, 0, 1)
+        let splat  = b.value(.V256)
+        b.emit({op: .Packed, type: .V256, dst: splat, a: b.op(.BitCast, word, sum), detail: packedDetail(.Splat, word, true)})
+        b.store(.V256, result, splat)
+        b.ret(b.op(.Load, word, result, imm: 16))
+
+        let source = module
+        optimizeModule(ref module, .Full)
+        Swag.require(countOps(ref module.functions[0], .BitCast) == 0)
+        for v in VariantCount
+        {
+            let fast = compileVariant(ref module, v)
+            let slow = compileVariant(ref source, v)
+            for x in [0.0, -1.5, 1e30, -Swag.F64.Inf]
+            {
+                let bits   = type == .F32 ? cast(u64, cast #bit (u32, cast(f32, x))) : cast #bit (u64, x)
+                let wanted = type == .F32 ? cast(u64, cast #bit (u32, cast(f32, x) + cast(f32, x))) : cast #bit (u64, x + x)
+                Swag.require(fast.callFloat(0, bits, bits, 0, 0) == wanted and slow.callFloat(0, bits, bits, 0, 0) == wanted)
+            }
+        }
+    }
+}

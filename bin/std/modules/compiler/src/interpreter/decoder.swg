@@ -679,6 +679,18 @@ private impl Decoder
         case .SqrtF:
             .emit(type == .F32 ? .SqrtF32 : .SqrtF64, d, inst.a)
 
+        case .FloorF:
+            .emit(type == .F32 ? .FloorF32 : .FloorF64, d, inst.a)
+
+        case .CeilF:
+            .emit(type == .F32 ? .CeilF32 : .CeilF64, d, inst.a)
+
+        case .TruncF:
+            .emit(type == .F32 ? .TruncF32 : .TruncF64, d, inst.a)
+
+        case .RoundF:
+            .emit(type == .F32 ? .RoundF32 : .RoundF64, d, inst.a)
+
         case .MulAddF:
             .emit(type == .F32 ? .MulAddF32 : .MulAddF64, d, inst.a, inst.b)
             .emit(.Next, 0, cast(u32, inst.imm))

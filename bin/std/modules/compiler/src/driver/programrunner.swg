@@ -285,10 +285,6 @@ private func hostFunction(name: string)->maybe *const void
     case "Swag.PrintUnsigned", "Swag.PrintAddress": return cast(*const void, ref printUnsigned)
     case "Swag.PrintFloat":      return cast(*const void, ref printFloat)
     case "Swag.PrintBool":       return cast(*const void, ref printBool)
-    case "Swag.Floor":           return cast(*const void, ref floor)
-    case "Swag.Ceil":            return cast(*const void, ref ceil)
-    case "Swag.Round":           return cast(*const void, ref round)
-    case "Swag.Trunc":           return cast(*const void, ref trunc)
     case "Swag.__ReserveMemory": return cast(*const void, ref reserveMemory)
     case "Swag.__ReleaseMemory": return cast(*const void, ref releaseMemory)
     case "Swag.__ReadArguments": return cast(*const void, ref readArguments)
@@ -393,9 +389,4 @@ private func hostFunction(name: string)->maybe *const void
 
         printed.text.appendFormat("%", decimal)
     }
-
-    private func floor(x: f64)->f64 => Swag.floor(x)
-    private func ceil(x: f64)->f64  => Swag.ceil(x)
-    private func round(x: f64)->f64 => Swag.round(x)
-    private func trunc(x: f64)->f64 => Swag.trunc(x)
 }

@@ -262,38 +262,6 @@ namespace Host
         let end = Text.appendFloat(buffer, value)
         Text.write(1, buffer, end)
     }
-
-    // Clears the bits of the fraction. A whole number, an infinity or a NaN has none.
-    func Trunc(value: f64)->f64
-    {
-        let bits     = cast #bit (u64, value)
-        let exponent = (bits >> 52) & 0x7FF
-        if exponent >= 1075 { return value }
-        if exponent < 1023 { return cast #bit (f64, bits & 0x8000_0000_0000_0000_u64) }
-        let fraction = 0x000F_FFFF_FFFF_FFFF_u64 >> cast(u32, exponent - 1023)
-        return cast #bit (f64, bits & ~fraction)
-    }
-
-    func Floor(value: f64)->f64
-    {
-        let whole = Trunc(value)
-        return whole > value ? whole - 1.0 : whole
-    }
-
-    func Ceil(value: f64)->f64
-    {
-        let whole = Trunc(value)
-        return whole < value ? whole + 1.0 : whole
-    }
-
-    func Round(value: f64)->f64
-    {
-        let whole    = Trunc(value)
-        let fraction = value - whole
-        if fraction >= 0.5 { return whole + 1.0 }
-        if fraction <= -0.5 { return whole - 1.0 }
-        return whole
-    }
 }
 
 namespace Text

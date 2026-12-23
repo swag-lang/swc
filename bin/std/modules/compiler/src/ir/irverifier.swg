@@ -416,7 +416,7 @@ private impl IrVerifier
                    .require("dst", inst.dst, type) and
                    .require("a", inst.a, type)
 
-        case .NegF, .SqrtF:
+        case .NegF, .SqrtF, .FloorF, .CeilF, .TruncF, .RoundF:
             return .requireFloat(type) and .require("dst", inst.dst, type) and .require("a", inst.a, type)
 
         case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:

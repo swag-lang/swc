@@ -11,6 +11,17 @@ struct VectorCode
     opcode: u16
 }
 
+// Tells how to round every lane to a whole number. A byte with the mode comes last.
+func roundCodeOf(type: IrType)->VectorCode => VectorCode{.P66, .Op0F3A, type == .F64 ? 0x09 : 0x08}
+
+// Returns the mode of the machine that rounds as `op`. That of `RoundF` drops the fraction, after an addition.
+func roundModeOf(op: IrOp)->u8 => op == .FloorF ? 9 : op == .CeilF ? 10 : 11
+
+// Returns the bits of the greatest number below one half.
+func belowHalfOf(type: IrType)->u64 => type == .F64 ? 0x3FDF_FFFF_FFFF_FFFF_u64 : 0x3EFF_FFFF
+
+func signBitOf(type: IrType)->u64 => type == .F64 ? 0x8000_0000_0000_0000_u64 : 0x8000_0000
+
 // Names the shapes of vector operations.
 enum VectorShape: u8
 {
@@ -2109,6 +2120,22 @@ private impl Vectorizer
         case .SqrtF:
             return .addUnary(inst, inst.type, VectorCode{inst.type == .F64 ? .P66 : .None, .Op0F, 0x51}, at)
 
+        case .FloorF, .CeilF, .TruncF:
+            return .addUnary(inst, inst.type, roundCodeOf(inst.type), at, roundModeOf(inst.op))
+
+        case .RoundF:
+            let a = .operand(inst.a, inst.type, at)
+            if a == NoValue
+            {
+                return false
+            }
+
+            // The halves have the sign of the lanes.
+            let sign = .binaryOp(.And, inst.type, a, .constantOp(inst.type, signBitOf(inst.type)))
+            let half = .binaryOp(.Or, inst.type, sign, .constantOp(inst.type, belowHalfOf(inst.type)))
+            let sum  = .binaryOp(.AddF, inst.type, a, half)
+            return .setVector(inst.dst, .addOp(VectorOp{shape: .Unary, type: inst.type, code: roundCodeOf(inst.type), a: sum, imm: roundModeOf(.TruncF)}))
+
         case .IntToFloatS, .IntToFloatU:
             return .classifyIntToFloat(inst, at)
 
@@ -2343,7 +2370,7 @@ private impl Vectorizer
         return code.opcode != 0 and .setVector(dst, .addOp(VectorOp{shape: .Binary, type: type, code: code, a: a, b: b}))
     }
 
-    mtd addUnary(inst: *const Inst, from: IrType, code: VectorCode, at: u32)->bool
+    mtd addUnary(inst: *const Inst, from: IrType, code: VectorCode, at: u32, imm: u8 = 0)->bool
     {
         if .body().values[inst.a].type != from
         {
@@ -2351,7 +2378,7 @@ private impl Vectorizer
         }
 
         let a = .operand(inst.a, from, at)
-        return a != NoValue and .setVector(inst.dst, .addOp(VectorOp{shape: .Unary, type: inst.type, code: code, a: a}))
+        return a != NoValue and .setVector(inst.dst, .addOp(VectorOp{shape: .Unary, type: inst.type, code: code, a: a, imm: imm}))
     }
 
     mtd classifyExtension(inst: *const Inst, at: u32)->bool

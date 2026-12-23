@@ -1736,6 +1736,9 @@ private impl Emitter
         case .NegF:
             .emitNegateFloat(inst)
 
+        case .FloorF, .CeilF, .TruncF, .RoundF:
+            .emitRound(inst)
+
         case .SqrtF:
             let target = .floatTarget(inst.dst)
             .emitUnaryFloat(inst.type == .F64, 0x51, target, inst.a)
@@ -2540,6 +2543,37 @@ private impl Emitter
             .asm.scalar(double, opcode, target, left.reg, right)
         }
 
+        .storePlace(inst.dst, target)
+    }
+
+    // Rounds to a whole number.
+    //
+    // The machine has no way to round halves away from zero. Adding the greatest number below one half,
+    // with the sign of the operand, and dropping the fraction does it: only from one half on does the sum
+    // reach the next whole number, and an operand without fraction stays the nearest number of the sum.
+    mtd emitRound(inst: *const Inst)
+    {
+        let double  = inst.type == .F64
+        let scratch = .abi.floatScratch
+        let target  = .floatTarget(inst.dst)
+        var source  = .source(inst.a, scratch)
+        if inst.op == .RoundF
+        {
+            let sign = memOperand(Mem{fix: .Pool, disp: double ? NegateF64 : NegateF32})
+            let half = repeatLane(inst.type, belowHalfOf(inst.type))
+            if source.reg == NoReg
+            {
+                .asm.movFloat(double, scratch, source)
+            }
+
+            .asm.vex(false, .None, .Op0F, 0x54, scratch, source.reg == NoReg ? scratch : source.reg, sign)
+            .asm.vex(false, .None, .Op0F, 0x56, scratch, scratch, memOperand(.poolVector([half, half, half, half])))
+            .asm.scalar(double, 0x58, scratch, scratch, source)
+            source = regOperand(scratch)
+        }
+
+        .asm.vex(false, .P66, .Op0F3A, double ? 0x0B : 0x0A, target, source.reg == NoReg ? scratch : source.reg, source, trail: 1)
+        .asm.byte(roundModeOf(inst.op))
         .storePlace(inst.dst, target)
     }
 
@@ -4654,6 +4688,10 @@ private impl Emitter
 
             case .Unary:
                 asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, NoReg, regOperand(a))
+                if op.code.map == .Op0F3A
+                {
+                    asm.byte(cast(u8, op.imm))
+                }
 
             case .Binary:
                 asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, .vectorOperand(op.b, c))

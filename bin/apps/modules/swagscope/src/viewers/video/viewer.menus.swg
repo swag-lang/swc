@@ -533,16 +533,38 @@ impl Panel
     {
         .subtitleSource      = source
         .subtitleTrackIndex  = index
+        .subtitleTextCount   = .video.subtitleTrackCount()
         .subtitleLastSeconds = -1
         .subtitleNextChange  = 0
         .refreshSubtitle()
         .refreshControls()
     }
 
+    // Keeps the selected track of pictures when the film turns out to have more tracks of text, which come
+    // first: a long recording is still being read while it plays.
+    private mtd followSubtitleTrack()
+    {
+        let count = .video.subtitleTrackCount()
+        if count == .subtitleTextCount
+        {
+            return
+        }
+
+        if .subtitleSource == .Embedded and
+           .subtitleTrackIndex != NoSubtitle and
+           .subtitleTrackIndex >= .subtitleTextCount
+        {
+            .subtitleTrackIndex = count + (.subtitleTrackIndex - .subtitleTextCount)
+        }
+
+        .subtitleTextCount = count
+    }
+
     // Shows the subtitle for the current position shifted by the user's delay, recomputing it only
     // when the position leaves the span over which the text stays the same.
     mtd refreshSubtitle()
     {
+        .followSubtitleTrack()
         .refreshPictureSubtitle()
         let track = .subtitleTrack()
         if not track

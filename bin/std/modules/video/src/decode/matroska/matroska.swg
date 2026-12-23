@@ -1,6 +1,6 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3, VP9 and AV1 picture tracks, the last three with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, HE-AAC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; UTF-8 or ASS/SSA subtitle tracks, and PGS, VobSub, or DVB subtitle pictures, with cues, codec delay, and discard padding.
-//! Not supported: Other picture codecs, laced video without declared timing, DVB teletext subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
+//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VC-1, VP8 version 0 through 3, VP9 and AV1 picture tracks, the last three with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, HE-AAC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; UTF-8 or ASS/SSA subtitle tracks, and PGS, VobSub, or DVB subtitle pictures, with cues, codec delay, and discard padding. An ordered edition plays as one timeline.
+//! Not supported: Other picture codecs, laced video without declared timing, DVB teletext subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, the ordered edition of a file without pictures, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
 #global namespace Matroska
@@ -69,6 +69,7 @@ internal struct Track
     displayWidth:          u64     // What the track states it is shown at, in the unit below.
     displayHeight:         u64
     displayUnit:           u64     // 0 is pixels, 3 is a bare ratio; everything else is unusable here.
+    vc1Sequence:           Vc1.Sequence     // What the headers of a VC-1 track state.
     videoSamples:          Array!{SampleEntry}
     fields:                H264.FieldPairing     // Recognizes the blocks that hold one field of an H.264 frame.
     knowsFields:           bool
@@ -240,7 +241,7 @@ private impl Track
             return not .codecPrivate.isEmpty()
         }
 
-        return .hasUndisplayedPackets() or .isMpeg2() or .isVfwMpeg4() or .proResName() != null
+        return .hasUndisplayedPackets() or .isMpeg2() or .isVfwMpeg4() or .isVc1() or .proResName() != null
     }
 
     mtd const isHevcVideo()->bool => .codecId == HevcCodecId
@@ -310,6 +311,43 @@ private impl Track
         return Video.isMpeg4FourCc(Video.bitmapCompression(.codecPrivate.toSlice()))
     }
 
+    // Whether a Video for Windows header names VC-1 or WMV9 and holds its setup.
+    mtd const isVc1()->bool
+    {
+        if .codecId != VfwCodecId or .codecPrivate.count <= Video.BitmapInfoHeaderSize
+        {
+            return false
+        }
+
+        return Video.isVc1FourCc(Video.bitmapCompression(.codecPrivate.toSlice()))
+    }
+
+    // Takes the mark of the last picture away when it refers to others. FFmpeg marks every picture of
+    // VC-1 as one that a decode can start at.
+    mtd confirmSync(stored: [..] const u8)
+    {
+        let sample = ref .videoSamples[.videoSamples.count - 1]
+        if not sample.isSync or not .headerStrip.isEmpty()
+        {
+            return
+        }
+
+        if not .vc1Sequence.width
+        {
+            var probe: Vc1.PictureDecoder
+            probe.containerWidth  = .width
+            probe.containerHeight = .height
+            catch probe.configure(.videoConfiguration())
+            .vc1Sequence = probe.sequence
+        }
+
+        if .vc1Sequence.width
+        {
+            let summary = catch Vc1.summarizeSample(ref .vc1Sequence, stored) orelse {isSync: true}
+            sample.isSync = summary.isSync
+        }
+    }
+
     // The setup headers of a picture track, wherever the file states them.
     mtd const videoConfiguration()->[..] const u8
     {
@@ -368,6 +406,11 @@ private impl Track
         if .codecId == ProResCodecId
         {
             return PictureKind.ProRes
+        }
+
+        if .isVc1()
+        {
+            return PictureKind.Vc1
         }
 
         if .codecId == Mpeg4CodecId or .codecId == VfwCodecId
@@ -672,6 +715,12 @@ private impl Layout
         }
 
         return .hasClusterTimestamp and .lastClusterTimestamp >= timestampNanoseconds
+    }
+
+    // Returns where the media ends, in seconds from its first picture, or zero when the segment does not say.
+    mtd const mediaEnd(origin: s64)->f64
+    {
+        return Math.max(.durationTicks * cast(f64, .timestampScale) - cast(f64, origin), 0) / 1_000_000_000.0
     }
 
     // Returns whether tracks play beside the pictures.
@@ -1638,6 +1687,11 @@ private impl Layout
                     }
                 }
 
+                if track.isVc1() and not track.isZlib
+                {
+                    track.confirmSync(stored)
+                }
+
                 frameOffset += size
             }
 
@@ -1787,6 +1841,7 @@ internal struct PublishedSound
 #[Swag.NoCopy]
 internal struct FileIndex
 {
+    edition: Edition     // Order of play, set before the workers start.
     #[Swag.Owns]
     progressive:      maybe *Layout
     region:           File.MappedRegion
@@ -1939,14 +1994,23 @@ private func buildSoundTracks(path: string, bytes: [..] const u8, layout: *Layou
     }
 }
 
-private func buildSubtitleTracks(bytes: [..] const u8, layout: *Layout, origin: s64, result: *Array!{Subtitle.Track}) fail
+// Adds to `result` the cues of the text tracks that `parts` play, and creates those tracks when there is none.
+private func buildSubtitleTracks(bytes: [..] const u8, layout: *Layout, origin: s64, parts: [..] const EditionPart, result: *Array!{Subtitle.Track}) fail
 {
     let originSeconds = cast(f64, origin) / 1_000_000_000.0
-    result.reserve(layout.subtitleTracks.count)
-    for trackIndex in layout.subtitleTracks
+    if result.isEmpty()
+    {
+        for trackIndex in layout.subtitleTracks
+        {
+            let source = ref layout.tracks[trackIndex]
+            result.add(Subtitle.Track.create(source.name.toString(), source.language.toString(), source.subtitleFormat()))
+        }
+    }
+
+    for trackIndex, entry in layout.subtitleTracks
     {
         let source = ref layout.tracks[trackIndex]
-        var track  = Subtitle.Track.create(source.name.toString(), source.language.toString(), source.subtitleFormat())
+        let track  = ref result[entry]
         for sample in source.subtitleSamples
         {
             if sample.offset > bytes.count or sample.size > bytes.count - sample.offset
@@ -1956,14 +2020,19 @@ private func buildSubtitleTracks(bytes: [..] const u8, layout: *Layout, origin: 
 
             let stored  = bytes[sample.offset until sample.offset + sample.size]
             let payload = catch Subtitle.restorePacket(stored, source.headerStrip.toSlice(), source.isZlib) orelse {}
-            if sample.endSeconds > originSeconds
+            let text    = cast(string, payload.toSlice())
+            for part in parts
             {
-                let start = Math.max(sample.startSeconds - originSeconds, 0)
-                let end   = sample.endSeconds - originSeconds
-                let text  = cast(string, payload.toSlice())
+                var start = sample.startSeconds - originSeconds
+                var end   = sample.endSeconds - originSeconds
+                if not part.place(ref start, ref end)
+                {
+                    continue
+                }
+
                 if source.isWebVtt()
                 {
-                    addWebVttCue(ref track, start, end, text, cast(string, bytes[sample.extraOffset until sample.extraOffset + sample.extraSize]), source.isWebmWebVtt())
+                    addWebVttCue(track, start, end, text, cast(string, bytes[sample.extraOffset until sample.extraOffset + sample.extraSize]), source.isWebmWebVtt())
                 }
                 else
                 {
@@ -1973,7 +2042,6 @@ private func buildSubtitleTracks(bytes: [..] const u8, layout: *Layout, origin: 
         }
 
         track.sortCues()
-        result.add(#move track)
     }
 }
 
@@ -2007,15 +2075,15 @@ private func splitLine(text: string)->{ line, rest: string }
 }
 
 // Lists the cues of the subtitle tracks that hold pictures. `path` is empty for a stream in memory,
-// whose packets are then copied.
-private func buildPictureSubtitles(path: string, bytes: [..] const u8, layout: *Layout, origin: s64, result: *Array!{Subtitle.PictureTrack}) fail
+// whose packets are then copied. `parts` and `result` are those of [[buildSubtitleTracks]].
+private func buildPictureSubtitles(path: string, bytes: [..] const u8, layout: *Layout, origin: s64, parts: [..] const EditionPart, result: *Array!{Subtitle.PictureTrack}) fail
 {
     let originSeconds = cast(f64, origin) / 1_000_000_000.0
-    result.reserve(layout.pictureSubtitleTracks.count)
-    for trackIndex in layout.pictureSubtitleTracks
+    result.resize(layout.pictureSubtitleTracks.count)
+    for trackIndex, entry in layout.pictureSubtitleTracks
     {
         let source = ref layout.tracks[trackIndex]
-        var track: Subtitle.PictureTrack
+        let track  = ref result[entry]
         track.name     = source.name
         track.language = source.language
         track.format   = source.pictureSubtitleFormat()
@@ -2023,6 +2091,7 @@ private func buildPictureSubtitles(path: string, bytes: [..] const u8, layout: *
         track.prefix   = source.headerStrip
         track.isZlib   = source.isZlib
         track.path     = path
+        let firstSet = track.beginRun()
         for sample in source.subtitleSamples
         {
             if sample.offset > bytes.count or sample.size > bytes.count - sample.offset
@@ -2037,14 +2106,119 @@ private func buildPictureSubtitles(path: string, bytes: [..] const u8, layout: *
             discard track.addPacket(payload.toSlice(), sample.offset, sample.size, sample.startSeconds - originSeconds, duration)
         }
 
-        track.closeCues()
-        result.add(#move track)
+        for part in parts
+        {
+            track.addCues(firstSet, part.stored, part.storedEnd, part.start)
+        }
     }
+}
+
+// Joins the sound and the subtitles of an ordered edition, over the media a layout has indexed.
+private struct EditionTracks
+{
+    sounds:    Array!{JoinedSound}
+    subtitles: Array!{Subtitle.Track}
+    pictures:  Array!{Subtitle.PictureTrack}
+}
+
+private impl EditionTracks
+{
+    // Adds what `parts` play. `layout` has indexed all of their media.
+    mtd add(index: *FileIndex, layout: *Layout, parts: [..] const EditionPart) fail
+    {
+        let path   = index.path.toString()
+        let bytes  = index.region.bytes()
+        let origin = try pictureOrigin(index)
+        .sounds.resize(layout.audioTracks.count)
+        for trackIndex, entry in layout.audioTracks
+        {
+            let track = ref layout.tracks[trackIndex]
+            if track.audioPackets.isEmpty()
+            {
+                continue
+            }
+
+            let stored = try StoredSound.create(ref track.base, path, bytes, origin)
+            for part in parts
+            {
+                try .sounds[entry].append(ref stored, part)
+            }
+        }
+
+        try buildSubtitleTracks(bytes, layout, origin, parts, ref .subtitles)
+        try buildPictureSubtitles(path, bytes, layout, origin, parts, ref .pictures)
+    }
+
+    // Opens the joined sounds. Afterwards, `layout` no longer describes the stored ones.
+    mtd openSounds(index: *FileIndex, layout: *Layout)->Array!{SoundFile} fail
+    {
+        var result: #returntype
+        for trackIndex, entry in layout.audioTracks where not .sounds[entry].packets.isEmpty()
+        {
+            result.add(try .sounds[entry].open(ref layout.tracks[trackIndex].base, index.path.toString(), index.region.bytes()))
+        }
+
+        return result
+    }
+}
+
+// Publishes a bounded window around one position of an ordered edition, whose media can lie in several places.
+internal func buildEditionWindow(index: *FileIndex, timestampNanoseconds: u64) fail
+{
+    let edition = ref index.edition
+    let origin  = try pictureOrigin(index)
+    let from    = Math.max(cast(f64, cast(s64, timestampNanoseconds) - origin) / 1_000_000_000.0, 0)
+    let end     = Math.min(from + cast(f64, SoundSeekRunAheadNanoseconds) / 1_000_000_000.0, edition.duration)
+    let bytes   = index.region.bytes()
+    var layout: Layout
+    try layout.parseMetadata(bytes)
+    layout.indexPictures = false
+
+    var joined: EditionTracks
+    var at = edition.partAtTime(from)
+    while at < edition.parts.count and edition.parts[at].start < end
+    {
+        var part    = edition.parts[at]
+        let skipped = Math.max(from - part.start, 0)
+        part.stored    += skipped
+        part.start     += skipped
+        part.storedEnd = Math.min(part.storedEnd, part.stored + end - part.start)
+        at             += 1
+        if part.storedEnd <= part.stored
+        {
+            continue
+        }
+
+        let first = origin + cast(s64, part.stored * 1_000_000_000.0)
+        let cue   = layout.cueAtOrBefore(cast(u64, Math.max(first - cast(s64, SoundSeekPreRollNanoseconds), 0)))
+        try layout.resetMediaAt(cue ? cue.clusterOffset : layout.segment.data)
+        if not (try layout.indexAudioThrough(bytes, origin + cast(s64, part.storedEnd * 1_000_000_000.0), ref index.cancel))
+        {
+            fail BadParameterError{"video reader operation was cancelled"}
+        }
+
+        let parts = [part]
+        try joined.add(index, ref layout, parts)
+    }
+
+    var tracks = try joined.openSounds(index, ref layout)
+    if tracks.count != layout.audioTracks.count
+    {
+        fail InvalidFormatError{"Matroska audio window has no packets"}
+    }
+
+    publishSeekSound(index, ref tracks, ref joined.subtitles, ref joined.pictures, timestampNanoseconds, origin + cast(s64, end * 1_000_000_000.0))
 }
 
 // Publishes a bounded packet window around one media-timeline position.
 private func buildSoundWindow(index: *FileIndex, timestampNanoseconds: u64) fail
 {
+    if not index.edition.isEmpty()
+    {
+        try buildEditionWindow(index, timestampNanoseconds)
+        return
+    }
+
     var layout: Layout
     let bytes = index.region.bytes()
     try layout.parseMetadata(bytes)
@@ -2081,9 +2255,9 @@ private func buildSoundWindow(index: *FileIndex, timestampNanoseconds: u64) fail
     }
 
     var subtitles: Array!{Subtitle.Track}
-    try buildSubtitleTracks(bytes, ref layout, origin, ref subtitles)
+    try buildSubtitleTracks(bytes, ref layout, origin, [EditionPart.whole()], ref subtitles)
     var pictures: Array!{Subtitle.PictureTrack}
-    try buildPictureSubtitles(index.path.toString(), bytes, ref layout, origin, ref pictures)
+    try buildPictureSubtitles(index.path.toString(), bytes, ref layout, origin, [EditionPart.whole()], ref pictures)
     publishSeekSound(index, ref tracks, ref subtitles, ref pictures, timestampNanoseconds, requestedEnd)
 }
 
@@ -2100,18 +2274,34 @@ private func buildSoundIndex(index: *FileIndex) fail
     }
 
     let origin = try pictureOrigin(index)
-    var tracks: Array!{SoundFile}
-    try buildSoundTracks(index.path.toString(), bytes, ref layout, origin, ref tracks)
-    var subtitles: Array!{Subtitle.Track}
-    try buildSubtitleTracks(bytes, ref layout, origin, ref subtitles)
-    var pictures: Array!{Subtitle.PictureTrack}
-    try buildPictureSubtitles(index.path.toString(), bytes, ref layout, origin, ref pictures)
-    publishFullSound(index, ref tracks, ref subtitles, ref pictures)
+    if index.edition.isEmpty()
+    {
+        var tracks: Array!{SoundFile}
+        try buildSoundTracks(index.path.toString(), bytes, ref layout, origin, ref tracks)
+        var subtitles: Array!{Subtitle.Track}
+        try buildSubtitleTracks(bytes, ref layout, origin, [EditionPart.whole()], ref subtitles)
+        var pictures: Array!{Subtitle.PictureTrack}
+        try buildPictureSubtitles(index.path.toString(), bytes, ref layout, origin, [EditionPart.whole()], ref pictures)
+        publishFullSound(index, ref tracks, ref subtitles, ref pictures)
+    }
+    else
+    {
+        var joined: EditionTracks
+        try joined.add(index, ref layout, index.edition.parts.toSlice())
+        var tracks = try joined.openSounds(index, ref layout)
+        publishFullSound(index, ref tracks, ref joined.subtitles, ref joined.pictures)
+    }
 
     if layout.lateChapters.id or layout.lateAttachments.id
     {
         index.lateContainer = layout.describeContainer(bytes)
         index.lateContainer.shiftChapters(cast(f64, origin) / 1_000_000_000.0)
+        if not index.edition.isEmpty()
+        {
+            // The chapters were not the late list, and they stay on the timeline of the edition.
+            discard Edition.create(ref index.lateContainer.chapters, layout.mediaEnd(origin))
+        }
+
         Atomic.exchange(ref index.hasLateLists, 1)
     }
 }
@@ -2146,13 +2336,16 @@ struct Decoder
         memorySubtitleTracks:        Array!{Subtitle.Track}
         memoryPictureSubtitles:      Array!{Subtitle.PictureTrack}
         container:                   ContainerInfo
-        sawVideoSync:                bool     // A sample the container marks as a clean decode point was seen.
-        syncScanAt:                  u64      // How far the search for one has read.
-        keyWindow:                   bool     // The window holds a key picture read alone, which the next frame seek replaces.
-        pictureOnly:                 bool     // The reader exposes no sound or subtitle track, so none is indexed.
-        variableVideoTiming:         bool     // Indexed picture ranks cannot be estimated from one frame rate.
-        codesFields:                 bool     // An H.264 picture can be stored as two blocks.
-        countsPictures:              bool     // Packets without a picture make ranks countable from the first cluster alone.
+        sawVideoSync:                bool        // A sample the container marks as a clean decode point was seen.
+        syncScanAt:                  u64         // How far the search for one has read.
+        keyWindow:                   bool        // The window holds a key picture read alone, which the next frame seek replaces.
+        edition:                     Edition     // Order of play when it is not that of the media. The other fields are about the media.
+        storedOrder:                 bool        // The media is wanted as stored, whatever its chapters say.
+        requestedRank:               u64         // Picture of the edition a seek is for.
+        pictureOnly:                 bool        // The reader exposes no sound or subtitle track, so none is indexed.
+        variableVideoTiming:         bool        // Indexed picture ranks cannot be estimated from one frame rate.
+        codesFields:                 bool        // An H.264 picture can be stored as two blocks.
+        countsPictures:              bool        // Packets without a picture make ranks countable from the first cluster alone.
     }
 }
 
@@ -2241,6 +2434,19 @@ private impl Decoder
             .info.height = cast(s32, probe.layer.height)
             aspectWidth  = probe.layer.sampleAspectWidth
             aspectHeight = probe.layer.sampleAspectHeight
+        }
+        else if video.pictureKind() == PictureKind.Vc1
+        {
+            var probe: Vc1.PictureDecoder
+            probe.containerWidth  = video.width
+            probe.containerHeight = video.height
+            try probe.configure(video.videoConfiguration())
+            let shape = probe.layout()
+            .info.codecName = probe.codecName()
+            .info.width     = shape.width
+            .info.height    = shape.height
+            aspectWidth     = shape.sampleAspectWidth
+            aspectHeight    = shape.sampleAspectHeight
         }
         else if video.isHevcVideo()
         {
@@ -2442,7 +2648,6 @@ private impl Decoder
         let layout = unwrap fileIndex.progressive
         let bytes  = fileIndex.region.bytes()
         let target = .targetTimestamp(index)
-        .soundWindowAttempt = 0
 
         // A container whose sound this module cannot read has no window to build; asking for one
         // walked the whole file looking for packets that were never going to appear.
@@ -2450,8 +2655,14 @@ private impl Decoder
            not .pictureOnly and
            layout.hasTimedTracks()
         {
-            selectSoundWindow(fileIndex, cast(u64, target))
-            discard catch buildSoundWindow(fileIndex, cast(u64, target))
+            // The sound of an edition goes on where its pictures jump to another part.
+            let soundTarget = cast(u64, Math.max(.edition.isEmpty() ? target : .targetTimestamp(.requestedRank), 0))
+            if .edition.isEmpty() or not .hasSoundAt(soundTarget)
+            {
+                .soundWindowAttempt = 0
+                selectSoundWindow(fileIndex, soundTarget)
+                discard catch buildSoundWindow(fileIndex, soundTarget)
+            }
         }
 
         if .variableVideoTiming or .countsPictures
@@ -2564,8 +2775,162 @@ private impl Decoder
         }
     }
 
+    // Whether the sound published last covers a time of the edition, or is about to.
+    mtd hasSoundAt(timestampNanoseconds: u64)->bool
+    {
+        let fileIndex = unwrap .fileIndex
+        return Atomic.get(ref fileIndex.soundStage) != 0 or
+               (Atomic.get(ref fileIndex.currentSeekSound) != 0 and
+                Atomic.get(ref fileIndex.windowTarget) <= timestampNanoseconds and
+                cast(s64, timestampNanoseconds) < Atomic.get(ref fileIndex.seekSoundEnd))
+    }
+
+    // Returns what opening reports, with the length of the edition.
+    mtd presentedInfo()->StreamInfo
+    {
+        var result = .info
+        if not .edition.isEmpty() and result.frameCount
+        {
+            result.frameCount = .edition.frameCount
+        }
+
+        return result
+    }
+
+    // Follows the default list of `chapters` when it orders the media, and moves them to its timeline.
+    mtd followEdition(layout: *Layout, chapters: *Array!{ChapterInfo}, origin: s64) fail
+    {
+        if .storedOrder
+        {
+            return
+        }
+
+        .edition = Edition.create(chapters, layout.mediaEnd(origin))
+        if .edition.isEmpty()
+        {
+            return
+        }
+
+        // The parts are found by picture ranks. An uneven cadence only gives those once every picture is indexed.
+        if not .memoryComplete
+        {
+            let fileIndex = unwrap .fileIndex
+            fileIndex.edition = .edition
+            try .ensureFrames(0)
+            while (.variableVideoTiming or .countsPictures) and not layout.indexComplete
+            {
+                if not (try layout.indexWindow(fileIndex.region.bytes(), layout.tracks[layout.selectedVideo].videoSamples.count + 4096, ref fileIndex.cancel))
+                {
+                    fail BadParameterError{"video reader operation was cancelled"}
+                }
+            }
+
+            try .appendAvailableFrames(ref layout.tracks[layout.selectedVideo])
+            if layout.indexComplete
+            {
+                .info.frameCount = .streamSampleCount
+            }
+        }
+
+        var rank: u64
+        for ref part in .edition.parts
+        {
+            part.firstStored = .firstPictureFrom(part.stored)
+            part.firstRank   = rank
+            rank += Math.max(.firstPictureFrom(part.storedEnd), part.firstStored) - part.firstStored
+        }
+
+        .edition.frameCount = rank
+        if not rank
+        {
+            fail InvalidFormatError{"Matroska ordered edition plays no picture"}
+        }
+    }
+
+    mtd const nominalTimestamp(index: u64)->f64
+    {
+        let rate = .info.frameRate
+        return rate.isValid() ? cast(f64, index) * cast(f64, rate.denominator()) / cast(f64, rate.numerator()) : 0
+    }
+
+    // Returns the time of a picture of the media, from its first one.
+    mtd storedTimestamp(index: u64)->f64
+    {
+        if index >= .windowBaseRank and index - .windowBaseRank < .streamSampleCount
+        {
+            return cast(f64, (.video.presentationTimeAtRank(index - .windowBaseRank) - .presentationOrigin)) / 1_000_000_000.0
+        }
+
+        return .nominalTimestamp(index)
+    }
+
+    // Returns the stored rank of the first picture shown at `seconds` or later.
+    mtd firstPictureFrom(seconds: f64)->u64
+    {
+        let from = seconds - PartTolerance
+        if .windowBaseRank or not .info.frameCount or .streamSampleCount != .info.frameCount
+        {
+            let rate = .info.frameRate
+            return rate.isValid() ? cast(u64, Math.max(Math.ceil(from * cast(f64, rate.numerator()) / cast(f64, rate.denominator())), 0)) : 0
+        }
+
+        var low  = 0_u64
+        var high = .streamSampleCount
+        while low < high
+        {
+            let middle = low + (high - low) / 2
+            if .storedTimestamp(middle) < from
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low
+    }
+
+    // Finds the media of picture `rank` of the edition, and returns its stored rank.
+    //
+    // A part can last longer than the pictures of the file do. The last one then stays on screen.
+    mtd ensureEditionFrame(rank: u64)->u64 fail
+    {
+        const MaxStillFrames = 256_u64
+
+        if rank >= .edition.frameCount
+        {
+            fail BadParameterError{"Matroska frame index exceeds the stream frame count"}
+        }
+
+        let part   = ref .edition.parts[.edition.partAtRank(rank)]
+        let stored = .edition.storedRank(rank)
+        var step   = 1_u64
+        var problem: Swag.Error
+        catch .ensureFrames(stored) into problem
+        while not problem.isEmpty() and
+              step <= Math.min(MaxStillFrames, stored - part.firstStored) and
+              not (.fileIndex and Atomic.get(ref .fileIndex.cancel))
+        {
+            var retry: Swag.Error
+            catch .ensureFrames(stored - step) into retry
+            if retry.isEmpty()
+            {
+                return Math.min(.windowBaseRank + .streamSampleCount - 1, stored)
+            }
+
+            step *= 2
+        }
+
+        try problem.raise()
+        return stored
+    }
+
     mtd ensureFrames(index: u64) fail
     {
+        // A seek that fails leaves a window that has no rank, and the next one replaces it.
+        defer #fail { .keyWindow = true; }
         if .memoryComplete
         {
             if index >= .info.frameCount
@@ -2935,13 +3300,14 @@ impl IDecoder for Decoder
             .fileIndex.progressive = Memory.new!{Layout}()
             try .fileIndex.progressive.parseMetadata(.fileIndex.region.bytes())
             .fileIndex.path = path
-            if not .pictureOnly
+            .container      = .fileIndex.progressive.describeContainer(.fileIndex.region.bytes())
+
+            // Pictures alone need the chapters only when these order them.
+            var origin: s64
+            if .container.chapters.count and (not .pictureOnly or .container.chapters[0].isOrdered)
             {
-                .container = .fileIndex.progressive.describeContainer(.fileIndex.region.bytes())
-                if .container.chapters.count
-                {
-                    .container.shiftChapters(cast(f64, catch pictureOrigin(.fileIndex) orelse 0) / 1_000_000_000.0)
-                }
+                origin = catch pictureOrigin(.fileIndex) orelse 0
+                .container.shiftChapters(cast(f64, origin) / 1_000_000_000.0)
             }
 
             if .fileIndex.progressive.audioOnly
@@ -2973,12 +3339,14 @@ impl IDecoder for Decoder
                 try .ensureFrames(0)
             }
 
+            try .followEdition(.fileIndex.progressive, ref .container.chapters, origin)
+
             // The opening window reads a minute of interleaved clusters and the complete scan reads
             // the whole file. A reader that wants pictures alone needs neither: across a network
             // share, they made one thumbnail of a film read over a hundred megabytes.
             if .pictureOnly
             {
-                return .info
+                return .presentedInfo()
             }
 
             // The opening sound window is built beside the picture rather than before it. It
@@ -2992,7 +3360,7 @@ impl IDecoder for Decoder
             }
 
             try .startSoundIndex()
-            return .info
+            return .presentedInfo()
         }
 
         // A memory source lends its whole stream at once, which is what the layout parses.
@@ -3010,20 +3378,52 @@ impl IDecoder for Decoder
             fail UnsupportedFormatError{"Matroska audio without pictures needs a file source"}
         }
 
+        let origin = layout.firstPictureTime()
+        .container = layout.describeContainer(bytes)
+        .container.shiftChapters(cast(f64, origin) / 1_000_000_000.0)
+        try .openMemory(ref layout)
+        try .followEdition(ref layout, ref .container.chapters, origin)
         if not .pictureOnly
         {
-            let origin = layout.firstPictureTime()
-            .container = layout.describeContainer(bytes)
-            .container.shiftChapters(cast(f64, origin) / 1_000_000_000.0)
-            try buildSubtitleTracks(bytes, ref layout, origin, ref .memorySubtitleTracks)
-            try buildPictureSubtitles("", bytes, ref layout, origin, ref .memoryPictureSubtitles)
+            let whole = [EditionPart.whole()]
+            let parts: [..] const EditionPart = .edition.isEmpty() ? whole : .edition.parts.toSlice()
+            try buildSubtitleTracks(bytes, ref layout, origin, parts, ref .memorySubtitleTracks)
+            try buildPictureSubtitles("", bytes, ref layout, origin, parts, ref .memoryPictureSubtitles)
         }
 
-        try .openMemory(ref layout)
-        return .info
+        return .presentedInfo()
     }
 
     mtd impl syncFrameAt(index: u64)->u64
+    {
+        if .edition.isEmpty()
+        {
+            return .storedSyncFrameAt(index)
+        }
+
+        // Only a clean point that its part plays is one of the edition.
+        if index < .edition.frameCount
+        {
+            for at in .edition.partAtRank(index) until .edition.parts.count
+            {
+                let part = ref .edition.parts[at]
+                let rank = Math.max(index, part.firstRank)
+                let end  = .edition.endRank(at)
+                if rank < end
+                {
+                    let sync = .storedSyncFrameAt(part.firstStored + (rank - part.firstRank))
+                    if sync >= part.firstStored and sync - part.firstStored < end - part.firstRank
+                    {
+                        return part.firstRank + (sync - part.firstStored)
+                    }
+                }
+            }
+        }
+
+        return .edition.frameCount
+    }
+
+    private mtd storedSyncFrameAt(index: u64)->u64
     {
         let fileIndex = .fileIndex
         if index >= .windowBaseRank and index - .windowBaseRank < .streamSampleCount
@@ -3151,9 +3551,19 @@ impl IDecoder for Decoder
 
         defer #fail .resumeSoundIndex()
         .extendSoundWindow(index)
-        try .ensureFrames(index)
+        .requestedRank = index
+        var stored = index
+        if .edition.isEmpty()
+        {
+            try .ensureFrames(index)
+        }
+        else
+        {
+            stored = try .ensureEditionFrame(index)
+        }
+
         try .ensureDecodablePoint()
-        .video.seekTo(index - .windowBaseRank)
+        .video.seekTo(stored - .windowBaseRank)
     }
 
     mtd impl decodeFrame(source: *ByteSource, target: *Image) fail
@@ -3176,6 +3586,24 @@ impl IDecoder for Decoder
 impl IKeyPictureDecoder for Decoder
 {
     mtd impl seekKeyPicture(_: *ByteSource, seconds: f64)->bool fail
+    {
+        if .edition.isEmpty()
+        {
+            return try .seekStoredKeyPicture(seconds)
+        }
+
+        let part = ref .edition.parts[.edition.partAtTime(seconds)]
+        if not (try .seekStoredKeyPicture(Math.clamp(seconds - part.start, 0, part.duration()) + part.stored))
+        {
+            return false
+        }
+
+        // The clean picture before the start of a part belongs to what the edition does not play there.
+        let shown = .video.presentationTimeAtRank(.video.syncRankAt(0)) - .presentationOrigin
+        return cast(f64, shown) / 1_000_000_000.0 >= part.stored - PartTolerance
+    }
+
+    private mtd seekStoredKeyPicture(seconds: f64)->bool fail
     {
         let fileIndex = .fileIndex
         if .memoryComplete or not fileIndex
@@ -3416,16 +3844,40 @@ impl ITimedDecoder for Decoder
 {
     mtd impl frameTimestamp(index: u64)->f64
     {
-        if index >= .windowBaseRank and index - .windowBaseRank < .streamSampleCount
+        if .edition.isEmpty()
         {
-            return cast(f64, (.video.presentationTimeAtRank(index - .windowBaseRank) - .presentationOrigin)) / 1_000_000_000.0
+            return .storedTimestamp(index)
         }
 
-        let rate = .info.frameRate
-        return rate.isValid() ? cast(f64, index) * cast(f64, rate.denominator()) / cast(f64, rate.numerator()) : 0
+        // Past the end, times go on at the nominal rate.
+        let rank = Math.min(index, .edition.frameCount - 1)
+        let part = ref .edition.parts[.edition.partAtRank(rank)]
+        let time = part.start + Math.clamp(.storedTimestamp(.edition.storedRank(rank)) - part.stored, 0, part.duration())
+        return time + .nominalTimestamp(index - rank)
     }
 
     mtd impl frameAtTime(seconds: f64)->u64
+    {
+        if .edition.isEmpty()
+        {
+            return .storedFrameAtTime(seconds)
+        }
+
+        if seconds >= .edition.duration
+        {
+            return .edition.frameCount
+        }
+
+        // The picture on screen before a part starts is not in it.
+        let at     = .edition.partAtTime(seconds)
+        let part   = ref .edition.parts[at]
+        let end    = .edition.endRank(at)
+        let stored = .storedFrameAtTime(Math.max(seconds - part.start, 0) + part.stored)
+        let rank   = part.firstRank + (Math.max(stored, part.firstStored) - part.firstStored)
+        return end > part.firstRank ? Math.min(rank, end - 1) : part.firstRank
+    }
+
+    private mtd storedFrameAtTime(seconds: f64)->u64
     {
         if seconds < 0
         {
@@ -3473,11 +3925,11 @@ impl ITimedDecoder for Decoder
 
 impl IDeferredDecoder for Decoder
 {
-    mtd impl frameCount()->u64 => .info.frameCount
+    mtd impl frameCount()->u64 => .edition.isEmpty() or not .info.frameCount ? .info.frameCount : .edition.frameCount
 
     mtd impl frameRate()->FrameRate => .info.frameRate
 
-    mtd impl durationInSeconds()->f64 => .durationSeconds
+    mtd impl durationInSeconds()->f64 => .edition.isEmpty() ? .durationSeconds : .edition.duration
 
     mtd impl requestCancel()
     {

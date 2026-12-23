@@ -107,7 +107,7 @@ impl Decoder
         }
 
         var none = NoBindings{}
-        discard machine.exec(mod, ref none, 0, 1)
+        machine.advance(mod, ref none)
         Memory.copy(mod.template.storage() + slot, lane.mem.storage() + slot, words * 4)
         if mod.checked
         {

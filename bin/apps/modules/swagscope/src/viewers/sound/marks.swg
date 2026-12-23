@@ -572,7 +572,7 @@ impl WaveformView
     {
         var overlaps = 0_u64
         let loop     = .loops[index]
-        for other in .loops[until index] where other.start < loop.end and other.end > loop.start
+        for other in index where .loops[other].start < loop.end and .loops[other].end > loop.start
         {
             overlaps += 1
         }
@@ -661,9 +661,10 @@ impl WaveformView
 
             // The label ends before the next one that differs in place.
             var limit = bars.right()
-            for ref next in .marks[index + 1 to] where not next.label.isEmpty()
+            for other in index + 1 until .marks.count where not .marks[other].label.isEmpty()
             {
-                let at = bars.x + axis.fraction(next.seconds) * bars.width
+                let next = ref .marks[other]
+                let at   = bars.x + axis.fraction(next.seconds) * bars.width
                 if at - x >= MinMarkDistance
                 {
                     limit = Math.min(limit, at - LabelGap)

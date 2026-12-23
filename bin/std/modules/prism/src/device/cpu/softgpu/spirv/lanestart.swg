@@ -2,20 +2,18 @@
 
 using Swag, Core
 
-/*
-How a lane finds its memory at the start of an invocation.
-
-The memory of a lane holds the constants, the variables, and one slot for each result. Copying all of
-it for every pixel costs more than running a short shader, so a lane that already ran the module only
-gets back what an invocation may read before it writes it:
-
-- the variables, which are the only words that a pointer may name;
-- the values that a lane of a quad reads from the others ([[Prism.SoftGpu.Spirv.Decoder.shareValue]]),
-  because another lane may have stopped, or taken another path, before it computed its own.
-
-A constant is never written: the accesses through a pointer stay inside the variables. A result is
-always written before it is read, since its definition dominates its uses.
-*/
+// How a lane finds its memory at the start of an invocation.
+//
+// The memory of a lane holds the constants, the variables, and one slot for each result. Copying all of
+// it for every pixel costs more than running a short shader, so a lane that already ran the module only
+// gets back what an invocation may read before it writes it:
+//
+// - the variables, which are the only words that a pointer may name;
+// - the values that a lane of a quad reads from the others ([[Prism.SoftGpu.Spirv.Decoder.shareValue]]),
+//   because another lane may have stopped, or taken another path, before it computed its own.
+//
+// A constant is never written: the accesses through a pointer stay inside the variables. A result is
+// always written before it is read, since its definition dominates its uses.
 
 // Words of the invocation memory.
 struct SlotRange

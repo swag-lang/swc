@@ -1,8 +1,9 @@
 //! Format: H.265/HEVC Annex B elementary byte stream.
 //! Supported: Progressive H.265 pictures, multiple slices, IDR, BLA and CRA seeks, leading pictures, EOS restarts, and pictures an access point suppresses.
+//! Supported: Field pictures, whose two fields of one frame are shown together.
 //! Supported: Several parameter sets and their redefinition, new picture dimensions included.
 //! Supported: Streams cut out of a longer one, whose first pictures are left out, as are slices with a damaged header.
-//! Not supported: Layers other than the base layer, which are skipped, and field pictures.
+//! Not supported: Layers other than the base layer, which are skipped.
 //! Role: This file indexes byte ranges and feeds the HEVC picture stream.
 //
 #global namespace Hevc
@@ -16,6 +17,10 @@ private const MaxAnnexPictureHeader = 1024_u64
 
 // A decode-order entry can still be required even when it receives no display rank.
 const AnnexBNoDisplayPoc = Swag.S64.Max
+
+// The picture timing message, table D.1, and how much of a unit of messages is read.
+private const PictureTimingMessage = 1_u32
+private const MaxMessageBytes      = 1024_u64
 
 // A decoded picture whose display rank has not been committed by the output process.
 private struct AnnexOutputEntry
@@ -241,6 +246,11 @@ private struct AnnexIndex
     temporalId:    u32
     hasPicture:    bool
     outputPicture: bool
+    timing:        u8     // First byte of the picture timing message of the next picture.
+    hasTiming:     bool
+    structure:     u8             // Of the current picture, as `structures` keeps it.
+    captions:      Subtitle.CaptionData     // Closed captions of the pictures.
+    structures:    Array!{u8}     // `pic_struct` of every indexed picture, or `WholePicture`.
     endMarker:     u32
     craRestarts:   Array!{u32}
     lostStarts:    Array!{u32}     // First pictures of the groups whose random access point is lost.
@@ -340,12 +350,65 @@ impl AnnexIndex
 
         switch kind
         {
-        case NalVps:         .videoSets |= 1_u32 << ((try source.readByte()) >> 4)
-        case NalSps, NalPps: try .readParameterSet(source, unit, kind)
-        case NalEos, NalEob: .endMarker = kind
+        case NalVps:
+            .videoSets |= 1_u32 << ((try source.readByte()) >> 4)
+
+        case NalSps, NalPps:
+            try .readParameterSet(source, unit, kind)
+
+        case NalEos, NalEob:
+            .endMarker = kind
+
+        case NalPrefixSei, NalSuffixSei:
+            let size = Math.min(unit.size, MaxMessageBytes)
+            try source.seek(unit.payload)
+            let bytes = try source.peek(size)
+            unescapeRbsp(ref .probe.rbsp, bytes[2 until size])
+            .captions.picture = cast(u32, .frames.count)
+            .captions.addMessages(.probe.rbsp.toSlice())
+            if kind == NalPrefixSei
+            {
+                .readPictureTiming(.probe.rbsp.toSlice())
+            }
 
         // Clause 7.4.2.2: a decoder ignores the types it has no use for, reserved ones included.
-        default: break
+        default:
+            break
+        }
+    }
+
+    // Keeps the byte of a picture timing message that tells which field a picture is, clause D.2.3.
+    private mtd readPictureTiming(messages: [..] const u8)
+    {
+        var offset = 0_u64
+        while offset + 2 < messages.count
+        {
+            var fields: [2] u32
+            for ref field in fields
+            {
+                while offset < messages.count and messages[offset] == 0xFF
+                {
+                    deref field += 255
+                    offset      += 1
+                }
+
+                if offset >= messages.count
+                {
+                    return
+                }
+
+                deref field += messages[offset]
+                offset      += 1
+            }
+
+            if fields[0] == PictureTimingMessage and fields[1] and offset < messages.count
+            {
+                .timing    = messages[offset]
+                .hasTiming = true
+                return
+            }
+
+            offset += fields[1]
         }
     }
 
@@ -519,11 +582,6 @@ impl AnnexIndex
             fail InvalidFormatError{"H.265 Annex B slice header is truncated"}
         }
 
-        if sps.fieldSequence
-        {
-            fail UnsupportedFormatError{"H.265 Annex B stream carries field pictures"}
-        }
-
         if not .pictures
         {
             if not (.videoSets & (1_u32 << sps.vpsId))
@@ -531,7 +589,13 @@ impl AnnexIndex
                 fail InvalidFormatError{"H.265 Annex B sequence names a video parameter set that was not received"}
             }
 
-            .rate       = try nominalFrameRate(sps)
+            .rate = try nominalFrameRate(sps)
+            if sps.fieldSequence
+            {
+                let isEven = not (.rate.numeratorValue & 1)
+                .rate = try FrameRate.create(isEven ? .rate.numeratorValue / 2 : .rate.numeratorValue, isEven ? .rate.denominatorValue : .rate.denominatorValue * 2)
+            }
+
             .sequence   = AnnexPictureSet.definition(.sets.toSlice(), SequenceSetKey + pps.spsId)
             .pictureSet = AnnexPictureSet.definition(.sets.toSlice(), PictureSetKey + ppsId)
         }
@@ -586,6 +650,8 @@ impl AnnexIndex
         .temporalId    = temporal
         .hasPicture    = true
         .outputPicture = fields.output
+        .structure     = not sps.fieldSequence ? WholePicture : (.hasTiming ? .timing >> 4 : 0)
+        .hasTiming     = false
         .endMarker     = 0
 
         // A leading picture that lost its references is neither indexed nor kept.
@@ -664,7 +730,11 @@ impl AnnexIndex
         {
             .frames.add({offset: .start, size: size, presentationTime: .outputPicture ? .order : AnnexBNoDisplayPoc,
                          isSync: isIrapNal(.nalType), needsBeforeSync: .isLeading})
+            .structures.add(.structure)
         }
+
+        // The captions of a picture that is left out go with it.
+        .captions.keepPictures(.frames.count)
 
         .pictures   += 1
         .start      = end
@@ -712,7 +782,9 @@ func nominalFrameRate(sps: *const Sps)->FrameRate fail
 #[Swag.NoCopy, Swag.ReflectPublic]
 struct AnnexBReader
 {
-    stream: HevcStream
+    stream:    HevcStream
+    captions:  Array!{Subtitle.Track}
+    skipsText: bool
 }
 
 impl IDecoder for AnnexBReader
@@ -730,6 +802,13 @@ impl IDecoder for AnnexBReader
         }
 
         try .stream.open(config.toSlice(), #move index.frames, readsAnnexB: true, craRestarts: index.craRestarts.toSlice(), lostStarts: index.lostStarts.toSlice())
+        .stream.pairFields(index.structures.toSlice())
+        if not .skipsText
+        {
+            let interval = 1 / index.rate.framesPerSecond()
+            .captions = index.captions.decode(.stream.displaySeconds(interval).toSlice(), .stream.shownCount() * interval)
+        }
+
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
         return {
             width: .stream.width,
@@ -738,12 +817,12 @@ impl IDecoder for AnnexBReader
             displayHeight: display.height,
             codecName: "H.265 / HEVC",
             frameRate: index.rate,
-            frameCount: .stream.sampleAtRank.count}
+            frameCount: .stream.shownCount()}
     }
 
     mtd impl seekFrame(_: *ByteSource, index: u64) fail
     {
-        if index >= .stream.sampleAtRank.count
+        if index >= .stream.shownCount()
         {
             fail BadParameterError{"H.265 Annex B frame index exceeds the frame count"}
         }
@@ -759,4 +838,16 @@ impl IPlanarDecoder for AnnexBReader
 {
     mtd impl hasPlanarFrames()->bool => true
     mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .stream.IPictureDecoder.decodeNextPlanes(source, target)
+}
+
+impl ISubtitleDecoder for AnnexBReader
+{
+    mtd const impl subtitleTrackCount()->u32 => cast(u32, .captions.count)
+
+    mtd const impl subtitleTrack(index: u32)->maybe *const Subtitle.Track => index < .captions.count ? ref .captions[index] : null
+}
+
+impl IPictureOnlyDecoder for AnnexBReader
+{
+    mtd impl skipOtherTracks() { .skipsText = true; }
 }

@@ -131,6 +131,18 @@ func requireFile(name: string, format: Subtitle.PictureFormat, language: string,
         Expected{7, 7.9102, 720, 480, 0x6D82876B}])
 }
 
+// The same units in the program stream of a disc, which keeps the palette in another file. Letters are white
+// and their outline black.
+#test
+{
+    requireFile("generated-subpictures.vob", .VobSub, "", [
+        Expected{0.5, 1.524, 720, 480, 0xB2808370},
+        Expected{2, 3.3653, 720, 480, 0x0EE67CBF},
+        Expected{4, 5.536, 720, 480, 0x94DEECDE},
+        Expected{6, 7, 720, 480, 0xF732E014},
+        Expected{7, 7.9102, 720, 480, 0x8E394CB1}])
+}
+
 // The same units in MP4, whose descriptor stores the palette in another color space.
 #test
 {

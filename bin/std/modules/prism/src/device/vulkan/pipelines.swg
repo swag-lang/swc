@@ -13,6 +13,7 @@ private const ProbeStageCount = 3_u32
 // Mark the assembled sampler non-uniform as well as its indices. SPIR-V requires the decoration
 // on the sampled image consumed by the sampling instruction, including when both inputs vary.
 const VulkanPrelude = """
+                      #extension GL_EXT_demote_to_helper_invocation : require
                       #extension GL_EXT_nonuniform_qualifier : require
                       #extension GL_EXT_samplerless_texture_functions : require
                       #define PRISM_VULKAN 1
@@ -203,9 +204,9 @@ impl VulkanDevice
     // Returns the cook source of a stage whose text [[VulkanDevice.stageText]] returned.
     mtd stageSource(glsl: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source
     {
-        // The driver optimizes the SPIR-V itself. The pass of shaderc before it copies every function to
-        // each of its callers: a traced shader then took tens of seconds there, and as long again in the driver.
-        return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, compileOptions: {optimization: .None}, features: .shaderFeatures}
+        // The driver has less to read. The optimizer shares the large functions, since a driver that
+        // gets a copy for each call takes much longer to compile a traced shader.
+        return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, compileOptions: {optimization: .Performance}, features: .shaderFeatures}
     }
 
     // Returns the SPIR-V of `source`, loading it from a tier or compiling it on the calling
@@ -242,7 +243,7 @@ impl VulkanDevice
     //
     // The stages are read one by one, and not merged: the texture shapes alias one binding, so a
     // stage that indexes one shape declares a runtime array where the unused shape keeps the one
-    // element glslang gives an unsized array, which [[Prism.Vulkan.Shader.Layout.merge]] refuses.
+    // element the compiler gives an unsized array, which [[Prism.Vulkan.Shader.Layout.merge]] refuses.
     func checkBindings(stages: [..] const Vulkan.Shader.Reflection) fail
     {
         for index in stages.count
@@ -259,7 +260,7 @@ impl VulkanDevice
             fail Errors.BadParameterError{"the push constants of the pipeline exceed 128 bytes"}
         }
 
-        // An unused table keeps the one element glslang gives an unsized array.
+        // An unused table keeps the one element the compiler gives an unsized array.
         for binding in stage.bindings
         {
             let known = binding.set == 0 and

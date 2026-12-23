@@ -1744,7 +1744,7 @@ internal func writeSampleFile()->String
     var goTo = 0
     for ref entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_GoTo
     {
-        goTo += entry.detail == Input.formatKeyShortcut(.Control, .G) ? 1 : 0
+        goTo += entry.shortcut == Input.formatKeyShortcut(.Control, .G) ? 1 : 0
     }
 
     Swag.require(goTo == 1)

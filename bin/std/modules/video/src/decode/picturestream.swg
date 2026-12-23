@@ -1,5 +1,5 @@
 //! Format: Format-neutral coded picture track.
-//! Supported: Opening, extending, replacing, seeking, and decoding indexed H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, VP8, VP9, AV1 and ProRes picture tracks through one surface.
+//! Supported: Opening, extending, replacing, seeking, and decoding indexed H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, VP8, VP9, AV1, ProRes and DNxHD picture tracks through one surface.
 //! Not supported: This file does not decode or encode a concrete picture format.
 //! Role: This file owns which coded picture format a container opened, so no reader has to ask.
 //
@@ -19,6 +19,7 @@ enum PictureKind
     Mpeg2
     ProRes
     Av1
+    Dnxhd
 }
 
 // The size of the decoded pictures, after the stream's own cropping, and the shape of their pixels.
@@ -61,6 +62,13 @@ interface IPictureTrack
     mtd releasePending() {}
 }
 
+// Reports a stored sample that shows nothing and that no other picture misses. The decode goes on
+// with the next one.
+struct LostPictureError
+{
+    using base: Swag.BaseError
+}
+
 // Decodes the pictures that an [[IPictureTrack]] selects, in display order.
 interface IPictureDecoder
 {
@@ -79,6 +87,35 @@ func decodeThroughPlanes(decoder: IPictureDecoder, source: *ByteSource, target: 
     var planes: PlanarFrame
     try decoder.decodeNextPlanes(source, ref planes)
     planes.view().convertToRgb(target)
+}
+
+// Returns the size that the key packet `data` of a VP8, VP9 or AV1 track states, for a container
+// that states none.
+func statedPictureSize(kind: PictureKind, data: [..] const u8)->PictureGeometry fail
+{
+    if kind == .Vp9
+    {
+        let header = try Vp9.parseKeyFrameHeader(data)
+        return {cast(s32, header.width), cast(s32, header.height)}
+    }
+
+    if kind == .Av1
+    {
+        return try Av1.readPictureSize(data)
+    }
+
+    // The size follows a start code, clause 9.1 of RFC 6386. Its two upper bits are a scale.
+    const KeyHeaderSize = 10_u64
+    if data.count < KeyHeaderSize or
+       data[0] & 1 or
+       data[3] != 0x9D or
+       data[4] != 0x01 or
+       data[5] != 0x2A
+    {
+        fail InvalidFormatError{"VP8 track does not start with a key picture"}
+    }
+
+    return {Math.make16(data[7], data[6]) & 0x3FFF, Math.make16(data[9], data[8]) & 0x3FFF}
 }
 
 // Returns how many processors frame threads may keep busy.
@@ -138,6 +175,7 @@ struct PictureStream
     av1:       Av1.Stream
     mpeg2:     Mpeg2.Mpeg2Stream
     prores:    ProRes.Stream
+    dnxhd:     Dnxhd.Stream
     kind:      PictureKind
 }
 
@@ -148,7 +186,7 @@ impl PictureStream
     // `prefix` is what the container took off the front of every stored frame, if it did.
     // H.264 crops its last macroblocks to the dimensions from the container.
     // VP8, VP9 and AV1 check the dimensions from the container against the raw pictures, and VP9, AV1
-    // and ProRes use the container's `matrixCoefficients` for pictures that declare none.
+    // ProRes and DNxHD use the container's `matrixCoefficients` for pictures that declare none.
     mtd open(kind: PictureKind, config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8, width = 0_s32, height = 0_s32, undisplayed: [..] const SampleEntry = [], matrixCoefficients = UnspecifiedMatrix) fail
     {
         .kind = kind
@@ -178,6 +216,12 @@ impl PictureStream
         if kind == PictureKind.ProRes
         {
             try .prores.open(config, frames, prefix, matrixCoefficients)
+            return
+        }
+
+        if kind == PictureKind.Dnxhd
+        {
+            try .dnxhd.open(config, frames, prefix, matrixCoefficients)
             return
         }
 
@@ -255,6 +299,7 @@ impl PictureStream
         case .Vp9:       return ref stream.vp9.packets
         case .Av1:       return ref stream.av1.packets
         case .ProRes:    return ref stream.prores.packets
+        case .Dnxhd:     return ref stream.dnxhd.packets
         }
     }
 
@@ -273,6 +318,7 @@ impl PictureStream
         case .Vp9:       return ref stream.vp9
         case .Av1:       return ref stream.av1
         case .ProRes:    return ref stream.prores
+        case .Dnxhd:     return ref stream.dnxhd
         }
     }
 

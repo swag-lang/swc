@@ -96,6 +96,9 @@ private
     internal const PrefetchMax = 12_u64
     internal const PrefetchMin = 2_u64
 
+    // How many damaged ranges in a row a film can start with before the viewer gives up on it.
+    internal const MaxDamagedStart = 8_u32
+
     // Names the absence of a queue slot.
     internal const NoSlot = Swag.U32.Max
 
@@ -282,6 +285,9 @@ struct Panel
     generation:  u32     // Bumped by every reposition, so a stale result is dropped.
     failureText: String
     hasFailure:  bool
+    damaged:     FrameRange     // Frames the producer last went past because the film has no picture for them.
+    damagedRuns: u32            // Damaged ranges met since the last picture that decoded.
+    hasDecoded:  bool           // A picture of this film decoded.
 
     // Last position read from the sound. Playback re-anchors on it only when it moves, so a
     // stalled output device cannot stop the picture.
@@ -1736,7 +1742,7 @@ private impl Panel
         .volumeControl = .bottomVeil.volumeControl
 
         let strings = texts()
-        .playButton.toolTip = strings.ui_TipPlay
+        .playButton.setToolTip(strings.ui_TipPlay, Input.formatKeyShortcut(.None, .Space))
         .playButton.enable(false)
         .playButton.sigPressed += func|view = me|(_)
         {
@@ -1749,7 +1755,7 @@ private impl Panel
             view.showPreview()
         }
 
-        .bottomVeil.timeButton.toolTip    = strings.ui_TipTime
+        .bottomVeil.timeButton.setToolTip(strings.ui_TipTime, Input.formatKeyShortcut(.Control, .G))
         .bottomVeil.timeButton.sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.video.goToTime") }
 
         .tracksButton.toolTip = strings.ui_TipTracks

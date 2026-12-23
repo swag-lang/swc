@@ -340,10 +340,12 @@ impl Decoder
         .offsetRowActive = [false, false, false]
 
         .sliceParams.clear()
-        .sliceIndex   = 0
-        .sliceAddrRs  = 0
-        .saoUsed      = false
-        .firstPicture = false
+        .sliceIndex           = 0
+        .sliceAddrRs          = 0
+        .saoUsed              = false
+        .ctbAddrTs            = 0
+        .usesMissingReference = false
+        .firstPicture         = false
 
         let blocks = cast(u64, .gridWidth) * cast(u64, .gridHeight)
         Memory.set(.predMode.storage(), ModeInter, blocks)
@@ -380,6 +382,16 @@ impl Decoder
             return null
         }
 
+        if .ctbAddrTs != .activeSps!.sizeInCtbs
+        {
+            fail InvalidFormatError{"HEVC slice segments do not cover the whole picture"}
+        }
+
+        if .usesMissingReference
+        {
+            fail InvalidFormatError{"HEVC inter block refers to a picture that was never decoded"}
+        }
+
         if .rowFiltering
         {
             // The rows were predicted from reference rows as those became final. What became of
@@ -387,7 +399,7 @@ impl Decoder
             defer .rowFiltering = false
             try .awaitReferencePictures()
             .storeCollocatedMotion()
-            .advanceRowFilters(.activeSps!.heightInCtbs, final: true)
+            .advanceRowFilters(.activeSps.heightInCtbs, final: true)
             frame.extendRows(.extendedLines, frame.height)
         }
         else
@@ -471,6 +483,11 @@ impl Decoder
             fail InvalidFormatError{"HEVC still picture does not decode its complete grid"}
         }
 
+        if .usesMissingReference
+        {
+            fail InvalidFormatError{"HEVC still picture predicts from a picture its item does not hold"}
+        }
+
         .deblockPicture()
         .applySampleAdaptiveOffset()
         .current = null
@@ -523,6 +540,11 @@ impl Decoder
     // Decodes the coding tree units of one slice segment, clause 7.3.8.1.
     private mtd decodeSliceData(reader: *BitReader, body: [..] const u8, sps: *const Sps, pps: *const Pps) fail
     {
+        if .ctbRsToTs[.header.segmentAddress] != .ctbAddrTs
+        {
+            fail InvalidFormatError{"HEVC slice segment does not start where the one before it ends"}
+        }
+
         // The slice data starts on the byte boundary the header ended at.
         let headerBytes  = reader.bitPos >> 3
         let escapedStart = escapedOffsetOf(body, headerBytes)
@@ -806,6 +828,7 @@ impl Decoder
             }
 
             .saoUsed = .saoUsed or workers[index].saoUsed
+            .usesMissingReference = .usesMissingReference or workers[index].usesMissingReference
         }
 
         workers[rowCount - 1].cabac.save(ref .dependentState)
@@ -870,9 +893,10 @@ impl Decoder
         // Motion vector scaling states its distances against the order count of the picture being
         // decoded, clause 8.5.3.2.8. A row decoder that does not carry that count scales every
         // temporal and spatial candidate against zero, and predicts from the wrong place.
-        worker.pocValue         = .pocValue
-        worker.saoUsed          = false
-        worker.cuChromaQpOffset = [0, 0]
+        worker.pocValue             = .pocValue
+        worker.saoUsed              = false
+        worker.usesMissingReference = false
+        worker.cuChromaQpOffset     = [0, 0]
 
         worker.zScan.buffer         = .zScan.buffer
         worker.zScan.count          = .zScan.count

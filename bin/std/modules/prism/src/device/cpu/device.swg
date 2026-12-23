@@ -30,13 +30,34 @@ struct CpuDeviceOptions
         cacheDirectory: string = ""
         bakedShaders:   string = ""       // Shaders baked with the program, a read-only cook tier; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
         sharedShaders:  string = ""       // Shared tier of cooked shaders, read and written; empty for none.
-        compileShaders: bool   = true     // Whether a shader that no tier holds is compiled with shaderc, when the library is installed.
+        compileShaders: bool   = true     // Whether a shader that no tier holds is compiled; off, only the tiers answer.
+
+        // Whether [[Prism.IDevice.submit]] fails with a [[Prism.ShaderFaultError]] when a shader it
+        // ran did something undefined, which gives a result here and may give another on a GPU:
+        // see [[Prism.SoftGpu.Spirv.FaultKind]]. Shaders run several times slower.
+        checkShaders: bool = false
+
+        // Whether the device has acceleration structures and ray queries
+        // ([[Prism.DeviceFeatures.rayQuery]]). A renderer then traces its scene with them instead of
+        // walking its own hierarchy in the shaders, which changes a few pixels, so it is off unless a
+        // program asks for it.
+        rayQuery: bool = false
+
+        // Whether the device reports and runs mesh pipelines ([[Prism.DeviceFeatures.meshShaders]]),
+        // through which a renderer may then draw its mesh clusters.
+        meshShaders: bool = false
 
         // Bytes of the one memory heap the device reports ([[Prism.IDevice.memoryStatus]]), which
         // sizes the streaming budgets of a renderer. Resources take the memory of the process
         // whatever this says.
         heapSize: u64 = 4 * 1024 * 1024 * 1024_u64
     }
+}
+
+// A shader that a [[Prism.CpuDevice]] ran did something undefined.
+struct ShaderFaultError
+{
+    public using base: Swag.BaseError     // Error state; the message holds the pipeline and one line for each fault.
 }
 
 // Counters a [[Prism.CpuDevice]] keeps for tests and diagnostics.
@@ -59,14 +80,15 @@ struct CpuDeviceStats
 // What a bindless table entry of a [[Prism.CpuDevice]] names.
 enum CpuEntrySource
 {
-    Free               // The entry is unused.
-    Texture            // A texture, whole.
-    TargetColor        // A color image of a target, resolved.
-    TargetDepth        // The depth image of a target.
-    TargetSamples      // The multisampled color image zero of a target, for its custom resolve.
-    Sampler            // A sampler.
-    Buffer             // A range of a buffer.
-    StorageTexture     // One level of a texture.
+    Free                      // The entry is unused.
+    Texture                   // A texture, whole.
+    TargetColor               // A color image of a target, resolved.
+    TargetDepth               // The depth image of a target.
+    TargetSamples             // The multisampled color image zero of a target, for its custom resolve.
+    Sampler                   // A sampler.
+    Buffer                    // A range of a buffer.
+    StorageTexture            // One level of a texture.
+    AccelerationStructure     // A top level acceleration structure.
 }
 
 // One entry of a bindless table. Resources are named by handle, and read when a shader runs: an
@@ -256,7 +278,7 @@ internal impl CpuSlots
 // on it unchanged: it draws the shaders of the Vulkan device, compiled with the same prelude, and
 // reads the same bindless tables.
 //
-// The device has no ray queries and no mesh shaders. It runs one queue: the three queue kinds
+// The device has ray queries and mesh shaders only when its options ask for them. It runs one queue: the three queue kinds
 // execute in submission order. [[Prism.IDevice.features]] says what it supports. Its timestamps
 // count `1000` nanoseconds per write, and its pipeline statistics read zero.
 #[Swag.ReflectPublic]
@@ -275,6 +297,7 @@ struct CpuDevice
         samplers:   CpuSlots!{CpuSampler}
         heaps:      CpuSlots!{CpuHeap}
         queryPools: CpuSlots!{CpuQueryPool}
+        structures: CpuSlots!{CpuStructure}
 
         // The bindless tables, by descriptor kind. Entry zero of the texture, sampler and buffer
         // tables is the null entry, which the null resources below stand behind.
@@ -297,6 +320,7 @@ struct CpuDevice
         shaderFeatures: String          // Device features in every shader key.
         threads:        bool = true     // Whether draws and dispatches share their work between the threads of the pool; the pixels are the same either way.
         prelude:        String          // Version line and prelude inserted in every stage.
+        checkShaders:   bool            // Whether the modules of the pipelines report what is undefined.
     }
 }
 
@@ -304,21 +328,29 @@ impl CpuDevice
 {
     // Creates a CPU device.
     //
-    // Fails when a creation of its null resources does. Without shaderc, the device runs from the
-    // shaders its cook tiers hold, and creating a pipeline whose shaders are in no tier fails.
+    // Fails when a creation of its null resources does. With `compileShaders` off, the device runs
+    // from the shaders its cook tiers hold, and creating a pipeline whose shaders are in no tier
+    // fails.
     func open(options: CpuDeviceOptions = {})->*CpuDevice fail
     {
         let result = Memory.new!{CpuDevice}()
         defer #fail CpuDevice.close(result)
-        result.heapSize = options.heapSize
+        result.heapSize      = options.heapSize
+        result.checkShaders  = options.checkShaders
+        result.caps.rayQuery = options.rayQuery
         try result.createCaches(options)
         try result.createDefaults()
         result.describe()
+        if options.meshShaders
+        {
+            result.describeMesh()
+        }
+
         return result
     }
 
-    // Creates a CPU device with the default options, as the tests of the repository open it.
-    func openTest()->*CpuDevice fail => try CpuDevice.open({})
+    // Creates a CPU device that checks its shaders, as the tests of the repository open it.
+    func openTest()->*CpuDevice fail => try CpuDevice.open({checkShaders: true})
 
     // Releases a device and every resource it owns.
     func close(device: *CpuDevice)
@@ -342,6 +374,21 @@ impl CpuDevice
     // Returns the bytes behind a fake device address, from the address to the end of its buffer, or
     // an empty slice when no buffer holds it.
     mtd resolveAddress(address: u64)->[..] u8
+    {
+        var first = 0_u64
+        let bytes = .addressedBuffer(address, ref first)
+        if bytes.count == 0
+        {
+            return []
+        }
+
+        let offset = address - first
+        return Swag.makeSlice(cast #unconst([*] u8, bytes.buffer) + offset, bytes.count - offset)
+    }
+
+    // Returns the bytes of the buffer that holds a fake device address, and writes its first address to `first`. The
+    // slice is empty when no buffer holds the address.
+    mtd addressedBuffer(address: u64, first: *u64)->[..] u8
     {
         var low  = 0_u64
         var high = .addresses.count
@@ -370,8 +417,8 @@ impl CpuDevice
             return []
         }
 
-        let offset = address - range.first
-        return Swag.makeSlice(buffer.data.storage() + offset, buffer.desc.size - offset)
+        deref first = range.first
+        return Swag.makeSlice(buffer.data.storage(), buffer.desc.size)
     }
 }
 
@@ -420,22 +467,27 @@ internal impl CpuDevice
     }
 
     // Derives the version line and the prelude of the stages from the features of the device,
-    // which are those of a Vulkan device with storage images and no ray queries.
+    // which are those of a Vulkan device with storage images, and with or without ray queries.
     mtd createPrelude() fail
     {
-        .prelude        = String.from("#version 450\n")
+        .prelude        = String.from(.caps.rayQuery ? "#version 460\n" : "#version 450\n")
         .prelude        += VulkanPrelude
         .prelude        += VulkanImagePrelude
-        .shaderFeatures = String.from("storageImages=true rayQuery=false")
+        .shaderFeatures = Format.toString("storageImages=true rayQuery=%", .caps.rayQuery)
+        if .caps.rayQuery
+        {
+            .prelude += VulkanRayQueryPrelude
+        }
     }
 
     // Creates the null resources behind index zero of the tables.
     mtd createDefaults() fail
     {
-        .tableSizes[cast(u32, DescriptorKind.Texture)]        = CpuTableEntries
-        .tableSizes[cast(u32, DescriptorKind.Sampler)]        = CpuSamplerEntries
-        .tableSizes[cast(u32, DescriptorKind.Buffer)]         = CpuTableEntries
-        .tableSizes[cast(u32, DescriptorKind.StorageTexture)] = CpuTableEntries
+        .tableSizes[cast(u32, DescriptorKind.Texture)]               = CpuTableEntries
+        .tableSizes[cast(u32, DescriptorKind.Sampler)]               = CpuSamplerEntries
+        .tableSizes[cast(u32, DescriptorKind.Buffer)]                = CpuTableEntries
+        .tableSizes[cast(u32, DescriptorKind.StorageTexture)]        = CpuTableEntries
+        .tableSizes[cast(u32, DescriptorKind.AccelerationStructure)] = .caps.rayQuery ? CpuStructureEntries : 0
         for table in DescriptorTableCount
         {
             .tables[table].add(CpuEntry{})
@@ -457,36 +509,37 @@ internal impl CpuDevice
         .identity = Format.toString("SoftGpu CPU contract %", SoftGpu.ContractVersion)
         with ref .caps
         {
-            .name                       = "SoftGpu CPU"
-            .identity                   = me.identity
-            .compute                    = true
-            .fragmentInt64Atomics       = true
-            .fragmentStores             = true
-            .primitiveIds               = true
-            .storageBuffers             = true
-            .maxStorageBufferBytes      = cast(u64, Swag.U32.Max)
-            .indirect                   = true
-            .indirectCount              = true
-            .timestamps                 = true
-            .calibratedTimestamps       = true
-            .pipelineStatistics         = true
-            .deviceAddress              = true
-            .maxPushConstantBytes       = MaxPushConstantBytes
-            .maxBindlessTextures        = CpuTableEntries
-            .maxBindlessSamplers        = CpuSamplerEntries
-            .maxBindlessBuffers         = CpuTableEntries
-            .maxBindlessStorageTextures = CpuTableEntries
-            .storageTextures            = true
-            .volumeTextures             = true
-            .arrayTextures              = true
-            .sampledDepth               = true
-            .sampledDepthSamples        = 1 | 4
-            .r16FloatBlend              = true
-            .rgba32FloatBlend           = true
-            .maxColorImages             = MaxColorImages
-            .bcTextures                 = true
-            .astcTextures               = true
-            .etc2Textures               = true
+            .name                              = "SoftGpu CPU"
+            .identity                          = me.identity
+            .compute                           = true
+            .fragmentInt64Atomics              = true
+            .fragmentStores                    = true
+            .primitiveIds                      = true
+            .storageBuffers                    = true
+            .maxStorageBufferBytes             = cast(u64, Swag.U32.Max)
+            .indirect                          = true
+            .indirectCount                     = true
+            .timestamps                        = true
+            .calibratedTimestamps              = true
+            .pipelineStatistics                = true
+            .deviceAddress                     = true
+            .maxPushConstantBytes              = MaxPushConstantBytes
+            .maxBindlessTextures               = CpuTableEntries
+            .maxBindlessSamplers               = CpuSamplerEntries
+            .maxBindlessBuffers                = CpuTableEntries
+            .maxBindlessStorageTextures        = CpuTableEntries
+            .storageTextures                   = true
+            .volumeTextures                    = true
+            .arrayTextures                     = true
+            .sampledDepth                      = true
+            .sampledDepthSamples               = 1 | 4
+            .r16FloatBlend                     = true
+            .rgba32FloatBlend                  = true
+            .maxColorImages                    = MaxColorImages
+            .bcTextures                        = true
+            .astcTextures                      = true
+            .etc2Textures                      = true
+            .maxBindlessAccelerationStructures = me.tableSizes[cast(u32, DescriptorKind.AccelerationStructure)]
         }
     }
 

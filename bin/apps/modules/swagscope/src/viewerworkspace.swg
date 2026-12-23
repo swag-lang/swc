@@ -1676,9 +1676,7 @@ impl ViewerWorkspace
         if .newTabButton != null
         {
             .newTabButton.enable(.scenes.count < MaxScenes)
-            let shortcut = .activeDocument().keyShortcutName(TabCommands.New)
-            .newTabButton.toolTip = shortcut.isEmpty() ? String.from(appStrings().tab_New) :
-                                    Format.toString("% (%)", appStrings().tab_New, shortcut)
+            .newTabButton.setToolTip(appStrings().tab_New, .activeDocument().keyShortcutName(TabCommands.New))
         }
 
         .tabs.layoutTabs()

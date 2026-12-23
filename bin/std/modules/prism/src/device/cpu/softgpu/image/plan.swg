@@ -92,6 +92,13 @@ func projectCube(direction, dx, dy: Math.Vector3)->CubeCoord
     return result
 }
 
+// Returns the layer that a coordinate selects among `count`: rounded to the nearest even, then clamped.
+#[Swag.Inline]
+func layerOf(coordinate: f32, count: u32)->u32
+{
+    return cast(u32, Math.clamp(cast(s32, Math.roundEven(coordinate)), 0, cast(s32, count) - 1))
+}
+
 // Decides the filtering of a sample: the coordinates and face, the level of detail and the
 // anisotropic taps.
 func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleRequest)->Plan
@@ -100,7 +107,7 @@ func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleR
         texture: texture,
         sampler: sampler,
         layer: 0,
-        cube: texture.dimension == .Cube,
+        cube: texture.dimension == .Cube or texture.dimension == .CubeArray,
         volume: texture.dimension == .Texture3D,
         reference: request.reference,
         offsetX: request.offset[0],
@@ -123,19 +130,23 @@ func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleR
     {
         let projected = projectCube(request.coord, request.dPdx, request.dPdy)
         probe.layer = projected.face
-        u           = projected.s
-        v           = projected.t
-        dudx        = projected.ds.x
-        dvdx        = projected.dt.x
-        dudy        = projected.ds.y
-        dvdy        = projected.dt.y
-        dwdx        = 0
-        dwdy        = 0
+        if texture.dimension == .CubeArray
+        {
+            probe.first = layerOf(request.layer, texture.layers / 6) * 6
+        }
+
+        u    = projected.s
+        v    = projected.t
+        dudx = projected.ds.x
+        dvdx = projected.dt.x
+        dudy = projected.ds.y
+        dvdy = projected.dt.y
+        dwdx = 0
+        dwdy = 0
     }
     else if texture.dimension == .Array2D
     {
-        let last = cast(s32, texture.layers) - 1
-        probe.layer = cast(u32, Math.clamp(cast(s32, Math.roundEven(request.layer)), 0, last))
+        probe.layer = layerOf(request.layer, texture.layers)
     }
 
     var base  = request.lod
@@ -181,12 +192,19 @@ func makePlan(texture: *const Texture, sampler: *const Sampler, request: SampleR
         rawLod += request.bias
     }
 
+    // A sampler that ends below the level that the request asks for gives that level.
+    var lod = Math.clamp(rawLod, sampler.minLod, sampler.maxLod)
+    if request.minLod > lod
+    {
+        lod = request.minLod
+    }
+
     return {
         probe: probe,
         u: u,
         v: v,
         w: request.coord.z,
-        lod: Math.clamp(rawLod, sampler.minLod, sampler.maxLod),
+        lod: lod,
         rawLod: rawLod,
         count: count,
         du: du,

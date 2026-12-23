@@ -1167,7 +1167,7 @@ internal func binaryCellText(line: *ListLine, column: Binary.Column)->String => 
     {
         if entry.title == Binary.texts().ui_MenuBack
         {
-            Swag.require(entry.detail == Input.formatKeyShortcut(.Alt, .Left), "the lens teaches the key of the context menu")
+            Swag.require(entry.shortcut == Input.formatKeyShortcut(.Alt, .Left), "the lens teaches the key of the context menu")
         }
 
         if entry.title != Binary.texts().ui_MenuCopyAll

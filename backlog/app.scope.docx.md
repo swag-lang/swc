@@ -117,8 +117,9 @@ lives in `app.scope.viewers.003`.
   skipped, so the WG3 names appear once with no omission notice. Preset shapes, lines, groups,
   connectors, up to eight charts, VML text boxes and rules are drawn, inline or anchored, with square
   and top-and-bottom wrapping (`docx/layout/`). Tight wrapping is drawn as a rectangle and floating
-  tables stay in the flow, with a notice. SmartArt, VML groups, WordArt and EMF and WMF previews keep
-  an omission notice.
+  tables stay in the flow, with a notice. SmartArt, VML groups and WordArt keep an omission
+  notice. EMF and WMF pictures and object previews are drawn (`docx/poi-pictures.docx`,
+  `metafile/metafiles.docx`).
   The 18F team charter’s final row in the “Our roles” table stores a 41.62 pt minimum height as
   the fractional twips `832.3828125`, which Scope read as no height at all and now reads as a
   55.47 px minimum. At 96 dpi that row measures 75 px in Writer.
@@ -131,7 +132,7 @@ lives in `app.scope.viewers.003`.
 - Next: Find what moves the autofit tables of the probes left (`docx/table-margins.docx` M11, the
   `docx/table-width-gaps.docx` table G13 and an explicit `w:tblInd` with a text-width `w:tblW`) and
   compare the team charter's last row with Writer's 75 px. Compare the WG4 cover with Writer. Add tight
-  wrapping, floating tables, documents with more than eight charts and EMF and WMF pictures.
+  wrapping, floating tables and documents with more than eight charts.
 - Done when: supported tables retain row/cell order, spans, widths, alignment and paint. Shared and
   outer edges follow border precedence. Supported inline and anchored drawings remain at their
   authored text locations, and unsupported structures have a visible local notice. Both report
@@ -262,8 +263,10 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.011 — Present the first page of a large DOCX before projecting the full body
 
-- Evidence: opening validates and loads the entire `word/document.xml` part, then projects
-  the document before the first page becomes available.
+- Evidence: styling and laying out a long body no longer hold the window, but its first screens still
+  wait for the opening worker to validate the entire `word/document.xml` part and project the whole
+  document: about a second for 20,000 paragraphs. Every box of the body then stays resident, several
+  hundred megabytes for that document.
 - Next: index body ranges and section dependencies with bounded package reads, then resolve the
   first readable page and its referenced assets on the opening worker.
 - Done when: later body content and unrelated images do not delay the first page. Section

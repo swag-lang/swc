@@ -94,7 +94,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     LensDynamicCommandStorage[0] = 'X'
 
     lens.open(">open")
-    Swag.require(lens.chosenEntry()!.id == LensDynamicCommandId)
+    Swag.require(lens.chosenEntry()!.commandId() == LensDynamicCommandId)
 
     let menu = lens.createCommandMenu()
     Swag.require(menu.items.count == 1 and menu.items[0]!.id == LensDynamicCommandId)
@@ -250,7 +250,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(lens.results.sections.count == 3)
     Swag.require(lens.results.sections[0]!.label == "In this file" and lens.results.sections[0]!.count == 5)
     Swag.require(lens.results.sections[1]!.label == "File" and lens.results.sections[1]!.entries.count == 2)
-    Swag.require(lens.results.sections[1]!.entries[1].detail == "Ctrl S")
+    Swag.require(lens.results.sections[1]!.entries[1].shortcut == "Ctrl S")
 
     lens.setQuery("center")
     Swag.require(lens.results.sections.count == 2)
@@ -312,7 +312,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 
     lens.setQuery("center")
     host.click(lensFooterActionPosition(lens))
-    Swag.require(lens.query() == ">center" and lens.chosenEntry()!.id == LensTheme)
+    Swag.require(lens.query() == ">center" and lens.chosenEntry()!.commandId() == LensTheme)
     Swag.require(host.app.keyboardFocusWnd == ref lens.input.wnd)
 }
 
@@ -346,7 +346,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     }
 
     lens.open(">save")
-    Swag.require(lens.chosenEntry()!.id == LensSave)
+    Swag.require(lens.chosenEntry()!.commandId() == LensSave)
     Swag.require(host.app.keyboardFocusWnd == ref lens.input.wnd)
     host.keyPress(.Return)
     Swag.require(not lens.isOpen())
@@ -916,13 +916,13 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(lens.results.sections[0]!.entries[0].disabled)
     Swag.require(lens.results.sections[0]!.entries[0].detail == strings().lens_UnclosedQuote)
 
-    // A handle alone, or a name no command has, stays a search.
+    // A handle alone is a search, which opens the help page of the one command it finds.
     lens.setQuery(">open")
-    Swag.require(not lens.results.sections[0]!.invocation)
+    Swag.require(lens.results.sections[0]!.page and lens.foundCommand)
 
     // The title of a command, typed whole, is a search for it, not a handle and arguments.
     lens.setQuery(">Open Document")
-    Swag.require(not lens.results.sections[0]!.invocation and lens.chosenEntry()!.id == "test.open")
+    Swag.require(lens.foundCommand and lens.results.sections[0]!.entries[0].commandId() == "test.open")
 
     // A handle followed by arguments is read as the stable name, which the line then spells.
     lens.setQuery(">open /tmp/a.txt --read-only")
@@ -949,7 +949,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     lensConsoleExamples(lens, ref host.root)
 
     lens.open(">open")
-    Swag.require(lens.chosenEntry()!.id == "test.open")
+    Swag.require(lens.foundCommand and lens.results.sections[0]!.entries[0].commandId() == "test.open")
     host.keyPress(.Tab)
     Swag.require(lens.query() == ">test.open ")
 
@@ -1000,13 +1000,13 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     lensCatalogSource(lens, ref zoom)
 
     // A search finds them under the label of their target, a declined one with its reason.
-    lens.open(">view zoom")
+    lens.open(">view")
     let section = unwrap lens.results.sections[0]
     Swag.require(section.label == "Model View" and section.invocation)
     Swag.require(section.entries[0].bindId == "test.view.zoom" and section.entries[0].catalogTarget == "view.1")
     lens.setQuery(">reset view")
     let reset = ref lens.results.sections[0]!.entries[0]
-    Swag.require(reset.disabled and reset.detail == "The zoom is already reset.")
+    Swag.require(lens.foundCommand and reset.declined and reset.disabled and reset.detail == "The zoom is already reset.")
 
     // Chosen without the arguments it needs, a command is written after `>` instead of run.
     lens.setQuery("zoom")

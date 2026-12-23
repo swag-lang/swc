@@ -13,7 +13,10 @@ struct Texts
     ui_TrackId:                    string = "TID %"
     ui_Overview:                   string = "Overview"
     ui_Elapsed:                    string = "Elapsed Time"
-    ui_NavigationHint:             string = "Hold % · wheel to zoom · drag to pan"
+    hint_Hold: string = "hold"     // What to do with Space before the wheel or a drag.
+    hint_Zoom: string = "wheel to zoom"     // What the wheel does while Space is held.
+    hint_Pan: string = "drag to pan"     // What a drag does while Space is held.
+    hint_Apply: string = "apply"     // What Enter does in a field.
     ui_TrackCount:                 string = "% tracks"
     ui_VisibleTracks:              string = "% of % tracks"
     ui_Tracks:                     string = "Tracks"
@@ -133,7 +136,7 @@ struct Texts
     desc_PreviousSlice:            string = "Inspect the earlier event on this track at the current zoom."
     cmd_NextSlice:                 string = "Next Event on Track"
     desc_NextSlice:                string = "Inspect the following event on this track at the current zoom."
-    args_OccurrencePredicates:     string = "Press Enter to apply. For example, --min-duration-us=500 --argument-key=asset --argument-value=wood. Use --max-duration-us to set an upper bound."
+    args_OccurrencePredicates:     string = "For example, --min-duration-us=500 --argument-key=asset --argument-value=wood. Use --max-duration-us to set an upper bound."
     args_OccurrenceFilters:        string = "[--selected-tracks=true/false] [--measured-range=true/false] [--min-duration-us <microseconds>] [--max-duration-us <microseconds>] [--argument-key <exact key>] [--argument-value <substring>] [--replace-predicates=true/false]"
     args_OccurrenceSort:           string = "--column <0 event, 1 track, 2 start, 3 duration> [--descending=true/false]"
     err_OccurrenceSort:            string = "The sort column must be between 0 and 3."
@@ -164,7 +167,7 @@ struct Texts
     args_SelectTrack:              string = "--track <zero-based visible track index in the trace>"
     ui_OverBudget:                 string = "Over budget only"
     ui_BudgetUnit:                 string = "Budget (ms)"
-    ui_FrameBudget:                string = "Enter a frame budget in milliseconds and press Enter."
+    ui_FrameBudget:                string = "Enter a frame budget in milliseconds."
     ui_BudgetCount:                string = "% / % periods over budget"
     ui_FrameNumber:                string = "Frame"
     ui_FrameStart:                 string = "Start"

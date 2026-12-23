@@ -1,5 +1,5 @@
 //! Format: MPEG-4 AAC in an Audio Data Transport Stream.
-//! Supported: Native `.aac` files: ADTS frames of Low Complexity audio, with or without the frame checksum, indexed by walking their headers. ID3 tags and damaged bytes between frames are skipped.
+//! Supported: Native `.aac` files: ADTS frames of Low Complexity and HE-AAC audio, with or without the frame checksum, indexed by walking their headers. ID3 tags and damaged bytes between frames are skipped.
 //! Not supported: Audio Data Interchange Format, profiles other than Low Complexity, and writing ADTS.
 //! Role: This file owns ADTS traversal, the decoder configuration it implies, and the streamed packet sound it builds.
 //

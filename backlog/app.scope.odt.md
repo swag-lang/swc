@@ -18,15 +18,20 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
   declared styles and whole-document reading and printing preserve the proper order.
 - Related: app.scope.viewers.002, app.scope.viewers.009
 
-### app.scope.odt.003 — Preserve complex Writer tables and drawing anchors
+### app.scope.odt.003 — Preserve drawing anchors and the last Writer table details
 
 - Evidence: Scope preserves repeated cells and rows, basic cell styles, declared table widths,
   column widths and relative column shares (`style:column-width`, `style:rel-column-width`, which
   Writer prefers when both exist), minimum and fixed row heights, repeated table-header rows as a
-  `thead` group, column wrappers and horizontal offsets. It keeps bounded horizontal and vertical
-  merges and omits covered cells from the reading flow, and it projects paragraph-anchored text
+  `thead` group, column wrappers and horizontal offsets. It keeps merges, vertical alignment, shared and
+  separate borders, turned text, nested tables, row and table backgrounds, default cell styles and
+  right-to-left tables (`odt/tables/complex.odt`), and it projects paragraph-anchored text
   boxes and pictures as floated or centered blocks. A generated table and frame comparison with
   LibreOffice 24.2 matches those cases.
+  In tables, dash-dot and fine-dashed lines become plain dashes, groove and ridge lines a solid one, and
+  lines of unequal widths an even double one. The row height that turned text needs is estimated, a
+  background picture only raises the simplified notice, and a repeated row whose cell also covers the
+  next one loses that merge.
   Paragraph-anchored frames with `style:wrap="run-through"` cover their text at the
   authored `svg:x` and `svg:y`, ahead of the paragraph. A run-through frame anchored to a
   character or the page covers its text at the authored offsets (`odt/frame-offsets.odt`): a
@@ -56,8 +61,8 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
   [Base guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_base_version_72-mode_d_emploi.odt).
 - Next: honor the other anchors and offset references of frames.
   Project the remaining MathML elements of the Math guide and size fences
-  to their rows. Render page 18 of the Base guide to confirm the A6 and A7 cells. Cover
-  repeat-and-merge combinations that exceed 64 slots.
+  to their rows. Render page 18 of the Base guide to confirm the A6 and A7 cells. Draw
+  the background pictures of tables, rows and cells.
 - Done when: cell geometry and drawing bounds follow the
   source, nested content stays in reading order and unsupported objects receive an explicit local
   marker. The Base guide's A6 label stays legible on its black highlight and adjacent blank
@@ -102,8 +107,9 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
 
 ### app.scope.odt.006 — Present the first page of a large ODT before projecting the full body
 
-- Evidence: the loader validates and reads all of `content.xml`, scans it for automatic styles,
-  then builds the document before the viewer can display it.
+- Evidence: styling and laying out a long body no longer hold the window, but its first screens still
+  wait for the loader to validate and read all of `content.xml`, scan it for automatic styles and
+  build the whole document.
 - Next: resolve automatic styles independently of body projection and build the selected page
   and its referenced assets from a bounded source.
 - Done when: later body content and unrelated images do not delay first content, and navigation,

@@ -1,0 +1,505 @@
+//! Format: Track entries of Matroska files.
+//! Supported: The properties every track has, header stripping, and the sound of AAC-LC, HE-AAC, AC-3, independent E-AC-3, DTS Core, FLAC, MPEG Layer II and III, Vorbis, and Opus tracks, with codec delay, discard padding, and silence in gaps.
+//! Not supported: Compressed or encrypted sound, and dependent E-AC-3 substreams.
+//! Role: This file maps a Matroska track to a sound, and turns its blocks into a packet index. The video module extends the track with pictures and subtitles, so the type is public and left out of the documentation.
+//
+#global namespace Matroska
+#global public
+
+using Core, Core.Errors
+
+#[Swag.NoDoc]
+const AudioTrackType = 2_u64
+
+private const AacCodecId     = "A_AAC"
+private const Ac3CodecId     = "A_AC3"
+private const Eac3CodecId    = "A_EAC3"
+private const DtsCodecId     = "A_DTS"
+private const FlacCodecId    = "A_FLAC"
+private const Mp3CodecId     = "A_MPEG/L3"
+private const Mp2CodecId     = "A_MPEG/L2"
+private const VorbisCodecId  = "A_VORBIS"
+private const OpusCodecId    = "A_OPUS"
+private const WavPackCodecId = "A_WAVPACK4"
+
+// Compression algorithm zero of the container.
+private const ZlibAlgorithm = 0_u64
+
+// The one compression a stored frame can carry that this reader undoes, clause 12.3 of the
+// Matroska specification: the bytes every frame began with, taken off and stated once.
+private const HeaderStrippingAlgorithm = 3_u64
+
+// An Opus decoder produces 48 kHz whatever rate the track states it was encoded from.
+private const OpusOutputRate = 48_000.0
+
+// A sound block that starts this much later than the sound before it ends leaves a gap, filled
+// with silence so later sound stays on its timestamps. Smaller differences are timestamp rounding.
+private const AudioGapNanoseconds = 100_000_000.0
+
+// The same limit once the container has asked for samples to be left out: the time they took stays
+// in the timestamps of the sound after them.
+private const TrimmedGapNanoseconds = 2_000_000.0
+
+// The longest silence one gap packet stands for, so a long gap never needs one large buffer.
+private const AudioGapPacketFrames = 4096_u64
+
+// What the container states about a track, and the packets of a sound track indexed so far.
+#[Swag.NoDoc]
+struct Track
+{
+    public
+    {
+        number:          u64
+        kind:            u64
+        uid:             u64     // Identity the track keeps when it is copied into another file.
+        name:            String
+        language:        String
+        codecId:         String
+        codecPrivate:    Array!{u8}
+        defaultDuration: u64
+        codecDelay:      u64
+        seekPreRoll:     u64
+        isEnabled:       bool = true
+        isDefault:       bool = true
+        isForced:        bool
+        hasEncodings:    bool           // The track states an encoding this reader does not undo.
+        isZlib:          bool           // It is the compression of every frame, which pictures and subtitles undo.
+        headerStrip:     Array!{u8}     // Bytes a writer took off the front of every frame.
+
+        sampleRate:      f64 = 8_000
+        channels:        u32 = 1
+        bitsPerSample:   u32
+        audioPackets:    Array!{SoundPacket}
+        durationProbe:   PacketDurationProbe     // Measures audio packets once the first arrives.
+        hasProbe:        bool
+        audioFrameCount: u64
+        hasOmittedSound: bool     // Whether samples were left out since the last filled gap.
+        audioStart:      s64
+        hasAudioStart:   bool
+    }
+}
+
+#[Swag.NoDoc]
+impl Track
+{
+    // Reads a whole track entry, for a reader interested in nothing but sound.
+    mtd read(cursor: *Cursor, entry: Element) fail
+    {
+        try cursor.seek(entry.data)
+        while cursor.position < entry.end
+        {
+            let element = try cursor.readElement(entry.end)
+            try .readField(cursor, element)
+            try cursor.seek(element.end)
+        }
+
+        try .closeEntry()
+    }
+
+    // Reads one element of the track entry, and ignores those that do not describe a track or its sound.
+    mtd readField(cursor: *Cursor, element: Element) fail
+    {
+        switch element.id
+        {
+        case TrackNumberId:              .number = try cursor.readUnsigned(element)
+        case TrackTypeId:                .kind = try cursor.readUnsigned(element)
+        case TrackUidId:                 .uid = try cursor.readUnsigned(element)
+        case FlagEnabledId:              .isEnabled = (try cursor.readUnsigned(element)) != 0
+        case FlagDefaultId:              .isDefault = (try cursor.readUnsigned(element)) != 0
+        case FlagForcedId:               .isForced = (try cursor.readUnsigned(element)) != 0
+        case DefaultDurationId:          .defaultDuration = try cursor.readUnsigned(element)
+        case NameId:                     .name = try cursor.readString(element)
+        case LanguageId, LanguageIetfId: .language = try cursor.readString(element)
+        case CodecIdId:                  .codecId = try cursor.readString(element)
+        case CodecPrivateId:             .codecPrivate = try cursor.readBytes(element)
+        case CodecDelayId:               .codecDelay = try cursor.readUnsigned(element)
+        case SeekPreRollId:              .seekPreRoll = try cursor.readUnsigned(element)
+        case ContentEncodingsId:         try .readContentEncodings(cursor, element)
+        case AudioId:                    try .readAudio(cursor, element)
+        }
+    }
+
+    // Checks and completes the track once its entry is read.
+    mtd closeEntry() fail
+    {
+        if not .number
+        {
+            fail InvalidFormatError{"Matroska track has no positive track number"}
+        }
+
+        if .codecId.isEmpty()
+        {
+            fail InvalidFormatError{"Matroska track has no codec identifier"}
+        }
+
+        // Packets are timed with the coded channels of HE-AAC, which writers describe or not.
+        if .soundEncoding() == .AacLc
+        {
+            var unread: ByteSource
+            let format = catch Audio.aacFormat(.codecPrivate.toSlice(), ref unread, []) orelse {}
+            if format.coreSampleRate
+            {
+                .sampleRate = format.coreSampleRate
+                .channels   = format.coreChannels
+            }
+        }
+    }
+
+    // Reads what was done to the frames of a track before they were stored.
+    //
+    // The one thing done to them that this reader undoes is header stripping: a writer that knows
+    // every frame of a track begins with the same bytes stores them once and takes them off, which
+    // is what mkvmerge does by default to several codecs. Anything else — a compressed or an
+    // encrypted track — is recorded as an encoding this reader cannot undo, and the track is not
+    // offered rather than offered wrong. Pictures and subtitles are the exception: writers compress
+    // them with zlib. Pictures are restored when they are decoded, and subtitles, whose packets are
+    // few, when the index reads them.
+    private mtd readContentEncodings(cursor: *Cursor, encodings: Element) fail
+    {
+        var count = 0_u32
+        while not cursor.atEnd(encodings.end)
+        {
+            let element = try cursor.readElement(encodings.end)
+            if element.id == ContentEncodingId
+            {
+                count += 1
+                if count > 1 or not try .readContentEncoding(cursor, element)
+                {
+                    .hasEncodings = true
+                    .isZlib       = .isZlib and count == 1
+                }
+            }
+
+            try cursor.seek(element.end)
+        }
+
+        if not count
+        {
+            .hasEncodings = true
+        }
+    }
+
+    // Reads one encoding and answers whether it is one this reader undoes.
+    private mtd readContentEncoding(cursor: *Cursor, encoding: Element)->bool fail
+    {
+        var encodingScope = 1_u64
+        var kind          = 0_u64
+        var algorithm     = Swag.U64.Max
+        var stripped: Array!{u8}
+        while not cursor.atEnd(encoding.end)
+        {
+            let element = try cursor.readElement(encoding.end)
+            switch element.id
+            {
+            case ContentEncodingScopeId:
+                encodingScope = try cursor.readUnsigned(element)
+
+            case ContentEncodingTypeId:
+                kind = try cursor.readUnsigned(element)
+
+            case ContentCompressionId:
+
+                // A compression that names no algorithm is zlib.
+                algorithm = ZlibAlgorithm
+                while not cursor.atEnd(element.end)
+                {
+                    let field = try cursor.readElement(element.end)
+                    switch field.id
+                    {
+                    case ContentCompAlgoId:     algorithm = try cursor.readUnsigned(field)
+                    case ContentCompSettingsId: stripped = try cursor.readBytes(field)
+                    }
+
+                    try cursor.seek(field.end)
+                }
+            }
+
+            try cursor.seek(element.end)
+        }
+
+        // Scope one is the frames themselves; the other scopes describe what was done to the
+        // private data or to a later encoding, and neither is a thing this reader undoes.
+        if encodingScope != 1 or kind != 0 or algorithm != HeaderStrippingAlgorithm
+        {
+            .isZlib = encodingScope == 1 and kind == 0 and algorithm == ZlibAlgorithm
+            return false
+        }
+
+        .headerStrip = #move stripped
+        return true
+    }
+
+    private mtd readAudio(cursor: *Cursor, audio: Element) fail
+    {
+        try cursor.seek(audio.data)
+        while cursor.position < audio.end
+        {
+            let element = try cursor.readElement(audio.end)
+            switch element.id
+            {
+            case SamplingFrequencyId, OutputSamplingFreqId:
+                .sampleRate = try cursor.readFloat(element)
+
+            case ChannelsId:
+                let channels = try cursor.readUnsigned(element)
+                if channels > Swag.U32.Max
+                {
+                    fail InvalidFormatError{"Matroska audio channel count exceeds the supported range"}
+                }
+
+                .channels = cast(u32, channels)
+
+            case BitDepthId:
+                let bits = try cursor.readUnsigned(element)
+                if bits > Swag.U32.Max
+                {
+                    fail InvalidFormatError{"Matroska audio bit depth exceeds the supported range"}
+                }
+
+                .bitsPerSample = cast(u32, bits)
+            }
+
+            try cursor.seek(element.end)
+        }
+    }
+
+    mtd const soundEncoding()->SoundFileEncoding
+    {
+        if .codecId == AacCodecId
+        {
+            return .AacLc
+        }
+
+        if .codecId == Ac3CodecId
+        {
+            return .Ac3
+        }
+
+        if .codecId == Eac3CodecId
+        {
+            return .Eac3
+        }
+
+        if .codecId == DtsCodecId
+        {
+            return .Dts
+        }
+
+        if .codecId == FlacCodecId
+        {
+            return .Flac
+        }
+
+        if .codecId == Mp3CodecId
+        {
+            return .Mp3
+        }
+
+        if .codecId == Mp2CodecId
+        {
+            return .Mp2
+        }
+
+        if .codecId == VorbisCodecId
+        {
+            return .Vorbis
+        }
+
+        if .codecId == OpusCodecId
+        {
+            return .Opus
+        }
+
+        if .codecId == WavPackCodecId
+        {
+            return .WavPack
+        }
+
+        return .Unknown
+    }
+
+    // The rate the decoded samples come out at, which for Opus is not the one the track states.
+    mtd const decodedSampleRate()->f64 => .soundEncoding() == .Opus ? OpusOutputRate : .sampleRate
+
+    mtd const isPlayableAudio()->bool
+    {
+        let encoding = .soundEncoding()
+        if not .isEnabled or .hasEncodings or .kind != AudioTrackType or encoding == .Unknown
+        {
+            return false
+        }
+
+        if .sampleRate <= 0 or .sampleRate > cast(f64, Swag.U32.Max) or not .channels or .channels > 8
+        {
+            return false
+        }
+
+        return not Audio.packetEncodingNeedsConfig(encoding) or not .codecPrivate.isEmpty()
+    }
+
+    private mtd const leadingTrimFrames()->u64 fail
+    {
+        if not .codecDelay
+        {
+            return 0
+        }
+
+        let frames = cast(f64, .codecDelay) * .decodedSampleRate() / 1_000_000_000.0
+        if frames > cast(f64, Swag.U32.Max)
+        {
+            fail UnsupportedFormatError{"Matroska audio codec delay exceeds the supported range"}
+        }
+
+        return cast(u64, Math.round(frames))
+    }
+
+    // Adds the packets of one block to the sound. `declared` is the time the container gives the block, in
+    // nanoseconds, and `laceSizes` cuts it from `payload` on into packets.
+    mtd addSoundBlock(bytes: [..] const u8, payload: u64, laceSizes: [..] const u64, declared, discardPadding: s64) fail
+    {
+        // The timestamp is the one of the first sample of the block, before any is left out.
+        let timestamp = declared - Math.min(discardPadding, 0)
+        .hasOmittedSound = .hasOmittedSound or discardPadding < 0
+        if not .hasAudioStart
+        {
+            .audioStart    = timestamp
+            .hasAudioStart = true
+        }
+        else
+        {
+            try .fillAudioGap(timestamp)
+        }
+
+        if not .hasProbe
+        {
+            try .durationProbe.initialize(.soundEncoding(), .codecPrivate.toSlice())
+            .hasProbe = true
+        }
+
+        let firstPacket = .audioPackets.count
+        var offset      = payload
+        for size in laceSizes
+        {
+            if size > Swag.U32.Max
+            {
+                fail InvalidFormatError{"Matroska audio packet exceeds the supported size"}
+            }
+
+            let frameCount = try .packetFrames(bytes, offset, size)
+            .audioPackets.add(SoundPacket{offset, cast(u32, size), frameCount})
+            if .audioFrameCount > Swag.U64.Max - frameCount
+            {
+                fail OverflowError{"Matroska audio packet table is too large"}
+            }
+
+            .audioFrameCount += frameCount
+            offset += size
+        }
+
+        .applyDiscardPadding(firstPacket, discardPadding)
+    }
+
+    private mtd packetFrames(bytes: [..] const u8, offset, size: u64)->u32 fail
+    {
+        if offset > bytes.count or size > bytes.count - offset
+        {
+            fail InvalidFormatError{"Matroska audio packet is truncated"}
+        }
+
+        return try .durationProbe.frames(bytes[offset until offset + size])
+    }
+
+    // Adds the silence between the end of the sound indexed so far and a block starting at
+    // `timestamp`, when the two are further apart than rounding explains.
+    //
+    // Sound packets play back to back, so without it every gap in a track shifts the sound after
+    // it earlier on the timeline, and a track with regular gaps ends long before the picture.
+    private mtd fillAudioGap(timestamp: s64) fail
+    {
+        let rate = .decodedSampleRate()
+        let end  = cast(f64, .audioStart) + cast(f64, .audioFrameCount) * 1_000_000_000.0 / rate
+        let gap  = cast(f64, timestamp) - end
+        if gap <= (.hasOmittedSound ? TrimmedGapNanoseconds : AudioGapNanoseconds)
+        {
+            return
+        }
+
+        .hasOmittedSound = false
+        var frames = cast(u64, Math.round(gap * rate / 1_000_000_000.0))
+        if .audioFrameCount > Swag.U64.Max - frames
+        {
+            fail OverflowError{"Matroska audio packet table is too large"}
+        }
+
+        .audioFrameCount += frames
+        while frames
+        {
+            let part = Math.min(frames, AudioGapPacketFrames)
+            .audioPackets.add(SoundPacket{0, 0, cast(u32, part)})
+            frames -= part
+        }
+    }
+
+    // Leaves out the samples a block declares as padding: at the end of the block for a positive
+    // duration, and at its beginning for a negative one. A duration longer than one packet goes on
+    // into the next ones of the block, which starts at packet `first`.
+    private mtd applyDiscardPadding(first: u64, nanoseconds: s64)
+    {
+        let count  = .audioPackets.count - first
+        let stated = Math.abs(cast(f64, nanoseconds)) * .decodedSampleRate() / 1_000_000_000.0
+        var frames = cast(u64, Math.min(Math.round(stated), cast(f64, Swag.U32.Max)))
+        for step in count
+        {
+            let packet = ref .audioPackets[first + (nanoseconds < 0 ? step : count - 1 - step)]
+            let part   = cast(u32, Math.min(frames, cast(u64, packet.sampleFrameCount)))
+            if nanoseconds < 0
+            {
+                packet.omittedBefore = part
+            }
+            else
+            {
+                packet.omittedAfter = part
+            }
+
+            packet.sampleFrameCount -= part
+            .audioFrameCount        -= part
+            frames -= part
+            .hasOmittedSound        = .hasOmittedSound or part != 0
+        }
+    }
+
+    // Opens the sound indexed so far. `origin` is the segment time the timeline of the sound starts at;
+    // sound from before it is not heard.
+    mtd const openSound(path: string, bytes: [..] const u8, origin: s64)->SoundFile fail
+    {
+        var timelineStart = cast(f64, .audioStart - origin) / 1_000_000_000.0
+        var leadingTrim   = 0_u64
+        if timelineStart <= 0
+        {
+            // The codec delay comes on top of the time before the first picture. A block that states
+            // a time before the segment can already count it.
+            const Second = 1_000_000_000.0
+            let rate      = .decodedSampleRate()
+            let isEarly   = .audioStart < 0
+            let beforeAll = isEarly ? Math.ceil(cast(f64, -.audioStart) * rate / Second) : 0.0
+            let skipped   = Math.ceil(cast(f64, origin - Math.max(.audioStart, 0)) * rate / Second)
+            let unheard   = Math.max(cast(f64, try .leadingTrimFrames()), beforeAll) + skipped
+            if unheard > cast(f64, Swag.U32.Max)
+            {
+                fail UnsupportedFormatError{"Matroska audio lead-in exceeds the supported trim range"}
+            }
+
+            // A track that ends before the first picture keeps its place in the list, and is silent.
+            leadingTrim   = Math.min(cast(u64, Math.max(unheard, 0)), Math.max(.audioFrameCount, 1) - 1)
+            timelineStart = isEarly ? Math.max(timelineStart + cast(f64, leadingTrim) / rate, 0) : 0
+        }
+
+        // AAC states its channel configuration in the decoder setup, and FLAC in its stream
+        // information; Dolby and DTS hide it in the first packet.
+        let encoding = .soundEncoding()
+        let first    = .audioPackets[0]
+        let header   = bytes[first.sourceOffset until first.sourceOffset + Math.min(first.byteSize, ElementaryFrameHeaderBytes)]
+        let options  = PacketStreamOptions{leadingTrimFrames: leadingTrim, speakerMask: packetSpeakerMask(encoding, header), timelineStartSeconds: timelineStart, displayName: .name.toString(), language: .language.toString()}
+        return try SoundFile.openPacketStream(path, encoding, cast(u32, Math.round(.decodedSampleRate())), .channels, .audioFrameCount, .audioPackets.toSlice(), .codecPrivate.toSlice(), options)
+    }
+}

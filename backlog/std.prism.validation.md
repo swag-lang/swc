@@ -199,18 +199,6 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   reference, and Swag Scope can switch any view between real-time and path-traced rendering.
 - Related: std.prism.validation.001, std.prism.gi.001, std.prism.gi.004
 
-### std.prism.validation.003 — Cook the CPU-device shaders so a golden needs no shaderc
-
-- Evidence: `Prism.CpuDevice` compiles GLSL to SPIR-V through `Vulkan.Shader.Compiler`, which loads
-  `libshaderc.so.1` or `shaderc_shared.dll`. A host without it cannot run any CPU golden or
-  CPU-device functional test, and the test runner does not probe for it.
-- Next: read baked SPIR-V from the existing `bakedShaders` tier (`SWAG_PRISM_SHADERS`) for the
-  permutations the goldens draw, check the baked set into the test tree or generate it in a stage
-  before the golden pass, and tag every test that still needs the compiler `needs.shaderc`
-  (repo.tooling.015).
-- Done when: the Prism golden pass passes on a host with neither shaderc nor the Vulkan SDK.
-- Related: std.prism.008, repo.tooling.015
-
 ### std.prism.validation.004 — Fit the Prism CPU goldens to the repository golden layout
 
 - Evidence: `pixel`, `gui` and the applications name goldens `topic.variant.png` or `.txt` in one
@@ -326,3 +314,25 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   tests after it do not run. Every other functional test of the module passes when it is left out.
 - Next: find which path of the test is refused, and whether the test or `Core.Path` is wrong.
 - Done when: the test passes on Linux and the whole suite runs.
+
+### std.prism.validation.012 — Give the same goldens on Windows and Linux
+
+- Evidence: on e8b4a700fc, the Windows build of the Prism tests, run under Wine on Linux, passes 30 of the 34 golden
+  files. `cpu/materials/msaa4`, `cpu/temporal/upscale-30` and `cpu/lights/sky-noon` each differ by one pixel of
+  one level. `graph/lod.clusters` draws 5 clusters and 935 triangles at distance 0.12, against 4 and 741.
+- Evidence: `viewer.font.glyph.paper` of Swagscope differs by one pixel too, and keeps a second image for Windows.
+- Analysis: nothing in these paths is known to depend on the system. A lead not tested yet: outside of
+  `#[Swag.StrictFloat]`, `swc` may join a product and a sum in one build and not in the other.
+- Next: build the simplification of `graph.lod.swg` with strict floats on both systems and compare the numbers.
+- Done when: the Windows build passes the shared goldens and `viewer.font.glyph.paper.windows.png` is gone.
+
+### std.prism.validation.013 — Make Windows and Linux agree on the last four CPU goldens
+
+- Evidence: 77adeab167 removed the Windows references of the CPU goldens. On 2026-12-23, four cases still
+  gave, byte for byte, the Windows reference that was removed: `graph/lod.clusters`,
+  `cpu/materials/msaa4`, `cpu/temporal/upscale-30` and `cpu/lights/sky-noon`. They have it again.
+- Evidence: the images differ by one level on one pixel. `graph/lod.clusters` compiles no shader and draws
+  5 clusters where Linux draws 4 at distance 0.12, so the cause is not only in the shader compiler.
+- Next: compare the clusters that `lodHierarchy` builds on each host, and find the first operation whose
+  bits differ.
+- Done when: the four cases share one reference and `windowsGoldenName` is gone.

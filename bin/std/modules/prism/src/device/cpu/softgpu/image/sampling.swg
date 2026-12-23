@@ -14,22 +14,23 @@ enum LodMode
 // One sampling operation: where to read a texture and how to choose the mip level.
 //
 // The coordinate is `(coord.x, coord.y)` for a 2D image or array, `coord` for a 3D texture, and a
-// direction `coord` for a cube. Coordinates and derivatives are normalized: the texture size is
+// direction `coord` for a cube or an array of cubes. Coordinates and derivatives are normalized: the texture size is
 // applied by the sampler. Unused fields stay zero.
 struct SampleRequest
 {
     public
     {
-        coord:     Math.Vector3            // Normalized coordinates, or the direction for a cube.
-        layer:     f32                     // Layer of an array texture, rounded to nearest even and clamped.
-        lodMode:   LodMode = .Implicit     // How the level of detail is chosen.
-        lod:       f32                     // Level of detail of the `Explicit` mode.
-        bias:      f32                     // Level of detail bias of the `Implicit` mode.
-        dPdx:      Math.Vector3            // Derivative of `coord` along screen x, for `Implicit` and `Gradient`.
-        dPdy:      Math.Vector3            // Derivative of `coord` along screen y, for `Implicit` and `Gradient`.
-        reference: f32                     // Depth reference of a comparing sampler.
-        offset:    [3] s32                 // Constant texel offset added to every tap; not for a cube.
-        component: u32                     // Channel `gather` returns, from zero to three.
+        coord:     Math.Vector3                  // Normalized coordinates, or the direction for a cube.
+        layer:     f32                           // Layer of an array texture, or cube of a cube array, rounded to nearest even and clamped.
+        lodMode:   LodMode = .Implicit           // How the level of detail is chosen.
+        lod:       f32                           // Level of detail of the `Explicit` mode.
+        bias:      f32                           // Level of detail bias of the `Implicit` mode.
+        minLod:    f32     = Swag.F32.NegInf     // Smallest level of detail that the operation uses, besides the one of the sampler.
+        dPdx:      Math.Vector3                  // Derivative of `coord` along screen x, for `Implicit` and `Gradient`.
+        dPdy:      Math.Vector3                  // Derivative of `coord` along screen y, for `Implicit` and `Gradient`.
+        reference: f32                           // Depth reference of a comparing sampler.
+        offset:    [3] s32                       // Constant texel offset added to every tap; not for a cube.
+        component: u32                           // Channel `gather` returns, from zero to three.
     }
 }
 
@@ -127,7 +128,7 @@ namespace Sampling
 
     // Returns the size of a level as width, height and depth or layer count, with the fourth value zero.
     //
-    // A 3D texture gives its slices in the third value, an array its layers, and a plain image or
+    // A 3D texture gives its slices in the third value, an array its layers or cubes, and a plain image or
     // a cube one. A level that does not exist gives all zeros.
     func size(texture: *const Texture, level: u32)->[4] u32
     {
@@ -144,6 +145,10 @@ namespace Sampling
         else if texture.dimension == .Array2D
         {
             third = texture.layers
+        }
+        else if texture.dimension == .CubeArray
+        {
+            third = texture.layers / 6
         }
 
         return [texture.levelWidth(level), texture.levelHeight(level), third, 0]

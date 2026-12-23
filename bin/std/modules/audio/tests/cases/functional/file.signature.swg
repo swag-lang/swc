@@ -19,7 +19,10 @@ using Core
         {name: "dts-stereo-44100.dts",          format: ".dts"},
         {name: "vorbis-mono-48000.ogg",         format: ".ogg"},
         {name: "opus-stereo-48000.opus",        format: ".ogg"},
-        {name: "flac-stereo-44100.oga",         format: ".ogg"}]
+        {name: "flac-stereo-44100.oga",         format: ".ogg"},
+        {name: "flac-stereo-44100.mka",         format: ".mka"},
+        {name: "wavpack-mono8-22050.wv",        format: ".wv"},
+        {name: "ape-high-mono-48000.ape",       format: ".ape"}]
 
     for fixture in Sounds
     {

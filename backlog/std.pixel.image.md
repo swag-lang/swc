@@ -270,14 +270,6 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.066 — Read the remaining old-style JPEG TIFF pages
-
-- Evidence: the TIFF decoder rejects old-style JPEG pages with separate planes or several complete
-  streams.
-- Next: find a redistributable page of each kind, then decode every stream into its own area.
-- Done when: both pages match libtiff.
-- Related: std.pixel.image.044
-
 ### std.pixel.image.068 — Preserve Photoshop layer masks and blend state
 
 - Evidence: `Psd.Decoder` exposes every raster layer with its own transparency, and skips the mask
@@ -294,18 +286,6 @@ ships; history lives in Git, not here.
   state, a tagged CMYK preview matches the reference conversion within tolerance, and
   unsupported effects remain visible as unsupported descriptors.
 - Related: std.pixel.image.019
-
-### std.pixel.image.071 — Develop Fujifilm X-Trans RAF sensor data
-
-- Evidence: the native developed RAF preview reads Bayer data for supported cameras.
-  A 6×6 X-Trans CFA is outside that reconstruction. LibRaw separates camera discovery,
-  unpacking and preview development across its supported RAW models.
-  [LibRaw](https://github.com/LibRaw/LibRaw/blob/master/README.md)
-- Next: identify the CFA and sensor layout for one redistributable X-Trans RAF, expose
-  the original mosaic and its calibration, then produce a bounded developed preview.
-- Done when: the supported fixture's original dimensions, pattern and samples match LibRaw,
-  the preview reports its derivation, and embedded previews remain independently selectable.
-- Related: std.pixel.image.039, app.scope.image.017
 
 ### std.pixel.image.072 — Shape SVG text on a referenced path
 

@@ -12,8 +12,8 @@ struct Texts
     ui_TipPlay:            string = "Play"                           // Tooltip of the transport button while stopped or paused.
     ui_TipPause:           string = "Pause"                          // Tooltip of the transport button while playing.
     ui_TipStop:            string = "Stop"                           // Tooltip of the stop button.
-    ui_TipBackward:        string = "Back 10 Seconds (Left)"         // Tooltip of the backward seek button.
-    ui_TipForward:         string = "Forward 10 Seconds (Right)"     // Tooltip of the forward seek button.
+    ui_TipBackward:        string = "Back 10 Seconds"         // Tooltip of the backward seek button.
+    ui_TipForward:         string = "Forward 10 Seconds"     // Tooltip of the forward seek button.
     ui_TipSeek:            string = "Seek"                           // Tooltip of the playback timeline.
     cmd_VolumeUp:          string = "Increase Volume"                // Raises volume by one step.
     cmd_VolumeDown:        string = "Decrease Volume"                // Lowers volume by one step.

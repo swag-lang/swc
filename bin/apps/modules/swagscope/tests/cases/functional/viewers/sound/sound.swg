@@ -1180,7 +1180,7 @@ func soundInformation(bytes: [..] const u8)->String
     var hasGoToTime = false
     for ref entry in lensResults.sections[0]!.entries where entry.title == Sound.texts().cmd_GoToTime
     {
-        Swag.require(entry.detail == Input.formatKeyShortcut(.Control, .G) and not entry.disabled)
+        Swag.require(entry.shortcut == Input.formatKeyShortcut(.Control, .G) and not entry.disabled)
         hasGoToTime = true
     }
 

@@ -60,6 +60,12 @@ struct HtmlLayout
     // nearest positioned ancestor, and that ancestor's own height is not settled while it is
     // still stacking its children.
     outOfFlow: Array!{u32}
+
+    // Work running on a worker looks for a cancellation request between boxes. A stopped layout
+    // is incomplete, and only its release remains meaningful.
+    cancellable: bool
+    stopped:     bool
+    work:        u32
 }
 
 // The size a box resolves its percentages against.
@@ -92,6 +98,10 @@ struct HtmlPageSlice
     headerWidth:  f32
 }
 
+// The most slots a cell spans. Rows also end with their table, so a tall merge stays bounded by its content.
+private const HtmlTableColumnLimit  = 256_u64
+private const HtmlTableRowSpanLimit = 65534_u64
+
 struct HtmlTableCellPlacement
 {
     box:        u32
@@ -120,6 +130,48 @@ struct HtmlFloatBand
 
 impl HtmlLayout
 {
+    // Reports whether the work was asked to stop, looking at the request once in a while.
+    private mtd shouldStop()->bool
+    {
+        if .cancellable and not .stopped
+        {
+            .work += 1
+            if .work & 255 == 0
+            {
+                .stopped = Swag.isCancelled()
+            }
+        }
+
+        return .stopped
+    }
+
+    // Copies the built boxes of another layout, to place them in another width while it is still
+    // being painted. The caches it fills when it paints stay its own.
+    mtd copyBoxes(other: *const HtmlLayout)
+    {
+        .document       = other.document
+        .pool           = other.pool
+        .defaults       = other.defaults
+        .rootFontSize   = other.rootFontSize
+        .styles         = other.styles
+        .nodeStyles     = other.nodeStyles
+        .boxes          = other.boxes
+        .pseudoStyles   = other.pseudoStyles
+        .nodeBox        = other.nodeBox
+        .root           = other.root
+        .documentWidth  = other.documentWidth
+        .documentHeight = other.documentHeight
+        .textPool       = other.textPool
+    }
+
+    // Drops the fonts and the measures of the theme this layout was built with.
+    mtd forgetFonts()
+    {
+        .fontCache.clear()
+        .widthCache.clear()
+        .cancellable = false
+    }
+
     mtd box(index: u32)->*HtmlBox => ref .boxes[index]
 
     mtd const constBox(index: u32)->*const HtmlBox => ref .boxes[index]
@@ -520,6 +572,11 @@ impl HtmlLayout
     // Emits one DOM child into the box that contains it.
     private mtd buildChild(parentBox: u32, node: u32, pending: *Array!{HtmlInlineItem})
     {
+        if .shouldStop()
+        {
+            return
+        }
+
         let child = .document.constNode(node)
         if child.kind == .Text
         {
@@ -1930,6 +1987,11 @@ impl HtmlLayout
             // A float leaves the stack: it is placed beside the flow position and the position
             // does not advance past it.
             let childStyle = ref .styles[.boxes[child].style]
+            if .shouldStop()
+            {
+                break
+            }
+
             if childStyle.floatLeft or childStyle.floatRight
             {
                 .placeFloat(child, contentX, y, contentWidth, inner)
@@ -3923,7 +3985,7 @@ private impl HtmlLayout
         }
 
         let value = catch StrConv.toU64(.document.attribute(node, "colspan")) { return 1; }
-        return Math.clamp(value, 1_u64, 64_u64)
+        return Math.clamp(value, 1_u64, HtmlTableColumnLimit)
     }
 
     mtd const tableRowSpan(cell: u32)->u64
@@ -3935,7 +3997,7 @@ private impl HtmlLayout
         }
 
         let value = catch StrConv.toU64(.document.attribute(node, "rowspan")) { return 1; }
-        return Math.clamp(value, 1_u64, 64_u64)
+        return Math.clamp(value, 1_u64, HtmlTableRowSpanLimit)
     }
 
     mtd appendTableColumn(hints: *Array!{HtmlLength}, node: u32, width: HtmlLength, count: u64)
@@ -4018,7 +4080,7 @@ private impl HtmlLayout
 
         var placements:   Array!{HtmlTableCellPlacement}
         var occupiedRows: Array!{u64}
-        occupiedRows.resize(256)
+        occupiedRows.resize(HtmlTableColumnLimit)
         var rowIndex = 0_u64
         for row in rows where .boxes[row].kind == .TableRow
         {
@@ -4030,7 +4092,7 @@ private impl HtmlLayout
                 var found      = false
                 var overflowed = false
                 var overflowColumnOffset = 0_u64
-                while column + columnSpan <= 256 and not found
+                while column + columnSpan <= HtmlTableColumnLimit and not found
                 {
                     var overlaps = false
                     for offset in 0 until columnSpan
@@ -4053,14 +4115,15 @@ private impl HtmlLayout
 
                 if not found
                 {
-                    column               = 256 - columnSpan
+                    column               = HtmlTableColumnLimit - columnSpan
                     overflowed           = true
                     overflowColumnOffset = overflowColumnCount
                     overflowColumnCount  += columnSpan
                 }
 
-                let span    = Math.min(columnSpan, 256 - column)
-                let rowSpan = Math.min(.tableRowSpan(cell), Math.min(64, tableRowCount - rowIndex))
+                // Cells without a free slot overlap each other, so only a short span of theirs stays bounded.
+                let span    = Math.min(columnSpan, HtmlTableColumnLimit - column)
+                let rowSpan = Math.min(.tableRowSpan(cell), Math.min(overflowed ? 64 : HtmlTableRowSpanLimit, tableRowCount - rowIndex))
                 placements.add(HtmlTableCellPlacement{cell, rowIndex, column, span, rowSpan, overflowed, overflowColumnOffset})
                 for offset in 0 until span
                 {
@@ -4070,7 +4133,7 @@ private impl HtmlLayout
                 columns = Math.max(columns, column + span)
             }
 
-            for index in 256 where occupiedRows[index] > 0
+            for index in HtmlTableColumnLimit where occupiedRows[index] > 0
             {
                 occupiedRows[index] -= 1
             }
@@ -4088,11 +4151,35 @@ private impl HtmlLayout
         minimums.resize(columns)
         maximums.resize(columns)
 
-        let hints = .tableColumnHints(box, columns)
+        let hints      = .tableColumnHints(box, columns)
+        let tableStyle = ref .styles[.boxes[box].style]
+        let fixed      = tableStyle.tableFixed and not tableStyle.width.isAuto() and not tableStyle.width.isNone()
         for index in columns where hints[index].kind == .Pixels
         {
             minimums[index] = Math.max(hints[index].value, 0)
             maximums[index] = minimums[index]
+        }
+
+        if fixed
+        {
+            // The columns without a width share what the others leave.
+            var free  = contentWidth
+            var autos = 0_u64
+            for index in columns
+            {
+                switch hints[index].kind
+                {
+                case .Pixels:  free -= minimums[index]
+                case .Percent: free -= contentWidth * Math.max(hints[index].value, 0)
+                default:       autos += 1
+                }
+            }
+
+            for index in columns where hints[index].kind != .Pixels and hints[index].kind != .Percent
+            {
+                minimums[index] = Math.max(free, 0) / cast(f32, autos)
+                maximums[index] = minimums[index]
+            }
         }
 
         var placementIndex = 0_u64
@@ -4103,7 +4190,7 @@ private impl HtmlLayout
                 let placement      = placements[placementIndex]
                 let column         = placement.column
                 let span           = placement.columnSpan
-                let intrinsic      = .intrinsicWidths(cell)
+                let intrinsic      = fixed ? HtmlIntrinsicWidths{} : .intrinsicWidths(cell)
                 var currentMinimum = 0.0_f32
                 var currentMaximum = 0.0_f32
                 for offset in 0 until span
@@ -4296,13 +4383,14 @@ private impl HtmlLayout
                 .layoutBlockBox(cell, cellX, y, cellWidth, containing)
                 var naturalHeight = .boxes[cell].rect.height
                 let cellStyle     = ref .styles[.boxes[cell].style]
-                if not cellStyle.minHeight.isAuto() and
-                   not cellStyle.minHeight.isNone() and
+                let written       = not (cellStyle.minHeight.isAuto() or cellStyle.minHeight.isNone()) or
+                                    not (cellStyle.height.isAuto() or cellStyle.height.isNone())
+                if written and
                    (cellStyle.verticalAlign == .Middle or
                     cellStyle.verticalAlign == .Bottom or
                     cellStyle.verticalAlign == .TextBottom)
                 {
-                    // A written minimum height is a floor and not content: align what the cell holds inside it.
+                    // A written height is not content: align what the cell holds inside it.
                     var bottom = .boxes[cell].content.y
                     for child in .boxes[cell].children
                     {
@@ -4325,7 +4413,7 @@ private impl HtmlLayout
                 .boxes[cell].rect.height    = cellHeight
                 .boxes[cell].content.height = Math.max(cellHeight - .verticalExtra(cell, contentWidth), 0)
 
-                let extra = cellHeight - naturalHeight
+                let extra = Math.max(cellHeight - naturalHeight, 0)
                 let align = .styles[.boxes[cell].style].verticalAlign
                 if align == .Middle
                 {

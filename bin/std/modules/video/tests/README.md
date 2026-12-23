@@ -2487,6 +2487,28 @@ and `gray10le` / `main444-10`. The HEIF files store the first MP4 sample and its
 - `edited-hevc-alpha-grid.heic`: 5,187 bytes, SHA-256 `799d37a479871ef7918b631902a859025f687d66ae501e1374715dfbf5a484f3`. Two grids of 40x32 tiles produce a 77x29 raster. The second alpha tile uses the inverted ramp `255-3*X-4*Y`.
 - License: same as this repository.
 
+## HEIF grid of transformed tiles
+
+Two grids of two 64x64 tiles hold a synthetic color gradient and its opacity ramp. Every tile uses
+the same `clap` property, which keeps the whole tile, and the same `irot` property with angle zero.
+The tests change these properties to turn and crop the tiles. libheif 1.23.7 with x265 4.3 encoded
+the 8-bit HEVC pictures, in 4:4:4 for the color and monochrome for the opacity.
+
+- `generated-hevc-transformed-tiles.heic`: 1,784 bytes, SHA-256 `98efece2ff58f2ea1bf62d37f2a5c540bc57568d92cd33a054f382c7a54c8d3e`.
+- License: same as this repository.
+
+## HEIF stills cut from a video
+
+FFmpeg 7.1.5 and libx265 encoded four black 64x64 pictures followed by two of
+`testsrc2=s=64x64:r=1,format=yuv444p`, with `-force_key_frames 4` and
+`-x265-params bframes=0:min-keyint=20:keyint=250:open-gop=0:scenecut=0:rc-lookahead=5`.
+Each file stores one of the last two pictures, which both use the `TRAIL_R` NAL unit type. The first
+holds intra slices only, and the second predicts from the picture that its file omits.
+
+- `generated-hevc-trailing-intra.heic`: 2,353 bytes, SHA-256 `f28439c3d589233c53ceb250be26c4995687480e055d33c6270a66efcb181e2c`.
+- `generated-hevc-trailing-predicted.heic`: 1,737 bytes, SHA-256 `2788606897f8c4c55da999ab0468d10164ad31dc0eeb6041c454095474011e2a`.
+- License: same as this repository.
+
 ## HEIF 4:4:4 stills and grids
 
 These files remux the first 4:4:4 frames of the synthetic 8- and 10-bit HEVC videos documented above.
@@ -3753,6 +3775,23 @@ The `.pcm` file holds the first 24,000 samples of FFmpeg's decode of the second 
 | `ffmpeg-h264-vorbis-aac.mp4` | 13,584 | `199b3e30b9363f4ea36f2582379c8a08c250ee2d34fdcbf0c393d7ff0c06b267` |
 | `ffmpeg-animation-aac.pcm` | 48,000 | `ceebaadc3a01e5c26cedb867d9eca88ebd680247fdf1fe266ffd15c3fed9666b` |
 
+## HE-AAC sound alone
+
+The `he-aac-v2-32000` files hold the 24 packets of `he-aac-v2-20-32000.aac` from the audio tests, whose
+`README.md` describes them. FFmpeg 6.1.1 remuxed them with `-c copy`, and wrote the `-edit` file with
+`-ss 0.1` from the MP4 file. The first `.pcm` file
+is the one of the audio tests, and the other holds sample frames 13,184 to 17,279 of FFmpeg's decode of
+the `-edit` file.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `he-aac-v2-32000.mp4` | 7,556 | `b8de1e7303c237dc3ec3b79d9552f57e01ebece753ed86a3d48b67f4d0efb065` |
+| `he-aac-v2-32000-edit.mp4` | 7,176 | `39f816a6c00f94ae364d0645f8fe0e15b430055bd1df2d6e32edd2e975a5e219` |
+| `he-aac-v2-32000.mka` | 7,663 | `6995ab640001353d199abdb8e2db5b5be225c08d74f33229457488db630b15f3` |
+| `he-aac-v2-32000.ts` | 9,212 | `34897974fb892ce219523ad584496edc5a3d97fea2dffa6b8d2038c022e48173` |
+| `he-aac-v2-32000.pcm` | 32,768 | `01daac0b87c4a7512b2745acd588995fbba7b7d8d695507c7e56319283228fc3` |
+| `he-aac-v2-32000-edit.pcm` | 16,384 | `809207bcf97dcd6196c281acf712b3f6ed96437686fe8a6eff7be5e2cd0660ee` |
+
 ## Start-code-delimited pictures in AVI
 
 Generated for this repository from the synthetic FFmpeg source `testsrc2=s=64x48:r=25`, 15 pictures each:
@@ -3867,6 +3906,13 @@ ffmpeg -f lavfi -i testsrc2=s=32x32:r=25:d=40 -pix_fmt yuv420p -c:v libx264 -crf
   intra-refresh=1:bframes=2:threads=1 -cluster_time_limit 1000 ffmpeg-h264-gradual-refresh-long.mkv
 ```
 
+The first command also writes `ffmpeg-ts-h264-gradual-refresh.ts`. `cut.ts` is what follows the first twenty packets
+of 188 bytes of that file, which leaves the end of a refresh in front of a whole one:
+
+```
+ffmpeg -i cut.ts -c copy -copyinkf ffmpeg-h264-cut-refresh.<extension>
+```
+
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
 | `ffmpeg-h264-gradual-refresh.h264` | 31,871 | `565cbc677d3208935cec8e6c803f4309c9b08e2a5b64dd53b45c4db0164f6168` |
@@ -3876,9 +3922,12 @@ ffmpeg -f lavfi -i testsrc2=s=32x32:r=25:d=40 -pix_fmt yuv420p -c:v libx264 -crf
 | `ffmpeg-h264-open-gop.mp4` | 33,815 | `fe5cfabac3cb24161c5bf26b0968a4dea1d3fe024e99ca0b22577875b24722b3` |
 | `ffmpeg-h264-open-gop.mkv` | 33,446 | `859bb46ad353237e1566e8b135f715291f1e11ae4c53eb826c9b913561ec6ae8` |
 | `ffmpeg-h264-gradual-refresh-long.mkv` | 24,331 | `418154d18d50bd839d6e4ac2766dda1df9986e61411a729b8b4a5078627bd501` |
+| `ffmpeg-ts-h264-gradual-refresh.ts` | 53,768 | `67a137ac49925850f56037e3e2f8707854198e9c46b75f3e5b6815c0c8e54029` |
+| `ffmpeg-h264-cut-refresh.mp4` | 31,124 | `10e5da0e1b06f67c45839e147584513a7139d4bfd73929b0945069c0f60158bf` |
+| `ffmpeg-h264-cut-refresh.mkv` | 30,697 | `35f5cc38edcc744f88e7546355496623389e67f9f222da34493153c527f6f047` |
 
 License: same as this repository. FFmpeg decodes the same pictures from the whole streams and from the streams the
-test cuts out of them.
+test cuts out of them. The tests of `damaged.swg` damage copies of these files in memory.
 
 ## Streams that change size or start without a key picture
 
@@ -3898,3 +3947,113 @@ ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -frames:v 5 -pix_fmt yuv420p -c:v libvp
 - License: same as this repository.
 
 The digests in the test come from FFmpeg, with `-autoscale 0` for the first file.
+
+## Flash Video
+
+Generated for this repository by FFmpeg 6.1.1:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=2 -f lavfi -i sine=440:r=44100:d=2 -pix_fmt yuv420p -c:v libx264 \
+  -g 20 -bf 2 -x264-params threads=1 -c:a aac -b:a 32k ffmpeg-flv-h264-aac.flv
+ffmpeg -f lavfi -i testsrc2=s=64x64:r=25:d=1 -f lavfi -i sine=440:r=44100:d=1 -pix_fmt yuv420p -c:v libx265 \
+  -x265-params pools=1:frame-threads=1:keyint=10 -c:a libmp3lame -b:a 32k ffmpeg-flv-hevc-mp3.flv
+ffmpeg -f lavfi -i testsrc2=s=64x64:r=25:d=1 -pix_fmt yuv420p -c:v libsvtav1 -g 10 -crf 40 ffmpeg-flv-av1.flv
+```
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `ffmpeg-flv-h264-aac.flv` | 29,896 | `0fb038e63124959152dd5cc762d26a1eafbbb79268ad27343f1914c5eda83f3b` |
+| `ffmpeg-flv-hevc-mp3.flv` | 13,497 | `dfb9bd34f6daa059062d49bea145812a82f6ad8e9f5698ebd44c5bd325e44364` |
+| `ffmpeg-flv-av1.flv` | 7,092 | `137c7d1bbe7657824feff602339c57b0149aff857e4c50841d1ef51fa45b7fbf` |
+
+License: same as this repository. The digests in `fixtures/sha256` are those of the pictures FFmpeg decodes.
+
+## Avid DNxHD and DNxHR
+
+Generated for this repository by FFmpeg 6.1.1, with `-fflags +bitexact -flags +bitexact` in each command. The
+DNxHD files hold one picture each. The format pads its frames with zeros, so `gzip -9n` compresses the files:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=256x144:r=<rate>:d=0.04,pad=<size>:200:80:gray -frames:v 1 -pix_fmt <format> \
+  -c:v dnxhd -b:v <bits> ffmpeg-dnxhd-<identifier>.mov
+ffmpeg -f lavfi -i testsrc2=s=256x120:r=25:d=0.08 -pix_fmt <format> -c:v dnxhd -profile:v dnxhr_<profile> \
+  ffmpeg-dnxhr-<profile>-<format>.mov
+```
+
+| Identifier | Size | Rate | Format | Bits |
+| --- | --- | --- | --- | --- |
+| 1235 | 1920:1080 | 24000/1001 | `yuv422p10le` | 175M |
+| 1241 | 1920:1080 | 25, with `-flags +ildct` | `yuv422p10le` | 185M |
+| 1242 | 1920:1080 | 25, with `-flags +ildct` | `yuv422p` | 120M |
+| 1250 | 1280:720 | 24000/1001 | `yuv422p10le` | 90M |
+| 1252 | 1280:720 | 24000/1001 | `yuv422p` | 60M |
+| 1258 | 960:720 | 60000/1001 | `yuv422p` | 42M |
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `ffmpeg-dnxhd-1235.mov.gz` | 21,190 | `c5d7845cead62df9841de1279155d65543bf0d22b5b2102a93f3abc1199cac25` |
+| `ffmpeg-dnxhd-1241.mov.gz` | 32,346 | `ec13085ab0d4b44da711e7ef2013bc4c7f04e2820ca67dfc9f23c2a85b7855ac` |
+| `ffmpeg-dnxhd-1242.mov.gz` | 31,075 | `8f9c5093d1a444ee66a3e88ca0425cb0a816512d7538be299dff65e823646c4d` |
+| `ffmpeg-dnxhd-1250.mov.gz` | 20,594 | `f479b286f6ac603db12966f266c91749f142a79a236ce710493f6f21b305cfdc` |
+| `ffmpeg-dnxhd-1252.mov.gz` | 18,535 | `c9ba0aa36cf266458770da4f444f3cc86e42a60c254f55bca98486f0bea75d31` |
+| `ffmpeg-dnxhd-1258.mov.gz` | 18,241 | `6cd7a347c318eac20356e7fae63d34cd40dc89534369482298cbc4a08ce2d4b7` |
+| `ffmpeg-dnxhr-lb-yuv422p.mov` | 17,143 | `137a9c9adc98cfe14e09f0d3e89586d34349c6b9ce23d62192738deba207e11e` |
+| `ffmpeg-dnxhr-hqx-yuv422p10le.mov` | 33,527 | `9909590b50eb57caa74c25e840c56c09acd416d61d7149592c1baef59cdb0add` |
+| `ffmpeg-dnxhr-444-yuv444p10le.mov` | 58,103 | `ca2bd858c6da2e8b653c9cb85ce57ba32d05fdce306fe99fc0aa569182642361` |
+| `ffmpeg-dnxhr-444-gbrp10le.mov` | 58,103 | `50666ae4b0281813d15c3140a487d8903e69f7af8bfafaf55cc8dd5f18e49e9c` |
+
+License: same as this repository. The digests in `fixtures/sha256` are those of this decoder, reduced to 8 bits. It
+reconstructs a coefficient at the middle of its interval as SMPTE ST 2019-1 states, where FFmpeg takes another point,
+so FFmpeg differs in some samples. With the reconstruction point of FFmpeg, no sample differed by more than one.
+
+## Material Exchange Format
+
+Generated for this repository by FFmpeg 6.1.1, with `-fflags +bitexact -flags +bitexact` in each command. The
+source of the last one is the stream of the H.264 fixtures:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=0.4 -f lavfi -i sine=440:r=48000:d=0.4 -pix_fmt yuv422p \
+  -c:v mpeg2video -g 5 -bf 2 -c:a pcm_s16le ffmpeg-mxf-mpeg2.mxf
+ffmpeg -f lavfi -i testsrc2=s=128x96:r=25:d=0.12 -f lavfi -i sine=440:r=48000:d=0.12 -c:v prores_ks \
+  -c:a pcm_s24le ffmpeg-mxf-prores.mxf
+ffmpeg -f lavfi -i testsrc2=s=256x120:r=25:d=0.12 -pix_fmt yuv422p -c:v dnxhd -profile:v dnxhr_lb \
+  -f mxf_opatom ffmpeg-mxf-opatom-dnxhr.mxf
+ffmpeg -r 25 -i fate-slice2-field-aurora4.h264 -c copy -frames:v 4 -bsf:v setts=pts=N:dts=N:time_base=1/25 \
+  ffmpeg-mxf-h264-field-slices.mxf
+```
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `ffmpeg-mxf-mpeg2.mxf` | 77,369 | `7b155dc9ae32641b89b0a34d1a54772f8975fa117e554dbf6b99d1e56ba63397` |
+| `ffmpeg-mxf-prores.mxf` | 53,817 | `2759b2ddb4f19c9e112c054aef5adbe31280d8b1841815ffdd950d151c3c99e8` |
+| `ffmpeg-mxf-opatom-dnxhr.mxf` | 31,801 | `1ef85f1277c0d6c2e870e5e6319ca4858038157d63dc23e5c92de1203e8897cd` |
+| `ffmpeg-mxf-h264-field-slices.mxf` | 11,321 | `cbba6d93acba7cc3a15b7078b1841f0a2c4fdfe875d6d3c499c8c6f1eb016fe5` |
+
+License: same as this repository. FFmpeg decodes the MPEG-2 pictures of `fixtures/sha256`. The digests of the two
+other files are those of the decoders of this module.
+
+## Sound that a container carries alone
+
+Generated for this repository with FFmpeg 6.1.1. The ALAC files hold 9,000 stereo frames of sines at 440 Hz, and at
+660 and 5,000 Hz, whose samples are in the `.pcm` file. The transport stream holds `eac3-7.1-48000.eac3` of std/audio.
+
+```
+ffmpeg -f lavfi -i "aevalsrc=0.3*sin(2*PI*440*t)|0.2*sin(2*PI*660*t)+0.1*sin(2*PI*5000*t):s=48000" \
+  -af atrim=end_sample=9000 -c:a pcm_s16le -bitexact -f s16le audio-only-alac.pcm
+ffmpeg -f s16le -ar 48000 -ac 2 -i audio-only-alac.pcm -c:a alac -bitexact audio-only-alac.m4a
+ffmpeg -f s16le -ar 48000 -ac 2 -i audio-only-alac.pcm -c:a alac -bitexact audio-only-alac.mov
+ffmpeg -i eac3-7.1-48000.eac3 -c copy -bitexact -f mpegts ffmpeg-ts-eac3-7.1.ts
+```
+
+- `audio-only-alac.m4a`: 14,784 bytes, SHA-256
+  `09a7873e3fced4548e7f79e8483c9af8c980eaea74e4ae0e6d3b19aa6a07e4c5`.
+- `audio-only-alac.mov`: 14,827 bytes, SHA-256
+  `c0ea199608bb510daa960344a848c08d26c9c177ecffb35926201d01e46ff011`.
+- `audio-only-alac-v2.mov`: the `.mov` file with its sound description rewritten in version 2 and its configuration alone in the
+  `wave` box, as Apple encoders write them, 14,847 bytes, SHA-256
+  `08c84110c358b7d40d5d005f56e84d903926274684ed845f37c21996e2b63647`.
+- `audio-only-alac.pcm`: 36,000 bytes, SHA-256
+  `e8bd1fd0243f4c60e04233bb253f44bce1d297ba7ebbdcad7895b9f9c46814c5`.
+- `ffmpeg-ts-eac3-7.1.ts`: 7,896 bytes, SHA-256
+  `dc1347b1192f0a52d7b257fb8445e4f70098c0b8a002d06c5744a896adb87731`.
+- License: same as this repository.

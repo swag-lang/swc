@@ -148,6 +148,8 @@ struct ThemeImageRects
         header_FlatBk:  ThemeImageRect = {Math.Rectangle{1, 57, 27, 27}, 7, 6}           // Ground of a flat column header.
         header_RoundBk: ThemeImageRect = {Math.Rectangle{57, 253, 27, 27}, 13, 11.5}     // Ground of a round column header.
 
+        keycap_Border: ThemeImageRect = {Math.Rectangle{86, 2, 16, 16}, 5, 4}     // Ring of one key of a keyboard shortcut.
+
         selectionBox_Bk: ThemeImageRect = {Math.Rectangle{57, 197, 27, 27}, 12, 4}     // Ground of a hovered or selected row, entry, or cell.
 
         splitView_HorzBarBk:    ThemeImageRect = {Math.Rectangle{85, 197, 27, 27}, 0, 0}      // Bar between two side-by-side panes of a splitter.

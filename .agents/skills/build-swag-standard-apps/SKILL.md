@@ -160,10 +160,13 @@ entrance; do not add a second caption band.
   `Gui.HintLine` (`HintLine.create(view)`, `.addHint(key, words)`, `.setReading(text)`) is only for
   guidance tied to the work in hand, such as the tool being drawn with or a faint reading like a
   canvas size, and it leaves with that work.
-- **Keys are named one way** everywhere: in a keycap, at the foot of the lens, at the end of
-  a menu or lens row. Use `Input.formatKeyShortcut` and the key names of `Gui.strings()`
-  (`key_Space`, `key_Enter` (`↵`), `key_CtrlEnter`, `key_Escape`). A chord is written as its keys
-  separated by spaces (`Ctrl Shift S`). What a key does is a few lowercase words after it.
+- **A keyboard shortcut is always drawn as key caps**, one cap per key, by `Gui.paintKeyCaps` or a
+  control that calls it: menus, option sheets, lens rows, tooltips, hints, shortcut lists. Pass the
+  text of `Input.formatKeyShortcut` (`Ctrl Shift S`) to the `shortcut` field of the control. A
+  tooltip takes it with `Wnd.setToolTip(text, shortcut)`, and further keys with
+  `Wnd.addToolTipHint(key, words)`; a panel teaches keys with `HintLabel`. Never put a key in a
+  translated string, in parentheses after a name or in a sentence. What a key does is a few
+  lowercase words after it.
 
 ### Compose the shared components
 
@@ -222,7 +225,7 @@ The test is simple: **list the application's commands, open the lens, and find e
 includes open, save, export, every view switch, go to, search, full screen, capture modes, recent
 files, the library, options, the theme and the language, and About.
 
-- A shortcut is shown at the end of its entry in faint mono, so the lens also teaches it.
+- A shortcut is drawn as key caps at the end of its entry, so the lens also teaches it.
 - A context menu or a mini-bar may offer a subset for the selection. It never holds a command the
   lens lacks.
 - Register every former menu or toolbar action in the lens. Keep repeated task actions in direct

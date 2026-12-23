@@ -9,6 +9,7 @@ const CpuMaxLocations = 16_u32
 // state of its description.
 struct CpuPipeline
 {
+    name:       String     // Name of the shaders in errors.
     live:       bool
     generation: u32
     slot:       u32
@@ -58,6 +59,15 @@ struct CpuPipeline
     mayDiscard:        bool
     earlyTests:        bool
     sampleShading:     bool
+
+    // The task and mesh stages of a mesh pipeline, which has no vertex stage, see mesh.swg.
+    meshed:       bool
+    tasked:       bool     // The pipeline has a task stage.
+    task:         SoftGpu.Spirv.Module
+    taskEntry:    u32
+    mesh:         SoftGpu.Spirv.Module
+    meshEntry:    u32
+    primitiveIds: Array!{u32}     // `gl_PrimitiveID` of the primitives that the mesh draw in progress hands to the rasterizer.
 }
 
 // What a stage does besides computing its outputs, read from its SPIR-V.
@@ -70,7 +80,7 @@ struct CpuStageTraits
 // Where the CPU device turns GLSL into the modules SoftGpu runs.
 //
 // The stages are the Prism GLSL of the Vulkan device, with the same version line and prelude, and
-// the same SPIR-V: compiled by shaderc, or found in a cook tier. The set and binding numbers
+// the same SPIR-V: compiled from the GLSL, or found in a cook tier. The set and binding numbers
 // come from the SPIR-V, and are those of the prelude: set zero, binding zero for the texture
 // table, one for the samplers, two for the storage buffers, three for the storage images. This
 // file and `bindings.swg` are the only ones that know it.
@@ -110,12 +120,12 @@ impl CpuDevice
     }
 
     // Parses the words of a stage into a module and finds its entry point.
-    func parseStage(words: [..] const u32, module: *SoftGpu.Spirv.Module, entry: *u32, counters: *CpuDeviceStats) fail
+    func parseStage(words: [..] const u32, module: *SoftGpu.Spirv.Module, entry: *u32, counters: *CpuDeviceStats, checked: bool) fail
     {
         var clock: Time.Stopwatch
         clock.start()
         defer counters.parseMicros += clock.elapsedMicroseconds()
-        deref module = try SoftGpu.Spirv.Module.parse(words)
+        deref module = try SoftGpu.Spirv.Module.parse(words, checked)
         for point, index in module.entryPoints
         {
             if point.name == "main"
@@ -126,6 +136,62 @@ impl CpuDevice
         }
 
         fail Errors.BadParameterError{"a shader stage has no entry point named main"}
+    }
+
+    // Fails when a shader did something undefined since the last call, with every fault it met.
+    mtd failOnFaults() fail
+    {
+        var text: String
+        for pipeline in .pipelines.live()
+        {
+            takeFaults(ref text, pipeline.name, ref pipeline.vertex)
+            takeFaults(ref text, pipeline.name, ref pipeline.fragment)
+            takeFaults(ref text, pipeline.name, ref pipeline.compiled)
+            takeFaults(ref text, pipeline.name, ref pipeline.task)
+            takeFaults(ref text, pipeline.name, ref pipeline.mesh)
+            for ref module in pipeline.vertexCopies
+            {
+                takeFaults(ref text, pipeline.name, module)
+            }
+
+            for ref module in pipeline.fragmentCopies
+            {
+                takeFaults(ref text, pipeline.name, module)
+            }
+
+            for ref module in pipeline.compiledCopies
+            {
+                takeFaults(ref text, pipeline.name, module)
+            }
+        }
+
+        if not text.isEmpty()
+        {
+            fail ShaderFaultError{Errors.mkString(text)}
+        }
+    }
+
+    // Appends the faults of `module` to `text`, one per line, and forgets them. The modules that share
+    // the work of a stage often meet the same one: a line that `text` holds is not repeated.
+    func takeFaults(text: *String, name: string, module: *SoftGpu.Spirv.Module)
+    {
+        for ref fault in module.faults()
+        {
+            let line = Format.toString("shader '%' (%): %", name, fault.stage, fault.message())
+            if text.contains(line.toString())
+            {
+                continue
+            }
+
+            if not text.isEmpty()
+            {
+                text.append("\n")
+            }
+
+            text.append(line.toString())
+        }
+
+        module.clearFaults()
     }
 
     // Reads what a stage does besides computing its outputs: whether it writes shared memory or
@@ -162,8 +228,11 @@ impl CpuDevice
             }
 
             // Extended instructions, the atomics and the image pointers they use: nothing a stage may
-            // rely on running once, or in a given order.
-            if opcode >= 4000 or
+            // rely on running once, or in a given order. A ray query only changes its own variable.
+            let ray = SoftGpu.Spirv.isRayOp(opcode) or
+                      opcode == cast(u32, SoftGpu.Spirv.SpvOp.TypeRayQueryKHR) or
+                      opcode == cast(u32, SoftGpu.Spirv.SpvOp.TypeAccelerationStructureKHR)
+            if (opcode >= 4000 and not ray) or
                (opcode >= 227 and opcode <= 242) or
                opcode == 318 or
                opcode == 319 or
@@ -180,7 +249,7 @@ impl CpuDevice
                 // OpTypePointer: result id, storage class.
                 if words[at + 1] < typeClass.count
                 {
-                    typeClass[words[at + 1]] = cast(u8, words[at + 2])
+                    typeClass[words[at + 1]] = cast(u8, Math.min(words[at + 2], 254))
                 }
 
             case 59, 65, 66, 67, 70, 55, 83, 169, 245:
@@ -277,6 +346,7 @@ impl CpuDevice
         let result = .pipelines.take()
         with result
         {
+            .name            = desc.shaders.name
             .cullMode        = desc.cullMode
             .frontFace       = desc.frontFace
             .depthTest       = desc.depthTest
@@ -305,6 +375,11 @@ impl CpuDevice
 
         if desc.shaders.glslMesh.count
         {
+            if .caps.meshShaders
+            {
+                return try .createMesh(desc)
+            }
+
             fail Errors.BadParameterError{"the CPU device has no mesh shaders"}
         }
 
@@ -342,11 +417,11 @@ impl CpuDevice
 
         let result = try .makePipeline(desc)
         defer #fail .pipelines.release(result)
-        try parseStage(vertexWords, ref result.vertex, ref result.vertexEntry, ref .counters)
+        try parseStage(vertexWords, ref result.vertex, ref result.vertexEntry, ref .counters, .checkShaders)
         let vertexTraits = scanStage(vertexWords)
         result.vertexPure = not vertexTraits.stores and not vertexTraits.atomics
         result.vertexWords.add(vertexWords)
-        try parseStage(fragmentWords, ref result.fragment, ref result.fragmentEntry, ref .counters)
+        try parseStage(fragmentWords, ref result.fragment, ref result.fragmentEntry, ref .counters, .checkShaders)
         let traits = scanStage(fragmentWords)
         result.fragmentPure = not traits.stores and not traits.atomics
         result.fragmentWords.add(fragmentWords)
@@ -363,18 +438,24 @@ impl CpuDevice
             fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
         }
 
-        let text       = try .stageText(desc.shaders.glslCompute)
-        let words      = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
-        let stageWords = words.toSlice()
-        let stage      = try Vulkan.Shader.Reflection.parse(stageWords)
+        let text  = try .stageText(desc.shaders.glslCompute)
+        let words = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
+        return try .createComputeOf(desc, words.toSlice())
+    }
+
+    // Creates a compute pipeline that runs the SPIR-V `stageWords`.
+    mtd createComputeOf(desc: ComputePipelineDesc, stageWords: [..] const u32)->PipelineHandle fail
+    {
+        let stage = try Vulkan.Shader.Reflection.parse(stageWords)
         let stages: [1] Vulkan.Shader.Reflection = [stage]
         try VulkanDevice.checkBindings(stages)
 
         let result = .pipelines.take()
         defer #fail .pipelines.release(result)
+        result.name      = desc.shaders.name
         result.compute   = true
         result.pushBytes = desc.pushConstantBytes
-        try parseStage(stageWords, ref result.compiled, ref result.compiledEntry, ref .counters)
+        try parseStage(stageWords, ref result.compiled, ref result.compiledEntry, ref .counters, .checkShaders)
         result.compiledSplits = not scanStage(stageWords).atomics
         result.compiledWords.add(stageWords)
         return {.pipelines.idOf(result)}

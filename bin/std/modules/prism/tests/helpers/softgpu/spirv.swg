@@ -25,6 +25,13 @@ struct TestSampler
     sampler: *SoftGpu.Image.Sampler
 }
 
+// A buffer that shaders reach by address.
+struct TestAddress
+{
+    first:  u64     // Device address of the first byte.
+    buffer: u32     // Position of the buffer.
+}
+
 // A test implementation of the bindings of a shader run: buffers, textures and samplers by
 // descriptor and push constants.
 //
@@ -39,6 +46,10 @@ struct TestBindings
     boundSampler: maybe *SoftGpu.Image.Sampler
     boundLevel:   u32
     empty:        Array!{u8}
+    addresses:    Array!{TestAddress}
+
+    // The scene bound to every acceleration structure descriptor, and at the device address one.
+    scene: maybe *const SoftGpu.Ray.TopLevel
 }
 
 impl TestBindings
@@ -62,6 +73,12 @@ impl TestBindings
 
         .buffers.add(#move buffer)
         return cast(u32, .buffers.count - 1)
+    }
+
+    // Gives a buffer the device address `first`.
+    mtd setAddress(position: u32, first: u64)
+    {
+        .addresses.add({first, position})
     }
 
     // Binds a texture, and the mip level a storage image of the descriptor names.
@@ -167,6 +184,25 @@ impl SoftGpu.Spirv.IBindings for TestBindings
         return .boundSampler
     }
 
+    mtd impl accelerationStructure(_, _, _: u32)->maybe *const SoftGpu.Ray.TopLevel => .scene
+
+    mtd impl accelerationStructureAt(address: u64)->maybe *const SoftGpu.Ray.TopLevel => address == 1 ? .scene : null
+
+    mtd impl memory(address: u64, first: *u64)->[..] u8
+    {
+        for ref entry in .addresses
+        {
+            let data = ref .buffers[entry.buffer].data
+            if address >= entry.first and address - entry.first < data.count
+            {
+                deref first = entry.first
+                return data.toSlice()
+            }
+        }
+
+        return .empty.toSlice()
+    }
+
     mtd impl pushConstants()->[..] const u8
     {
         return .push.toSlice()
@@ -178,6 +214,24 @@ func loadModule(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->S
 {
     let words = loadWords(name, loc)
     return expect SoftGpu.Spirv.Module.parse(words.toSlice())
+}
+
+// Loads and decodes the SPIR-V fixture `name` with checks: see [[requireNoFault]].
+func loadCheckedModule(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.Module
+{
+    let words = loadWords(name, loc)
+    return expect SoftGpu.Spirv.Module.parse(words.toSlice(), checked: true)
+}
+
+// Requires that the runs of a checked module did nothing undefined, reporting what they did.
+func requireNoFault(module: *const SoftGpu.Spirv.Module)
+{
+    for ref fault in module.faults()
+    {
+        Console.println(fault.message())
+    }
+
+    Swag.require(module.faults().count == 0)
 }
 
 // Loads the words of the SPIR-V fixture `name`, which may name a subfolder of the fixtures.
@@ -196,13 +250,14 @@ func loadWords(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->Ar
 // at binding 1, and returns the words of the output.
 func runWords(name: string, input: [..] const u32, outputWords: u32, groups: u32 = 1, loc: Swag.SourceCodeLocation = #callerlocation)->Array!{u32}
 {
-    var module = loadModule(name, loc)
+    var module = loadCheckedModule(name, loc)
     let entry  = unwrap module.entry("main")
     var binds  = TestBindings{}
     discard binds.addBuffer(0, 0, 0, input)
     let out = binds.addZeroBuffer(0, 1, 0, outputWords)
     let itf: SoftGpu.Spirv.IBindings = ref binds
     module.runCompute(entry, itf, [groups, 1, 1])
+    requireNoFault(ref module)
     var result: Array!{u32}
     for i in outputWords
     {
@@ -257,10 +312,11 @@ func requireClose(got: [..] const u32, expected: [..] const u32, rel: f32, loc: 
 }
 
 // Runs the fragment fixture `name` over a quad whose lane `l` receives `values[l]` as the first four
-// components of location 0, and returns the quad with its outputs.
-func runQuad(name: string, values: [4] f32, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.FragmentQuad
+// components of location 0, and returns the quad with its outputs. `undefined` tells that the shader
+// does something undefined on purpose, to pin what the interpreter gives for it.
+func runQuad(name: string, values: [4] f32, undefined: bool = false, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.FragmentQuad
 {
-    var module = loadModule(name, loc)
+    var module = loadCheckedModule(name, loc)
     let entry  = unwrap module.entry("main")
     var binds  = TestBindings{}
     var quad   = SoftGpu.Spirv.FragmentQuad{}
@@ -272,6 +328,11 @@ func runQuad(name: string, values: [4] f32, loc: Swag.SourceCodeLocation = #call
 
     let itf: SoftGpu.Spirv.IBindings = ref binds
     module.runFragmentQuad(entry, itf, ref quad)
+    if not undefined
+    {
+        requireNoFault(ref module)
+    }
+
     return quad
 }
 
@@ -280,7 +341,7 @@ func runQuad(name: string, values: [4] f32, loc: Swag.SourceCodeLocation = #call
 // is `words[l][n * 4 + c]`.
 func runShading(name: string, itf: SoftGpu.Spirv.IBindings, words: [4] [8] u32, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.FragmentQuad
 {
-    var module = loadModule(name, loc)
+    var module = loadCheckedModule(name, loc)
     let entry  = unwrap module.entry("main")
     var quad   = SoftGpu.Spirv.FragmentQuad{}
     for l in 4
@@ -294,6 +355,7 @@ func runShading(name: string, itf: SoftGpu.Spirv.IBindings, words: [4] [8] u32, 
     }
 
     module.runFragmentQuad(entry, itf, ref quad)
+    requireNoFault(ref module)
     return quad
 }
 
@@ -321,9 +383,10 @@ func parseFailure(words: [..] const u32)->String
 // that `binds` holds, and returns the number of instructions that it executed.
 func runCompute(binds: *TestBindings, name: string, groups: [3] u32, loc: Swag.SourceCodeLocation = #callerlocation)->u64
 {
-    var module = loadModule(name, loc)
+    var module = loadCheckedModule(name, loc)
     let entry  = unwrap module.entry("main")
     let itf: SoftGpu.Spirv.IBindings = binds
     module.runCompute(entry, itf, groups)
+    requireNoFault(ref module)
     return module.instructionCount()
 }

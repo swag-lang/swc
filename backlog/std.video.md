@@ -274,7 +274,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   H.265 decode higher precision internally and narrow it for the public frame. ProRes does the same with its 10 bits in
   4:2:2 and 12 bits in 4:4:4. `PlanarFrame` has no alpha plane either: the alpha of ProRes 4444
   reaches `Reader.decodeFrame` as 8-bit RGBA, and a player that draws planes shows the picture opaque.
-  The HEIF path rejects PQ and HLG transfer characteristics on color items. The ISO-BMFF AVC reader
+  HEIF and AVIF stills convert PQ and HLG to linear light, but video frames do not. The ISO-BMFF AVC reader
   exposes the initially declared range, primaries, transfer and matrix from the AVC sequence
   parameter set. FFmpeg publishes pixel format, primaries, transfer, matrix, range and coded side
   data in decoded frames.
@@ -306,17 +306,16 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 - Evidence: a long capture shows its first picture from its first 8 MiB, and a background pass indexes
   the rest. A seek past the part already read waits for that pass, which on a network share costs
-  the reading time of everything before the target. HE-AAC sound plays its AAC-LC core when the
-  stream signals the extension implicitly, and is left out when it does so explicitly. TrueHD tracks
-  that interleave AC-3, and AAC that FFmpeg stores as private data in `.m2ts`, are not offered. The
-  second MPEG audio track of `xdcam8mp2-1s_small.ts` and of the program stream `t.mpg` is missing too. A
-  program that changes its sequence parameters or picture track plays up to the change in a long
-  file, and fails to open in a short one.
+  the reading time of everything before the target. TrueHD tracks that interleave AC-3, and AAC that
+  FFmpeg stores as private data in `.m2ts`, are not offered. The second MPEG audio track of
+  `xdcam8mp2-1s_small.ts` and of the program stream `t.mpg` is missing too. A program that changes its
+  sequence parameters or picture track plays up to the change in a long file, and fails to open in a
+  short one.
 - Next: decode a picture near a wanted time from the clock references around it, before its rank is
   known. Then start a new decoder where the sequence parameters change.
 - Done when: a capture of several gigabytes shows a picture near its end without a full read, and a
   recording that changes its sequence parameters plays through.
-- Related: std.video.038, std.video.049, std.video.053, std.audio.022
+- Related: std.video.038, std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
@@ -395,18 +394,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   caller source with matched timestamps, predictable ownership and no full-file copy.
 - Related: std.video.002, std.video.047
 
-### std.video.055 — Read fractional HEIF apertures and transformed grid tiles
-
-- Evidence: native HEIF reads HEVC stills, grid and overlay items with whole-pixel apertures.
-  Fractional apertures and transformed grid tiles remain open. The conformance file `C007.heic` is
-  refused because its item does not hold one independently coded picture.
-  [libheif container and codec features](https://github.com/strukturag/libheif/blob/master/README.md)
-- Next: compare fractional clean-aperture and per-tile transforms against independent readers,
-  preserving edge placement when assembling adjacent grid tiles.
-- Done when: transformed and fractionally cropped grid fixtures render with documented sampling,
-  bounds and orientation; existing whole-pixel fixtures preserve their pixels.
-- Related: std.video.046, app.scope.viewers.009
-
 ### std.video.056 — Write HEVC-coded HEIF still images
 
 - Evidence: the native writer offers JPEG or uncompressed items inside HEIF. libheif also
@@ -432,12 +419,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 
-- Evidence: `mp4.swg` offers AAC-LC, AC-3 and MPEG audio only. The audio module also decodes Opus, FLAC,
-  E-AC-3, DTS core, Vorbis, ALAC, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
+- Evidence: `mp4.swg` offers AAC-LC, AC-3, ALAC and MPEG audio only. The audio module also decodes Opus, FLAC,
+  E-AC-3, DTS core, Vorbis, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
   and `SoundFile.openPcmPacketStream` takes all the fixed-width ones. PCM tables have one entry per
-  sample frame, and the 1,048,576-entry limit refuses them. QuickTime version 2 entries are refused.
-- Next: replace the `isAac`, `isAc3` and `isMpegAudio` flags of `Track` by one encoding, and move sound
-  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `alac`, `.mp3`, `ms` tags and
+  sample frame, and the 1,048,576-entry limit refuses them.
+- Next: replace the `isAac`, `isAc3`, `isAlac` and `isMpegAudio` flags of `Track` by one encoding, and move sound
+  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `.mp3`, `ms` tags and
   esds types 0xA9 and 0xDD. Index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`,
   `alaw`, `ipcm`, `fpcm`, with `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when
   the only `stts` duration is one. Split an E-AC-3 sample into its frames. Cut PCM chunks at the edit
@@ -448,23 +435,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   including tracks of more than 1,048,576 frames, `opus-timescale*.mp4`, and the sound files of the
   FATE `mov` folder; fixtures and refusals of truncated entries are committed.
 - Related: std.video.047, std.audio.025, app.scope.video.020
-
-### std.video.062 — Keep playing after a damaged or missing picture
-
-- Evidence: a decoder stops at the first error, so everything after it is lost. FFmpeg shows the damaged
-  picture as well as it can and continues. This refuses or stops the `er-*.h264` streams,
-  `tile_row_order_damaged.hevc`, `attachment631-small.mp4` ("predicted slice has no reference picture") and
-  `H264_might_overflow.mkv` ("reorders a reference picture that does not exist") of the FATE suite.
-  An MP4 or Matroska file cut out of an H.264 stream with gradual refresh also starts with pictures that
-  miss their references. H.264 Annex B streams already leave those out, and transport streams wait for
-  the next intra picture.
-- Decision: whether `Reader` conceals an error by itself or reports it and lets the caller continue at the
-  next key picture. Capture and editing need the report.
-- Next: resume at the next key picture or recovery point after an error, and publish which pictures are
-  missing.
-- Done when: each file above plays to its end with the same pictures as FFmpeg outside the damaged
-  ranges, and the caller can tell a damaged picture from a correct one.
-- Related: std.video.048
 
 ### std.video.063 — Define the picture size of streams that change size
 
@@ -480,30 +450,54 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   distortion.
 - Related: std.video.038, std.video.048, std.video.049
 
-### std.video.064 — Choose which remaining video containers to read
+### std.video.064 — Read the VC-1 pictures of ASF files
 
-- Evidence: "no video decoder matches the stream" refuses FLV, Ogg video, ASF (`.wmv`, `.asf`), MXF, RealMedia
-  and NUT files, and raw AV1 streams in OBU or Annex B form. Many of these files hold streams the
-  module already decodes: H.264 with AAC in FLV, VP8 in Ogg, MPEG-2 and ProRes in MXF, RealVideo in
-  RealMedia, AV1 in OBU files.
-- Decision: which containers are worth a reader. FLV (stream recordings) and MXF (cameras and broadcast)
-  need no new decoder for their common content.
-- Next: read FLV with H.264 and AAC, then raw AV1 OBU streams through the demuxing of `ivf.swg`.
-- Done when: each container above has its own entry, a reader, or a refusal that names it.
+- Evidence: `Reader` refuses ASF files (`.wmv`, `.asf`), whose common video is VC-1. FLV, MXF and bare AV1
+  streams have readers.
+- Decision: the other containers stay out. `Reader` refuses Ogg, RealMedia and NUT files by name.
+- Next: read ASF after std.video.065, with its VC-1 and Windows Media Video 9 pictures and the sound tracks the
+  audio module decodes. Leave out and name a Windows Media Audio track, which has no decoder, and refuse a
+  protected file by name.
+- Done when: the ASF files of FATE play, or are refused with the reason.
 - Related: std.video.047, std.video.065
 
-### std.video.065 — Choose which remaining video codecs to decode
+### std.video.065 — Decode VC-1
 
-- Evidence: FATE streams in these codecs are refused, and none has a decoder in the module.
-  - Professional: DNxHD and DNxHR, CineForm, DV and DVCPRO HD, HAP, Ut Video, uncompressed `v210` and
-    `r210`, Matroska `V_UNCOMPRESSED`, APV.
-  - Internet and disc: VC-1 and Windows Media Video, MS-MPEG-4, Theora and VP3, VP6.
-  - Recent: H.266 (VVC) and EVC.
-  - Old QuickTime and AVI: Cinepak, Animation (`rle `), RPZA, SMC, Sorenson Video 1 and 3, Microsoft RLE,
-    8BPS, Fraps.
-- Decision: which ones to decode. DNxHD, DV and uncompressed `v210` are intra-only and still come out of
-  cameras and editing software. VC-1 is on many Blu-ray discs. The last group matters for
-  archives only.
-- Next: decide the list, then give each chosen codec its own entry with a FATE fixture.
-- Done when: every codec above has an entry, a decoder, or a refusal that names it.
+- Evidence: VC-1 streams (SMPTE ST 421), on many Blu-ray discs and in Windows Media files, are refused.
+- Decision: VC-1, with the Windows Media Video 9 profiles it covers, and DNxHD were the two codecs to add, and
+  DNxHD has its decoder. The others stay out and are refused by name: CineForm, DV and DVCPRO HD, HAP, Ut Video,
+  `v210` and `r210`, Matroska `V_UNCOMPRESSED`, APV, MS-MPEG-4, Windows Media Video 7 and 8, Theora and VP3, VP6,
+  VVC, EVC, Cinepak, Animation, RPZA, SMC, Sorenson Video 1 and 3, Microsoft RLE, 8BPS and Fraps.
+- Next: decode the simple and main profiles, then the advanced one with interlaced frames and fields, in
+  Matroska, transport streams, AVI and MP4.
+- Done when: the VC-1 streams of FATE decode to the pictures of FFmpeg, and seek.
 - Related: std.video.050, std.video.064
+
+### std.video.066 — Order the FLV pictures whose offsets are all zero
+
+- Evidence: FATE `Enigma_Principles_of_Lust-part.flv` holds H.264 pictures in decoding order, some of which are
+  predicted from later ones, and states a composition offset of zero for all of them. The reader shows
+  them in the order it finds them, which goes back and forth. FFmpeg reorders them by picture order count.
+- Next: when a track states no offset at all and a slice header needs reordering, order the pictures of each
+  sequence by picture order count and give them the stated times in that order, as `mpegts/avc.swg` does.
+- Done when: the file shows its pictures in the order FFmpeg does, and still seeks.
+- Related: std.video.038
+
+### std.video.067 — Open long FLV and MXF files without reading every packet header
+
+- Evidence: `flv/index.swg` and `mxf/index.swg` read the header of each tag or KLV packet when the file opens.
+  An hour of recording holds some 260,000 of them, each one a small read of the file.
+- Next: measure the opening of a one-hour file of each format from a cold cache. Then read the `keyframes`
+  table of FLV and the index table segments of MXF, and index the packets in between when a seek needs them.
+- Done when: the two files open in less than a second, and a file whose table lies still plays.
+- Related: std.video.047
+
+### std.video.068 — Play the remaining content of MXF files
+
+- Evidence: `mxf/mxf.swg` leaves out AES3 sound (SMPTE ST 331, in IMX files), and shows the vertical blanking lines
+  that the pictures of these files carry above the image. It exposes each mono track by itself, though a
+  camera writes the two sides of a stereo recording in two tracks. It shows the first picture track alone.
+- Next: give the audio module a packet layout for AES3 samples, and crop to the display rectangle of the
+  picture descriptor. Expose two mono tracks as one stereo pair if Swag Scope cannot mix them.
+- Done when: FATE `mxf/C0023S01.mxf` and an IMX file play with their picture area and every sound.
+- Related: std.video.047, std.video.059

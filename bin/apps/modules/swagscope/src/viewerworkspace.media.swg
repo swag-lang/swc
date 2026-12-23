@@ -442,14 +442,13 @@ impl ViewerWorkspace
 
         let playing = .anyMediaPlaying()
         let action  = playing ? appStrings().scene_Pause : appStrings().scene_Play
-        let title   = Format.toString("% · %", action, Input.formatKeyShortcut(.Shift, .Space))
         let button  = .mediaPlayPause
-        if button.toolTip == title
+        if button.toolTip == action
         {
             return
         }
 
-        button.toolTip = title
+        button.setToolTip(action, Input.formatKeyShortcut(.Shift, .Space))
         button.button.setIcon(.theme().icon(playing ? .Pause : .Play, .themeMetrics().wnd_CaptionButtonGlyph))
     }
 

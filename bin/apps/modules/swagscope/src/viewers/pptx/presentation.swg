@@ -352,7 +352,8 @@ impl Presentation
                 }
             }
 
-            if textBytes > 32 * 1024 * 1024
+            // A picture counts on every slide that repeats it, so a long deck with one large cover needs the room.
+            if textBytes > 64 * 1024 * 1024
             {
                 fail Errors.OverflowError{texts().err_TooLarge}
             }

@@ -1,0 +1,118 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// Runs one misuse of a ray query, or with `guarded` the correct code beside it. The ray looks along
+// z at a triangle at a distance of 2 that is not opaque, or at a box from 2 to 3.
+layout(local_size_x = 1) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer Input
+{
+    uint  which;
+    uint  flags;
+    float value;
+};
+
+layout(set = 0, binding = 1, std430) writeonly buffer Output { float result; };
+layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
+
+layout(push_constant) uniform Push { uint guarded; };
+
+rayQueryEXT query;
+
+void begin(uint rayFlags, float tMin, vec3 direction, float tMax)
+{
+    rayQueryInitializeEXT(query, scene, rayFlags, 0xFF, vec3(0), tMin, direction, tMax);
+}
+
+void main()
+{
+    bool  guard = guarded != 0;
+    vec3  z     = vec3(0, 0, 1);
+    float unset;
+    float t     = 0;
+
+    switch (which)
+    {
+    case 0:     // Before its initialization.
+        if (guard)
+            begin(0, 0, z, 10);
+        t = rayQueryProceedEXT(query) ? 1 : 0;
+        break;
+
+    case 1:     // Confirms before the first step.
+        begin(0, 0, z, 10);
+        if (guard)
+            rayQueryProceedEXT(query);
+        rayQueryConfirmIntersectionEXT(query);
+        break;
+
+    case 2:     // Generates a hit at `value`; the guard is a value in the ray.
+        begin(0, 1, z, 10);
+        rayQueryProceedEXT(query);
+        rayQueryGenerateIntersectionEXT(query, guard ? 2.0 : value);
+        break;
+
+    case 3:     // Reads the committed hit without its type.
+        begin(0, 0, z, 10);
+        while (rayQueryProceedEXT(query))
+            if (guard)
+                rayQueryConfirmIntersectionEXT(query);
+        t = rayQueryGetIntersectionTEXT(query, true);
+        break;
+
+    case 4:     // Reads a candidate after the traversal.
+        begin(0, 0, z, 10);
+        rayQueryProceedEXT(query);
+        if (!guard)
+            rayQueryProceedEXT(query);
+        t = float(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
+        break;
+
+    case 5:     // Reads what a candidate box does not have.
+        begin(0, 0, z, 10);
+        rayQueryProceedEXT(query);
+        if (!guard || rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT)
+            t = rayQueryGetIntersectionBarycentricsEXT(query, false).x;
+        break;
+
+    case 6:     // The same, for its distance.
+        begin(0, 0, z, 10);
+        rayQueryProceedEXT(query);
+        if (!guard || rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT)
+            t = rayQueryGetIntersectionTEXT(query, false);
+        break;
+
+    case 7:     // Asks a triangle whether it is an opaque box.
+        begin(0, 0, z, 10);
+        rayQueryProceedEXT(query);
+        if (!guard || rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionAABBEXT)
+            t = rayQueryGetIntersectionCandidateAABBOpaqueEXT(query) ? 1 : 0;
+        break;
+
+    case 8:     // A direction with `value`.
+        begin(0, 0, vec3(0, 0, guard ? 1.0 : value), 10);
+        break;
+
+    case 9:     // An interval that starts at `value`.
+        begin(0, guard ? 0.0 : value, z, 10);
+        break;
+
+    case 10:    // Flags that exclude each other.
+        begin(guard ? 0 : flags, 0, z, 10);
+        break;
+
+    case 11:    // An end that was never set.
+        if (guard)
+            unset = 10;
+        begin(0, 0, z, unset);
+        break;
+
+    case 12:    // An address that names no structure.
+        rayQueryInitializeEXT(query, accelerationStructureEXT(uvec2(guard ? 1 : 2, 0)), 0, 0xFF, vec3(0), 0, z, 10);
+        t = rayQueryProceedEXT(query) ? 1 : 0;
+        break;
+    }
+
+    result = t;
+}

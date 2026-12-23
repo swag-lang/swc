@@ -64,7 +64,7 @@ struct ThemeColors
 
         critical:   Color     // Text, dots and rings reporting an operation that stopped.
         criticalBk: Color     // Tinted ground of a critical notice.
-        caution:    Color     // Dots and marks of something that needs attention.
+        caution:    Color     // Dots, marks and short sentences about something that needs attention.
         cautionBk:  Color     // Tinted ground of a caution notice.
         info:       Color     // Dots and marks of something worth knowing.
         infoBk:     Color     // Tinted ground of an information notice.

@@ -228,8 +228,8 @@ public func keyFromStorageIndex(index: u64)->Key
 
 // Returns the display text for a key shortcut.
 //
-// Modifier and key names are separated by spaces, such as `Ctrl Shift S`. Menus and lens
-// commands show the result in faint monospace text.
+// Modifier and key names are separated by spaces, such as `Ctrl Shift S`. An interface never
+// writes the result in a sentence: it draws it as keys, with `Gui.paintKeyCaps`.
 public func formatKeyShortcut(modifiers: KeyModifiers, key: Key)->String
 {
     var result: #returntype

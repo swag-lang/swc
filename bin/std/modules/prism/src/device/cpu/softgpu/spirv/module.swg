@@ -13,16 +13,31 @@ public struct Module
 {
     public entryPoints: Array!{EntryPoint}     // The entry points, in declaration order.
 
-    code:        Array!{u32}
-    moves:       Array!{u32}
-    template:    Array!{u32}
-    sharedWords: u32
-    sideEffects: bool     // Some instruction writes memory that other invocations can see.
-    types:       Array!{TypeInfo}
-    members:     Array!{MemberInfo}
-    resources:   Array!{ResourceVar}
-    functions:   Array!{FunctionInfo}
-    machine:     Machine
+    code:         Array!{u32}
+    moves:        Array!{u32}
+    template:     Array!{u32}
+    sharedWords:  u32
+    resets:       Array!{SlotRange}     // Words that an invocation needs back in their initial state, see lanestart.swg.
+    variableEnds: Array!{u32}           // For each word of a variable, the end of the variables around it, else zero.
+    sideEffects:  bool                  // Some instruction writes memory that other invocations can see.
+    types:        Array!{TypeInfo}
+    members:      Array!{MemberInfo}
+    resources:    Array!{ResourceVar}
+    functions:    Array!{FunctionInfo}
+    machine:      Machine
+    scratchWords: u32 = 256            // Words that the largest copy through `Machine.tmp` needs.
+    tangled:      bool                 // The module uses subgroups, see subgroups.swg.
+    loops:        Array!{LoopInfo}     // Loops of a module that uses subgroups.
+
+    // Only for a checked module, see checks.swg.
+    checked:     bool
+    unset:       Array!{u32}           // The bits of `template` that hold no value.
+    sharedUnset: Array!{u32}           // The bits of the workgroup memory that hold no value when a group starts.
+    meshRanges:  Array!{MeshRange}     // The outputs of the mesh shaders in the workgroup memory.
+    sites:       Array!{Site}          // Instructions that the checks name.
+    files:       Array!{String}        // Source files that the sites name.
+    source:      String                // Text of the source file `sourceFile`.
+    sourceFile:  u32 = NoValue
 }
 
 public impl Module
@@ -31,11 +46,18 @@ public impl Module
     //
     // Parsing fails with a message that names the unsupported opcode, capability or feature, so a
     // module never fails while it runs. Only the instructions of GLSL 4.50 shaders compiled for
-    // Vulkan are decoded: 32-bit scalars, vectors, matrices, arrays and structs, the Shader
-    // capability and the GLSL.std.450 extended instructions.
-    func parse(words: [..] const u32)->Module fail
+    // Vulkan are decoded: integers of 8 to 64 bits and floats of 16 to 64 bits, their vectors,
+    // matrices, arrays and structs, the Shader capability, the GLSL.std.450 extended instructions,
+    // the subgroup operations, on subgroups of 4 invocations, and the ray queries of
+    // `GL_EXT_ray_query`.
+    //
+    // A `checked` module reports the undefined operations that it runs in
+    // [[Prism.SoftGpu.Spirv.Module.faults]]. Its results are the same, and it runs several times slower.
+    // The other modules have no check and do not pay for them.
+    func parse(words: [..] const u32, checked = false)->Module fail
     {
         var result: #returntype
+        result.checked = checked
         var decoder = Decoder{words: words, mod: ref result}
         try decoder.run()
         return result
@@ -53,6 +75,20 @@ public impl Module
         }
 
         return null
+    }
+
+    // Returns the undefined operations that the runs of a checked module met since the last
+    // [[Prism.SoftGpu.Spirv.Module.clearFaults]], in the order they were met.
+    //
+    // They are the ones of [[Prism.SoftGpu.Spirv.FaultKind]]. An unset variable is a fault where its
+    // content changes what the shader does or writes: copying it, or computing with it, is not one.
+    // Helper lanes report nothing. The slice is valid until the next run.
+    mtd const faults()->[..] const Fault => .machine.faults.toSlice()
+
+    // Forgets the faults of the previous runs.
+    mtd clearFaults()
+    {
+        .machine.faults.clear()
     }
 }
 
@@ -108,6 +144,16 @@ impl Machine
                 break
             }
 
+            if mod.tangled
+            {
+                best = .selectTangle(mod)
+            }
+
+            if mod.checked
+            {
+                .checkQuad(mod, best)
+            }
+
             var length = 1_u32
             switch cast(Ins, code[best])
             {
@@ -133,6 +179,13 @@ impl Machine
                     }
                 }
 
+            case Ins.Subgroup:
+                length = SubgroupLen
+                .execSubgroups(mod, best)
+
+            case Ins.MeshTasks, Ins.MeshOutputs:
+                length = .declareMesh(mod, best)
+
             default:
                 break
             }
@@ -145,6 +198,11 @@ impl Machine
                     lane.pc      = best + length
                     lane.blocked = false
                 }
+            }
+
+            if mod.tangled
+            {
+                .unpark()
             }
         }
     }
@@ -224,6 +282,7 @@ public impl Module
         let size        = entry.localSize
         let invocations = size[0] * size[1] * size[2]
         .machine.begin(me, bindings, invocations, false)
+        .machine.stage = .Compute
         let rowGroups   = cast(u64, groupCounts[0])
         let planeGroups = rowGroups * groupCounts[1]
         for group in first until first + groups
@@ -234,6 +293,10 @@ public impl Module
             if .sharedWords > 0
             {
                 Memory.clear(.machine.shared.storage(), cast(u64, .sharedWords) * 4)
+                if .checked
+                {
+                    Memory.copy(.machine.sharedUnset.storage(), .sharedUnset.storage(), cast(u64, .sharedWords) * 4)
+                }
             }
 
             for li in invocations
@@ -243,6 +306,7 @@ public impl Module
                 let lx = li % size[0]
                 let ly = (li / size[0]) % size[1]
                 let lz = li / (size[0] * size[1])
+                lane.invocation = [gx * size[0] + lx, gy * size[1] + ly, gz * size[2] + lz]
                 for ref leaf in entry.leaves where not leaf.output and leaf.builtIn != NoValue
                 {
                     var value: [4] u32
@@ -254,7 +318,7 @@ public impl Module
                     case SpvBuiltIn.NumWorkgroups:        value = [groupCounts[0], groupCounts[1], groupCounts[2], 0]
                     case SpvBuiltIn.LocalInvocationIndex: value = [li, 0, 0, 0]
                     case SpvBuiltIn.WorkgroupSize:        value = [size[0], size[1], size[2], 0]
-                    default: break
+                    default: subgroupBuiltIn(leaf.builtIn, li, invocations, value.buffer)
                     }
 
                     .setLeaf(lane, leaf, value.buffer)
@@ -272,8 +336,10 @@ public impl Module
     mtd runVertex(entry: *const EntryPoint, bindings: IBindings, inputs: *const VertexInputs, outputs: *VertexOutputs)
     {
         .machine.begin(me, bindings, 1, false)
+        .machine.stage = .Vertex
         let lane = ref .machine.lanes[0]
         .machine.start(me, lane, entry.function)
+        lane.invocation = [inputs.vertexIndex, inputs.instanceIndex, 0]
         for ref leaf in entry.leaves where not leaf.output
         {
             if leaf.builtIn == NoValue
@@ -287,7 +353,7 @@ public impl Module
                 continue
             }
 
-            var value: [1] u32
+            var value: [4] u32
             switch cast(SpvBuiltIn, leaf.builtIn)
             {
             case SpvBuiltIn.VertexIndex, SpvBuiltIn.VertexId:     value[0] = inputs.vertexIndex
@@ -296,13 +362,17 @@ public impl Module
             case SpvBuiltIn.BaseInstance:                         value[0] = inputs.baseInstance
             case SpvBuiltIn.DrawIndex:                            value[0] = inputs.drawIndex
             case SpvBuiltIn.ViewIndex:                            value[0] = inputs.viewIndex
-            default: break
+            default: subgroupBuiltIn(leaf.builtIn, 0, 1, value.buffer)
             }
 
             .setLeaf(lane, leaf, value.buffer)
         }
 
         .machine.schedule(me, bindings)
+        if .checked
+        {
+            .machine.checkOutputs(me, entry)
+        }
 
         deref outputs     = {}
         outputs.pointSize = 1.0
@@ -360,12 +430,16 @@ public impl Module
     mtd runFragmentQuad(entry: *const EntryPoint, bindings: IBindings, quad: *FragmentQuad)
     {
         .machine.begin(me, bindings, 4, true)
+        .machine.stage        = .Fragment
+        .machine.interpolator = quad.interpolator
+        .machine.entry        = entry
         for l in 4
         {
             let lane   = ref .machine.lanes[l]
             let inputs = ref quad.inputs[l]
             .machine.start(me, lane, entry.function)
-            lane.helper = inputs.helper
+            lane.helper     = inputs.helper
+            lane.invocation = [cast(u32, Math.max(inputs.fragCoord[0], 0.0)), cast(u32, Math.max(inputs.fragCoord[1], 0.0)), 0]
             for ref leaf in entry.leaves where not leaf.output
             {
                 if leaf.builtIn == NoValue
@@ -416,7 +490,7 @@ public impl Module
                     value[0] = inputs.viewportIndex
 
                 default:
-                    break
+                    subgroupBuiltIn(leaf.builtIn, cast(u32, l), 4, value.buffer)
                 }
 
                 .setLeaf(lane, leaf, value.buffer)
@@ -424,6 +498,10 @@ public impl Module
         }
 
         .machine.schedule(me, bindings)
+        if .checked
+        {
+            .machine.checkOutputs(me, entry)
+        }
 
         for l in 4
         {

@@ -320,7 +320,7 @@ are also available.
   for the same archive revision, and supplies the Explorer thumbnail. CBR, spreads and continuous
   scroll are not offered. Other archive members remain available in the Archive alternative.
 - `Word document` reads `.docx`, `.docm`, `.dotx` and `.dotm`; VBA stays inert. It shows paragraphs, numbered and bulleted lists, nested tables, grid-spanned
-  cells, vertical merges, bounded inline raster pictures, and default header/footer text. Paragraph
+  cells, vertical merges, bounded inline raster, WMF and EMF pictures, and default header/footer text. Paragraph
   and character styles inherit document defaults, named parent styles and basic theme fonts/colors;
   direct formatting can override them. Font sizes, emphasis, highlights, spacing and indents are
   retained, and styled headings populate the filterable outline. Referenced footnotes and endnotes
@@ -341,7 +341,7 @@ are also available.
   charts and wrapped pictures are drawn at their place; commented text is tinted and replies follow
   their comment. Multi-column sections, SmartArt and revisions inside headers, footnotes and comments
   are not reproduced.
-- `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
+- `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.
   Bookmarks and internal links stay within the document. Repeated table cells/rows retain their
@@ -389,7 +389,7 @@ are also available.
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
   supported. Shapes keep their preset or custom outline, dashes, line heads, picture and pattern
-  fills; pictures keep their crop, frame and opacity. Connectors and nested groups keep their place,
+  fills; pictures keep their crop, frame and opacity. WMF and EMF pictures are drawn. Connectors and nested groups keep their place,
   flips and rotation. The sheet's details count the drawings that are not shown and state when some are
   simplified, and a chart names the trendlines and error bars it leaves out. Print preview and PDF output use one saved rectangular print area and repeat up to
   39 saved title rows. Supported paper sizes, orientations and four page margins apply to the print
@@ -440,7 +440,8 @@ are also available.
   visible slide can appear while the rest of the deck is decoded. Text boxes, bounded
   raster pictures, solid, picture, pattern and gradient backgrounds, common shapes, connectors with their
   authored line ends, inherited bullets and numbering, turned text, groups,
-  and static tables keep their supported positions and sizes. Supported shapes and their text follow authored rotation
+  and static tables keep their supported positions and sizes. WMF and EMF pictures and the saved previews
+  of embedded objects are drawn; the objects stay inert. Supported shapes and their text follow authored rotation
   and flips, including within groups. Title placeholders inherit layout/master bounds
   and basic theme colors and text sizes. Cached bar, column, line, area, scatter, pie and doughnut
   charts render with direct or theme colors, including stacked series and smoothed lines.
@@ -519,9 +520,9 @@ are also available.
   The output-device sample cursor is the master clock: slow picture decoding drops to a clean
   video sync frame without moving or stretching sound.
 - `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), AIFF, FLAC, MP3, MPEG
-  Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, and Opus files, and plays
-  audio-only MPEG-4 (`.m4a`, `.m4b`) and Matroska
-  (`.mka`) through the video demuxers. A Matroska or WebM file with a decodable sound track and
+  Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, Opus, WavPack, Monkey's Audio, and
+  Matroska sound (`.mka`) files, and plays audio-only MPEG-4 (`.m4a`, `.m4b`) through the video
+  demuxers. A Matroska or WebM file with a decodable sound track and
   an unsupported picture track opens in Sound, which names the unavailable picture codec and
   offers the playable audio tracks. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and
   artwork are shown. Its transport provides the same
@@ -850,9 +851,7 @@ python tools/tool.py apps dm test swagscope --test-file <plan>.swg
 ```
 
 `python tools/tool.py apps build swagscope -bc release` builds one executable containing all viewers
-and the bundled Shaderc compiler on Windows and Linux. The build needs the host C++ linker and
-system development libraries, and does not need the Vulkan SDK. See
-[`datas/shaderc`](datas/shaderc/README.md) for archive provenance and licenses. The
+and the shader compiler of Prism on Windows and Linux. The build does not need the Vulkan SDK. The
 Linux Release executable uses system graphics and C libraries and can open the registered
 fixtures offline from a directory containing only the executable.
 

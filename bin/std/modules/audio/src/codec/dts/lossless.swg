@@ -277,9 +277,9 @@ impl LosslessFrame
     private mtd const downmixRow(index: u64, channel: u32)->u32
     {
         var row: u32
-        for set in .sets[until index] where set.isPrimary or set.isHierarchical
+        for before in index where .sets[before].isPrimary or .sets[before].isHierarchical
         {
-            row += set.channels
+            row += .sets[before].channels
         }
 
         return row + channel
@@ -326,8 +326,9 @@ impl LosslessFrame
     {
         for ref set, index in .sets where isChosen[index] and set.isEmbedded
         {
-            for ref base, before in .sets[until index] where isChosen[before]
+            for before in index where isChosen[before]
             {
+                let base = ref .sets[before]
                 for channel in base.channels
                 {
                     let row = .downmixRow(before, channel)
@@ -342,8 +343,9 @@ impl LosslessFrame
         // A set that is left out stays in the channels, at the level that its downmix gives them.
         for ref set, index in .sets where not isChosen[index] and set.isEmbedded
         {
-            for ref base, before in .sets[until index] where isChosen[before]
+            for before in index where isChosen[before]
             {
+                let base = ref .sets[before]
                 for channel in base.channels
                 {
                     let row = .downmixRow(before, channel)

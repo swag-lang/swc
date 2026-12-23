@@ -218,3 +218,27 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   mutable elements, with a note that names the declaration.
 - Done when: both forms above are errors, and `core` compiles without them.
 - Related: language.design.073.
+
+### compiler.frontend.034 — Refuse a function value that reads a variable it does not capture
+
+- Evidence: `swc` accepts the program below. In devmode the executable stops on an access violation (exit
+  code 139). In release the build ends with `cmd_err_native_constant_storage_unsupported`, which names a
+  generated function and no source line. `sema_err_local_function_outer_scope_variable` covers a named
+  local function, but not this form.
+
+  ```swag
+  #[Swag.NoInline]
+  func call(f: func(s32)->s32, x: s32)->s32 => f(x)
+  #main
+  {
+      var n = cast(s32, Swag.args().count) + 2
+      n += 1
+      let r = call(func(x) => x + n, 10)
+      Swag.print("n ", n, " r ", r, "\n")
+  }
+  ```
+
+- Next: report the same error for a function expression without a capture list, with its help about
+  closures.
+- Done when: the program is an error at `n`, for a `var`, a `let` and a parameter, and a constant of the
+  outer function is still accepted.

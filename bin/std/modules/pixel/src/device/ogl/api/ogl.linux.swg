@@ -1,13 +1,44 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Ogl
 
-#foreignlib("libEGL.so.1")
-#foreignlib("libGL.so.1")
-
 using Core
 
-// Resolves an OpenGL entry point through the EGL client API dispatcher.
-internal func getExtensionAddress(name: [*] const u8)->maybe *const void => Linux.eglGetProcAddress(name)
+private var g_OpenGlLibrary: maybe *void
+private var g_OpenGlLock:    Swag.Mutex
+
+// Resolves an OpenGL entry point through the EGL client API dispatcher, or null without EGL.
+internal func getExtensionAddress(name: [*] const u8)->maybe *const void => loadEgl() ? eglGetProcAddress(name) : null
+
+// Loads libEGL.so.1, or fails on a host without it.
+private func requireEgl() fail
+{
+    if not loadEgl()
+    {
+        fail Swag.SystemError{"cannot load libEGL.so.1"}
+    }
+}
+
+// Loads libGL.so.1 and resolves its OpenGL 1.1 entry points, or fails on a host without it.
+//
+// The library stays loaded until the process ends, because its drivers keep per-thread state.
+private func requireOpenGl() fail
+{
+    g_OpenGlLock.lock()
+    defer g_OpenGlLock.unlock()
+    if g_OpenGlLibrary
+    {
+        return
+    }
+
+    let library = Linux.dlopen("libGL.so.1".buffer, Linux.RTLD_NOW | Linux.RTLD_LOCAL)
+    if not library
+    {
+        fail Swag.SystemError{"cannot load libGL.so.1"}
+    }
+
+    resolveOpenGl11(func|library|(name) => cast(maybe *const void, Linux.dlsym(unwrap library, name)))
+    g_OpenGlLibrary = library
+}
 
 namespace Platform.Xcb
 {
@@ -26,13 +57,13 @@ namespace Platform.Xcb
     {
         if result == 0
         {
-            fail Swag.SystemError{operation, errorID: Linux.eglGetError()}
+            fail Swag.SystemError{operation, errorID: eglGetError()}
         }
     }
 
     private func hasExtension(display: Linux.EGLDisplay, name: string)->bool
     {
-        let text = Linux.eglQueryString(display, Linux.EGL_EXTENSIONS)
+        let text = eglQueryString(display, Linux.EGL_EXTENSIONS)
         if not text
         {
             return false
@@ -48,6 +79,8 @@ namespace Platform.Xcb
 
     private func displayFor(connection: maybe *void, screen: s32, offscreen: bool)->Linux.EGLDisplay fail
     {
+        try requireEgl()
+        try requireOpenGl()
         g_DisplayLock.lock()
         defer g_DisplayLock.unlock()
         for ref owner in g_Displays where owner.connection == connection and owner.screen == screen
@@ -67,7 +100,7 @@ namespace Platform.Xcb
             fail Swag.SystemError{extension}
         }
 
-        let getDisplay = cast(maybe Linux.eglGetPlatformDisplayEXT_fn, Linux.eglGetProcAddress("eglGetPlatformDisplayEXT".buffer))
+        let getDisplay = cast(maybe Linux.eglGetPlatformDisplayEXT_fn, eglGetProcAddress("eglGetPlatformDisplayEXT".buffer))
         if not getDisplay
         {
             fail Swag.SystemError{"EGL has no eglGetPlatformDisplayEXT entry point"}
@@ -83,8 +116,8 @@ namespace Platform.Xcb
         }
 
         var major, minor: s32
-        try check(Linux.eglInitialize(display, ref major, ref minor), "eglInitialize")
-        defer #fail discard Linux.eglTerminate(display)
+        try check(eglInitialize(display, ref major, ref minor), "eglInitialize")
+        defer #fail discard eglTerminate(display)
         if major < 1 or (major == 1 and minor < 4)
         {
             fail Swag.SystemError{"OpenGL contexts need EGL 1.4 or later"}
@@ -109,7 +142,7 @@ namespace Platform.Xcb
             owner.contexts -= 1
             if owner.contexts == 0
             {
-                discard Linux.eglTerminate(display)
+                discard eglTerminate(display)
                 g_Displays.removeAt(index)
             }
 
@@ -125,7 +158,7 @@ namespace Platform.Xcb
         }
 
         let attributes: [5]s32 = [Linux.EGL_WIDTH, width, Linux.EGL_HEIGHT, height, Linux.EGL_NONE]
-        let result = Linux.eglCreatePbufferSurface(display, config, ref attributes[0])
+        let result = eglCreatePbufferSurface(display, config, ref attributes[0])
         try check(result != null ? 1 : 0, "eglCreatePbufferSurface")
         return result
     }
@@ -165,13 +198,13 @@ namespace Platform.Xcb
     private func createWindowSurface(display: Linux.EGLDisplay, config: Linux.EGLConfig, drawable: Env.XcbDrawable)->Linux.EGLSurface fail
     {
         var visual: s32
-        try check(Linux.eglGetConfigAttrib(display, config, Linux.EGL_NATIVE_VISUAL_ID, ref visual), "eglGetConfigAttrib")
+        try check(eglGetConfigAttrib(display, config, Linux.EGL_NATIVE_VISUAL_ID, ref visual), "eglGetConfigAttrib")
         if cast(u32, visual) != drawable.visual
         {
             fail Errors.BadParameterError{"drawable visual does not match the EGL context"}
         }
 
-        let createSurface = cast(maybe Linux.eglCreatePlatformWindowSurfaceEXT_fn, Linux.eglGetProcAddress("eglCreatePlatformWindowSurfaceEXT".buffer))
+        let createSurface = cast(maybe Linux.eglCreatePlatformWindowSurfaceEXT_fn, eglGetProcAddress("eglCreatePlatformWindowSurfaceEXT".buffer))
         if not createSurface
         {
             fail Swag.SystemError{"EGL has no eglCreatePlatformWindowSurfaceEXT entry point"}
@@ -221,7 +254,7 @@ namespace Platform.Xcb
                                    Linux.EGL_BLUE_SIZE, 8, Linux.EGL_ALPHA_SIZE, 8,
                                    Linux.EGL_STENCIL_SIZE, 8, Linux.EGL_NONE]
         var count: s32
-        try check(Linux.eglChooseConfig(result.display, ref attributes[0], null, 0, ref count), "eglChooseConfig")
+        try check(eglChooseConfig(result.display, ref attributes[0], null, 0, ref count), "eglChooseConfig")
         if count <= 0
         {
             fail Swag.SystemError{"EGL has no OpenGL window configuration with RGB8, alpha8 and stencil8"}
@@ -229,12 +262,12 @@ namespace Platform.Xcb
 
         var configs: Array!{Linux.EGLConfig}
         configs.resize(cast(u64, count))
-        try check(Linux.eglChooseConfig(result.display, ref attributes[0], configs.buffer, count, ref count), "eglChooseConfig")
+        try check(eglChooseConfig(result.display, ref attributes[0], configs.buffer, count, ref count), "eglChooseConfig")
         var config: Linux.EGLConfig
         for candidate in configs.toSlice()[0 until cast(u64, count)]
         {
             var visual: s32
-            try check(Linux.eglGetConfigAttrib(result.display, candidate, Linux.EGL_NATIVE_VISUAL_ID, ref visual), "eglGetConfigAttrib")
+            try check(eglGetConfigAttrib(result.display, candidate, Linux.EGL_NATIVE_VISUAL_ID, ref visual), "eglGetConfigAttrib")
             if cast(u32, visual) == drawable.visual
             {
                 config = candidate
@@ -249,15 +282,15 @@ namespace Platform.Xcb
 
         result.config  = config
         result.surface = try createWindowSurface(result.display, config, drawable)
-        let previousApi = Linux.eglQueryAPI()
-        try check(Linux.eglBindAPI(Linux.EGL_OPENGL_API), "eglBindAPI")
-        defer #fail discard Linux.eglBindAPI(previousApi)
+        let previousApi = eglQueryAPI()
+        try check(eglBindAPI(Linux.EGL_OPENGL_API), "eglBindAPI")
+        defer #fail discard eglBindAPI(previousApi)
         let contextAttributes: [7]s32 = [Linux.EGL_CONTEXT_MAJOR_VERSION_KHR, 3,
                                          Linux.EGL_CONTEXT_MINOR_VERSION_KHR, 3,
                                          Linux.EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR,
                                          Linux.EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT_KHR,
                                          Linux.EGL_NONE]
-        result.context = Linux.eglCreateContext(result.display, config, null, ref contextAttributes[0])
+        result.context = eglCreateContext(result.display, config, null, ref contextAttributes[0])
         try check(result.context != null ? 1 : 0, "eglCreateContext")
         try result.makeCurrent()
         return result
@@ -342,8 +375,8 @@ namespace Platform.Xcb
             }
 
             Swag.assert(.thread == Linux.gettid(), "EGL contexts stay on their creating thread")
-            try check(Linux.eglBindAPI(Linux.EGL_OPENGL_API), "eglBindAPI")
-            try check(Linux.eglMakeCurrent(.display, .surface, .surface, .context), "eglMakeCurrent")
+            try check(eglBindAPI(Linux.EGL_OPENGL_API), "eglBindAPI")
+            try check(eglMakeCurrent(.display, .surface, .surface, .context), "eglMakeCurrent")
         }
 
         // Unbinds this context if it is current; leaves another current context unchanged.
@@ -355,9 +388,9 @@ namespace Platform.Xcb
             }
 
             Swag.assert(.thread == Linux.gettid(), "EGL contexts stay on their creating thread")
-            if Linux.eglGetCurrentContext() == .context
+            if eglGetCurrentContext() == .context
             {
-                try check(Linux.eglMakeCurrent(.display, null, null, null), "eglMakeCurrent")
+                try check(eglMakeCurrent(.display, null, null, null), "eglMakeCurrent")
             }
         }
 
@@ -370,10 +403,10 @@ namespace Platform.Xcb
             }
 
             Swag.assert(.thread == Linux.gettid() and
-                        Linux.eglGetCurrentContext() == .context and
-                        Linux.eglGetCurrentSurface(Linux.EGL_DRAW) == .surface,
+                        eglGetCurrentContext() == .context and
+                        eglGetCurrentSurface(Linux.EGL_DRAW) == .surface,
                         "presenting needs this EGL surface current on its creating thread")
-            try check(Linux.eglSwapBuffers(.display, .surface), "eglSwapBuffers")
+            try check(eglSwapBuffers(.display, .surface), "eglSwapBuffers")
         }
 
         // Releases owned resources without unbinding another current context; repeated calls are harmless.
@@ -388,12 +421,12 @@ namespace Platform.Xcb
             catch .clearCurrent()
             if .context
             {
-                discard Linux.eglDestroyContext(.display, .context)
+                discard eglDestroyContext(.display, .context)
             }
 
             if .surface
             {
-                discard Linux.eglDestroySurface(.display, .surface)
+                discard eglDestroySurface(.display, .surface)
             }
 
             releaseDisplay(.display)
@@ -420,15 +453,15 @@ namespace Platform.Xcb
             }
 
             Swag.assert(.thread == Linux.gettid(), "EGL surfaces stay on their creating thread")
-            try check(Linux.eglBindAPI(Linux.EGL_OPENGL_API), "eglBindAPI")
-            if Linux.eglGetCurrentContext() == .context and
-               Linux.eglGetCurrentSurface(Linux.EGL_DRAW) == .handle and
-               Linux.eglGetCurrentSurface(Linux.EGL_READ) == .handle
+            try check(eglBindAPI(Linux.EGL_OPENGL_API), "eglBindAPI")
+            if eglGetCurrentContext() == .context and
+               eglGetCurrentSurface(Linux.EGL_DRAW) == .handle and
+               eglGetCurrentSurface(Linux.EGL_READ) == .handle
             {
                 return
             }
 
-            try check(Linux.eglMakeCurrent(.display, .handle, .handle, .context), "eglMakeCurrent")
+            try check(eglMakeCurrent(.display, .handle, .handle, .context), "eglMakeCurrent")
         }
 
         // Presents the window back buffer; this surface and its borrowed context must be current.
@@ -440,10 +473,10 @@ namespace Platform.Xcb
             }
 
             Swag.assert(.thread == Linux.gettid() and
-                        Linux.eglGetCurrentContext() == .context and
-                        Linux.eglGetCurrentSurface(Linux.EGL_DRAW) == .handle,
+                        eglGetCurrentContext() == .context and
+                        eglGetCurrentSurface(Linux.EGL_DRAW) == .handle,
                         "presenting needs this EGL surface current on its creating thread")
-            try check(Linux.eglSwapBuffers(.display, .handle), "eglSwapBuffers")
+            try check(eglSwapBuffers(.display, .handle), "eglSwapBuffers")
         }
 
         // Destroys the surface, unbinding it only if it is current; repeated calls are harmless.
@@ -457,12 +490,12 @@ namespace Platform.Xcb
             }
 
             Swag.assert(.thread == Linux.gettid(), "EGL surfaces stay on their creating thread")
-            if Linux.eglGetCurrentSurface(Linux.EGL_DRAW) == .handle or Linux.eglGetCurrentSurface(Linux.EGL_READ) == .handle
+            if eglGetCurrentSurface(Linux.EGL_DRAW) == .handle or eglGetCurrentSurface(Linux.EGL_READ) == .handle
             {
-                discard Linux.eglMakeCurrent(.display, null, null, null)
+                discard eglMakeCurrent(.display, null, null, null)
             }
 
-            discard Linux.eglDestroySurface(.display, .handle)
+            discard eglDestroySurface(.display, .handle)
             Swag.init(me, 1)
         }
     }
@@ -478,14 +511,15 @@ namespace Platform.Xcb
             fail Errors.BadParameterError{"EGL swap interval cannot be negative"}
         }
 
-        try check(Linux.eglSwapInterval(Linux.eglGetCurrentDisplay(), interval), "eglSwapInterval")
+        try requireEgl()
+        try check(eglSwapInterval(eglGetCurrentDisplay(), interval), "eglSwapInterval")
     }
 
     #drop
     {
         for owner in g_Displays
         {
-            discard Linux.eglTerminate(owner.display)
+            discard eglTerminate(owner.display)
         }
 
         g_Displays.clear()
@@ -525,20 +559,20 @@ namespace Platform.Egl
                                    Linux.EGL_BLUE_SIZE, 8, Linux.EGL_ALPHA_SIZE, 8,
                                    Linux.EGL_STENCIL_SIZE, 8, Linux.EGL_NONE]
         var count: s32
-        try Ogl.Platform.Xcb.check(Linux.eglChooseConfig(result.display, ref attributes[0], ref result.config, 1, ref count), "eglChooseConfig")
+        try Ogl.Platform.Xcb.check(eglChooseConfig(result.display, ref attributes[0], ref result.config, 1, ref count), "eglChooseConfig")
         if count == 0
         {
             fail Swag.SystemError{"EGL has no offscreen OpenGL configuration with RGB8, alpha8 and stencil8"}
         }
 
         result.surface = try Ogl.Platform.Xcb.createPbuffer(result.display, result.config, width, height)
-        let previousApi = Linux.eglQueryAPI()
-        try Ogl.Platform.Xcb.check(Linux.eglBindAPI(Linux.EGL_OPENGL_API), "eglBindAPI")
-        defer #fail discard Linux.eglBindAPI(previousApi)
+        let previousApi = eglQueryAPI()
+        try Ogl.Platform.Xcb.check(eglBindAPI(Linux.EGL_OPENGL_API), "eglBindAPI")
+        defer #fail discard eglBindAPI(previousApi)
         let contextAttributes: [7]s32 = [Linux.EGL_CONTEXT_MAJOR_VERSION_KHR, 3,
                                          Linux.EGL_CONTEXT_MINOR_VERSION_KHR, 3, Linux.EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR,
                                          Linux.EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT_KHR, Linux.EGL_NONE]
-        result.context = Linux.eglCreateContext(result.display, result.config, null, ref contextAttributes[0])
+        result.context = eglCreateContext(result.display, result.config, null, ref contextAttributes[0])
         try Ogl.Platform.Xcb.check(result.context != null ? 1 : 0, "eglCreateContext")
         try result.makeCurrent()
         return result

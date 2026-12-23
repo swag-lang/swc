@@ -232,7 +232,7 @@ namespace
             DataSegmentRef             sourceRef;
             if (value.isStructOrArray() && value.isPayloadBorrowed())
             {
-                source = value.isStruct() ? value.getStruct() : value.getArray();
+                source = value.getStructOrArray();
                 if (source.size() != size || !sema.cstMgr().resolveConstantDataSegmentRef(sourceRef, valueRef, source.data()))
                     sourceRef = {};
             }

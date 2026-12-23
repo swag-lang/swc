@@ -406,10 +406,7 @@ namespace
         if (rootRef == needleRef)
             return true;
 
-        SmallVector<AstNodeRef> children;
-        sema.node(rootRef).collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(rootRef))
         {
             if (subtreeContains(sema, childRef, needleRef))
                 return true;

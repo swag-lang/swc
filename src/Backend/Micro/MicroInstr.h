@@ -195,6 +195,74 @@ inline std::array<MicroInstrRegMode, 4> MicroInstrDef::resolvedRegModes(const Mi
     return modes;
 }
 
+// One register an instruction names, and what the instruction does with it. 'REG' is const when the
+// operand list is.
+template<typename REG>
+struct MicroRegOperand
+{
+    REG&              reg;
+    MicroInstrRegMode mode;
+    uint32_t          index;
+
+    bool reads() const { return mode == MicroInstrRegMode::Use || mode == MicroInstrRegMode::UseDef; }
+    bool writes() const { return mode == MicroInstrRegMode::Def || mode == MicroInstrRegMode::UseDef; }
+};
+
+// The registers one instruction names, in operand order. The implicit ones are left out: a call and
+// the encoder add registers no operand carries. Empty when there is no operand list. The modes are
+// resolved once, so a loop may change the registers it visits.
+template<typename OPERAND>
+class MicroRegOperandRange
+{
+public:
+    using Reg = std::conditional_t<std::is_const_v<OPERAND>, const MicroReg, MicroReg>;
+
+    class Iterator
+    {
+    public:
+        Iterator(const MicroRegOperandRange* range, const uint32_t index) :
+            range_(range),
+            index_(index)
+        {
+            skipOthers();
+        }
+
+        MicroRegOperand<Reg> operator*() const { return {.reg = range_->ops_[index_].reg, .mode = range_->modes_[index_], .index = index_}; }
+        bool                 operator!=(const Iterator& other) const { return index_ != other.index_; }
+
+        Iterator& operator++()
+        {
+            ++index_;
+            skipOthers();
+            return *this;
+        }
+
+    private:
+        void skipOthers()
+        {
+            while (index_ < range_->modes_.size() && range_->modes_[index_] == MicroInstrRegMode::None)
+                ++index_;
+        }
+
+        const MicroRegOperandRange* range_;
+        uint32_t                    index_;
+    };
+
+    MicroRegOperandRange(const MicroInstrDef& info, OPERAND* ops) :
+        ops_(ops)
+    {
+        if (ops)
+            modes_ = info.resolvedRegModes(ops);
+    }
+
+    Iterator begin() const { return {this, 0}; }
+    Iterator end() const { return {this, static_cast<uint32_t>(modes_.size())}; }
+
+private:
+    OPERAND*                         ops_;
+    std::array<MicroInstrRegMode, 4> modes_ = {};
+};
+
 struct MicroInstrUseDef
 {
     SmallVector4<MicroReg> uses;
@@ -246,6 +314,15 @@ struct MicroInstr
 
     MicroInstrOperand*       ops(MicroOperandStorage& operands) const;
     const MicroInstrOperand* ops(const MicroOperandStorage& operands) const;
+
+    MicroRegOperandRange<MicroInstrOperand>       regOperands(MicroOperandStorage& operands) const { return {info(op), ops(operands)}; }
+    MicroRegOperandRange<const MicroInstrOperand> regOperands(const MicroOperandStorage& operands) const { return {info(op), ops(operands)}; }
+
+    template<typename OPERAND>
+    static MicroRegOperandRange<OPERAND> regOperands(MicroInstrOpcode op, OPERAND* ops)
+    {
+        return {info(op), ops};
+    }
 
     MicroInstrUseDef collectUseDef(const MicroOperandStorage& operands, const Encoder* encoder) const;
     CallFloatArgs    callFloatArgs(const MicroOperandStorage& operands) const;

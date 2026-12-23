@@ -200,6 +200,8 @@ public:
         return payloadArray_.val;
     }
 
+    std::span<const std::byte> getStructOrArray() const { return isStruct() ? getStruct() : getArray(); }
+
     const std::vector<ConstantRef>& getAggregate() const
     {
         SWC_ASSERT(isAggregate());

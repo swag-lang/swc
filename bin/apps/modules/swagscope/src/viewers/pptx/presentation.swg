@@ -331,7 +331,7 @@ impl Presentation
                 return result
             }
 
-            let page = try SlidePage.load(ref parts, slide.path, result.width, ref backgrounds)
+            let page = try SlidePage.load(ref parts, slide.path, result.width, ref backgrounds, result.height)
             textBytes += page.notesHtml.count
             for shape in page.shapes
             {

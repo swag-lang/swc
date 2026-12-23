@@ -1970,10 +1970,9 @@ SWC_TEST_BEGIN(Compiler_StaticSwitchVisitsAllValuesBeforeBodiesAndCaseLabels)
         ast.node<AstNodeId::CompilerSwitchCase>(cases[i])->nodeBodyRef = values[4 + i];
 
     const auto [switchRef, node] = ast.makeNode<AstNodeId::CompilerSwitch>(TokenRef::invalid());
-    node->nodeExprRef            = values[0];
-    node->spanCasesRef           = ast.pushSpan(std::span<const AstNodeRef>(cases));
-    SmallVector<AstNodeRef> children;
-    ast.node(switchRef).collectChildrenFromAst(children, ast);
+    node->nodeExprRef                      = values[0];
+    node->spanCasesRef                     = ast.pushSpan(std::span<const AstNodeRef>(cases));
+    const SmallVector<AstNodeRef> children = ast.childrenOf(switchRef);
     const std::array expected = {values[0], values[1], values[2], values[3], values[4], values[5], values[6], cases[0], cases[1], cases[2]};
     if (!std::ranges::equal(children, expected))
         return Result::Error;

@@ -1,0 +1,13 @@
+#version 460
+// Whole columns of row-major matrices, whose components are one stride apart in memory.
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 0, row_major) readonly buffer In { mat3x2 a; mat4 b[2]; } inb;
+layout(std430, set = 0, binding = 1, row_major) buffer Out { mat3x2 a; mat4 b[2]; vec4 v; } outb;
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    outb.a[2] = inb.a[1];                   // A constant column.
+    outb.b[1][i + 1u] = inb.b[i][i + 3u];   // A dynamic one.
+    outb.b[0][i + 2u][i + 1u] = 100.0;      // One component of a dynamic one.
+    outb.v = inb.b[1] * vec4(1.0, 0.0, 0.0, 2.0);
+}

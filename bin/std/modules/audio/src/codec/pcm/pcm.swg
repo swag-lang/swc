@@ -63,7 +63,7 @@ private func float64ToPcm16(bits: u64)->s16
 }
 
 // A NaN is silence; whatever lies outside the range of PCM16 saturates.
-private func float32ToPcm16(bits: u32)->s16
+internal func float32ToPcm16(bits: u32)->s16
 {
     let sample = cast #bit(f32, bits)
     if sample != sample

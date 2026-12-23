@@ -46,14 +46,13 @@ func explicitSize(mod: *const Module, type, context: u32)->u64
     switch info.kind
     {
     case .Matrix:
-        let rows   = mod.types[info.elem].words
         let stride = cast(u64, context & 0x7FFF_FFFF)
         if (context & 0x8000_0000) != 0
         {
-            return stride * (rows - 1) + info.count * 4
+            return stride * (mod.types[info.elem].count - 1) + info.count * info.elemBytes
         }
 
-        return stride * (info.count - 1) + rows * 4
+        return stride * (info.count - 1) + explicitSize(mod, info.elem, context)
 
     case .Array:
         return cast(u64, info.arrayStride) * (info.count - 1) + explicitSize(mod, info.elem, context)
@@ -69,8 +68,18 @@ func explicitSize(mod: *const Module, type, context: u32)->u64
 
         return size
 
+    case .Vector:
+
+        // A column of a row-major matrix.
+        if (context & 0x8000_0000) != 0
+        {
+            return cast(u64, context & 0x7FFF_FFFF) * (info.count - 1) + info.elemBytes
+        }
+
+        return cast(u64, info.words) * Math.min(info.elemBytes, 4)
+
     default:
-        return cast(u64, info.words) * 4
+        return cast(u64, info.words) * Math.min(info.elemBytes, 4)
     }
 }
 
@@ -183,7 +192,8 @@ impl Machine
 
         if let fault = .report(mod, lane, .Index)
         {
-            fault.detail = Format.toString("bytes % to % of a buffer of % bytes", w1, w1 + bytes - 1, size)
+            fault.detail = .nowhere != NoValue and (w0 >> 4) == .nowhere ? String.from("an address that no buffer holds") :
+                           Format.toString("bytes % to % of a buffer of % bytes", w1, w1 + bytes - 1, size)
         }
     }
 
@@ -265,6 +275,10 @@ impl Machine
         else if let target = .unsetAt(lane, w0, w1, words)
         {
             Memory.copy(target, src, words * 4)
+            if (w0 & 15) == SpaceShared and mod.meshRanges.count
+            {
+                .checkMeshWrite(mod, lane, w1, words)
+            }
         }
     }
 
@@ -302,6 +316,11 @@ impl Machine
             }
         }
 
+        else if (w0 & 15) == SpaceImage
+        {
+            old = .checkTexelAtomic(mod, lane, w1, operand)
+        }
+
         if d != NoValue
         {
             fillUnset(unset + d, words, old)
@@ -332,7 +351,7 @@ impl Machine
 
         if let fault = .report(mod, lane, .Shift)
         {
-            fault.detail = Format.toString("shifts a %-bit value by %", width, amount)
+            fault.detail = Format.toString("shifts % %-bit value by %", width == 8 ? "an" : "a", width, amount)
         }
     }
 
@@ -628,10 +647,16 @@ impl Machine
             .checkStore(mod, lane, d, words, rec[6] != 0 ? explicitSize(mod, b, rec[4]) : compact, tmp)
 
         case Ins.PtrAdd:
+            .checkMovedPointer(mod, lane, a, b)
             unset[d]     = unset[a]
             unset[d + 1] = unset[a + 1]
 
         case Ins.PtrMad:
+            if (unset[a + 1] | unset[b]) == 0
+            {
+                .checkMovedPointer(mod, lane, a, mem[b] * rec[4])
+            }
+
             unset[d]     = unset[a]
             unset[d + 1] = spread(unset[a + 1] | unset[b])
 
@@ -682,6 +707,9 @@ impl Machine
 
         case Ins.ExtInst:
             .checkExtInst(mod, lane, rec)
+
+        case Ins.Typed:
+            .checkTyped(mod, lane, rec)
 
         case Ins.Br:
             if a != 0
@@ -747,6 +775,25 @@ impl Machine
         case Ins.Img:
             .checkImage(mod, lane, rec)
 
+        case Ins.RayQuery:
+            .checkRay(mod, lane, rec)
+
+        case Ins.IsHelper:
+            unset[d] = 0
+
+        case Ins.Resolve:
+            .checkResolve(mod, lane, rec)
+
+        case Ins.AddrAdd:
+            fillUnset(unset + d, 2, spread(anyUnset(unset, a, 2)))
+
+        case Ins.AddrMad:
+            fillUnset(unset + d, 2, spread(anyUnset(unset, a, 2) | unset[b]))
+
+        case Ins.TexelPtr:
+            let used = anyUnset(unset, a, 2) | anyUnset(unset, b, rec[4]) | unset[rec[5]]
+            fillUnset(unset + d, 2, spread(used))
+
         default:
             if ins >= Ins.IAdd and ins <= Ins.SMulExt
             {
@@ -778,6 +825,8 @@ impl Machine
         let narrow = op == Wide.ZeroExtend or op == Wide.SignExtend or op == Wide.FToS or op == Wide.FToU
         let unary  = narrow or
                      op == Wide.Neg or
+                     op == Wide.SAbs or
+                     op == Wide.SSign or
                      op == Wide.BitCount or
                      op == Wide.Truncate or
                      op == Wide.SToF or
@@ -830,6 +879,12 @@ impl Machine
         let d     = rec[1]
         let n     = rec[3]
         let args  = rec[4]
+
+        if op >= GlslOp.InterpolateAtCentroid and op <= GlslOp.InterpolateAtOffset
+        {
+            .checkInterpolation(mod, lane, rec)
+            return
+        }
 
         // The second argument of these two is the pointer that takes half of the result.
         if op == GlslOp.Modf or op == GlslOp.Frexp

@@ -577,6 +577,10 @@ private impl SoundFile
         else if firstFrame and descriptor.independentFrames
         {
             firstPacket = .packetAtDecodedFrame(decodedTarget)
+            if .encoding == .Ape
+            {
+                firstPacket = .prerollPacket(firstPacket)
+            }
         }
 
         var range         = Pcm16Range{decodedTarget - .packetStarts[firstPacket], frameCount}

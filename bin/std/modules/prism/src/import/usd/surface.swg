@@ -23,6 +23,7 @@ struct Surface
 {
     baseColor:                Signal  = {offset: [1, 1, 1, 1]}
     opacity:                  Signal  = {offset: [1, 1, 1, 1]}
+    mask:                     Signal  = {offset: [1, 1, 1, 1]}     // Multiplies the opacity.
     metallic:                 Signal
     roughness:                Signal  = {offset: [0.5, 0.5, 0.5, 1]}
     emissive:                 Signal
@@ -80,7 +81,8 @@ impl Surface
     {
         func isPresent(signal: Signal)->bool => signal.isTextured() or signal.color() != Vector3.Zero
 
-        return isPresent(.transmission) or
+        return .mask.isTextured() or
+               isPresent(.transmission) or
                isPresent(.sheenColor) or
                isPresent(.iridescence) or
                isPresent(.diffuseTransmission) or
@@ -170,8 +172,21 @@ impl Surface
         result.clearcoatRoughness = graph.scalarInput(prim, "coat_roughness", 0)
         result.clearcoatNormal    = graph.input(prim, "geometry_coat_normal")
         result.normal             = graph.input(prim, "geometry_normal")
-        result.opacity            = graph.scalarInput(prim, "geometry_opacity", 1)
-        result.opacityThreshold   = graph.cutoff
+
+        // The scene multiplies two opacity textures, but adds nothing to their product.
+        graph.factors  = true
+        result.opacity = graph.scalarInput(prim, "geometry_opacity", 1)
+        graph.factors  = false
+        if graph.other.isAuthored
+        {
+            result.mask = graph.other.component(0)
+            if result.opacity.offset[0] != 0
+            {
+                graph.ignore("ND_multiply of two textures")
+            }
+        }
+
+        result.opacityThreshold = graph.cutoff
 
         // Luminance is in nits, the unit of the emissive strength.
         result.emissiveStrength = cast(f32, graph.inputNumber(prim, "emission_luminance", 0))

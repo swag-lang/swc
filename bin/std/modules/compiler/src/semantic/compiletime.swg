@@ -231,6 +231,7 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     copyModuleData(program, ref image, moved + record.size)
+    markCompiler(program, ref image.module)
     var interpreter: Interpreter
     let check = interpreter.load(ref image.module)
     if not check.isValid()
@@ -248,13 +249,16 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
         }
     }
 
+    var memory: CompilerMemory
+    defer memory.release()
+    bindContext(program, ref interpreter, ref memory)
     let limit = Math.min(StepLimit, program.steps)
     interpreter.budget = limit
     let result = interpreter.call(0, [])
     program.steps -= limit - interpreter.budget
     if not result.isFinished()
     {
-        return reportStop(body, result, node)
+        return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, node) : reportStop(body, result, node)
     }
 
     var reader = ResultReader{program, ref interpreter, ref image, cast(u64, interpreter.dataAddress())}

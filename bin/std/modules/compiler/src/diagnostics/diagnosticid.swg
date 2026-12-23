@@ -297,6 +297,7 @@ enum DiagnosticId: u16
     SemaErrPropagateNeedsFail
     SemaErrTryOutsideFallibleContext
     SemaErrCompilerError
+    SemaErrCompilerPanic
     SemaErrConstantStorageNotStatic
     SemaNoteNotConstant
     SemaWarnUnreachableCode
@@ -385,6 +386,9 @@ enum DiagnosticId: u16
     SemaErrNoreturnReachesEnd
     SemaErrNoreturnReturn
     SemaErrNoreturnReturnType
+    SemaNoteFunctionContinues
+    SemaNoteLoopBreakContinues
+    SemaNoteConditionFalseContinues
     SemaErrRangeEmptyOpSlice
     SemaErrSpecOpUnknown
     SemaNoteSpecOpReserved
@@ -787,6 +791,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrTryOutsideFallibleContext,            "sema_err_try_outside_fallible_context",             .Error,   "'try' cannot propagate an error out of this '{what}' block; [help] use 'catch' to handle the error here, or 'expect' to stop on error"},
     {.SemaErrTryOutsideFallibleContext,            "sema_err_try_outside_fallible_context",             .Error,   "'try' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here with 'catch' or 'expect'"},
     {.SemaErrCompilerError,                        "sema_err_compiler_error",                           .Error,   "compile-time error: {because}"},
+    {.SemaErrCompilerPanic,                        "sema_err_compiler_panic",                           .Error,   "compiler panic: {because}"},
     {.SemaErrConstantStorageNotStatic,             "sema_err_constant_storage_not_static",              .Error,   "cannot materialize this compile-time value because it points outside static storage; [help] copy the needed data into a fixed-size array in '#run'"},
     {.SemaNoteNotConstant,                         "sema_note_not_constant",                            .Note,    "'{sym}' is not a compile-time constant (it is {a-sym-fam})"},
     {.SemaNoteNotConstant,                         "sema_note_not_constant",                            .Note,    "this subexpression is not a compile-time constant"},
@@ -890,6 +895,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrNoreturnReturn,                       "sema_err_noreturn_return",                          .Error,   "'return' cannot leave function '{sym}', because it is marked '#[Swag.NoReturn]'; [help] call a terminating function here, or remove '#[Swag.NoReturn]' if callers can receive control again"},
     {.SemaErrNoreturnReturn,                       "sema_err_noreturn_return",                          .Error,   "'return' cannot leave a function marked '#[Swag.NoReturn]'; [help] call a terminating function here, or remove '#[Swag.NoReturn]' if callers can receive control again"},
     {.SemaErrNoreturnReturnType,                   "sema_err_noreturn_return_type",                     .Error,   "'#[Swag.NoReturn]' needs a function without a return type, found '{type}'; [help] remove the return type, since no caller ever receives a result"},
+    {.SemaNoteFunctionContinues,                   "sema_note_function_continues",                      .Note,    "the function can reach its end from here"},
+    {.SemaNoteLoopBreakContinues,                  "sema_note_loop_break_continues",                    .Note,    "taking this 'break' leaves the loop and can reach the end of the function"},
+    {.SemaNoteConditionFalseContinues,             "sema_note_condition_false_continues",               .Note,    "when this condition is false, the function can reach its end"},
     {.SemaErrRangeEmptyOpSlice,                    "sema_err_range_empty_op_slice",                     .Error,   "'opSlice' receives an inclusive upper bound and cannot represent the empty range {left} until {right}; [help] guard the empty case before slicing"},
     {.SemaErrSpecOpUnknown,                        "sema_err_spec_op_unknown",                          .Error,   "unknown operator overload '{tok}'"},
     {.SemaNoteSpecOpReserved,                      "sema_note_spec_op_reserved",                        .Note,    "function names starting with 'op' followed by an uppercase letter are reserved for operator overloading"},

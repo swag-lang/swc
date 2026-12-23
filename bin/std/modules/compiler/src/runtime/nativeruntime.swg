@@ -66,9 +66,12 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
         }
     }
 
-    // The numbers of `write` and `exit_group`.
-    result.imports.add(NativeImport{systemCall: 1})
-    result.imports.add(NativeImport{systemCall: 231})
+    // The numbers of `write`, `exit_group`, `open`, `read`, `close`, `mmap` and `munmap`, in the order of the hosts.
+    for number in [1_u32, 231, 2, 0, 3, 9, 11]
+    {
+        result.imports.add(NativeImport{systemCall: number})
+    }
+
     Swag.assert(result.imports.count == module.hosts.count)
     result.trap = addTrapFunction(module, report, sources)
     return result
@@ -80,7 +83,7 @@ private func lowerRuntime()->LoweredProgram
     let native = SourceFile.fromText("native", Runtime.NativeText)
     var systemSyntax, nativeSyntax: SyntaxUnit
     systemSyntax.parse(ref system)
-    nativeSyntax.parse(ref native)
+    nativeSyntax.parse(ref native, {allowReserved: true})
 
     Swag.assert(not systemSyntax.diagnostics.hasErrors() and not nativeSyntax.diagnostics.hasErrors())
 

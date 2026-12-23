@@ -82,8 +82,9 @@ private func runProgram(source: string, mode: RunMode, options: LoweringOptions,
 {
     var file   = SourceFile.fromText("test.swg", source)
     var unit:   SyntaxUnit
-    var output: StrConv.StringBuilder
+    var output: RunOutput
     var chosen = options
+    defer output.release()
     chosen.context = cast(u64, ref output)
     unit.parse(ref file)
     Swag.require(not unit.diagnostics.hasErrors(), "the syntax is wrong", caller)
@@ -111,10 +112,10 @@ private func runProgram(source: string, mode: RunMode, options: LoweringOptions,
     var report = RunReport{isEnded: true}
     for entry in program.entries where entry.kind == .Main
     {
-        runFunction(ref program.module, entry.function, mode, ref report, ref file, caller)
+        runFunction(ref program.module, entry.function, mode, ref report, ref output, ref file, caller)
     }
 
-    report.output = output.toString()
+    report.output = output.text.toString()
     return report
 }
 
@@ -127,7 +128,7 @@ private func requireValid(module: *const IrModule, caller: Swag.SourceCodeLocati
     }
 }
 
-private func runFunction(module: *const IrModule, function: u32, mode: RunMode, report: *RunReport, file: *SourceFile, caller: Swag.SourceCodeLocation)
+private func runFunction(module: *const IrModule, function: u32, mode: RunMode, report: *RunReport, output: *RunOutput, file: *SourceFile, caller: Swag.SourceCodeLocation)
 {
     if mode == .Interpreted or mode == .InterpretedOptimized
     {
@@ -135,13 +136,24 @@ private func runFunction(module: *const IrModule, function: u32, mode: RunMode, 
         var isForeign:   bool
         for ref host in module.hosts
         {
-            isForeign = isForeign or not host.library.isEmpty()
+            // The memory that the host gives is not known to the interpreter.
+            isForeign = isForeign or not host.library.isEmpty() or host.name == "Swag.__ReserveMemory"
         }
 
         Swag.require(interpreter.load(module, {trustsAddresses: isForeign}).isValid(), "the interpreter refuses the module", caller)
         interpreter.budget = 50_000_000
+        for ref host, i in module.hosts where host.name == "Swag.__StopWithPanic"
+        {
+            interpreter.bindHost(cast(u32, i), func(call)
+            {
+                let values = call.arguments
+                stopWithPanic(cast(*RunOutput, values[0]), values[1], values[2], values[3], values[4], cast(u32, values[5]), cast(u32, values[6]))
+                call.stops = true
+            })
+        }
+
         let result = interpreter.call(function, [])
-        if result.status != .Finished
+        if result.status != .Finished and result.status != .HostStopped
         {
             Swag.require(result.status == .Trapped, "the interpreter stopped the program", caller)
             report.isEnded  = false
@@ -154,9 +166,10 @@ private func runFunction(module: *const IrModule, function: u32, mode: RunMode, 
 
     let program = expect JitProgram.compile(module)
     let run     = cast(func(), program.address(function))
+    output.running = cast(u64, ref program)
     run()
     let trap = program.trap()
-    if trap.reason != .None
+    if trap.reason != .None and trap.reason != .Host
     {
         Swag.require(trap.reason == .Trap, "the machine code stopped", caller)
         report.isEnded  = false
@@ -181,25 +194,89 @@ private func foreignFunction(library, name: string)->*const void
     return unwrap loaded.symbol(name)
 }
 
+// Holds what a program printed, which is its context, and the memory of its allocator.
+struct RunOutput
+{
+    text:    StrConv.StringBuilder     // Stays first: the printing functions receive its address
+    memory:  Array!{[..] u8}
+    running: u64     // Address of the machine code that runs, or zero
+}
+
+impl RunOutput
+{
+    mtd release()
+    {
+        for block in .memory
+        {
+            Memory.free(cast #unconst ([*] u8, block.buffer), block.count)
+        }
+
+        .memory.clear()
+    }
+}
+
 private func hostFunction(name: string)->*const void
 {
     switch name
     {
-    case "Swag.PrintText":   return cast(*const void, ref printText)
-    case "Swag.PrintSigned": return cast(*const void, ref printSigned)
+    case "Swag.PrintText":       return cast(*const void, ref printText)
+    case "Swag.PrintSigned":     return cast(*const void, ref printSigned)
     case "Swag.PrintUnsigned", "Swag.PrintAddress": return cast(*const void, ref printUnsigned)
-    case "Swag.PrintFloat":  return cast(*const void, ref printFloat)
-    case "Swag.PrintBool":   return cast(*const void, ref printBool)
-    case "Swag.Floor":       return cast(*const void, ref floor)
-    case "Swag.Ceil":        return cast(*const void, ref ceil)
-    case "Swag.Round":       return cast(*const void, ref round)
-    case "Swag.Trunc":       return cast(*const void, ref trunc)
+    case "Swag.PrintFloat":      return cast(*const void, ref printFloat)
+    case "Swag.PrintBool":       return cast(*const void, ref printBool)
+    case "Swag.Floor":           return cast(*const void, ref floor)
+    case "Swag.Ceil":            return cast(*const void, ref ceil)
+    case "Swag.Round":           return cast(*const void, ref round)
+    case "Swag.Trunc":           return cast(*const void, ref trunc)
+    case "Swag.__ReserveMemory": return cast(*const void, ref reserveMemory)
+    case "Swag.__ReleaseMemory": return cast(*const void, ref releaseMemory)
+    case "Swag.__ReadArguments": return cast(*const void, ref readArguments)
+    case "Swag.__StopWithPanic": return cast(*const void, ref stopWithPanic)
     default: Swag.panic("no host function has this name", #curlocation)
     }
 }
 
 #[Swag.CallingConvention(.C)]
 {
+    private func reserveMemory(output: *RunOutput, size: u64)->u64
+    {
+        let block = cast([*] u8, Memory.alloc(size, alignment: 16))
+        output.memory.add(Swag.makeSlice(block, size))
+        return cast(u64, block)
+    }
+
+    private func releaseMemory(output: *RunOutput, address, size: u64)
+    {
+        for i in output.memory.count where cast(u64, output.memory[i].buffer) == address
+        {
+            Swag.require(output.memory[i].count == size)
+            output.memory.removeAt(i)
+            Memory.free(cast([*] u8, address), size)
+            return
+        }
+
+        Swag.require(false, "the program releases a memory that it does not own")
+    }
+
+    // The program is named `tool`, and has an empty argument.
+    private func readArguments(_: *RunOutput, buffer, capacity: u64)->u64
+    {
+        const Arguments: [9] u8 = ['t', 'o', 'o', 'l', 0, 0, 'x', 'y', 0]
+        Memory.copy(cast([*] void, buffer), ref Arguments[0], Math.min(capacity, Arguments.count))
+        return Arguments.count
+    }
+
+    private func stopWithPanic(output: *RunOutput, text, count, _, fileCount: u64, line, column: u32)
+    {
+        let message = count == 0 ? "" : Swag.makeString(cast([*] const u8, text), count)
+        output.text.appendFormat("[panic at %:%: %]", line, column, message)
+        Swag.require(fileCount != 0)
+        if output.running != 0
+        {
+            cast(*JitProgram, output.running).stop(.Unreachable)
+        }
+    }
+
     private func printText(output: *StrConv.StringBuilder, text: [*] const u8, count: u64, _: u8)
     {
         output.appendString(Swag.makeString(text, count))

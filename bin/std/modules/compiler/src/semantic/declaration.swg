@@ -294,6 +294,12 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     case .StructDecl:
         item.token = tree.child(node, Slot.StructDecl.Name)
         item.name  = program.nameOf(unit, item.token)
+        if program.units[unit].isOwn and program.find(parent, item.name) != 0
+        {
+            // Every program has a few types of the runtime before it needs their source.
+            return
+        }
+
         if tree.child(node, Slot.StructDecl.GenericParams) != 0
         {
             item.kind  = .Generic

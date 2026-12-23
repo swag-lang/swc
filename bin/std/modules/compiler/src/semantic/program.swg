@@ -202,6 +202,8 @@ impl Program
         .library.hasCpu      = false
         .library.infoUnit    = 0
         .library.infoType    = Native.Invalid
+        .library.contextUnit = 0
+        .library.thread      = {}
         .library.count       = 0
         .literals.clear()
         .literalData.clear()

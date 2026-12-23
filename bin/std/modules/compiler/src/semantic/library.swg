@@ -15,25 +15,29 @@ private const ReflectionSource: [..] const u8 = #include("../../../../../runtime
 private const AttributeSource: [..] const u8 = #include("../../../../../runtime/attributes.swg")
 
 // Number of sources a program can receive after its own.
-const LibrarySources = 9_u32
+const LibrarySources = 13_u32
 
 // Holds the sources of the runtime a program uses. They are only read when something needs them.
 struct Library
 {
-    mathScope:   SymbolId           // Scope of the mathematical functions, once they are read
-    memoryScope: SymbolId           // Scope of what works on ranges of bytes, once it is read
-    vectorScope: SymbolId           // Scope of what works on ranges of vectors, once it is read
-    hasCpu:      bool               // The declarations about the processor are read
-    infoUnit:    u32                // Source of the records that describe types, or zero before it is read
-    infoType:    TypeId             // Struct `Swag.TypeInfo`, or `Invalid` before it is known
-    count:       u32                // Number of sources read
-    isMerging:   bool               // The source being read also declares types that are already known
-    files:       [9] SourceFile     // Texts
-    syntaxes:    [9] SyntaxUnit     // Tokens and trees
+    mathScope:   SymbolId            // Scope of the mathematical functions, once they are read
+    memoryScope: SymbolId            // Scope of what works on ranges of bytes, once it is read
+    vectorScope: SymbolId            // Scope of what works on ranges of vectors, once it is read
+    hasCpu:      bool                // The declarations about the processor are read
+    infoUnit:    u32                 // Source of the records that describe types, or zero before it is read
+    infoType:    TypeId              // Struct `Swag.TypeInfo`, or `Invalid` before it is known
+    contextUnit: u32                 // Source of the context, or zero before it is read
+    thread:      ThreadStart         // First thread that the program starts
+    count:       u32                 // Number of sources read
+    isMerging:   bool                // The source being read also declares types that are already known
+    files:       [13] SourceFile     // Texts
+    syntaxes:    [13] SyntaxUnit     // Tokens and trees
 }
 
 // Adds a source of the compiler to the program, and returns its number.
-private func addLibrary(program: *Program, name, text: string, space: SymbolId)->u32
+//
+// Without `isHost`, its functions have a body.
+func addLibrary(program: *Program, name, text: string, space: SymbolId, isHost = false)->u32
 {
     let library = ref program.library
     let i       = library.count
@@ -47,7 +51,7 @@ private func addLibrary(program: *Program, name, text: string, space: SymbolId)-
     let base = Math.max(last.base, program.units[0].base)
     let from = base == last.base ? last.source.count() : program.units[0].source.count()
     let unit = cast(u32, program.units.count)
-    program.units.add({ref library.files[i], ref library.syntaxes[i], base + cast(u32, from) + 1, false, true, true})
+    program.units.add({ref library.files[i], ref library.syntaxes[i], base + cast(u32, from) + 1, isHost, true, true})
     collectUnit(program, unit, space)
     return unit
 }
@@ -111,6 +115,11 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
     if symbol.parent != RootSymbol or program.names.get(symbol.name) != "Swag"
     {
         return false
+    }
+
+    if isContextName(name)
+    {
+        return loadContext(program)
     }
 
     return name == "hasCpuFeature" or name == "CpuFeature"

@@ -1394,6 +1394,14 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             value = ownCopy(body, value, argument.node)
         }
 
+        else if isRegisterStruct(body, value)
+        {
+            // It travels as a number does: what the function changes elsewhere does not reach it.
+            let copy = body.addStorage(value.type)
+            body.store(copy, value)
+            value = copy
+        }
+
         // The next arguments can change the variable a value was read from.
         isWrong = isWrong or value.isError()
         if param.isVariadic and not isPassed
@@ -1526,6 +1534,7 @@ private func callForeign(body: *Body, function: u32, values: *Array!{Operand}, r
         return body.unsupported(site.node, "the call of a foreign function that does not follow the C convention")
     }
 
+    noteThread(body, function, site.node)
     let params = program.paramsOf(function)
     var named  = params.count
     if named != 0 and params[named - 1].isVariadic
@@ -1648,6 +1657,19 @@ private func packArguments(body: *Body, type: TypeId, values: [..] const Operand
     }
 
     return Operand.value(type, body.addressOf(place), body.builder.constant(.I64, values.count))
+}
+
+// Returns whether a value is a variable whose type is a plain struct of 1, 2, 4 or 8 bytes.
+private func isRegisterStruct(body: *Body, value: Operand)->bool
+{
+    let kind = value.kind == .Place ? body.kindOf(value.type) : TypeKind.Invalid
+    let size = kind == .Struct or kind == .Record ? body.program.types.sizeOf(value.type) : 0
+    return size != 0 and
+           size <= 8 and
+           size & (size - 1) == 0 and
+           not (value.flags & (OperandFlags.Temporary | .Owned)) and
+           cast(bool, value.flags & .Mutable) and
+           lifetimeOf(body.program, value.type) == .Zero
 }
 
 // Returns the array a call receives, which is a copy when the caller cannot change it.

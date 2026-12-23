@@ -61,6 +61,7 @@ func lowerProgram(program: *Program)
     }
 
     checkEntryPoints(program)
+    checkThreads(program)
 }
 
 private func checkEntryPoints(program: *Program)
@@ -429,6 +430,7 @@ private func closeFunction(body: *Body, info: FunctionInfo)
     {
         let symbol = deref ref body.program.symbols[info.symbol]
         body.program.reportToken(info.unit, .SemaErrNoreturnReachesEnd, symbol.token, {"sym", body.program.names.get(symbol.name)})
+        noteFallthrough(body, bodyOf(body.program, info))
         body.builder.trap(.Unreachable)
         return
     }

@@ -295,6 +295,23 @@ impl Interpreter
         .ranges.clear()
     }
 
+    // Forbids one address given to [[Compiler.Interpreter.allowMemory]].
+    mtd forbidMemory(address: [*] const void)
+    {
+        for i in .ranges.count where .ranges[i].start == cast(u64, address)
+        {
+            .ranges.removeAt(i)
+            return
+        }
+    }
+
+    // Returns the `size` bytes of the program at `address`, or null when it cannot read them all.
+    mtd const readable(address, size: u64)->maybe [*] const u8
+    {
+        let isOwn = address - #wrap cast(u64, .memory) <= .memorySize and size <= .memorySize - (address - #wrap cast(u64, .memory))
+        return address != 0 and (isOwn or .isAllowed(address, size)) ? cast([*] const u8, address) : null
+    }
+
     // Makes `body` run when the program calls host function `index`, instead of its native address.
     //
     // It must be called after [[Compiler.Interpreter.load]], which forgets the previous bodies.

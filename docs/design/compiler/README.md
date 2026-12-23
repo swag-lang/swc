@@ -231,6 +231,12 @@ The semantic layer differs on purpose in these cases:
 - A function value that reads a variable around it without capturing it is refused. `swc` accepts it, and
   the program reads something else.
 - A function value without captures is a constant, also as the default value of a field.
+- A program has one `Swag.Context`, so one that starts a thread and uses it is refused. The fields that hold
+  the errors in flight, the panic stack and the identity of the thread storage are refused too: the errors of a
+  function are on its stack.
+- The `panic` hook of the context runs for `Swag.panic` only. A failed check stops the program at once.
+- `Swag.jit()` is true in what runs at compile time, and false in a program that the driver runs.
+- The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
 
 ## Defects not to repeat
 

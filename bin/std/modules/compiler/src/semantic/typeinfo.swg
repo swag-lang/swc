@@ -1115,7 +1115,7 @@ func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgum
     let isVariable = held.flags & (OperandFlags.Mutable | .Parameter) != .Zero and
                      held.flags & .Temporary == .Zero and
                      not isCopied
-    let info = describe(program, held.type, not isConst and not isArgument and not (isVariable and not held.isKnown()))
+    let info = describe(program, held.type, not isConst and not isArgument and held.isKnown())
     if held.isKnown() and not isCopied
     {
         let record = deref body.typeOf(held.type)

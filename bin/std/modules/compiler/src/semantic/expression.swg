@@ -421,7 +421,8 @@ func findVisible(program: *const Program, unit: u32, parent: SymbolId, name: Nam
     while item != 0
     {
         let symbol = ref program.symbols[item]
-        if symbol.unit == unit and symbol.isPrivate and symbol.kind != .Function
+        let isOwn  = symbol.unit == unit and symbol.isPrivate
+        if isOwn and (symbol.kind != .Function or result != 0 and program.symbols[result].kind != .Function)
         {
             return item
         }
@@ -825,13 +826,15 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
     let layout  = deref program.types.structOf(subject.type)
     let text    = program.names.get(name)
     let isTuple = body.typeOf(subject.type).flags & .Tuple
+    let own     = directField(program, layout, name)
     for i in layout.fieldCount
     {
         let field = deref ref program.types.fields[layout.firstField + i]
         let isIt  = isTuple ? Format.toString("item%", i) == text : field.name == name
         if not isIt
         {
-            if not field.isUsing
+            // The own field of a struct hides the ones that it borrows.
+            if not field.isUsing or own
             {
                 continue
             }
@@ -861,6 +864,11 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             return body.reject(.SemaErrFieldInternal, node, {"sym", text}, {"type", program.typeName(subject.type)})
         }
 
+        if isForgotten(program, layout, text)
+        {
+            return body.unsupported(node, "this field of the context")
+        }
+
         var result = placeOfField(body, subject, ref field)
         if field.isReadOnly and not isOwner
         {
@@ -872,6 +880,20 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
     }
 
     return Operand.nothing()
+}
+
+// Returns whether a struct has a field of its own with that name.
+private func directField(program: *const Program, layout: StructLayout, name: NameId)->bool
+{
+    for i in layout.fieldCount
+    {
+        if program.types.fields[layout.firstField + i].name == name
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Returns `part`, a constant read from a larger one, which stays named when the whole is.
@@ -1879,7 +1901,7 @@ func invert(body: *Body, value: Operand)->Operand
 //
 // Either arm is copied there when its type can be, so that the result does not depend on which one
 // builds its value. The arm then ends its own. A choice inside another one already holds a copy, and
-// `#move` in one arm, or an arm that is converted, asks for the values themselves.
+// `#move` in one arm, or an arm that is converted, asks for the values themselves. `#copy` made the copy.
 private func giveArm(body: *Body, target, value: Operand, node: NodeId, isTaken: bool)
 {
     let flags = lifetimeOf(body.program, target.type)
@@ -1891,7 +1913,8 @@ private func giveArm(body: *Body, target, value: Operand, node: NodeId, isTaken:
         inner = tree.slot(inner, 0)
     }
 
-    let isCopied = not isTaken and tree.kindOf(inner) != .ConditionalExpr
+    let isCopy   = tree.kindOf(inner) == .UnaryExpr and body.operatorOf(inner) == .ModifierCopy
+    let isCopied = not isTaken and not isCopy and tree.kindOf(inner) != .ConditionalExpr
     if isCopied and flags & .PostCopy and not (flags & .Unique)
     {
         item.flags &= ~OperandFlags.Owned

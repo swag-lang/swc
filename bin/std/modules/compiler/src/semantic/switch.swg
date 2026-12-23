@@ -394,7 +394,8 @@ private func checkDuplicate(body: *Body, state: *SwitchState, value: Operand, no
     state.places.add(node)
 }
 
-// Returns whether the sections handle every value, and reports an enum whose values are not.
+// Returns whether the sections handle every value, and reports an enum whose values are not. An enum that
+// is not marked complete can also hold zero, which its default value gives even when no name has it.
 private func checkComplete(body: *Body, state: *const SwitchState)->bool
 {
     let program = body.program
@@ -403,8 +404,9 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
         return false
     }
 
-    let layout = deref program.types.enumOf(state.value.type)
-    if layout.isFlags
+    let layout   = deref program.types.enumOf(state.value.type)
+    let isStated = body.tree().node(state.node).modifiers & NodeModifier.Complete != 0
+    if not isStated and (layout.isFlags or layout.isOpen)
     {
         return false
     }
@@ -434,7 +436,18 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
         body.report(.SemaNoteSwitchMissingEnumValue, state.node, {"value", name})
     }
 
-    return true
+    // The error that was reported is enough.
+    if isStated or not isWhole
+    {
+        return true
+    }
+
+    for ref known in state.known where known.bits == 0
+    {
+        return true
+    }
+
+    return false
 }
 
 // ------------------------------------------------------------------------------------------------

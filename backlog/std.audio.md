@@ -371,17 +371,6 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: the three files give FFmpeg's sample counts, seeks work in both links, and a link that
   changes rate or channel count is reported to the caller.
 
-### std.audio.033 — Open MP3 files whose LAME padding covers a whole frame
-
-- Evidence: FATE's `gapless.mp3`, a complete file written by LAME, is refused with "sound padding consumes the
-  final packet". Its tag declares 1,984 padding samples. The reader keeps 1,455 of them after the
-  decoder delay, more than the 1,152 samples of the last frame, and `openPacketStream` rejects a
-  trailing trim longer than the last packet.
-- Next: in `src/file/mp3/mp3.swg`, drop the frames that the padding covers entirely and trim the rest from
-  the frame before.
-- Done when: `gapless.mp3` opens with FFmpeg's sample count, and a fixture covers a padding of more than one
-  frame.
-
 ### std.audio.034 — Choose which remaining audio formats to read
 
 - Evidence: `SoundFile` refuses these formats of the FATE suite by their extension: WavPack, Monkey's Audio,

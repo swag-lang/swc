@@ -24,9 +24,15 @@ private func syncBytes(encoding: SoundFileEncoding)->{ first, second, mask: u8 }
 //
 // Other data shows these bytes by accident: [[Audio.elementaryFrame]] checks the header, and
 // [[Audio.continuesElementaryStream]] what comes after the frame. DTS frames are recognized in their
-// 16-bit big-endian form, which transport streams carry.
+// 16-bit big-endian form, which transport streams carry, and so are the extension substreams of DTS-HD.
 func startsLikeElementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->bool
 {
+    // An extension substream of DTS-HD can have a sound without a core.
+    if encoding == .Dts and bytes.count and bytes[0] == 0x64
+    {
+        return bytes.count < 2 or bytes[1] == 0x58
+    }
+
     let sync = syncBytes(encoding)
     return bytes.count != 0 and
            bytes[0] == sync.first and
@@ -40,8 +46,8 @@ func startsLikeElementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8
 // refuse the place.
 func findElementaryFrameStart(encoding: SoundFileEncoding, bytes: [..] const u8)->u64
 {
-    let found = Slice.findLinear(bytes, syncBytes(encoding).first)
-    return found == Swag.U64.Max ? bytes.count : found
+    let found = Math.min(Slice.findLinear(bytes, syncBytes(encoding).first), bytes.count)
+    return encoding == .Dts ? Math.min(Slice.findLinear(bytes[until found], 0x64), found) : found
 }
 
 // Reports whether `bytes`, which come right after `frame` in a stream of `encoding`, continue that stream.

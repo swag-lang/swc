@@ -795,7 +795,115 @@ private func requireDtsReference(sound: *const SoundFile, fixture: string)
         Swag.require(Slice.equals(samples.toSlice(), wanted.toSlice()[until samples.count]))
     }
 
-    // Only extension substreams, as a lossless stream without a core has them.
+    // Only extension substreams, which say nothing of their sound.
     expect File.writeAllBytes(path, stream.toSlice()[(expect source.packet(0)).byteSize until])
-    requireError(try SoundFile.load(path), UnsupportedFormatError, "DTS-HD sound without a core is not supported")
+    requireError(try SoundFile.load(path), InvalidFormatError)
+}
+
+private func requireLosslessReference(sound: *const SoundFile, fixture: string, skipped: u32)
+{
+    let samples   = expect audioDecodeSoundPcm16(sound)
+    let reference = expect File.readAllBytes(audioGetTestFixturePath(fixture))
+    let wanted    = cast([*] const s16, reference.storage())[until reference.count / #sizeof(s16)]
+    let first     = cast(u64, skipped) * sound.numChannels()
+    Swag.require(samples.count == wanted.count)
+    Swag.require(Slice.equals(samples.toSlice()[first until], wanted[first until]))
+}
+
+// The lossless sound of DTS-HD is exact: alone, over a core, at twice its rate, and with channels mixed into others.
+#test
+{
+    struct Case
+    {
+        name:       string
+        channels:   u32
+        sampleRate: u32
+        mask:       u32
+        frames:     u32     // Of one packet.
+        skipped:    u32     // Sample frames that the reference does not have.
+    }
+
+    const Cases: [..] Case = [
+        {"dts-hd-5.1-48000",     6, 48_000, 0x003F, 512,  0},
+        {"dts-hd-7.1-48000",     8, 48_000, 0x063F, 512,  512},
+        {"dts-hd-stereo-96000",  2, 96_000, 0x0003, 1024, 0},
+        {"dts-hd-stereo-192000", 2, 96_000, 0x0003, 1024, 0},
+        {"dts-hd-smooth-48000",  2, 48_000, 0x0003, 512,  0}]
+    for ref item in Cases
+    {
+        let sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.dts", item.name)))
+        Swag.require(sound.numChannels() == item.channels and sound.sampleRateHz() == item.sampleRate)
+        Swag.require(sound.speakerChannelMask() == item.mask)
+        Swag.require(sound.sampleFrameCount() == cast(u64, sound.packetCount()) * item.frames)
+        requireLosslessReference(ref sound, Format.toString("%.pcm", item.name), item.skipped)
+    }
+}
+
+// A container describes the core. The packets have more channels, or a higher rate.
+#test
+{
+    let whole = expect SoundFile.load(audioGetTestFixturePath("dts-hd-7.1-48000.dts"))
+    let named = expect SoundFile.openPacketStream(whole.path, .Dts, 48_000, 6, 3 * 512, whole.packets.toSlice(), [], {speakerMask: 0x3F})
+    Swag.require(named.numChannels() == 8 and named.speakerChannelMask() == 0x063F)
+    requireLosslessReference(ref named, "dts-hd-7.1-48000.pcm", 512)
+
+    let fast = expect SoundFile.load(audioGetTestFixturePath("dts-hd-stereo-96000.dts"))
+    var packets: Array!{SoundPacket}
+    for packet in fast.packets
+    {
+        packets.add({packet.sourceOffset, packet.byteSize, 512})
+    }
+
+    let doubled = expect SoundFile.openPacketStream(fast.path, .Dts, 48_000, 2, 3 * 512, packets.toSlice(), [], {})
+    Swag.require(doubled.sampleRateHz() == 96_000 and doubled.sampleFrameCount() == 3 * 1024)
+    requireLosslessReference(ref doubled, "dts-hd-stereo-96000.pcm", 0)
+}
+
+// Damage to a lossless frame leaves the core of its access unit, and silence where there is no core.
+#test
+{
+    let whole = expect SoundFile.load(audioGetTestFixturePath("dts-hd-7.1-48000.dts"))
+    var bytes = expect File.readAllBytes(whole.path)
+    let path  = audioTempPath("dts-hd-damage", "dts")
+    defer discard catch File.delete(path)
+    let last = expect whole.packet(2)
+    let at   = last.sourceOffset + last.byteSize - 1000
+    bytes[at] ^= 0x55
+    expect File.writeAllBytes(path, bytes.toSlice())
+    let sound   = expect SoundFile.load(path)
+    let samples = expect audioDecodeSoundPcm16(ref sound)
+    let wanted  = expect audioDecodeSoundPcm16(ref whole)
+    const Kept = 2 * 512 * 8
+    Swag.require(samples.count == wanted.count and Slice.equals(samples.toSlice()[until Kept], wanted.toSlice()[until Kept]))
+    var isHeard: bool
+    for frame in 512
+    {
+        let row = samples.toSlice()[Kept + frame * 8 until Kept + frame * 8 + 8]
+        isHeard = isHeard or row[0] != 0
+        Swag.require(not row[6] and not row[7])
+    }
+
+    Swag.require(isHeard)
+}
+
+// A substream is part of the frame before it when it completes a core, and a frame of its own without one.
+#test
+{
+    for name in ["dts-hd-stereo-96000.dts", "dts-hd-stereo-192000.dts"]
+    {
+        let bytes  = expect File.readAllBytes(audioGetTestFixturePath(name))
+        let isCore = bytes[0] == 0x7F
+        let first  = expect elementaryFrame(.Dts, bytes.toSlice())
+        if isCore
+        {
+            Swag.require(first.sampleRate == 48_000 and first.sampleFrames == 512)
+            let second = expect elementaryFrame(.Dts, bytes.toSlice()[first.byteSize until])
+            Swag.require(second.isExtension and second.sampleFrames == 0 and second.byteSize != 0)
+        }
+        else
+        {
+            Swag.require(not first.isExtension and first.sampleFrames == 1024)
+            Swag.require(first.sampleRate == 96_000 and first.channels == 2 and first.speakerMask == 3)
+        }
+    }
 }

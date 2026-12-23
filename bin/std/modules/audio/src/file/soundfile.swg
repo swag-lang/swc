@@ -146,7 +146,7 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
     switch encoding
     {
     case .AacLc, .AacLatm, .Ac3:                                 return 6
-    case .Dts:                                                   return 7
+    case .Dts:                                                   return 8
     case .Eac3, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack: return 8
     case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2, .Ape:     return 2
     default:                                                     return 0
@@ -181,7 +181,7 @@ enum SoundFileEncoding
     AacLc          // MPEG-4 AAC Low Complexity access units, which HE-AAC extends.
     Ac3            // Dolby Digital AC-3 sync frames.
     Eac3           // Dolby Digital Plus E-AC-3 sync frames.
-    Dts            // DTS Coherent Acoustics Core frames.
+    Dts            // DTS Coherent Acoustics frames, with the extensions of DTS-HD.
     Flac           // Free Lossless Audio Codec frames, raw or inside Ogg pages.
     Mp3            // MPEG-1, MPEG-2, and MPEG-2.5 Layer III frames.
     Mp2            // MPEG-1 and MPEG-2 Layer II frames.
@@ -790,7 +790,7 @@ impl SoundFile
     //
     // `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
     // voice seeking and playback positions remain local to this sound. AAC and AC-3
-    // support up to six channels; DTS supports up to seven; MP3, MP2, and ADPCM support up to two; E-AC-3, FLAC, ALAC, Vorbis, Opus,
+    // support up to six channels; DTS supports up to eight; MP3, MP2, and ADPCM support up to two; E-AC-3, FLAC, ALAC, Vorbis, Opus,
     // and DVD linear PCM support up to eight.
     //
     // The packets of an E-AC-3 stream can hold dependent substreams after the frame that `channels`
@@ -937,11 +937,34 @@ impl SoundFile
                 speakerMask = unit.speakerMask
             }
         }
-        // A container can count the channels of the core alone, while the frames have one more.
+        // A container can describe the core alone, while the access units have more channels or a higher rate.
         else if encoding == .Dts
         {
+            let format = catch Dts.extendedFormat(ref source, packets) orelse {}
+            var stated: u64
+            for packet in packets where packet.byteSize
+            {
+                stated = packet.decodedFrames()
+                break
+            }
+
+            // Access units of another duration than the container states play their core.
+            let isExtended = format.sampleRate != 0 and
+                             stated != 0 and
+                             format.frames % stated == 0 and
+                             frameCount <= Swag.U64.Max / (format.frames / stated)
+            if isExtended
+            {
+                frameScale    = cast(u32, format.frames / stated)
+                frameCount    *= frameScale
+                sampleRateHz  = format.sampleRate
+                speakerMask   = Dts.waveMask(format.speakers)
+                channels      = Swag.countOnes(speakerMask)
+                layeredConfig = Dts.extendedConfig(format)
+            }
+
             let info = catch Dts.firstFrameInfo(ref source, packets) orelse {}
-            if info.extended and info.channels == channels + 1
+            if not isExtended and info.extended and info.channels == channels + 1
             {
                 channels    = info.channels
                 speakerMask = info.speakerMask

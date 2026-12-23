@@ -363,3 +363,22 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the four forms (local or field on each side) and the aggregate literal keep the buffer and empty the
   source, in JIT and native execution.
 - Related: language.design.057, language.design.058.
+
+### compiler.frontend.042 — A generic method is also specialized with the type of a later pointer argument
+
+- Evidence: this program fails to compile with "while checking generic function 'put' with T = H". The argument
+  that gives `T` is `[*] f32`. The method has the right `T` when its body compiles for both types, or when the
+  call names it (`put!{f32}`).
+
+  ```swag
+  struct H { a: u32 }
+  struct D { x: u32 }
+  impl D { mtd put!{T}(output: [*] T, header: *const H) { #assert(#typeof(T) == f32) } }
+  #main { var d: D; var h: H; var o: [4] f32; d.put(cast([*] f32, ref o), ref h) }
+  ```
+
+- Impact: a correct call is refused, with an error inside a specialization that nothing asked for.
+- Lead: the receiver is not in the argument list, so one of the attempts pairs each parameter with the argument
+  after its own, and the body of that attempt is checked. Start at `src/Compiler/Sema/Generic/SemaGeneric.Deduce.cpp`.
+- Next: find the attempt that pairs `output` with `header`, and drop it before its body is checked.
+- Done when: the program above compiles, with a sema test.

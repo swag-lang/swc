@@ -536,7 +536,7 @@ private func dolbyRequireCutTail(path: String, whole, tail: [..] const u8)
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
+    let voice = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
 
@@ -569,7 +569,7 @@ private func dolbyRequireCutTail(path: String, whole, tail: [..] const u8)
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
+    let voice = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size == 3 * 1536 * 2 * #sizeof(s16))
@@ -792,7 +792,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
+    let voice = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size == 3 * 1536 * 6 * #sizeof(s16))

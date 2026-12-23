@@ -1,7 +1,7 @@
 //! Format: WavPack 4 and 5 sound.
 //! Supported: Lossless and hybrid blocks of integer samples up to 32 bits and of floating-point samples, mono, stereo, false stereo, and up to eight channels in blocks of one or two, with every checksum verified.
-//! Not supported: DSD sound, and the correction file of a hybrid file, without which its sound is the lossy one. Samples wider than sixteen bits are reduced to PCM16.
-//! Role: This file owns the decoder state of a block, its prediction, and the PCM output.
+//! Not supported: DSD sound, and the correction file of a hybrid file, without which its sound is the lossy one.
+//! Role: This file owns the decoder state of a block, its prediction, and the PCM16 or Float32 output.
 //
 #global namespace WavPack
 #global internal
@@ -364,15 +364,52 @@ private impl Codec
         }
     }
 
+    // Restores the bits of 32-bit samples that are stored apart. PCM16 has no room for them.
+    #[Swag.Safety(.Overflow, false)]
+    mtd restoreLostBits(values: [*] s32, count: u64) fail
+    {
+        let extension = ref .extension
+        var crc       = 0xFFFF_FFFF_u32
+        for index in count
+        {
+            var value = (values[index] << .lostBits) | cast #bit(s32, extension.get(.lostBits))
+            if .lostZeros
+            {
+                value <<= .lostZeros
+            }
+            else if .lostOnes
+            {
+                value = ((value + 1) << .lostOnes) - 1
+            }
+            else if .lostRepeats
+            {
+                value = ((value + (value & 1)) << .lostRepeats) - (value & 1)
+            }
+
+            let bits = cast #bit(u32, value)
+            crc = crc * 9 + (bits & 0xFFFF) * 3 + (bits >> 16)
+            values[index] = value
+        }
+
+        if crc != .extensionCrc or extension.overrun()
+        {
+            fail InvalidFormatError{"WavPack block does not match the checksum of its extension bits"}
+        }
+    }
+
     // Restores the bits of 32-bit samples that the predictor did not see, and shifts all samples back.
     #[Swag.Safety(.Overflow, false)]
-    mtd finishIntegers(values: [*] s32, count: u64)
+    mtd finishIntegers(values: [*] s32, count: u64) fail
     {
         let bits  = 8 * ((.flags & FlagBytesStored) + 1)
         var shift = (.flags >> ShiftPosition) & 31
-        if (.flags & FlagInt32) != 0
+        if (.flags & FlagInt32) != 0 and .hasExtension and .base.writesFloat32()
         {
-            // The bits left out lie below the sixteen that are played.
+            try .restoreLostBits(values, count)
+        }
+        else if (.flags & FlagInt32) != 0
+        {
+            // The bits left out lie below the ones that are played.
             shift += .lostBits
             for index in count
             {
@@ -561,8 +598,18 @@ private impl Codec
         }
         else
         {
-            .finishIntegers(values, count)
+            try .finishIntegers(values, count)
         }
+    }
+
+    mtd const toFloat32(value: s32, normalizer: f32)->f32
+    {
+        if (.flags & FlagFloat) != 0
+        {
+            return finiteSample(cast #bit(f32, value) * normalizer)
+        }
+
+        return cast(f32, value) * sampleStep(8 * ((.flags & FlagBytesStored) + 1))
     }
 
     mtd const toPcm16(value: s32, normalizer: f32)->s16
@@ -613,7 +660,7 @@ private impl IPacketCodec for Codec
             if not filled
             {
                 frames = block.header.frames
-                if destinationSize < cast(u64, frames) * total * #sizeof(s16)
+                if destinationSize < cast(u64, frames) * total * .base.sampleBytes()
                 {
                     fail BadParameterError{"WavPack destination buffer is too small"}
                 }
@@ -639,6 +686,17 @@ private impl IPacketCodec for Codec
             for channel in channels
             {
                 let source = values + (channel < coded ? channel : 0)
+                if .base.writesFloat32()
+                {
+                    let precise = cast([*] f32, destination) + filled + channel
+                    for frame in cast(u64, frames)
+                    {
+                        precise[frame * total] = .toFloat32(source[frame * coded], normalizer)
+                    }
+
+                    continue
+                }
+
                 let target = output + filled + channel
                 for frame in cast(u64, frames)
                 {
@@ -649,8 +707,8 @@ private impl IPacketCodec for Codec
             filled += channels
         }
 
-        return cast(u64, frames) * total * #sizeof(s16)
+        return cast(u64, frames) * total * .base.sampleBytes()
     }
 }
 
-func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(independentFrames: true)
+func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(independentFrames: true, canWriteFloat32: true)

@@ -33,6 +33,7 @@ private struct Clobber
 {
     at:   u32
     mask: u32
+    cost: f32     // Of the loops around it
 }
 
 // Records whether a block first reads or first writes a value.
@@ -94,6 +95,7 @@ struct Interval
     lastDef:   u32               // Last instruction that writes it, plus one
     merged:    u32 = NoValue     // Value whose place it shares
     member:    u32 = NoValue     // Next value of those that share a place, from their owner on
+    saved:     u32 = NoValue     // Index of its copy around the calls
     hintReg:   Reg = NoReg
     atEntry:   bool     // A parameter read before it is written
     isShared:  bool     // Another value has the same place
@@ -113,6 +115,10 @@ struct Allocator
     transferOf: Array!{u32}     // First transfer of each block, or `NoValue`, when there are transfers
     leavings:   Array!{ExitStore}
     leavingOf:  Array!{u32}     // First of them for each block, the same way
+
+    saved:  Array!{CallSaved}     // Values that the calls destroy
+    moves:  Array!{CallMove}
+    moveAt: Array!{u32}     // First move of each instruction, or `NoValue`, when there are moves
 
     private
     {
@@ -152,6 +158,7 @@ impl Allocator
         .mergeCopies(body)
         .scan(body, abi)
         .retrySpilled(body, abi)
+        .saveAroundCalls(body, abi)
         .splitAtLoops(body, abi)
         .recomputeSpilled(body)
         .assignSlots(body, abi)
@@ -258,7 +265,7 @@ private impl Allocator
                 let mask = clobbersOf(body, inst, abi)
                 if mask
                 {
-                    .clobbers.add(Clobber{i * 4 + 2, mask})
+                    .clobbers.add(Clobber{i * 4 + 2, mask, loopCost(block.depth)})
                     .used |= mask & abi.calleeSaved
                 }
             }
@@ -1343,6 +1350,12 @@ private impl Allocator
                 {
                     let count = Swag.max(1_u32 << sizeLog2(body.values[value].type), 8) / 8
                     .places[value] = SpillBase + .takeSlot(cast(u32, at) * 4, .intervals[value].end, count)
+                }
+                else if .intervals[value].saved != NoValue
+                {
+                    let saved = ref .saved[.intervals[value].saved]
+                    let count = Swag.max(1_u32 << sizeLog2(saved.type), 8) / 8
+                    saved.home = SpillBase + .takeSlot(cast(u32, at) * 4, .intervals[value].end, count)
                 }
 
                 value = .intervals[value].next

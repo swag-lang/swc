@@ -746,6 +746,46 @@ private impl Emitter
         }
     }
 
+    // Writes the values that call `at` destroys to the stack before it, or reads them back after it.
+    mtd moveSaved(at: u32, isLoad: bool)
+    {
+        if .allocator.moves.isEmpty()
+        {
+            return
+        }
+
+        var index = .allocator.moveAt[at]
+        while index != NoValue
+        {
+            let move = .allocator.moves[index]
+            index = move.next
+            if not (isLoad ? move.isLoad : move.isStore)
+            {
+                continue
+            }
+
+            let saved = .allocator.saved[move.saved]
+            let home  = .homeOf(saved.home)
+            .asm.need(MaxInstruction)
+            if isLoad
+            {
+                .loadOperand(saved.reg, memOperand(home), saved.type)
+            }
+            else if saved.type >= .V128
+            {
+                .storeVector(saved.type, home, saved.reg)
+            }
+            else if isXmm(saved.reg)
+            {
+                .asm.storeFloat(saved.type == .F64, home, saved.reg)
+            }
+            else
+            {
+                .asm.store(3, home, saved.reg)
+            }
+        }
+    }
+
     // Chooses what the stack frame holds, from the stack pointer up: the stack arguments of the
     // calls, the spilled values, the stack slots and the saved vector registers.
     mtd layFrame()
@@ -1862,12 +1902,16 @@ private impl Emitter
             .emitAtomic(inst)
 
         case .Call, .CallHost, .CallIndirect:
+            // A jump can end with a copy of the block it goes to, so `at` is not the place of the call.
+            let index = cast(u32, cast([*] const Inst, inst) - .body.insts.storage())
+            .moveSaved(index, false)
             if .body.hasWide and .body.wideBlocks[.block]
             {
                 .asm.clearHighVectors()
             }
 
             .emitCall(inst)
+            .moveSaved(index, true)
 
         case .Jump:
             if inst.form == .Table

@@ -68,6 +68,13 @@ private func mix(a, b: ClipVertex, share: f32)->ClipVertex
             a.texCoord * (1 - share) + b.texCoord * share}
 }
 
+// Reports whether a triangle is no wider than `tolerance`: the side it looks at is only rounding.
+private func isThin(a, b, c: Vector3, tolerance: f32)->bool
+{
+    let longest = Math.max((b - a).length(), Math.max((c - b).length(), (a - c).length()))
+    return (b - a).cross(c - a).length() <= tolerance * longest
+}
+
 private func overlap(a, b: Bounds)->bool
     => a.min.x <= b.max.x and
        a.max.x >= b.min.x and
@@ -384,6 +391,11 @@ impl ClipSolid
                 return false
             }
 
+            if isThin(part.corners[0].position, part.corners[1].position, part.corners[2].position, .tolerance)
+            {
+                continue
+            }
+
             if .holds((part.corners[0].position + part.corners[1].position + part.corners[2].position) / 3)
             {
                 if target.positions.count + 3 > .maxVertices
@@ -577,7 +589,7 @@ impl ClipSolid
                 discard ends.at(point, normal).append(target, look)
             }
 
-            for last in 2 until cast(u32, polygon.count)
+            for last in 2 until cast(u32, polygon.count) where not isThin(polygon[0], polygon[last - 1], polygon[last], .tolerance)
             {
                 target.indices.add(.isOutside ? [first, first + last, first + last - 1] : [first, first + last - 1, first + last])
             }

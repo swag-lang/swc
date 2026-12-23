@@ -67,6 +67,8 @@ enum Alu: u8
 // Names the shifts, with their opcode extension.
 enum Shift: u8
 {
+    Rol = 0
+    Ror = 1
     Shl = 4
     Shr = 5
     Sar = 7
@@ -573,6 +575,44 @@ impl Assembler
     {
         let prefix: VexPrefix = what == .Shl ? .P66 : what == .Sar ? .PF3 : .PF2
         .vex(false, prefix, .Op0F38, 0xF7, dst, count, src, w: wide)
+    }
+
+    // Rotates `reg` by the count that rcx holds.
+    mtd rotateBy(what: Shift, wide: bool, reg: Reg) { .rr(0, 0xD3, wide ? 0x48 : 0, cast(u8, what), reg) }
+
+    // `dst = src` rotated to the right by `amount`. The flags stay as they are.
+    mtd rotateRight(wide: bool, dst: Reg, src: Operand, amount: u8)
+    {
+        .vex(false, .PF2, .Op0F3A, 0xF0, dst, NoReg, src, 1, w: wide)
+        .byte(amount)
+    }
+
+    // `dst = ~a & b`.
+    mtd andNot(wide: bool, dst, a: Reg, b: Operand) { .vex(false, .None, .Op0F38, 0xF2, dst, a, b, w: wide) }
+
+    // Exchanges the bytes of an integer of `1 << sizeLog2` bytes, more than one. Two bytes leave the rest of
+    // the register as it is.
+    mtd swapBytes(sizeLog2: u8, reg: Reg)
+    {
+        if sizeLog2 == 1
+        {
+            .rr(0x66, 0xC1, 0, 0, reg)
+            .byte(8)
+            return
+        }
+
+        .rexBytes(sizeLog2 == 3, reg)
+        .byte(0x0F)
+        .byte(0xC8 | (reg & 7))
+    }
+
+    private mtd rexBytes(wide: bool, reg: Reg)
+    {
+        let rex: u8 = (wide ? 0x48_u8 : 0) | (reg >= 8 ? 0x41 : 0)
+        if rex
+        {
+            .byte(rex)
+        }
     }
 
     // `test a, b`.

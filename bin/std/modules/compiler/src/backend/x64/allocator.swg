@@ -243,6 +243,12 @@ private impl Allocator
         case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:
             return inst.dst == NoValue ? 0 : 1_u32 << Rax
 
+        case .Shl, .ShrU:
+            if inst.form == .Rotate and not (inst.flags & .ImmB)
+            {
+                return 1_u32 << Rcx
+            }
+
         case .MemEqual:
             return (1_u32 << Rcx) | (1_u32 << Rsi) | (1_u32 << Rdi)
 
@@ -529,6 +535,10 @@ private impl Allocator
 
         case .Shl, .ShrS, .ShrU:
             .intervals[inst.dst].hintValue = inst.a
+            if inst.form == .Rotate and inst.b != NoValue
+            {
+                .intervals[inst.b].hintReg = Rcx
+            }
 
         default:
             break

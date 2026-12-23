@@ -65,6 +65,7 @@ private struct AnnexIndex
     syncOrder:     s64                      // Order of the last such picture.
     hasSecondSync: bool                     // The index has such a picture after its first one.
     isOpenGroup:   bool                     // That picture is no IDR: pictures shown before it can follow it.
+    leftOut:       u32                      // Leading reference pictures left out since the last one of the index.
     refreshes:     Array!{RefreshPoint}     // The gradual refreshes, the last of which can still be in progress.
     isRefreshing:  bool
     refreshStart:  u32     // Frame number of the picture that started that one.
@@ -160,7 +161,7 @@ impl AnnexIndex
     }
 
     // Reports whether a decode can start at the picture of `slice`, which has `recovery` before it.
-    private mtd const canStart(slice: *const Slice, recovery: RecoveryPoint)->bool
+    private mtd const canStart(slice: *const Slice, recovery: RecoveryPoint, isReference: bool)->bool
     {
         if slice.header.isIdr
         {
@@ -172,10 +173,22 @@ impl AnnexIndex
             return false
         }
 
-        return slice.header.type == SliceTypeI and not recovery.delay or .canRefresh()
+        return slice.header.type == SliceTypeI and not recovery.delay or .startsRefresh(recovery, isReference)
     }
 
-    private mtd const canRefresh()->bool => .probe.sps!.frameMbsOnly and not .probe.sps.separateColourPlanes
+    // Reports whether a gradual refresh starts at a picture that is no IDR one.
+    //
+    // It takes a reference picture, whose refreshed blocks others predict from, and some time. The
+    // message in front of any other picture belongs to one that was lost.
+    private mtd const startsRefresh(recovery: RecoveryPoint, isReference: bool)->bool
+    {
+        let sps = unwrap .probe.sps
+        return recovery.isFound and
+               recovery.delay != 0 and
+               isReference and
+               sps.frameMbsOnly and
+               not sps.separateColourPlanes
+    }
 
     // Follows the gradual refreshes up to the picture of `slice`, the next one of the index.
     private mtd followRefresh(slice: *const Slice, recovery: RecoveryPoint, isReference, resetsOrder: bool)
@@ -194,11 +207,11 @@ impl AnnexIndex
 
         // A refresh that only comes close to the original is no use to a seek, which has better
         // places to start from.
-        let isGradual = recovery.isFound and not slice.header.isIdr and not .startsSync
-        if isGradual and not .isRefreshing and .canRefresh() and (recovery.isExact or not sample)
+        let isGradual = not slice.header.isIdr and not .startsSync and .startsRefresh(recovery, isReference)
+        if isGradual and not .isRefreshing and (recovery.isExact or not sample)
         {
             .refreshes.add({sample: sample, ready: sample})
-            .isRefreshing = recovery.delay != 0
+            .isRefreshing = true
             .refreshStart = slice.header.frameNum
             .refreshDelay = recovery.delay
         }
@@ -257,6 +270,17 @@ impl AnnexIndex
             key: cast(u16, (isSequence ? SequenceSetKey : PictureSetKey) + stored.id)})
     }
 
+    // Reports whether the picture set that the slice in `probe.rbsp` names has been read.
+    private mtd const knowsPictureSet()->bool
+    {
+        var bits: BitReader
+        bits.init(.probe.rbsp.toSlice())
+        discard bits.ue()
+        discard bits.ue()
+        let id = bits.ue()
+        return not bits.overran and id < .probe.ppsSet.count and .probe.ppsSet[id].valid
+    }
+
     private mtd readSlice(source: *ByteSource, unit: AnnexBNal, nal: u8) fail
     {
         let refIdc      = cast(u32, nal) >> 5
@@ -270,6 +294,14 @@ impl AnnexIndex
         let size  = Math.min(unit.size - 1, MaxAnnexSliceHeader)
         let bytes = try source.peek(size)
         unescapeRbsp(ref .probe.rbsp, bytes[until size])
+
+        // A stream cut out of a longer one can start before its first parameter sets.
+        if not .frames.count and not .hasPicture and not .knowsPictureSet()
+        {
+            .hasDropped = true
+            .start      = unit.payload + unit.size
+            return
+        }
 
         .probe.markingParsed = false
         .probe.mmcoOps.clear()
@@ -286,7 +318,8 @@ impl AnnexIndex
             if .startsSync and not .startsIdr and isInFirstField and slice.header.type != SliceTypeI
             {
                 .startsSync = false
-                if not .frames.count and .canRefresh()
+                let sps = unwrap .probe.sps
+                if not .frames.count and sps.frameMbsOnly and not sps.separateColourPlanes
                 {
                     .refreshes.add({sample: 0, ready: 0})
                 }
@@ -303,7 +336,7 @@ impl AnnexIndex
 
         let recovery = .recovery
         .recovery = {}
-        if not .frames.count and not isSecondField and not .canStart(ref slice, recovery)
+        if not .frames.count and not isSecondField and not .canStart(ref slice, recovery, isReference)
         {
             .hasDropped = true
             .start      = unit.payload + unit.size
@@ -383,6 +416,7 @@ impl AnnexIndex
             // The references of the first ones went with whatever preceded the stream.
             if not .hasSecondSync
             {
+                .leftOut += .isReference ? 1 : 0
                 .leaveOut(end)
                 return
             }
@@ -396,7 +430,8 @@ impl AnnexIndex
         }
 
         .hasSecondSync = .hasSecondSync or (.startsSync and .frames.count != 0)
-        .frames.add({offset: .start, size: size, presentationTime: .order, isSync: .startsSync, needsBeforeSync: isLeading})
+        .frames.add({offset: .start, size: size, presentationTime: .order, isSync: .startsSync, needsBeforeSync: isLeading, leftOutBefore: .startsSync ? 0 : .leftOut})
+        .leftOut    = 0
         .start      = end
         .hasPicture = false
     }

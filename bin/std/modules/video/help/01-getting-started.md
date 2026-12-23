@@ -23,6 +23,26 @@ selected codec and container. [[Video.Reader.frameCount]] returns
 zero when the format cannot report a count without decoding the stream, and a stream read
 that way ends by failing rather than by returning a frame.
 
+A frame whose picture is damaged fails to decode, and so do those that follow it up to the next
+one that decodes on its own: no picture is concealed. The same reader goes on from there, and sound
+and subtitles are not concerned. [[Video.Reader.missingFramesAt]] tells which frames are missing
+around the one that failed. An empty range means that the failure is not about a picture.
+
+```swag
+var index = 0_u64
+while index < reader.frameCount()
+{
+    var problem: Swag.Error
+    catch reader.decodeFrameInto(ref frame, index) into problem
+    let missing = reader.missingFramesAt(index)
+    if missing.isEmpty() {
+        try problem.raise()}
+
+    index = Math.max(missing.end, index + 1)
+}
+
+```
+
 The file stays open until the reader is closed, so it must remain available and unchanged.
 [[Video.Reader.openMemory]] reads an encoded stream already held in memory, borrowing it
 rather than copying it.

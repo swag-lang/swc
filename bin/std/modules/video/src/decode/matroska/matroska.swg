@@ -2514,6 +2514,11 @@ private impl Decoder
 
             let video = ref layout.tracks[layout.selectedVideo]
             try .appendAvailableFrames(video)
+            if not .streamOpen
+            {
+                fail InvalidFormatError{"Matroska video track has no blocks"}
+            }
+
             .presentationOrigin = .video.presentationTimeAtRank(0)
             .refineFrameRate()
         }

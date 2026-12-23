@@ -96,6 +96,10 @@ struct HevcStream
     prefix:              Array!{u8}             // Bytes the container took off the front of every stored frame.
     sampleSets:          Array!{Array!{u8}}     // Parameter sets that samples of a container ask for by number.
     dropped:             Array!{u64}            // Display ranks of pictures the standard says not to show.
+    emptyRanks:          Array!{u64}            // Ranks of samples that turned out to carry no picture.
+    failure:             Swag.Error             // What stopped the decode. The pictures queued before it are still right.
+    hasStalled:          bool                   // Nothing is decoded any more until the queued pictures are taken.
+    needsRestart:        bool                   // The decoded pictures went with a failure, and the next position starts afresh.
     decodeLimit:         u64 = Swag.U64.Max
     skippedNonReference: u64
     readsAnnexB:         bool
@@ -170,7 +174,26 @@ impl HevcStream
         .skipBefore  = 0
         .decodeLimit = Swag.U64.Max
         .dropped.clear()
+        .emptyRanks.clear()
+        .forgetFailure()
         try .installFrames(#move frames)
+    }
+
+    private mtd forgetFailure()
+    {
+        .failure.reset()
+        .hasStalled   = false
+        .needsRestart = false
+    }
+
+    // Drops everything decoded when a picture could not be: its successors would predict from it.
+    private mtd abandonDecode()
+    {
+        .lanes.wait()
+        me.IPictureTrack.releasePending()
+        .clearLanes()
+        .forgetFailure()
+        .needsRestart = true
     }
 
     private mtd configure(decoder: *Decoder) fail
@@ -353,7 +376,7 @@ impl HevcStream
         for
         {
             // A rank whose picture turned out not to be shown moves on to the next one.
-            while .takeDropped(.nextRank)
+            while takeRank(ref .dropped, .nextRank)
             {
                 .nextRank += 1
             }
@@ -372,11 +395,15 @@ impl HevcStream
                 .decodeLimit = Swag.U64.Max
             }
 
-            if .lanes.queued == 0 and .nextDecode >= .frames.count
+            .fillFrameThreads(source)
+            if takeRank(ref .emptyRanks, .nextRank)
             {
-                fail InvalidFormatError{"H.265 stream has no picture for the requested position"}
+                .nextRank    += 1
+                .decodeLimit = Swag.U64.Max
+                fail LostPictureError{"H.265 access unit carries no picture"}
             }
 
+            defer #fail .abandonDecode()
             let decoded = try .decodeStoredSample(source)
             let frame   = unwrap decoded.frame
             if decoded.rank == HevcNoDisplayRank
@@ -507,6 +534,33 @@ impl HevcStream
         .nextDecode += 1
         let codedUnits = try .codedUnitCount(payload.toSlice())
         let rank       = cast(u64, .rankOfSample[sample])
+        if not codedUnits
+        {
+            // Other pictures do not miss it. Its parameter sets stay in force.
+            try .readAuxiliaryUnits(decoder, payload.toSlice())
+            .lanes.free(lane)
+            if rank != HevcNoDisplayRank and rank >= .nextRank
+            {
+                .emptyRanks.add(rank)
+            }
+
+            return true
+        }
+
+        // Most containers do not mark the leading pictures of an access point. Their references were
+        // not decoded when the decode started there, and only their like predict from them.
+        if decoder.raslSuppressed and (try .isRaslAccessUnit(payload.toSlice()))
+        {
+            try .readAuxiliaryUnits(decoder, payload.toSlice())
+            .lanes.free(lane)
+            if rank != HevcNoDisplayRank
+            {
+                .dropped.add(rank)
+            }
+
+            return true
+        }
+
         if rank < .skipBefore and not try .isReferenceAccessUnit(payload.toSlice())
         {
             try .readAuxiliaryUnits(decoder, payload.toSlice())
@@ -561,14 +615,19 @@ impl HevcStream
         return true
     }
 
-    private mtd fillFrameThreads(source: *ByteSource) fail
+    // Keeps every lane busy. A failure waits until the pictures before it are taken.
+    private mtd fillFrameThreads(source: *ByteSource)
     {
         .lanes.start()
 
         // A file-backed reader can append packets after this window has been exhausted.
-        while .lanes.queued < .lanes.count and .nextDecode < Math.min(.frames.count, .decodeLimit)
+        while .lanes.queued < .lanes.count and
+              .nextDecode < Math.min(.frames.count, .decodeLimit) and
+              not .hasStalled
         {
-            if not try .startFrame(source)
+            let isStarted = catch .startFrame(source) into .failure orelse false
+            .hasStalled = not .failure.isEmpty()
+            if not isStarted
             {
                 break
             }
@@ -578,9 +637,9 @@ impl HevcStream
     // Takes the oldest queued picture and hands its lane the next one to decode.
     private mtd decodeStoredSample(source: *ByteSource)->RankedPicture!{Frame} fail
     {
-        try .fillFrameThreads(source)
         if not .lanes.queued
         {
+            try .failure.raise()
             fail InvalidFormatError{"H.265 stream ends before the requested picture"}
         }
 
@@ -590,7 +649,7 @@ impl HevcStream
             fail InvalidFormatError{"H.265 access unit carries no picture"}
         }
 
-        try .fillFrameThreads(source)
+        .fillFrameThreads(source)
         return decoded
     }
 
@@ -617,6 +676,31 @@ impl HevcStream
 
         try .validateAccessUnitEnd(data, offset)
         return count
+    }
+
+    // Reports whether the picture of an access unit follows an access point and predicts from
+    // pictures before it.
+    private mtd isRaslAccessUnit(data: [..] const u8)->bool fail
+    {
+        var offset = 0_u64
+        while offset + cast(u64, .lengthSize) <= data.count
+        {
+            let length = try .unitLength(data, ref offset)
+            if length < 2
+            {
+                fail InvalidFormatError{"H.265 access unit holds a truncated network abstraction layer unit"}
+            }
+
+            let nalType = cast(u32, (data[offset] >> 1)) & 0x3F
+            if isVideoCodingNal(nalType) and isBaseLayerNal(data[offset], data[offset + 1])
+            {
+                return isRaslNal(nalType)
+            }
+
+            offset += length
+        }
+
+        return false
     }
 
     // Reports whether an access unit can be referenced by a later picture.
@@ -693,12 +777,12 @@ impl HevcStream
         return picture
     }
 
-    // Takes a display rank off the list of pictures never shown, saying whether it was on it.
-    private mtd takeDropped(rank: u64)->bool
+    // Takes a display rank off a list, saying whether it was on it.
+    private func takeRank(ranks: *Array!{u64}, rank: u64)->bool
     {
-        for index in .dropped.count where .dropped[index] == rank
+        for index in ranks.count where ranks[index] == rank
         {
-            .dropped.removeAt(index)
+            ranks.removeAt(index)
             return true
         }
 
@@ -789,7 +873,7 @@ internal impl IPictureTrack for HevcStream
     // Positions the stream so the next decoded frame has display rank `rank`.
     mtd impl seekTo(rank: u64)
     {
-        if rank == .nextRank
+        if rank == .nextRank and not .needsRestart
         {
             return
         }
@@ -815,8 +899,10 @@ internal impl IPictureTrack for HevcStream
         // Advancing within the current decode window keeps every reference picture already
         // reconstructed. Restart only for a backward seek, or when the requested picture needs
         // a clean decode point beyond the samples currently queued.
-        if rank < .nextRank or (not alreadyPending and sync > .nextDecode)
+        if .needsRestart or rank < .nextRank or (not alreadyPending and sync > .nextDecode)
         {
+            .emptyRanks.clear()
+            .forgetFailure()
             .releasePending()
             .clearLanes()
             for lane in HevcMaxFrameThreads

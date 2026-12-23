@@ -94,6 +94,7 @@ struct Frame
     isShortTerm:         bool
     isLongTerm:          bool
     isMissing:           bool     // Stands for a frame number the stream skipped: a reference without samples.
+    hasLostOrder:        bool     // It was lost, and nobody knows its order count.
     longTermIdx:         s32
     frameNumWrap:        s32     // Recomputed for every slice against the current frame number.
     picNum:              s32
@@ -209,9 +210,10 @@ impl Frame
         .serial       = -1
         .prepareMotionExport()
 
-        .isShortTerm = false
-        .isLongTerm  = false
-        .isMissing   = false
+        .isShortTerm  = false
+        .isLongTerm   = false
+        .isMissing    = false
+        .hasLostOrder = false
         Atomic.exchange(ref .heldByCaller, 0)
         Atomic.exchange(ref .parseProgress, 0)
         Atomic.exchange(ref .progressRows, 0)

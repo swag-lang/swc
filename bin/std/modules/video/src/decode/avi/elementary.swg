@@ -161,7 +161,7 @@ impl ElementaryTrack
         }
 
         try index.interrupt(false)
-        if index.frames.isEmpty()
+        if not index.finish()
         {
             fail UnsupportedFormatError{"AVI video stream holds no picture that can be decoded on its own after a start code"}
         }
@@ -169,7 +169,7 @@ impl ElementaryTrack
         index.placeInSlots()
         .slots  = frames.count
         .source = try source.openLayout(ref .layout, .ReadWrite | .Delete)
-        try parser.openStream(ref .video, #move index.frames)
+        try index.openStream(ref .video)
     }
 
     // Returns the slot in which picture `rank` appears, or the end of the last one.

@@ -187,6 +187,7 @@ def log_table():
     size = 1 << LOG_BITS
     width = 1 << (52 - LOG_BITS)
     values = []
+    binary = []
     largest = 0
     for i in range(size):
         first, last = from_bits(LOG_BASE + i * width), from_bits(LOG_BASE + (i + 1) * width - 1)
@@ -199,11 +200,12 @@ def log_table():
         exact = -m.log(mpf(inverse))
         high = cut(exact, mpf(2) ** -42)
         values += [repr(inverse), repr(high), repr(float(exact - high))]
+        binary += [repr(inverse), repr(float(exact / LN2))]
     print(f'LogTable   largest reduced argument {float(largest):.6f}')
     assert largest < mpf('0.00575')
     return array('LogTable', [
         'For every interval of the mantissa, a short approximation of its inverse 1 / c, then ln(c) in two parts.'],
-        'f64', values)
+        'f64', values) + array('Log2Table', ["The same inverses, then log2(c), for the 'f32' functions."], 'f64', binary)
 
 
 def atan_table():
@@ -250,6 +252,8 @@ def polynomials():
     arctangent = direct(lambda x: m.atan(x) - x, 3, mpf(-1) / 3)
     sinh = direct(lambda x: m.sinh(x) - x, 3, mpf(1) / 6)
     tanh = direct(lambda x: m.tanh(x) - x, 3, mpf(-1) / 3)
+    arcsinh = direct(lambda x: m.asinh(x) - x, 3, mpf(-1) / 6)
+    arctanh = direct(lambda x: m.atanh(x) - x, 3, mpf(1) / 3)
     exponential = direct(lambda x: m.exp(x) - 1 - x, 2, mpf(1) / 2)
     power_of_two = direct(lambda x: mpf(2) ** x - 1, 1, LN2)
     logarithm = direct(lambda x: m.log(1 + x) - x + x * x / 2, 3, mpf(1) / 3)
@@ -269,10 +273,12 @@ def polynomials():
     lines = []
     lines += fit('Sin', '(sin(x) - x) / x^3 in x^2, within half a step of the table.', even(sine), u, 0, angle, 3)
     lines += fit('Cos', '(cos(x) - 1) / x^2 in x^2, within half a step of the table.', even(cosine), u, 0, angle, 3)
-    lines += fit('Asin', '(asin(x) - x) / x^3 in x^2, up to 1 / 2.', even(arcsine), u, 0, square(0.5), 13)
+    lines += fit('Asin', '(asin(x) - x) / x^3 in x^2, up to 1 / 2.', even(arcsine), u, 0, square(0.5), 14)
     lines += fit('Atan', '(atan(x) - x) / x^3 in x^2, up to 1 / 16.', even(arctangent), u, 0, square(mpf(1) / 16), 6)
-    lines += fit('Sinh', '(sinh(x) - x) / x^3 in x^2, up to 1 / 4.', even(sinh), u, 0, square(0.25), 5)
-    lines += fit('Tanh', '(tanh(x) - x) / x^3 in x^2, up to 1 / 4.', even(tanh), u, 0, square(0.25), 7)
+    lines += fit('Sinh', '(sinh(x) - x) / x^3 in x^2, up to 1.', even(sinh), u, 0, 1, 7)
+    lines += fit('Tanh', '(tanh(x) - x) / x^3 in x^2, up to 1 / 4.', even(tanh), u, 0, square(0.25), 9)
+    lines += fit('Asinh', '(asinh(x) - x) / x^3 in x^2, up to 1 / 4.', even(arcsinh), u, 0, square(0.25), 9)
+    lines += fit('Atanh', '(atanh(x) - x) / x^3 in x^2, up to 1 / 4.', even(arctanh), u, 0, square(0.25), 10)
     lines += fit('Exp', '(exp(x) - 1 - x) / x^2, within half a step of the table.', exponential, lambda x: x * x, -step, step, 4)
     lines += fit('Exp2', '(2^x - 1) / x, within half a step of the table.', power_of_two, u, -half_step, half_step, 5)
     lines += fit('Log', '(ln(1 + x) - x + x^2 / 2) / x^3, up to 0.00575.', logarithm, lambda x: x * x, -reduced, reduced, 6)
@@ -283,6 +289,8 @@ def polynomials():
     lines += fit('AtanF', '(atan(x) - x) / x^3 in x^2, up to 1 / 16.', even(arctangent), u, 0, square(mpf(1) / 16), 3)
     lines += fit('SinhF', '(sinh(x) - x) / x^3 in x^2, up to 1.', even(sinh), u, 0, 1, 5)
     lines += fit('TanhF', '(tanh(x) - x) / x^3 in x^2, up to 1 / 4.', even(tanh), u, 0, square(0.25), 5)
+    lines += fit('AsinhF', '(asinh(x) - x) / x^3 in x^2, up to 1 / 4.', even(arcsinh), u, 0, square(0.25), 5)
+    lines += fit('AtanhF', '(atanh(x) - x) / x^3 in x^2, up to 1 / 4.', even(arctanh), u, 0, square(0.25), 5)
     lines += fit('ExpF', '(2^(x / 128) - 1) / x, up to 1 / 2.', steps, u, -0.501, 0.501, 3)
     lines += fit('LogF', '(ln(1 + x) - x + x^2 / 2) / x^3, up to 0.00575.', logarithm, lambda x: x * x, -reduced, reduced, 3)
     return lines

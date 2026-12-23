@@ -157,6 +157,34 @@ impl Panel
         }
     }
 
+    // Moves the producer past the damaged pictures at `index`, under `queueLock`. The previous
+    // picture stays on screen for their time, and the sound goes on.
+    //
+    // Returns false when the error has to be shown: it is not about a picture, or nothing is left
+    // to go on with, or the film does not decode at all.
+    private mtd passDamage(index: u64)->bool
+    {
+        let range = .video.missingFramesAt(index)
+        let count = .video.frameCount()
+        .damagedRuns += 1
+        if range.isEmpty() or
+           (count and range.end >= count) or
+           (not .hasDecoded and .damagedRuns > MaxDamagedStart)
+        {
+            return false
+        }
+
+        // A paused viewer waits for the picture it asked for, and takes the next one instead.
+        if .produceFrom == index
+        {
+            .produceFrom = range.end
+        }
+
+        .damaged    = range
+        .nextDecode = range.end
+        return true
+    }
+
     // Decodes one queued picture, and reports whether the producer can immediately do more.
     mtd produceOne()->bool
     {
@@ -206,12 +234,19 @@ impl Panel
 
         if decodeError != null
         {
+            .freeSlots.add(slot)
+            if .passDamage(index)
+            {
+                return true
+            }
+
             .failureText = Viewer.failureText(decodeError)
             .hasFailure  = true
-            .freeSlots.add(slot)
             return false
         }
 
+        .hasDecoded  = true
+        .damagedRuns = 0
         .slots[cast(u64, slot)].index = index
         .ready.add(slot)
         return true
@@ -474,7 +509,22 @@ impl Panel
                 return true
             }
 
-            .seekFrame(.frameIndex - 1)
+            var target = .frameIndex - 1
+            scope
+            {
+                Sync.scopedLock(ref .queueLock)
+                if .damaged.first <= target and target < .damaged.end
+                {
+                    if not .damaged.first
+                    {
+                        return true
+                    }
+
+                    target = .damaged.first - 1
+                }
+            }
+
+            .seekFrame(target)
         }
 
         return true
@@ -822,6 +872,12 @@ impl Panel
                 let catchUp = .sceneSeconds >= 0 or
                               (.voice != null and .currentSeconds() - .frameSeconds(head) > AudioCatchUpSeconds * .playbackRate)
                 discard .publishHead(clock, catchUp and not .anchorPending)
+            }
+            // The silent clock was parked for a picture that is damaged. The next one has its turn
+            // when its time comes.
+            else if not synchronized and not .clock.isRunning()
+            {
+                .clock.restart()
             }
 
             return

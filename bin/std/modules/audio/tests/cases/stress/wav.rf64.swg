@@ -54,17 +54,25 @@ func requireMarker(path: string, marker: string)
         Swag.require(writer.sampleFrameCount() == HoleFrames)
         expect writer.addFrames([1_s16, 2])
         expect writer.flush()
-        requireMarker(path, "RIFF")
+    }
+
+    // Windows lets nothing else open the file while a writer holds it.
+    requireMarker(path, "RIFF")
+
+    scope
+    {
+        var writer = expect Wav.Writer.resume(path.toString())
+        expect writer.flush()
         for index in 100_s16
         {
             expect writer.addFrames([index, -index])
         }
 
         expect writer.flush()
-        requireMarker(path, "RF64")
         expect writer.addFrames([7_s16, 7])
     }
 
+    requireMarker(path, "RF64")
     var resumed = expect Wav.Writer.resume(path.toString())
     Swag.require(resumed.sampleFrameCount() == HoleFrames + 101)
     expect resumed.addFrames([-3_s16, 3])

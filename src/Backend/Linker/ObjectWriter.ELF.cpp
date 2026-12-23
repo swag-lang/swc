@@ -1,6 +1,8 @@
 #include "pch.h"
 #include "Backend/Linker/ObjectWriter.ELF.h"
 #include "Support/Core/ByteView.h"
+#include "Support/Math/Helpers.h"
+#include "Support/Report/Assert.h"
 #include "Support/Report/Diagnostic.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -256,7 +258,18 @@ bool buildElfObject(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& i
     names.nameOffset = names.bytes.appendStringEntry(names.name.view());
     sections.push_back(std::move(names));
 
-    ByteArray bytes(64);
+    // An archive keeps every member's bytes until it is written, so size each one exactly.
+    size_t fileSize = 64;
+    for (size_t index = 1; index < sections.size(); ++index)
+    {
+        if (sections[index].type != K_NOBITS)
+            fileSize = Math::alignUpU64(fileSize, sections[index].alignment) + sections[index].bytes.size();
+    }
+    fileSize = Math::alignUpU64(fileSize, 8) + sections.size() * 64;
+
+    ByteArray bytes;
+    bytes.reserve(fileSize);
+    bytes.resize(64);
     bytes.writeLe32(0, 0x464c457f);
     bytes[4] = std::byte{2}; // ELFCLASS64
     bytes[5] = std::byte{1}; // ELFDATA2LSB
@@ -296,6 +309,7 @@ bool buildElfObject(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& i
         bytes.appendLe64(section.alignment);
         bytes.appendLe64(section.entrySize);
     }
+    SWC_ASSERT(bytes.size() == fileSize);
     outBytes = std::move(bytes);
     return true;
 }

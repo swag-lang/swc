@@ -329,7 +329,7 @@ public:
     SemaNodeView curView(EnumFlags<SemaNodeViewPartE> part) { return view(curNodeRef(), part); }
 
     const CodeGenLoweringPayload* loweringPayload(AstNodeRef nodeRef) const;
-    const SymbolVariable*         runtimeStorageSymbol(AstNodeRef nodeRef) const;
+    SymbolVariable*         runtimeStorageSymbol(AstNodeRef nodeRef) const;
     TypeRef                       transparentPayloadTypeRef();
     void                          appendResolvedCallArguments(AstNodeRef nodeRef, SmallVector<ResolvedCallArgument>& out) const;
 

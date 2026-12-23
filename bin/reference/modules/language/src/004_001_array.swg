@@ -135,6 +135,9 @@ element, following the usual promotion rules. It is not simply the type of the
 first element: a later element widens the result, and an explicit suffix on the
 first one does not pin it down.
 
+An unsuffixed floating-point literal takes the type of the typed floating-point elements beside
+it, as in a binary operation. Its value never widens them, even when 'f32' only holds it rounded.
+
 ```swag
 let widened = [1_s32, 2.75, 3]     // a '[3] f32', not a '[3] s32'
 ```
@@ -145,6 +148,9 @@ let widened = [1_s32, 2.75, 3]     // a '[3] f32', not a '[3] s32'
     #assert(arr.count == 4)
     #assert(#typeof(arr) == #type [4] f64)
     Swag.require(arr[3] == 4.0)
+
+    let mixed = [0.5_f32, 0.1]
+    #assert(#typeof(mixed) == #type [2] f32)
 }
 
 /**

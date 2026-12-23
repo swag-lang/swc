@@ -700,10 +700,11 @@ namespace
 
     Result emitDiscardedCallResult(CodeGen& codeGen, AstNodeRef exprRef, TypeRef typeRef)
     {
-        if (!CodeGenFunctionHelpers::isOwnedCallResult(codeGen, exprRef) || !codeGen.hasLifecycle(typeRef, CodeGen::LifecycleKind::Drop))
+        const CodeGenNodePayload& exprPayload = codeGen.payload(exprRef);
+        const bool                ownsValue   = exprPayload.ownsValue || CodeGenFunctionHelpers::isOwnedCallResult(codeGen, exprRef);
+        if (!ownsValue || !codeGen.hasLifecycle(typeRef, CodeGen::LifecycleKind::Drop))
             return Result::Continue;
 
-        const CodeGenNodePayload& exprPayload = codeGen.payload(exprRef);
         MicroReg                  addressReg  = exprPayload.reg;
         if (!exprPayload.isAddress())
         {
@@ -1688,6 +1689,67 @@ namespace
 
 namespace
 {
+    AstNodeRef catchOperandRef(CodeGen& codeGen, AstNodeRef nodeRef)
+    {
+        const auto* expression = codeGen.node(nodeRef).safeCast<AstErrorManagementExpr>();
+        AstNodeRef  operandRef = expression ? expression->nodeExprRef : AstNodeRef::invalid();
+        while (operandRef.isValid())
+        {
+            const auto* paren = codeGen.node(codeGen.resolvedNodeRef(operandRef)).safeCast<AstParenExpr>();
+            if (!paren)
+                break;
+            operandRef = paren->nodeExprRef;
+        }
+
+        return operandRef;
+    }
+
+    bool catchOperandOwnsValue(CodeGen& codeGen, AstNodeRef operandRef)
+    {
+        return codeGen.payload(operandRef).ownsValue || CodeGenFunctionHelpers::isOwnedCallResult(codeGen, operandRef);
+    }
+
+    // The temporary where 'catch' joins its operand and its fallback, when the value has hooks. An
+    // operand that builds its value already did so in this slot, unless a declaration or a return
+    // gave it the final place: that place then owns the value, and there is no slot.
+    SymbolVariable* catchOwnedSlot(CodeGen& codeGen, AstNodeRef nodeRef, TypeRef resultType)
+    {
+        const AstNodeRef operandRef = catchOperandRef(codeGen, nodeRef);
+        if (operandRef.isInvalid() || !SemaHelpers::typeHasLifecycle(codeGen.ctx(), resultType))
+            return nullptr;
+
+        SymbolVariable*           storage = nullptr;
+        const CodeGenNodePayload& operand = codeGen.payload(operandRef);
+        if (!catchOperandOwnsValue(codeGen, operandRef))
+            storage = codeGen.runtimeStorageSymbol(codeGen.node(nodeRef).cast<AstErrorManagementExpr>().nodeExprRef);
+        else if (operand.runtimeStorageSym || operand.runtimeStorageOverridden)
+            storage = operand.runtimeStorageSym;
+        else
+            storage = codeGen.runtimeStorageSymbol(operandRef);
+
+        return storage && CodeGenFunctionHelpers::isValueTemporary(codeGen, operandRef, *storage) ? storage : nullptr;
+    }
+
+    // The slot owns the value on success as it does on failure: an operand that only names a place
+    // is copied into it.
+    Result emitCatchOperandResult(CodeGen& codeGen, AstNodeRef nodeRef, const CodeGenNodePayload& resultPayload, const CodeGenNodePayload& operandPayload, TypeRef resultType, const SymbolVariable* slot)
+    {
+        MicroBuilder& builder   = codeGen.builder();
+        const bool    ownsValue = !slot || catchOperandOwnsValue(codeGen, catchOperandRef(codeGen, nodeRef));
+        if (ownsValue && operandPayload.isAddress())
+        {
+            builder.emitLoadRegReg(resultPayload.reg, operandPayload.reg, MicroOpBits::B64);
+            return Result::Continue;
+        }
+
+        builder.emitLoadRegReg(resultPayload.reg, codeGen.resolveLocalStackPayload(*slot, false).reg, MicroOpBits::B64);
+        SWC_RESULT(emitPayloadToAddress(codeGen, resultPayload.reg, operandPayload, resultType));
+        if (!ownsValue && codeGen.hasLifecycle(resultType, CodeGen::LifecycleKind::PostCopy))
+            SWC_RESULT(codeGen.emitLifecycle(resultType, CodeGen::LifecycleKind::PostCopy, resultPayload.reg));
+
+        return Result::Continue;
+    }
+
     Result emitFallibleWrapperPostNode(CodeGen& codeGen, AstNodeRef nodeRef)
     {
         CodeGenNodePayload* payload = fallibleWrapperOwnerPayload(codeGen, nodeRef);
@@ -1702,19 +1764,22 @@ namespace
         const AstNodeRef          parentRef      = codeGen.visit().parentNodeRef(0);
         const bool                isDiscarded    = parentRef.isValid() && codeGen.node(parentRef).is(AstNodeId::DiscardExpr);
         MicroBuilder&             builder        = codeGen.builder();
+        SymbolVariable*           catchSlot      = nullptr;
         SWC_ASSERT(kind != FallibleHandlerKind::None);
 
         if (hasResult && kind == FallibleHandlerKind::Catch)
         {
             CodeGenNodePayload& resultPayload = codeGen.payload(nodeRef);
-            if (resultPayload.isAddress())
+            catchSlot                         = isDiscarded ? nullptr : catchOwnedSlot(codeGen, nodeRef, resultType);
+            if (resultPayload.isAddress() || catchSlot)
             {
                 // The operand can share its address register with a local, or even the
                 // stack base. Catch rebinds its result on failure; keep that join private.
-                const MicroReg operandReg = resultPayload.reg;
-                resultPayload.reg         = codeGen.nextVirtualIntRegister();
+                const CodeGenNodePayload operandPayload = resultPayload;
+                resultPayload.reg                       = codeGen.nextVirtualIntRegister();
+                resultPayload.setIsAddress();
                 if (hasFallthrough)
-                    builder.emitLoadRegReg(resultPayload.reg, operandReg, MicroOpBits::B64);
+                    SWC_RESULT(emitCatchOperandResult(codeGen, nodeRef, resultPayload, operandPayload, resultType, catchSlot));
             }
         }
 
@@ -1766,7 +1831,9 @@ namespace
             const SymbolVariable* operandStorage = codeGen.payload(expression->nodeExprRef).runtimeStorageSym;
             if (!operandStorage)
                 operandStorage = codeGen.runtimeStorageSymbol(expression->nodeExprRef);
-            if (operandStorage)
+            if (catchSlot)
+                resultStorage = catchSlot;
+            else if (operandStorage)
                 resultStorage = operandStorage;
 
             // An inlined callee whose only exit is fail emits no success-path definition
@@ -1858,17 +1925,12 @@ namespace
         builder.placeLabel(payload->fallibleDoneLabel);
         clearFallibleWrapperPayload(*payload);
 
-        // Both paths left a value in the slot of the call. The consumer takes it, or it ends here.
-        if (hasResult && !isDiscarded && kind == FallibleHandlerKind::Catch && expression && codeGen.hasLifecycle(resultType, CodeGen::LifecycleKind::Drop))
+        // Both paths left a value in the slot. The consumer takes it, or it ends here.
+        if (catchSlot)
         {
-            CodeGenNodePayload& resultPayload = codeGen.payload(nodeRef);
-            SymbolVariable*     resultStorage = codeGen.payload(expression->nodeExprRef).runtimeStorageSym;
-            if (resultPayload.isAddress() && resultStorage && resultStorage->hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage) &&
-                CodeGenFunctionHelpers::isOwnedCallResult(codeGen, expression->nodeExprRef))
-            {
-                resultPayload.setRuntimeStorageSymbol(resultStorage);
-                codeGen.registerTemporaryDrop(nodeRef, resultType, *resultStorage);
-            }
+            codeGen.payload(nodeRef).setRuntimeStorageSymbol(catchSlot);
+            if (codeGen.hasLifecycle(resultType, CodeGen::LifecycleKind::Drop))
+                codeGen.registerTemporaryDrop(nodeRef, resultType, *catchSlot);
         }
 
         return Result::Continue;
@@ -1950,7 +2012,7 @@ Result AstErrorManagementExpr::codeGenPostNode(CodeGen& codeGen) const
     const TokenId       kind           = codeGen.token(codeRef()).id;
     // A contextual cast can share the wrapper's payload. Until it runs, the address
     // and its pending drop still belong to the operand's storage.
-    if ((kind == TokenId::KwdTry || kind == TokenId::KwdExpect) && payload.isAddress() && operandStorage && codeGen.hasTemporaryDrop(*operandStorage))
+    if ((kind == TokenId::KwdTry || kind == TokenId::KwdExpect || kind == TokenId::KwdAssume) && payload.isAddress() && operandStorage && codeGen.hasTemporaryDrop(*operandStorage))
         payload.setRuntimeStorageSymbol(operandStorage);
     return emitFallibleWrapperPostNode(codeGen, codeGen.curNodeRef());
 }

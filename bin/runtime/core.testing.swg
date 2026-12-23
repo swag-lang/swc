@@ -14,4 +14,8 @@ namespace Swag
         __argc = 0
         return Swag.makeSlice(ref __argv[0], cast(u64, count))
     }
+
+    // Test seam for the Windows argument rules, whose names are reserved to the runtime.
+    func testWindowsArgumentStorage(commandLine: string)->u64 => __windowsArgumentStorage(commandLine)
+    func testSplitWindowsCommandLine(commandLine: string, storage: *void)->[..] const string => __splitWindowsCommandLine(commandLine, storage)
 }

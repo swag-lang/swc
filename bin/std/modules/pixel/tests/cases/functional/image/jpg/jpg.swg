@@ -202,8 +202,9 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     fillSolidImage(ref source, 24, 96, 180, 255)
     for extension in ["jpe", "jfif", "pjp", "pjpeg"]
     {
-        let name  = Format.toString("photo.%", extension).toString()
-        let bytes = nnBytes((expect source.encode(name)).toSlice())
+        let name    = Format.toString("photo.%", extension)
+        let encoded = expect source.encode(name)
+        let bytes   = nnBytes(encoded.toSlice())
         Swag.require(bytes.count > 4 and bytes[0] == 0xFF and bytes[1] == 0xD8)
         Swag.require(bytes[bytes.count - 2] == 0xFF and bytes[bytes.count - 1] == 0xD9)
         let decoded = expect Image.decode(name, bytes, {})

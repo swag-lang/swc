@@ -70,11 +70,12 @@ struct CpuPass
 // Shades the quads of a draw with the fragment stage of a pipeline.
 struct CpuFragmentRunner
 {
-    module:   *SoftGpu.Spirv.Module
-    entry:    *const SoftGpu.Spirv.EntryPoint
-    bindings: SoftGpu.Spirv.IBindings
-    quad:     SoftGpu.Spirv.FragmentQuad
-    count:    u32     // Varying locations the shader reads.
+    module:       *SoftGpu.Spirv.Module
+    entry:        *const SoftGpu.Spirv.EntryPoint
+    bindings:     SoftGpu.Spirv.IBindings
+    quad:         SoftGpu.Spirv.FragmentQuad
+    count:        u32     // Varying locations the shader reads.
+    primitiveIds: [..] const u32 = []     // The primitive ids that a mesh stage gave, empty for a vertex stage.
 }
 
 impl SoftGpu.IFragmentRunner for CpuFragmentRunner
@@ -101,7 +102,7 @@ impl SoftGpu.IFragmentRunner for CpuFragmentRunner
             into.fragCoord[3] = from.fragCoord.w
             into.frontFacing  = from.frontFacing
             into.helper       = not from.active
-            into.primitiveId  = quad.primitiveId
+            into.primitiveId  = .primitiveIds.count ? .primitiveIds[quad.primitiveId] : quad.primitiveId
             into.sampleId     = quad.sampleId
             into.sampleMask   = from.sampleMaskIn
         }
@@ -285,7 +286,7 @@ impl CpuBandDraw
         state.scissor.y      = top
         state.scissor.height = cast(u32, bottom - top)
         var runner = CpuFragmentRunner{module: module, entry: ref module.entryPoints[job.pipeline.fragmentEntry],
-                                       bindings: job.bindings, count: job.pipeline.varyingCount}
+                                       bindings: job.bindings, count: job.pipeline.varyingCount, primitiveIds: job.pipeline.primitiveIds.toSlice()}
         if job.binned
         {
             if job.lists[band].count
@@ -428,7 +429,7 @@ impl CpuEncoder
                 fail Errors.BadParameterError{"the CPU device has no acceleration structures"}
 
             case .DrawMeshTasks, .DrawMeshTasksIndirect, .DrawMeshTasksIndirectCount:
-                fail Errors.BadParameterError{"the CPU device has no mesh shaders"}
+                try .validateMeshDraw(command)
 
             default:
                 break
@@ -624,7 +625,7 @@ impl CpuEncoder
             fail Errors.BadParameterError{"the CPU device has no acceleration structures"}
 
         case .DrawMeshTasks, .DrawMeshTasksIndirect, .DrawMeshTasksIndirectCount:
-            fail Errors.BadParameterError{"the CPU device has no mesh shaders"}
+            try .drawMesh(command)
         }
     }
 
@@ -1071,6 +1072,11 @@ impl CpuEncoder
         if not .pipeline or .pipeline.compute
         {
             fail Errors.BadParameterError{"a draw has no graphics pipeline"}
+        }
+
+        if .pipeline.meshed
+        {
+            fail Errors.BadParameterError{"a mesh pipeline draws through drawMeshTasks"}
         }
 
         if not raw.count or not instanceCount

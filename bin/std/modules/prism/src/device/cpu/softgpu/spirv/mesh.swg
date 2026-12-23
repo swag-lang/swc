@@ -99,6 +99,12 @@ struct MeshState
     limits:   [3] u32     // The largest counts that the shader may declare.
 }
 
+public impl EntryPoint
+{
+    // Returns the words of the payload that a task entry point fills or a mesh one receives.
+    mtd const payloadWords()->u32 => .payload.words
+}
+
 impl Decoder
 {
     // Returns whether a variable is an output of a mesh shader.

@@ -59,6 +59,15 @@ struct CpuPipeline
     mayDiscard:        bool
     earlyTests:        bool
     sampleShading:     bool
+
+    // The task and mesh stages of a mesh pipeline, which has no vertex stage, see mesh.swg.
+    meshed:       bool
+    tasked:       bool     // The pipeline has a task stage.
+    task:         SoftGpu.Spirv.Module
+    taskEntry:    u32
+    mesh:         SoftGpu.Spirv.Module
+    meshEntry:    u32
+    primitiveIds: Array!{u32}     // `gl_PrimitiveID` of the primitives that the mesh draw in progress hands to the rasterizer.
 }
 
 // What a stage does besides computing its outputs, read from its SPIR-V.
@@ -138,6 +147,8 @@ impl CpuDevice
             takeFaults(ref text, pipeline.name, ref pipeline.vertex)
             takeFaults(ref text, pipeline.name, ref pipeline.fragment)
             takeFaults(ref text, pipeline.name, ref pipeline.compiled)
+            takeFaults(ref text, pipeline.name, ref pipeline.task)
+            takeFaults(ref text, pipeline.name, ref pipeline.mesh)
             for ref module in pipeline.vertexCopies
             {
                 takeFaults(ref text, pipeline.name, module)
@@ -361,6 +372,11 @@ impl CpuDevice
 
         if desc.shaders.glslMesh.count
         {
+            if .caps.meshShaders
+            {
+                return try .createMesh(desc)
+            }
+
             fail Errors.BadParameterError{"the CPU device has no mesh shaders"}
         }
 

@@ -19,15 +19,18 @@ something undefined.
 - Submissions run synchronously on one queue; tickets are complete on return; barriers are no-ops.
 - Handles carry a generation, so a stale handle fails.
 - Timestamps are a deterministic counter (1000 ns per write); pipeline statistics read zero.
-- `rayQuery`, `meshShaders`, `asyncCompute`, `transferQueue` are false; those entry points fail.
+- `rayQuery`, `asyncCompute`, `transferQueue` are false; those entry points fail. So is
+  `meshShaders`, unless `CpuDeviceOptions.meshShaders` turns mesh pipelines on: the option is off by
+  default because the renderer takes another path when the device reports them.
 - Conventions follow the Vulkan device: clip depth -1..1, row zero of a target is clip y = -1,
   front-face swap, sample counts 1 or 4, split passes.
 
 ## Files
 
-Only four files name SoftGpu types: `textures.swg` (Image.Texture and Sampler), `shaders.swg`
-(Spirv.Module and the traits of the fragment stage), `bindings.swg` (Spirv.IBindings) and
-`execute.swg` (Raster, the attachments over textures, the fragment runner).
+Only five files name SoftGpu types: `textures.swg` (Image.Texture and Sampler), `shaders.swg`
+(Spirv.Module and the traits of the fragment stage), `bindings.swg` (Spirv.IBindings),
+`execute.swg` (Raster, the attachments over textures, the fragment runner) and `mesh.swg` (the
+mesh pipelines and their draws).
 `texel.swg` is the float/texel codec (nearest-even rounding, table-driven sRGB, no `pow`).
 `idevice.swg` is the `IDevice` implementation, `device.swg` the records and slot tables.
 

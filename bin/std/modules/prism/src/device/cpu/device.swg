@@ -37,6 +37,10 @@ struct CpuDeviceOptions
         // see [[Prism.SoftGpu.Spirv.FaultKind]]. Shaders run several times slower.
         checkShaders: bool = false
 
+        // Whether the device reports and runs mesh pipelines ([[Prism.DeviceFeatures.meshShaders]]),
+        // through which a renderer may then draw its mesh clusters.
+        meshShaders: bool = false
+
         // Bytes of the one memory heap the device reports ([[Prism.IDevice.memoryStatus]]), which
         // sizes the streaming budgets of a renderer. Resources take the memory of the process
         // whatever this says.
@@ -267,7 +271,7 @@ internal impl CpuSlots
 // on it unchanged: it draws the shaders of the Vulkan device, compiled with the same prelude, and
 // reads the same bindless tables.
 //
-// The device has no ray queries and no mesh shaders. It runs one queue: the three queue kinds
+// The device has no ray queries, and mesh shaders only when its options ask for them. It runs one queue: the three queue kinds
 // execute in submission order. [[Prism.IDevice.features]] says what it supports. Its timestamps
 // count `1000` nanoseconds per write, and its pipeline statistics read zero.
 #[Swag.ReflectPublic]
@@ -327,6 +331,11 @@ impl CpuDevice
         try result.createCaches(options)
         try result.createDefaults()
         result.describe()
+        if options.meshShaders
+        {
+            result.describeMesh()
+        }
+
         return result
     }
 

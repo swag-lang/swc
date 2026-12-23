@@ -254,15 +254,16 @@ struct IrRelocation
     public target:     u64      // Function index or byte offset
 }
 
-// Tells where a variable is in the module data.
+// Tells where a value is in the module data: a variable, a constant or a part of one.
 //
-// An address that the module names belongs to the variable when it is one of these bytes, which
-// [[Compiler.moveZeros]] relies on. The byte after the variable is one of them, for the address of its
-// end, and the byte before the first one belongs to nothing.
+// An address that the module names belongs to the value when it is one of these bytes, which
+// [[Compiler.placeData]] relies on. The byte after the value is one of them, for the address of its end.
 struct IrVariable
 {
-    public offset: u64     // Index of its first byte in [[Compiler.IrModule.data]]
-    public size:   u64     // Number of bytes, with the one after it
+    public offset:     u64      // Index of its first byte in [[Compiler.IrModule.data]]
+    public size:       u64      // Number of bytes, with the one after it
+    public align:      u32 = 64 // Power of two that its place is a multiple of
+    public isConstant: bool     // The program never writes it, and does not tell it from an equal one without addresses
 }
 
 // Holds the code and the data of one program.
@@ -273,7 +274,7 @@ struct IrModule
     public data:        Array!{u8}                 // Constants and global variables, 16-byte aligned
     public relocations: Array!{IrRelocation}       // Addresses to write in `data`
     public distances:   Array!{u64}                // Offsets in `data` of the 4-byte distances from their own end to other data
-    public variables:   Array!{IrVariable}         // The ones that can move in `data`, in the order of their offsets
+    public variables:   Array!{IrVariable}         // The values of `data`, in the order of their offsets, or none when they cannot move
     public interpreted: u64                        // Offset plus one in `data` of the word that is one when an interpreter runs the module, or zero
 
     // Function that a trap calls with its number and its position, or `NoValue`. The trap stops the program when

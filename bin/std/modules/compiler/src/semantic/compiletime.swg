@@ -1226,7 +1226,7 @@ impl ResultReader
 
             .room -= size
             .run.touch(address - #wrap .start, size)
-            let place = .program.addData(Math.max(size, 1), Math.max(cast(u64, types.get(type).align), 1))
+            let place = .program.addData(Math.max(size, 1), Math.max(cast(u64, types.get(type).align), 1), isVariable: true)
             if not .read(type, address, place)
             {
                 return false
@@ -1312,7 +1312,7 @@ impl ResultReader
                 }
                 else
                 {
-                    place = .program.addData(count * size, .program.types.get(element).align)
+                    place = .program.addData(count * size, .program.types.get(element).align, isVariable: true)
                     for i in count
                     {
                         if not .read(element, address + i * size, place + i * size)

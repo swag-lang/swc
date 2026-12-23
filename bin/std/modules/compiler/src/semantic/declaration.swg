@@ -1316,7 +1316,7 @@ private func resolveVariable(program: *Program, id: SymbolId)
 
     completeType(program, type)
     let record = deref program.types.get(type)
-    let offset = program.addData(record.size, record.align)
+    let offset = program.addData(record.size, record.align, isVariable: true)
     let isLate = tree.node(symbol.node).modifiers & NodeModifier.StoreLate != 0 and acceptsLate(ref body, type, typeNode, init)
     if isLate
     {

@@ -356,3 +356,25 @@
            }"""
     expectOutput(source, "bool S string T other other truefalsetrue")
 }
+
+// The type of a value that can be null is compared without a check.
+#test
+{
+    let source =
+        """struct A { x: s32 }
+           interface I { mtd g()->s32 }
+           impl I for A { mtd impl g()->s32 => 1 }
+           #[Swag.NoInline]
+           func ofAny(o: maybe any)->bool => Swag.kindOf(o) == A
+           #[Swag.NoInline]
+           func ofInterface(o: maybe I)->bool => A != (Swag.kindOf(o))
+           #[Swag.NoInline]
+           func ofBoth(o, p: maybe any)->bool => Swag.kindOf(o) == Swag.kindOf(p)
+
+           #main
+           {
+               let a = A{1}
+               Swag.print(ofAny(a), ofAny(null), ofInterface(null), ofBoth(a, null), ofBoth(null, null), ofBoth(a, a), "\\n")
+           }"""
+    expectOutput(source, "truefalsetruefalsetruetrue\n")
+}

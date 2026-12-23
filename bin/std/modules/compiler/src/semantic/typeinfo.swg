@@ -965,7 +965,7 @@ private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
     var i = symbol + 1
     while i < program.symbols.count
     {
-        let item = ref program.symbols[i]
+        let item     = ref program.symbols[i]
         let isOwn    = item.parent == symbol or program.symbols[item.parent].kind == .Implementation and program.symbols[item.parent].parent == symbol
         let isMethod = isOwn and item.kind == .Function
         let isWhole  = isMethod and program.function(item.index).generic == 0
@@ -1432,8 +1432,8 @@ func lowerKindOf(body: *Body, value: Operand, node, call: NodeId)->Operand
 
     if body.kindOf(value.type) == .Interface
     {
-        let object = requireValue(body, value, node)
-        return Operand.value(infoPointer(program), describeObject(body, object))
+        let object = call == body.nullTested ? value : requireValue(body, value, node)
+        return Operand.value(kindType(body, value, call), describeObject(body, object))
     }
 
     if body.kindOf(value.type) != .Any
@@ -1447,11 +1447,20 @@ func lowerKindOf(body: *Body, value: Operand, node, call: NodeId)->Operand
         return Operand.data(type, describe(program, boxedType(program, value)))
     }
 
-    // A null `any` has no type, which only a comparison can tell: nothing would stop a read through the result.
+    // A null `any` has no type, which only a comparison receives: nothing would stop a read through the result.
     let given  = call == body.nullTested ? value : requireValue(body, value, node)
     var result = callLibrary(body, "infoOf", [given], node)
-    result.type = type
+    result.type = kindType(body, value, call)
     return result
+}
+
+// Returns the type of what the call `Swag.kindOf(value)` gives.
+private func kindType(body: *Body, value: Operand, call: NodeId)->TypeId
+{
+    let types  = ref body.program.types
+    let type   = infoPointer(body.program)
+    let isNull = call == body.nullTested and types.allowsNull(value.type) and not (value.flags & .Checked)
+    return isNull ? types.withFlags(type, types.get(type).flags | .Maybe) : type
 }
 
 // Evaluates `Swag.makeAny(address, type)`.

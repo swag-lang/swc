@@ -125,11 +125,12 @@ impl SourceProgram
         if isTest
         {
             // One module of a workspace can have no test with the tag.
-            if not options.testTags.isEmpty() and passed + refused == 0 and options.workspace.isEmpty()
+            let isFiltered = not options.testTags.isEmpty() or not options.testFiles.isEmpty()
+            if isFiltered and passed + refused == 0 and options.workspace.isEmpty()
             {
                 .writer.error("cmd_err_test_filter_no_match",
                               "no '#test' function ran with the active test filters",
-                              help: "check '--test-tag', or run without it")
+                              help: "check '--test-tag' and '--test-file', or run without it")
             }
 
             .stage("test", [testText(passed, refused).toString()], watch.elapsedMicroseconds())
@@ -294,6 +295,7 @@ impl SourceProgram
             hasTests: isTest,
             testTags: .options.testTags.toSlice(),
             needsStart: .options.command == .Test,
+            testFiles: .options.testFiles.toSlice(),
             modules: .modules.toSlice(),
             isDevmode: .options.configuration != .Release,
             configuration: configurationName(.options.configuration),

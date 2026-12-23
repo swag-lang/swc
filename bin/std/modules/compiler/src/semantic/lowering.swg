@@ -24,6 +24,7 @@ struct LoweringOptions
     public hasTests:      bool                      = true          // Check the `#test` functions; they are left out without it
     public needsStart:    bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`
     public modules:       [..] const LoweringModule = []            // Modules of the sources, or nothing for sources without a name
+    public testFiles:     [..] const String         = []            // Texts of which the path of the tests to keep holds one, or nothing for all
     public testTags:      [..] const String         = []            // Tags of the tests to keep, or of those to leave out after `!`
     public isDevmode:     bool                                      // The allocator of the program looks for its mistakes
     public configuration: string                    = "devmode"     // Value of `#cfg`
@@ -321,6 +322,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     program.context  = options.context
     program.system   = options.system
     program.hasTests = options.hasTests
+    program.testFiles.add(options.testFiles)
     program.testTags.add(options.testTags)
     program.isFile        = options.isFile
     program.hasRuntime    = options.isRuntime
@@ -380,7 +382,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     {
         switch info.kind
         {
-        case .Test where not Semantic.isSelected(program, info.attributes.uses):
+        case .Test where not Semantic.isSelected(program, info):
 
             // Its code is checked all the same.
             break

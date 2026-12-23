@@ -608,3 +608,15 @@
            #main { Swag.print(limit!{u8}(), " ", limit!{u16}(), " ", limit!{u32}(), "\\n") }"""
     expectOutput(source, "255 65535 1\n")
 }
+
+// A literal shifted at run time is converted in its own arm.
+#test
+{
+    let source =
+        """#[Swag.NoInline]
+           func f(z: u8)->u32 { let s: u32 = z > 5 ? 1 << (z & 15) : 0; return s }
+           #[Swag.NoInline]
+           func g(z: u32)->u32 { let s: u32 = z > 5 ? 1 << z : 1 << 2; return s }
+           #main { Swag.print(f(8), " ", g(8), " ", g(1), "\\n") }"""
+    expectOutput(source, "256 256 4\n")
+}

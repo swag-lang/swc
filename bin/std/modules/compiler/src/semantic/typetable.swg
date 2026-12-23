@@ -547,7 +547,9 @@ impl TypeTable
         with .records[layout.type]
         {
             .align = cast(u16, align)
-            .size  = Memory.align(size, align)
+
+            // A struct without a field has a place too.
+            .size = Math.max(Memory.align(size, align), 1)
         }
     }
 
@@ -861,9 +863,16 @@ impl TypeTable
         }
 
         // Without these, `const` would also seem to be about what the inner type points at.
-        let inner     = .get(record.element)
-        let isPlain   = inner.strict == 0 and not (inner.flags & (TypeFlags.Const | .Maybe)) and not .isInfo(record.element)
-        let isWrapped = record.flags & .Const and isPlain and (inner.kind == .Pointer or inner.kind == .BlockPointer or inner.kind == .Slice or inner.kind == .Array)
+        let inner   = .get(record.element)
+        let isPlain = inner.strict == 0 and
+                      not (inner.flags & (TypeFlags.Const | .Maybe)) and
+                      not .isInfo(record.element)
+        let isWrapped = record.flags & .Const and
+                        isPlain and
+                        (inner.kind == .Pointer or
+                         inner.kind == .BlockPointer or
+                         inner.kind == .Slice or
+                         inner.kind == .Array)
         text.append(isWrapped ? "(" : "")
         .appendName(text, record.element, names, owner)
         text.append(isWrapped ? ")" : "")

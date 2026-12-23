@@ -84,6 +84,14 @@ struct Parameter
     isForward:  bool        // Written `#fwd`, which declares one form that copies and one that moves
 }
 
+// Holds the form of an inline function that only makes some of its checks.
+struct UncheckedForm
+{
+    function: u32     // The function as it is declared
+    checks:   SafetyChecks     // Checks that this form makes
+    written:  u32     // The function that holds this form
+}
+
 // Holds one function, with a body or provided by the host.
 struct FunctionInfo
 {

@@ -128,3 +128,23 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     let hidden = work.run("sema -w w -m top")
     Swag.require(Utf8.contains(cast([..] const u8, hidden), "error[sema_err_unknown_symbol]: unknown name 'Hidden'"), hidden.toString())
 }
+
+// `test` takes the tests that the paths and the tags name, and those of a device only when they are named.
+#test
+{
+    var work: DriverWorkspace
+    work.add("a.swg", "#test { Swag.print(\"plain\\n\") }\n#[Swag.TestTag(\"slow\")]\n#test { Swag.print(\"slow\\n\") }\n#[Swag.TestTag(\"integration.gpu\")]\n#test { Swag.print(\"device\\n\") }\n")
+    work.add("b.swg", "#test { Swag.print(\"other\\n\") }\n")
+    for item in [{command: "test -f a.swg -f b.swg", plain: true, slow: true, device: false, other: true},
+                 {command: "test -f a.swg -f b.swg --test-tag !slow", plain: true, slow: false, device: false, other: true},
+                 {command: "test -f a.swg -f b.swg --test-tag slow --test-tag integration.gpu", plain: false, slow: true, device: true, other: false},
+                 {command: "test -f a.swg -f b.swg --test-file b.swg", plain: false, slow: false, device: false, other: true}]
+    {
+        let text   = work.run(item.command)
+        let actual = cast([..] const u8, text)
+        Swag.require(Utf8.contains(actual, "\nplain\n") == item.plain, text.toString())
+        Swag.require(Utf8.contains(actual, "\nslow\n") == item.slow, text.toString())
+        Swag.require(Utf8.contains(actual, "\ndevice\n") == item.device, text.toString())
+        Swag.require(Utf8.contains(actual, "\nother\n") == item.other, text.toString())
+    }
+}

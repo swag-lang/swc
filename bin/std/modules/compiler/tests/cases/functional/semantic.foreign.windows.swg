@@ -91,10 +91,10 @@ func address(value: *const void)->String => Format.toString("%_u64", cast(u64, v
     let program = lowerSources([LoweringSource{ref file, ref unit}], {system: .Windows})
     Swag.require(program.errorCount == 0, program.errorCount == 0 ? "" : unit.diagnostics.items[0].message.toString())
     var found: String
-    for ref item in program.module.functions where item.name == "area.c" or item.name == "large.c"
+    for ref item in program.module.functions where item.name == "area.entry" or item.name == "large.entry"
     {
         found.appendFormat("% % %;", item.name, item.paramCount, item.returnType)
     }
 
-    Swag.require(found == "area.c 3 IrType.I64;large.c 2 IrType.I64;", found.toString())
+    Swag.require(found == "area.entry 3 IrType.I64;large.entry 2 IrType.I64;", found.toString())
 }

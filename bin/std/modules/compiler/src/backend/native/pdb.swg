@@ -811,7 +811,7 @@ private impl PdbWriter
         file.resize(block * BlockSize)
         let bytes = file.storage()
         var first = 0_u64
-        for ref part in .parts
+        for ref part in .parts where part.count != 0
         {
             let count = blocksOf(part.count)
             write(bytes, used[first until first + count], part.toSlice())

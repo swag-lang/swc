@@ -27,8 +27,11 @@ struct NativeRun
 private var g_Turn:    Swag.Mutex
 private var g_Running: u64     // Address of the one that runs, or zero
 
-// Bytes of stack where an address is the one of a variable of the evaluation.
-private const StackRange = 8 * 1024 * 1024_u64
+// Bytes of stack that an evaluation can take, in a thread that has 8 MB.
+private const StackLimit = 6 * 1024 * 1024_u64
+
+// Bytes of stack for who reads the result, above the variables of the evaluation.
+private const StackGap = 512 * 1024_u64
 
 // Bytes that all the blocks of an evaluation can take.
 private const BlockLimit = 1024_u64 * 1024 * 1024
@@ -59,7 +62,7 @@ impl NativeRun
             return {}
         }
 
-        var program = catch JitProgram.compile(module, {stackSize: 1024 * 1024})
+        var program = catch JitProgram.compile(module, {stackSize: StackLimit})
         {
             .why = "the system does not give the memory of its code"
             return {}
@@ -71,10 +74,18 @@ impl NativeRun
             .functions.add(cast(u64, .code.address(i)), i)
         }
 
-        .stackTop = cast(u64, ref module)
-        let entry = cast(func(), .code.address(0))
-        entry()
+        .runApart(cast(func(), .code.address(0)))
         return .code.trap()
+    }
+
+    // Runs a function far from the frame of the caller, which can then call others without losing the variables that
+    // the function had.
+    #[Swag.NoInline]
+    private mtd runApart(entry: func())
+    {
+        var gap: [StackGap] u8
+        .stackTop = cast(u64, ref gap)
+        entry()
     }
 
     // Returns the address of a byte of the data.
@@ -92,8 +103,13 @@ impl NativeRun
     {
         return .isAllowed(address, 0) or
                address - #wrap cast(u64, .dataAddress(0)) <= .dataSize or
-               address <= .stackTop and
-               .stackTop - address < StackRange
+               .isInStack(address, 0)
+    }
+
+    // Returns whether a range is in the stack of the evaluation, whose variables stay until [[end]].
+    mtd const isInStack(address, size: u64)->bool
+    {
+        return address <= .stackTop and size <= .stackTop - address and .stackTop - address <= StackLimit
     }
 
     // Returns whether a range is in the memory of the allocator.

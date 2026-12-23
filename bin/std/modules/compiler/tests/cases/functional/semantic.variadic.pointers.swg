@@ -39,7 +39,7 @@ using Core
             Swag.print(q, cast(*const void, q))
         }
         """,
-                 "s32, s32, *s32, Point, *const s32, void, maybe *const s32, s32, Point, 5?")
+                 "s32, s32, *s32, Point, *const s32, void, maybe *const s32, s32, *const Point, 5?")
 }
 
 // The bits of a literal go past those of a signed number.

@@ -46,7 +46,6 @@ func lowerNeeded(program: *Program)
           program.loweredNeeded < program.needed.count or
           completeWaiting(program) or
           checkAttributes(program) or
-          dropGlobals(program) or
           judgeTests(program)
     {
         if program.canStop and Swag.isCancelled()
@@ -178,12 +177,6 @@ func lowerFunction(program: *Program, index: u32)
     if info.kind == .Hook
     {
         lowerHook(program, index)
-        return
-    }
-
-    if info.kind == .Globals
-    {
-        lowerGlobalDrops(program, index)
         return
     }
 

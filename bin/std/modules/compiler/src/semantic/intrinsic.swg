@@ -460,7 +460,7 @@ private func lowerPrint(body: *Body, node: NodeId, value: Operand)
     }
 
     body.locate(node)
-    if isBoxedAsPointed(body, value)
+    if not isInfoPointer(body.program, value.type) and isLentAddress(body, value)
     {
         lowerPrint(body, node, pointedBy(body, value, node))
         return

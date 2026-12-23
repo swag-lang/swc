@@ -652,7 +652,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     module.data.resize(image.size)
     for ref item in program.module.relocations where program.relocationAt(item.offset) != null
     {
-        var copy = item
+        var copy = deref item
         if item.isFunction
         {
             let known = image.places.tryFind(cast(u32, item.target))
@@ -1601,7 +1601,12 @@ impl ResultReader
         // Tells whether what the evaluation reached can be copied. The memory of a function that returned cannot.
         mtd canRead(address, size: u64)->bool
         {
-            return .keeps and not .native ? .run.readable(address, size) != null : .isAllowed(address, size)
+            if .native != null
+            {
+                return .isAllowed(address, size) or .keeps and .native.isInStack(address, size)
+            }
+
+            return .keeps ? .run.readable(address, size) != null : .run.isAllowed(address, size)
         }
 
         // Copies a string or a slice with its elements.

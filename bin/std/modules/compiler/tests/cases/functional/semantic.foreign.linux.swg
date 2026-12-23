@@ -202,6 +202,28 @@ using Core
     expectOutput(source, "42\n")
 }
 
+// An evaluation that calls a library leaves the next ones as they would be without it, also those that call through
+// the data. It can use a large part of the stack, and return a view of one of its variables.
+#test
+{
+    let source =
+        #raw """#[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
+           func labs(value: s64)->s64
+           interface IShape { mtd const sides()->s32 }
+           struct Square { n: s32 }
+           impl IShape for Square { mtd const impl sides()->s32 => .n }
+           func count(shape: IShape)->s32 => shape.sides()
+           const Text = #run
+           {
+               var bytes: [2_000_000] u8
+               for i in 5 { bytes[i] = cast(u8, 'a'_u8 + cast(u8, labs(-cast(s64, i)))) }
+               return cast(string, bytes[0 to 4])
+           }
+           const Sides = #run { var shape = Square{4}; return count(ref shape) }
+           #main { Swag.print(Text, Sides, "\n") }"""
+    expectOutput(source, "abcde4\n")
+}
+
 // C receives and gives structures through the address of a function of the program.
 #test
 {
@@ -242,11 +264,11 @@ using Core
                use(ref t)
            }"""
     expectCompiledOutput(source, "28 18 45 9 4 123\n-1 18 45 9 4 123\n")
-    let refused =
+    let wide =
         """struct Pair { a, b: s64 }
            #[Swag.CallingConvention(.C)] func g()->Pair => {1, 2}
            #main { let b = ref g; Swag.print(b().b) }"""
-    expectMessages(refused, "3:17 sema_err_not_supported: the address of a C function that receives or returns such a structure is not supported yet by this compiler")
+    expectCompiledOutput(wide, "2")
 }
 
 // A C function called through a value takes its default values and its named arguments.

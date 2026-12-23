@@ -326,66 +326,6 @@ func lowerHook(program: *Program, index: u32)
     program.function(index).bodyState = .Done
 }
 
-// Writes the function that ends the variables of the program, when one of them needs it. Returns whether it did.
-//
-// Those of an imported module are only known once a body uses them, and what ends them can use others. The function
-// is then written again.
-func dropGlobals(program: *Program)->bool
-{
-    var count = 0_u32
-    for ref symbol in program.symbols where symbol.kind == .Global and lifetimeOf(program, symbol.type) & .Drop
-    {
-        count += 1
-    }
-
-    if count == program.droppedGlobals
-    {
-        return false
-    }
-
-    program.droppedGlobals = count
-    writeGlobalDrop(program)
-    return true
-}
-
-// Writes the function that ends the variables of the program, even when none of those that are known needs it.
-func writeGlobalDrop(program: *Program)
-{
-    if program.globalDrop == 0
-    {
-        program.globalDrop = 1 + addFunction(program, {
-            kind: .Globals,
-            signatureState: .Done,
-            container: RootSymbol,
-            returnType: Native.Void})
-        discard targetOf(program, program.globalDrop - 1)
-    }
-
-    lowerGlobalDrops(program, program.globalDrop - 1)
-}
-
-// Writes the function that ends the variables of the program, the last declared first.
-func lowerGlobalDrops(program: *Program, index: u32)
-{
-    let info    = deref program.function(index)
-    var body    = Body.forConstants(program, info.unit, info.container)
-    let builder = ref body.builder
-    builder.start("#globals.drop", .Void)
-    for i in reversed(program.symbols.count)
-    {
-        let symbol = deref ref program.symbols[i]
-        if symbol.kind == .Global and lifetimeOf(program, symbol.type) & .Drop
-        {
-            emitHook(ref body, .Drop, Operand.place(symbol.type, builder.compute(.GlobalAddress, .I64, imm: symbol.value.bits)))
-        }
-    }
-
-    builder.leave()
-    builder.finish()
-    deref ref program.module.functions[info.target] = #move builder.target
-    program.function(index).bodyState = .Done
-}
-
 // ------------------------------------------------------------------------------------------------
 // Values without name
 

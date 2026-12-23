@@ -523,12 +523,6 @@ internal impl Lowering
     mtd split(split: *ProgramSplit)->LoweredProgram
     {
         let program = ref .program
-        if .isSplit()
-        {
-            // The functions left for later can use a variable that this part does not know.
-            Semantic.writeGlobalDrop(program)
-        }
-
         var result = .conclude()
         let count  = program.module.functions.count
         split.slots.resize(count)
@@ -549,7 +543,7 @@ internal impl Lowering
         // These depend on all the functions of the program.
         for ref info, i in program.functions where split.count != 0 and
                                                    info.target != NoValue and
-                                                   (info.kind == .Globals or Semantic.looksForTypes(program, cast(u32, i)))
+                                                   Semantic.looksForTypes(program, cast(u32, i))
         {
             split.count += 1
             split.slots[info.target] = split.count
@@ -657,7 +651,7 @@ internal impl Lowering
                 result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
             case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View, .Hook,
-                 .Globals, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry:
+                 .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry:
                 break
             }
         }
@@ -668,15 +662,10 @@ internal impl Lowering
             result.entries.add(LoweredEntry{.Init, info.target})
         }
 
-        // What starts first ends last, and the variables of the program after it.
+        // What starts first ends last. Nothing ends the variables of the program, as `#drop` can.
         for i in reversed(program.functions.count) where program.functions[i].kind == .Drop
         {
             result.entries.add(LoweredEntry{.Drop, program.functions[i].target})
-        }
-
-        for ref info in program.functions where info.kind == .Globals
-        {
-            result.entries.add(LoweredEntry{.Drop, info.target})
         }
 
         if options.needsStart and not hasStart(result.entries.toSlice())

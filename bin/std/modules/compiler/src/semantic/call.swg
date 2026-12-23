@@ -2088,8 +2088,6 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             value = info.shared != 0 ? fitErased(program, value, param.type) : value
             value = param.isMove and lendsAddress(body, value, param.type)
                     ? rejectLent(body, value, param.type, argument.node, context)
-                    : isOpen and isBoxedAsPointed(body, value)
-                    ? boxPointed(body, value, param.type)
                     : convert(body, value, param.type, argument.node, context)
             if param.type != base and value.isValue()
             {

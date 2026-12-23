@@ -1326,18 +1326,21 @@ func compareInfos(body: *Body, left, right: Operand)->Operand
 // ------------------------------------------------------------------------------------------------
 // Dynamic values
 
-// Returns whether a `...` receives what an address refers to: it can only be read and is never null.
-//
-// The receiver of a method stays an address.
+// Returns whether a value is an address that is only there to read what it refers to, and that is never null.
+func isLentAddress(body: *Body, value: Operand)->bool
+{
+    let record = body.typeOf(body.program.types.plainOf(value.type))
+    return record.kind == .Pointer and
+           record.flags & .Const != .Zero and
+           (record.flags & .Maybe == .Zero or value.flags & .Checked != .Zero)
+}
+
+// Returns whether a `...` receives what an address refers to. The receiver of a method stays an address.
 private func lendsValue(body: *Body, value: Operand, node: NodeId)->bool
 {
     let tree   = body.tree()
-    let record = deref body.typeOf(body.program.types.plainOf(value.type))
     let source = insideParens(tree, node)
-    return record.kind == .Pointer and
-           record.element != Native.Void and
-           record.flags & .Const != .Zero and
-           (record.flags & .Maybe == .Zero or value.flags & .Checked != .Zero) and
+    return isLentAddress(body, value) and
            not (tree.kindOf(source) == .Identifier and body.nameOf(source) == body.program.names.intern("me"))
 }
 
@@ -1362,6 +1365,12 @@ func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgum
     }
     else if isArgument and lendsValue(body, held, node)
     {
+        if body.typeOf(program.types.plainOf(held.type)).element == Native.Void
+        {
+            // Nobody knows what is there: only the address goes with the type.
+            return Operand.value(target, body.scalar(held), body.builder.compute(.GlobalAddress, .I64, imm: describe(program, Native.Void)))
+        }
+
         held = pointedBy(body, held, node)
     }
 
@@ -1395,30 +1404,6 @@ func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgum
     var result = Operand.value(target, body.addressOf(source), body.builder.compute(.GlobalAddress, .I64, imm: info))
     result.flags = program.types.allowsNull(target) ? .Checked : .Zero
     return result
-}
-
-// Returns whether the arguments that a `...` takes hold what a pointer points at rather than the pointer.
-//
-// It cannot write there, so it takes the value as its reader expects it. A type stays what it is.
-func isBoxedAsPointed(body: *Body, value: Operand)->bool
-{
-    if not value.isValue()
-    {
-        return false
-    }
-
-    let record = body.typeOf(value.type)
-    return record.kind == .Pointer and
-           cast(bool, record.flags & .Const) and
-           (not (record.flags & .Maybe) or cast(bool, value.flags & .Checked)) and
-           not isInfoPointer(body.program, value.type)
-}
-
-// Makes a dynamic value of what a pointer points at.
-func boxPointed(body: *Body, value: Operand, target: TypeId)->Operand
-{
-    let info = describe(body.program, body.typeOf(value.type).element)
-    return Operand.value(target, body.scalar(value), body.builder.compute(.GlobalAddress, .I64, imm: info))
 }
 
 // Returns the type of what a dynamic value known at compile time holds.

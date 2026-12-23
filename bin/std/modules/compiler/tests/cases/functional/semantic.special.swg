@@ -1638,8 +1638,8 @@
     expectOutput(taken, "move5 10| move6 d1 00| ")
 }
 
-// A `...` receives what an address refers to when it can only be read and is never null. The receiver of a method, an
-// address without a type and one that can be written stay addresses.
+// A `...` receives what an address refers to when it can only be read and is never null. The receiver of a
+// method and an address that can be written stay addresses. What has no type stays without one.
 #test
 {
     let source =
@@ -1689,5 +1689,5 @@
                show(a[0])
                Swag.print("\n")
            }"""
-    expectOutput(other, "P VsvPB v v \n")
+    expectOutput(other, "P ?svPB v v \n")
 }

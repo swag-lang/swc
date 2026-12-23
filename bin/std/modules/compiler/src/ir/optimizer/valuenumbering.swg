@@ -854,14 +854,20 @@ private impl ValueNumbering
         // A selection between 1 and 0 is the condition itself.
         let whenTrue  = .constantOf(a)
         let whenFalse = .constantOf(b)
-        if inst.type == .I8 and .facts[condition].isBool and whenTrue.isKnown and whenFalse.isKnown
+        if isInteger(inst.type) and .facts[condition].isBool and whenTrue.isKnown and whenFalse.isKnown
         {
             if whenTrue.bits == 1 and whenFalse.bits == 0
             {
+                if inst.type != .facts[condition].result
+                {
+                    deref inst = {op: .ExtendU, type: inst.type, dst: inst.dst, a: cast(u32, inst.imm)}
+                    return .simplifyUnary(inst)
+                }
+
                 return condition
             }
 
-            if whenTrue.bits == 0 and whenFalse.bits == 1
+            if inst.type == .I8 and whenTrue.bits == 0 and whenFalse.bits == 1
             {
                 let holder = cast(u32, inst.imm)
                 deref inst = {op: .Eq, type: .I8, dst: inst.dst, a: holder, b: .constant(.I8, 0)}
@@ -1265,6 +1271,11 @@ private impl ValueNumbering
             if bits == 0 or bits == ones
             {
                 return bits == 0 ? .numberOfConstant(type, 0) : a
+            }
+
+            if bits == 1 and .facts[a].isBool
+            {
+                return a
             }
 
         case .Xor:

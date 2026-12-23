@@ -19,7 +19,7 @@ public struct Module
     sharedWords:  u32
     resets:       Array!{SlotRange}     // Words that an invocation needs back in their initial state, see lanestart.swg.
     variableEnds: Array!{u32}           // For each word of a variable, the end of the variables around it, else zero.
-    sideEffects:  bool                  // Some instruction writes memory that other invocations can see.
+    atomics:      bool                  // Some instruction is an atomic, whose result depends on the order of the invocations.
     types:        Array!{TypeInfo}
     members:      Array!{MemberInfo}
     resources:    Array!{ResourceVar}
@@ -113,22 +113,7 @@ impl Machine
         let code = mod.code.storage()
         while true
         {
-            if .lockstep and .together()
-            {
-                discard .exec(mod, bindings, 0, 4)
-            }
-
-            for i in .laneCount
-            {
-                let lane = ref .lanes[i]
-                if lane.done or lane.blocked
-                {
-                    continue
-                }
-
-                discard .exec(mod, bindings, i, 1)
-            }
-
+            .advance(mod, bindings)
             var best = NoValue
             for i in .laneCount
             {
@@ -261,9 +246,9 @@ public impl Module
     // Runs a compute entry point over a grid of workgroups.
     //
     // The groups run one after the other, x varying fastest, then y, then z. The invocations of a
-    // group advance together between barriers, in the order of their local index, and share the
-    // workgroup memory, which starts zeroed for every group. Buffers are read and written
-    // through `bindings` in place, and atomics are plain read-modify-write.
+    // group advance together between barriers and share the workgroup memory, which starts zeroed
+    // for every group. Their atomics run in the order of their local index. Buffers are read and
+    // written through `bindings` in place, and atomics are plain read-modify-write.
     mtd runCompute(entry: *const EntryPoint, bindings: IBindings, groupCounts: [3] u32)
     {
         let total = cast(u64, groupCounts[0]) * groupCounts[1] * groupCounts[2]

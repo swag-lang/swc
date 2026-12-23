@@ -49,6 +49,90 @@ func asF32(words: [*] u32)->[*] f32 => cast([*] f32, cast(*void, words))
 #[Swag.Inline]
 func asS32(words: [*] u32)->[*] s32 => cast([*] s32, cast(*void, words))
 
+// Reinterprets the bytes of a buffer as words, at any alignment.
+#[Swag.Inline]
+func asWords(bytes: [*] u8)->[*] u32 => cast([*] u32, cast(*void, bytes))
+
+// Copies the words of a value between two places that do not overlap. Most values have one to four
+// words, for which a call costs more than the copy.
+#[Swag.Inline]
+func copyWords(dst, src: [*] u32, words: u32)
+{
+    if words > 8
+    {
+        Memory.copy(dst, src, cast(u64, words) * 4)
+        return
+    }
+
+    for i in words
+    {
+        dst[i] = src[i]
+    }
+}
+
+/*
+The next functions stay out of `Machine.exec` on purpose. The compiler keeps the float and vector
+constants of the whole loop in registers, and saves all of them around every call of every other
+instruction.
+*/
+
+// Executes an `Ins.FToS` instruction. Values outside the range saturate, and a NaN gives zero.
+#[Swag.NoInline, Swag.Safety(.All, false)]
+func convertToSigned(mem, rec: [*] u32)
+{
+    let source = asF32(mem) + rec[2]
+    let target = asS32(mem) + rec[1]
+    for i in rec[3]
+    {
+        let f = source[i]
+        var r = 0_s32
+        if f >= 2147483648.0
+        {
+            r = 0x7FFF_FFFF
+        }
+        else if f <= -2147483648.0
+        {
+            r = -2147483648
+        }
+        else if not Math.isNaN(f)
+        {
+            r = cast(s32, f)
+        }
+
+        target[i] = r
+    }
+}
+
+// Executes an `Ins.FToU` instruction. Values outside the range saturate, and a NaN gives zero.
+#[Swag.NoInline, Swag.Safety(.All, false)]
+func convertToUnsigned(mem, rec: [*] u32)
+{
+    let source = asF32(mem) + rec[2]
+    let target = mem + rec[1]
+    for i in rec[3]
+    {
+        let f = source[i]
+        var r = 0_u32
+        if f >= 4294967296.0
+        {
+            r = 0xFFFF_FFFF
+        }
+        else if f > 0.0
+        {
+            r = cast(u32, f)
+        }
+
+        target[i] = r
+    }
+}
+
+// Executes an `Ins.Unset` instruction.
+#[Swag.NoInline, Swag.Safety(.All, false)]
+func markUnset(lane: *Lane, rec: [*] u32)
+{
+    fillUnset(lane.unset.storage() + rec[1], rec[2], NoValue)
+}
+
 // Executes the decoded instructions of the invocations of a run, and owns their scratch memory.
 struct Machine
 {
@@ -68,8 +152,9 @@ struct Machine
     quad:      bool        // The lanes are a 2 by 2 quad: derivatives are defined.
     // `exec` keeps these as addresses because the published compilers miscompile a local
     // `[4] [*] u32`. Make it that local again once the published compilers are rebuilt.
-    groupMem: [4] u64     // Invocation memory of the lanes that run together.
-    lockstep: bool        // The four lanes of the quad may run an instruction together.
+    groupMem:  [GroupSize] u64     // Invocation memory of the lanes that run together.
+    meeting:   u32      // Where the paths of the lanes that `exec` left apart meet again.
+    unordered: bool     // The lanes stop at what they must run in order, see lockstep.swg.
 
     // What a fragment shader that interpolates its inputs itself needs, see interpolation.swg.
     interpolator: maybe IInterpolator
@@ -94,7 +179,6 @@ impl Machine
     mtd begin(mod: *const Module, bindings: IBindings, count: u32, quad: bool)
     {
         .quad      = quad
-        .lockstep  = quad and count == 4 and not mod.sideEffects
         .cacheGen  += 1
         .laneCount = count
         .ranges.clear()
@@ -158,35 +242,6 @@ impl Machine
         }
     }
 
-    // Returns whether the four lanes stand at the same instruction, in the same call.
-    mtd together()->bool
-    {
-        let first = ref .lanes[0]
-        if first.done or first.blocked
-        {
-            return false
-        }
-
-        for l in 1 until 4
-        {
-            let lane = ref .lanes[l]
-            if lane.done or lane.blocked or lane.pc != first.pc or lane.sp != first.sp
-            {
-                return false
-            }
-
-            for i in first.sp
-            {
-                if lane.retPc[i] != first.retPc[i]
-                {
-                    return false
-                }
-            }
-        }
-
-        return true
-    }
-
     // Returns the slot of the buffer bound to an element of a descriptor array variable.
     mtd resolveBuffer(mod: *const Module, bindings: IBindings, variable, index: u32)->u32
     {
@@ -222,10 +277,6 @@ impl Machine
     }
 }
 
-// Result of running a lane.
-const LaneDone    = 0_u32
-const LaneBlocked = 1_u32
-
 impl Machine
 {
     // Reads `words` words of a value from memory into `dst`, for any pointer.
@@ -239,7 +290,7 @@ impl Machine
         case SpaceLocal:
             if mod.holdsVariables(w1, words)
             {
-                Memory.copy(dst, lane.mem.storage() + w1, words * 4)
+                copyWords(dst, lane.mem.storage() + w1, words)
             }
             else
             {
@@ -249,7 +300,7 @@ impl Machine
         case SpaceShared:
             if cast(u64, w1) + words <= .shared.count
             {
-                Memory.copy(dst, .shared.storage() + w1, words * 4)
+                copyWords(dst, .shared.storage() + w1, words)
             }
             else
             {
@@ -267,7 +318,7 @@ impl Machine
             {
                 if w1 + cast(u64, words) * 4 <= size
                 {
-                    Memory.copy(dst, base + w1, words * 4)
+                    copyWords(dst, asWords(base + w1), words)
                 }
                 else
                 {
@@ -301,13 +352,13 @@ impl Machine
         case SpaceLocal:
             if mod.holdsVariables(w1, words)
             {
-                Memory.copy(lane.mem.storage() + w1, src, words * 4)
+                copyWords(lane.mem.storage() + w1, src, words)
             }
 
         case SpaceShared:
             if cast(u64, w1) + words <= .shared.count
             {
-                Memory.copy(.shared.storage() + w1, src, words * 4)
+                copyWords(.shared.storage() + w1, src, words)
             }
 
         case SpaceBuffer, SpacePush:
@@ -327,7 +378,7 @@ impl Machine
             {
                 if w1 + cast(u64, words) * 4 <= size
                 {
-                    Memory.copy(base + w1, src, words * 4)
+                    copyWords(asWords(base + w1), src, words)
                 }
             }
             else
@@ -391,7 +442,7 @@ impl Machine
             for i in count
             {
                 let at = index + 2 + i * 3
-                Memory.copy(mem + moves[at], mem + moves[at + 1], moves[at + 2] * 4)
+                copyWords(mem + moves[at], mem + moves[at + 1], moves[at + 2])
             }
         }
         else
@@ -402,7 +453,7 @@ impl Machine
             for i in count
             {
                 let at = index + 2 + i * 3
-                Memory.copy(tmp + used, mem + moves[at + 1], moves[at + 2] * 4)
+                copyWords(tmp + used, mem + moves[at + 1], moves[at + 2])
                 used += moves[at + 2]
             }
 
@@ -410,7 +461,7 @@ impl Machine
             for i in count
             {
                 let at = index + 2 + i * 3
-                Memory.copy(mem + moves[at], tmp + used, moves[at + 2] * 4)
+                copyWords(mem + moves[at], tmp + used, moves[at + 2])
                 used += moves[at + 2]
             }
         }
@@ -570,21 +621,24 @@ func storeExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u
 
 impl Machine
 {
-    // Runs `cnt` lanes that stand at the same instruction, from the lane `first`, until their entry
-    // function returns or they reach an instruction that needs the other lanes of their group.
+    // Runs lanes that stand at the same place until their entry function returns, they reach an
+    // instruction that needs other lanes, or an `Ins.Meet`.
     //
     // The lanes advance together: every instruction runs for each of them before the next one is
-    // fetched. A branch that sends them to different places leaves each at its own target.
+    // fetched. When a branch sends them to different places, each is left at its own target, and the
+    // result is true: the paths meet again at `Machine.meeting`.
     #[Swag.Safety(.All, false)]
-    mtd exec(mod: *const Module, bindings: IBindings, first, cnt: u32)->u32
+    mtd exec(mod: *const Module, bindings: IBindings, group: *const LaneGroup)->bool
     {
         let code  = mod.code.storage()
         let lanes = .lanes.storage()
-        let lead  = lanes + first
+        let index = group.index.buffer
+        let cnt   = group.count
+        let lead  = lanes + index[0]
         var k     = 0_u32
         while k < cnt
         {
-            .groupMem[k] = cast(u64, cast(*void, lanes[first + k].mem.storage()))
+            .groupMem[k] = cast(u64, cast(*void, lanes[index[k]].mem.storage()))
             k += 1
         }
 
@@ -632,7 +686,7 @@ impl Machine
                     }
                     else
                     {
-                        Memory.copy(mem + d, mem + a, n * 4)
+                        copyWords(mem + d, mem + a, n)
                     }
 
                     ln += 1
@@ -1710,65 +1764,20 @@ impl Machine
                 pc += 4
 
             case Ins.FToS:
-                let d  = code[pc + 1]
-                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem  = groupPtr(me.groupMem[ln])
-                    let memf = asF32(mem)
-                    let mems = asS32(mem)
-
-                    for i in code[pc + 3]
-                    {
-                        let f = memf[a + i]
-                        var r = 0_s32
-                        if f >= 2147483648.0
-                        {
-                            r = 0x7FFF_FFFF
-                        }
-                        else if f <= -2147483648.0
-                        {
-                            r = -2147483648
-                        }
-                        else if not Math.isNaN(f)
-                        {
-                            r = cast(s32, f)
-                        }
-
-                        mems[d + i] = r
-                    }
-
+                    convertToSigned(groupPtr(me.groupMem[ln]), code + pc)
                     ln += 1
                 }
 
                 pc += 4
 
             case Ins.FToU:
-                let d  = code[pc + 1]
-                let a  = code[pc + 2]
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let mem  = groupPtr(me.groupMem[ln])
-                    let memf = asF32(mem)
-
-                    for i in code[pc + 3]
-                    {
-                        let f = memf[a + i]
-                        var r = 0_u32
-                        if f >= 4294967296.0
-                        {
-                            r = 0xFFFF_FFFF
-                        }
-                        else if f > 0.0
-                        {
-                            r = cast(u32, f)
-                        }
-
-                        mem[d + i] = r
-                    }
-
+                    convertToUnsigned(groupPtr(me.groupMem[ln]), code + pc)
                     ln += 1
                 }
 
@@ -2284,7 +2293,7 @@ impl Machine
 
                     let index = mem[code[pc + 4]]
                     let n     = code[pc + 5]
-                    Memory.copy(mem + d, mem + v, n * 4)
+                    copyWords(mem + d, mem + v, n)
                     if index < n
                     {
                         mem[d + index] = mem[c]
@@ -2299,7 +2308,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let p     = code[pc + 2]
@@ -2316,7 +2325,7 @@ impl Machine
                         }
                         else
                         {
-                            Memory.copy(mem + d, mem + w1, words * 4)
+                            copyWords(mem + d, mem + w1, words)
                         }
                     }
                     else
@@ -2334,7 +2343,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     me.loadValue(mod, lane, mem[p], mem[p + 1], code[pc + 3], NoValue, 0, mem + code[pc + 1])
@@ -2348,7 +2357,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     me.loadValue(mod, lane, mem[p], mem[p + 1], code[pc + 3], NoValue, 0, mem + code[pc + 1])
@@ -2363,7 +2372,7 @@ impl Machine
                 var ln   = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     me.loadValue(mod, lane, mem[p], mem[p + 1], mod.types[type].words, type, code[pc + 4], mem + code[pc + 1])
@@ -2377,7 +2386,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     me.storeValue(mod, lane, mem[p], mem[p + 1], code[pc + 3], NoValue, 0, mem + code[pc + 2])
@@ -2391,7 +2400,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     me.storeValue(mod, lane, mem[p], mem[p + 1], code[pc + 3], NoValue, 0, mem + code[pc + 2])
@@ -2406,7 +2415,7 @@ impl Machine
                 var ln   = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     me.storeValue(mod, lane, mem[p], mem[p + 1], mod.types[type].words, type, code[pc + 4], mem + code[pc + 2])
@@ -2422,7 +2431,7 @@ impl Machine
                 var ln   = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let words   = mod.types[type].words
@@ -2520,7 +2529,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2540,7 +2549,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2560,7 +2569,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
                     let mems = asS32(mem)
 
@@ -2582,7 +2591,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
                     let mems = asS32(mem)
 
@@ -2604,7 +2613,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2624,7 +2633,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2644,7 +2653,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2664,7 +2673,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2684,7 +2693,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2704,7 +2713,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2724,7 +2733,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2744,7 +2753,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2758,7 +2767,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 1]], mem[code[pc + 1] + 1])
@@ -2776,7 +2785,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2796,7 +2805,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
 
                     let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
@@ -2828,7 +2837,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
 
                     me.execAtomic64(mod, lane, code + pc)
                     ln += 1
@@ -2840,7 +2849,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
 
                     execExtInst(mod, me, lane, code + pc)
                     ln += 1
@@ -2905,11 +2914,12 @@ impl Machine
                             me.applyMoves(mod, groupPtr(me.groupMem[ln]), moves)
                         }
 
-                        lanes[first + ln].pc = code[pc + edge]
+                        lanes[index[ln]].pc = code[pc + edge]
                         ln += 1
                     }
 
-                    return LaneDone
+                    me.meeting = code[pc + 6]
+                    return true
                 }
 
             case Ins.Switch:
@@ -2939,7 +2949,7 @@ impl Machine
                         me.applyMoves(mod, mem, moves)
                     }
 
-                    lanes[first + ln].pc = target
+                    lanes[index[ln]].pc = target
                     if ln == 0
                     {
                         target0 = target
@@ -2954,7 +2964,8 @@ impl Machine
 
                 if not same
                 {
-                    return LaneDone
+                    me.meeting = code[pc + 5 + cases * 3]
+                    return true
                 }
 
                 pc = target0
@@ -2964,12 +2975,12 @@ impl Machine
                 var ln       = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     let mem  = groupPtr(me.groupMem[ln])
                     for i in argCount
                     {
                         let at = pc + 4 + i * 3
-                        Memory.copy(mem + code[at], mem + code[at + 1], code[at + 2] * 4)
+                        copyWords(mem + code[at], mem + code[at + 1], code[at + 2])
                     }
 
                     lane.retPc[lane.sp]  = pc + 4 + argCount * 3
@@ -2986,19 +2997,19 @@ impl Machine
                     var ln = 0_u32
                     while ln < cnt
                     {
-                        let lane = lanes + (first + ln)
+                        let lane = lanes + index[ln]
                         lane.pc   = pc
                         lane.done = true
                         ln        += 1
                     }
 
-                    return LaneDone
+                    return false
                 }
 
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    lanes[first + ln].sp -= 1
+                    lanes[index[ln]].sp -= 1
                     ln += 1
                 }
 
@@ -3010,24 +3021,24 @@ impl Machine
                     var ln = 0_u32
                     while ln < cnt
                     {
-                        let lane = lanes + (first + ln)
+                        let lane = lanes + index[ln]
                         lane.pc   = pc
                         lane.done = true
                         ln        += 1
                     }
 
-                    return LaneDone
+                    return false
                 }
 
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     lane.sp -= 1
                     let dst = lane.retDst[lane.sp]
                     if dst != NoValue
                     {
-                        Memory.copy(groupPtr(me.groupMem[ln]) + dst, groupPtr(me.groupMem[ln]) + code[pc + 1], code[pc + 2] * 4)
+                        copyWords(groupPtr(me.groupMem[ln]) + dst, groupPtr(me.groupMem[ln]) + code[pc + 1], code[pc + 2])
                     }
 
                     ln += 1
@@ -3039,7 +3050,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
 
                     lane.helper    = true
                     lane.discarded = true
@@ -3052,26 +3063,26 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     lane.discarded = true
                     lane.pc        = pc
                     lane.done      = true
                     ln             += 1
                 }
 
-                return LaneDone
+                return false
 
             case Ins.Barrier, Ins.Deriv, Ins.Subgroup, Ins.MeshTasks, Ins.MeshOutputs:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     lane.pc      = pc
                     lane.blocked = true
                     ln           += 1
                 }
 
-                return LaneBlocked
+                return false
 
             case Ins.Img:
                 if code[pc + ImgSync] != 0
@@ -3079,19 +3090,19 @@ impl Machine
                     var ln = 0_u32
                     while ln < cnt
                     {
-                        let lane = lanes + (first + ln)
+                        let lane = lanes + index[ln]
                         lane.pc      = pc
                         lane.blocked = true
                         ln           += 1
                     }
 
-                    return LaneBlocked
+                    return false
                 }
 
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    execImage(mod, bindings, me, lanes + (first + ln), NoValue, code + pc)
+                    execImage(mod, bindings, me, lanes + index[ln], NoValue, code + pc)
                     ln += 1
                 }
 
@@ -3101,7 +3112,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    me.execRay(mod, bindings, lanes + (first + ln), code + pc)
+                    me.execRay(mod, bindings, lanes + index[ln], code + pc)
                     ln += 1
                 }
 
@@ -3111,7 +3122,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    me.resolve(bindings, lanes + (first + ln), code + pc)
+                    me.resolve(bindings, lanes + index[ln], code + pc)
                     ln += 1
                 }
 
@@ -3144,7 +3155,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    me.texelPointer(mod, bindings, lanes + (first + ln), code + pc)
+                    me.texelPointer(mod, bindings, lanes + index[ln], code + pc)
                     ln += 1
                 }
 
@@ -3154,7 +3165,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    me.checkInstruction(mod, lanes + (first + ln), code[pc + 1], code + pc + 2)
+                    me.checkInstruction(mod, lanes + index[ln], code[pc + 1], code + pc + 2)
                     ln += 1
                 }
 
@@ -3164,7 +3175,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    me.checkIndex(mod, lanes + (first + ln), code[pc + 1], code[pc + 2], code[pc + 3])
+                    me.checkIndex(mod, lanes + index[ln], code[pc + 1], code[pc + 2], code[pc + 3])
                     ln += 1
                 }
 
@@ -3184,7 +3195,7 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    groupPtr(me.groupMem[ln])[code[pc + 1]] = lanes[first + ln].helper ? 1 : 0
+                    groupPtr(me.groupMem[ln])[code[pc + 1]] = lanes[index[ln]].helper ? 1 : 0
                     ln += 1
                 }
 
@@ -3194,26 +3205,51 @@ impl Machine
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    fillUnset(lanes[first + ln].unset.storage() + code[pc + 1], code[pc + 2], NoValue)
+                    markUnset(lanes + index[ln], code + pc)
                     ln += 1
                 }
 
                 pc += 3
 
+            case Ins.InOrder:
+                if me.unordered
+                {
+                    var ln = 0_u32
+                    while ln < cnt
+                    {
+                        lanes[index[ln]].pc = pc
+                        ln += 1
+                    }
+
+                    return false
+                }
+
+                pc += 1
+
+            case Ins.Meet:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    lanes[index[ln]].pc = pc
+                    ln += 1
+                }
+
+                return false
+
             default:
                 var ln = 0_u32
                 while ln < cnt
                 {
-                    let lane = lanes + (first + ln)
+                    let lane = lanes + index[ln]
                     lane.pc   = pc
                     lane.done = true
                     ln        += 1
                 }
 
-                return LaneDone
+                return false
             }
         }
 
-        return LaneDone
+        return false
     }
 }

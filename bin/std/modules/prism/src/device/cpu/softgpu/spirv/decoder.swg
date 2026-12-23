@@ -295,6 +295,12 @@ impl Decoder
     #[Swag.Inline]
     mtd op(value: Ins)
     {
+        if value == Ins.Atomic64 or (value >= Ins.AtomicAdd and value <= Ins.AtomicDec)
+        {
+            .mod.atomics = true
+            .emit(cast(u32, Ins.InOrder))
+        }
+
         if .mod.checked
         {
             .emit(cast(u32, Ins.Check))
@@ -302,15 +308,6 @@ impl Decoder
         }
 
         .mod.code.add(cast(u32, value))
-        if value == Ins.StoreW or
-           value == Ins.StoreB or
-           value == Ins.StoreX or
-           value == Ins.CopyMem or
-           value == Ins.Atomic64 or
-           (value >= Ins.AtomicAdd and value <= Ins.AtomicDec)
-        {
-            .mod.sideEffects = true
-        }
     }
 
     // Marks words of the initial memory as holding no value, in a checked module.
@@ -1883,16 +1880,10 @@ impl Decoder
         }
         else
         {
-            // A store to memory that only this invocation sees is not a side effect for the others.
-            let effects = .mod.sideEffects
             .op(.StoreW)
             .emit(ptr.slot)
             .emit(src)
             .emit(words)
-            if isLocalStorage(ptrType.storage)
-            {
-                .mod.sideEffects = effects
-            }
         }
     }
 
@@ -2904,7 +2895,6 @@ impl Decoder
                 try .requireLayout(ref srcPtr, pointee)
             }
 
-            let effects = .mod.sideEffects
             .mod.scratchWords = Math.max(.mod.scratchWords, .typeOf(pointee).words)
             .op(.CopyMem)
             .emit(dstPtr.slot)
@@ -2914,10 +2904,6 @@ impl Decoder
             .emit(srcPtr.mStride | (srcPtr.mRow ? 0x8000_0000 : 0))
             .emit(isExplicit(.typeOf(dstPtr.type).storage) ? 1 : 0)
             .emit(isExplicit(.typeOf(srcPtr.type).storage) ? 1 : 0)
-            if isLocalStorage(.typeOf(dstPtr.type).storage)
-            {
-                .mod.sideEffects = effects
-            }
 
         case SpvOp.AccessChain, SpvOp.InBoundsAccessChain, SpvOp.PtrAccessChain:
             try .emitChain(at, len)
@@ -3258,11 +3244,6 @@ impl Decoder
              SpvOp.ImageFetch, SpvOp.ImageGather, SpvOp.ImageDrefGather, SpvOp.ImageRead,
              SpvOp.ImageWrite, SpvOp.ImageQuerySizeLod, SpvOp.ImageQuerySize,
              SpvOp.ImageQueryLod, SpvOp.ImageQueryLevels, SpvOp.ImageQuerySamples:
-            if opcode == SpvOp.ImageWrite
-            {
-                .mod.sideEffects = true
-            }
-
             try .emitImage(at, len, opcode)
 
         case SpvOp.ImageTexelPointer:
@@ -3324,6 +3305,7 @@ impl Decoder
             .patches.add({cast(u32, .mod.code.count), .word(at, 3)})
             .emit(0)
             .emit(.edge(.word(at, 3)))
+            .emitMerge()
 
         case SpvOp.Switch:
             let cases = (len - 3) / 2
@@ -3341,6 +3323,8 @@ impl Decoder
                 .emit(0)
                 .emit(.edge(target))
             }
+
+            .emitMerge()
 
         case SpvOp.Kill, SpvOp.TerminateInvocation:
             .usesDiscard = true

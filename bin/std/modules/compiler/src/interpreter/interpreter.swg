@@ -717,11 +717,11 @@ private impl Interpreter
             return result
         }
 
-        // Tells whether the program accesses these bytes without another check.
+        // The same for any size, even zero.
         #[Swag.Mixin]
-        func isInWindow(address, size: u64)->bool
+        func reachesAll(address, size: u64)->bool
         {
-            return address - #wrap windowStart < windowSize and size <= windowStart + windowSize - address
+            return address - #wrap windowStart < windowSize and size <= windowStart + windowSize - address or .canAccess(address, size)
         }
 
         #[Swag.Mixin]
@@ -1244,12 +1244,12 @@ private impl Interpreter
                 inst += 1
                 if size != 0
                 {
-                    if not isInWindow(destination, size) and not .canAccess(destination, size)
+                    if not reachesAll(destination, size)
                     {
                         return .stopOnAddress(destination, inst, function)
                     }
 
-                    if not isInWindow(source, size) and not .canAccess(source, size)
+                    if not reachesAll(source, size)
                     {
                         return .stopOnAddress(source, inst, function)
                     }
@@ -1275,7 +1275,7 @@ private impl Interpreter
                 let right = registers[inst.b]
                 let into  = inst.d
                 inst += 1
-                if size != 0 and (not .canAccess(left, size) or not .canAccess(right, size))
+                if size != 0 and (not reachesAll(left, size) or not reachesAll(right, size))
                 {
                     return .stopOnAddress(.canAccess(left, size) ? right : left, inst, function)
                 }
@@ -1288,7 +1288,7 @@ private impl Interpreter
                 inst += 1
                 if size != 0
                 {
-                    if not .canAccess(destination, size)
+                    if not reachesAll(destination, size)
                     {
                         return .stopOnAddress(destination, inst, function)
                     }
@@ -1298,7 +1298,7 @@ private impl Interpreter
 
             case .Atomic:
                 let address = registers[inst.a]
-                if not .canAccess(address, 1_u64 << inst.size)
+                if not reachesAll(address, 1_u64 << inst.size)
                 {
                     return .stopOnAddress(address, inst, function)
                 }
@@ -1314,17 +1314,17 @@ private impl Interpreter
                 let second = registers[inst[1].a]
                 let bytes  = isWideVector(detail) ? 32_u64 : 16
                 let op     = vectorOpOf(detail)
-                if not .canAccess(target, op == .SignMask or op == .ReadXcr0 ? 4 : bytes)
+                if not reachesAll(target, op == .SignMask or op == .ReadXcr0 ? 4 : bytes)
                 {
                     return .stopOnAddress(target, inst, function)
                 }
 
-                if op < .CpuId and not .canAccess(first, op == .Splat ? sizeOf(type) : bytes)
+                if op < .CpuId and not reachesAll(first, op == .Splat ? sizeOf(type) : bytes)
                 {
                     return .stopOnAddress(first, inst, function)
                 }
 
-                if not isUnary(op) and not .canAccess(second, op >= .Shl and op <= .ShrS ? 16 : bytes)
+                if not isUnary(op) and not reachesAll(second, op >= .Shl and op <= .ShrS ? 16 : bytes)
                 {
                     return .stopOnAddress(second, inst, function)
                 }

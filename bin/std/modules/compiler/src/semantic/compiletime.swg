@@ -7,7 +7,7 @@ using Core
 private const StepLimit = 500_000_000_s64
 
 // Instructions that it runs before the optimizer works on its code.
-private const ShortSteps = 2_000_000_s64
+private const ShortSteps = 400_000_s64
 
 // Instructions that all of those of a program can run.
 const TotalSteps = 4_000_000_000_s64

@@ -106,6 +106,7 @@ internal struct Geometry
     tileX0, tileY0, tileWidth, tileHeight: u32
     tilesX, tilesY:       u32
     count:                u32
+    stepX, stepY:         u32     // Reference grid steps between image pixels, shared by every component.
     precisions:           Array!{u32}
     samplingX, samplingY: Array!{u32}
     signedSamples:        Array!{bool}
@@ -123,22 +124,33 @@ internal impl Geometry
                 cast(u32, Math.min(y + .tileHeight, .canvas.y1))}
     }
 
-    mtd const componentBounds(bounds: Rect, component: u32)->Rect
+    // Bounds of an image whose pixels follow the common step of the components.
+    mtd const imageBounds()->Rect => divided(.canvas, .stepX, .stepY)
+
+    // Whether some components have fewer samples than the image has pixels.
+    mtd const isSubsampled()->bool
     {
-        let dx = .samplingX[component]
-        let dy = .samplingY[component]
+        for c in .count
+        {
+            if .samplingX[c] != .stepX or .samplingY[c] != .stepY
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private func divided(bounds: Rect, dx, dy: u32)->Rect
+    {
         return {divideCeiling(bounds.x0, dx), divideCeiling(bounds.y0, dy),
                 divideCeiling(bounds.x1, dx), divideCeiling(bounds.y1, dy)}
     }
-}
 
-internal enum PacketOrder: u8
-{
-    LRCP
-    RLCP
-    RPCL
-    PCRL
-    CPRL
+    mtd const componentBounds(bounds: Rect, component: u32)->Rect
+    {
+        return divided(bounds, .samplingX[component], .samplingY[component])
+    }
 }
 
 internal struct Progression
@@ -152,8 +164,6 @@ internal struct PocHeader
     offset:  u64
     records: [..] const u8
 }
-
-private const PacketOrders: [5] PacketOrder = [.LRCP, .RLCP, .RPCL, .PCRL, .CPRL]
 
 internal func readProgression(input: *Cursor)->Progression fail
 {
@@ -191,20 +201,7 @@ private func checkProgressionRecords(records: [..] const u8) fail
     }
 }
 
-internal struct Coding
-{
-    order:     PacketOrder
-    layers:    u32
-    multipleComponent, sop, eph, reversible: bool
-    levels:    u32
-    blockX, blockY, style: u8
-    precincts: [33] u8
-}
-
 internal const DirectChannel = Swag.U32.Max
-
-// Code block style of Part 15 high-throughput coding.
-internal const HighThroughput = 0x40_u8
 
 internal struct Palette
 {
@@ -227,20 +224,18 @@ internal struct Stream
 {
     bytes:            [..] const u8
     geometry:         Geometry
-    coding:           Coding
-    planar:           bool     // Components are read as independent rasters.
-    quantization:     Array!{[..] const u8}
-    codings:          Array!{Coding}     // The common coding with the overrides of each component.
+    using parameters: Parameters     // Parameters of the main header, which tiles can replace.
+    planar:           bool           // Components are read as independent rasters.
     transforms:       Array!{PointTransform}
     transformOf:      Array!{u32}     // Point transform of each component, or `NoTransform`.
-    waveletOverrides: u32
-    roiShifts:        Array!{u32}
     channels:         [5] u32
     channelCount:     u32
     paletteColumns:   [5] u32
     palette:          Palette
     sycc:             bool
     tilesOffset:      u64
+    hasPacketHeaders: bool     // Packet headers of every tile part are in `packetHeaders`.
+    packetHeaders:    Array!{u8}
     progression:      [..] const u8 = ""
     icc:              [..] const u8
 }
@@ -323,6 +318,11 @@ private func readDefinitions(box: [..] const u8, header: *Header) fail
         else if kind == 0 and role >= 1 and role <= colors
         {
             position = role - 1
+        }
+        else if kind == 0 and role == 0 and colors == 1
+        {
+            // The only color can describe the image as a whole.
+            position = 0
         }
         else
         {
@@ -483,6 +483,13 @@ private func readImageHeader(bytes: [..] const u8, width: u32 = 0, height: u32 =
             }
 
         case ColorBox:
+
+            // Readers use the first specification that they support and ignore the others.
+            if header.color or header.icc.count
+            {
+                continue
+            }
+
             let method = try body.byte()
             discard try body.take(2)     // Precedence and approximation are zero in baseline JP2.
             if method == 1
@@ -498,10 +505,6 @@ private func readImageHeader(bytes: [..] const u8, width: u32 = 0, height: u32 =
             else if method == 2
             {
                 header.icc = try body.take(body.remaining())
-            }
-            else
-            {
-                fail UnsupportedFormatError{"JPEG 2000 color specification is unsupported"}
             }
 
         case DefinitionBox:
@@ -619,140 +622,75 @@ private func readSize(bytes: [..] const u8, planar = false)->Geometry fail
         result.precisions.add(precision)
         result.samplingX.add(dx)
         result.samplingY.add(dy)
+        result.stepX = cast(u32, try Math.gcd(result.stepX, dx))
+        result.stepY = cast(u32, try Math.gcd(result.stepY, dy))
         result.signedSamples.add((bits & 0x80) != 0)
     }
 
     return result
 }
 
-private func readCodingParameters(input: *Cursor, result: *Coding, explicit: bool) fail
+// Checks that the color transform of the main header or of a tile can apply to the image.
+internal func checkColorTransform(stream: *const Stream, parameters: *const Parameters) fail
 {
-    let levels  = try input.byte()
-    let blockX  = cast(u32, (try input.byte())) + 2
-    let blockY  = cast(u32, (try input.byte())) + 2
-    let style   = try input.byte()
-    let wavelet = try input.byte()
-    if levels > 32 or blockX > 10 or blockY > 10 or blockX + blockY > 12 or wavelet > 1
+    if not parameters.coding.multipleComponent
     {
-        fail InvalidFormatError{"JPEG 2000 coding style is invalid"}
-    }
-
-    // High-throughput blocks replace every other mode except vertically causal contexts.
-    if (style & 0x80) or ((style & HighThroughput) and (style & ~(HighThroughput | 8)))
-    {
-        fail UnsupportedFormatError{"JPEG 2000 coding style needs an unimplemented code block mode"}
-    }
-
-    let resolutions = cast(u32, levels) + 1
-    if input.remaining() != (explicit ? resolutions : 0_u32)
-    {
-        fail InvalidFormatError{"JPEG 2000 resolution precinct table has an invalid length"}
-    }
-
-    result.reversible = wavelet != 0
-    result.levels     = levels
-    result.blockX     = cast(u8, blockX)
-    result.blockY     = cast(u8, blockY)
-    result.style      = style
-    for r in resolutions
-    {
-        let dimensions = explicit ? (try input.byte()) : 0xFF
-        if r and (not (dimensions & 15) or not (dimensions >> 4))
-        {
-            fail InvalidFormatError{"JPEG 2000 high-resolution precinct cannot have a zero exponent"}
-        }
-
-        result.precincts[r] = dimensions
-    }
-}
-
-private func readCoding(bytes: [..] const u8)->Coding fail
-{
-    var input  = Cursor{bytes}
-    let flags  = try input.byte()
-    let order  = try input.byte()
-    let layers = try input.word()
-    let mct    = try input.byte()
-    if not layers or order > 4 or mct > 1
-    {
-        fail InvalidFormatError{"JPEG 2000 coding style is invalid"}
-    }
-
-    if flags & 0xF8
-    {
-        fail UnsupportedFormatError{"JPEG 2000 coding style needs an unimplemented packet mode"}
-    }
-
-    var result = Coding{order: PacketOrders[order], layers: layers,
-                        multipleComponent: mct != 0, sop: (flags & 2) != 0, eph: (flags & 4) != 0}
-    try readCodingParameters(ref input, ref result, (flags & 1) != 0)
-    return result
-}
-
-// Reads the coding of a component, which can change its code blocks, precincts and wavelet.
-private func readComponentCoding(bytes: [..] const u8, common: *const Coding)->Coding fail
-{
-    var input = Cursor{bytes}
-    let flags = try input.byte()
-    if flags & 0xFE
-    {
-        fail UnsupportedFormatError{"JPEG 2000 component coding style needs an unimplemented mode"}
-    }
-
-    var result = deref common
-    try readCodingParameters(ref input, ref result, (flags & 1) != 0)
-    if result.levels != common.levels
-    {
-        fail UnsupportedFormatError{"JPEG 2000 components need the same number of resolutions"}
-    }
-
-    return result
-}
-
-private func checkComponentSampling(stream: *const Stream) fail
-{
-    let geometry = ref stream.geometry
-    if not stream.sycc
-    {
-        for c in geometry.count
-        {
-            if geometry.samplingX[c] != 1 or geometry.samplingY[c] != 1
-            {
-                fail UnsupportedFormatError{"JPEG 2000 component subsampling requires sYCC"}
-            }
-        }
-
         return
     }
 
-    let y  = stream.channels[0]
-    let cb = stream.channels[1]
-    let cr = stream.channels[2]
-    let dx = geometry.samplingX[cb]
-    let dy = geometry.samplingY[cb]
-    if geometry.samplingX[y] != 1 or
-       geometry.samplingY[y] != 1 or
-       geometry.samplingX[cr] != dx or
-       geometry.samplingY[cr] != dy or
-       dx > 2 or
-       dy > dx
+    let geometry = ref stream.geometry
+    let colors   = stream.channelCount <= 2 ? 1_u32 : 3_u32
+    if stream.palette.entries
     {
-        fail UnsupportedFormatError{"JPEG 2000 sYCC requires 4:4:4, 4:2:2, or 4:2:0 sampling"}
+        fail UnsupportedFormatError{"JPEG 2000 palette needs independent RGB or gray components"}
     }
 
-    if geometry.signedSamples[y] or geometry.signedSamples[cb] or geometry.signedSamples[cr]
+    if colors != 3 or
+       stream.sycc or
+       stream.channels[0] != 0 or
+       stream.channels[1] != 1 or
+       stream.channels[2] != 2
     {
-        fail UnsupportedFormatError{"JPEG 2000 sYCC color needs unsigned components"}
+        fail UnsupportedFormatError{"JPEG 2000 component transform needs the original first three channels"}
     }
 
-    if geometry.count == 4
+    let overrides = parameters.waveletOverrides & 7
+    if overrides != 0 and overrides != 7
     {
-        let alpha = stream.channels[3]
-        if geometry.samplingX[alpha] != 1 or geometry.samplingY[alpha] != 1
+        fail UnsupportedFormatError{"JPEG 2000 color transform needs compatible wavelets"}
+    }
+
+    for c in 1_u32 to 2
+    {
+        if geometry.samplingX[c] != geometry.samplingX[0] or geometry.samplingY[c] != geometry.samplingY[0]
         {
-            fail UnsupportedFormatError{"JPEG 2000 sYCC alpha requires full sampling"}
+            fail InvalidFormatError{"JPEG 2000 color transform needs components with the same sampling"}
         }
     }
+}
+
+// A raw codestream names no color space. Its last two components are color differences when they
+// share a coarser sampling than the first one, unless a color transform restores RGB.
+private func hasChromaSampling(stream: *const Stream)->bool
+{
+    let geometry = ref stream.geometry
+    if geometry.count != 3 or stream.coding.multipleComponent
+    {
+        return false
+    }
+
+    for signed in geometry.signedSamples where signed
+    {
+        return false
+    }
+
+    let dx = geometry.samplingX[1]
+    let dy = geometry.samplingY[1]
+    return dx == geometry.samplingX[2] and
+           dy == geometry.samplingY[2] and
+           dx >= geometry.samplingX[0] and
+           dy >= geometry.samplingY[0] and
+           dx * dy > geometry.samplingX[0] * geometry.samplingY[0]
 }
 
 // Only raw codestreams let the caller supply the interpretation of independent samples.
@@ -786,18 +724,6 @@ internal struct EmbeddedHeader
     width, height: u32
     boxes:         [..] const u8
     sycc:          bool
-}
-
-// Reads the component of a marker, whose field widens beyond 256 components.
-private func readComponentIndex(input: *Cursor, count: u32)->u32 fail
-{
-    let index = count > 256 ? cast(u32, try input.word()) : cast(u32, try input.byte())
-    if index >= count
-    {
-        fail InvalidFormatError{"JPEG 2000 marker names a missing component"}
-    }
-
-    return index
 }
 
 // Reads the lookup of a point transform. Its points and range are fractions of their largest value.
@@ -868,22 +794,45 @@ private func readPointTransform(segment: [..] const u8, stream: *Stream, fallbac
     }
 }
 
+// Joins the packed packet headers of a header, whose segments start with their position.
+private func joinPacketHeaders(segments: *Array!{[..] const u8})->Array!{u8} fail
+{
+    var result: #returntype
+    segments.sort(func(a, b) => a[0] <=> b[0])
+    for segment, index in deref segments
+    {
+        if index and segment[0] == segments[index - 1][0]
+        {
+            fail InvalidFormatError{"JPEG 2000 packed packet headers are duplicated"}
+        }
+
+        result.add(segment[1 to])
+    }
+
+    return result
+}
+
+private func addPacketHeaders(segments: *Array!{[..] const u8}, segment: [..] const u8) fail
+{
+    if not segment.count
+    {
+        fail InvalidFormatError{"JPEG 2000 packed packet headers have no position"}
+    }
+
+    segments.add(segment)
+}
+
 // Reads the markers from the size to the first tile part.
 private func readMainHeader(data: *Cursor, result: *Stream) fail
 {
     let count = result.geometry.count
-    var defaultQuant:    [..] const u8 = ""
-    var componentCoding: Array!{[..] const u8}
-    var roiSeen:         Array!{bool}
+    var markers:       ParameterMarkers
+    var packetHeaders: Array!{[..] const u8}
     for count
     {
-        result.quantization.add("")
         result.transformOf.add(NoTransform)
-        componentCoding.add("")
     }
 
-    roiSeen.resize(count)
-    result.roiShifts.resize(count)
     var commonTransform: u32 = NoTransform
     while true
     {
@@ -894,63 +843,20 @@ private func readMainHeader(data: *Cursor, result: *Stream) fail
             break
         }
 
+        // These markers are reserved for later extensions and have no segment.
+        if marker >= 0xFF30 and marker <= 0xFF3F
+        {
+            continue
+        }
+
         let segment = try data.segment()
+        if try markers.read(marker, segment, count)
+        {
+            continue
+        }
+
         switch marker
         {
-        case 0xFF52:
-            if result.coding.layers
-            {
-                fail InvalidFormatError{"JPEG 2000 main coding style is duplicated"}
-            }
-
-            result.coding = try readCoding(segment)
-
-        case 0xFF53:
-            var input = Cursor{segment}
-            let which = try readComponentIndex(ref input, count)
-            if not input.remaining() or componentCoding[which].count
-            {
-                fail InvalidFormatError{"JPEG 2000 component coding style is invalid or duplicated"}
-            }
-
-            componentCoding[which] = segment[input.offset to]
-
-        case 0xFF5C:
-            if defaultQuant.count
-            {
-                fail InvalidFormatError{"JPEG 2000 default quantization is duplicated"}
-            }
-
-            defaultQuant = segment
-
-        case 0xFF5D:
-            var input = Cursor{segment}
-            let which = try readComponentIndex(ref input, count)
-            if not input.remaining() or result.quantization[which].count
-            {
-                fail InvalidFormatError{"JPEG 2000 component quantization is invalid"}
-            }
-
-            result.quantization[which] = segment[input.offset to]
-
-        case 0xFF5E:
-            var input = Cursor{segment}
-            let which = try readComponentIndex(ref input, count)
-            let style = try input.byte()
-            let shift = try input.byte()
-            if input.remaining() or roiSeen[which]
-            {
-                fail InvalidFormatError{"JPEG 2000 region-of-interest marker is invalid or duplicated"}
-            }
-
-            if style or shift > 30
-            {
-                fail UnsupportedFormatError{"JPEG 2000 region-of-interest coding needs a supported maximum shift"}
-            }
-
-            roiSeen[which] = true
-            result.roiShifts[which] = shift
-
         case 0xFF5F:
             if result.progression.count
             {
@@ -982,10 +888,14 @@ private func readMainHeader(data: *Cursor, result: *Stream) fail
 
             try readPointTransform(segment, result, ref commonTransform)
 
-        case 0xFF55, 0xFF56, 0xFF57, 0xFF59, 0xFF64:
+        case 0xFF60:
+            try addPacketHeaders(ref packetHeaders, segment)
+
+        case 0xFF55, 0xFF56, 0xFF57, 0xFF59, 0xFF63, 0xFF64:
 
             // Tile/packet lengths are verified from the tile-part bounds and packet headers.
-            // Profiles only restrict what the other markers may hold.
+            // Profiles only restrict what the other markers may hold. Component registration is
+            // a display hint below the size of a sample.
             discard segment
 
         default:
@@ -993,29 +903,12 @@ private func readMainHeader(data: *Cursor, result: *Stream) fail
         }
     }
 
-    if not result.coding.layers or not defaultQuant.count
-    {
-        fail InvalidFormatError{"JPEG 2000 coding style or quantization is missing"}
-    }
-
-    for ref payload in result.quantization where not (deref payload).count
-    {
-        deref payload = defaultQuant
-    }
-
+    result.parameters       = try markers.resolve(null, count)
+    result.hasPacketHeaders = not packetHeaders.isEmpty()
+    result.packetHeaders    = try joinPacketHeaders(ref packetHeaders)
     for ref transform in result.transformOf where (deref transform) == NoTransform
     {
         deref transform = commonTransform
-    }
-
-    for c in count
-    {
-        let coded = componentCoding[c]
-        result.codings.add(coded.count ? try readComponentCoding(coded, ref result.coding) : result.coding)
-        if result.roiShifts[c] and (result.codings[c].style & HighThroughput)
-        {
-            fail UnsupportedFormatError{"JPEG 2000 high-throughput blocks do not support regions of interest"}
-        }
     }
 }
 
@@ -1103,26 +996,12 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
         fail InvalidFormatError{"JPEG 2000 image and codestream headers disagree"}
     }
 
-    result.sycc = header.color == 18
-    for c in count where result.codings[c].reversible != result.coding.reversible
-    {
-        result.waveletOverrides |= 1_u32 << c
-    }
-
-    if (result.sycc and result.waveletOverrides) or
-       (result.coding.multipleComponent and
-        (result.waveletOverrides & 7) != 0 and
-        (result.waveletOverrides & 7) != 7)
-    {
-        fail UnsupportedFormatError{"JPEG 2000 color transform needs compatible wavelets"}
-    }
-
+    result.sycc = header.color == 18 or (not header.count and not embedded and hasChromaSampling(ref result))
     if directComponents
     {
         if header.count or
            count != directComponents or
            result.coding.multipleComponent or
-           result.waveletOverrides or
            result.geometry.tilesX != 1 or
            result.geometry.tilesY != 1
         {
@@ -1190,23 +1069,32 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
         fail UnsupportedFormatError{"JPEG 2000 needs grayscale or RGB with explicitly identified straight alpha"}
     }
 
-    if result.palette.entries and (result.sycc or result.coding.multipleComponent)
+    if result.palette.entries and result.sycc
     {
         fail UnsupportedFormatError{"JPEG 2000 palette needs independent RGB or gray components"}
     }
 
-    if result.coding.multipleComponent and
-       (colors != 3 or
-        result.sycc or
-        result.channels[0] != 0 or
-        result.channels[1] != 1 or
-        result.channels[2] != 2)
+    let geometry = ref result.geometry
+    if result.sycc
     {
-        fail UnsupportedFormatError{"JPEG 2000 component transform needs the original first three channels"}
+        for channel in 3
+        {
+            if geometry.signedSamples[result.channels[channel]]
+            {
+                fail UnsupportedFormatError{"JPEG 2000 sYCC color needs unsigned components"}
+            }
+        }
+    }
+
+    // These callers state the interpretation of the components and expect the size of the canvas.
+    if (embedded or cmyk) and
+       (geometry.stepX != 1 or geometry.stepY != 1 or (not result.sycc and geometry.isSubsampled()))
+    {
+        fail UnsupportedFormatError{"JPEG 2000 component subsampling requires sYCC in this container"}
     }
 
     result.icc = header.icc
-    try checkComponentSampling(ref result)
+    try checkColorTransform(ref result, ref result.parameters)
     return #move result
 }
 
@@ -1229,8 +1117,11 @@ internal func readPlanarStream(input: [..] const u8)->Stream fail
 internal struct TilePart
 {
     index, number, total: u32
-    data:        [..] const u8
-    progression: [..] const u8 = ""
+    data:                 [..] const u8 = ""
+    progression:          [..] const u8 = ""
+    parameters:           ParameterMarkers
+    hasPacketHeaders:     bool     // Packet headers are in `packetHeaders` instead of `data`.
+    packetHeaders:        Array!{u8}
 }
 
 internal func readTilePart(input: *Cursor, stream: *const Stream)->TilePart fail
@@ -1252,51 +1143,59 @@ internal func readTilePart(input: *Cursor, stream: *const Stream)->TilePart fail
     let total = try input.byte()
     if not size
     {
-        // Psot zero is permitted on the final tile part, which ends at EOC.
-        let end = input.bytes.count
-        if input.remaining() < 4 or input.bytes[end - 2] != 0xFF or input.bytes[end - 1] != 0xD9
-        {
-            fail InvalidFormatError{"JPEG 2000 final tile part has no codestream end marker"}
-        }
-
-        size = end - start - 2
+        // Psot zero is permitted on the final tile part, which ends at EOC or with the data.
+        let end    = input.bytes.count
+        let hasEnd = input.remaining() >= 4 and input.bytes[end - 2] == 0xFF and input.bytes[end - 1] == 0xD9
+        size = end - start - (hasEnd ? 2 : 0)
     }
 
     if index >= stream.geometry.tilesX * stream.geometry.tilesY or
-       (total and part >= total) or
+       (total and part > total) or
        size < 14 or
        size > input.bytes.count - start
     {
         fail InvalidFormatError{"JPEG 2000 tile-part index or size is invalid"}
     }
 
-    var tile = Cursor{try input.take(size - 12)}
-    var progression: [..] const u8 = ""
+    var tile   = Cursor{try input.take(size - 12)}
+    var result = TilePart{index: index, number: part, total: total}
+    var packetHeaders: Array!{[..] const u8}
     while true
     {
         let marker = try tile.marker()
         if marker == 0xFF93
         {
-            return {index, part, total, tile.bytes[tile.offset to], progression}
+            result.data = tile.bytes[tile.offset to]
+            result.hasPacketHeaders = not packetHeaders.isEmpty()
+            result.packetHeaders    = try joinPacketHeaders(ref packetHeaders)
+            return result
         }
 
-        if marker == 0xFF5F
+        let segment = try tile.segment()
+        if try result.parameters.read(marker, segment, stream.geometry.count)
         {
-            if progression.count
+            continue
+        }
+
+        switch marker
+        {
+        case 0xFF5F:
+            if result.progression.count
             {
                 fail InvalidFormatError{"JPEG 2000 tile-part progression marker is duplicated"}
             }
 
-            progression = try tile.segment()
-            try checkProgressionRecords(progression)
-            continue
-        }
+            try checkProgressionRecords(segment)
+            result.progression = segment
 
-        if marker != 0xFF58 and marker != 0xFF64
-        {
-            fail UnsupportedFormatError{"JPEG 2000 tile header overrides are unsupported"}
-        }
+        case 0xFF61:
+            try addPacketHeaders(ref packetHeaders, segment)
 
-        discard try tile.segment()
+        case 0xFF58, 0xFF64:
+            discard segment
+
+        default:
+            fail UnsupportedFormatError{"JPEG 2000 tile header contains an unsupported marker"}
+        }
     }
 }

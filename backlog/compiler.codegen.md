@@ -663,3 +663,24 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: schedule the drop only once the initializer has completed, then cover a handler that returns a
   value, `break` and `continue` in a handler, a local moved out by its `return`, and an inlined function.
 - Done when: no handler drops the local it was meant to initialize, in JIT and native code.
+
+### compiler.codegen.047 — Find why the TagBin golden document is no longer encoded the same
+
+- Evidence: `serialization/tagbin/codec.swg:283` in the Core tests fails in `release` and `devmode`, on Linux,
+  with a compiler built from 2702815136. It passed with a compiler and sources from fc0c8eae90. The TagBin
+  encoder and the test are the same in both. The compiler is suspected, not proven: other Core sources
+  changed too.
+- Next: run the current Core sources with the older compiler, then compare the produced bytes with the
+  expected ones.
+- Done when: the cause is known and the test passes with its golden bytes unchanged.
+
+### compiler.codegen.048 — Find which empty String is dropped twice or before it exists
+
+- Evidence: three tests crash in `String.opDrop` (`text/string.swg:256`) reading address 0, in native
+  Linux release code built by the compiler of 2702815136: GUI `filebrowser.swg:6` and
+  `properties.swg:144`, and Swag Capture `library.swg:725`. They passed with the compiler and sources of
+  fc0c8eae90. The crash stops each suite, so the tests after it do not run.
+- Next: read the caller in the runtime trace of `filebrowser.swg` run alone, and check whether it is the
+  defect of compiler.codegen.046.
+- Done when: the three tests pass and a unit test covers the cause.
+- Related: compiler.codegen.046

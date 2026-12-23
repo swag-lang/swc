@@ -358,7 +358,7 @@ ships; history lives in Git, not here.
 - Done when: the original Rust diagram shows its serif labels and vector geometry on Linux
   without Windows font files. A caller-provided face still wins and a fontless environment
   preserves drawable geometry with a diagnostic identifying the font limitation.
-- Related: std.pixel.image.072, platform.portability.016
+- Related: std.pixel.image.072
 
 ### std.pixel.image.078 — Render passive XHTML labels inside SVG
 
@@ -466,23 +466,6 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.086 — Decode the JPEG 2000 streams outside the common profile
-
-- Evidence: every stream of the ISO/IEC 15444-4 conformance set that decodes matches OpenJPEG within one
-  level. The refused ones need these features:
-  - `POC`, `PPM`, `PPT` and other markers of the main header (`p0_03`, `p0_15`, `p1_03`, `p1_05` and their
-    HTJ2K twins), and coding parameters changed in a tile header (`p1_02`, `p1_04`, `p1_06`);
-  - subsampled components without an sYCC declaration (`p0_02`, `p0_10`, `p1_01`), and components with
-    different numbers of resolutions (`p0_05`, `p0_08`);
-  - HTJ2K blocks with several cleanup passes (`ds0_ht_04`) or the mixed mode of `ds0_hm_15_b8`;
-  - grayscale JP2 files that Pillow opens (`00r0_gray_l`, `00r1_graya_la`), for their channel mapping
-    or color space.
-- Next: read coding parameters from tile headers, then component subsampling, both of which scanners and
-  digital cinema encoders write.
-- Done when: every stream of the set matches its reference within the tolerance the standard states, or
-  its refusal names the feature.
-- Related: std.pixel.image.059
-
 ### std.pixel.image.091 — Choose which remaining image formats to read
 
 - Evidence: no decoder claims these formats of the FATE and Pillow sets: Apple icons (ICNS), IFF ILBM,
@@ -493,3 +476,15 @@ ships; history lives in Git, not here.
   Office documents embed.
 - Next: read ICNS entries as sizes of one image, as ICO entries are, then decide on the others.
 - Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
+
+### std.pixel.image.092 — Read the JPEG 2000 files that OpenJPEG tolerates or maps to other colors
+
+- Evidence: every stream of the ISO/IEC 15444-4 set decodes, and the files of the OpenJPEG regression set that
+  decode match OpenJPEG. These valid or slightly damaged files of that set are refused:
+  - color spaces e-sYCC and CIELab (`issue236-ESYCC-CDEF`, `issue559-eci-090-CIELab`), CMYK (`issue208`),
+    and four components without a channel definition (`orb-blue10-lin-jp2`, `p0_05`), which only
+    `Jp2.decodeIndependentComponents` reads;
+  - trailing bytes in a tile part (`issue134`), and a damaged box after the codestream (`issue254`).
+- Next: convert the e-sYCC and CIELab spaces, then stop reading boxes after the codestream.
+- Done when: each file above decodes as OpenJPEG does, or its refusal states what is wrong with it.
+- Related: std.pixel.image.059

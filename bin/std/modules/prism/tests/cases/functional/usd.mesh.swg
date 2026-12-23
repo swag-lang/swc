@@ -187,3 +187,26 @@ func areaOf(primitive: *const Primitive)->f32
     let empty = expect sceneOfUsda("def Mesh \"Empty\" {}")
     Swag.require(empty.meshes.isEmpty() and empty.nodes.count == 1 and empty.nodes[0].mesh == NoMesh)
 }
+
+// A mesh whose points do not have the type of the schema draws nothing, and the others are kept.
+#test
+{
+    for points in ["int[] points = [0, 1, 2, 3]", "int points = 7", "point3f points = (0, 0, 0)", "double[] points = [0, 0, 0, 1, 0, 0, 1, 1, 0]"]
+    {
+        let scene = expect sceneOfUsda(Format.toString("""def Mesh "Good" { % }
+                                                          def Mesh "Bad"
+                                                          {
+                                                              int[] faceVertexCounts = [3]
+                                                              int[] faceVertexIndices = [0, 1, 2]
+                                                              %
+                                                          }""", Square, points))
+        Swag.require(scene.triangleCount() == 2, points)
+        Swag.require(scene.ignoredExtensions.count == 1 and
+                     scene.ignoredExtensions[0] == "UsdGeomPointBased.points that are not an array of 3D vectors",
+                     points)
+    }
+
+    let empty = expect sceneOfUsda("""def Mesh "Empty" { int[] faceVertexCounts = [3]
+                                                         int[] faceVertexIndices = [0, 1, 2] }""")
+    Swag.require(empty.triangleCount() == 0 and empty.ignoredExtensions.isEmpty())
+}

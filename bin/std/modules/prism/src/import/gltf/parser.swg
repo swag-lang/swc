@@ -62,7 +62,7 @@ private func isLocalFile(path: string)->bool
 }
 
 // Extensions the importer reads itself, whatever decoders are registered.
-private const BuiltinExtensions: [19] string = [
+private const BuiltinExtensions: [20] string = [
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
     "KHR_materials_specular",
@@ -75,6 +75,7 @@ private const BuiltinExtensions: [19] string = [
     "KHR_materials_dispersion",
     "KHR_materials_diffuse_transmission",
     "KHR_materials_unlit",
+    "KHR_materials_pbrSpecularGlossiness",
     "KHR_materials_variants",
     "KHR_texture_transform",
     "KHR_lights_punctual",
@@ -100,6 +101,14 @@ private enum ImageDecoding
     Pixel       // By [[Pixel.Image.decode]].
     Decoder     // By the registered decoder named by `imageExtensions[index]`.
     Skipped     // Not at all: only a texture extension that cannot be read names it.
+}
+
+// A roughness image made from the glossiness in the alpha of a document image, for the materials
+// that scale it by `factor`. Its scene image follows those of the document, in order.
+private struct GlossinessImage
+{
+    source: u32
+    factor: f32
 }
 
 // Converts a decoded glTF document into a scene, validating every reference on the way.
@@ -130,6 +139,10 @@ struct Parser
     sceneNodes:        Array!{u32}           // Index in the scene of each document node, or `Missing` when not imported.
     imageDecodes:      ImageDecodes          // Image decoding jobs, running while the rest of the document imports.
     imageFiles:        Array!{ImageFile}     // Images left undecoded with `ImportOptions.deferImageFiles`.
+    texelImages:       Array!{bool}          // Images the import reads the texels of, which are never left undecoded.
+    glossinessImages:  Array!{GlossinessImage}
+    addedTextures:     Array!{Texture}          // Textures of `glossinessImages`, after those of the document.
+    glossinessKeys:    HashTable!{u64, u32}     // Texture made from each glossiness texture and factor.
     dracoDecoder:      maybe *const Swag.TypeInfoStruct     // Decoder of Draco primitives chosen at import, for the decode of a deferred one; null reads the registry.
 }
 
@@ -155,8 +168,9 @@ impl Parser
         try .startImages()
         result.textures  = try .importTextures()
         result.materials = try .importMaterials()
-        result.lights    = try .importLights()
-        result.cameras   = try .importCameras()
+        result.textures.add(.addedTextures.toSlice())
+        result.lights  = try .importLights()
+        result.cameras = try .importCameras()
         for variant in .document.extensions.KHR_materials_variants.variants
         {
             result.variants.add(variant.name)
@@ -174,6 +188,7 @@ impl Parser
             result.imageFiles = #move .imageFiles
         }
 
+        try .addGlossinessImages(ref result)
         return result
     }
 
@@ -842,6 +857,16 @@ impl Parser
         {
             .imageDecodings[index] = .Skipped
         }
+
+        .texelImages.resize(images)
+        for material in .document.materials
+        {
+            let texture = material.extensions.KHR_materials_pbrSpecularGlossiness.specularGlossinessTexture.index
+            if texture < .textureImages.count and .textureImages[texture] != NoImage
+            {
+                .texelImages[.textureImages[texture]] = true
+            }
+        }
     }
 
     // Finds the bytes of every image, then starts reading and decoding them as jobs of
@@ -870,6 +895,10 @@ impl Parser
             {
                 continue
             }
+
+            let canDefer = .options.deferImageFiles and
+                           .imageDecodings[index] != .Decoder and
+                           not .texelImages[index]
 
             // An image file is read by its decoding job; its size counts against the input
             // limit before any job starts, unless the file is left to the renderer.
@@ -900,7 +929,7 @@ impl Parser
                     fail invalidError("glTF image % refers to missing buffer view %", index, image.bufferView)
                 }
 
-                if .options.deferImageFiles and .glbRead and .imageDecodings[index] != .Decoder
+                if canDefer and .glbRead
                 {
                     let view = ref .document.bufferViews[image.bufferView]
                     if view.buffer == 0 and compressedView(view) == null
@@ -923,7 +952,7 @@ impl Parser
 
             // A file a registered decoder does not read is left to the renderer that streams it,
             // within the budgets of its streaming: the import does not read it.
-            if .options.deferImageFiles and not file.isEmpty() and .imageDecodings[index] != .Decoder
+            if canDefer and not file.isEmpty()
             {
                 .imageFiles[index] = ImageFile{#move file, 0, fileSize, modified, name: image.name}
                 continue
@@ -946,6 +975,77 @@ impl Parser
         }
 
         .imageDecodes.start()
+    }
+
+    // Returns the texture that holds the roughness for the glossiness `factor` times the alpha of the
+    // texture `glossiness` refers to, or none when that one has no image.
+    mtd roughnessRef(glossiness: TextureRef, factor: f32)->TextureRef
+    {
+        if not glossiness.isPresent() or .textureImages[glossiness.texture] == NoImage
+        {
+            return {}
+        }
+
+        var result = glossiness
+        let key    = (cast(u64, glossiness.texture) << 32) | cast #bit(u32, factor)
+        if let known = .glossinessKeys.tryFind(key)
+        {
+            result.texture = known.value
+            return result
+        }
+
+        result.texture = cast(u32, .document.textures.count + .addedTextures.count)
+        .addedTextures.add({image: cast(u32, .document.images.count + .glossinessImages.count),
+                            sampler: .document.textures[glossiness.texture].sampler})
+        .glossinessImages.add({.textureImages[glossiness.texture], factor})
+        .glossinessKeys.add(key, result.texture)
+        return result
+    }
+
+    // Makes the images of `glossinessImages`, once those of the document are decoded.
+    mtd addGlossinessImages(scene: *Scene) fail
+    {
+        var limits: Pixel.DecodeOptions
+        limits.maxPixels       = .options.maxImagePixels
+        limits.maxDecodedBytes = .options.maxImageBytes
+
+        let none:  Pixel.Image
+        var bytes: u64
+        for request in .glossinessImages
+        {
+            let metalness = ScalarSource{image: ref none, channel: .Blue}
+            let roughness = ScalarSource{image: ref scene.images[request.source], channel: .Alpha, offset: 1, scale: -request.factor}
+            var image     = packMetallicRoughness(metalness, roughness, limits)
+            try checkImportCancellation("glTF")
+            bytes += image.pixels.count
+            if bytes > .options.maxImageBytes
+            {
+                fail limitError("glTF roughness images exceed the limit of % bytes", .options.maxImageBytes)
+            }
+
+            scene.images.add(#move image)
+            scene.compressedImages.add({})
+            if .options.deferImageFiles
+            {
+                scene.imageFiles.add({})
+            }
+        }
+    }
+
+    // Gives `material` the diffuse color, the reflectance and the glossiness of `entry`, as a surface
+    // that is not metallic. This loses nothing, unlike a guess of the metalness.
+    mtd applySpecularGlossiness(entry: *const SpecularGlossinessEntry, material: *Material, user: string, sets: *u32) fail
+    {
+        let glossiness = Math.isFinite(entry.glossinessFactor) ? Math.saturate(entry.glossinessFactor) : 1
+        let reflection = try .textureRef(entry.specularGlossinessTexture, user, sets)
+        let packed     = .roughnessRef(reflection, glossiness)
+        material.metallic       = 0
+        material.roughness      = packed.isPresent() ? 1 : 1 - glossiness
+        material.baseColor      = try vector4(entry.diffuseFactor, {1, 1, 1, 1}, user, "diffuse factor")
+        material.specular.color = (try vector3(entry.specularFactor, {1, 1, 1}, user, "specular factor")) / DielectricReflectance
+        material.setTexture(.BaseColor, try .textureRef(entry.diffuseTexture, user, sets))
+        material.setTexture(.SpecularColor, reflection)
+        material.setTexture(.MetallicRoughness, packed)
     }
 
     mtd importTextures()->Array!{Texture} fail
@@ -1084,6 +1184,13 @@ impl Parser
             imported.diffuseTransmission.color  = try vector3(diffuse.diffuseTransmissionColorFactor, {1, 1, 1}, user, "diffuse transmission color factor")
             imported.setTexture(.DiffuseTransmission, try .textureRef(diffuse.diffuseTransmissionTexture, user, ref sets))
             imported.setTexture(.DiffuseTransmissionColor, try .textureRef(diffuse.diffuseTransmissionColorTexture, user, ref sets))
+
+            // It replaces the metallic-roughness core, which a file only gives for other readers.
+            let glossiness = ref extensions.KHR_materials_pbrSpecularGlossiness
+            if glossiness.present
+            {
+                try .applySpecularGlossiness(glossiness, ref imported, user, ref sets)
+            }
 
             .materialTexCoords.add(sets)
             result.add(#move imported)

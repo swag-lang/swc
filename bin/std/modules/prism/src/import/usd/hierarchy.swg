@@ -230,11 +230,6 @@ impl SceneReader
         default:
             if isDrawable(typeName)
             {
-                if let points = builder.stage.prims[prim].property("points") where points.sampleCount() > 1 and typeName != "Mesh"
-                {
-                    builder.ignore("UsdGeomPointBased.points.timeSamples")
-                }
-
                 .placeMesh(index, try .meshOf(prim))
             }
             else if let feature = ignoredSchema(typeName)
@@ -409,10 +404,11 @@ impl SceneReader
         var clip:       AnimationSampler
         switch builder.stage.prims[source].typeName.toString()
         {
-        case "Mesh":   primitives = try .readMesh(source, ref clip)
-        case "Points": primitives = try .readPoints(source)
-        case "BasisCurves", "NurbsCurves": primitives = try .readCurves(source)
-        default:       primitives = try .readShape(source)
+        case "Mesh", "TetMesh": primitives = try .readMesh(source, ref clip)
+        case "NurbsPatch":      primitives = try .readPatch(source, ref clip)
+        case "Points":          primitives = try .readPoints(source, ref clip)
+        case "BasisCurves", "NurbsCurves", "HermiteCurves": primitives = try .readCurves(source, ref clip)
+        default:                primitives = try .readShape(source)
         }
 
         try .splitTiles(source, ref primitives)
@@ -649,7 +645,8 @@ func isDrawable(typeName: string)->bool
     switch typeName
     {
     case "Mesh", "Points", "Cube", "Sphere", "Cone", "Plane": return true
-    case "BasisCurves", "NurbsCurves": return true
+    case "BasisCurves", "NurbsCurves", "HermiteCurves":       return true
+    case "NurbsPatch", "TetMesh": return true
     case "Cylinder", "Cylinder_1", "Capsule", "Capsule_1":    return true
     }
 
@@ -663,9 +660,6 @@ func ignoredSchema(typeName: string)->maybe string
     switch typeName
     {
     case "", "Xform", "Scope", "SkelRoot", "Skeleton": return null
-    case "HermiteCurves": return "UsdGeomHermiteCurves"
-    case "NurbsPatch":    return "UsdGeomNurbsPatch"
-    case "TetMesh":       return "UsdGeomTetMesh"
     case "PortalLight":   return "UsdLuxPortalLight"
     case "GeometryLight": return "UsdLuxGeometryLight"
     case "PluginLight":   return "UsdLuxPluginLight"

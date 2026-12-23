@@ -79,6 +79,18 @@ private impl Cursor
         return parsed.value
     }
 
+    // Reports whether the line holds nothing more.
+    mtd const isAtLineEnd()->bool
+    {
+        var next = .offset
+        while next < .bytes.count and (.bytes[next] == ' ' or .bytes[next] == '\t')
+        {
+            next += 1
+        }
+
+        return next == .bytes.count or .bytes[next] == '\n' or .bytes[next] == '\r'
+    }
+
     // Moves past `size` bytes of a binary body and returns the first one.
     #[Swag.Inline]
     mtd take(size: u64)->*const u8 fail
@@ -115,7 +127,7 @@ impl Cursor
         // A text value takes a digit and a separator, which the last one can omit.
         let left = .bytes.count - .offset
         return .encoding == .Ascii ?
-               element.count <= (left + 1) / (element.rowValues * 2) :
+               element.count <= (left + 1) / (element.textRowValues() * 2) :
                element.count <= left / element.rowBytes
     }
 
@@ -199,6 +211,11 @@ impl Cursor
         if not property.isList
         {
             try .skip(property.values, property.bytes)
+            return
+        }
+
+        if property.canBeMissing and .encoding == .Ascii and .isAtLineEnd()
+        {
             return
         }
 

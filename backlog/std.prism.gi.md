@@ -2251,12 +2251,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   lowest time, noise between frames, convergence after 8 and 32 frames, or error after a camera
   stop. The archive of `reports/quality-replay.md` has the convergence of four rooms only. The
   campaign of std.prism.gi.004 used a separate program for them, outside the repository.
-- Next: add to `prismbench` a run that saves chosen frames, measures the change between consecutive
-  still frames, moves the camera over N frames and compares 0, 2, 8, 16 and 80 frames after the
-  stop, and prints the lowest GPU time of each pass beside the median and p95 of `profileJson`.
-  Score it in `replay_quality.py`, which compares 59 archived views with Cycles through the driver
-  of the archive: `run.py gi-run` scores other scenes against Mitsuba. The `walk` program of the
-  archive already records 401 frames of a moving camera with two stops.
+- Next: score in `replay_quality.py` the frames that `prismbench -motion` saves while the camera
+  moves, settled at the same pose, and after a stop. The `walk` program of the archive already
+  records 401 frames of a moving camera with two stops.
+- Next: print the lowest GPU time of each pass beside the median and p95 of `profileJson`.
 - Next: compare two builds only with alternated runs on an idle machine, and use the fastest of three:
   the same image varied by a factor of two or more under load.
 - Evidence: the benchmark applies the Khronos PBR Neutral curve, which is quadratic under 0.08

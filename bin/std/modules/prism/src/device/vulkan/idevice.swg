@@ -73,6 +73,58 @@ impl IDevice for VulkanDevice
         .emitBarriers(commands, [], barriers.toSlice())
     }
 
+    mtd impl writeBufferRanges(buffer: BufferHandle, writes: [..] const BufferWrite) fail
+    {
+        let owned = try .buffer(buffer)
+        var bytes = 0_u64
+        for write in writes
+        {
+            if owned.kind != .Device or write.offset + write.data.count > owned.size
+            {
+                fail Errors.BadParameterError{"a written range is not in a buffer of device memory"}
+            }
+
+            bytes += write.data.count
+        }
+
+        if not bytes
+        {
+            return
+        }
+
+        if .captureTransfers
+        {
+            for write in writes where write.data.count
+            {
+                try .captureStreamBuffer(owned, write.offset, write.data)
+            }
+
+            return
+        }
+
+        // One pair of barriers and one copy command cover every range.
+        let staging = try .transient(bytes, 16)
+        .copyRegions.clear()
+        .copyRegions.reserve(writes.count)
+        var used = 0_u64
+        for write in writes where write.data.count
+        {
+            Memory.copy(staging.mapped + used, write.data.buffer, write.data.count)
+            .copyRegions.add(VkBufferCopy{srcOffset: staging.offset + used, dstOffset: write.offset, size: write.data.count})
+            used += write.data.count
+        }
+
+        let commands = try .uploadCommands()
+        let state    = owned.state
+        var barriers: Array!{VkBufferMemoryBarrier2}
+        .transitionBuffer(ref barriers, owned, .CopyDest, .All, .Undefined)
+        .emitBarriers(commands, [], barriers.toSlice())
+        .vkd.vkCmdCopyBuffer(commands, staging.buffer, owned.buffer, cast(u32, .copyRegions.count), .copyRegions.storage())
+        barriers.clear()
+        .transitionBuffer(ref barriers, owned, state, .All, .Undefined)
+        .emitBarriers(commands, [], barriers.toSlice())
+    }
+
     mtd impl invalidateBuffer(buffer: BufferHandle, offset, size: u64) fail
     {
         let owned = try .buffer(buffer)

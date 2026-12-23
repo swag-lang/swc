@@ -504,6 +504,7 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
 {
     let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline  = Swag.U32.Max
+    var paged     = false     // Whether the corners of the cluster pages are the bound indices.
     var constants = renderer.recordedDraws.constants
     constants.frameRecord  = frameRecord
     constants.drawSlots    = cut.entry
@@ -573,12 +574,18 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
             }
 
             commands.setIndexBuffer(level.indices, .U32)
+            paged = false
             commands.setPushConstants(constants)
         }
         else
         {
             // Each caster is one draw of the corners of its page.
-            commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
+            if not paged
+            {
+                commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
+                paged = true
+            }
+
             commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
         }
 

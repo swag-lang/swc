@@ -1731,8 +1731,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 - Evidence: activating a deferred asset can start a cache lookup
   that obtains a file stamp for each recipe range on the caller's
-  thread. Multiple streams in one GLB repeat metadata reads on
-  the same path. A slow file server can stall cell activation
+  thread. One burst of lookups reads a path once, but each cell
+  reads it again. A slow file server can stall cell activation
   before the lookup enters the queue with its timeout.
 - Next: hold the metadata read of a multi-range mesh source,
   activate the cell and measure activation latency and per-path

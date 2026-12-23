@@ -276,6 +276,104 @@ const LevelBytes = 262_144_u64
     }
 }
 
+// Returns a DDS file of one level of `blocks`, stored under the four-character code `fourCc`.
+func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->Array!{u8}
+{
+    var header: [32] u32
+    header[0]  = 0x20534444     // DDS signature.
+    header[1]  = 124
+    header[2]  = 0x1007     // Caps, height, width and pixel format.
+    header[3]  = height
+    header[4]  = width
+    header[19] = 32
+    header[20] = 4     // The format is a four-character code.
+    header[21] = fourCc
+    header[27] = 0x1000     // Texture.
+    var result: #returntype
+    result.add(Swag.makeSlice(cast([*] const u8, header.buffer), #sizeof(#typeof(header))))
+    result.add(blocks)
+    return result
+}
+
+// A file of GPU blocks keeps its level zero byte for byte when it cooks to their format, whether
+// its height fills its last row of blocks or not. Its smaller levels, and the levels of a file
+// whose blocks do not fit the cook, are those of its decoded image.
+#test
+{
+    const Bc1Code = 0x31545844_u32
+    const Bc5Code = 0x32495441_u32
+    for variant in 5
+    {
+        let normal = variant >= 3
+        let width  = 36_u32
+        let height = variant % 2 ? 22_u32 : 24
+        var image  = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBA8)
+        for texel in cast(u64, width) * height
+        {
+            let x = texel % width
+            let y = texel / width
+            image.pixels[texel * 4]     = cast(u8, x * 7)
+            image.pixels[texel * 4 + 1] = cast(u8, normal ? y * 9 : x * 7)
+            image.pixels[texel * 4 + 2] = cast(u8, x * 7)
+            image.pixels[texel * 4 + 3] = 255
+        }
+
+        let encoded = expect Pixel.CompressedTextureSource.encode(image, normal ? .BC5 : .BC1)
+        var blocks: Array!{u8}
+        blocks.add(encoded.data())
+        if variant == 2
+        {
+            // Index three of a block whose first endpoint is the smaller is transparent.
+            Memory.set(blocks.storage(), 0, 4)
+            Memory.set(blocks.storage() + 4, 255, 4)
+        }
+
+        let file    = storedBlocksFile(normal ? Bc5Code : Bc1Code, width, height, blocks.toSlice())
+        let decoded = expect Pixel.Image.decode(file.toSlice())
+        let source  = expect readStoredBlocks(file.toSlice())
+        Swag.require(source.data() == blocks.toSlice())
+
+        var cook = TextureCook.create(true, .Bc7, linearLight: not normal)
+        cook.candidate = normal ? .Bc5 : .Bc1
+        let kept     = expect cook.cook(decoded, blocks: ref source)
+        let expected = expect cook.cook(decoded)
+        Swag.require(kept.format == (variant == 2 ? TextureFormat.Bc7 : cook.candidate))
+        Swag.require(kept.format == expected.format and kept.levels.count == expected.levels.count)
+        for level in kept.levels.count
+        {
+            let bytes = kept.levels[level].toSlice()
+            if level or variant == 2
+            {
+                Swag.require(bytes == expected.levels[level].toSlice())
+                continue
+            }
+
+            // The Z of a file without one encodes to the same blocks as its zero blue.
+            Swag.require(bytes[0 until blocks.count] == blocks.toSlice())
+            Swag.require(bytes[blocks.count to ] == expected.levels[level].toSlice()[blocks.count to])
+        }
+
+        // The decode of a streamed file takes the same path.
+        var files: Streaming.MemorySource
+        files.add("stored", file.toSlice())
+        var cache: Cook.Cache
+        var loader = Streaming.Loader.create({manual: true})
+        cook.enabled = false
+        let owner   = ref cache
+        let request = loader.request({source: ref files, resource: "stored", size: file.count,
+                                      decode: func|cook, owner|(context: *Streaming.DecodeContext) fail
+                                      {
+                                          discard try decodeCooked(context, cook, owner, null)
+                                      }})
+
+        loader.waitFor(request)
+        var delivered: Array!{u8}
+        deliverCookedTexture(ref delivered, kept)
+        Swag.require(loader.data(request) == delivered.toSlice())
+        loader.release(request)
+    }
+}
+
 // A single nonopaque byte in any SIMD lane or the final scalar pixel rules out BC1.
 #test
 {

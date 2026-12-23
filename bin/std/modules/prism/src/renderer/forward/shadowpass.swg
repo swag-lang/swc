@@ -59,14 +59,7 @@ impl ShadowPass
         let first = Math.min(cast(u64, items.first), keys)
         let end   = cast(u64, items.first) + items.count
         let gate  = ref .slotGate
-        if gate.isValid()
-        {
-            recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, gate: gate.keys(first))
-        }
-        else
-        {
-            recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, .slots + cast(u32, first))
-        }
+        recordDraws(.renderer, .world, .keys[first until Math.min(end, keys)], .Shadow, commands, record, .slots + cast(u32, first), gate: gate.keys(first))
 
         let culled = keys + .culled.buckets.count
         if end > keys and cast(u64, items.first) < culled
@@ -130,6 +123,7 @@ impl IRenderPass for ShadowRowPass
 struct ShadowPageDraw
 {
     keys:   [..] const u64      // The moving casters of the slot's view, sorted.
+    slots:  u32                 // Position of `keys` in the frame's draw slot table.
     slot:   u32                 // The page slot.
     record: u32                 // Buffer table entry of the frame record the GPU wrote for the slot.
     gate:   VirtualSlotGate     // The draws the GPU culled for the slot's page.
@@ -157,7 +151,7 @@ impl IRenderPass for ShadowPagesPass
             let draw = ref .draws[index]
             let tile = VirtualShadowMaps.stagingTile(draw.slot)
             commands.setRegion({tile.x, tile.y, tile.size, tile.size})
-            recordDraws(.renderer, .world, draw.keys, .Shadow, commands, draw.record, gate: draw.gate.moving(0))
+            recordDraws(.renderer, .world, draw.keys, .Shadow, commands, draw.record, draw.slots, gate: draw.gate.moving(0))
         }
 
         commands.endPass()
@@ -200,15 +194,7 @@ impl IRenderPass for ShadowFilterPass
         let record = .pageRecord != ShadowPass.NoRecord ? .pageRecord : graph.writeRecord(commands, .frame)
         let first  = Math.min(cast(u64, items.first), .keys.count)
         let end    = Math.min(cast(u64, items.first) + items.count, .keys.count)
-        if .slotGate.isValid()
-        {
-            recordDraws(.renderer, .world, .keys[first until end], .ShadowFilter, commands, record, gate: .slotGate.filters(first))
-        }
-        else
-        {
-            recordDraws(.renderer, .world, .keys[first until end], .ShadowFilter, commands, record, .slots + cast(u32, first))
-        }
-
+        recordDraws(.renderer, .world, .keys[first until end], .ShadowFilter, commands, record, .slots + cast(u32, first), gate: .slotGate.filters(first))
         commands.endPass()
     }
 }

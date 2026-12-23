@@ -562,10 +562,12 @@ impl Cache
     mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32)->Streaming.Request
         => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false)->Streaming.Request
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStamps = null)->Streaming.Request
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
-        let cache = me
+        let cache  = me
+        var own: SourceStamps
+        let shared = stamps orelse ref own
 
         // The parameters of the lookup: the cooker, the parameters, then each input's digest or
         // the index of the request that hashes it.
@@ -581,7 +583,7 @@ impl Cache
         let hashedAt = cast(u64, Time.Timestamp.utcNow().ticks)
         for input in recipe.inputs
         {
-            let stamp = catch SourceIndex.stampOf(input.path) orelse SourceStamp{}
+            let stamp = shared.stampOf(input.path)
             if not .options.verifySources
             {
                 let known = .sources.find(deref input, stamp)

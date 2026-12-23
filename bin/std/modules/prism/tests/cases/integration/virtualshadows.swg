@@ -369,6 +369,86 @@ func swungBar(step: u32)->Matrix4x4
     Swag.require(differs == 0, "the pages of a moving bar shadow otherwise than a fresh render of its place")
 }
 
+// Moving casters of one mesh draw into each page slot as one indirect draw of several records when
+// the device takes them, with the shadows of one draw per caster.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Boxes = 8_u32
+    const Steps = 5_u32
+
+    // Moves the boxes for a few frames, and returns the last image, and the draws and the moving page
+    // slots those frames took. The coarse levels take their moving slots in their turn alone.
+    func moveBoxes(merges: bool)->{image: Pixel.Image, draws: u64, slots: u32, merges: bool}
+    {
+        let device = openTestDevice()
+        defer closeTestDevice(device)
+        let gpu: IDevice = device
+        device.caps.indirectCount = device.caps.indirectCount and merges
+        let features = gpu.features()
+        if not features.compute or not features.sampledDepth
+        {
+            var none: #returntype
+            return none
+        }
+
+        let target = expect gpu.createTarget({width: VirtualSize, height: VirtualSize})
+        defer gpu.destroyTarget(target)
+        var scene = virtualShadowScene()
+        for index in 1 until Boxes
+        {
+            scene.nodes.add(Prism.Node{mesh: 1, translation: {cast(f32, index % 4) - 1.5, 0, cast(f32, index / 4) * 1.5 - 1}})
+            scene.roots.add(cast(u32, scene.nodes.count - 1))
+        }
+
+        var world: Prism.RenderWorld
+        world.extract(ref scene)
+        let camera  = virtualShadowCamera()
+        var virtual = virtualShadowRenderer(gpu, ref scene, true)
+        discard settleVirtualShadows(ref virtual, ref world, camera, target, 8)
+
+        var before: u64
+        var slots:  u32
+        for step in Steps
+        {
+            for index in Boxes
+            {
+                let node  = index ? cast(u32, scene.nodes.count) - index : 1
+                let place = scene.nodes[node].translation + Vector3{0.1 * cast(f32, step + 1), 0, 0.03 * cast(f32, step * index)}
+                world.setTransform(world.instanceOf(node), Matrix4x4.createTranslation(place))
+            }
+
+            // The first move redraws the pages whole.
+            if step == 1
+            {
+                before = device.stats().draws
+            }
+
+            let moved = renderVirtualFrame(ref virtual, ref world, camera, target)
+            Swag.require(moved.movingInstances == Boxes)
+            if step > 0
+            {
+                slots += moved.movingSlots
+            }
+        }
+
+        Swag.require(device.stats().validationMessages == 0)
+        return {expect gpu.readTarget(target), device.stats().draws - before, slots, features.indirectCount}
+    }
+
+    let merged = moveBoxes(true)
+    if not merged.merges
+    {
+        return
+    }
+
+    let single = moveBoxes(false)
+    Swag.require(merged.slots > 0 and merged.slots == single.slots, "both ways do not take the same moving slots")
+    Console.printf("virtual shadows: % moving boxes took % draws merged, % one by one\n", Boxes, merged.draws, single.draws)
+    Swag.require(not single.merges and merged.draws < single.draws, "the moving casters of one mesh do not merge")
+    Swag.require(differingPixels(merged.image, single.image, 0) == 0, "the merged moving casters shadow otherwise than single ones")
+}
+
 // A pool too small for the pages a frame asks for keeps those it holds: each frame asks for every
 // page it holds again, so no page it samples loses its room. The pages left without room wait,
 // the frame shadowed by the coarser levels, which hold theirs first, and a static frame draws

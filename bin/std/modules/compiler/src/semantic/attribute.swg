@@ -184,10 +184,9 @@ const KnownAttributes: [?] KnownAttribute =
         {"Opaque", .Struct, .None},
         {"ExportType", .Struct, .Export},
         {"ReflectPublic", .Struct, .Flag, .Reflect},
-        {"Compiler", .Function | .Constant, .Flag, .Compiler},
+        {"Compiler", .Function | .Constant | .Global, .Flag, .Compiler},
         {"Named", .Parameter, .None},
         {"Using", .All, .None},
-        {"Compiler", .Global, .Unsupported},
         {"Macro", .Function, .Flag, .Macro},
         {"Mixin", .Function, .Flag, .Mixin},
         {"CalleeReturn", .Function, .Flag, .CalleeReturn},
@@ -435,7 +434,7 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
 
     case .Align, .Pack:
         let value = list.count == 1 ? readNumber(program, unit, list[0]) : 0_u32
-        isRead = value != 0 and value <= 64 and value & (value - 1) == 0
+        isRead = value != 0 and value <= (known.effect == .Align ? 4096 : 64) and value & (value - 1) == 0
         if known.effect == .Align
         {
             result.align = value

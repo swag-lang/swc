@@ -216,7 +216,7 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
 }
 
 // What `iteration.swg` declares.
-private const ReversedNames: [?] string = ["reversed", "reverseSlice", "ReversedSlice", "ConstReversedSlice", "ReversedCount",
+private const ReversedNames: [?] string = ["range", "rangeTo", "IterationRange", "reversed", "reverseSlice", "ReversedSlice", "ConstReversedSlice", "ReversedCount",
                                            "ReversedRange", "ReversedCString"]
 
 // Returns whether the runtime has functions of a name, as far as it can be told without reading it.

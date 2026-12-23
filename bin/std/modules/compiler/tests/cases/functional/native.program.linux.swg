@@ -131,6 +131,45 @@ func requireStop(texts: [..] const string, level: OptimizationLevel, place: stri
     }
 }
 
+// A linker keeps the alignment of the data of an object, after the data of another one.
+#test
+{
+    const Linker = "/usr/bin/ld"
+    if not File.exists(Linker)
+    {
+        return
+    }
+
+    // The objects have variables that start as zero, or with other values.
+    for isFilled in [false, true]
+    {
+        for align in [64_u32, 256]
+        {
+            var before: IrModule
+            before.data.resize(80)
+            before.data[1] = isFilled ? 1 : 0
+            let nothing = IrWriter.start(ref before, "nothing", .Void)
+            nothing.retVoid()
+
+            var module: IrModule
+            module.data.resize(48)
+            module.data[1]   = isFilled ? 1 : 0
+            module.dataAlign = align
+            let b = IrWriter.start(ref module, "main", .I32)
+            b.ret(b.op(.Truncate, .I32, b.op(.ShrU, .I64, b.op(.And, .I64, b.op(.GlobalAddress, .I64, imm: 0), b.integer(.I64, align - 1)), b.integer(.I64, 4))))
+
+            let directory = ElfDirectory.create()
+            let first     = directory.add("first.o", (expect buildNative(ref before, {format: .Elf})).toSlice())
+            let second    = directory.add("second.o", (expect buildNative(ref module, {format: .Elf, entry: 0})).toSlice())
+            let program   = Path.combine(directory.path.toString(), "program")
+            let link      = expect Env.runProcess(Linker, ["-o", program.toString(), first.toString(), second.toString()])
+            Swag.require(link.exitCode() == 0, link.standardError())
+            let process = expect Env.runProcess(program.toString())
+            Swag.require(process.exitCode() == 0, Format.toString("% %", isFilled, align).toString())
+        }
+    }
+}
+
 // The tests run in place of `#main`, and the functions of the host come from where the options say.
 #test
 {

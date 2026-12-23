@@ -80,7 +80,7 @@ namespace Swag
         let words = cast([*] const u64, ref error)
         let texts = textsOf(words[1])
         let size  = cast([*] const u32, words[1])[8]
-        if texts == 0 or size > 240 { return __copyErrRecord(error) }
+        if texts == 0 or size > 496 { return __copyErrRecord(error) }
 
         let context = Swag.getContext()
         if context.errorAllocator.capacity == 0
@@ -89,9 +89,9 @@ namespace Swag
         }
 
         let allocator = Swag.makeInterface(ref context.errorAllocator, ScratchAllocator, IAllocator)
-        var fields: [30] u64
+        var fields: [62] u64
         Swag.memcpy(ref fields[0], cast(*const void, words[0]), size)
-        for i in 30
+        for i in 62
         {
             let count = (texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
             if count == 0 { continue }

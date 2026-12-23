@@ -219,7 +219,9 @@ func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
     let builder = ref body.builder
     for i in kind == .MemSet ? 1 : 2 where not isMemory(body, values[i], i == 0 and kind != .MemCmp)
     {
-        return rejectArgument(body, values[i], node)
+        let isWritten = i == 0 and kind != .MemCmp
+        let given     = convert(body, values[i], body.program.types.blockPointerTo(Native.Void, isWritten ? .Zero : .Const), list[i])
+        return given.isError() ? given : rejectArgument(body, values[i], node)
     }
 
     let size = convert(body, values[2], Native.U64, list[2])

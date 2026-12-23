@@ -380,6 +380,8 @@ private func roundedProduct(b: *IrBuilder)->u32
             Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 5 or i == 6 ? 0.0 : rest))
         }
 
+        Swag.require(cast(Ternary, contract.address(5))(x, x, y) == 0.0)
+
         // A strict function does as if nothing was allowed.
         var strict = b.module
         for ref function in strict.functions

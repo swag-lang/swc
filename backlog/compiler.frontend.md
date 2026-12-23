@@ -250,6 +250,10 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   (`006_002_impl.swg`) says that `mtd const` has a read-only receiver.
 - Evidence: `native/specops/operator_cast.swg` counts its calls in a field from a `const` method, so it
   depends on the defect.
+- Evidence: the compiler written in Swag follows the reference, and rejects these other sources for that reason, on
+  2026-12-23: `jit/compiler/generic_specialization_drop_isolation.swg:165`, and under `native/`
+  `compiler/generic_specialization_drop_isolation.swg:165`, `operators/self_pointer_literal.swg:33` and
+  `specops/operator_slice_extra.swg:137`. Each one takes the address of a field, or a slice of it, that can be written.
 - Next: treat the receiver of a `const` method as read-only storage for assignments, `ref` and calls of
   methods that are not `const`, then correct the sources that this rejects.
 - Done when: the method above is an error at the assignment, and `core` and the unit tests compile.

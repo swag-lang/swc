@@ -211,6 +211,34 @@ func holdsDefaults(body: *Body, type: TypeId)->bool
     return source != NoValue and not body.program.isZeroData(source, record.size)
 }
 
+// Returns whether an element of a literal has no name that it must be a field of. A bare one can be only a value.
+private func isPositional(tree: *const SyntaxTree, node: NodeId)->bool
+{
+    return tree.kindOf(node) != .NamedArgument or tree.node(node).flags & NodeFlag.ArgumentShorthand != 0
+}
+
+// Returns whether a literal is written as the values of a tuple or of a record are: a tuple between parentheses,
+// and a record between braces, with names that it has.
+private func isWrittenAs(body: *Body, node: NodeId, list: [..] const u32, type: TypeId)->bool
+{
+    let isTuple = cast(bool, body.typeOf(type).flags & .Tuple)
+    if list.count == 0 or isTuple
+    {
+        return list.count == 0 or body.operatorOf(node) == .SymLeftParen
+    }
+
+    let layout = deref body.program.types.structOf(type)
+    for child in list where not isPositional(body.tree(), child)
+    {
+        if fieldNamed(body.program, layout, body.nameOf(child)) == layout.fieldCount
+        {
+            return false
+        }
+    }
+
+    return body.operatorOf(node) != .SymLeftParen
+}
+
 func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
     let tree = body.tree()
@@ -250,7 +278,17 @@ func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
         if wanted == .Struct or wanted == .Record
         {
             completeType(body.program, expected)
-            return buildStruct(body, node, list, expected)
+            if wanted == .Struct or isWrittenAs(body, node, list, expected)
+            {
+                return buildStruct(body, node, list, expected)
+            }
+
+            // The fields of a tuple have no names to give, and its literal is written between parentheses.
+            let isTuple = body.typeOf(expected).flags & .Tuple
+            for child in list where isTuple and body.operatorOf(node) != .SymLeftParen and isPositional(tree, child)
+            {
+                return body.reject(.SemaErrRecordNeedsFieldName, child)
+            }
         }
 
         return buildRecord(body, node, list)
@@ -353,6 +391,12 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     let isUnion = body.typeOf(type).flags & .Union
     if children.count > layout.fieldCount
     {
+        for child in children where not isPositional(tree, child) and fieldNamed(program, layout, body.nameOf(child)) == layout.fieldCount
+        {
+            let name = program.names.get(body.nameOf(child))
+            return body.reject(.SemaErrMissingStructMember, child, {"requested-type", program.typeName(type)}, {"value", name})
+        }
+
         let count = Format.toString("%", children.count)
         let limit = Format.toString("%", layout.fieldCount)
         return body.reject(.SemaErrStructCastFieldCount, node, {"what", "struct literal"}, {"requested-type", program.typeName(type)}, {"count", count}, {"value", limit})
@@ -476,6 +520,11 @@ func fitsStruct(body: *Body, node: NodeId, type: TypeId)->bool
             index = i
         }
 
+        if isGiven[index]
+        {
+            return false
+        }
+
         let field = program.types.fields[layout.firstField + index]
         isGiven[index] = true
         if not fitsElement(body, valueNode, field.type)
@@ -571,6 +620,7 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
     var fields: Array!{u32}
     var values: Array!{Operand}
     var nodes:  Array!{NodeId}
+    var isKnown = true
     discard body.takeDestination(0)
     for child in children
     {
@@ -583,17 +633,38 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
                    : body.reject(.SemaErrRecordNeedsFieldName, child)
         }
 
+        for i in nodes.count where isNamed and fields[i * 2] == body.nameOf(child)
+        {
+            return body.reject(.SemaErrRecordDuplicateField, child, {"value", body.program.names.get(body.nameOf(child))})
+        }
+
         // A value known not to be null gives a field that never is.
-        let value = proven(body, settle(body, body.detach(evaluateGivenItem(body, valueNode)), valueNode))
+        let value = body.detach(evaluateGivenItem(body, valueNode))
         if value.isError()
         {
             return value
         }
 
+        isKnown = isKnown and (value.kind == .Constant or value.kind == .Data)
         fields.add(isNamed ? body.nameOf(child) : 0)
-        fields.add(value.type)
+        fields.add(0)
         values.add(value)
         nodes.add(valueNode)
+    }
+
+    for i in values.count
+    {
+        // As in `swc`, a number without type is only made short in a record that is constant.
+        var value  = values[i]
+        let isWide = not isKnown and body.kindOf(value.type) == .FloatLiteral
+        let given  = isWide ? convert(body, value, Native.F64, nodes[i]) : settle(body, value, nodes[i])
+        value             = proven(body, given)
+        values[i]         = value
+        fields[i * 2 + 1] = value.type
+        if value.isError()
+        {
+            return value
+        }
     }
 
     let type   = body.program.types.recordOf(fields.toSlice(), isTuple ? .Tuple : .Zero)
@@ -694,7 +765,9 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
         count = wanted.count
     }
 
-    var placed = body.takeDestination(expected)
+    // The place of a slice is for the address and the count, not for the elements.
+    let given  = body.takeDestination(expected)
+    let placed = isSlice ? Operand.nothing() : given
     if isSlice and children.count == 0
     {
         // Nothing depends on the size of the elements.
@@ -973,7 +1046,6 @@ private func standsAlone(body: *Body, node: NodeId)->bool
     return value.isValue()
 }
 
-// Returns the type that holds both the elements met so far and `value`, or reports it.
 // Returns whether each number of an array literal fits in the type of the elements before it.
 private func adaptsTo(body: *Body, node: NodeId, type: TypeId)->bool
 {
@@ -1009,6 +1081,7 @@ private func adaptsTo(body: *Body, node: NodeId, type: TypeId)->bool
     return true
 }
 
+// Returns the type that holds both the elements met so far and `value`, or reports it.
 private func joinElements(body: *Body, type: TypeId, value: Operand, node: NodeId)->TypeId
 {
     if value.type == type

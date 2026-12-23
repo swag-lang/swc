@@ -27,6 +27,10 @@ func lowerProgram(program: *Program)
 
     resolveAll(program)
     discard checkAttributes(program)
+    if program.guardsTests
+    {
+        program.testGuard = addTestGuard(program)
+    }
 
     // A body can declare other functions, which are added at the end, and use other variables.
     var i, next = 0_u64
@@ -224,12 +228,6 @@ func lowerFunction(program: *Program, index: u32)
         isStrictFloat: info.attributes.flags & .StrictFloat != .Zero,
         before: info.before,
         startErrors: hadErrors}
-    if body.isWindows
-    {
-        discard body.unsupported(info.node, "a function with the convention of Windows in a program for another system")
-        return
-    }
-
     let expansion = program.expansion
     defer program.expansion = expansion
     program.expansion = 0
@@ -284,8 +282,8 @@ func lowerFunction(program: *Program, index: u32)
 
     if isNeverCalled(program, info)
     {
+        // The form that moves reports what the code does not use.
         openFunction(ref body, info, node)
-        body.dropLocals(body.captured)
         body.locals.clear()
         body.builder.trap(.Unreachable)
         body.builder.finish()
@@ -320,6 +318,8 @@ func lowerFunction(program: *Program, index: u32)
 
     closeFunction(ref body, info)
     body.dropLocals(body.captured)
+    body.reportUnused()
+    reportContracts(ref body, info)
     body.builder.finish()
     let target = targetOf(program, index)
     body.builder.target.isKept    = info.attributes.flags & .NoInline != .Zero

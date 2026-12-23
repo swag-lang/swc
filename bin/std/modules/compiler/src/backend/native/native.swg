@@ -72,6 +72,15 @@ struct NativeOptions
     // instruction, which Linux reports as the signal `SIGILL` and Windows as the exception `0xC000001D`.
     public trap: u32 = NoValue
 
+    // Function that runs in the handler of a fault of the processor, or [[Compiler.NoValue]] to let the system end
+    // the process. Only a program with an entry and a trap function has one.
+    //
+    // It receives the `I32` number of the signal, the `I64` addresses of what the system tells about it, of the
+    // state of the thread and of a table, the `I32` number of its rows, and the `I64` address of the routine that
+    // calls the trap function, which is the start of the code. A row holds an offset in the code, with the
+    // [[Compiler.IrInst.position]] from there on in its upper half. The last one is the end of the code.
+    public fault: u32 = NoValue
+
     // Functions that run when a shared library is loaded and unloaded, or [[Compiler.NoValue]].
     //
     // They take no parameter, and what they return is ignored. Only a shared library accepts them. Windows runs
@@ -161,7 +170,7 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
     let systemCalls = try collectSystemCalls(module, options)
     let isWindows   = options.format == .Pe
     let hasStart    = options.entry != NoValue or (isWindows and options.output == .SharedLibrary)
-    program.code         = try X64.generateNative(module, X64.abiOf(isWindows ? .Windows : .SystemV), options.trap, hasStart ? ref start : null, systemCalls.toSlice(), options.contractFloats, workers)
+    program.code         = try X64.generateNative(module, X64.abiOf(isWindows ? .Windows : .SystemV), options.trap, hasStart ? ref start : null, systemCalls.toSlice(), options.contractFloats, workers, options.fault)
     program.constantSize = options.constantSize
     program.hasSymbols   = options.hasSymbols
     program.hasWindow    = options.hasWindow
@@ -254,6 +263,32 @@ private func checkOptions(module: *const IrModule, options: NativeOptions) fail
         if not isValid
         {
             try refuse(Format.toString("the trap function `%` does not take three `I32` and return nothing", function.name))
+        }
+    }
+
+    if options.fault != NoValue
+    {
+        if options.entry == NoValue or options.trap == NoValue
+        {
+            fail Errors.BadParameterError{"a fault function needs an entry function and a trap function"}
+        }
+
+        if options.fault >= module.functions.count
+        {
+            try refuse(Format.toString("the fault function % does not exist", options.fault))
+        }
+
+        const Types: [6] IrType = [.I32, .I64, .I64, .I64, .I32, .I64]
+        let function = ref module.functions[options.fault]
+        var isValid  = function.paramCount == Types.count and function.returnType == .Void
+        for type, i in Types where isValid
+        {
+            isValid = function.values[i] == type
+        }
+
+        if not isValid
+        {
+            try refuse(Format.toString("the fault function `%` does not take what the handler gives", function.name))
         }
     }
 

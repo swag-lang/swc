@@ -229,7 +229,7 @@
            const B = expect f(9)
            #main { Swag.print(B) }"""
     let expected =
-        """2:11 sema_err_compiler_panic: compiler panic: uncaught runtime error"""
+        """2:11 sema_err_compiler_panic: compiler panic: uncaught runtime error [[string]]"""
     expectMessages(source, expected)
 }
 
@@ -279,7 +279,7 @@
              x += 1 }
             }"""
     let expected =
-        """1:17 sema_err_not_value_expr: expected a value expression here"""
+        """1:17 sema_err_run_expr_void: a '#run' expression cannot have type 'void'; [help] use '#run' as a statement, or make it return a value"""
     expectMessages(source, expected)
 }
 

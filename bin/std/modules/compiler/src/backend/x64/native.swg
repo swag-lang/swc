@@ -25,11 +25,12 @@ struct ProcessStart
 // of a process, or the one that Windows calls in a library.
 //
 // `systemCalls` gives the number of the Linux system call that each host function is, or
-// [[Compiler.NoValue]] for the function of a library.
+// [[Compiler.NoValue]] for the function of a library. The process calls `fault`, if any, when the processor
+// refuses an instruction: see [[Compiler.NativeOptions.fault]].
 //
 // At most `workers` threads take part, or one per processor when it is zero. The result does not depend
 // on their number.
-func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe *const ProcessStart, systemCalls: [..] const u32, contractFloats = false, workers = 0_u32)->Native.Code fail
+func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe *const ProcessStart, systemCalls: [..] const u32, contractFloats = false, workers = 0_u32, fault = NoValue)->Native.Code fail
 {
     var emitter = Emitter{module: module, abi: abi, isNative: true, trap: trap, contractFloats: contractFloats}
     var result: #returntype
@@ -55,7 +56,13 @@ func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe
             hasLoader = hasLoader or systemCalls[fixup.target] == NoValue
         }
 
-        result.start = emitLinuxStart(ref emitter, process, process.isRelocatable and not hasLoader, ref result.relocations)
+        var handler: FaultHandler
+        if fault != NoValue
+        {
+            handler = emitFaultHandler(ref emitter, fault)
+        }
+
+        result.start = emitLinuxStart(ref emitter, process, handler, process.isRelocatable and not hasLoader, ref result.relocations)
     }
 
     emitSystemCalls(ref emitter, systemCalls, ref result.systemCalls)
@@ -82,7 +89,7 @@ private func emitFunctions(emitter: *Emitter, workers: u32)
 
     let module = emitter.module
     var bounds: Array!{u32}
-    var size = PartSize
+    var size   = PartSize
     for ref function, i in module.functions
     {
         if size >= PartSize
@@ -132,11 +139,89 @@ private func emitFunctions(emitter: *Emitter, workers: u32)
     }
 }
 
+// Tells where the code that the system runs for a signal is, or nothing.
+private struct FaultHandler
+{
+    entry: u32     // Calls the fault function
+    leave: u32     // Ends the signal
+}
+
+// Writes what the system runs when the processor refuses an instruction, and the table of the positions.
+private func emitFaultHandler(emitter: *Emitter, fault: u32)->FaultHandler
+{
+    const EndSignal = 15_u64
+
+    let asm = ref emitter.asm
+    let end = asm.size()
+    asm.alignCode()
+    asm.need(16 * MaxInstruction)
+    var result = FaultHandler{leave: asm.size()}
+    asm.movImm(Rax, EndSignal)
+    asm.systemCall()
+
+    // The first three arguments are those of the handler.
+    let place = emitter.pool.count * 8
+    for ref row in emitter.map.lines
+    {
+        emitter.pool.add(cast(u64, row.position) << 32 | row.at)
+    }
+
+    emitter.pool.add(cast(u64, NoValue) << 32 | end)
+    if emitter.pool.count & 1
+    {
+        emitter.pool.add(0)
+    }
+
+    result.entry = asm.size()
+    asm.lea(true, Rcx, Mem{fix: .Pool, disp: cast(s32, place)})
+    asm.movImm(R8, emitter.map.lines.count + 1)
+    asm.lea(true, R9, Mem{fix: .Label, target: cast(u8, Routine.Trap)})
+    asm.jumpTo(.Function, fault)
+    return result
+}
+
+// Writes the calls that give the handler to the system.
+private func emitFaultSetup(asm: *Assembler, handler: FaultHandler)
+{
+    const SetAction = 13_u64
+    const Flags     = 0x0400_0004_u64     // The handler receives three arguments, and ends with `leave`
+
+    // The address of a place of this code, which is already written.
+    func address(asm: *Assembler, reg: Reg, place: u32)
+    {
+        asm.lea(true, reg, Mem{fix: .Pool})
+        let fixup = asm.fixups.back()
+        discard asm.fixups.popBack()
+        deref cast(*u32, asm.code.storage() + fixup.at) = place - #wrap (fixup.at + 4)
+    }
+
+    asm.need(48 * MaxInstruction)
+    asm.movImm(Rax, 0)
+    asm.push(Rax)
+    address(asm, Rax, handler.leave)
+    asm.push(Rax)
+    asm.movImm(Rax, Flags)
+    asm.push(Rax)
+    address(asm, Rax, handler.entry)
+    asm.push(Rax)
+    for signal in [11_u64, 7, 8]
+    {
+        asm.movImm(Rdi, signal)
+        asm.mov(true, Rsi, Rsp)
+        asm.movImm(Rdx, 0)
+        asm.movImm(R10, 8)
+        asm.movImm(Rax, SetAction)
+        asm.systemCall()
+    }
+
+    asm.aluImm(.Add, true, regOperand(Rsp), 32)
+}
+
 // Writes the entry of a process, which gives its arguments to the entry function and exits with what
 // it returns.
 //
 // The stack holds the number of arguments, then their addresses, and is aligned on 16 bytes.
-private func emitLinuxStart(emitter: *Emitter, process: *const ProcessStart, writesAddresses: bool, relocations: *Array!{Native.Relocation})->Native.Range
+private func emitLinuxStart(emitter: *Emitter, process: *const ProcessStart, handler: FaultHandler, writesAddresses: bool, relocations: *Array!{Native.Relocation})->Native.Range
 {
     const ExitGroup = 231_u64
 
@@ -150,6 +235,11 @@ private func emitLinuxStart(emitter: *Emitter, process: *const ProcessStart, wri
     }
 
     asm.movImm(Rbp, 0)
+    if handler.entry != 0
+    {
+        emitFaultSetup(asm, handler)
+    }
+
     asm.loadZero(3, Rdi, Mem{base: Rsp})
     asm.lea(true, Rsi, Mem{base: Rsp, disp: 8})
     asm.aluImm(.And, true, regOperand(Rsp), -16)

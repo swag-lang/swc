@@ -201,3 +201,39 @@ truetrue
         "#main { Swag.vecSplat(1_s32) = Swag.vecSplat(2_s32) }",
         "1:14 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first")
 }
+
+// A variable has its own copy of the vector that it starts with, a constant or another variable.
+#test
+{
+    let source =
+        """#[Swag.NoInline]
+           func divide()->s16
+           {
+               var v = Swag.vecSplat(-511_s16)
+               v /= -255_s16
+               return cast([8] s16, v)[7]
+           }
+           #[Swag.NoInline]
+           func set()->s16
+           {
+               var v = Swag.vecSplat(-511_s16)
+               let old = cast([8] s16, v)[7]
+               v = Swag.vecSplat(5_s16)
+               return old + cast([8] s16, v)[7]
+           }
+           #[Swag.NoInline]
+           func share(a: #simd [4] s32)->s32
+           {
+               var v = a << 0
+               v += 1
+               var w = v >> 0
+               w /= 3
+               return cast([4] s32, a)[1] * 100 + cast([4] s32, v)[1] * 10 + cast([4] s32, w)[1]
+           }
+           #main
+           {
+               Swag.print(divide(), " ", divide(), " ", divide(), " ")
+               Swag.print(set(), " ", set(), " ", share(Swag.vecSplat(8_s32)))
+           }"""
+    expectOutput(source, "2 2 2 -506 -506 893")
+}

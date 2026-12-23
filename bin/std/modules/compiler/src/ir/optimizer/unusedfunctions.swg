@@ -10,8 +10,8 @@ using Core
 // [[Compiler.IrFunction.isLocal]], so nothing else can run them afterwards.
 //
 // With `dropsData`, the values of [[Compiler.IrModule.variables]] that nothing reaches leave that list with the
-// addresses that they hold, and keep no function. Do not ask for it when something else reads the data, or once the
-// module is optimized.
+// addresses that they hold, and keep no function. Do not ask for it when something else reads such a value, or once
+// the module is optimized.
 //
 // Call it before [[Compiler.optimizeModule]], to spare the work, and again after it: a function copied
 // in all its callers is no longer reached.
@@ -47,6 +47,10 @@ func removeUnusedFunctions(module: *IrModule, kept: [..] const u32, dropsData = 
     if hasLinks
     {
         links.build(module)
+        for place in [module.interpreted, module.sources] where place != 0
+        {
+            links.reach(module, place - 1)
+        }
     }
     else
     {

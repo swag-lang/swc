@@ -176,11 +176,25 @@ namespace Swag
         }
         return false
     }
+    // Returns whether a description is the one of its type, and not a copy that a program made.
+    func isGenuine(type: typeinfo)->bool
+    {
+        let slot = cast(u64, cast(*const void, type)) + #offsetof(TypeInfo.unqualified) + 8
+        let info = deref cast(*const (*const DynamicStructInfo), slot)
+        return cast(maybe *const void, info.runtimeType) == cast(*const void, type)
+    }
     func fits(source, target: typeinfo)->bool
     {
+        if not isGenuine(source) or not isGenuine(target) { return false }
         let type = plainOf(source)
-        let goal = plainOf(target)
+        var goal = plainOf(target)
         if type == goal { return true }
+        if goal.kind == .Alias
+        {
+            // The strict name of an interface looks for the interface.
+            let raw = plainOf(cast(*const TypeInfoAlias, cast(*const void, goal)).rawType)
+            if raw.kind == .Interface { goal = raw }
+        }
         if type.flags & .Nullable != .Zero and goal.flags & .Nullable == .Zero { return false }
         let isWritten = goal.flags & .Const == .Zero
         let isRead    = isWritten and type.flags & .Const != .Zero
@@ -598,11 +612,13 @@ private func completeInfo(program: *Program, key: u64)
     let type  = cast #wrap (u32, key)
     if key >= ReadOnlyKey
     {
-        // It is the one of the type, with one more flag. Both lead to the same identity.
+        // It is the one of the type, with one more flag and an identity of its own.
         const Flags = cast(u64, #offsetof(Swag.TypeInfo.flags))
         let plain = describe(program, type)
         let copy  = program.infos.offsets.find(key).value
-        program.copyData(copy, plain, shapeOf(types, type).size)
+        let shape = shapeOf(types, type)
+        program.copyData(copy, plain, shape.size)
+        writeIdentity(program, copy, shape.record)
         program.writeData(copy + Flags, 4, program.readData(plain + Flags, 4) | cast(u32, Swag.TypeInfoFlags.ReadOnlyStorage))
         return
     }
@@ -1468,6 +1484,7 @@ func lowerMakeAny(body: *Body, value, type: Operand, node, typeNode: NodeId)->Op
 {
     let program = body.program
     var known   = type
+    known.type = known.isValue() ? program.types.plainOf(known.type) : known.type
     if known.isValue() and isInfoPointer(program, known.type)
     {
         // The descriptions that others refer to are declared nullable.
@@ -1486,6 +1503,13 @@ func lowerMakeAny(body: *Body, value, type: Operand, node, typeNode: NodeId)->Op
     if not isPointer
     {
         return body.reject(.SemaErrExpectedTypeFam, node, {"type", program.typeName(value.type)}, {"a-requested-type-fam", "a pointer"})
+    }
+
+    let wanted = typeOfInfo(program, info)
+    let given  = program.types.plainOf(record.element)
+    if wanted != Native.Invalid and given != Native.Void and given != program.types.plainOf(wanted)
+    {
+        return body.reject(.SemaErrInvalidMkanyPtr, node, {"type", program.typeName(value.type)}, {"requested-type", program.typeName(wanted)})
     }
 
     let result = program.types.withFlags(Native.Any, record.flags & (TypeFlags.Const | .Maybe))

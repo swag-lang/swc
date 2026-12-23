@@ -54,6 +54,7 @@ internal struct Optimizer
     tests:      ConditionMerger
     ifs:        IfConverter
     rotator:    LoopRotator
+    unroller:   LoopUnroller
     indices:    IndexSimplifier
     mover:      LoopInvariantMover
     carrier:    LoadForwarder
@@ -140,6 +141,7 @@ internal impl Optimizer
 
         if level == .Full
         {
+            .unrollLoops(module, function)
             .moveInvariants(module, function)
         }
 
@@ -241,6 +243,32 @@ internal impl Optimizer
 
         discard .cfg.run(function)
         return true
+    }
+
+    // Copying the turns of a loop tells how many the loops inside make.
+    mtd unrollLoops(module: *IrModule, function: *IrFunction)
+    {
+        const MaxRounds = 3
+        for MaxRounds
+        {
+            .graph.build(function)
+            .graph.findLoops()
+            if not .unroller.run(function, ref .graph)
+            {
+                return
+            }
+
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+
+            // The elements of a small array can be values now.
+            if .slots.run(function)
+            {
+                .numberValues(module, function)
+                discard .cfg.run(function)
+            }
+        }
     }
 
     mtd moveInvariants(module: *IrModule, function: *IrFunction)

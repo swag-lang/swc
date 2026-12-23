@@ -1,0 +1,161 @@
+# The compiler module
+
+`bin/std/modules/compiler` is a Swag compiler written in Swag, as a library. It is meant to replace
+the C++ compiler in `src/`, and to serve every program that has to read or run Swag: an editor, a
+formatter, a documentation tool, a game that embeds scripts. This page states its design for the
+people who change it. Remaining work is in
+[std.compiler.md](../../../backlog/std.compiler.md).
+
+The C++ compiler still builds this module, this repository and every shipped application. Read the
+status of each layer below before relying on it.
+
+## Goals
+
+1. **One implementation, several hosts.** A formatter stops after the tree, a scripting host goes on
+   to machine code, and both use the same lexer and parser.
+2. **No global state.** Everything a compilation knows is in values that its caller owns. Two
+   compilations can run in one process, on two threads, with different options.
+3. **As fast as the C++ compiler, in less memory.** A claim of speed or size names the input, the
+   machine and the command that measured it.
+4. **The same language.** `src/` and `bin/unittests/` decide what a program means until the C++
+   compiler retires. A difference is a defect of this module, or is listed
+   [below](#differences-with-the-c-compiler).
+5. **Hostile input is ordinary input.** Any bytes produce tokens and diagnostics. They never crash
+   the host.
+
+## Layers
+
+Each layer reads the one above it through plain data, so it can be tested, replaced or stopped at.
+
+| Layer | Sources | Data it publishes | Status |
+| --- | --- | --- | --- |
+| Text | `src/syntax/sourcefile.swg` | `SourceFile`: padded bytes, lines on demand | Exists |
+| Tokens | `src/syntax/lexer.swg`, `token*.swg`, `keywordtable.swg` | `TokenList` | Exists |
+| Diagnostics | `src/diagnostics/` | `DiagnosticList` | Exists |
+| Tree | `src/syntax/parser.swg`, `syntaxtree.swg`, `astkind.swg` | `SyntaxTree` | Exists |
+| Semantic | none | Types, symbols, constants | Planned |
+| IR | `src/ir/ir.swg` | `IrModule` | Data exists, lowering, verifier and optimizer planned |
+| Interpreter | none | A result, from an `IrModule` | Planned |
+| x64 JIT | none | Executable memory, from an `IrModule` | Planned |
+| Engine | none | The host's view: compile a text, bind host functions, call | Planned |
+
+The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
+it runs on every target, and a program that behaves differently in the two shows a defect of one.
+
+## Contracts
+
+These files are the boundaries between layers. Changing one is a change to every layer that reads
+it, so discuss the contract before the code.
+
+### Text and tokens
+
+- A `SourceFile` ends with 64 zero bytes that are not part of the text. A scanner can load a vector
+  at any offset of the text, and stops on the zero that follows it. A zero inside the text is an
+  invalid byte: compare the position with the end before treating it as the end.
+- A token is an offset, a 16-bit length, a kind and flags, in eight bytes. A longer token stores its
+  length beside the list: read it with `TokenList.lengthOf`, never from `shortLength`.
+- Trivia leaves no token. `BlankBefore` and `EolBefore` state what the grammar needs from it, and
+  the bytes between two tokens hold the rest. A tool that needs comments reads them there.
+- A list ends with exactly one `EndOfFile` token, also when `#global if` excludes the source.
+- `TokenKind` families are contiguous ranges. Add a kind inside its family.
+- Reserved words are found with a perfect hash built at compile time. A new word needs only its kind
+  and its spelling, and fits 16 bytes.
+- The names of the `Swag` namespace that the compiler implements are identifiers for the lexer.
+  `IntrinsicKind` names them, for the parser to resolve.
+
+### Tree
+
+- A node is a kind, flags, modifiers, one token and up to two inline slots. A kind with more slots,
+  and every list, keeps them in one pool of `u32`. The tree is two arrays: it is copied, stored and
+  dropped without visiting its nodes.
+- Slots are read with `slot` and `listOf` and the names of the `Slot` namespace. No other code knows
+  where a slot is stored.
+- `AstKind.layout` tells which slots are nodes, lists, tokens or plain values. A generic visitor uses
+  it and needs no case for a new kind.
+- Node zero is the absent node. Children come before their parent in the array.
+- The tree keeps no semantic result. Those belong to the layer that computes them.
+
+### Diagnostics
+
+- A diagnostic is an identifier, a severity, a byte range and a complete English text. Notes and
+  helps follow the error they belong to. The caller chooses how to print them.
+- The identifiers and the texts are those of `src/Support/Report/Msg/`. Change both together.
+- A message can have several templates. The first one that the given arguments fill is used, so list
+  them from the most to the least specific.
+- A token reports its first error only.
+
+### IR
+
+- A value is a register of a function with a machine type, and can be written several times. The IR is
+  not in SSA form: a pass that needs that property computes it.
+- An integer has no sign and a pointer is an `I64`. The operation states how it reads its operands,
+  and arithmetic wraps. The checks of the language are explicit branches to a `Trap`.
+- A block is a run of instructions ended by exactly one `Jump`, `Branch`, `Return` or `Trap`.
+- A variable whose address is taken is a stack slot. Module data is one block of bytes, with the
+  addresses to write in it listed as relocations.
+- Host functions are declared by the host with their machine types. A module calls nothing else
+  outside itself.
+- An instruction holds the source offset it comes from.
+
+## Differences with the C++ compiler
+
+They concern structure, except where the table says otherwise.
+
+| C++ compiler | This module | Reason |
+| --- | --- | --- |
+| Process-wide services and command line | Options and storage passed by the caller | Several compilations in one process |
+| Whitespace and comments can be kept as trivia tokens | Comments stay in the source, between two tokens | One token list serves the compiler and the tools |
+| Lines are recorded while lexing | Lines are indexed by the first location query | A clean compilation never asks |
+| Nodes are C++ classes in an arena | Nodes are fixed-size records that refer to each other by index | Copied, stored and dropped as two arrays, without a visitor per class |
+| A diagnostic is built with typed arguments and spans | A diagnostic is a finished text and one range | A host needs no knowledge of the compiler to show it |
+
+The lexer also differs in its results, where the C++ lexer has a defect:
+
+- The range of a bad escape holds a whole character and stays inside the text. The C++ lexer always
+  marks two bytes, which cuts a character that is not ASCII and passes the end of the file.
+- `EolBefore` holds for every line ending between two tokens. The C++ lexer looks at the last
+  comment or run of whitespace only.
+
+## Embedding
+
+- The caller owns the source, the unit and the results. A result refers to the source by offset, so
+  the source lives at least as long.
+- A unit is reused from one source to the next, and keeps its storage. A host that compiles all day
+  allocates while it warms up.
+- Nothing prints. Nothing reads the environment, the current directory or the target of the process,
+  except as the default value of an option that the caller can set.
+- Errors in the compiled text are diagnostics. The `fail` of Swag is for what the host asked and the
+  machine refused, such as reading a file.
+- A script reaches the host only through the functions that the host declares. This is a boundary of
+  names, not a sandbox: a script that writes through an address can write anywhere. Planned with the
+  engine, with limits on the time and the memory of a script.
+
+## The road to self-hosting
+
+The C++ compiler retires in stages. Each one is a command that passes or fails, and none starts by
+trusting the previous one: the corpus is `bin/`, and the C++ compiler is the oracle.
+
+| Stage | Proof |
+| --- | --- |
+| 1. Tokens | Same tokens as the C++ lexer on every `.swg` of the repository. Reached during development; the comparison is not yet a repository command. |
+| 2. Tree | Same tree as the C++ parser on every source of the repository. Reached during development; the comparison is not yet a repository command. Every parser and lexer error test must also report its identifier at its place. |
+| 3. Formatter | `swc format` written on the tree leaves `bin/` as the C++ formatter leaves it. |
+| 4. Semantic | `bin/unittests/sema` passes, errors included. |
+| 5. Execution | `bin/unittests/jit` passes in the interpreter and in the JIT, compile-time code included. |
+| 6. Native | `bin/unittests/native`, `safety` and `workspace` pass with executables emitted by this module, on Linux and Windows. |
+| 7. Bootstrap | The compiler builds itself (A), A builds B, B builds C, and B and C are identical files. |
+| 8. Parity | Build time, memory and speed of the generated programs are within the agreed bounds of the C++ compiler, on `bench/`. |
+| 9. Switch | The shipped `swc` is this one for a whole release, then `src/` is removed. |
+
+Stage 7 needs a published compiler to start from. `bin/published/` holds one for each host, and keeps
+that role after the C++ sources are gone.
+
+## Validation
+
+```text
+python tools/tool.py std test compiler -bc release
+```
+
+The tests and their organization are described in
+[tests/README.md](../../../bin/std/modules/compiler/tests/README.md). A defect found on a real source
+is reduced to the smallest text that shows it, and added there.

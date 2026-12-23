@@ -1,0 +1,205 @@
+# Compiler Module Backlog
+
+This file owns `std/compiler`, the Swag compiler written in Swag, until it replaces the C++ compiler
+in `src/`. Its design, its contracts and the stages of the replacement are in
+[docs/design/compiler/README.md](../docs/design/compiler/README.md). Defects of the C++ compiler stay
+in the `compiler.*` files.
+
+### std.compiler.001 — Make the comparison with the C++ front end a repository command
+
+- Evidence: the tokens, the trees and the diagnostics of this module were compared with those of the
+  C++ compiler on the 8367 Swag sources of the repository, with throwaway programs and a patched C++
+  parser. Tokens were identical, and so were the trees of the 8344 sources that the C++ compiler
+  parses. Nothing repeats that comparison when either front end changes.
+- Next: add a dump of tokens and nodes to `swc syntax`, then a tool under `tools/compiler/` that
+  prints the first difference in each file.
+- Done when: the command passes on `bin/` on both hosts, and the known differences are listed in it.
+- Related: std.compiler.002
+
+### std.compiler.002 — Match the last parser diagnostics of the C++ compiler
+
+- Evidence: the errors differ in 3 of the 8367 sources, by the length of the marked range only:
+  `lex_err_string_eol`, `parser_err_empty_case` and `parser_err_unexpected_token` on a string of
+  several lines. In 18 other sources of the error suites, this module also parses after a lexical
+  error, where the C++ compiler stops.
+- Next: decide which range is better in each case and align the other compiler, then run the
+  `swc-expected` comments of `bin/unittests/errors/{lexer,parser}` against this module.
+- Done when: each file of these two directories reports its expected identifiers on their lines.
+- Related: std.compiler.001, std.compiler.003
+
+### std.compiler.003 — Report where a syntax error came from
+
+- Evidence: the C++ messages carry what this module drops. `parser_err_expected_token` and its family
+  have a `{because}` part that states what was being parsed, and `lex_err_string_eol` has a note at
+  the opening quote.
+- Next: list the messages whose C++ form holds more facts, and restore the note of
+  `lex_err_string_eol` first.
+- Done when: each syntax error gives at least the facts of its C++ form, and a test compares the
+  templates of `src/diagnostics/diagnosticid.swg` with `src/Support/Report/Msg/`.
+- Related: std.compiler.002
+
+### std.compiler.004 — Measure semantic coverage against the language suite
+
+- Evidence: the module has no semantic pass in this tree. `bin/unittests/sema` holds 295 sources and
+  `bin/unittests/errors` 459, and they define what the pass must accept and refuse.
+- Next: write the tool that runs the pass on each of these sources and prints one line per file:
+  passed, refused with the first unsupported construct, or wrong. Commit no list of exceptions; the
+  output is the measure.
+- Done when: the tool reports every source as passed, with the expected diagnostics of the error
+  sources.
+- Related: std.compiler.005, std.compiler.006, std.compiler.007, std.compiler.008
+
+### std.compiler.005 — Instantiate generic functions and types
+
+- Next: choose the identity of an instance (declaration and canonical arguments), then check the body
+  of a generic function once per instance, with constraints evaluated before the body.
+- Done when: `bin/unittests/sema/generics` passes, two uses with the same arguments share one
+  instance, and an endless instantiation ends with a diagnostic.
+- Evidence: the standard library cannot be compiled without them: `Array`, `HashTable` and `String`
+  formatting are generic.
+- Related: std.compiler.004, std.compiler.008
+
+### std.compiler.006 — Expand macros, mixins and `#code` blocks
+
+- Next: decide how an expanded node names both its definition and its call site, since a tree node
+  holds one token. Then bind `#code` parameters, `#inject` and its `break` and `continue`
+  replacements.
+- Done when: the macro and mixin sources of `bin/unittests/sema` and `bin/unittests/native` pass, and
+  an error inside an expansion shows both places.
+- Related: std.compiler.004, language.design.060, language.design.061
+
+### std.compiler.007 — Lay out interfaces and type information
+
+- Next: write the layout of the interface tables and of the `Swag.TypeInfo` records as the runtime
+  declares them, and emit them as module data with relocations.
+- Done when: `bin/unittests/sema/interfaces` and `bin/unittests/sema/reflection` pass, and the records
+  of a type are byte-identical to those of the C++ compiler, addresses aside.
+- Related: std.compiler.004, compiler.codegen.017, compiler.build.061
+
+### std.compiler.008 — Run code at compile time
+
+- Evidence: `#run`, `#static if`, `#assert` and the setup block of `module.swg` execute code of the
+  program while it is compiled. The module itself uses `#run` for its keyword table.
+- Next: evaluate a constant expression by lowering it to an IR function and running that function in
+  the interpreter, with a limit on steps and on memory.
+- Done when: `bin/unittests/jit` passes with compile-time code run by the interpreter, and an endless
+  `#run` ends with a diagnostic at its call.
+- Related: std.compiler.004, std.compiler.009
+
+### std.compiler.009 — Compile the runtime and link modules
+
+- Evidence: a program needs `bin/runtime`, and a real one imports modules. The module reads one source
+  at a time.
+- Next: compile the sources of `bin/runtime` as part of a program and run a `#main` that prints. Then
+  load `module.swg`, its imports and their published interfaces.
+- Done when: `bin/std/modules/core` compiles from its sources, and `bin/unittests/workspace` passes.
+- Related: std.compiler.008, compiler.build.120, platform.portability.003
+
+### std.compiler.010 — Emit native objects and executables
+
+- Next: write the code, the data and the relocations of an `IrModule` as an ELF object, link it with
+  the system linker and run it. Then add COFF and the internal link of the C++ backend.
+- Done when: `bin/unittests/native` passes from executables and shared libraries emitted on Linux and
+  Windows.
+- Evidence: the IR already separates code, data and relocations, but the only planned consumer of
+  machine code is the JIT.
+- Related: std.compiler.009, std.compiler.011
+
+### std.compiler.011 — Describe programs to a debugger
+
+- Evidence: an IR instruction holds a source offset. Values and slots have no name, so a debugger
+  could show lines and no variables.
+- Next: emit DWARF line tables from the offsets, then add the names and scopes that variables need to
+  the IR.
+- Done when: gdb and the Visual Studio debugger stop on a line of an emitted program and show its
+  locals, and the `DebugInfo_*` expectations have an equivalent in this module.
+- Related: std.compiler.010
+
+### std.compiler.012 — Reach the generated code of the C++ backend
+
+- Evidence: `src/Backend/Micro` holds about 115000 lines of passes and tests of machine-level shapes.
+  The module has no optimizer in this tree.
+- Next: run `bench/codegen-benchmark` on both compilers and take the largest gap first. Port the
+  transformation that closes it, not the pass that contains it.
+- Done when: each program of `bench/codegen-benchmark` runs within 10% of the time of the C++
+  Release build, or the entry of `compiler.optimization.md` that explains the gap is linked here.
+- Related: std.compiler.010
+
+### std.compiler.013 — Compile the sources of a module in parallel
+
+- Evidence: units share nothing, so sources can be lexed and parsed on any thread today. Nothing does
+  it, and symbols, types and instances will be shared.
+- Next: parse the files of a module on a `Core` job pool and measure the scaling, then design the
+  semantic tables so that their content does not depend on the order of the jobs.
+- Done when: the build of `bin/std/modules/core` scales with the workers at least as the C++ compiler
+  does, and builds with 1 and 8 workers give identical files.
+- Related: compiler.build.007, compiler.build.124
+
+### std.compiler.014 — Move the formatter to the new tree
+
+- Evidence: `src/Format` holds about 10700 lines, and is the smallest command that needs only the
+  front end. It is the first real user of the tree.
+- Next: port the formatter with its options, reading the comments between two tokens from the source.
+- Done when: it leaves every source of `bin/` byte-identical to the output of `swc format`, and the
+  test cases of the C++ formatter pass.
+- Related: std.compiler.002, compiler.command.format.002, compiler.command.format.003
+
+### std.compiler.015 — Move the documentation to the new tree
+
+- Next: build the documentation model of a public API from the tree and the semantic pass, apart from
+  the pages printed from it.
+- Done when: `python tools/tool.py docs` run with this module writes the same `bin/help` as the C++
+  compiler.
+- Related: std.compiler.004, compiler.command.doc.010
+
+### std.compiler.016 — Bound the recursion that a source can ask for
+
+- Evidence: `swc syntax` of the C++ compiler crashes on a constant inside 20000 nested parentheses.
+  The parser of this module stops at `ParseOptions.maxNesting` with `parser_err_nesting_too_deep`,
+  and its default fits a 512 KiB stack. A chain such as `a + a + a` is read by a loop but still makes a
+  tree as deep as it is long, which a later pass walks. A declaration with a `#fwd` parameter is
+  parsed twice, so nesting them doubles the work at each level.
+- Next: bound the depth of the passes that walk the tree, and parse a nested `#fwd` declaration a
+  bounded number of times.
+- Done when: sources with a million nested or chained constructs of each kind end with a diagnostic
+  in every layer, on a thread with a 512 KiB stack.
+- Related: std.compiler.004
+
+### std.compiler.017 — Validate the x64 JIT on Windows
+
+- Evidence: the module is developed on Linux. The Windows convention differs in its argument
+  registers, its shadow space, its preserved vector registers, and the unwind tables that a hardware
+  exception needs.
+- Next: run the tests of the module on Windows, then add a host call for each argument class and a
+  fault inside JIT code.
+- Done when: the tests of the module pass on Windows in Release and in `devmode`, and a trap in JIT
+  code returns to the host.
+- Related: std.compiler.010
+
+### std.compiler.018 — Keep a script inside the limits its host gives
+
+- Evidence: a script calls only the functions its host declares, but it can loop forever, fill the
+  stack, or write to any address.
+- Next: add a budget of steps to the interpreter and a cancellation check on the backward jumps of
+  the JIT, both off by default.
+- Done when: a host can stop an endless script and an endless recursion in both executors and use the
+  engine again, and the documentation states that memory is not isolated.
+- Related: std.compiler.008, std.compiler.016
+
+### std.compiler.019 — Build the compiler with itself
+
+- Next: write the command-line program over this module, with the options and the output records of
+  `swc`, then build it with itself three times in a row.
+- Done when: the second and the third generation are identical files on each host, and that check is
+  part of the repository health campaign.
+- Evidence: the module uses only what `core` and the language offer, so it is its own first large
+  program.
+- Related: std.compiler.009, std.compiler.010, std.compiler.013, compiler.build.083
+
+### std.compiler.020 — Ship this compiler and retire the C++ sources
+
+- Next: run every suite, every application and `bench/` with both compilers, and record the build
+  time, the peak memory and the speed of the programs of each.
+- Done when: `bin/published/` holds this compiler for one release without a return to the previous
+  one, and `src/` is removed with its tools and its rules in `.agents/skills/`.
+- Related: std.compiler.012, std.compiler.014, std.compiler.015, std.compiler.017, std.compiler.019

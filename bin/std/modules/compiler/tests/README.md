@@ -1,0 +1,19 @@
+# Compiler tests
+
+The sources under test are short texts, so they are string literals in the test that uses them.
+There are no fixture files.
+
+- `cases/functional/lexer.swg`: names, symbols, positions, flags, reuse of a unit.
+- `cases/functional/lexer.numbers.swg`, `lexer.strings.swg`, `lexer.trivia.swg`: each family of
+  tokens with its messages. Trivia covers comments, byte order marks, invalid bytes and `#global if`.
+- `cases/functional/lexer.robustness.swg`: properties that hold for any bytes. It truncates and
+  damages one sample, always the same way, and compares the tokens with a byte by byte reader of
+  blanks, comments and strings. It also moves tokens across vector boundaries.
+- `cases/functional/parser.swg`: tree shapes, recovery, any cut of a sample, endless nesting.
+- `cases/functional/keywords.swg`: every reserved word and symbol of `TokenKind`.
+- `cases/functional/sourcefile.swg`, `diagnostics.swg`: text ownership, locations, message templates.
+
+`helpers/lexer/helpers.swg` holds the shared checks. `requireDiagnostic` compares the identifier, the
+range and the whole text of a message: a reworded message must be reworded there too.
+
+Add a text that broke the lexer to the file of its family, as the smallest text that shows it.

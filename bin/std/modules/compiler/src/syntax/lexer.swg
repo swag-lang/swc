@@ -181,11 +181,10 @@ private impl Lexer
         let end      = .end
         var at       = .skipByteOrderMark()
         var previous = TokenKind.Invalid
+        var flags    = TokenFlags.Zero
 
         for
         {
-            var flags = TokenFlags.Zero
-
             // Trivia: what remains of it is the flags of the next token.
             var class = CharClasses[at[0]]
             for
@@ -298,6 +297,7 @@ private impl Lexer
                         return
                     }
 
+                    // The byte is no token: what precedes it still precedes the next one.
                     .reportInvalidBytes(at)
                     at += 1
                     continue
@@ -309,6 +309,7 @@ private impl Lexer
 
             previous = kind
             .push(kind, flags, start, at)
+            flags = .Zero
         }
     }
 
@@ -524,7 +525,7 @@ private impl Lexer
                 }
 
                 deref flags |= .Escaped
-                at = .lexEscape(at, .StringLine)
+                at = .lexEscape(at, .StringLine, flags)
 
             case 0:
                 if at >= .end
@@ -584,7 +585,7 @@ private impl Lexer
                 }
                 else
                 {
-                    at = .lexEscape(at, .StringMultiLine)
+                    at = .lexEscape(at, .StringMultiLine, flags)
                 }
 
             case 0:
@@ -629,7 +630,7 @@ private impl Lexer
 
             case '\\':
                 deref flags |= .Escaped
-                at = .lexEscape(at, .Character)
+                at = .lexEscape(at, .Character, flags)
 
             default:
                 let decoded = Utf8.decodeRune(Swag.makeSlice(at, cast(u64, .end - at)))
@@ -662,8 +663,11 @@ private impl Lexer
         return at
     }
 
-    // Steps over the escape sequence whose backslash is at `at`.
-    mtd lexEscape(at: [*] const u8, container: TokenKind)->[*] const u8
+    // Returns the byte length of the character at `at`, which is zero at the end of the text.
+    mtd const characterLength(at: [*] const u8)->u32 => Utf8.decodeRune(Swag.makeSlice(at, cast(u64, .end - at))).eat
+
+    // Steps over the escape sequence whose backslash is at `at`, and never past the text.
+    mtd lexEscape(at: [*] const u8, container: TokenKind, flags: *TokenFlags)->[*] const u8
     {
         let letter = at[1]
         var digits = 0_u32
@@ -681,9 +685,19 @@ private impl Lexer
         case '0', 'a', 'b', '\\', 't', 'n', 'f', 'r', 'v', '\'', '"':
             return at + 2
 
-        default:
-            .reportInvalidEscape(at)
+        case 0:
+            .report(.LexErrInvalidEscape, at, 1)
+            return at + 1
+
+        case '\n', '\r':
+            deref flags |= .EolInside
+            .report(.LexErrInvalidEscape, at, 1)
+
+            // The literal goes on: a line continuation is what was meant.
             return letter == '\r' and at[2] == '\n' ? at + 3 : at + 2
+
+        default:
+            return .lexInvalidEscape(at)
         }
 
         for i in digits where not isHexDigit(at[2 + i])
@@ -695,13 +709,13 @@ private impl Lexer
             else
             {
                 let closing = container == .Character ? '\''_u8 : '"'_u8
-                if at[2] == closing or at[2] == '\n' or at[2] == '\r'
+                if at[2] == closing or at[2] == '\n' or at[2] == '\r' or at[2] == 0
                 {
                     .report(.LexErrEmptyHexEscape, at, 2)
                 }
                 else
                 {
-                    .report(.LexErrInvalidHexDigit, at + 2, 1)
+                    .report(.LexErrInvalidHexDigit, at + 2, .characterLength(at + 2))
                 }
             }
 
@@ -716,26 +730,31 @@ private impl Lexer
         return at + 2 + digits
     }
 
-    mtd reportInvalidEscape(at: [*] const u8)
+    // Reports the escape of a character that has none, and steps over both.
+    mtd lexInvalidEscape(at: [*] const u8)->[*] const u8
     {
+        let length = 1 + .characterLength(at + 1)
+
         // Suggest the lowercase letter when only the case is wrong.
         const Letters = "abtnfrv"
         let lower = at[1] | 0x20
         if at[1] >= 'A' and at[1] <= 'Z' and Slice.contains(cast([..] const u8, Letters), lower)
         {
             let suggestion: [2] u8 = ['\\'_u8, lower]
-            .report(.LexErrInvalidEscape, at, 2, Swag.makeString(suggestion.buffer, 2))
+            .report(.LexErrInvalidEscape, at, length, Swag.makeString(suggestion.buffer, 2))
         }
         else
         {
-            .report(.LexErrInvalidEscape, at, 2)
+            .report(.LexErrInvalidEscape, at, length)
         }
+
+        return at + length
     }
 
     // Steps over digits and their `_` separators, and counts the digits.
     //
-    // A `_` that starts a literal suffix ends the run. A hexadecimal digit can also start the
-    // suffixes `f32` and `f64`, which win.
+    // A `_` that starts a literal suffix ends the run. The suffixes `f32` and `f64` are also
+    // hexadecimal digits: they win as a whole word, so `0x1_F320` stays one number.
     mtd skipDigits(from: [*] const u8, base: NumberBase, separated: *bool, count: *u32)->[*] const u8
     {
         var at        = from
@@ -758,8 +777,10 @@ private impl Lexer
                 return at
             }
 
-            let next        = at[1]
-            let isFloat     = (next | 0x20) == 'f' and ((at[2] == '3' and at[3] == '2') or (at[2] == '6' and at[3] == '4'))
+            let next    = at[1]
+            let isFloat = (next | 0x20) == 'f' and
+                          ((at[2] == '3' and at[3] == '2') or (at[2] == '6' and at[3] == '4')) and
+                          not isIdentifierPart(at[4])
             let startsNamed = next != '_' and (isLetter(next) or next == '#') and not isDigitOf(next, base)
             if next == 0 or isSpace(next) or startsNamed or isFloat
             {
@@ -1031,7 +1052,7 @@ private impl Lexer
         }
         else
         {
-            .report(.LexErrInvalidChar, at, decoded.eat, Format.toString("%{X4}", cast(u32, decoded.c)))
+            .report(.LexErrInvalidChar, at, decoded.eat, Format.toString("%{X04}", cast(u32, decoded.c)))
         }
 
         return decoded.eat
@@ -1108,12 +1129,11 @@ private func skipSpaces(from: [*] const u8, flags: *TokenFlags)->[*] const u8
     }
 }
 
+// Counts the byte edits that turn `left` into the reserved word `right`.
 private func editDistance(left, right: string)->u32
 {
-    var previous, current: Array!{u32}
-    previous.resize(right.count + 1)
-    current.resize(right.count + 1)
-    for i in previous.count
+    var previous, current: [KeywordTable.MaxLength + 1] u32
+    for i in right.count + 1
     {
         previous[i] = cast(u32, i)
     }
@@ -1136,6 +1156,13 @@ private func editDistance(left, right: string)->u32
 // Returns the compiler word nearest to `word`, or an empty string when none is near enough.
 private func findClosestCompilerWord(word: string)->string
 {
+    // Compiler words are short: a loose suggestion is worse than none.
+    const MaxDistance = 3_u32
+    if word.count > KeywordTable.MaxLength + MaxDistance
+    {
+        return ""
+    }
+
     var best         = ""
     var bestDistance = Swag.U32.Max
     for kind in TokenKind where kind.isCompiler() and kind != .SharpIdentifier and not kind.isCompilerUniq()
@@ -1148,9 +1175,8 @@ private func findClosestCompilerWord(word: string)->string
         }
     }
 
-    // Compiler words are short: a loose suggestion is worse than none.
     let length  = Math.max(word.count, best.count)
-    let allowed = length <= 5 ? 1_u32 : length <= 8 ? 2 : 3
+    let allowed = length <= 5 ? 1_u32 : length <= 8 ? 2 : MaxDistance
     return bestDistance <= allowed ? best : ""
 }
 
@@ -1213,7 +1239,7 @@ private impl ConditionReader
 
             if .at[1] == '/'
             {
-                while .at[0] and .at[0] != '\n'
+                while .at[0] and .at[0] != '\n' and .at[0] != '\r'
                 {
                     .at += 1
                 }

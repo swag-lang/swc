@@ -170,3 +170,30 @@ private func errors(text: string)->String
     unit.parse(ref first)
     Swag.require(unit.tree.nodes.count == count and not unit.diagnostics.hasErrors())
 }
+
+// Returns `count` times `unit`.
+private func repeat(unit: string, count: u64)->String
+{
+    var result: String
+    for count
+    {
+        result += unit
+    }
+
+    return result
+}
+
+#test
+{
+    // Endless nesting ends with one error, on any construct a source can nest.
+    let units: [?] string = ["(", "not (", "[", "f(", "a orelse ", "a ? ", "func()=>", "cast(u8, ", "{a: "]
+    for unit in units
+    {
+        Swag.require(errors(Format.toString("var x = %", repeat(unit, 20_000))) == "parser_err_nesting_too_deep")
+    }
+
+    Swag.require(errors(Format.toString("var x: %", repeat("*", 20_000))) == "parser_err_nesting_too_deep")
+    Swag.require(errors(repeat("namespace A { ", 20_000)) == "parser_err_nesting_too_deep")
+    Swag.require(errors(Format.toString("func f() { %", repeat("scope { ", 20_000))) == "parser_err_nesting_too_deep")
+    Swag.require(errors(Format.toString("func f() { %", repeat("if a { } else ", 20_000))) == "parser_err_nesting_too_deep")
+}

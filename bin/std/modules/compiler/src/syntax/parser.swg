@@ -6,7 +6,8 @@ using Core
 // Says how a source must be parsed.
 struct ParseOptions
 {
-    public runtime: bool     // The source is part of the runtime, which declares the intrinsics
+    public runtime:    bool           // The source is part of the runtime, which declares the intrinsics
+    public maxNesting: u32 = 1024     // Nested expressions, types and blocks accepted; bounds the native stack
 }
 
 // Builds the syntax tree of `tokens`, which come from `source`.
@@ -117,6 +118,8 @@ private struct SyntaxParser
     forwardIsMove:  bool     // Form the enclosing function has
     forwardSeen:    bool     // The parameter list being read has a `#fwd` parameter
     forwardTrigger: bool     // The statement being read must be read again
+    nesting:        u32      // Rules under way that a source can nest without bound
+    abandoned:      bool     // The source nests too deep: the rest of it is not read
     forwardDepth:   u32      // Second passes under way, which report nothing
 }
 
@@ -255,7 +258,7 @@ private impl SyntaxParser
     #[Swag.NoInline]
     mtd errorAt(id: DiagnosticId, token: TokenId, start, length: u32, details: Details)
     {
-        .silenced  = token == .lastError or .forwardDepth != 0
+        .silenced  = token == .lastError or .forwardDepth != 0 or .abandoned
         .lastError = token
         if .silenced
         {
@@ -562,6 +565,12 @@ private impl SyntaxParser
 
     mtd parseElement(kind: ListKind)->NodeId
     {
+        if not .enter()
+        {
+            return 0
+        }
+
+        defer .nesting -= 1
         switch kind
         {
         case .TopLevel:         return .parseTopLevelStatement()
@@ -692,7 +701,7 @@ private impl SyntaxParser
         .forwardTrigger = false
         let node = .parseElement(kind)
         .pushNode(node)
-        if .forwardTrigger and node != 0 and .index != start
+        if .forwardTrigger and node != 0 and .index != start and not .abandoned
         {
             let after      = .index
             let afterDepth = .depth
@@ -707,6 +716,26 @@ private impl SyntaxParser
 
         .forwardMove    = move
         .forwardTrigger = trigger
+    }
+
+    // Enters a rule that can contain itself. Every success is paired with a decrement of `nesting`.
+    //
+    // Past the limit, one error replaces whatever the end of the source would report.
+    #[Swag.Inline]
+    mtd enter()->bool
+    {
+        .nesting += 1
+        return .nesting <= .options.maxNesting or .abandon()
+    }
+
+    #[Swag.NoInline]
+    mtd abandon()->bool
+    {
+        .error(.ParserErrNestingTooDeep, .index)
+        .abandoned = true
+        .index     = .last
+        .kind      = .EndOfFile
+        return false
     }
 
     mtd seek(index: u32, depth: Depth)
@@ -775,6 +804,13 @@ private impl SyntaxParser
 
     mtd parseExpression()->NodeId
     {
+        if not .enter()
+        {
+            return 0
+        }
+
+        defer .nesting -= 1
+
         // The conditional forms read their right side recursively, so they bind to the right.
         let left = .parseLogical(0)
         if .kind == .KwdOrElse
@@ -900,6 +936,12 @@ private impl SyntaxParser
 
     mtd parsePrefix()->NodeId
     {
+        if not .enter()
+        {
+            return 0
+        }
+
+        defer .nesting -= 1
         switch .kind
         {
         case .KwdUnwrap:
@@ -2039,6 +2081,12 @@ private impl SyntaxParser
     // Reads a type and its qualifiers. `suffix` says whether the retired `T?` may end it.
     mtd parseSubType(suffix: bool)->NodeId
     {
+        if not .enter()
+        {
+            return 0
+        }
+
+        defer .nesting -= 1
         let start = .index
         if .kind == .KwdMaybe
         {
@@ -3514,6 +3562,12 @@ private impl SyntaxParser
     // Reads a pattern. `bindings` receives the names it declares, when it declares some.
     mtd parsePattern(bindings: maybe *Array!{TokenId})->NodeId
     {
+        if not .enter()
+        {
+            return 0
+        }
+
+        defer .nesting -= 1
         let isNamed = .kind == .SymLeftCurly
         let close   = isNamed ? TokenKind.SymRightCurly : TokenKind.SymRightParen
         let open    = .consume()
@@ -3703,6 +3757,12 @@ private impl SyntaxParser
 
     mtd parseSimpleStatement()->NodeId
     {
+        if not .enter()
+        {
+            return 0
+        }
+
+        defer .nesting -= 1
         switch .kind
         {
         case .Identifier, .KwdMe, .SymDot, .KwdUnwrap, .KwdDeref, .KwdCast, .SymLeftParen:
@@ -3970,6 +4030,12 @@ private impl SyntaxParser
 
     mtd parseIf()->NodeId
     {
+        if not .enter()
+        {
+            return 0
+        }
+
+        defer .nesting -= 1
         let token = .consume()
         var decl, constraint: NodeId
         if .kind == .KwdVar or .kind == .KwdLet or .kind == .KwdConst
@@ -4531,6 +4597,12 @@ private impl SyntaxParser
 
     mtd parseStaticIf(kind: ListKind, token: TokenId)->NodeId
     {
+        if not .enter()
+        {
+            return 0
+        }
+
+        defer .nesting -= 1
         let test = .parseCompilerExpression()
         let yes  = .parseStaticBlock(kind)
         var no: NodeId

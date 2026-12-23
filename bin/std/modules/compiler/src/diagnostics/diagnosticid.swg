@@ -85,6 +85,7 @@ enum DiagnosticId: u16
     ParserErrNamedPatternField
     ParserErrMixedDestructuring
     ParserErrBareScope
+    ParserErrNestingTooDeep
     ParserErrCatchElse
     ParserErrCatchAsOwner
     ParserErrSwagErrRemoved
@@ -152,8 +153,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrInvalidChar,                     "lex_err_invalid_char",                        .Error, "character U+{value} is not allowed in source code; [help] remove this character, or enclose it in a comment or literal"},
     {.LexErrReservedIdentifier,              "lex_err_reserved_identifier",                 .Error, "identifier '{tok}' is reserved; [help] rename it without the '__' prefix, which belongs to compiler and runtime internals"},
     {.ParserErrTerminalBang,                 "parser_err_terminal_bang",                    .Error, "postfix '!' needs a member access, index, or call; [help] write 'unwrap <expression>' to extract a value"},
-    {.ParserErrUnexpectedToken,              "parser_err_unexpected_token",                 .Error, "{tok-fam} '{tok}' does not belong here"},
     {.ParserErrUnexpectedToken,              "parser_err_unexpected_token",                 .Error, "closing {tok-fam} '{tok}' has no matching '{expect-tok}'; [help] remove it, or add that opener before it"},
+    {.ParserErrUnexpectedToken,              "parser_err_unexpected_token",                 .Error, "{tok-fam} '{tok}' does not belong here"},
     {.ParserErrReturnValueBeforeClosing,     "parser_err_return_value_before_closing",      .Error, "'return' needs a value or ';' before '}' on the same line; [help] write 'return;' or put '}' on the next line"},
     {.ParserErrExpectedToken,                "parser_err_expected_token",                   .Error, "expected '{expect-tok}'; found {tok-fam} '{tok}'"},
     {.ParserErrExpectedTokenFam,             "parser_err_expected_token_fam",               .Error, "expected {expect-a-tok-fam}; found {tok-fam} '{tok}'"},
@@ -166,7 +167,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrInvalidType,                  "parser_err_invalid_type",                     .Error, "expected a type here; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrExpectedArrayDim,             "parser_err_expected_array_dim",               .Error, "expected an array dimension or array specifier inside '[]'"},
     {.ParserErrExpectedSepStmt,              "parser_err_expected_sep_stmt",                .Error, "expected ';' to separate statements; [help] insert ';' before the next statement, or move it to a new line"},
-    {.ParserErrEmptyLiteralSuffix,           "parser_err_empty_literal_suffix",             .Error, "empty literal suffix after the quote; [help] remove the quote, or add a suffix such as 's32', 'u64', 'f64', 'bool', or 'rune'"},
+    {.ParserErrEmptyLiteralSuffix,           "parser_err_empty_literal_suffix",             .Error, "empty literal suffix after '_'; [help] remove the '_', or add a suffix such as 's32', 'u64', 'f64', 'bool', or 'rune'"},
     {.ParserErrInvalidLiteralSuffix,         "parser_err_invalid_literal_suffix",           .Error, "literal suffix '{tok}' is not supported; [help] use a scalar numeric type, 'bool', or 'rune'"},
     {.ParserErrCstyleLogicalOp,              "parser_err_cstyle_logical_op",                .Error, "C-style boolean operator '{tok}' is not part of Swag; [help] use '{value}' instead"},
     {.ParserErrCstyleLogicalOp,              "parser_err_cstyle_logical_op",                .Error, "C-style boolean operator '{tok}' is not part of Swag; [help] use 'and', 'or', or 'not' instead"},
@@ -180,7 +181,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrAssignInCondition,            "parser_err_assign_in_condition",              .Error, "'=' assigns a value and cannot end a condition; [help] use '==' to compare"},
     {.ParserErrGenericParamsBeforeName,      "parser_err_generic_params_before_name",       .Error, "generic parameters follow the declared name, not the keyword; [help] write '{value}'"},
     {.ParserErrGenericParamMarker,           "parser_err_generic_param_marker",             .Error, "a generic parameter takes no '{tok}' marker; [help] write '{value}': a bare name declares a type parameter and 'Name: Type' declares a value parameter"},
-    {.ParserErrTypePatternBindingPosition,   "parser_err_type_pattern_binding_position",    .Error, "'as' can only bind the value of 'if value is T' or 'case T', where the test is the whole condition; [help] to leave early instead, write 'let name = try cast(maybe *T, value)' then 'if name == null { return }'"},
+    {.ParserErrTypePatternBindingPosition,   "parser_err_type_pattern_binding_position",    .Error, "'as' can only bind the value of 'if value is T' or 'case T', where the test is the whole condition; [help] to leave early instead, write 'let name = catch cast(maybe *T, value) orelse null' then 'if name == null { return }'"},
     {.ParserErrVarStruct,                    "parser_err_var_struct",                       .Error, "field declarations in structs and unions do not use 'var' before '{next-tok}'; [help] remove 'var' and keep the field name and type"},
     {.ParserErrVarStruct,                    "parser_err_var_struct",                       .Error, "field declarations in structs and unions do not use 'var'; [help] remove 'var' and keep the field name and type"},
     {.ParserErrInterfaceMethodMustUseMtd,    "parser_err_interface_method_must_use_mtd",    .Error, "interface methods use 'mtd', not 'func'; [help] replace 'func' with 'mtd'"},
@@ -218,6 +219,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrTuplePatternComma,            "parser_err_tuple_pattern_comma",              .Error, "one-element tuple pattern needs a trailing comma; [help] write '(binding,)'"},
     {.ParserErrNamedPatternField,            "parser_err_named_pattern_field",              .Error, "named pattern needs a field name; [help] write 'field: _' to ignore a named field"},
     {.ParserErrMixedDestructuring,           "parser_err_mixed_destructuring",              .Error, "positional tuple pattern does not accept a field name; [help] use '{field: binding}' for named destructuring"},
+    {.ParserErrNestingTooDeep,               "parser_err_nesting_too_deep",                 .Error, "source nests too deeply here; [help] split this construct into named parts"},
     {.ParserErrBareScope,                    "parser_err_bare_scope",                       .Error, "a '{' cannot open a scope by itself; [help] write 'scope { ... }' to open a scope"},
     {.ParserErrCatchElse,                    "parser_err_catch_else",                       .Error, "'catch' does not accept 'else'; [help] write 'orelse <value>' for a replacement value, or put a handler block directly after the operand"},
     {.ParserErrCatchAsOwner,                 "parser_err_catch_as_owner",                   .Error, "'as' gives the error a new name and cannot name an existing place; [help] write 'into <owner>' to retain the error in an existing 'Swag.Error' variable"},

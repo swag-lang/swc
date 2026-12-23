@@ -164,7 +164,7 @@
                var editor = Editor{link: ref button}
                var other: Editor
                other.follow(ref editor)
-               Swag.print(other.got, "\\n")
+               Swag.print(editor.got, "\\n")
            }"""
     expectOutput(source, "true\n")
 }

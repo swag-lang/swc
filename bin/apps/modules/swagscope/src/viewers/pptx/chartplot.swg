@@ -956,7 +956,7 @@ impl ChartPlot
 
                     if categoryAxis.labelsAt != "none"
                     {
-                        let text  = ChartPlot.format(xCode, value).toString()
+                        let text  = ChartPlot.format(xCode, value)
                         let wide  = ChartCanvas.textWidth(text, categoryPx) + 8
                         let place = categoryAxis.labelsAt == "low" or atEdge ? plot.bottom : y
                         canvas.text(x - wide * 0.5, place + gap * categoryPx, wide, categoryPx * 1.25, text, categoryPx, categoryInk)
@@ -1050,7 +1050,7 @@ impl ChartPlot
 
                     if valueAxis.labelsAt != "none"
                     {
-                        let text = ChartPlot.format(valueCode, value).toString()
+                        let text = ChartPlot.format(valueCode, value)
                         let wide = ChartCanvas.textWidth(text, valuePx) + 8
                         canvas.text(x - wide * 0.5, valueAtTop ? y - gap * valuePx - valuePx * 1.25 : y + gap * valuePx, wide, valuePx * 1.25, text, valuePx, valueInk)
                     }
@@ -1090,7 +1090,7 @@ impl ChartPlot
             if axis.labelsAt != "none"
             {
                 let left = right ? x + gap * size : x - gap * size - labelWidth - 8
-                let text = ChartPlot.format(format, value).toString()
+                let text = ChartPlot.format(format, value)
                 canvas.text(left, y - size * 0.65, labelWidth + 8, size * 1.3, text, size, ink, right ? 'l'_u8 : 'r'_u8)
             }
         }

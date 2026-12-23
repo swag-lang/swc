@@ -37,7 +37,7 @@ func collectMessage(path: string, collector: *ContentsCollector) fail
     var document: Viewers.Binary.Document
     if not document.open(path)
     {
-        fail Errors.InvalidFormatError{document.image.failureReason.toString()}
+        fail Errors.InvalidFormatError{Errors.mkString(document.image.failureReason.toString())}
     }
 
     for ref attachment, index in document.report.attachments

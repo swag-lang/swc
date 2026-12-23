@@ -255,7 +255,7 @@ impl IWnd for Label
                 }
             }
 
-            drawAccessKeyText(painter, posText, ref .name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
+            drawAccessKeyText(painter, posText, ref .name, sf, me.accessKey, .showsAccessKeys())
         }
     }
 

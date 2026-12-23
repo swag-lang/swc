@@ -57,7 +57,7 @@ private const ContentsFormats: [16] ContentsFormat = [
     {.Fbx,          ".fbx"},
     {.Scene,        ".obj;.stl;.usd;.usda;.usdc"},
     {.ScenePackage, ".usdz;.3mf"},
-    {.Package,      ".docx;.docm;.dotx;.xlsx;.xlsm;.xltx;.pptx;.pptm;.ppsx;.potx;.odt;.ods;.odp;.odg;.epub;.cbz;.cbr;.cb7;.vsdx;.xps;.oxps"}]
+    {.Package,      ".docx;.docm;.dotx;.dotm;.xlsx;.xlsm;.xltx;.xltm;.pptx;.pptm;.ppsx;.potx;.odt;.ods;.odp;.odg;.epub;.cbz;.cbr;.cb7;.vsdx;.xps;.oxps"}]
 
 // Returns what `path` can hold, from its name alone: menus ask before any byte is read.
 func contentsKind(path: string)->ContentsKind

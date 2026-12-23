@@ -352,7 +352,7 @@ private const ProbeCodeExtensions     = [".swg", ".swgs", ".c", ".cpp", ".h", ".
 private const ProbeImageExtensions    = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tga", ".webp", ".qoi", ".ico"]
 private const ProbeMarkdownExtensions = [".md", ".markdown"]
 private const ProbeFontExtensions     = [".ttf", ".otf"]
-private const ProbeOfficeExtensions   = [".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".odg"]
+private const ProbeOfficeExtensions   = [".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm", ".pptx", ".odt", ".ods", ".odp", ".odg"]
 private const ProbeTableExtensions    = [".csv", ".tsv", ".tab"]
 private const ProbeArchiveExtensions  = [".tar", ".7z", ".rar", ".cab", ".iso", ".cpio", ".deb"]
 

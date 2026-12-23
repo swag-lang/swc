@@ -40,6 +40,9 @@ struct JitOptions
     // This receives the faults of the whole process until the program is dropped, and gives back those that do
     // not come from the program. One program at a time has it: it changes nothing for the others.
     public guardsMemory: bool
+
+    // Largest number of threads that compile, or zero for one per processor. The code does not depend on it.
+    public workers: u32 = 1
 }
 
 // Holds a module compiled to machine code, in memory it owns.

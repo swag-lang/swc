@@ -94,7 +94,7 @@ private struct LoadedLibrary
 }
 
 // Commands run on the main thread, whose stack has 8 MB on Linux.
-const EngineOptions = JitOptions{stackSize: 4 * 1024 * 1024, guardsMemory: true}
+func engineOptions(workers: u32)->JitOptions => {stackSize: 4 * 1024 * 1024, guardsMemory: true, workers: workers}
 
 // Runs the functions of a program in the process of the driver.
 //
@@ -145,7 +145,7 @@ impl ProgramRunner
     // Loads a module, whose host functions it chooses, and returns why it cannot.
     //
     // `printed` is the context of the program. It must not move, and is of no use to two programs at once.
-    mtd load(module: *IrModule, engine: Engine, printed: *Printed)->String
+    mtd load(module: *IrModule, engine: Engine, printed: *Printed, workers = 1_u32)->String
     {
         .printed = printed
         printed.releaseMemory()
@@ -172,7 +172,7 @@ impl ProgramRunner
         .isCompiled = engine == .Jit
         if .isCompiled
         {
-            var compiled = catch JitProgram.compile(module, EngineOptions)
+            var compiled = catch JitProgram.compile(module, engineOptions(workers))
             {
                 return "the system does not give the memory of the program"
             }

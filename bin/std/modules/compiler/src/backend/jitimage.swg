@@ -40,10 +40,7 @@ impl JitImage
         }
 
         emitter.begin()
-        for i in module.functions.count
-        {
-            emitter.emit(cast(u32, i))
-        }
+        X64.emitFunctions(ref emitter, options.workers)
 
         emitter.asm.finish()
         var result: #returntype

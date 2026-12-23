@@ -243,7 +243,7 @@ impl Emitter
         let frames = .map.frames.count
         let lines  = .map.lines.count
         .functions[.function] = start
-        .longJumps        = false
+        .longJumps = false
         .farJumps.clear()
         .guessSizes()
         .emitBody()
@@ -311,6 +311,19 @@ impl Emitter
 
         .pool.add(parts)
         return cast(s32, (.pool.count - 4) * 8)
+    }
+
+    // Returns the size of what comes before the body of a function.
+    mtd const leadSize()->u32 => .isNative ? 0 : StubSize
+
+    // Fills the code up to a place where the body of a function starts at a multiple of 16.
+    mtd alignFunction()
+    {
+        .asm.need(64)
+        while (.asm.size() + .leadSize()) & 15
+        {
+            .asm.byte(0xCC)
+        }
     }
 
     // Returns the offset of the entry of `function` that any code can call.
@@ -552,7 +565,7 @@ private impl Emitter
     {
         if .isNative
         {
-            .asm.alignCode()
+            .alignFunction()
             return
         }
 
@@ -563,11 +576,7 @@ private impl Emitter
             discard cursor.next(ref .abi, function.values[i])
         }
 
-        .asm.need(64)
-        while (.asm.size() + StubSize) & 15
-        {
-            .asm.byte(0xCC)
-        }
+        .alignFunction()
 
         // lea rax, [body]; mov r11d, count; jmp Enter
         .asm.byte(0x48)
@@ -1110,20 +1119,38 @@ private impl Emitter
         }
     }
 
+    // Puts the number of a trap site in `target`. The parts of a module count from their own first site.
+    mtd loadSite(target: Reg, site: u32)
+    {
+        .asm.movImm(target, site)
+        if .isPart
+        {
+            .asm.fixups.add(Fixup{.asm.size() - 4, 0, 0, .Site})
+        }
+    }
+
     // Stops the program at trap site `site`, counted from one.
     mtd emitStop(site: u32)
     {
         let from = ref .sites[site - 1]
         if not .isNative and (.module.trapped == NoValue or from.reason == .StackOverflow)
         {
-            .asm.movImm(Rax, site)
+            .loadSite(Rax, site)
             .asm.jumpTo(.Label, cast(u8, Routine.Trap))
             return
         }
 
         .asm.movImm(.abi.intArgs[0], from.code)
         .asm.movImm(.abi.intArgs[1], from.position)
-        .asm.movImm(.abi.intArgs[2], .isNative ? from.function : site)
+        if .isNative
+        {
+            .asm.movImm(.abi.intArgs[2], from.function)
+        }
+        else
+        {
+            .loadSite(.abi.intArgs[2], site)
+        }
+
         if not .isNative
         {
             .asm.jumpTo(.Label, cast(u8, Routine.Raise))
@@ -1247,7 +1274,7 @@ private impl Emitter
     // Returns the place that holds the address of a host function.
     mtd hostMem(index: u32)->Mem
     {
-        return .isNative ? Mem{fix: .Host, target: index} : Mem{fix: .Pool, disp: cast(s32, (FirstHost + index) * 8)}
+        return Mem{fix: .Host, target: index}
     }
 
     // Returns the place of a constant in the pool.

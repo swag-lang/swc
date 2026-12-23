@@ -421,7 +421,7 @@ impl SourceProgram
     {
         let module = ref .lowered.module
         var image: ScriptImage
-        image.code = catch JitImage.make(module, EngineOptions)
+        image.code = catch JitImage.make(module, engineOptions(.options.workers))
         {
             .writer.error("cmd_err_program_not_loaded", "the program is too large")
             return
@@ -512,7 +512,7 @@ impl SourceProgram
         }
 
         var runner: ProgramRunner
-        let reason = runner.load(ref .lowered.module, engine, ref .printed)
+        let reason = runner.load(ref .lowered.module, engine, ref .printed, .options.workers)
         if reason.length
         {
             .writer.error("cmd_err_program_not_loaded", reason)

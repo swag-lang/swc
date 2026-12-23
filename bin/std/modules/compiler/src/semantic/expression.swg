@@ -2789,6 +2789,7 @@ private func isTag(program: *const Program, name: string)->bool
     {
     case "Swag.Endian": return true
     case "Swag.AllocatorSafety", "Swag.AllocatorDiagnostics": return program.isDevmode
+    case "Swag.NoSandboxArgument": return program.hasNoSandbox
     default: return false
     }
 }

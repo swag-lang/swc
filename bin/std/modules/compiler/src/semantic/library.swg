@@ -22,24 +22,24 @@ const LibrarySources = 64_u32
 // Holds the sources of the runtime a program uses. They are only read when something needs them.
 struct Library
 {
-    mathScope:   SymbolId             // Scope of the mathematical functions, once they are read
-    memoryScope: SymbolId             // Scope of what works on ranges of bytes, once it is read
-    vectorScope: SymbolId             // Scope of what works on ranges of vectors, once it is read
-    rangeScope:  SymbolId             // Scope of what runs a `parallel for`, once it is read
-    threadScope: SymbolId             // Scope of what gives a thread its variables, once it is read
-    hasCpu:      bool                 // The declarations about the processor are read
-    hasReversed: bool                 // The declarations of `reversed` are read
-    hasBuild:    bool                 // The declarations of the build configuration are read
-    infoUnit:    u32                  // Source of the records that describe types, or zero before it is read
-    infoType:    TypeId               // Struct `Swag.TypeInfo`, or `Invalid` before it is known
-    processUnit: u32                  // Source of the context and of what a program knows about its process, or zero before it is read
-    contextUnit: u32                  // First source of the rest of the runtime, or zero before it is read
-    spaceName:   NameId               // Name `Swag`, once something asks for its scope
-    names:       HashSet!{string}     // What the rest of the runtime declares, once something asks
-    count:       u32                  // Number of sources read
-    isMerging:   bool                 // The source being read also declares types that are already known
-    files:       [64] SourceFile      // Texts
-    syntaxes:    [64] SyntaxUnit      // Tokens and trees
+    mathScope:   SymbolId            // Scope of the mathematical functions, once they are read
+    memoryScope: SymbolId            // Scope of what works on ranges of bytes, once it is read
+    vectorScope: SymbolId            // Scope of what works on ranges of vectors, once it is read
+    rangeScope:  SymbolId            // Scope of what runs a `parallel for`, once it is read
+    threadScope: SymbolId            // Scope of what gives a thread its variables, once it is read
+    hasCpu:      bool                // The declarations about the processor are read
+    hasReversed: bool                // The declarations of `reversed` are read
+    hasBuild:    bool                // The declarations of the build configuration are read
+    infoUnit:    u32                 // Source of the records that describe types, or zero before it is read
+    infoType:    TypeId              // Struct `Swag.TypeInfo`, or `Invalid` before it is known
+    processUnit: u32                 // Source of the context and of what a program knows about its process, or zero before it is read
+    contextUnit: u32                 // First source of the rest of the runtime, or zero before it is read
+    spaceName:   NameId              // Name `Swag`, once something asks for its scope
+    runtime:     RuntimeFiles        // Those of the rest of the runtime
+    count:       u32                 // Number of other sources read
+    isMerging:   bool                // The source being read also declares types that are already known
+    files:       [64] SourceFile     // Texts
+    syntaxes:    [64] SyntaxUnit     // Tokens and trees
 }
 
 // Adds a source of the compiler to the program, and returns its number.
@@ -51,15 +51,26 @@ func addLibrary(program: *Program, name, text: string, space: SymbolId, isHost =
     let i       = library.count
     library.count    += 1
     library.files[i] = SourceFile.fromText(name, text)
-    library.syntaxes[i].parse(ref library.files[i], {command: program.hasTests ? Swag.CompilerCommand.Test : .Build, os: program.system, allowReserved: true})
+    library.syntaxes[i].parse(ref library.files[i], libraryOptions(program))
+    return addParsed(program, ref library.files[i], ref library.syntaxes[i], space, isHost)
+}
 
+// Returns how to parse the sources of the compiler.
+func libraryOptions(program: *const Program)->LexOptions
+{
+    return {command: program.hasTests ? Swag.CompilerCommand.Test : .Build, os: program.system, allowReserved: true}
+}
+
+// Adds a source of the compiler that is parsed already.
+func addParsed(program: *Program, file: *const SourceFile, syntax: *SyntaxUnit, space: SymbolId, isHost = false)->u32
+{
     // The place of the array was reserved: what reads a source keeps its address.
     Swag.assert(program.units.count < program.units.capacity)
     let last = program.units.back()
     let base = Math.max(last.base, program.units[0].base)
     let from = base == last.base ? last.source.count() : program.units[0].source.count()
     let unit = cast(u32, program.units.count)
-    program.units.add({ref library.files[i], ref library.syntaxes[i], base + cast(u32, from) + 1, isHost, true, true})
+    program.units.add({file, syntax, base + cast(u32, from) + 1, isHost, true, true})
     collectUnit(program, unit, space)
     return unit
 }

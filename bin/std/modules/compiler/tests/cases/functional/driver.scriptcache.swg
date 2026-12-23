@@ -106,3 +106,18 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
     work.add("lib/modules/lib/src/lib.swg", "#global public\nfunc twice(x: s32)->s32 => x\n")
     requireRun(ref work, "a.swgs", "21\nexit 0\n", false)
 }
+
+// A script knows when no argument asks for the sandbox. Its code then leaves out what makes one, so that an argument
+// that asks for it compiles the script again.
+#test
+{
+    var work: DriverWorkspace
+    work.add("a.swgs", "#main { Swag.print(#hastag(\"Swag.NoSandboxArgument\"), \"\\n\") }\n")
+    work.add("compiler", "1")
+    work.options.cacheDirectory = Path.combine(work.directory, "cache/scripts")
+    work.options.compiler       = Path.combine(work.directory, "compiler")
+    requireRun(ref work, "a.swgs one", "true\nexit 0\n", false)
+    requireRun(ref work, "a.swgs", "true\nexit 0\n", true)
+    requireRun(ref work, "a.swgs swag.sandbox=x", "false\nexit 0\n", false)
+    requireRun(ref work, "a.swgs swag.sandbox=y", "false\nexit 0\n", true)
+}

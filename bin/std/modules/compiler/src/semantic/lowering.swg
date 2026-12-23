@@ -25,6 +25,8 @@ struct LoweringOptions
     public needsStart:    bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`
     public modules:       [..] const LoweringModule = []            // Modules of the sources, or nothing for sources without a name
     public testTags:      [..] const String         = []            // Tags of the tests to keep, or of those to leave out after `!`
+    public workers:       u32                       = 1             // Number of threads, or zero for one per processor
+    public hasNoSandbox:  bool                                      // The arguments of the program do not ask to isolate it
     public isDevmode:     bool                                      // The allocator of the program looks for its mistakes
     public configuration: string                    = "devmode"     // Value of `#cfg`
     public skipsValues:   bool                                      // Leave out the analysis of the values, which only finds more mistakes
@@ -327,6 +329,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     program.testTags.add(options.testTags)
     program.isFile        = options.isFile
     program.hasRuntime    = options.isRuntime
+    program.hasNoSandbox  = options.hasNoSandbox
     program.isDevmode     = options.isDevmode
     program.configuration = options.configuration
 
@@ -343,6 +346,12 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     }
 
     program.units[0].base = base
+    if options.workers != 1 and options.modules.count > 1
+    {
+        // The modules that others need are large enough to use the whole runtime.
+        program.library.runtime.start(program)
+    }
+
     Semantic.addModules(ref program, options.modules)
     Semantic.lowerProgram(ref program)
     if not options.skipsValues

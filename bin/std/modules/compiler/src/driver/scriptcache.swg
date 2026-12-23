@@ -73,7 +73,7 @@ impl ScriptCache
 
         let name = Format.toString("%\n%\n%", script, configurationName(options.configuration), options.root)
         .start = Time.DateTime.utcNow()
-        .key   = Format.toString("%\n%\n%\n%", CacheVersion, name, options.compiler, stamp)
+        .key   = Format.toString("%\n%\n%\n%\n%", CacheVersion, name, options.compiler, stamp, options.asksSandbox())
         .path  = Path.combine(options.cacheDirectory, Format.toString("%.jit", Hash.xxHash64(cast([..] const u8, name.toString()))))
     }
 

@@ -301,6 +301,8 @@ impl SourceProgram
             testTags: .options.testTags.toSlice(),
             needsStart: .options.command == .Test,
             modules: .modules.toSlice(),
+            workers: .options.workers,
+            hasNoSandbox: .options.command == .Run and not .options.asksSandbox(),
             isDevmode: .options.configuration != .Release,
             configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,

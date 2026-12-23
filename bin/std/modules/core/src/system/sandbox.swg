@@ -134,7 +134,18 @@ private func pickDefaultRoot()->String
 // 'swc test' and 'swc smoke' hand the root down as a run argument, so isolation is a property
 // of how the process was started rather than something an application opts into. This runs as
 // a module init hook, ahead of every '#init', '#premain' and '#main' in the program.
+//
+// The compiler that runs a program itself knows its arguments. When none of them is for the
+// sandbox, the tag 'Swag.NoSandboxArgument' spares it the code of the hooks.
 #init
+{
+    #static if not #hastag("Swag.NoSandboxArgument")
+    {
+        armSandbox()
+    }
+}
+
+private func armSandbox()
 {
     let request = findRunArgument(SandboxArg)
     if request.found
@@ -207,12 +218,13 @@ private func pickDefaultRoot()->String
 {
     // Closed child owners can still write into the private root until the reaper joins them.
     shutdownProcessesNative()
-    if not g_Sandboxed or not g_DefaultRoot or (Swag.runtimeFlags() & .FromCompiler)
+    #static if not #hastag("Swag.NoSandboxArgument")
     {
-        return
+        if g_Sandboxed and g_DefaultRoot and not (Swag.runtimeFlags() & .FromCompiler)
+        {
+            discard catch Directory.delete(g_SandboxRoot.toString(), recurse: true)
+        }
     }
-
-    discard catch Directory.delete(g_SandboxRoot.toString(), recurse: true)
 }
 
 // Stops a run that asked to be isolated and could not be.

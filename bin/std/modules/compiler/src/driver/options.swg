@@ -91,6 +91,20 @@ struct Options
     }
 }
 
+impl Options
+{
+    // Returns whether an argument of the program can be a request for the sandbox of the library.
+    internal mtd const asksSandbox()->bool
+    {
+        for ref argument in .arguments where Utf8.startsWith(argument.toString(), "swag.sandbox")
+        {
+            return true
+        }
+
+        return false
+    }
+}
+
 private struct OptionSpec
 {
     long:     string

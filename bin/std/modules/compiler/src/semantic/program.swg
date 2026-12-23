@@ -104,6 +104,7 @@ struct Program
     hasTests:        bool                               // `#test` functions are checked and written
     testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
     configuration:   String                             // Value of `#cfg`
+    hasNoSandbox:    bool                               // Its arguments do not ask to isolate it
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
@@ -278,7 +279,7 @@ impl Program
         .library.infoType    = Native.Invalid
         .library.processUnit = 0
         .library.contextUnit = 0
-        .library.names.clear()
+        .library.runtime.clear()
         .library.count = 0
         .literals.clear()
         .literalData.clear()

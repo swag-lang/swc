@@ -168,7 +168,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
         let sound    = expect SoundFile.load(audioGetTestFixturePath(name), preloadData: false)
         let expected = expect audioDecodeSoundPcm16(ref sound)
         let channels = cast(u64, sound.numChannels())
-        let voice    = expect Voice.create(ref sound)
+        let voice    = expect audioCreatePcm16Voice(ref sound)
         defer voice.destroy()
         for step in 40_u64
         {

@@ -11,7 +11,7 @@ struct CodecPcmToPcm16
 }
 
 // G.711 alternates the bits of the A-law code and complements the mu-law code on the wire.
-private const ALawSamples: [256] s16 = #run
+const ALawSamples: [256] s16 = #run
 {
     var result: [256] s16
     for index in result.count
@@ -26,7 +26,7 @@ private const ALawSamples: [256] s16 = #run
     return result
 }
 
-private const MuLawSamples: [256] s16 = #run
+const MuLawSamples: [256] s16 = #run
 {
     var result: [256] s16
     for index in result.count

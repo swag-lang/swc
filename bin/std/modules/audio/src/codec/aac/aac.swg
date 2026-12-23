@@ -2135,16 +2135,58 @@ internal impl AacCodec
         }
     }
 
-    mtd decodeRaw(packet: [..] const u8, destination: [*] s16) fail
+    // Decodes one access unit into `destination`, in the output format of this codec.
+    mtd decodeRaw(packet: [..] const u8, destination: [*] void) fail
     {
         try .parseRaw(packet)
-        if .replications.isEmpty()
+        if .base.writesFloat32()
         {
-            .reconstruct(destination)
+            .reconstructFloat32(cast([*] f32, destination))
+        }
+        else if .replications.isEmpty()
+        {
+            .reconstruct(cast([*] s16, destination))
         }
         else
         {
-            .reconstructReplicated(destination)
+            .reconstructReplicated(cast([*] s16, destination))
+        }
+    }
+
+    // Reconstructs the parsed access unit without cutting its samples to 16 bits.
+    #[Swag.NoInline]
+    mtd reconstructFloat32(destination: [*] f32)
+    {
+        const Step = 1.0_f32 / 32_768
+        if .replications.isEmpty()
+        {
+            .prepareSpectrum()
+        }
+        else
+        {
+            .replicate()
+        }
+
+        let frames = .packetFrames()
+        let stride = cast(u64, .outputChannels)
+        for channel in .outputChannels
+        {
+            let input   = .sourceChannel(channel)
+            var samples = cast([*] const f32, ref .coefficients[input, 0])
+            if .replications.isEmpty()
+            {
+                // The transform reads the full spectrum before storing any time samples.
+                .synthesizeChannel(input, ref .coefficients[input, 0])
+            }
+            else
+            {
+                samples = ref .work[0].samples[input, 0]
+            }
+
+            for frame in frames
+            {
+                destination[frame * stride + cast(u64, channel)] = samples[frame] * Step
+            }
         }
     }
 
@@ -2191,9 +2233,9 @@ internal impl AacCodec
         return .sawHeader
     }
 
-    // Decodes the coded channels, and the bands and channels that HE-AAC adds to them.
+    // Decodes the coded channels into `.work`, with the bands and channels that HE-AAC adds to them.
     #[Swag.NoInline]
-    mtd reconstructReplicated(destination: [*] s16)
+    mtd replicate()
     {
         .prepareSpectrum()
         let work = ref .work[0]
@@ -2212,7 +2254,13 @@ internal impl AacCodec
             let outputs: [2] [*] f32       = [ref work.samples[element.first, 0], ref work.samples[element.first + outputCount - 1, 0]]
             .replications[index].process(inputs[until element.count], outputs[until outputCount], ref work.scratch, .isDownsampled)
         }
+    }
 
+    #[Swag.NoInline]
+    mtd reconstructReplicated(destination: [*] s16)
+    {
+        .replicate()
+        let work   = ref .work[0]
         let frames = .packetFrames()
         if .outputChannels == 2
         {
@@ -2617,21 +2665,20 @@ impl IPacketCodec for AacCodec
 
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
-        let required = .packetFrames() * cast(u64, .outputChannels) * #sizeof(s16)
+        let required = .packetFrames() * cast(u64, .outputChannels) * .base.sampleBytes()
         if destinationSize < required
         {
             fail BadParameterError{"AAC destination buffer is too small"}
         }
 
-        let output = cast([*] s16, destination)
         if .sourceEncoding == .AacLatm
         {
             let unit = try readLatmAccessUnit(packet, ref .config)
-            try .decodeRaw(unit.toSlice(), output)
+            try .decodeRaw(unit.toSlice(), destination)
         }
         else
         {
-            try .decodeRaw(packet, output)
+            try .decodeRaw(packet, destination)
         }
 
         return required
@@ -2645,7 +2692,7 @@ impl IPacketCodec for AacCodec
     initializePsTables()
 }
 
-internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{AacCodec}()
+internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{AacCodec}(canWriteFloat32: true)
 
 // Independently coded pairs must not reuse an unsignaled right-channel book.
 #test

@@ -201,16 +201,15 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 ### std.audio.024 — Finish the lossless DTS-HD sound
 
-- Evidence: XLL decodes with and without a Core, bit-exact where the Core has no vector band (std.audio.001) and
-  no low frequency channel. Two filters are missing from ETSI TS 102 114:
+- Evidence: XLL decodes with and without a Core, with all of its bits in `SoundFile.decodeFloat32`. It is
+  bit-exact where the Core has no vector band (std.audio.001) and no low frequency channel. Two filters are missing from ETSI TS 102 114:
   - Sound above 96 kHz plays the first frequency band at 96 or 88.2 kHz. Clause 8.1 describes the
     filter that joins the bands, but the document does not print its coefficients.
   - The low frequency channel is a difference to what the filter of the encoder makes of the Core, which is
     wider than the ones in clause D.8. The channel is right, and not exact.
 - Decision: whether the two filters can come from another source than the document.
 - Next: add the filters to `src/codec/dts/lossless.swg` and `src/codec/dts/extended.swg`.
-- Done when: a supported XLL stream reconstructs reference PCM with its channel order and bit depth intact at every
-  rate.
+- Done when: a supported XLL stream reconstructs reference PCM exactly at every rate.
 - Related: std.audio.001
 
 ### std.audio.026 — Compare the markers of Core Audio files and write markers
@@ -267,3 +266,18 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Next: obtain a stream of DTS Express with its decoded sound, then implement clause 9 against it.
 - Done when: such a stream decodes within a declared tolerance of its reference.
 - Related: std.audio.024
+
+### std.audio.039 — Carry the Float32 precision past the decoders
+
+- Evidence: `SoundFile.decodeFloat32` gives every codec its full precision, and voices play it. Float32 is the one
+  output beside PCM16 because FAudio and XAudio2 mix in it, it holds every integer of 24 bits, and it keeps the
+  peaks of lossy sound beyond full scale. What still works in 16 bits, or in one thread:
+  - `decodeFloat32` decodes one packet after the other. FLAC, MP3, AAC and AC-3 share the work of
+    `decodePcm16` between threads (`src/file/soundfile.decode.swg`).
+  - Codecs other modules register, IMA and Microsoft ADPCM, and `ISampleSource` give PCM16, which is widened.
+  - `Resampler`, `Flac.Writer`, `Aac.Encoder` and the capture queue take PCM16. `Wav.Writer` stores 24 bits.
+  - Float32 rounds the lowest bits of integer samples of 25 to 32 bits (FLAC, WavPack, PCM).
+- Next: measure a long FLAC file in both outputs, then give the batches of the four codecs a Float32 output.
+- Done when: both outputs of these codecs decode in the same time within 20 percent, and a 24-bit recording can be
+  resampled and written as FLAC without a loss.
+- Related: std.audio.018, std.audio.017

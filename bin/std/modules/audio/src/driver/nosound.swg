@@ -57,12 +57,7 @@ internal impl IBackend for NoSoundBackend
     mtd impl createVoice(voice: *Voice) fail
     {
         voice.handle = Memory.new!{NoSoundVoice}(voice.allocationAllocator)
-        let encoding = voice.file!.encoding
-        switch encoding
-        {
-        case .Pcm8, .Pcm16, .Pcm24, .Pcm32, .Float32: voice.requestedEncoding = encoding
-        default: voice.requestedEncoding = .Pcm16
-        }
+        voice.requestedEncoding = voice.file!.voiceEncoding()
     }
 
     mtd impl destroyVoice(voice: *Voice)

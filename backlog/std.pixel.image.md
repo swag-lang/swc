@@ -504,23 +504,6 @@ ships; history lives in Git, not here.
   JPEG-LS has its own entry or a refusal that names it.
 - Related: std.pixel.image.066
 
-### std.pixel.image.089 — Read the remaining DDS layouts
-
-- Evidence: these files open in Pillow or FFmpeg and not here.
-  - Rows with a declared pitch that the data does not follow ("texture subresource is truncated"):
-    `fate_alpha8`, `fate_rgb1555`, `fate_rgb555` and `fate_rgba` of the FATE suite.
-  - DXGI typeless formats (`bc4_typeless`, `bc5_typeless`) and DX10 headers with an array size of zero
-    (`bc1.dds`, `bc1_typeless.dds`, `bc5_snorm.dds`).
-  - Palettes (`fate_pal`, `palette.dds`), `UYVY` and `YUY2`, one bit per pixel, and the `RXGB` layout of
-    DXT5 normal maps.
-  - `uncompressed_l.dds` opens entirely black: its luminance mask is `0xFF000000` for 8-bit pixels, and
-    Pillow ignores the mask.
-- Next: use the tight row size when the declared pitch exceeds the data, and ignore a luminance mask that
-  lies outside the pixel.
-- Done when: the files of the first two groups and the luminance file match Pillow, and each other layout
-  decodes or is refused by name.
-- Related: std.pixel.image.073
-
 ### std.pixel.image.090 — Open the last refused files of the FATE and Pillow image sets
 
 - Evidence: files that both FFmpeg and Pillow, or one of them, open and Pixel refuses, apart from those

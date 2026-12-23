@@ -138,6 +138,7 @@ struct Program
 
     private
     {
+        tokenNames:  Array!{Array!{NameId}}        // For each source, the name that each token spells once it was asked for, or zero
         lookup:      HashTable!{u64, SymbolId}     // First declaration of a scope and a name
         relocated:   HashTable!{u64, u32}          // Relocation of each patched data offset, plus one
         literals:    NameTable                     // Texts of the string constants
@@ -176,6 +177,7 @@ impl Program
         .postponed.clear()
         .usings.clear()
         .waitingUsings.clear()
+        .tokenNames.clear()
         .lookup.clear()
         .relocated.clear()
         .equalities.clear()
@@ -283,13 +285,30 @@ impl Program
             return 0
         }
 
+        if .tokenNames.count <= unit
+        {
+            .tokenNames.resize(.units.count)
+        }
+
+        let known = ref .tokenNames[unit]
+        if token < known.count and known[token] != 0
+        {
+            return known[token]
+        }
+
         let text = .tokenText(unit, token)
         if text.count != 0 and text[0] == '#' and .tokenKind(unit, token).isCompilerUniq()
         {
             return .names.intern(Format.toString("%:%", text, .expansion))
         }
 
-        return .names.intern(text)
+        if known.isEmpty()
+        {
+            known.resize(.units[unit].syntax.tokens.items.count)
+        }
+
+        known[token] = .names.intern(text)
+        return known[token]
     }
 
     // Returns the name of a type as the source would write it.

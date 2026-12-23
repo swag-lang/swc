@@ -475,12 +475,16 @@ impl NarrowName
 #[Swag.NoInline]
 func narrowName()->NarrowName => {letters: [1, 2, 3, 4]}
 
-// A view that a variable keeps still names its temporary after the statement.
+// The temporary behind the selected view lives until the statement has read it, then drops.
 #test
 {
-    let view: [..] const u8 = narrowName().view() orelse []
-    discard narrowName()
-    Swag.require(view.count == 4 and view[0] == 1 and view[3] == 4)
+    var count = 1_s32
+    var owner: NarrowOwner
+    owner.held.count = ref count
+    let last = (unwrap narrowName().view())[3]
+    Swag.require(last == 4)
+    let source = owner.field().count orelse ref count
+    Swag.require(source == ref count and count == 1)
 }
 
 // Failures, function values, closures and interfaces keep the same contract.

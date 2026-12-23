@@ -94,6 +94,30 @@ func sandboxTestOutsidePath()->String
     Swag.require(not Env.isInsideSandbox(outside.toString()))
 }
 
+// The refusal keeps the path it names: the caller reads it after the guard has returned.
+#test
+{
+    if not Env.isSandboxed()
+    {
+        return
+    }
+
+    let outside = sandboxTestOutsidePath()
+    let wanted  = expect Path.absolute(outside.toString())
+    var named   = false
+    catch Env.guardWrite(outside.toString()) as err
+    {
+        // Reuse whatever the refusal released before reading the path.
+        let filler = Format.toString("%%", wanted, wanted)
+        if err is SandboxError as refusal
+        {
+            named = (refusal.path orelse "") == wanted.toString() and filler != wanted
+        }
+    }
+
+    Swag.require(named)
+}
+
 // The corpus is the one place outside the sandbox a run may write. 'swc test' grants the module
 // it is testing, so the sources this file lives in accept a write while the machine still does not.
 #test

@@ -344,17 +344,6 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   needs a missing tool is refused by `SoundFile.load` with the name of the tool.
 - Related: std.audio.023
 
-### std.audio.032 — Play every link of a chained Ogg file
-
-- Evidence: `ogg-vorbis/chained-meta.ogg`, `ogg-opus/chained-meta.ogg` and `ogg-flac/chained-meta.ogg` of the
-  FATE suite hold two logical streams in sequence. `SoundFile` plays the first and reports its length
-  as the whole file, without an error: 1,323 samples for 2,518, 4,800 for 9,600 and 8,820 for 17,640.
-  Recorded internet radio is stored this way.
-- Next: continue the index over the pages that follow the last page of a stream, starting with links
-  of the same codec, rate and channel count. Expose the tags of each link.
-- Done when: the three files give FFmpeg's sample counts, seeks work in both links, and a link that
-  changes rate or channel count is reported to the caller.
-
 ### std.audio.034 — Choose which remaining audio formats to read
 
 - Evidence: `SoundFile` refuses these formats of the FATE suite by their extension: WavPack, Monkey's Audio,

@@ -52,198 +52,44 @@ impl IWnd for PushButton
 
     mtd impl onPaint(evt: *PaintEvent)
     {
-        let bc      = evt.paintContext
-        let theme   = .theme()
-        let metrics = .themeMetrics()
-        let colors  = .themeColors()
-        let rects   = .themeRects()
-
-        var subRectBk:     maybe *ThemeImageRect
-        var subRectBorder: maybe *ThemeImageRect
-        var colorBk:       Color
-        var colorBorder:   Color
-        var colorText:     Color
+        let bc         = evt.paintContext
+        let theme      = .theme()
+        let rects      = .themeRects()
+        let clientRect = .clientRect()
 
         // The emphasis is decided here rather than stored, because it follows the keyboard.
         let form = .paintedForm()
-        if form == .Default
-        {
-            switch
-            {
-            case bc.isDisabled:
-                colorBk       = colors.btnPushDefault_DisabledBk
-                colorBorder   = colors.btnPushDefault_DisabledBorder
-                colorText     = colors.btnPushDefault_DisabledText
-                subRectBk     = ref rects.btnPush_Disabled
-                subRectBorder = ref rects.btnPush_DisabledBorder
+        let ink  = .stateInk(form, bc.isDisabled)
+        .aniBk.apply(me, ink.ground)
+        .aniBorder.apply(me, ink.border)
+        .aniText.apply(me, ink.content)
 
-            case .isPressed:
-                colorBk       = colors.btnPushDefault_PressedBk
-                colorBorder   = colors.btnPushDefault_PressedBorder
-                colorText     = colors.btnPushDefault_PressedText
-                subRectBk     = ref rects.btnPush_Pressed
-                subRectBorder = ref rects.btnPush_PressedBorder
-
-            case .isHot:
-                colorBk       = colors.btnPushDefault_HotBk
-                colorBorder   = colors.btnPushDefault_HotBorder
-                colorText     = colors.btnPushDefault_HotText
-                subRectBk     = ref rects.btnPush_Hot
-                subRectBorder = ref rects.btnPush_HotBorder
-
-            default:
-                colorBk       = colors.btnPushDefault_Bk
-                colorBorder   = colors.btnPushDefault_Border
-                colorText     = colors.btnPushDefault_Text
-                subRectBk     = ref rects.btnPush_Normal
-                subRectBorder = ref rects.btnPush_NormalBorder
-            }
-        }
-        else if form == .Flat
-        {
-            switch
-            {
-            case bc.isDisabled:
-                colorBk       = colors.btnPushFlat_DisabledBk
-                colorBorder   = colors.btnPushFlat_DisabledBorder
-                colorText     = colors.btnPushFlat_DisabledText
-                subRectBk     = ref rects.btnPush_Disabled
-                subRectBorder = ref rects.btnPush_DisabledBorder
-
-            case .isPressed:
-                colorBk       = colors.btnPushFlat_PressedBk
-                colorBorder   = colors.btnPushFlat_PressedBorder
-                colorText     = colors.btnPushFlat_PressedText
-                subRectBk     = ref rects.btnPush_Pressed
-                subRectBorder = ref rects.btnPush_PressedBorder
-
-            case .isHot:
-                colorBk       = colors.btnPushFlat_HotBk
-                colorBorder   = colors.btnPushFlat_HotBorder
-                colorText     = colors.btnPushFlat_HotText
-                subRectBk     = ref rects.btnPush_Hot
-                subRectBorder = ref rects.btnPush_HotBorder
-
-            default:
-                colorBk       = colors.btnPushFlat_Bk
-                colorBorder   = colors.btnPushFlat_Border
-                colorText     = colors.btnPushFlat_Text
-                subRectBk     = ref rects.btnPush_Normal
-                subRectBorder = ref rects.btnPush_NormalBorder
-            }
-        }
-        else
-        {
-            // The plain button and the two filled ones draw the same shape from three sets of
-            // colors, and the set never changes while the button is painted. Choosing it once
-            // keeps the states below reading as states rather than as a form test repeated in
-            // each of them — which is what a second filled form would otherwise have doubled.
-            //
-            // A filled action keeps its own color through every state. Handed the neutral hover
-            // of a plain button, it dropped the tone that made it the action of the surface
-            // exactly as the reader reached it.
-            var rest, hot, pressed: {bk, border, text: Color}
-            switch form
-            {
-            case .Strong: rest = {bk: colors.btnPush_StrongBk, border: colors.btnPush_StrongBorder, text: colors.btnPush_StrongText}
-                hot     = {bk: colors.btnPush_StrongHotBk, border: colors.btnPush_StrongHotBorder, text: colors.btnPush_StrongHotText}
-                pressed = {bk: colors.btnPush_StrongPressedBk, border: colors.btnPush_StrongPressedBorder, text: colors.btnPush_StrongPressedText}
-
-            case .Alternate: rest = {bk: colors.btnPush_AlternateBk, border: colors.btnPush_AlternateBorder, text: colors.btnPush_AlternateText}
-                hot     = {bk: colors.btnPush_AlternateHotBk, border: colors.btnPush_AlternateHotBorder, text: colors.btnPush_AlternateHotText}
-                pressed = {bk: colors.btnPush_AlternatePressedBk, border: colors.btnPush_AlternatePressedBorder, text: colors.btnPush_AlternatePressedText}
-
-            case .Destructive: rest = {bk: colors.btnPush_Bk, border: colors.btnPush_Border, text: colors.btnPush_DestructiveText}
-                hot     = {bk: colors.btnPush_HotBk, border: colors.btnPush_HotBorder, text: colors.btnPush_DestructiveHotText}
-                pressed = {bk: colors.btnPush_PressedBk, border: colors.btnPush_PressedBorder, text: colors.btnPush_DestructiveHotText}
-
-            default: rest = {bk: colors.btnPush_Bk, border: colors.btnPush_Border, text: colors.btnPush_Text}
-                hot     = {bk: colors.btnPush_HotBk, border: colors.btnPush_HotBorder, text: colors.btnPush_HotText}
-                pressed = {bk: colors.btnPush_PressedBk, border: colors.btnPush_PressedBorder, text: colors.btnPush_PressedText}
-            }
-
-            switch
-            {
-            case bc.isDisabled:
-                colorBk       = colors.btnPush_DisabledBk
-                colorBorder   = colors.btnPush_DisabledBorder
-                colorText     = colors.btnPush_DisabledText
-                subRectBk     = ref rects.btnPush_Disabled
-                subRectBorder = ref rects.btnPush_DisabledBorder
-
-            case .isPressed:
-                colorBk       = pressed.bk
-                colorBorder   = pressed.border
-                colorText     = pressed.text
-                subRectBk     = ref rects.btnPush_Pressed
-                subRectBorder = ref rects.btnPush_PressedBorder
-
-            case .isHot:
-                colorBk       = hot.bk
-                colorBorder   = hot.border
-                colorText     = hot.text
-                subRectBk     = ref rects.btnPush_Hot
-                subRectBorder = ref rects.btnPush_HotBorder
-
-            default:
-                colorBk       = rest.bk
-                colorBorder   = rest.border
-                colorText     = rest.text
-                subRectBk     = ref rects.btnPush_Normal
-                subRectBorder = ref rects.btnPush_NormalBorder
-            }
-        }
-
-        // Background
-        let clientRect = .clientRect()
-        .aniBk.apply(me, colorBk)
-        theme.drawSubRect(bc.painter, clientRect, subRectBk, .aniBk.cur())
+        let ground = .forState!{*const ThemeImageRect}(bc.isDisabled,
+                                                       rest: ref rects.btnPush_Normal,
+                                                       hot: ref rects.btnPush_Hot,
+                                                       pressed: ref rects.btnPush_Pressed,
+                                                       unavailable: ref rects.btnPush_Disabled)
+        let border = .forState!{*const ThemeImageRect}(bc.isDisabled,
+                                                       rest: ref rects.btnPush_NormalBorder,
+                                                       hot: ref rects.btnPush_HotBorder,
+                                                       pressed: ref rects.btnPush_PressedBorder,
+                                                       unavailable: ref rects.btnPush_DisabledBorder)
+        theme.drawSubRect(bc.painter, clientRect, ground, .aniBk.cur())
+        theme.drawSubRect(bc.painter, clientRect, border, .aniBorder.cur())
 
         // The ring is drawn last, around a button whose shape was only just decided, and follows
         // the corner of the tile it was drawn from.
-        .focusRingRadius = subRectBk!.radius
-
-        // Border
-        .aniBorder.apply(me, colorBorder)
-        theme.drawSubRect(bc.painter, clientRect, subRectBorder, .aniBorder.cur())
-
-        // Content
-        var format: RichStringFormat
-        if .critical and not bc.isDisabled
-        {
-            colorText = colors.critical
-        }
-
-        .aniText.apply(me, colorText)
-        theme.setTextColors(ref format, .aniText.cur())
-        format.horzAlignment = .Center
-        format.vertAlignment = .Center
-        format.flags         = .Clip
-        format.font          = .font()
+        .focusRingRadius = ground.radius
 
         // The bold weight is what makes a filled button the primary action of the surface,
         // whether the surface or the keyboard made it so: a dialog's default answer is its primary
         // action too. A button that cannot be pressed is the primary action of nothing, and kept
         // bold it read as a lighter grey than the plain button beside it, in the same disabled state.
-        if (form == .Strong or form == .Default) and not bc.isDisabled
-        {
-            format.fontStyle = .Bold
-        }
+        let primary = (form == .Strong or form == .Default) and not bc.isDisabled
 
-        var labelPos = clientRect
-        labelPos.inflate(-metrics.btnPush_Padding)
-        var icon = .icon
-        if .iconWidth
-        {
-            icon.sizeX = .iconWidth
-        }
-
-        if .iconHeight
-        {
-            icon.sizeY = .iconHeight
-        }
-
-        Theme.drawIconText(bc.painter, labelPos, icon, ref .name, format, metrics.iconText_Margin, accessKey: me.accessKey, showAccessKey: .surface?.accessKeysVisible orelse false)
+        var label = clientRect
+        label.inflate(-.themeMetrics().btnPush_Padding)
+        .paintCaption(bc.painter, label, .displayedIcon(), .aniText.cur(), .Center, bold: primary)
     }
 
     mtd impl onMouseEvent(evt: *MouseEvent)
@@ -257,22 +103,12 @@ impl IWnd for PushButton
     // Space or Enter activates the focused button.
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
-        evt.accepted = false
-        if evt.kind != .Pressed or
-           evt.modifiers != .None or
-           (evt.key == .Space and not .hasVisibleFocus())
+        evt.accepted = .isActivationKey(evt)
+        if evt.accepted
         {
-            return
+            .sigPressed.call(cast(*Button, me))
+            .postCommandEvent(.id)
         }
-
-        if evt.key != .Space and evt.key != .Return
-        {
-            return
-        }
-
-        .sigPressed.call(cast(*Button, me))
-        .postCommandEvent(.id)
-        evt.accepted = true
     }
 
     // Reports the room the caption, the optional icon, and the button padding need.
@@ -283,6 +119,62 @@ impl IWnd for PushButton
     {
         let metrics = .themeMetrics()
         return Math.Point{Math.max(.labelWidth(), metrics.btnPush_Width), metrics.btnPush_Height}
+    }
+}
+
+private impl PushButton
+{
+    // A filled action keeps its own color through every state. Handed the neutral hover of a plain
+    // button, it dropped the tone that made it the action of the surface exactly as the reader
+    // reached it.
+    mtd stateInk(form: PushButtonForm, disabled: bool)->ButtonInk
+    {
+        let colors      = .themeColors()
+        let unavailable = ButtonInk{colors.btnPush_DisabledBk, colors.btnPush_DisabledBorder, colors.btnPush_DisabledText}
+        var result: #returntype
+        switch #complete form
+        {
+        case .Default: result = .forState!{ButtonInk}(disabled,
+                                                      rest: {colors.btnPushDefault_Bk, colors.btnPushDefault_Border, colors.btnPushDefault_Text},
+                                                      hot: {colors.btnPushDefault_HotBk, colors.btnPushDefault_HotBorder, colors.btnPushDefault_HotText},
+                                                      pressed: {colors.btnPushDefault_PressedBk, colors.btnPushDefault_PressedBorder, colors.btnPushDefault_PressedText},
+                                                      unavailable: {colors.btnPushDefault_DisabledBk, colors.btnPushDefault_DisabledBorder, colors.btnPushDefault_DisabledText})
+
+        case .Flat: result = .forState!{ButtonInk}(disabled,
+                                                   rest: {colors.btnPushFlat_Bk, colors.btnPushFlat_Border, colors.btnPushFlat_Text},
+                                                   hot: {colors.btnPushFlat_HotBk, colors.btnPushFlat_HotBorder, colors.btnPushFlat_HotText},
+                                                   pressed: {colors.btnPushFlat_PressedBk, colors.btnPushFlat_PressedBorder, colors.btnPushFlat_PressedText},
+                                                   unavailable: {colors.btnPushFlat_DisabledBk, colors.btnPushFlat_DisabledBorder, colors.btnPushFlat_DisabledText})
+
+        case .Strong: result = .forState!{ButtonInk}(disabled,
+                                                     rest: {colors.btnPush_StrongBk, colors.btnPush_StrongBorder, colors.btnPush_StrongText},
+                                                     hot: {colors.btnPush_StrongHotBk, colors.btnPush_StrongHotBorder, colors.btnPush_StrongHotText},
+                                                     pressed: {colors.btnPush_StrongPressedBk, colors.btnPush_StrongPressedBorder, colors.btnPush_StrongPressedText},
+                                                     unavailable: unavailable)
+
+        case .Alternate: result = .forState!{ButtonInk}(disabled,
+                                                        rest: {colors.btnPush_AlternateBk, colors.btnPush_AlternateBorder, colors.btnPush_AlternateText},
+                                                        hot: {colors.btnPush_AlternateHotBk, colors.btnPush_AlternateHotBorder, colors.btnPush_AlternateHotText},
+                                                        pressed: {colors.btnPush_AlternatePressedBk, colors.btnPush_AlternatePressedBorder, colors.btnPush_AlternatePressedText},
+                                                        unavailable: unavailable)
+
+        case .Normal, .Destructive: result = .forState!{ButtonInk}(disabled,
+                                                                   rest: {colors.btnPush_Bk, colors.btnPush_Border, colors.btnPush_Text},
+                                                                   hot: {colors.btnPush_HotBk, colors.btnPush_HotBorder, colors.btnPush_HotText},
+                                                                   pressed: {colors.btnPush_PressedBk, colors.btnPush_PressedBorder, colors.btnPush_PressedText},
+                                                                   unavailable: unavailable)
+            if form == .Destructive and not disabled
+            {
+                result.content = .isHot or .isPressed ? colors.btnPush_DestructiveHotText : colors.btnPush_DestructiveText
+            }
+        }
+
+        if .critical and not disabled
+        {
+            result.content = colors.critical
+        }
+
+        return result
     }
 }
 

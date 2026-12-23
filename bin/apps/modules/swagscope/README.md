@@ -528,7 +528,8 @@ are also available.
   Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, Opus, WavPack, Monkey's Audio,
   Matroska sound (`.mka`), and MPEG-4 sound (`.m4a`, `.m4b`) files. A Matroska or WebM file with a decodable sound track and
   an unsupported picture track opens in Sound, which names the unavailable picture codec and
-  offers the playable audio tracks. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and
+  offers the playable audio tracks. A loop can be set, the markers and the loops that WAV, AIFF and
+  CAF files hold stand on the waveform and can be played, and ID3, FLAC, Vorbis and Opus tags and
   artwork are shown. Its transport provides the same
   basic time, seek, mute, volume, and keyboard controls as video, and names the recording by the title,
   artist, album, and year of its ID3 or Vorbis tags. Playback does not retain the

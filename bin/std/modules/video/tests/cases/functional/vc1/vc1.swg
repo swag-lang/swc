@@ -75,9 +75,9 @@ func damage(damaged: *Array!{u8}, bytes: [..] const u8, random: *Random.Generato
 
     // The first one is in the setup of the track.
     Swag.require(starts.count == 4)
-    for index in starts[2] + 40 until starts[2] + 60
+    for index in starts[2] + 40 until starts[2] + 52
     {
-        bytes[index] = 0xFF
+        bytes[index] = 0
     }
 
     var reader = expect Reader.openMemory(Name, bytes.toSlice())

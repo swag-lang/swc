@@ -113,10 +113,15 @@ private func bakeOpacity(color, opacity: Pixel.Image, sampler: Sampler, material
     return bakeTexels!{u8}(color, opacity, sampler, width, height, .RGBA8, Swag.U8.Max)
 }
 
+private func straightTexels(image: Pixel.Image, format: Pixel.PixelFormat)->Pixel.Image
+{
+    return image.pixelFormat.hasAlpha() ? image.convertedAlphaTo(.Straight).convertedTo(format) : image.convertedTo(format)
+}
+
 private func bakeTexels!{T}(color, opacity: Pixel.Image, sampler: Sampler, width, height: s32, format: Pixel.PixelFormat, one: f32)->Pixel.Image
 {
-    let base                          = color.convertedAlphaTo(.Straight).convertedTo(format)
-    let mask                          = opacity.convertedAlphaTo(.Straight).convertedTo(format)
+    let base                          = straightTexels(color, format)
+    let mask                          = straightTexels(opacity, format)
     var result:  #returntype          = Pixel.Image.create(width, height, format)
     let columns: [2] Array!{TexelMix} = [mixesOf(base.width, width, sampler.wrapS), mixesOf(mask.width, width, sampler.wrapS)]
     let rows:    [2] Array!{TexelMix} = [mixesOf(base.height, height, sampler.wrapT), mixesOf(mask.height, height, sampler.wrapT)]

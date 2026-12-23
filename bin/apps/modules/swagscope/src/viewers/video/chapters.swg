@@ -198,7 +198,6 @@ private struct ChapterOptions
     #[CommandLine.ArgParams(help: "Number of the chapter, from 1.")]
     chapter: u64
 }
-
 private struct EditionOptions
 {
     #[CommandLine.ArgParams(help: "Number of the edition, from 1.")]

@@ -242,9 +242,10 @@ def tagged_modules(bin_root, *, windows, files=()):
 
 def default_integration_tags(windows):
     host = 'windows' if windows else 'linux'
-    # Prism draws only through Vulkan; its tests need the validation layer, which Windows hosts
-    # have only with the Vulkan SDK, so they are a default integration on Linux, under lavapipe.
-    vulkan = () if windows else ('integration.renderer.vulkan',)
+    # Prism draws only through Vulkan; its tests need the validation layer. Linux hosts run them
+    # under lavapipe, Windows hosts when the Vulkan SDK, which holds the layer, is installed: a GPU
+    # with several queues shows defects that lavapipe hides.
+    vulkan = ('integration.renderer.vulkan',) if not windows or os.environ.get('VULKAN_SDK') else ()
     return ('integration.renderer.opengl', *vulkan, f'integration.host.{host}',
             'integration.application.journey', 'integration.desktop.input')
 

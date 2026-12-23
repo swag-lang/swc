@@ -546,7 +546,7 @@ python tools/tool.py tests integrations -bc release
 | `functional` (default) | Compiler suites and workspace tests, including `stress` cases. Goldens and opt-in integrations have dedicated passes. |
 | `goldens` | Every `golden` case, with exact CPU references in Release. |
 | `smoke` | Bounded startup of the examples and applications, plus the example scripts on Windows. |
-| `integrations` | OpenGL, native host tests, application journeys and desktop input. |
+| `integrations` | OpenGL, Vulkan (on Windows with the Vulkan SDK), native host tests, application journeys and desktop input. |
 
 On Linux, use `python3 tools/tool.py tests` with the same pass and options. `--keep-going` continues
 independent stages after a failure. The tagged passes `goldens` and `integrations` always

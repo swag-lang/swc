@@ -15,6 +15,13 @@ func onDebugMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEXT,
                     data: maybe *const VkDebugUtilsMessengerCallbackDataEXT,
                     _: maybe *void)->VkBool32
 {
+    // The loader reports the stale layers of other programs through the messenger too.
+    let id = data ? data.pMessageIdName : null
+    if id and cast(string, cast(const cstring, id)) == "Loader Message"
+    {
+        return VK_FALSE
+    }
+
     if severity & .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
     {
         discard Swag.atomicAdd(ref g_ValidationErrors, 1)

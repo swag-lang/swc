@@ -3,16 +3,21 @@
 using Core, Gui, Pixel
 using Viewers.Model
 
-// Waits for the image of the last change to the camera or the scene of `view`.
+// Waits for the image of the last change to the camera or the scene of `view`, drawn with its own
+// materials: a frame shown while their pipelines still compile holds the background alone.
 func showCurrentCamera(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *ModelView)->Image
 {
-    for 2000 where view.collectedCamera != view.cameraRevision
+    var settled = 0_u32
+    for 6000 where settled < 20
     {
         Threading.Thread.sleep(10_ms)
         host.runFrames(1)
+        let cooks = view.view!.cookStats()
+        let busy  = view.collectedCamera != view.cameraRevision or cooks.shaders.cooking or cooks.pipelines.cooking
+        settled = busy ? 0 : settled + 1
     }
 
-    Swag.require(view.collectedCamera == view.cameraRevision)
+    Swag.require(settled == 20, "the model view is still preparing its scene")
     return host.render(window)
 }
 

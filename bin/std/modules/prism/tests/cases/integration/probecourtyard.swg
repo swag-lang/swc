@@ -290,6 +290,13 @@ using Core, Core.Math
 
     let settled = expect gpu.readTarget(target)
 
+    // A settled image still moves a little: the same wait without any change gives the noise.
+    for 49
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let later = expect gpu.readTarget(target)
     renderer.settings.tracedReflections.enabled = false
     for 49
     {
@@ -302,6 +309,7 @@ using Core, Core.Math
     // shadows of the columns. It gets its broad reflections from the probes.
     var dark     = 0_u32
     var traceGap = 0_s32
+    var noise    = 0_s32
     for y in 185 until 225
     {
         for x in 124 until 208
@@ -309,6 +317,7 @@ using Core, Core.Math
             let before = cast(s32, moving.pixelColor(x, y).r)
             let after  = cast(s32, settled.pixelColor(x, y).r)
             traceGap += Math.abs(after - cast(s32, cached.pixelColor(x, y).r))
+            noise += Math.abs(after - cast(s32, later.pixelColor(x, y).r))
             if after - before > 4
             {
                 dark += 1
@@ -318,5 +327,7 @@ using Core, Core.Math
 
     Swag.check(dark < 34, Format.toString("Courtyard rough floor: % of 3360 pixels darkened by more than four levels", dark))
     let traceDifference = cast(f32, traceGap) / 3360
-    Swag.check(traceDifference < 0.3, Format.toString("Courtyard rough floor: mean difference of % levels with traced reflections off", traceDifference))
+    let noiseLevel      = cast(f32, noise) / 3360
+    Swag.check(traceDifference < noiseLevel + 0.3,
+               Format.toString("Courtyard rough floor: mean difference of % levels with traced reflections off, % without a change", traceDifference, noiseLevel))
 }

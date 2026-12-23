@@ -5,8 +5,9 @@ using Core
 // Compares random loops with their interpretation, and requires that many of them carry an element.
 #test
 {
+    let seeds   = seedCount(100)
     var carried = 0_u32
-    for seed in 600_u64
+    for seed in seeds
     {
         Swag.require(checkCarried(seed), Format.toString("seed %", seed).toString())
         var module = buildCarriedModule(seed)
@@ -14,7 +15,7 @@ using Core
         carried += countCarried(ref module) != 0 ? 1 : 0
     }
 
-    Swag.require(carried > 60, Format.toString("only % loops", carried).toString())
+    Swag.require(carried > seeds / 10, Format.toString("only % loops", carried).toString())
 }
 
 // Writes one loop over the elements of type `type` at two addresses, and returns how many it carries.

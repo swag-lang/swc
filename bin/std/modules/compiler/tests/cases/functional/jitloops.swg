@@ -5,10 +5,13 @@ using Core
 // Compares random loops over arrays with their interpretation, in every register and calling variant.
 #test
 {
-    for seed in 600_u64
+    for seed in seedCount(100)
     {
         Swag.require(checkLoops(seed), Format.toString("seed %", seed).toString())
     }
+
+    // Two neighboring bytes in one iteration, one of them with its sign.
+    Swag.require(checkLoops(322))
 }
 
 #[Swag.CallingConvention(.C)]

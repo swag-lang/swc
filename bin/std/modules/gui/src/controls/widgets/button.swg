@@ -1,6 +1,6 @@
 #global public
 
-using Core
+using Core, Pixel
 
 // Provides shared pointer state, command-state integration, icons, and activation signals for buttons.
 struct Button
@@ -27,6 +27,14 @@ struct Button
     isPressing: bool     // Whether the press gesture started on this button.
     isHot:      bool     // Whether the mouse is over the button.
     isIn:       bool     // Whether the mouse is inside the button rectangle.
+}
+
+// The colors of a button drawn as a ground, a border, and a content.
+internal struct ButtonInk
+{
+    ground:  Color
+    border:  Color
+    content: Color     // Label, or knob of a toggle.
 }
 
 impl IWnd for Button
@@ -131,6 +139,62 @@ impl Button
         .invalidateLayout()
     }
 
+    // Returns the icon at the size the button draws it.
+    internal mtd const displayedIcon()->Icon
+    {
+        var result: #returntype = .icon
+        if .iconWidth
+        {
+            result.sizeX = .iconWidth
+        }
+
+        if .iconHeight
+        {
+            result.sizeY = .iconHeight
+        }
+
+        return result
+    }
+
+    // Returns the value that belongs to the interaction state: a disabled button shows no other, and
+    // a press outranks the pointer standing on the button.
+    internal mtd const forState!{T}(disabled: bool, rest, hot, pressed, unavailable: T)->T
+    {
+        switch
+        {
+        case disabled:   return unavailable
+        case .isPressed: return pressed
+        case .isHot:     return hot
+        default:         return rest
+        }
+    }
+
+    // Reports whether `evt` activates the focused button: Enter, or Space while the keyboard shows
+    // that it stands here.
+    internal mtd isActivationKey(evt: *KeyEvent)->bool
+    {
+        return evt.kind == .Pressed and
+               evt.modifiers == .None and
+               (evt.key == .Return or (evt.key == .Space and .hasVisibleFocus()))
+    }
+
+    // Draws `icon` and the caption in `rect`.
+    internal mtd paintCaption(painter: *Painter, rect: Math.Rectangle, icon: Icon, color: Color, alignment: StringHorzAlignment, bold = false)
+    {
+        var format: RichStringFormat
+        .theme().setTextColors(ref format, color)
+        format.horzAlignment = alignment
+        format.vertAlignment = .Center
+        format.flags         = .Clip
+        format.font          = .font()
+        if bold
+        {
+            format.fontStyle = .Bold
+        }
+
+        Theme.drawIconText(painter, rect, icon, ref .name, format, .themeMetrics().iconText_Margin, accessKey: me.accessKey, showAccessKey: .showsAccessKeys())
+    }
+
     // Returns the width the caption and the optional icon need side by side.
     //
     // The layout matches [[Gui.Theme.drawIconText]], which every button paints its
@@ -158,7 +222,7 @@ impl Button
 
         if .icon.isValid()
         {
-            let width = .iconWidth ? .iconWidth : .icon.sizeX
+            let width = .displayedIcon().sizeX
             result += width
             if result != width
             {

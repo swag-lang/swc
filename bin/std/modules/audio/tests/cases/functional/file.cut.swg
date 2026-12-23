@@ -5,14 +5,14 @@ using Swag, Core
 // Writes `bytes` as a file of the given extension and opens it.
 func openBytes(bytes: [..] const u8, extension: string)->SoundFile fail
 {
-    let path = audioTempPath("file-cut", extension)
+    let path = audioRunTempPath("file-cut", extension)
     try File.writeAllBytes(path, bytes)
     return try SoundFile.load(path, preloadData: false)
 }
 
 func closeBytes(extension: string)
 {
-    discard catch File.delete(audioTempPath("file-cut", extension))
+    discard catch File.delete(audioRunTempPath("file-cut", extension))
 }
 
 // Requires `cut` to play the first frames of `whole`, and nothing else.

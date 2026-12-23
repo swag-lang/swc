@@ -1422,6 +1422,8 @@ photograph from `pptx/pictures.pptx` and therefore keeps the source fixture's li
 | `pptx/table.pptx` | Repository-authored static table with a filled header, horizontal merge, and two-row vertical merge | `1bd7a2186d88a87f6e717174a894a32fd8d1b2de7bd6f0f827481731eacb222b` |
 | `ppsx/sample.ppsx` | Repository-authored macro-free PowerPoint Slide Show package | `e312bad5b5668efb1e3b18a9c43146ab1d0d3c04496b29f40f66e70a93d734dc` |
 | `pptm/macros.pptm` | Repository-authored macro-enabled package with inert placeholder VBA bytes | `cd3e781177d41bf65738b1cfd1dbcc6cfc1430b0bb2a50f04466ed5c4f6e2620` |
+| `docm/macros.docm` | Repository-authored macro-enabled document with inert placeholder VBA bytes | `069c12fac502309537c7e541a490a01988c5a642fb1126892f9e1a67a78572bc` |
+| `xlsm/macros.xlsm` | Repository-authored macro-enabled workbook with inert placeholder VBA bytes | `319c2bb7449c46ba44ad2793f29184b2ea1fbfbf393c7e78359e056995bc0b5a` |
 | `pptx/line-chart.pptx` | Repository-authored cached two-series line chart with direct series colors | `8bc1bd3c8005695ea83f706093ee30a6e3957443eb14552fc60cc75136c689be` |
 | `pptx/smooth-line-chart.pptx` | Repository-authored smoothed line chart for fallback coverage | `e7b2a42bb5586571b537c50ebd638dd27dc7114faa37ad011c90c70d0d5ea7f2` |
 | `pptx/area-chart.pptx` | Repository-authored cached two-series area chart with direct series colors | `56c9d1db55823e72838a1f7d09394560268104f92aa34e058458a1642f7515af` |

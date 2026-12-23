@@ -404,12 +404,9 @@ namespace
         // budget only counts the sweeps since the last one.
         uint32_t smallestCount = context.instructions->count();
         uint32_t sweepLimit    = settings.maxIterations;
-        uint32_t budgetStart   = 0;
-        uint32_t budgetPeak    = 0;
         for (uint32_t iteration = 0; iteration < sweepLimit; ++iteration)
         {
             ++sweeps;
-            budgetPeak                     = std::max(budgetPeak, iteration + 1 - budgetStart);
             context.isFirstAllocationSweep = iteration == 0;
             if (iteration == 0)
             {
@@ -456,8 +453,7 @@ namespace
             if (context.instructions->count() < smallestCount)
             {
                 smallestCount = context.instructions->count();
-                budgetStart   = iteration + 1;
-                sweepLimit    = budgetStart + settings.maxIterations;
+                sweepLimit    = iteration + 1 + settings.maxIterations;
             }
 
             // RA passes deliberately change behavior after their first sweep, so a
@@ -485,7 +481,9 @@ namespace
 #endif
         }
 
-        context.observeBudget(settings.name, budgetPeak, settings.maxIterations, !reachedFixedPoint);
+        // Report what the budget counts, so the profile compares the work with the configured limit.
+        const uint32_t budgetedSweeps = sweeps - (sweepLimit - settings.maxIterations);
+        context.observeBudget(settings.name, budgetedSweeps, settings.maxIterations, !reachedFixedPoint);
         if (!reachedFixedPoint)
             return reportUnconvergedLoop(context, settings.name, sweeps);
 

@@ -294,7 +294,7 @@ internal impl Properties
 
             let rect  = check.rectRelativeTo(item.line)
             let width = check.captionWidth()
-            right   = rect.x + check.captionInset() + width
+            right   = rect.x + check.markerCaptionInset() + width
             centerY = rect.vertCenter() + font.opticalOffset()
             if right + .nameMarkSpace() > rect.right()
             {

@@ -17,7 +17,7 @@ func viewerPlugin()->Viewer.Plugin
         .create       = ref createViewer
         .smokeFixture = "docx/sample.docx"
         .thumbnail    = ref loadThumbnail
-        .addSelectors(".docx")
+        .addSelectors(".docx;.docm;.dotx;.dotm")
     }
 
     return result

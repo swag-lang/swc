@@ -228,13 +228,9 @@ impl ViewerReadingState
                 break
             }
 
-            let position = view.view.readingPosition()
-            .fileIdentity     = viewerFileIdentity(view.fileVersion)
-            .sourceVersion    = view.fileVersion
-            .htmlSourceOffset = position.sourceByteOffset()
-            .htmlTextOffset   = position.decodedTextOffset()
-            .htmlLineFraction = position.fractionWithinLine()
-            .htmlAtStart      = position.isAtStart()
+            .captureHtmlPosition(view)
+            .fileIdentity  = viewerFileIdentity(view.fileVersion)
+            .sourceVersion = view.fileVersion
 
         case Viewers.PdfDocument.Panel as view:
             let position = view.pdfView.readingPosition()
@@ -367,6 +363,22 @@ impl ViewerReadingState
         {
             .zoom = assume cast(*Viewers.MarkdownText.ZoomButton, session.info.children[0]).zoomPercent
         }
+    }
+
+    private mtd captureHtmlPosition(view: *Viewers.Html.Panel)
+    {
+        let position = view.view.readingPosition()
+        .htmlSourceOffset = position.sourceByteOffset()
+        .htmlTextOffset   = position.decodedTextOffset()
+        .htmlLineFraction = position.fractionWithinLine()
+        .htmlAtStart      = position.isAtStart()
+    }
+
+    // Records the page on screen when a link of the opened file replaced it inside the viewer.
+    mtd captureHtmlPage(view: *Viewers.Html.Panel)
+    {
+        .captureHtmlPosition(view)
+        .fileIdentity = viewerFileIdentity(view.view.sourceFileName())
     }
 
     mtd captureSearchSettings(window: *const ViewerWindow)

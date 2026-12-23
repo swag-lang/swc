@@ -85,6 +85,7 @@ struct Entry
     answered:        bool       // The row was matched as it was added, and `score` and `spans` hold that answer.
     score:           s32        // How well the query answered the title; the lens ranks the rows by it.
     catalogTarget:   String     // Catalog target that runs the command `bindId` names, for a row of a module command.
+    signature:       String     // Arguments the command takes, shown after its name in the console.
     completesOption: bool       // The row names an option of the typed command line, which it completes rather than runs.
 }
 

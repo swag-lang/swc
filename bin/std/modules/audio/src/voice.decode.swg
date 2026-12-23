@@ -202,7 +202,13 @@ impl Voice
         let allocator  = .handle ? .allocationAllocator : unwrap Swag.getContext().allocator
         .packetCodec = descriptor.create(file.encoding, allocator)
         defer #fail .destroyPacketCodec()
-        try .packetCodec.initialize(file.decoderConfig.toSlice(), file.sampleRate, file.channelCount)
+        try .packetCodec.initialize(file.packetConfig(.streamPacketIdx), file.sampleRate, file.channelCount)
+        .packetCodecEnd = file.packets.count
+        for link in file.linkTable where link.firstPacket > .streamPacketIdx
+        {
+            .packetCodecEnd = link.firstPacket
+            break
+        }
     }
 
     mtd destroyPacketCodec()
@@ -228,12 +234,7 @@ impl Voice
     // one artificial contiguous allocation.
     mtd decodePacketData(destination: [*] void, destinationSize: u64)->u64 fail
     {
-        let file = unwrap .file
-        if not .packetCodec
-        {
-            try .createPacketCodec()
-        }
-
+        let file         = unwrap .file
         var writtenBytes = 0_u64
         while .streamPacketIdx < file.packets.count
         {
@@ -242,7 +243,10 @@ impl Voice
             let trimBytes = .streamPacketIdx + 1 == file.packets.count ?
                             file.trailingTrim * file.channelCount * 2 : 0
             let keptPacketBytes = packetDecodedBytes - trimBytes
-            if keptPacketBytes > destinationSize - writtenBytes
+
+            // The buffer holds the largest packet, whatever its fill size. A seek can discard whole
+            // packets, and returning nothing after them would end the playback.
+            if writtenBytes and keptPacketBytes > destinationSize - Math.min(writtenBytes, destinationSize)
             {
                 break
             }
@@ -260,6 +264,17 @@ impl Voice
                 .seekDiscardFrames -= discardFrames
                 .streamPacketIdx   += 1
                 continue
+            }
+
+            // Each recording of a chained file has its own decoder.
+            if .streamPacketIdx >= .packetCodecEnd
+            {
+                .destroyPacketCodec()
+            }
+
+            if not .packetCodec
+            {
+                try .createPacketCodec()
             }
 
             if .packetBuffer.count != packet.byteSize
@@ -536,6 +551,11 @@ impl Voice
         .streamPacketIdx   = 0
         .seekDiscardFrames = .file ? cast(u32, .file.leadingTrim) : 0
         .destroyCodec()
+        if .file and not .file.linkTable.isEmpty()
+        {
+            .destroyPacketCodec()
+        }
+
         .packetCodec?.reset()
     }
 

@@ -180,6 +180,7 @@ impl DeepPlanes
     mtd const convert(image: *Image, format: PixelFormat, color: *const HdrColor, matrix: YuvMatrix, identity, studioRange: bool)
     {
         deref image = Image.create(.width, .height, format)
+        image.setColorEncoding(.Linear)
         let planes = me
         parallel for |planes, image, color, matrix, identity, studioRange| row in .height
         {

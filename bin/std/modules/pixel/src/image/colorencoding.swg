@@ -1,0 +1,132 @@
+#global #[Swag.Safety(.NaN, false)]
+
+using Swag, Core
+
+private const SrgbSteps = 16384
+
+// Encodes one linear component with the sRGB curve. Values outside [0, 1] follow the ends of the curve.
+internal func linearToSrgb(value: f32)->f32
+{
+    if value <= 0.0031308
+    {
+        return value * 12.92
+    }
+
+    return 1.055 * Math.pow(value, 1.0 / 2.4) - 0.055
+}
+
+#[Swag.Compiler]
+private func buildSrgbBytes()->[SrgbSteps + 1] u8
+{
+    var result: #returntype
+    for ref value, index in result
+    {
+        let light = cast(f32, index) / cast(f32, SrgbSteps)
+        deref value = cast(u8, Math.round(Math.saturate(linearToSrgb(light)) * 255.0))
+    }
+
+    return result
+}
+
+private const SrgbBytes = #run buildSrgbBytes()
+
+// Clips light to [0, 1]. An undefined value has no light.
+#[Swag.Inline]
+private func clipLight(light: f32)->f32 => light > 0 ? Math.min(light, 1) : 0
+
+// Encodes linear light as the sRGB byte that shows it.
+//
+// One is the diffuse white. Values outside [0, 1] are clipped without tone mapping, and NaN gives zero.
+public func linearToSrgbByte(light: f32)->u8 => SrgbBytes[cast(u64, clipLight(light) * cast(f32, SrgbSteps) + 0.5)]
+
+// Encodes linear light as an sRGB word. Values outside [0, 1] are clipped, and NaN gives zero.
+internal func linearToSrgbWord(light: f32)->u16 => cast(u16, Math.saturate(linearToSrgb(clipLight(light))) * 65535.0 + 0.5)
+
+// Encodes the color of a linear pixel for storage in the integer `format`.
+//
+// Grayscale formats store the luminance, which is weighted before the curve applies.
+internal func encodeLight(value: PixelValue, format: PixelFormat)->PixelValue
+{
+    #[Swag.Inline]
+    func encode(light: f32, wide: bool)->f32 => wide ? linearToSrgb(clipLight(light)) : cast(f32, linearToSrgbByte(light)) / 255.0
+
+    let wide = format.bitDepth() > 8
+    if format.isGrayscale()
+    {
+        let level = encode(pixelLuminance(value), wide)
+        return {level, level, level, value.a}
+    }
+
+    return {encode(value.r, wide), encode(value.g, wide), encode(value.b, wide), value.a}
+}
+
+internal impl Image
+{
+    // Returns the samples that hold `color` in the encoding of this image.
+    mtd const sampleValue(color: Color)->PixelValue
+    {
+        if .colorEncoding != .Linear
+        {
+            return colorPixelValue(color)
+        }
+
+        let light = color.toLinear()
+        return {light.x, light.y, light.z, light.w}
+    }
+
+    // Returns the straight-alpha picture that a renderer shows for linear light.
+    mtd const encodedForDisplay()->Image
+    {
+        if .pixelFormat.hasAlpha() and .alphaMode == .Premultiplied
+        {
+            return .convertedAlphaTo(.Straight).convertedTo(.RGBA8)
+        }
+
+        return .convertedTo(.RGBA8)
+    }
+}
+
+public impl Image
+{
+    // States what the color samples measure, without changing them.
+    //
+    // Decoders set the encoding of the formats that define it. Use this for pixels produced another
+    // way. [[Pixel.ColorEncoding.Linear]] requires a floating-point format.
+    mtd setColorEncoding(encoding: ColorEncoding)
+    {
+        Swag.assert(encoding != .Linear or .pixelFormat.isFloat(), "linear light requires a floating-point format")
+        .colorEncoding = encoding
+    }
+
+    // Converts the color samples to another encoding in place, keeping the pixel format and alpha.
+    //
+    // Unspecified samples are read as sRGB. Encoding linear light clips it to [0, 1] without tone
+    // mapping. [[Pixel.ColorEncoding.Linear]] requires a floating-point format, and
+    // [[Pixel.ColorEncoding.Unspecified]] is not a target.
+    mtd convertColorEncoding(encoding: ColorEncoding)
+    {
+        Swag.assert(.isValid(), "image is invalid")
+        Swag.assert(encoding != .Unspecified, "color conversion requires a known encoding")
+        Swag.assert(encoding != .Linear or .pixelFormat.isFloat(), "linear light requires a floating-point format")
+        if encoding == .Linear and .colorEncoding != .Linear
+        {
+            .transformLogicalPixels()
+            {
+                value.r = Color.srgbToLinear(value.r)
+                value.g = Color.srgbToLinear(value.g)
+                value.b = Color.srgbToLinear(value.b)
+            }
+        }
+        else if encoding == .Srgb and .colorEncoding == .Linear
+        {
+            .transformLogicalPixels()
+            {
+                value.r = linearToSrgb(clipLight(value.r))
+                value.g = linearToSrgb(clipLight(value.g))
+                value.b = linearToSrgb(clipLight(value.b))
+            }
+        }
+
+        .colorEncoding = encoding
+    }
+}

@@ -572,6 +572,10 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound the search for a prior comparison with still-available flags.
         inline constexpr uint32_t K_REPEATED_COMPARE_WINDOW = 4;
 
+        // [analysis-budget] Bound the search for the addition or subtraction a comparison repeats, for
+        // the copy that kept its left operand, and for the setcc whose carry a later sum adds.
+        inline constexpr uint32_t K_CARRY_PRODUCER_WINDOW = 8;
+
         // [analysis-budget] Bound the search for the setcc a boolean test reads again.
         inline constexpr uint32_t K_BOOLEAN_TEST_WINDOW = 12;
 

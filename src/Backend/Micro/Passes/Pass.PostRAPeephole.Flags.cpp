@@ -933,6 +933,11 @@ namespace PostRaPeephole
                 case MicroInstrOpcode::LoadCondRegReg:
                     out = ops[2].cpuCond;
                     return true;
+                case MicroInstrOpcode::AddCarryRegImm:
+                case MicroInstrOpcode::SubtractBorrowRegImm:
+                case MicroInstrOpcode::SubtractBorrowRegReg:
+                    out = MicroCond::Below;
+                    return true;
                 default:
                     return false;
             }
@@ -1017,9 +1022,11 @@ namespace PostRaPeephole
 
     namespace
     {
-        // Erases a compare with zero right after the instruction that already set ZF/SF/PF
-        // from the same value, when every reader of the flags can use those.
-        bool eraseCompareReusingFlags(Context& ctx, MicroInstrRef cmpRef, MicroInstrRef prevRef, bool widened)
+        // Erases a compare whose readers can use the flags already there. `mapCondition` gives the
+        // condition to read in place of each one, or refuses it. `claims` holds what those flags
+        // rely on, the instructions up to the compare included.
+        template<typename MAP_CONDITION>
+        bool eraseCompareMappingReaders(Context& ctx, MicroInstrRef cmpRef, SmallVector<MicroInstrRef, 12>& claims, MAP_CONDITION mapCondition)
         {
             // Validate every consumer that observes our flags before they are
             // overwritten. Anything that uses an unsafe condition, or any flags
@@ -1042,14 +1049,16 @@ namespace PostRaPeephole
                 {
                     MicroCond cond;
                     MicroCond flagCond;
-                    if (!flagConsumerCond(*scanInst, scanOps, cond))
+                    if (!flagConsumerCond(*scanInst, scanOps, cond) || !mapCondition(cond, flagCond))
                         return false;
-                    if (widened && (cond == MicroCond::Sign || cond == MicroCond::NotSign))
-                        return false;
-                    if (orderConditionAgainstZero(cond, widened, flagCond))
+                    if (flagCond != cond)
+                    {
+                        // An instruction that reads the carry has no other condition.
+                        uint8_t condIndex = 0;
+                        if (!MicroPassHelpers::conditionOperandIndex(scanInst->op, condIndex))
+                            return false;
                         orderReaders.push_back(scanRef);
-                    else if (!isFlagReuseSafeCond(cond))
-                        return false;
+                    }
                 }
 
                 const MicroInstrDef& info = MicroInstr::info(scanInst->op);
@@ -1069,13 +1078,11 @@ namespace PostRaPeephole
             // that rewrites it into a flag-free form (`mov r, a; add r, b` into a
             // `lea`, relying on this very compare to redefine the flags) would
             // leave the consumers reading nothing.
-            if (!ctx.claimAll({cmpRef, prevRef}))
-                return false;
+            claims.push_back(cmpRef);
             for (const MicroInstrRef readerRef : orderReaders)
-            {
-                if (!ctx.claimAll({readerRef}))
-                    return false;
-            }
+                claims.push_back(readerRef);
+            if (!ctx.claimAll(claims.span()))
+                return false;
 
             for (const MicroInstrRef readerRef : orderReaders)
             {
@@ -1085,11 +1092,27 @@ namespace PostRaPeephole
                 MicroInstrOperand        rewritten[Action::K_MAX_OPS];
                 MicroPassHelpers::conditionOperandIndex(reader->op, condIndex);
                 std::ranges::copy(std::span{readerOps, reader->numOperands}, rewritten);
-                orderConditionAgainstZero(readerOps[condIndex].cpuCond, widened, rewritten[condIndex].cpuCond);
+                mapCondition(readerOps[condIndex].cpuCond, rewritten[condIndex].cpuCond);
                 ctx.emitRewrite(readerRef, reader->op, std::span{rewritten, reader->numOperands});
             }
             ctx.emitErase(cmpRef);
             return true;
+        }
+
+        // Erases a compare with zero right after the instruction that already set ZF/SF/PF
+        // from the same value, when every reader of the flags can use those.
+        bool eraseCompareReusingFlags(Context& ctx, MicroInstrRef cmpRef, MicroInstrRef prevRef, bool widened)
+        {
+            SmallVector<MicroInstrRef, 12> claims;
+            claims.push_back(prevRef);
+            return eraseCompareMappingReaders(ctx, cmpRef, claims, [widened](MicroCond cond, MicroCond& out) {
+                if (widened && (cond == MicroCond::Sign || cond == MicroCond::NotSign))
+                    return false;
+                if (orderConditionAgainstZero(cond, widened, out))
+                    return true;
+                out = cond;
+                return isFlagReuseSafeCond(cond);
+            });
         }
     }
 
@@ -1159,6 +1182,366 @@ namespace PostRaPeephole
 
             return eraseCompareReusingFlags(ctx, cmpRef, prevRef, widened);
         }
+    }
+
+    namespace
+    {
+        // One side of a comparison, or the right operand of an addition or subtraction: a
+        // register, an immediate, or a memory operand.
+        struct FlagOperand
+        {
+            MicroReg    reg;
+            MicroReg    base;
+            MicroReg    index;
+            MicroOpBits addrBits = MicroOpBits::Zero;
+            uint64_t    scale    = 0;
+            uint64_t    value    = 0;
+            bool        memory   = false;
+
+            bool same(const FlagOperand& other) const
+            {
+                return memory == other.memory && reg == other.reg && base == other.base && index == other.index &&
+                       addrBits == other.addrBits && scale == other.scale && value == other.value;
+            }
+
+            bool reads(MicroReg candidate) const
+            {
+                return candidate == reg || (memory && (candidate == base || candidate == index));
+            }
+
+            bool isChangedBy(const Context& ctx, const MicroInstr& inst) const
+            {
+                if (memory && (MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::WritesMemory) || inst.op == MicroInstrOpcode::LoadVolatileRegMem ||
+                               inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop))
+                    return true;
+                return (reg.isValid() && regTouch(ctx, inst, reg).def) || (base.isValid() && regTouch(ctx, inst, base).def) ||
+                       (index.isValid() && regTouch(ctx, inst, index).def);
+            }
+        };
+
+        FlagOperand registerFlagOperand(MicroReg reg)
+        {
+            FlagOperand out;
+            out.reg = reg;
+            return out;
+        }
+
+        // Where a register got its value: the register it was copied from, or the memory it was
+        // loaded from.
+        bool describeFlagSource(const MicroInstr& inst, const MicroInstrOperand* ops, MicroOpBits bits, FlagOperand& out)
+        {
+            switch (inst.op)
+            {
+                case MicroInstrOpcode::LoadRegReg:
+                    if (!ops[1].reg.isInt() || getNumBits(ops[2].opBits) < getNumBits(bits))
+                        return false;
+                    out.reg = ops[1].reg;
+                    break;
+                case MicroInstrOpcode::LoadRegMem:
+                    // [dst, base, opBits, offset]
+                    if (ops[2].opBits != bits || ops[1].reg.isInstructionPointer())
+                        return false;
+                    out.memory = true;
+                    out.base   = ops[1].reg;
+                    out.value  = ops[3].valueU64;
+                    break;
+                case MicroInstrOpcode::LoadAmcRegMem:
+                    // [dst, base, index, opBits, addrBits, scale, offset]
+                    if (ops[3].opBits != bits)
+                        return false;
+                    out.memory   = true;
+                    out.base     = ops[1].reg;
+                    out.index    = ops[2].reg;
+                    out.addrBits = ops[4].opBits;
+                    out.scale    = ops[5].valueU64;
+                    out.value    = ops[6].valueU64;
+                    break;
+                default:
+                    return false;
+            }
+            return !out.reads(ops[0].reg);
+        }
+
+        struct FlagCompare
+        {
+            FlagOperand left;
+            FlagOperand right;
+            MicroOpBits bits;
+        };
+
+        bool describeFlagCompare(const MicroInstr& inst, const MicroInstrOperand* ops, FlagCompare& out)
+        {
+            switch (inst.op)
+            {
+                case MicroInstrOpcode::CmpRegReg:
+                    out.left.reg  = ops[0].reg;
+                    out.right.reg = ops[1].reg;
+                    out.bits      = ops[2].opBits;
+                    return ops[0].reg.isInt() && ops[1].reg.isInt();
+                case MicroInstrOpcode::CmpRegImm:
+                    if (ops[2].hasWideImmediateValue())
+                        return false;
+                    out.left.reg    = ops[0].reg;
+                    out.bits        = ops[1].opBits;
+                    out.right.value = ops[2].valueU64 & getBitsMask(out.bits);
+                    return ops[0].reg.isInt();
+                case MicroInstrOpcode::CmpMemReg:
+                    // [base, reg, opBits, offset]
+                    out.left.memory = true;
+                    out.left.base   = ops[0].reg;
+                    out.left.value  = ops[3].valueU64;
+                    out.right.reg   = ops[1].reg;
+                    out.bits        = ops[2].opBits;
+                    return ops[1].reg.isInt() && !ops[0].reg.isInstructionPointer();
+                case MicroInstrOpcode::CmpAmcReg:
+                    // [base, index, reg, addrBits, opBits, scale, offset]
+                    out.left.memory   = true;
+                    out.left.base     = ops[0].reg;
+                    out.left.index    = ops[1].reg;
+                    out.left.addrBits = ops[3].opBits;
+                    out.left.scale    = ops[5].valueU64;
+                    out.left.value    = ops[6].valueU64;
+                    out.right.reg     = ops[2].reg;
+                    out.bits          = ops[4].opBits;
+                    return ops[2].reg.isInt();
+                default:
+                    return false;
+            }
+        }
+
+        struct FlagProducer
+        {
+            MicroReg    result;
+            FlagOperand right;
+            MicroOpBits bits;
+            MicroOp     op;
+        };
+
+        bool describeFlagProducer(const MicroInstr& inst, const MicroInstrOperand* ops, FlagProducer& out)
+        {
+            switch (inst.op)
+            {
+                case MicroInstrOpcode::OpBinaryRegReg:
+                    out.right.reg = ops[1].reg;
+                    out.bits      = ops[2].opBits;
+                    out.op        = ops[3].microOp;
+                    break;
+                case MicroInstrOpcode::OpBinaryRegImm:
+                    if (ops[3].hasWideImmediateValue())
+                        return false;
+                    out.bits        = ops[1].opBits;
+                    out.op          = ops[2].microOp;
+                    out.right.value = ops[3].valueU64 & getBitsMask(out.bits);
+                    break;
+                case MicroInstrOpcode::OpBinaryRegMem:
+                    // [dst, base, opBits, microOp, offset]
+                    out.right.memory = true;
+                    out.right.base   = ops[1].reg;
+                    out.right.value  = ops[4].valueU64;
+                    out.bits         = ops[2].opBits;
+                    out.op           = ops[3].microOp;
+                    break;
+                case MicroInstrOpcode::OpBinaryRegAmcMem:
+                    // [dst, base, index, opBits, addrBits, scale, offset, microOp]
+                    out.right.memory   = true;
+                    out.right.base     = ops[1].reg;
+                    out.right.index    = ops[2].reg;
+                    out.bits           = ops[3].opBits;
+                    out.right.addrBits = ops[4].opBits;
+                    out.right.scale    = ops[5].valueU64;
+                    out.right.value    = ops[6].valueU64;
+                    out.op             = ops[7].microOp;
+                    break;
+                default:
+                    return false;
+            }
+            out.result = ops[0].reg;
+            return out.result.isInt() && (out.op == MicroOp::Add || out.op == MicroOp::Subtract) && !out.right.reads(out.result);
+        }
+
+        // How the condition a comparison is read with translates to the flags of the producer.
+        enum class FlagRelation
+        {
+            None,
+            // Below is the carry, above-or-equal its absence.
+            Carry,
+            // The operands are the other way around: above is the carry.
+            CarrySwapped,
+            // The producer subtracts exactly what the comparison compares.
+            Same,
+            SameSwapped,
+        };
+
+        bool mapFlagRelation(FlagRelation relation, MicroCond cond, MicroCond& out)
+        {
+            if (relation == FlagRelation::Same)
+            {
+                out = cond;
+                return true;
+            }
+            if (relation == FlagRelation::SameSwapped)
+                return MicroPassHelpers::swapCompareCondition(out, cond);
+            const bool swapped = relation == FlagRelation::CarrySwapped;
+            if (cond == (swapped ? MicroCond::Above : MicroCond::Below))
+                out = MicroCond::Below;
+            else if (cond == (swapped ? MicroCond::BelowOrEqual : MicroCond::AboveOrEqual) || (swapped && cond == MicroCond::NotAbove))
+                out = MicroCond::AboveOrEqual;
+            else
+                return false;
+            return true;
+        }
+
+        FlagRelation relateFlags(const FlagProducer& producer, const FlagOperand* original, const FlagCompare& compare)
+        {
+            const FlagOperand result = registerFlagOperand(producer.result);
+            if (producer.op == MicroOp::Add)
+            {
+                // A wrapped sum is below each of its operands exactly when the addition carried.
+                if (compare.left.same(result) && (compare.right.same(producer.right) || (original && compare.right.same(*original))))
+                    return FlagRelation::Carry;
+                if (compare.right.same(result) && (compare.left.same(producer.right) || (original && compare.left.same(*original))))
+                    return FlagRelation::CarrySwapped;
+                return FlagRelation::None;
+            }
+
+            if (!original)
+                return FlagRelation::None;
+            if (compare.left.same(*original) && compare.right.same(producer.right))
+                return FlagRelation::Same;
+            if (compare.right.same(*original) && compare.left.same(producer.right))
+                return FlagRelation::SameSwapped;
+            // A wrapped difference is above what it was taken from exactly when it borrowed.
+            if (compare.left.same(result) && compare.right.same(*original))
+                return FlagRelation::CarrySwapped;
+            if (compare.right.same(result) && compare.left.same(*original))
+                return FlagRelation::Carry;
+            return FlagRelation::None;
+        }
+    }
+
+    // A comparison that asks whether an addition or a subtraction wrapped repeats what the carry
+    // of that instruction already says:
+    //
+    //     add r9, [b] ; mov [o], r9 ; cmp [b], r9 ; seta r10    ->    add r9, [b] ; mov [o], r9 ; setb r10
+    //     mov d, a ; sub d, b ; cmp a, b ; jl .L                ->    mov d, a ; sub d, b ; jl .L
+    //
+    // When other flags were written in between, a SETcc that is the only reader moves up right
+    // after the producer: a borrow chain subtracts twice before it compares.
+    bool tryReuseCarryForCompare(Context& ctx, const MicroInstrRef cmpRef, const MicroInstr& cmpInst)
+    {
+        using MicroOptimizationLimits::PostRAPeepholeFlags::K_CARRY_PRODUCER_WINDOW;
+
+        const MicroInstrOperand* cmpOps = cmpInst.ops(*ctx.operands);
+        FlagCompare              compare;
+        if (ctx.isClaimed(cmpRef) || !cmpOps || !describeFlagCompare(cmpInst, cmpOps, compare))
+            return false;
+
+        SmallVector<MicroInstrRef, 12> between;
+        bool                           flagsOverwritten = false;
+        MicroInstrRef                  cursor           = ctx.previousRef(cmpRef);
+        for (uint32_t step = 0; step < K_CARRY_PRODUCER_WINDOW && cursor.isValid(); ++step, cursor = ctx.previousRef(cursor))
+        {
+            const MicroInstr* inst = ctx.instruction(cursor);
+            if (!inst || ctx.isClaimed(cursor) || MicroPassHelpers::endsStraightLine(*inst))
+                return false;
+            const MicroInstrOperand* ops          = inst->ops(*ctx.operands);
+            const bool               definesFlags = MicroPassHelpers::instructionActuallyDefinesCpuFlags(*inst, ops);
+
+            FlagProducer producer;
+            if (definesFlags && describeFlagProducer(*inst, ops, producer) && producer.bits == compare.bits)
+            {
+                // Where the value the producer replaced came from.
+                FlagOperand   original;
+                bool          hasOriginal = false;
+                MicroInstrRef copyRef     = ctx.previousRef(cursor);
+                for (uint32_t back = 0; back < K_CARRY_PRODUCER_WINDOW && copyRef.isValid(); ++back, copyRef = ctx.previousRef(copyRef))
+                {
+                    const MicroInstr* copy = ctx.instruction(copyRef);
+                    if (!copy || ctx.isClaimed(copyRef) || MicroPassHelpers::endsStraightLine(*copy))
+                        break;
+                    if (!regTouch(ctx, *copy, producer.result).def)
+                        continue;
+                    hasOriginal = describeFlagSource(*copy, copy->ops(*ctx.operands), producer.bits, original);
+                    break;
+                }
+
+                SmallVector<MicroInstrRef, 12> sinceCopy;
+                if (hasOriginal)
+                {
+                    for (MicroInstrRef ref = ctx.nextRef(copyRef); ref != cursor; ref = ctx.nextRef(ref))
+                    {
+                        if (original.isChangedBy(ctx, *ctx.instruction(ref)))
+                        {
+                            hasOriginal = false;
+                            break;
+                        }
+                        sinceCopy.push_back(ref);
+                    }
+                }
+
+                const FlagRelation relation = relateFlags(producer, hasOriginal ? &original : nullptr, compare);
+                if (relation != FlagRelation::None)
+                {
+                    SmallVector<MicroInstrRef, 12> claims;
+                    claims.push_back(cursor);
+                    if (hasOriginal)
+                        claims.push_back(copyRef);
+                    for (const MicroInstrRef ref : sinceCopy)
+                        claims.push_back(ref);
+                    for (const MicroInstrRef ref : between)
+                        claims.push_back(ref);
+
+                    if (!flagsOverwritten)
+                        return eraseCompareMappingReaders(ctx, cmpRef, claims, [relation](MicroCond cond, MicroCond& out) { return mapFlagRelation(relation, cond, out); });
+
+                    const auto [setRef, set, setOps] = ctx.nextView(cmpRef);
+                    MicroCond cond;
+                    if (!set || set->op != MicroInstrOpcode::SetCondReg || !mapFlagRelation(relation, setOps[1].cpuCond, cond) || !ctx.areCpuFlagsDeadAfter(setRef))
+                        return false;
+                    for (const MicroInstrRef ref : between)
+                    {
+                        // A relocation names the slot of its instruction, which must then stay.
+                        const MicroInstr* moved = ctx.instruction(ref);
+                        if (regTouch(ctx, *moved, setOps[0].reg).any() || moved->numOperands > Action::K_MAX_OPS ||
+                            moved->op == MicroInstrOpcode::LoadRegPtrReloc || regTouch(ctx, *moved, MicroReg::instructionPointer()).use)
+                            return false;
+                    }
+                    claims.push_back(cmpRef);
+                    claims.push_back(setRef);
+                    if (!ctx.claimAll(claims.span()))
+                        return false;
+
+                    // Every instruction after the producer moves down one slot; the compare and the
+                    // SETcc free two.
+                    const auto    moved = MicroOperands::regCond(setOps[0].reg, cond);
+                    MicroInstrRef slot  = setRef;
+                    ctx.emitErase(slot);
+                    slot = cmpRef;
+                    for (const MicroInstrRef ref : between)
+                    {
+                        const MicroInstr* inner = ctx.instruction(ref);
+                        ctx.emitRewrite(slot, inner->op, std::span{inner->ops(*ctx.operands), inner->numOperands}, true);
+                        slot = ref;
+                    }
+                    ctx.emitRewrite(slot, MicroInstrOpcode::SetCondReg, moved, true);
+                    return true;
+                }
+            }
+
+            // A side loaded in between stands for the memory it was loaded from.
+            for (FlagOperand* side : {&compare.left, &compare.right})
+            {
+                FlagOperand source;
+                if (!side->isChangedBy(ctx, *inst))
+                    continue;
+                if (!side->reg.isValid() || !describeFlagSource(*inst, ops, compare.bits, source))
+                    return false;
+                *side = source;
+            }
+            flagsOverwritten |= definesFlags;
+            between.push_back(cursor);
+        }
+        return false;
     }
 
     // A boolean byte made by `setcc` and tested again needs no test while the flags
@@ -1679,6 +2062,134 @@ namespace PostRaPeephole
         const MicroInstr* compare = ctx.instruction(value.compareRef);
         if (!regTouch(ctx, *compare, value.reg).use)
             ctx.emitErase(value.clearRef);
+        return true;
+    }
+
+    namespace
+    {
+        // Whether nothing reads the value `reg` holds after `ref`. A SETcc writes the low byte and
+        // keeps the rest, so it counts as a reader wherever its register comes around a loop. The
+        // rest is never seen when only the zero extension of the byte follows.
+        bool isValueDeadAfterCurrent(Context& ctx, MicroInstrRef ref, MicroReg reg)
+        {
+            if (ctx.isRegDeadAfterCurrent(reg))
+                return true;
+            if (!ctx.builder)
+                return false;
+
+            const auto&    cfg   = ctx.builder->controlFlowGraph();
+            const auto     refs  = cfg.instructionRefs();
+            const uint32_t start = cfg.indexOf(ref);
+            if (start == MicroControlFlowGraph::K_NO_INDEX)
+                return false;
+
+            // An instruction index, and whether a SETcc replaced the low byte on the way there.
+            using Visit = std::pair<uint32_t, bool>;
+            SmallVector<Visit, K_MAX_LIVENESS_WINDOW> visited;
+            SmallVector<Visit, K_MAX_LIVENESS_WINDOW> pending;
+            pending.push_back({start, false});
+            while (!pending.empty())
+            {
+                const auto [index, byteReplaced] = pending.back();
+                pending.pop_back();
+                if (ctx.isRegDeadAfter(reg, index))
+                    continue;
+                const auto successors = cfg.successors(index);
+                if (successors.empty())
+                    return false;
+                for (const uint32_t successor : successors)
+                {
+                    Visit next{successor, byteReplaced};
+                    if (std::ranges::find(visited, next) != visited.end())
+                        continue;
+                    if (successor >= refs.size() || visited.size() == K_MAX_LIVENESS_WINDOW)
+                        return false;
+                    visited.push_back(next);
+
+                    const MicroInstr& inst  = *ctx.instruction(refs[successor]);
+                    const auto        touch = regTouch(ctx, inst, reg);
+                    if (inst.op == MicroInstrOpcode::SetCondReg && touch.def)
+                    {
+                        next.second = true;
+                    }
+                    else if (touch.use)
+                    {
+                        const auto* ops = inst.ops(*ctx.operands);
+                        if (!byteReplaced || inst.op != MicroInstrOpcode::LoadZeroExtRegReg || ops[3].opBits != MicroOpBits::B8)
+                            return false;
+                    }
+                    if (!touch.def || inst.op == MicroInstrOpcode::SetCondReg)
+                        pending.push_back(next);
+                }
+            }
+            return true;
+        }
+    }
+
+    // The byte of a carry, widened and added while the flags are still those it came from, is an
+    // addition with carry. Copies, loads and stores may stand between the two:
+    //
+    //     add r9, [b] ; setb r8 ; movzx eax, al ; movzx r8d, r8 ; add rax, r8    ->    add r9, [b] ; movzx eax, al ; adc rax, 0
+    bool tryAddCarryOfEarlierSet(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
+    {
+        using MicroOptimizationLimits::PostRAPeepholeFlags::K_CARRY_PRODUCER_WINDOW;
+
+        if (ctx.isClaimed(ref) || !ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
+            return false;
+        const auto* ops = inst.ops(*ctx.operands);
+        if (!ops || (ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract) || !ops[0].reg.isInt() || !ops[1].reg.isInt() ||
+            ops[0].reg == ops[1].reg || ctx.isPrivateFrameBase(ops[0].reg) || (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64))
+            return false;
+
+        SmallVector<MicroInstrRef, 12> claims;
+        claims.push_back(ref);
+        bool          byteReadLater = false;
+        MicroReg      byteReg       = ops[1].reg;
+        MicroInstrRef widenRef      = MicroInstrRef::invalid();
+        MicroInstrRef setRef        = MicroInstrRef::invalid();
+        MicroInstrRef cursor        = ctx.previousRef(ref);
+        for (uint32_t step = 0; step < K_CARRY_PRODUCER_WINDOW && cursor.isValid(); ++step, cursor = ctx.previousRef(cursor))
+        {
+            const MicroInstr* previous = ctx.instruction(cursor);
+            if (!previous || MicroPassHelpers::endsStraightLine(*previous))
+                return false;
+            const auto* previousOps = previous->ops(*ctx.operands);
+            claims.push_back(cursor);
+            if (previous->op == MicroInstrOpcode::SetCondReg && previousOps[0].reg == byteReg)
+            {
+                setRef = cursor;
+                break;
+            }
+            if (previous->op == MicroInstrOpcode::LoadZeroExtRegReg && previousOps[0].reg == byteReg && !widenRef.isValid() && previousOps[3].opBits == MicroOpBits::B8)
+            {
+                widenRef = cursor;
+                byteReg  = previousOps[1].reg;
+                for (const MicroInstrRef passed : claims)
+                    byteReadLater |= passed != ref && passed != cursor && regTouch(ctx, *ctx.instruction(passed), byteReg).any();
+                continue;
+            }
+            if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(*previous, previousOps) || regTouch(ctx, *previous, byteReg).any())
+                return false;
+        }
+        if (!setRef.isValid() || !widenRef.isValid())
+            return false;
+        const MicroCond cond = ctx.instruction(setRef)->ops(*ctx.operands)[1].cpuCond;
+        if ((cond != MicroCond::Below && cond != MicroCond::AboveOrEqual) || !ctx.areCpuFlagsDeadAfter(ref))
+            return false;
+        // The sum may start from the very byte the setcc makes, widened into another register.
+        const bool eraseSet = byteReg != ops[0].reg && !byteReadLater && isValueDeadAfterCurrent(ctx, ref, byteReg);
+        if (byteReg == ops[1].reg ? !eraseSet : !isValueDeadAfterCurrent(ctx, ref, ops[1].reg))
+            return false;
+        if (!ctx.claimAll(claims.span()))
+            return false;
+
+        const bool inverse  = cond == MicroCond::AboveOrEqual;
+        const bool subtract = ops[3].microOp == MicroOp::Subtract;
+        const auto carry    = MicroOperands::regImm(ops[0].reg, ops[2].opBits, inverse ? getBitsMask(ops[2].opBits) : 0);
+        ctx.emitErase(widenRef);
+        if (eraseSet)
+            ctx.emitErase(setRef);
+        ctx.emitRewrite(ref, subtract != inverse ? MicroInstrOpcode::SubtractBorrowRegImm : MicroInstrOpcode::AddCarryRegImm, carry);
         return true;
     }
 

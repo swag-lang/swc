@@ -383,7 +383,7 @@ impl Decoder
             c = .motionAt(x - 1, y - 1, 0)
         }
 
-        let mv = Motion{median(a.x, b.x, c.x) + delta.x, median(a.y, b.y, c.y) + delta.y}
+        let mv = Motion{Math.median(a.x, b.x, c.x) + delta.x, Math.median(a.y, b.y, c.y) + delta.y}
         for row in Heights[kind]
         {
             for column in Widths[kind]
@@ -430,7 +430,7 @@ impl Decoder
         var mv: Motion
         if count == 3
         {
-            mv = {median(vectors[0].x, vectors[1].x, vectors[2].x), median(vectors[0].y, vectors[1].y, vectors[2].y)}
+            mv = {Math.median(vectors[0].x, vectors[1].x, vectors[2].x), Math.median(vectors[0].y, vectors[1].y, vectors[2].y)}
         }
         else
         {
@@ -844,5 +844,4 @@ impl Decoder
     }
 }
 
-private func median(a, b, c: s32)->s32 => a + b + c - Math.min(a, Math.min(b, c)) - Math.max(a, Math.max(b, c))
 private func hasDirection(kind, direction: s32)->bool => direction == 0 ? (kind == Forward or kind == Bidirectional) : (kind == Backward or kind == Bidirectional)

@@ -34,30 +34,6 @@ func assertSha256(buffer: [..] const u8, e0, e1, e2, e3, e4, e5, e6, e7: u32)
     assertSha256Digest(digest, e0, e1, e2, e3, e4, e5, e6, e7)
 }
 
-func fillSha256Pattern(buffer: [..] u8)
-{
-    var i = 0_u64
-    while i < buffer.count
-    {
-        buffer[i] = cast(u8, ((i * 37 + 11) & 0xFF))
-        i         += 1
-    }
-}
-
-func sha224DigestBytes(digest: Hash.Sha224.Digest)->[28] u8
-{
-    var result: #returntype
-    for index in digest.count
-    {
-        for byte in 4
-        {
-            result[index * 4 + byte] = Math.byteAt(digest[index], 3 - byte)
-        }
-    }
-
-    return result
-}
-
 #test
 {
     assertSha256("", 0xE3B0C442_u32, 0x98FC1C14_u32, 0x9AFBF4C8_u32, 0x996FB924_u32, 0x27AE41E4_u32, 0x649B934C_u32, 0xA495991B_u32, 0x7852B855_u32)
@@ -65,7 +41,7 @@ func sha224DigestBytes(digest: Hash.Sha224.Digest)->[28] u8
     assertSha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 0x248D6A61_u32, 0xD20638B8_u32, 0xE5C02693_u32, 0x0C3E6039_u32, 0xA33CE459_u32, 0x64FF2167_u32, 0xF6ECEDD4_u32, 0x19DB06C1_u32)
 
     var data: [128] u8
-    fillSha256Pattern(data)
+    fillBytePattern(data)
 
     assertSha256(data[until 0], 0xE3B0C442_u32, 0x98FC1C14_u32, 0x9AFBF4C8_u32, 0x996FB924_u32, 0x27AE41E4_u32, 0x649B934C_u32, 0xA495991B_u32, 0x7852B855_u32)
     assertSha256(data[until 1], 0xE7CF46A0_u32, 0x78FED4FA_u32, 0xFD0B5E3A_u32, 0xFF144802_u32, 0xB853F8AE_u32, 0x459A4F0C_u32, 0x14ADD331_u32, 0x4B7CC3A6_u32)
@@ -94,16 +70,13 @@ func sha224DigestBytes(digest: Hash.Sha224.Digest)->[28] u8
 
 #test
 {
-    let emptyDigest = sha224DigestBytes(Hash.Sha224.compute(""))
-    let abcDigest   = sha224DigestBytes(Hash.Sha224.compute("abc"))
-    Swag.require(Crypto.constantTimeEqual(emptyDigest, hexBytes("d14a028c2a3a2bc9476102bb288234c415a2b01f828ea62ac5b3e42f").toSlice()))
-    Swag.require(Crypto.constantTimeEqual(abcDigest, hexBytes("23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7").toSlice()))
+    let emptyDigest = digestBytes(Hash.Sha224.compute(""))
+    let abcDigest   = digestBytes(Hash.Sha224.compute("abc"))
+    Swag.require(emptyDigest.toSlice() == hexBytes("d14a028c2a3a2bc9476102bb288234c415a2b01f828ea62ac5b3e42f").toSlice())
+    Swag.require(abcDigest.toSlice() == hexBytes("23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7").toSlice())
 
     var input: [128] u8
-    for index in input.count
-    {
-        input[index] = cast(u8, (index * 37 + 11) & 0xFF)
-    }
+    fillBytePattern(input)
 
     let expected = Hash.Sha224.compute(input)
     for split in [0_u64, 1, 55, 56, 63, 64, 65, 127, 128]
@@ -111,7 +84,7 @@ func sha224DigestBytes(digest: Hash.Sha224.Digest)->[28] u8
         var incremental: Hash.Sha224
         incremental.update(input[until split])
         incremental.update(input[split to])
-        Swag.require(Crypto.constantTimeEqual(sha224DigestBytes(incremental.finalize()), sha224DigestBytes(expected)))
+        Swag.require(digestBytes(incremental.finalize()).toSlice() == digestBytes(expected).toSlice())
     }
 }
 
@@ -123,7 +96,7 @@ func sha224DigestBytes(digest: Hash.Sha224.Digest)->[28] u8
     }
 
     var data: [257] u8
-    fillSha256Pattern(data)
+    fillBytePattern(data)
 
     var hardware, software: Hash.Sha256
     for blocks in 1 until 5

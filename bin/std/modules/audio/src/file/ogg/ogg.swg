@@ -316,11 +316,13 @@ private struct Walker
     offset:    u64     // Where the page being examined starts.
     packets:   Array!{SoundPacket}
     readLimit: u64 = Swag.U64.Max     // An optional bound for header-only inspection.
+    isCut:     bool     // The file ends inside a page.
 }
 
 private impl Walker
 {
-    // Reads and verifies the page at `.offset`, or returns false at the end of the file.
+    // Reads and verifies the page at `.offset`, or returns false at the end of the file and at a
+    // page that the end of the file cuts.
     mtd next(header: *PageHeader)->bool fail
     {
         let end = Math.min(.source.size(), .readLimit)
@@ -332,11 +334,18 @@ private impl Walker
         try .source.seek(.offset)
         let remaining = end - .offset
         let head      = try .source.peek(Math.min(PageHeaderSize + MaxSegments, remaining))
+        if head[0] == 'O' and (remaining < PageHeaderSize or remaining - PageHeaderSize < head[PageHeaderSize - 1])
+        {
+            .isCut = true
+            return false
+        }
+
         deref header = try readPageHeader(head, 0)
         let total = header.totalBytes()
         if total > remaining
         {
-            fail InvalidFormatError{"Ogg page runs past the end of the file"}
+            .isCut = true
+            return false
         }
 
         let bytes = head.count < total ? try .source.peek(total) : head
@@ -675,14 +684,24 @@ private struct Run
     open:   bool     // Opus: a packet continues from the previous page.
 }
 
+// The last page of a run on which a packet ends.
+private struct RunEnd
+{
+    bytes:   u64     // Size of the run up to the end of that page.
+    frames:  u64
+    granule: u64 = NoGranule
+}
+
 // Builds the page-run index of the sound stream.
 //
 // A run ends on a page that completes at least one packet and whose successor starts a fresh
 // packet, so a codec handed one run never needs a byte from the run before it. The first run and
-// the last one are trimmed by the granule positions as the formats require.
+// the last one are trimmed by the granule positions as the formats require. A stream that is cut
+// ends its last run with a packet that no page completes; the codecs leave it out.
 private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
 {
     var run:       Run
+    var runEnd:    RunEnd
     var total             = 0_u64
     var previous          = 0_u64     // Granule position at the end of the previous run.
     var sequence          = 0_u32
@@ -776,9 +795,15 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
         let continues = more and (lookahead.flags & ContinuedPacket) != 0
         let last      = (header.flags & LastPage) != 0 or not more
 
-        if header.granule != NoGranule and (not continues or last)
+        if header.granule != NoGranule
         {
-            if header.granule < previous
+            runEnd = {run.bytes, run.frames, header.granule}
+        }
+
+        if last ? runEnd.granule != NoGranule : not continues and header.granule != NoGranule
+        {
+            let granule = runEnd.granule
+            if granule < previous
             {
                 fail InvalidFormatError{"Ogg granule position runs backwards"}
             }
@@ -786,18 +811,18 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
             var frames: u64
             if info.kind != .Opus
             {
-                frames = header.granule - previous
+                frames = granule - previous
             }
             else
             {
-                frames = run.frames
+                frames = runEnd.frames
                 if firstRun
                 {
-                    frames = Math.min(frames, header.granule)
+                    frames = Math.min(frames, granule)
                 }
-                else if last and header.granule >= previous
+                else if last
                 {
-                    frames = Math.min(frames, header.granule - previous)
+                    frames = Math.min(frames, granule - previous)
                 }
             }
 
@@ -809,17 +834,17 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
                     if not walker.packets.isEmpty()
                     {
                         let previousBytes = cast(u64, walker.packets.backPtr().byteSize)
-                        if run.bytes > Swag.U32.Max or run.bytes > Swag.U32.Max - previousBytes
+                        if runEnd.bytes > Swag.U32.Max or runEnd.bytes > Swag.U32.Max - previousBytes
                         {
                             fail InvalidFormatError{"Ogg page run is larger than a packet may be"}
                         }
 
-                        walker.packets.backPtr().byteSize += cast(u32, run.bytes)
+                        walker.packets.backPtr().byteSize += cast(u32, runEnd.bytes)
                     }
                 }
                 else
                 {
-                    if run.bytes > Swag.U32.Max or frames > Swag.U32.Max
+                    if runEnd.bytes > Swag.U32.Max or frames > Swag.U32.Max
                     {
                         fail InvalidFormatError{"Ogg page run is larger than a packet may be"}
                     }
@@ -829,18 +854,21 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
                         fail OverflowError{"Ogg sound sample count overflows"}
                     }
 
-                    walker.packets.add(SoundPacket{run.start, cast(u32, run.bytes), cast(u32, frames)})
+                    walker.packets.add(SoundPacket{run.start, cast(u32, runEnd.bytes), cast(u32, frames)})
                     total += frames
                 }
 
-                previous = header.granule
+                previous = granule
                 firstRun = false
                 run      = {}
+                runEnd   = {}
             }
         }
 
         if last
         {
+            // The packet that the last page leaves open is missing its end.
+            walker.isCut = walker.isCut or expectedContinued
             break
         }
 
@@ -954,5 +982,7 @@ func openFile(path: string)->SoundFile fail
     default:      unreachable
     }
 
-    return SoundFile.openPacketStream(path, encoding, info.sampleRate, info.channels, total, walker.packets.toSlice(), config.toSlice(), {leadingTrimFrames: info.preSkip, speakerMask: info.speakerMask})
+    var result = SoundFile.openPacketStream(path, encoding, info.sampleRate, info.channels, total, walker.packets.toSlice(), config.toSlice(), {leadingTrimFrames: info.preSkip, speakerMask: info.speakerMask})
+    result.incomplete = walker.isCut
+    return result
 }

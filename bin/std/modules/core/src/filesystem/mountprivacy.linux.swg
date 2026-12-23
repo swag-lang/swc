@@ -142,10 +142,7 @@ internal func readMountPrivacyNative(channel: string, result: *MountPrivacy)->bo
         return false
     }
 
-    let reader = Memory.new!{MountPrivacyReader}()
-    reader.handle = cast(*void, cast(u64, descriptor) + 1)
-    reader.data   = data
-    result.reader = reader
+    result.reader = Shared!{MountPrivacyReader}.create({cast(*void, cast(u64, descriptor) + 1), data})
     attached      = true
     return true
 }

@@ -38,7 +38,6 @@ private func sameBytes(a, b: [..] const u8)->bool => a.buffer == b.buffer and a.
 private struct FontSourceStorage
 {
     late allocator:  IAllocator
-    references:      s64 = 1
     bytes:           Array!{u8}
     woffSfnt:        Array!{u8}
     type1Program:    maybe *Type1Font
@@ -91,36 +90,15 @@ impl FontSourceStorage
 #[Swag.Opaque]
 public struct FontSource
 {
-    private storage: maybe *FontSourceStorage
+    private storage: Shared!{FontSourceStorage}
 }
 
 impl FontSource
 {
-    mtd opPostCopy()
-    {
-        if let storage = .storage
-        {
-            discard Atomic.add(ref storage.references, 1)
-        }
-    }
-
-    mtd opDrop()
-    {
-        if let storage = .storage
-        {
-            .storage = null
-            if Atomic.add(ref storage.references, -1) == 1
-            {
-                let allocator = storage.allocator
-                Memory.delete(storage, allocator)
-            }
-        }
-    }
-
     // Face views use the reconstructed sfnt once prepareBytes has published it.
     mtd const faceBytes()->[..] const u8
     {
-        if let storage = .storage
+        if let storage = .storage.getMutable()
         {
             return storage.woffSfnt.count ? storage.woffSfnt.toSlice() : storage.bytes.toSlice()
         }
@@ -141,7 +119,7 @@ impl FontSource
             try fault(.FaceIndex)
         }
 
-        let storage = unwrap .storage
+        let storage = unwrap .storage.getMutable()
         Sync.scopedLock(ref storage.parseMutex)
         if not storage.woffSfnt.count
         {
@@ -156,12 +134,12 @@ impl FontSource
 
     mtd const cachedType1(bytes: [..] const u8)->maybe *const Type1Font fail
     {
-        if not .storage
+        let storage = .storage.getMutable()
+        if not storage
         {
             return null
         }
 
-        let storage = .storage
         Sync.scopedLock(ref storage.parseMutex)
         if let program = storage.type1Program
         {
@@ -182,12 +160,12 @@ impl FontSource
     // Different faces of a collection can reference the same CFF byte range.
     mtd const cachedCff(bytes: [..] const u8, cff2: bool)->maybe *CffFont fail
     {
-        if not .storage
+        let storage = .storage.getMutable()
+        if not storage
         {
             return null
         }
 
-        let storage = .storage
         Sync.scopedLock(ref storage.parseMutex)
         for program in storage.cffPrograms
         {
@@ -212,12 +190,12 @@ impl FontSource
     // Only a bare program uses these tables. It occupies the entire source.
     mtd const cachedProgramTables(face: *FaceImpl)->maybe *const ProgramTables fail
     {
-        if not .storage
+        let storage = .storage.getMutable()
+        if not storage
         {
             return null
         }
 
-        let storage = .storage
         Sync.scopedLock(ref storage.parseMutex)
         if let tables = storage.programTables
         {
@@ -241,12 +219,12 @@ impl FontSource
     // A shared table can occur on faces with different glyph bounds.
     mtd const cachedCMap(bytes: [..] const u8, glyphCount: u32)->CMapSelection fail
     {
-        if not .storage
+        let storage = .storage.getMutable()
+        if not storage
         {
             return try selectCMap(bytes, glyphCount)
         }
 
-        let storage = .storage
         Sync.scopedLock(ref storage.parseMutex)
         for entry in storage.cmapSelections
         {
@@ -263,12 +241,12 @@ impl FontSource
 
     mtd const cachedVerticalMetrics(bytes: [..] const u8, glyphCount, longMetricCount: u32)->maybe *VerticalMetricTable
     {
-        if not .storage
+        let storage = .storage.getMutable()
+        if not storage
         {
             return null
         }
 
-        let storage = .storage
         Sync.scopedLock(ref storage.parseMutex)
         for entry in storage.verticalMetrics
         {
@@ -287,12 +265,12 @@ impl FontSource
 
     mtd const cachedPostNames(table: [..] const u8, glyphCount, format: u32)->maybe *GlyphNames fail
     {
-        if not .storage
+        let storage = .storage.getMutable()
+        if not storage
         {
             return null
         }
 
-        let storage = .storage
         Sync.scopedLock(ref storage.parseMutex)
         for entry in storage.postNames
         {
@@ -317,12 +295,12 @@ impl FontSource
 
     mtd const validatedGlyphEnd(bytes: [..] const u8, glyphCount: u32, longFormat: bool)->u64 fail
     {
-        if not .storage
+        let storage = .storage.getMutable()
+        if not storage
         {
             return try validateGlyphEnd(bytes, glyphCount, longFormat)
         }
 
-        let storage = .storage
         Sync.scopedLock(ref storage.parseMutex)
 
         // The bounded slice size and format identify the glyph count.
@@ -341,7 +319,7 @@ impl FontSource
 
     private func takeBytes(bytes: #move Array!{u8}, allocator: IAllocator)->FontSource
     {
-        let storage = Memory.new!{FontSourceStorage}(allocator)
+        var storage: FontSourceStorage
         storage.allocator                 = allocator
         storage.bytes                     = #move bytes
         storage.cffPrograms.allocator     = allocator
@@ -349,7 +327,7 @@ impl FontSource
         storage.verticalMetrics.allocator = allocator
         storage.postNames.allocator       = allocator
         storage.glyphLocations.allocator  = allocator
-        return {storage: storage}
+        return {Shared!{FontSourceStorage}.create(#move storage, allocator)}
     }
 }
 
@@ -390,12 +368,8 @@ public impl FontSource
     // A default source answers an empty slice.
     mtd const bytes()->[..] const u8
     {
-        if let storage = .storage
-        {
-            return storage.bytes.toSlice()
-        }
-
-        return ""
+        let storage = .storage.get()
+        return storage ? storage.bytes.toSlice() : ""
     }
 
     // Reads metadata for a zero-based member using this source's shared tables.

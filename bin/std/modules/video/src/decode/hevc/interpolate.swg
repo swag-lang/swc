@@ -75,7 +75,7 @@ private func storeLow4(destination: [*] u16, value: Simd.U16x8)
 private func roundPrediction(samples, rounding, maxima: Simd.S16x8, shift: u32)->Simd.U16x8
 {
     let rounded = Simd.addSaturating(samples, rounding) >> shift
-    return cast #bit(Simd.U16x8, Math.max(Math.min(rounded, maxima), Simd.splat(0_s16)))
+    return cast #bit(Simd.U16x8, Math.clamp(rounded, Simd.splat(0_s16), maxima))
 }
 
 // A single-axis 8-bit filter has no preliminary shift and fits signed 16 bits.
@@ -94,7 +94,7 @@ private func finishLumaAxis8!{Final: bool}(samples: Simd.S16x8)->Simd.S16x8
 private func roundPrediction(samples, rounding, maxima: Simd.S16x16, shift: u32)->Simd.U16x16
 {
     let rounded = Simd.addSaturating(samples, rounding) >> shift
-    return cast #bit(Simd.U16x16, Math.max(Math.min(rounded, maxima), Simd.splatWide(0_s16)))
+    return cast #bit(Simd.U16x16, Math.clamp(rounded, Simd.splatWide(0_s16), maxima))
 }
 
 #[Swag.Inline]
@@ -1619,7 +1619,7 @@ impl Decoder
                     let second = Simd.load(ref .predBuffer[1, base + column])
                     let low    = (Simd.widenLow(first) * weight[0] + Simd.widenLow(second) * weight[1] + rounding) >> (log2Wd + 1)
                     let high   = (Simd.widenHigh(first) * weight[0] + Simd.widenHigh(second) * weight[1] + rounding) >> (log2Wd + 1)
-                    Simd.store(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(high, maxima), zeros)))
+                    Simd.store(out + column, Simd.packUnsigned(Math.clamp(low, zeros, maxima), Math.clamp(high, zeros, maxima)))
                     column += 8
                 }
 
@@ -1628,7 +1628,7 @@ impl Decoder
                     let first  = Simd.load(ref .predBuffer[0, base + column])
                     let second = Simd.load(ref .predBuffer[1, base + column])
                     let low    = (Simd.widenLow(first) * weight[0] + Simd.widenLow(second) * weight[1] + rounding) >> (log2Wd + 1)
-                    storeLow4(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(low, maxima), zeros)))
+                    storeLow4(out + column, Simd.packUnsigned(Math.clamp(low, zeros, maxima), Math.clamp(low, zeros, maxima)))
                     column += 4
                 }
 
@@ -1656,7 +1656,7 @@ impl Decoder
                 let pixels = Simd.load(ref .predBuffer[list, base + column])
                 let low    = ((Simd.widenLow(pixels) * weight[list] + rounding) >> log2Wd) + offset[list]
                 let high   = ((Simd.widenHigh(pixels) * weight[list] + rounding) >> log2Wd) + offset[list]
-                Simd.store(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(high, maxima), zeros)))
+                Simd.store(out + column, Simd.packUnsigned(Math.clamp(low, zeros, maxima), Math.clamp(high, zeros, maxima)))
                 column += 8
             }
 
@@ -1664,7 +1664,7 @@ impl Decoder
             {
                 let pixels = Simd.load(ref .predBuffer[list, base + column])
                 let low    = ((Simd.widenLow(pixels) * weight[list] + rounding) >> log2Wd) + offset[list]
-                storeLow4(out + column, Simd.packUnsigned(Math.max(Math.min(low, maxima), zeros), Math.max(Math.min(low, maxima), zeros)))
+                storeLow4(out + column, Simd.packUnsigned(Math.clamp(low, zeros, maxima), Math.clamp(low, zeros, maxima)))
                 column += 4
             }
 

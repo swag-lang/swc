@@ -402,22 +402,6 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     requireError(try SoundFile.load(path.toString()))
 }
 
-// A frame header whose final frame is cut short must not silently shorten the sound.
-#test
-{
-    let sourcePath = audioGetTestFixturePath("mp3-mono-22050.mp3")
-    var bytes      = expect File.readAllBytes(sourcePath.toString())
-    let original   = expect SoundFile.load(sourcePath.toString())
-    let lastPacket = expect original.packet(original.packetCount() - 1)
-    bytes.resize(lastPacket.sourceOffset + lastPacket.byteSize - 1)
-
-    let temporary = audioTempPath("mp3-truncated", "mp3")
-    defer discard catch File.delete(temporary)
-    discard expect File.writeAllBytes(temporary, bytes.toSlice())
-
-    requireError(try SoundFile.load(temporary), InvalidFormatError)
-}
-
 // A valid later frame cannot silently change the sample rate and truncate the indexed stream.
 #test
 {

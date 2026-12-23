@@ -171,7 +171,7 @@ impl Writer
         while offset < committedEnd
         {
             let next   = try findFrameEnd(ref source, offset, committedEnd, frameLimit)
-            let length = next - offset
+            let length = next ? next - offset : 0
             if length < 10 or length > frameLimit
             {
                 fail InvalidFormatError{"FLAC resume frame size is outside the writer's limit"}

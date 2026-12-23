@@ -116,7 +116,7 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
 {
     // The size of a function that is copied depends on how its calls are.
     enum Site { Several, Loop, Only, Asked, Refused }
-    const Sizes: [5] u32 = [24, 48, 120, 400, 0]
+    const Sizes: [5] u32 = [24, 48, 400, 400, 0]
     for site in Site
     {
         for isOver in [false, true]

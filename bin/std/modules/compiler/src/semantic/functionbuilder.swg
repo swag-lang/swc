@@ -3,6 +3,9 @@
 
 using Core
 
+// Greatest alignment that a stack variable can ask for by itself.
+private const MaxSlotAlign = 16_u32
+
 // Remembers how far a function was built, to forget what a probe added.
 struct BuilderMark
 {
@@ -286,6 +289,15 @@ impl FunctionBuilder
     // Reserves a stack variable and returns its address.
     mtd addSlot(size: u64, align: u32)->IrValue
     {
+        if align > MaxSlotAlign
+        {
+            // The place starts at the first address inside a larger slot that has the alignment.
+            let wide  = .target.addSlot(cast(u32, Math.max(size, 1) + align - MaxSlotAlign), MaxSlotAlign)
+            let start = .compute(.SlotAddress, .I64, wide)
+            let last  = .compute(.Add, .I64, start, .constant(.I64, align - 1))
+            return .compute(.And, .I64, last, .constant(.I64, ~(cast(u64, align) - 1)))
+        }
+
         let slot = .target.addSlot(cast(u32, Math.max(size, 1)), align)
         return .compute(.SlotAddress, .I64, slot)
     }
@@ -305,6 +317,18 @@ impl FunctionBuilder
             if inst.op == .SlotAddress and inst.dst == address
             {
                 .emit(inst)
+                return
+            }
+
+            // One that is aligned more than a slot takes the instructions that [[addSlot]] writes.
+            if inst.op == .And and inst.dst == address and i >= 4 and .target.code[i - 4].op == .SlotAddress
+            {
+                for j in 5
+                {
+                    let part = .target.code[i - 4 + j]
+                    .emit(part)
+                }
+
                 return
             }
         }

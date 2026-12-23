@@ -11,6 +11,7 @@ struct CallArgument
     nameNode:    NodeId      // Where the name is written
     value:       Operand     // Its value, once evaluated
     element:     Operand     // Common type of the elements of an array literal, as a value nobody has
+    least:       Operand     // The furthest one below zero, when they are literals and `element` is the furthest one above
     isLiteral:   bool        // `element` is known
     isEvaluated: bool        // `value` is known
     isCode:      bool        // One of the functions receives it as code
@@ -145,6 +146,9 @@ func evaluateQuietly(body: *Body, node: NodeId)->Operand
     switch body.tree().kindOf(node)
     {
     case .AutoMemberAccessExpr:
+        return Operand.error()
+
+    case .BinaryExpr where joinsMembers(body, node):
         return Operand.error()
 
     case .StructInitializerList where isCase(body.tree(), node):
@@ -537,7 +541,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
         if isPlain
         {
-            site.arguments.removeAt(0)
+            site.arguments.removeAtOrdered(0)
             site.hasReceiver = false
             for index in candidates where not takesReceiver(program, index, site)
             {
@@ -555,11 +559,21 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         return Operand.error()
     }
 
-    let isDecided = second != 0 and evaluateArguments(body, site)
-    if isDecided and not hasAccepted(body, site, fitting.toSlice())
+    let isNamed = body.tree().kindOf(site.calleeNode) == .Identifier
+    var next    = second == 0 and isNamed ? findNextFunctions(body, program.symbols[first].name, first) : second
+    if next != 0 and evaluateArguments(body, site) and not hasAccepted(body, site, fitting.toSlice())
     {
-        // Those of the scopes that lend their names come after.
-        return callFunctions(body, second, 0, site)
+        // Those of the scopes that lend their names, then of those around, come after. The first ones are named
+        // in the error when none can take the call.
+        while next != second and next != 0 and not canTake(body, site, next)
+        {
+            next = findNextFunctions(body, program.symbols[first].name, next)
+        }
+
+        if next != 0
+        {
+            return callFunctions(body, next, 0, site)
+        }
     }
 
     if candidates.count == 1
@@ -602,7 +616,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
                 return body.reject(.SemaErrCannotComputeAutoScope, children[0])
             }
 
-            argument.element   = elementOfLiteral(body, node)
+            argument.element   = elementOfLiteral(body, node, ref argument.least)
             argument.isLiteral = argument.element.isValue()
         }
     }
@@ -782,6 +796,9 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
         case .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr:
             break
 
+        case .BinaryExpr where joinsMembers(body, argument.node):
+            break
+
         case .StructInitializerList where isCase(body.tree(), insideParens(body.tree(), argument.node)):
             break
 
@@ -793,6 +810,50 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
     }
 
     return isRight
+}
+
+// Returns whether an expression only joins the values of an enum that is not named, as `.Read | .Write`.
+private func joinsMembers(body: *Body, node: NodeId)->bool
+{
+    let tree = body.tree()
+    var item = insideParens(tree, node)
+    while tree.kindOf(item) == .BinaryExpr
+    {
+        // The left side of a chain is the deep one.
+        if not joinsMembers(body, tree.child(item, Slot.BinaryExpr.Right))
+        {
+            return false
+        }
+
+        item = insideParens(tree, tree.child(item, Slot.BinaryExpr.Left))
+    }
+
+    return tree.kindOf(item) == .AutoMemberAccessExpr and not isAroundMember(body, item)
+}
+
+// Returns whether one of the functions that start at `first` can take a call.
+private func canTake(body: *Body, site: *CallSite, first: SymbolId)->bool
+{
+    let program = body.program
+    var order:   Array!{u32}
+    var fitting: Array!{u32}
+    var symbol = first
+    while symbol != 0
+    {
+        let item = deref ref program.symbols[symbol]
+        if item.kind == .Function and isReachable(program, body.unit, symbol)
+        {
+            resolveSignature(program, item.index)
+            if matchArguments(body, site, item.index, ref order)
+            {
+                fitting.add(item.index)
+            }
+        }
+
+        symbol = item.next
+    }
+
+    return hasAccepted(body, site, fitting.toSlice())
 }
 
 // Returns whether one of the functions accepts the arguments, which are only looked at.
@@ -888,7 +949,9 @@ private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, typ
     {
         if argument.isLiteral and (body.kindOf(type) == .Slice or body.kindOf(type) == .Array)
         {
-            return accepts(body.program, argument.element, body.typeOf(type).element, {role: .Argument})
+            let element = body.typeOf(type).element
+            return accepts(body.program, argument.element, element, {role: .Argument}) and
+                   (not argument.least.isValue() or accepts(body.program, argument.least, element, {role: .Argument}))
         }
 
         // The shape of a literal rules out most types.
@@ -916,7 +979,8 @@ private func switchContextual(body: *Body, node: NodeId, type: TypeId)->bool
     switch body.tree().kindOf(node)
     {
     case .AutoMemberAccessExpr: return kind == .Enum or kind == .Struct
-    case .StructLiteral:        return kind == .Struct or kind == .Record
+    case .BinaryExpr:           return kind == .Enum
+    case .StructLiteral:        return fitsStruct(body, node, type)
     case .ArrayLiteral:         return kind == .Array or kind == .Slice
     default: return kind == .Function
     }
@@ -1045,7 +1109,7 @@ func isExact(body: *Body, value: Operand, type: TypeId)->bool
 
     return record.kind == .Pointer and
            record.element == value.type and
-           not (record.flags & .Const and value.flags & .Mutable)
+           cast(bool, record.flags & .Const) != cast(bool, value.flags & .Mutable)
 }
 
 // Tells why each candidate cannot take the arguments: first those that a type stops, then the others.
@@ -1201,10 +1265,16 @@ private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
 
     if record.kind == .Pointer and record.element == value.type
     {
-        return cast(bool, record.flags & .Const) or cast(bool, value.flags & .Mutable)
+        return cast(bool, record.flags & .Const) or cast(bool, value.flags & .Mutable) or isHeldByLet(value)
     }
 
     return accepts(body.program, value, type, {})
+}
+
+// Returns whether a value is a whole `let` variable that has a place of its own.
+func isHeldByLet(value: Operand)->bool
+{
+    return value.kind == .Place and value.local != 0 and cast(bool, value.flags & .Let)
 }
 
 // Returns whether the code of a method has an assignment to a field of its receiver.
@@ -1256,10 +1326,13 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
         return convert(body, value, type, node, {role: .Argument, name: program.names.intern("me"), callee: callee, index: 1})
     }
 
+    // A struct in a `let` changes through its own methods, but not through its fields.
+    let isHeld = isHeldByLet(value)
+
     // What a method does to a temporary value would be lost, unless the value has an end of its own.
     let isLost = value.flags & .Temporary and value.kind != .Data
     let isKept = isLost and lifetimeOf(program, value.type) != .Zero or (isLost or value.flags & .Let) and not writesReceiver(program, function)
-    if not (record.flags & .Const) and not (value.flags & .Mutable) and not isKept
+    if not (record.flags & .Const) and not (value.flags & .Mutable) and not isKept and not isHeld
     {
         let source = program.typeName(isLost ? value.type : program.types.pointerTo(value.type, .Const))
         let name   = program.names.get(callee)

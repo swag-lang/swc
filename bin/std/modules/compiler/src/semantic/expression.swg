@@ -69,7 +69,7 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
         return Operand.constant(Native.Null, 0)
 
     case .IntegerLiteral, .HexaLiteral, .BinaryLiteral, .FloatLiteral, .CharacterLiteral:
-        return evaluateNumber(body, node)
+        return evaluateNumber(body, node, expected)
 
     case .StringLiteral:
         return evaluateString(body, node)
@@ -202,7 +202,7 @@ func evaluateValue(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     return value.isValue() or value.isError() ? value : rejectNonValue(body, value, node)
 }
 
-private func evaluateNumber(body: *Body, node: NodeId)->Operand
+private func evaluateNumber(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
     let text = body.program.tokenText(body.unit, body.tree().node(node).token)
     switch body.tree().kindOf(node)
@@ -226,6 +226,13 @@ private func evaluateNumber(body: *Body, node: NodeId)->Operand
         var value = 0_u64
         if not parseInteger(text, ref value)
         {
+            // Any whole number written in base ten can be the value of a float.
+            var float = 0.0_f64
+            if TypeTable.isFloat(body.kindOf(expected)) and not isBased(text) and parseFloat(text, ref float)
+            {
+                return Operand.float(Native.FloatLiteral, float)
+            }
+
             return body.reject(.SemaErrNumberTooBig, node, {"value", text})
         }
 
@@ -257,8 +264,8 @@ private func evaluateString(body: *Body, node: NodeId)->Operand
 // Evaluates a literal with a suffix, preceded by a minus sign when `isNegative` is set.
 func evaluateSuffix(body: *Body, node: NodeId, isNegative: bool)->Operand
 {
-    var value = evaluate(body, body.tree().child(node, Slot.SuffixLiteral.Literal))
     let type  = resolveType(body, body.tree().child(node, Slot.SuffixLiteral.Suffix))
+    var value = evaluate(body, body.tree().child(node, Slot.SuffixLiteral.Literal), type)
     if value.isError() or type == Native.Invalid
     {
         return Operand.error()
@@ -315,6 +322,12 @@ func openEnum(body: *Body, type: TypeId)->TypeId
 private func evaluateName(body: *Body, node: NodeId)->Operand
 {
     let name  = body.nameOf(node)
+    let given = genericOfMixin(body, name)
+    if given != 0
+    {
+        return symbolOperand(body, given, node)
+    }
+
     let local = body.findLocal(name)
     if local != 0
     {
@@ -1725,7 +1738,9 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
     let type      = resolveType(body, tree.child(node, Slot.CastExpr.Type))
     let operand   = tree.child(node, Slot.CastExpr.Value)
     completeType(body.program, type)
-    let value = evaluateItem(body, operand, type)
+
+    // The bits of a number say nothing about the type that they are read as.
+    let value = evaluateItem(body, operand, modifiers & NodeModifier.Bit != 0 ? 0 : type)
     if value.isError() or type == Native.Invalid
     {
         return Operand.error()
@@ -1775,7 +1790,11 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
     let operator = body.operatorOf(node)
     if operator != .SymBang and operator != .KwdUnwrap
     {
-        return evaluateGuarded(body, node, expected)
+        // As in `swc`, what the operand proves is not known after it.
+        let facts  = saveFacts(body)
+        let result = evaluateGuarded(body, node, expected)
+        forgetProofs(body, ref facts)
+        return result
     }
 
     let operand = tree.child(node, Slot.ErrorManagementExpr.Value)
@@ -2204,7 +2223,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     switch word
     {
     case .CompilerSizeOf, .CompilerAlignOf, .CompilerTypeOf,
-         .CompilerDeclType, .CompilerNameOf, .CompilerIsConstExpr:
+         .CompilerDeclType, .CompilerNameOf, .CompilerFullNameOf, .CompilerIsConstExpr:
         break
 
     case .CompilerInject:
@@ -2252,6 +2271,11 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
         return nameOfExpression(body, argument)
     }
 
+    if word == .CompilerFullNameOf
+    {
+        return fullNameOf(body, argument)
+    }
+
     // The operand is only looked at: the code it needs is dropped.
     let mark        = body.builder.mark()
     let ends        = body.defers.count
@@ -2260,6 +2284,11 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     body.isConstant = false
     body.isLooking  = true
     var value = evaluate(body, argument)
+    if isLoose(value)
+    {
+        value = settle(body, value, argument)
+    }
+
     if word == .CompilerDeclType and
        value.kind != .Data and
        value.isValue() and
@@ -2462,7 +2491,7 @@ private func isDefined(body: *Body, node: NodeId)->Operand
 }
 
 // Evaluates an expression without its code and without its errors.
-private func lookQuietly(body: *Body, node: NodeId)->Operand
+func lookQuietly(body: *Body, node: NodeId)->Operand
 {
     let mark        = body.builder.mark()
     let ends        = body.defers.count
@@ -2635,6 +2664,75 @@ private func nameOfExpression(body: *Body, node: NodeId)->Operand
 
         return value.isError() ? value : body.reject(.SemaErrFailedNameof, node)
     }
+}
+
+// Evaluates `#fullnameof`: the name of what an expression refers to, after those of the scopes that hold it.
+private func fullNameOf(body: *Body, node: NodeId)->Operand
+{
+    let program = body.program
+    let tree    = body.tree()
+    let value   = evaluateItemQuietly(body, node)
+    if value.isError()
+    {
+        return value
+    }
+
+    let kind     = tree.kindOf(node)
+    let isMember = kind == .MemberAccessExpr
+    let name     = isMember or kind == .Identifier ? body.nameOf(isMember ? tree.slot(node, 1) : node) : 0_u32
+    if value.kind == .Type
+    {
+        return program.stringOperand(fullTypeName(program, value.type).toString())
+    }
+
+    if value.kind == .Scope or value.kind == .Functions or value.kind == .Generic
+    {
+        return program.stringOperand(scopedName(program, value.first).toString())
+    }
+
+    if name == 0
+    {
+        return body.reject(.SemaErrFailedNameof, node)
+    }
+
+    if not isMember
+    {
+        let found = body.findLocal(name) == 0 ? findSymbol(body, name) : 0_u32
+        return program.stringOperand(found == 0 ? String.from(program.names.get(name)).toString() : scopedName(program, found).toString())
+    }
+
+    // The scope, the enum or the struct that holds a member comes before its name.
+    let owner = evaluateItemQuietly(body, tree.child(node, Slot.MemberAccessExpr.Left))
+    if owner.isError()
+    {
+        return owner
+    }
+
+    var type = owner.type
+    if TypeTable.isAddress(body.kindOf(type))
+    {
+        type = body.typeOf(type).element
+    }
+
+    let first = owner.kind == .Scope ? scopedName(program, owner.first) : fullTypeName(program, type)
+    return program.stringOperand(Format.toString("%.%", first.toString(), program.names.get(name)).toString())
+}
+
+// Evaluates an expression without its code, but with its errors.
+private func evaluateItemQuietly(body: *Body, node: NodeId)->Operand
+{
+    let mark        = body.builder.mark()
+    let ends        = body.defers.count
+    let wasConstant = body.isConstant
+    let wasLooking  = body.isLooking
+    body.isConstant = false
+    body.isLooking  = true
+    let value = evaluate(body, node)
+    body.isConstant = wasConstant
+    body.isLooking  = wasLooking
+    body.builder.rewind(mark)
+    body.defers.resize(ends)
+    return value
 }
 
 // Returns a value of an enum that every program finds in the `Swag` namespace.

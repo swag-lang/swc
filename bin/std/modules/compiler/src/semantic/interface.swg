@@ -918,6 +918,7 @@ func lowerMakeInterface(body: *Body, object, type, goal: Operand, list: [..] con
     body.store(place, Operand.constant(result, 0))
     let view    = Operand.value(program.types.blockPointerTo(Native.U64), body.addressOf(place))
     let address = Operand.value(Native.U64, body.scalar(object))
-    discard callLibrary(body, "findInterface", [address, info, infoOf(program, program.types.interfaceOf(target).type), view], list[0])
+    let goalInfo = infoOf(program, program.types.interfaceOf(target).type)
+    discard callLibrary(body, "findInterface", [address, info, goalInfo, view, Operand.constant(Native.S32, 0)], list[0])
     return body.detach(place)
 }

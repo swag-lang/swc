@@ -192,6 +192,7 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
        value.kind != .Data and
        value.kind != .Function and
        result.kind != .Array and
+       result.kind != .Struct and
        not isBoolTest and
        not isNumber
     {
@@ -412,6 +413,11 @@ private func planToInteger(program: *Program, value: Operand, target: TypeId, ex
         return explicit ? plan(.Integer) : refuse()
     }
 
+    if isLoose(value)
+    {
+        return explicit or program.types.bitsOf(target) >= 32 ? plan(.Integer) : refuse()
+    }
+
     if isIntegerLike(source)
     {
         // The value of a constant decides, not the width of its type.
@@ -506,6 +512,17 @@ private func planToSlice(program: *Program, value: Operand, target: TypeId, cont
     {
     case .String:
         return result.element == Native.U8 and not isWritable ? plan(.Retype) : refuse()
+
+    case .Pointer, .BlockPointer:
+        // The address of something unknown is said to be the one of a slice.
+        if source.element != Native.Void or
+           not explicit or
+           source.flags & .Maybe and not (value.flags & .Checked) and not (result.flags & .Maybe)
+        {
+            return refuse()
+        }
+
+        return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.FromAddress)
 
     case .Slice:
         if source.flags & .Const and isWritable
@@ -653,7 +670,9 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
         return result.element == Native.Void ? plan(.Retype) : refuse()
     }
 
-    return isIntegerLike(source.kind) ? plan(.Integer) : refuse()
+    // Zero is the address of nothing.
+    let isNull = value.kind == .Constant and value.bits == 0 and not program.types.allowsNull(target)
+    return isIntegerLike(source.kind) and not isNull ? plan(.Integer) : refuse()
 }
 
 // Returns whether two pointed types are the same, but for the kind of the pointers they hold.
@@ -850,7 +869,14 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
 
     if decided.step == .FromAddress
     {
-        return pointedBy(body, value, node)
+        var place = value
+        if body.typeOf(value.type).element == Native.Void
+        {
+            place      = requireValue(body, value, node)
+            place.type = body.program.types.pointerTo(target, body.typeOf(value.type).flags)
+        }
+
+        return pointedBy(body, place, node)
     }
 
     if decided.step == .ToInterface
@@ -1166,7 +1192,14 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
     switch step
     {
     case .Integer:
-        return Operand.value(target, convertInteger(body, value, target, context))
+        let result    = convertInteger(body, value, target, context)
+        let isPresent = TypeTable.isAddress(body.kindOf(target)) and not body.program.types.allowsNull(target)
+        if isPresent and body.has(.Null)
+        {
+            builder.trapWhen(builder.compare(.Eq, .I64, result, builder.constant(.I64, 0)), .NullAddress)
+        }
+
+        return Operand.value(target, result)
 
     case .IntegerToFloat:
         let op = TypeTable.isSigned(source) ? IrOp.IntToFloatS : IrOp.IntToFloatU
@@ -1473,6 +1506,20 @@ private func convertInteger(body: *Body, value: Operand, target: TypeId, context
     let newWidth  = bitWidth(result)
     let isSigned  = TypeTable.isSigned(from)
     let isChecked = body.has(.Overflow) and not context.wraps and from != .Bool
+    if isLoose(value)
+    {
+        // Both signs are possible: the high bits are those of a number of the target.
+        let cut = resize(body, bits, from, irTypeOf(result))
+        if isChecked and newWidth < width
+        {
+            let high   = builder.compute(.ShrS, type, bits, builder.constant(type, newWidth))
+            let isHigh = builder.compare(.LtU, type, builder.constant(type, 1), builder.compute(.Add, type, high, builder.constant(type, 1)))
+            builder.trapWhen(isHigh, .Overflow)
+        }
+
+        return cut
+    }
+
     if isChecked
     {
         let limit = TypeTable.isSigned(result) ? (1_u64 << (newWidth - 1)) - 1 : Swag.U64.Max >> (64 - newWidth)
@@ -1530,6 +1577,11 @@ func settle(body: *Body, value: Operand, node: NodeId, isUnsigned = false)->Oper
     switch body.kindOf(value.type)
     {
     case .IntegerLiteral:
+        if isLoose(value)
+        {
+            return convert(body, value, isUnsigned ? Native.U32 : Native.S32, node)
+        }
+
         let wide = body.program.wideOf(value)
         if isUnsigned and not wide.isNegative
         {

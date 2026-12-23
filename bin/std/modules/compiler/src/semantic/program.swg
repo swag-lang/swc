@@ -87,6 +87,7 @@ struct Program
     depth:           u32                                // Weight of the expressions and declarations under way
     isTooDeep:       bool                               // An expression that nests too deeply was reported
     isPartial:       bool                               // Something unsupported was reported, and left out
+    withheld:        HashTable!{u64, DiagnosticId}      // Errors not reported since then, by the place of each
     errors:          u32                                // Number of errors reported by the analysis
     equalities:      HashTable!{u32, u32}               // Function that compares two values of each type that needs one
     views:           HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
@@ -95,6 +96,8 @@ struct Program
     lifetimes:       HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
     hooks:           HashTable!{u64, u32}               // Function that runs a part of the lifetime of the values of a type
     openStructs:     u32                                // Number of structs being laid out, whose instances wait to declare what depends on a condition
+    conditions:      Array!{SymbolId}                   // Scopes of the conditions being evaluated, one inside the other
+    assumed:         u64 = Swag.U64.Max                 // First of them whose outcome was assumed, or the maximum
     openLifetimes:   u32                                // Number of times the lifetime of a type could not be known yet
     unions:          HashTable!{u64, u32}               // Last symbol made for each tagged union without a name
     implementers:    HashTable!{u64, bool}              // Sources that implement each type
@@ -196,6 +199,8 @@ impl Program
         .genericArgs.clear()
         .instances.clear()
         .instanceKeys.clear()
+        .conditions.clear()
+        .assumed             = Swag.U64.Max
         .instance            = 0
         .expansion           = 0
         .lastExpansion       = 0
@@ -208,6 +213,8 @@ impl Program
         .library.rangeScope  = 0
         .library.threadScope = 0
         .library.hasCpu      = false
+        .library.hasBuild    = false
+        .library.hasReversed = false
         .library.infoUnit    = 0
         .library.infoType    = Native.Invalid
         .library.contextUnit = 0
@@ -220,6 +227,7 @@ impl Program
         .module    = {}
         .errors    = 0
         .depth     = 0
+        .withheld.clear()
         .isPartial = false
         .isTooDeep = false
         for ref known in .runtimeHosts
@@ -333,6 +341,19 @@ impl Program
         return WideInteger.fromBits(value.bits, .isNegative(value))
     }
 
+    // Reports a message on a name, or on the start of the node that holds it when it is `_`, which has no token.
+    mtd reportName(unit: u32, id: DiagnosticId, name: u32, node: NodeId, args: Argument...)
+    {
+        if name == NoToken
+        {
+            .reportToken(unit, id, .treeOf(unit).node(node).token, args)
+        }
+        else
+        {
+            .reportToken(unit, id, name, args)
+        }
+    }
+
     // Reports a message over `length` bytes from `start` in a source.
     mtd reportAt(unit: u32, id: DiagnosticId, start, length: u32, args: Argument...)
     {
@@ -353,6 +374,12 @@ impl Program
         // What was left out can declare a name, use it, or give a meaning to an operation.
         if .isPartial and isConsequence(id)
         {
+            let key = cast(u64, unit) << 32 | start
+            if not .withheld.contains(key)
+            {
+                .withheld.add(key, id)
+            }
+
             return
         }
 

@@ -21,6 +21,22 @@ func isInsideType(body: *Body, owner: SymbolId)->bool
            program.implementers.contains(cast(u64, owner) << 32 | body.unit)
 }
 
+// Returns whether a source can use a private declaration of another one, which is a member of a type that both of
+// them implement or declare.
+func sharesHidden(program: *const Program, unit: u32, id: SymbolId)->bool
+{
+    let symbol = ref program.symbols[id]
+    let owner  = ref program.symbols[symbol.parent]
+    let kind   = owner.kind
+    if kind != .Struct and kind != .Enum and kind != .Implementation or
+       program.units[unit].module != program.units[symbol.unit].module
+    {
+        return false
+    }
+
+    return owner.unit == unit or program.implementers.contains(cast(u64, symbol.parent) << 32 | unit)
+}
+
 // Returns whether the code of `body` can use what the struct `type` hides.
 func reachesHidden(body: *Body, type: TypeId)->bool
 {

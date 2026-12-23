@@ -330,11 +330,48 @@ func promote(program: *const Program, left, right: TypeId)->TypeId
     }
 }
 
+// Returns whether a value computed at run time from a literal has no type of its own yet.
+//
+// `1 << count` takes the type its context calls for, as `1` does. It is held in 64 bits until then.
+func isLoose(value: Operand)->bool => value.kind == .Value and value.type == Native.IntegerLiteral
+
+// Applies `operator` to two untyped values, one of which is only known at run time.
+private func computeLoose(body: *Body, operator: TokenKind, modifiers: u16, left, right: Operand, node, rightNode: NodeId)->Operand
+{
+    var a = left
+    var b = right
+    a.type = Native.S64
+    b.type = Native.S64
+    var result = computeInteger(body, operator, modifiers, a, b, node, rightNode)
+    result.type = result.isError() ? result.type : Native.IntegerLiteral
+    return result
+}
+
+// Returns the type of an operation on two constants whose types have none in common.
+private func promoteKnown(program: *Program, left, right: Operand)->TypeId
+{
+    if left.kind != .Constant or right.kind != .Constant
+    {
+        return Native.Invalid
+    }
+
+    let a = program.wideOf(left)
+    let b = program.wideOf(right)
+    return a.fits(.S64) and b.fits(.S64) ? Native.S64 : a.fits(.U64) and b.fits(.U64) ? Native.U64 : Native.Invalid
+}
+
 // Gives a constant operand the type its neighbour calls for.
 func settleBeside(body: *Body, value, peer: Operand, node: NodeId)->Operand
 {
     let kind     = body.kindOf(value.type)
     let peerKind = body.kindOf(peer.type)
+    if isLoose(value)
+    {
+        let isKept = peerKind == .IntegerLiteral
+        let isWide = TypeTable.isInteger(peerKind) and bitWidth(peerKind) >= 32
+        return isKept ? value : isWide ? convert(body, value, peer.type, node) : settle(body, value, node)
+    }
+
     if value.kind != .Constant or value.isError() or peer.isError()
     {
         return value
@@ -401,8 +438,9 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
     let tree      = body.tree()
     let leftNode  = tree.child(node, Slot.BinaryExpr.Left)
     let rightNode = tree.child(node, Slot.BinaryExpr.Right)
-    let hint      = body.kindOf(expected) == .Enum ? expected : 0_u32
-    var left      = evaluateValue(body, leftNode, hint)
+    let kind      = body.kindOf(expected)
+    let hint      = kind == .Enum ? expected : 0_u32
+    var left      = evaluateValue(body, leftNode, TypeTable.isNumeric(kind) and reachesChoice(tree, leftNode) ? expected : hint)
     keepLeftVector(body, ref left, leftNode, rightNode)
 
     let isEnum = not left.isError() and body.kindOf(left.type) == .Enum
@@ -412,8 +450,29 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
                   TypeTable.isNumeric(body.kindOf(left.type)) and
                   not TypeTable.isLiteral(body.kindOf(left.type)) and
                   isLooseChoice(tree, rightNode)
-    let right = evaluateValue(body, rightNode, isEnum or isLoose ? left.type : hint)
+
+    // A literal without a type beside a struct is one of the same type.
+    let isBare = not left.isError() and
+                 body.kindOf(left.type) == .Struct and
+                 tree.kindOf(insideParens(tree, rightNode)) == .StructLiteral
+    if isBare and tree.node(node).modifiers == 0 and hasSpecial(body, left, "opBinary")
+    {
+        // The parameter of the operator tells which struct the literal is.
+        let operator = operatorNumber(body.program, body.operatorOf(node))
+        return applyToLiteral(body, left, operator, node, rightNode)
+    }
+
+    let isReached = TypeTable.isNumeric(kind) and reachesChoice(tree, rightNode)
+    let other     = isEnum or isLoose or isBare ? left.type : isReached ? expected : hint
+    let right     = evaluateValue(body, rightNode, other)
     return applyBinary(body, body.operatorOf(node), tree.node(node).modifiers, left, right, node, leftNode, rightNode)
+}
+
+// Returns whether the expected type of an expression decides that of literals between which a condition chooses.
+private func reachesChoice(tree: *const SyntaxTree, node: NodeId)->bool
+{
+    let inner = insideParens(tree, node)
+    return tree.kindOf(inner) == .BinaryExpr or isLooseChoice(tree, inner)
 }
 
 // Returns whether an expression chooses between literals, which have no type of their own.
@@ -570,11 +629,21 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
 
     if TypeTable.isLiteral(body.kindOf(a.type)) and TypeTable.isLiteral(body.kindOf(b.type))
     {
+        if isLoose(a) or isLoose(b)
+        {
+            return computeLoose(body, operator, modifiers, a, b, node, rightNode)
+        }
+
         a = settleBeside(body, a, b, leftNode)
         return foldLiterals(body, operator, a, b, node, leftNode, rightNode)
     }
 
     var type = promote(program, a.type, b.type)
+    if type == Native.Invalid
+    {
+        type = promoteKnown(program, a, b)
+    }
+
     if type == Native.Invalid
     {
         return rejectOperands(body, left, right, node, leftNode, rightNode)
@@ -839,7 +908,12 @@ private func shift(body: *Body, isLeft: bool, modifiers: u16, left, right: Opera
 
     let wraps = modifiers & NodeModifier.Wrap != 0
     var value = left
-    if right.kind != .Constant
+    if isLoose(right)
+    {
+        return shift(body, isLeft, modifiers, left, settle(body, right, rightNode), node, leftNode, rightNode)
+    }
+
+    if right.kind != .Constant and leftKind != .IntegerLiteral
     {
         value = settle(body, left, leftNode)
     }
@@ -904,7 +978,9 @@ private func shift(body: *Body, isLeft: bool, modifiers: u16, left, right: Opera
         amount = type == .I64 ? kept : builder.compute(.Truncate, type, kept)
     }
 
-    let op = isLeft ? IrOp.Shl : TypeTable.isSigned(kind) ? IrOp.ShrS : IrOp.ShrU
+    // The sign of a literal decides, and a value computed from one is held as a signed number.
+    let isSigned = TypeTable.isSigned(kind) or isLoose(value) or value.kind == .Constant and program.isNegative(value)
+    let op       = isLeft ? IrOp.Shl : isSigned ? IrOp.ShrS : IrOp.ShrU
     return Operand.value(value.type, builder.compute(op, type, number, amount))
 }
 
@@ -976,6 +1052,11 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
         body.defers.resize(ends)
         let left = evaluate(body, leftNode, peer.isError() ? 0 : peer.type)
         return compareValues(body, body.operatorOf(node), left, evaluate(body, rightNode, left.type), node, leftNode, rightNode)
+    }
+
+    if tree.kindOf(rightNode) == .NullLiteral or tree.kindOf(leftNode) == .NullLiteral
+    {
+        body.nullTested = insideParens(tree, tree.kindOf(rightNode) == .NullLiteral ? leftNode : rightNode)
     }
 
     // Whether a `late` value was given can be asked without reading it.
@@ -1289,13 +1370,23 @@ private func compareNumbers(body: *Body, operator: TokenKind, left, right: Opera
     }
 
     let isBare = TypeTable.isLiteral(body.kindOf(a.type)) and TypeTable.isLiteral(body.kindOf(b.type))
-    if isBare
+    if isLoose(a) and isBare or isLoose(b) and isBare
+    {
+        a.type = Native.S64
+        b.type = Native.S64
+    }
+    else if isBare
     {
         a = settleBeside(body, a, b, leftNode)
     }
     else
     {
-        let type = body.kindOf(a.type) == .Bool ? Native.Bool : promote(program, a.type, b.type)
+        var type = body.kindOf(a.type) == .Bool ? Native.Bool : promote(program, a.type, b.type)
+        if type == Native.Invalid
+        {
+            type = promoteKnown(program, a, b)
+        }
+
         if type == Native.Invalid
         {
             return rejectOperands(body, left, right, node, leftNode, rightNode)

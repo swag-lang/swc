@@ -54,6 +54,7 @@ enum FunctionKind: u8
     Main          // `#main`
     Run           // `#run`
     Init          // `#init`
+    PreMain       // `#premain`
     Drop          // `#drop`
     Compute       // `#run { ... }` as a value, which only the compiler runs
     View          // Written by the compiler: finds a value of the type `receiver` in an `any`

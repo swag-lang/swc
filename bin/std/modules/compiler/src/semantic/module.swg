@@ -43,9 +43,14 @@ func isReachable(program: *const Program, unit: u32, id: SymbolId)->bool
     }
 
     let from = program.units[unit].module
-    if symbol.isPrivate or from == NoModule
+    if symbol.isPrivate
     {
-        return not symbol.isPrivate
+        return sharesHidden(program, unit, id)
+    }
+
+    if from == NoModule
+    {
+        return true
     }
 
     if symbol.parent == RootSymbol and symbol.kind == .Namespace and symbol.token == NoToken

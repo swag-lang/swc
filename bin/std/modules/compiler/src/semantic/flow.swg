@@ -340,7 +340,9 @@ func pathOf(body: *Body, node: NodeId)->u32
         let local = body.findLocal(name)
         if local != 0
         {
-            return addPath(body, 0, local)
+            // What another place of the program can write is read again each time.
+            let known = ref body.locals[local - 1]
+            return known.isCapture and known.value.flags & .Mutable ? 0 : addPath(body, 0, local)
         }
 
         let self    = body.receiver != Native.Invalid ? body.findReceiver() : 0_u32
@@ -545,12 +547,15 @@ func markAssigned(body: *Body, path: u32)
     }
 }
 
-// Forgets what was proven not to be null, and keeps which places have a value.
-func forgetProofs(body: *Body)
+// Forgets what was proven not to be null since `facts` were saved, and keeps which places have a value.
+func forgetProofs(body: *Body, facts: maybe *const Array!{u32})
 {
     for i in reversed(body.checked.count) where body.paths[body.checked[i] - 1].name != AssignedName
     {
-        body.checked.removeAt(i)
+        if not facts or not facts.contains(body.checked[i])
+        {
+            body.checked.removeAt(i)
+        }
     }
 }
 

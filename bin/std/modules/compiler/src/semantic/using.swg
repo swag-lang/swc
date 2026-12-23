@@ -23,6 +23,11 @@ func findName(body: *Body, name: NameId)->Found
     var parent  = body.parent
     while parent != 0
     {
+        if parent == RootSymbol
+        {
+            loadReversed(program, name)
+        }
+
         let symbol = ref program.symbols[parent]
         let own    = findVisible(program, body.unit, parent, name)
         if symbol.hasUsing
@@ -52,6 +57,43 @@ func findName(body: *Body, name: NameId)->Found
     return result
 }
 
+// Returns the functions of a name that come after those starting at `known`, in the same scope or
+// in one around it, or zero.
+func findNextFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
+{
+    let program  = body.program
+    var parent   = body.parent
+    var isPassed = false
+    while parent != 0
+    {
+        if parent == RootSymbol
+        {
+            loadReversed(program, name)
+        }
+
+        let own  = findVisible(program, body.unit, parent, name)
+        let lent = findLent(program, body.unit, parent, name)
+        for item in [own, lent.symbol, lent.other] where item != 0
+        {
+            if program.symbols[item].kind != .Function
+            {
+                return 0
+            }
+
+            if isPassed and item != known
+            {
+                return item
+            }
+
+            isPassed = isPassed or item == known
+        }
+
+        parent = program.symbols[parent].parent
+    }
+
+    return 0
+}
+
 // Finds a name among those lent to a scope.
 func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Found
 {
@@ -63,8 +105,9 @@ func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Foun
 
     for i in program.usings.count
     {
+        // The other sources of the module lend to the same scope.
         let item = program.usings[i]
-        if item.place != place or item.unit != unit
+        if item.place != place
         {
             continue
         }
@@ -85,6 +128,12 @@ func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Foun
         let hasValue = isEnum and enumValue(program, type, name).kind != .Nothing
         if found == 0 and not hasValue
         {
+            continue
+        }
+
+        if hasValue ? result.owner == type : found == result.symbol or found == result.other
+        {
+            // Two sources lend the same scope.
             continue
         }
 
@@ -179,6 +228,12 @@ func applyUsings(program: *Program, isLast: bool)
 
 private func applyUsing(program: *Program, item: WaitingUsing, isLast: bool)->bool
 {
+    if program.units[item.unit].syntax.tokens.skipped
+    {
+        // The conditions of the source are false.
+        return true
+    }
+
     let tree = program.treeOf(item.unit)
     let list = tree.childList(item.node, Slot.UsingDecl.Children)
     var body = Body.forConstants(program, item.unit, item.place)

@@ -81,6 +81,7 @@ impl SourceProgram
 
         let tokens = countText(tokenCount, "token")
         .stage("sema", [files.toString(), tokens.toString()], watch.elapsedMicroseconds())
+        .reportWithheld()
         if .writer.errorCount or last == .Sema or .lowered.errorCount
         {
             // A source whose errors are all expected leaves nothing to run.
@@ -244,6 +245,19 @@ impl SourceProgram
 
             .reported[i] = first
             .writer.write(text)
+        }
+    }
+
+    // Tells how many errors were left out, so that the count of the others is not taken for all of them.
+    private mtd reportWithheld()
+    {
+        let names  = .lowered.withheldNames
+        let others = .lowered.withheldOthers
+        if names + others != 0
+        {
+            .writer.write(Format.toString("note: % and % not reported because of parts that are not supported yet\n",
+                                          countText(names, "unknown name").toString(),
+                                          countText(others, "other error").toString()))
         }
     }
 

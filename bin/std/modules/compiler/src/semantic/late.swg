@@ -8,6 +8,21 @@ using Core
 // Its place has the type `maybe T` and the flag [[Compiler.Semantic.OperandFlags.Late]] while an
 // assignment, a `ref` or a comparison with null uses it. Any other use reads it, and checks it first.
 
+// Returns a value that what follows reads, after a test when it can be null.
+func requireValue(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let isKnown = value.flags & .Checked != .Zero or not body.program.types.allowsNull(value.type)
+    if isKnown or body.isLooking or not body.has(.Null)
+    {
+        return value
+    }
+
+    let held = body.detach(value)
+    body.locate(node)
+    body.builder.trapWhen(body.scalar(invert(body, testNonZero(body, held))), .NullAddress)
+    return held
+}
+
 // Returns the value a `late` place holds, which the code checks. Any other operand is returned as it is.
 func readLate(body: *Body, value: Operand, node: NodeId)->Operand
 {

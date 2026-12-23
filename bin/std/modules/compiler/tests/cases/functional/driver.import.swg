@@ -116,17 +116,18 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     Swag.require(Utf8.contains(cast([..] const u8, actual), "right\nrun ok: jit\n"), actual.toString())
 }
 
-// The modules start in the order of their needs and stop in the other one, and only the tests of the
+// The modules start in the order of their needs and stop in the other one, what `#premain` holds runs once all
+// have started, and only the tests of the
 // module that is asked run.
 #test
 {
     var work: DriverWorkspace
-    prepare(ref work, "#init { Swag.print(\"+a \") }\n#drop { Swag.print(\"-a \") }\n#test { Swag.print(\"ta \") }\n")
-    work.add("w/modules/beta/src/i.swg", "#init { Swag.print(\"+b \") }\n#drop { Swag.print(\"-b \") }\n#test { Swag.print(\"tb \") }\n")
+    prepare(ref work, "#premain { Swag.print(\"pa \") }\n#init { Swag.print(\"+a \") }\n#drop { Swag.print(\"-a \") }\n#test { Swag.print(\"ta \") }\n")
+    work.add("w/modules/beta/src/i.swg", "#premain { Swag.print(\"pb \") }\n#init { Swag.print(\"+b \") }\n#drop { Swag.print(\"-b \") }\n#test { Swag.print(\"tb \") }\n")
     work.add("w/modules/delta/src/i.swg", "#init { Swag.print(\"+d \") }\n#drop { Swag.print(\"-d \") }\n#test { Swag.print(\"td \") }\n")
     let actual = work.run("test -w w -m alpha")
     let bytes  = cast([..] const u8, actual)
-    Swag.require(Utf8.contains(bytes, "+d +b +a "), actual.toString())
+    Swag.require(Utf8.contains(bytes, "+d +b +a pb pa "), actual.toString())
     Swag.require(Utf8.contains(bytes, "ta "), actual.toString())
     Swag.require(Utf8.contains(bytes, "-a -b -d "), actual.toString())
     Swag.require(not Utf8.contains(bytes, "tb ") and not Utf8.contains(bytes, "td "), actual.toString())

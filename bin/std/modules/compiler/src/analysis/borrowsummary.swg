@@ -130,6 +130,20 @@ impl BorrowSummaries
         }
     }
 
+    // Returns whether a value was found in memory, where the caller can only tell what may be, and not given.
+    mtd const isRead(summary: CallSummary, entry: SummaryEntry)->bool
+    {
+        for i in entry.placeCount
+        {
+            if .regions[summary.firstRegion + .places[entry.firstPlace + i].region].parent != NoValue
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Returns whether a value that is not always written is more likely a place to work, or a cache, than a view
     // that stays: it is deep in what the caller gave, and is not itself an address that the caller gave.
     mtd const isDoubtful(summary: CallSummary, entry: SummaryEntry)->bool

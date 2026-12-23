@@ -1136,6 +1136,14 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         stored.type = from.element
     }
 
+    if decided.step == .Retype and
+       value.kind == .Value and
+       TypeTable.isAddress(from.kind) and
+       isNumber(body.program, target)
+    {
+        body.builder.marks.encoded.add(value.first)
+    }
+
     if decided.step == .FromAddress
     {
         var place = value

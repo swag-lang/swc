@@ -13,12 +13,14 @@ struct BorrowEntry
     size:     u64
     set:      PlaceSet     // What the word is, or the places that the bytes were copied from when `isRange` is set
     isRange:  bool
-    isWeak:   bool     // The bytes can also be what the other entries tell
-    isCall:   bool     // A call wrote them
-    isLeaked: bool     // Something that is not followed can have copied them
-    position: u32      // Where they were written, as in [[Compiler.IrInst]]
-    fix:      u8       // As [[Compiler.MovedFix]], for the bytes that were copied
-    former:   u32      // What a call had written there before, plus one, or zero
+    isWeak:   bool         // The bytes can also be what the other entries tell
+    isCall:   bool         // A call wrote them
+    isUnsure: bool         // The call read them in what it was given, or does not always write them there
+    isLeaked: bool         // Something that is not followed can have copied them
+    position: u32          // Where they were written, as in [[Compiler.IrInst]]
+    fix:      u8           // As [[Compiler.MovedFix]], for the bytes that were copied
+    former:   u32          // What a call had written there before, plus one, or zero
+    goal:     PlaceSet     // Where the value that was there has gone, when the bytes are null since it was moved
 }
 
 impl BorrowEntry
@@ -47,6 +49,15 @@ impl BorrowEntry
                .size == other.size and
                .stride == other.stride and
                .isRange == other.isRange
+    }
+
+    // Returns what a word read at `place`, which is in the same region, can be of the one written here.
+    //
+    // An element that shows itself, at an index that is not known, says nothing of the fields around it.
+    mtd const shownTo(table: *BorrowTable, place: BorrowPlace)->PlaceSet
+    {
+        let isElsewhere = .stride != 0 and not .isRange and (.stride != place.stride or .offset != place.offset)
+        return isElsewhere ? table.without(.set, table.only(.place()), 8) : .set
     }
 
     // Returns whether some of the bytes can be among `size` bytes at `place`, which is in the same region.
@@ -173,7 +184,7 @@ impl BorrowState
 
             if not entry.isRange
             {
-                result = table.join(result, entry.set)
+                result = table.join(result, entry.shownTo(table, place))
                 continue
             }
 
@@ -224,6 +235,26 @@ impl BorrowState
         return result
     }
 
+    // Returns where the value that was at `place`, whose offset is known, has gone.
+    mtd const goalAt(table: *BorrowTable, place: BorrowPlace)->PlaceSet
+    {
+        for i in .find(place.region, 0) until .entries.count
+        {
+            let entry = .entries[i]
+            if entry.region != place.region or entry.offset > place.offset
+            {
+                break
+            }
+
+            if entry.goal > NullPlace and place.offset - entry.offset < entry.size
+            {
+                return table.moved(entry.goal, place.offset - entry.offset)
+            }
+        }
+
+        return NoPlace
+    }
+
     // Forgets what the entries tell about `size` bytes at `place`, whose offset is known.
     mtd cut(table: *BorrowTable, place: BorrowPlace, size: u64)
     {
@@ -254,6 +285,7 @@ impl BorrowState
                 if last > end
                 {
                     var tail = entry
+                    tail.goal   = table.moved(entry.goal, end - entry.offset)
                     tail.offset = end
                     tail.size   = last - end
                     tail.set    = table.moved(entry.set, end - entry.offset)
@@ -304,6 +336,7 @@ impl BorrowState
                     known.set      = set
                     known.position = entry.position
                     known.isCall   = entry.isCall
+                    known.isUnsure = entry.isUnsure
                 }
 
                 known.fix = Math.max(known.fix, entry.fix)
@@ -433,6 +466,7 @@ impl BorrowState
                 isMore         = isMore or second.isLeaked and not entry.isLeaked
                 entry.isLeaked = entry.isLeaked or second.isLeaked
                 entry.former   = entry.former == 0 ? second.former : entry.former
+                entry.goal     = entry.goal == second.goal ? entry.goal : NoPlace
                 if set != entry.set
                 {
                     isMore = true
@@ -440,6 +474,7 @@ impl BorrowState
                     {
                         entry.position = second.position
                         entry.isCall   = second.isCall
+                        entry.isUnsure = second.isUnsure
                     }
                 }
 

@@ -101,6 +101,7 @@ struct BorrowAnalyzer
         losing:    u32             // This number
 
         isCyclic:  bool
+        isUnsure:  bool     // The call read the addresses it writes, or does not always write them
         isChanged: bool
         visits:    u32
         at:        u32     // Index of the current instruction
@@ -328,9 +329,10 @@ private impl BorrowAnalyzer
             // The next block needs no copy when it only comes from this one.
             carried = NoValue
             let following = i + 1 < .graph.order.count ? .graph.order[i + 1] : NoValue
+            let never     = last.op == .Branch ? .neverTaken(block, last) : NoValue
             for target in [next.first, next.second] where target != NoValue
             {
-                if function.code[function.blocks[target].first].op == .Trap
+                if target == never or function.code[function.blocks[target].first].op == .Trap
                 {
                     continue
                 }
@@ -345,6 +347,59 @@ private impl BorrowAnalyzer
                 }
             }
         }
+    }
+
+    // Returns the block that a branch never goes to, or `NoValue`: a value that is moved to another place is first
+    // compared with it, and a variable of the function is not in what the caller gave.
+    mtd const neverTaken(block: u32, last: *const IrInst)->u32
+    {
+        let function = unwrap .function
+        let range    = function.blocks[block]
+        if range.count < 2 or last.a == last.b
+        {
+            return NoValue
+        }
+
+        let test = ref function.code[range.first + range.count - 2]
+        if test.op != .Eq and test.op != .Ne or test.dst != last.dst or not .areApart(.factOf(test.a), .factOf(test.b))
+        {
+            return NoValue
+        }
+
+        return test.op == .Eq ? last.a : last.b
+    }
+
+    // Returns whether two addresses are never the same, one of them being in a stack variable.
+    mtd const areApart(first, second: PlaceSet)->bool
+    {
+        if first <= NullPlace or second <= NullPlace
+        {
+            return false
+        }
+
+        var isSlot = false
+        for a in .table.placesOf(first)
+        {
+            let kind = .table.regions[a.region].kind
+            for b in .table.placesOf(second)
+            {
+                let other = .table.regions[b.region].kind
+                if a.region == b.region or
+                   kind != .Slot and
+                   other != .Slot or
+                   kind == .Outside or
+                   other == .Outside or
+                   kind == .Result or
+                   other == .Result
+                {
+                    return false
+                }
+
+                isSlot = true
+            }
+        }
+
+        return isSlot
     }
 
     // Tells whether the facts of a block are those of all the visits.
@@ -541,6 +596,19 @@ private impl BorrowAnalyzer
         {
             .pieces.clear()
             .put(source, mark.size, 0)
+            let from  = .table.placesOf(source)[0]
+            let index = .now.find(from.region, from.offset)
+            if index < .now.entries.count
+            {
+                let entry = ref .now.entries[index]
+                if entry.region == from.region and
+                   entry.offset == from.offset and
+                   entry.size == mark.size and
+                   entry.set <= NullPlace
+                {
+                    entry.goal = target
+                }
+            }
         }
     }
 
@@ -562,6 +630,18 @@ private impl BorrowAnalyzer
             .judgeResult(position)
         }
 
+        for i in .now.entries.count
+        {
+            let entry = .now.entries[i]
+            if not entry.isRange and
+               entry.set > NullPlace and
+               entry.region != RegisterRegion and
+               .isOutside(entry.region)
+            {
+                .now.entries[i].set = Math.max(.kept(entry.set, true), NullPlace)
+            }
+        }
+
         if .hasLeft
         {
             discard .leaving.meet(ref .table, ref .now, ref .scratch)
@@ -574,13 +654,14 @@ private impl BorrowAnalyzer
         .hasLeft = true
     }
 
-    // Returns the addresses of a set, without what their owner gave away before the end.
-    mtd kept(set: PlaceSet)->PlaceSet
+    // Returns the addresses of a set as they are now: what a value owned when it was moved is in its new place, and
+    // what it gave away otherwise is left out unless `isAll` is set.
+    mtd kept(set: PlaceSet, isAll = false)->PlaceSet
     {
         var hasGone = false
         for place in .table.placesOf(set)
         {
-            hasGone = hasGone or .isReleased(place)
+            hasGone = hasGone or .gapOf(place.region) != null
         }
 
         if not hasGone
@@ -588,40 +669,71 @@ private impl BorrowAnalyzer
             return set
         }
 
+        // A value can come back to a place that it left.
+        const MaxMoves = 4
         var result = NullPlace
         for i in .table.placesOf(set).count
         {
-            let place = .table.placesOf(set)[i]
-            result = .isReleased(place) ? result : .table.join(result, .table.only(place))
+            var place = .table.placesOf(set)[i]
+            for turn in MaxMoves + 1
+            {
+                let gap = .gapOf(place.region)
+                if gap == null or isAll and gap.goal == NoPlace
+                {
+                    result = .table.join(result, .table.only(place))
+                    break
+                }
+
+                if turn == MaxMoves or .table.placesOf(gap.goal).count != 1
+                {
+                    break
+                }
+
+                let region = .table.regions[place.region]
+                let goal   = .table.placesOf(gap.goal)[0]
+                let field  = goal.offset + #wrap (region.offset - #wrap gap.offset)
+                var next   = .table.content({goal.region, goal.stride, goal.stride == 0 ? field : field % goal.stride}, true)
+                if next.stride == 0
+                {
+                    next.stride = place.stride
+                    next.offset = place.offset
+                }
+
+                place = next
+            }
         }
 
         return result
     }
 
-    // Returns whether an address was read in a field that something else then replaced.
-    mtd const isReleased(place: BorrowPlace)->bool
+    // Returns what tells that the field from which the address of a region was read is null now, or null when it can
+    // still hold it.
+    mtd const gapOf(region: u32)->maybe *const BorrowEntry
     {
-        let region = ref .table.regions[place.region]
-        if region.kind != .Content or not region.isOwned or region.stride != 0
+        let known = ref .table.regions[region]
+        if known.kind != .Content or not known.isOwned or known.stride != 0
         {
-            return false
+            return null
         }
 
-        var index = .now.find(region.parent, region.offset)
-        while index < .now.entries.count and
-              .now.entries[index].region == region.parent and
-              .now.entries[index].offset == region.offset
+        for i in .now.find(known.parent, 0) until .now.entries.count
         {
-            let entry = ref .now.entries[index]
-            if not entry.isWeak and entry.set <= NullPlace
+            let entry = ref .now.entries[i]
+            if entry.region != known.parent or entry.offset > known.offset
             {
-                return true
+                break
             }
 
-            index += 1
+            if not entry.isWeak and
+               entry.stride == 0 and
+               entry.set <= NullPlace and
+               known.offset - entry.offset < entry.size
+            {
+                return entry
+            }
         }
 
-        return false
+        return null
     }
 }
 
@@ -825,9 +937,10 @@ private impl BorrowAnalyzer
             {
                 let step  = cast(u64, commonStride(entry.stride, place.stride))
                 let ahead = (entry.offset - #wrap place.offset) % step
-                if ahead < size and entry.set > NullPlace
+                let set   = size == 8 ? entry.shownTo(ref .table, place) : entry.set
+                if ahead < size and set > NullPlace
                 {
-                    .addPiece(BorrowPiece{ahead, Math.min(entry.size, size - ahead), entry.set, entry.isRange, true, entry.fix})
+                    .addPiece(BorrowPiece{ahead, Math.min(entry.size, size - ahead), set, entry.isRange, true, entry.fix})
                 }
 
                 continue
@@ -1055,6 +1168,7 @@ private impl BorrowAnalyzer
                                  isRange: piece.isRange,
                                  fix: piece.fix,
                                  isCall: isCall,
+                                 isUnsure: isCall and .isUnsure,
                                  position: position})
             }
 
@@ -1074,6 +1188,7 @@ private impl BorrowAnalyzer
                           not isWeak
             let hasReads = region.kind != .Slot or region.firstChild != NoValue
             var former   = 0_u32
+            var goal     = NoPlace
             if isAlone
             {
                 if .isClearing() and (region.kind == .Parameter or region.kind == .Global)
@@ -1082,10 +1197,11 @@ private impl BorrowAnalyzer
                 }
 
                 former = region.kind != .Slot and size == 8 ? .formerAt(place) : 0
+                goal   = hasReads ? .now.goalAt(ref .table, place) : NoPlace
                 .now.cut(ref .table, place, size)
                 if hasReads and .pieces.isEmpty()
                 {
-                    discard .now.insert(ref .table, BorrowEntry{region: place.region, offset: place.offset, size: size, set: NullPlace, isCall: isCall, position: position})
+                    discard .now.insert(ref .table, BorrowEntry{region: place.region, offset: place.offset, size: size, set: NullPlace, isCall: isCall, position: position, goal: goal})
                 }
             }
 
@@ -1117,8 +1233,10 @@ private impl BorrowAnalyzer
                     isRange: piece.isRange,
                     fix: piece.fix,
                     isCall: isCall,
+                    isUnsure: isCall and .isUnsure,
                     position: position,
-                    former: piece.set > NullPlace ? former : 0}
+                    former: piece.set > NullPlace ? former : 0,
+                    goal: piece.set <= NullPlace and not piece.isWeak ? .table.moved(goal, piece.offset) : NoPlace}
                 if isAlone and not piece.isWeak
                 {
                     discard .now.insert(ref .table, entry)
@@ -1172,6 +1290,7 @@ private impl BorrowAnalyzer
         if entry.region != place.region or
            entry.offset != place.offset or
            not entry.isCall or
+           entry.isUnsure or
            entry.isRange or
            entry.set <= NullPlace
         {
@@ -1295,6 +1414,11 @@ private impl BorrowAnalyzer
         }
     }
 
+    // Returns the mark of what an address shows, when it ends with the function, or `NoValue`.
+    //
+    // What a variable owns is not judged yet: it can go to another place, or be shown by an element that is read.
+    mtd const sourceOf(region: u32)->u32 => .table.regions[region].kind == .Content ? NoValue : .holderOf(region)
+
     mtd const isTemporary(mark: u32)->bool => (unwrap .marks).places[mark].kind == .Temporary
 
     // Judges addresses that leave the function.
@@ -1302,7 +1426,7 @@ private impl BorrowAnalyzer
     {
         for place in .table.placesOf(set)
         {
-            let source = .holderOf(place.region)
+            let source = .sourceOf(place.region)
             if source != NoValue
             {
                 // An error that is raised again takes with it what it leads to.
@@ -1351,8 +1475,10 @@ private impl BorrowAnalyzer
     }
 
     // Judges addresses written in a region.
-    mtd judgeStored(region: u32, set: PlaceSet, position: u32, isCall: bool)
+    mtd judgeStored(region: u32, all: PlaceSet, position: u32, isCall: bool)
     {
+        // What a call keeps is not judged yet: its summary tells what can be, and not only what is.
+        let set = isCall ? NoPlace : .kept(all, true)
         if set <= NullPlace
         {
             return
@@ -1377,7 +1503,7 @@ private impl BorrowAnalyzer
 
         for place in .table.placesOf(set)
         {
-            let source = .holderOf(place.region)
+            let source = .sourceOf(place.region)
             if source != NoValue and .isTemporary(source)
             {
                 .report(.SanityErrBorrowTemporary, position, source, NoValue, isCall ? "a stored call argument" : "an assignment")
@@ -1403,7 +1529,7 @@ private impl BorrowAnalyzer
         for i in .table.placesOf(set).count
         {
             let place  = .table.placesOf(set)[i]
-            let source = .holderOf(place.region)
+            let source = .sourceOf(place.region)
             if source == NoValue
             {
                 continue
@@ -1421,7 +1547,11 @@ private impl BorrowAnalyzer
             }
 
             // What a variable owns ends with it, and only a later read of the address is wrong.
-            if not .isTemporary(source) and .table.regions[place.region].kind == .Content
+            if not .isTemporary(source) and
+               (.table.regions[place.region].kind == .Content or
+                isCall and
+                .showsOwned(set, source) and
+                (unwrap .marks).places[holder].extent == .marks.places[source].extent)
             {
                 continue
             }
@@ -1431,6 +1561,21 @@ private impl BorrowAnalyzer
             let what    = isCall ? "a stored call argument" : isStart ? "an initializer" : "an assignment"
             .report(.messageOf(source, other), position, source, holder, what)
         }
+    }
+
+    // Returns whether a set also shows what the variable of mark `source` owns, as the text of a string that is in it
+    // when it is short.
+    mtd const showsOwned(set: PlaceSet, source: u32)->bool
+    {
+        for place in .table.placesOf(set)
+        {
+            if .table.regions[place.region].kind == .Content and .holderOf(place.region) == source
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Judges what a place without name holds, once the variable of mark `holder` keeps its address.
@@ -1446,7 +1591,7 @@ private impl BorrowAnalyzer
 
             for i in entry.isRange ? 0_u64 : .table.placesOf(entry.set).count
             {
-                let source = .holderOf(.table.placesOf(entry.set)[i].region)
+                let source = .sourceOf(.table.placesOf(entry.set)[i].region)
                 if source != NoValue and .isTemporary(source) and .outlives(holder, source)
                 {
                     .report(.SanityErrBorrowTemporary, position, source, holder, isCall ? "a stored call argument" : "an assignment")
@@ -1498,7 +1643,7 @@ private impl BorrowAnalyzer
             let set = .kept(entry.set)
             for place in .table.placesOf(set)
             {
-                let source = .holderOf(place.region)
+                let source = .sourceOf(place.region)
                 if source == NoValue
                 {
                     continue
@@ -1520,7 +1665,7 @@ private impl BorrowAnalyzer
             for i in .table.placesOf(store.set).count
             {
                 let region = .table.placesOf(store.set)[i].region
-                let source = .holderOf(region)
+                let source = .sourceOf(region)
                 if source != NoValue and .table.regions[region].kind != .Content
                 {
                     .report(.messageOf(source, .SanityErrBorrowEscape), store.position, source, NoValue, "a stored call argument")
@@ -1536,8 +1681,7 @@ private impl BorrowAnalyzer
         {
             let entry = .leaving.entries[i]
             if entry.isRange or
-               entry.isCall and
-               .table.isShared(entry.region, entry.stride) or
+               entry.isCall or
                entry.set <= NullPlace or
                entry.region == RegisterRegion or
                not .isOutside(entry.region) or
@@ -1550,7 +1694,7 @@ private impl BorrowAnalyzer
             .judgeFormers(entry.former)
             for place in .table.placesOf(entry.set)
             {
-                let source = .holderOf(place.region)
+                let source = .sourceOf(place.region)
                 if source != NoValue and not .isTemporary(source)
                 {
                     // A value that something runs at the end of takes back the address that it gave.
@@ -1848,6 +1992,12 @@ private impl BorrowAnalyzer
             .given.add(.factOf(function.arguments[inst.b + i]))
         }
 
+        if not .given.isEmpty() and .hasMoved(.given[0]) and isMarked(ref .marks.ends, .at)
+        {
+            // Nothing is left to end.
+            return
+        }
+
         var result  = NoPlace
         var isKnown = false
         if inst.op == .Call
@@ -1901,6 +2051,15 @@ private impl BorrowAnalyzer
 
             .setFact(inst.dst, inst.type == .I64 ? result : NoPlace)
         }
+    }
+
+    // Returns whether the value at an address was moved, and nothing was written there since.
+    mtd hasMoved(address: PlaceSet)->bool
+    {
+        let places = .table.placesOf(address)
+        return places.count == 1 and
+               places[0].stride == 0 and
+               .now.goalAt(ref .table, places[0]) != NoPlace
     }
 
     // Returns the function whose code is at an address, when its summary is known, or `NoValue`.
@@ -2020,6 +2179,7 @@ private impl BorrowAnalyzer
 
             .pieces.clear()
             .pieces.add(copies.toSlice()[starts[i] until starts[i + 1]])
+            .isUnsure = entry.region != NoValue and (isWeak or entry.isWeak) or all.isRead(summary, entry)
             .put(address, entry.size, inst.position, true, isWeak or entry.isWeak, entry.region == NoValue)
         }
 

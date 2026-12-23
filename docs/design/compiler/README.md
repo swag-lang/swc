@@ -265,8 +265,10 @@ it, so discuss the contract before the code.
 - A store that a call does under a condition, deep in what it was given, is often a cache or a flag that goes
   with a move. It counts only when it keeps the very address, or pair, that the caller gave. A store in what a
   global only points to, such as a pool, does not count.
-- The address of what a variable owns, such as the buffer of an array, is judged when the function returns or
-  raises it. When a longer variable or a call keeps it, only a later read is a mistake, and nothing is reported yet.
+- What the function returns, raises, or stores itself is judged when it shows a variable or a value without name.
+  Two kinds are followed and never reported for now, because their facts are not precise enough: a view that a
+  call keeps, and the address of what a variable owns, such as the buffer of an array.
+- What a value owns goes where the value is moved, and its views with it.
 - What a value keeps of itself when it ends, in its `opDrop`, is not judged: only a later read of that address is
   wrong.
 - After a move or a copy, the new value shows its own content and no longer the old place. A type with

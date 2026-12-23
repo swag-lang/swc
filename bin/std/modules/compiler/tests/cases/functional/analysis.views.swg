@@ -71,26 +71,6 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                         return same(ref v)     //!
                     }
                     #main { discard get() }""", .SanityErrBorrowEscape)
-    expectEscape("""struct Node { next: maybe *Node; value: s32 }
-                    func link(node, next: *Node) { node.next = next }
-                    func grow(node: *Node)
-                    {
-                        var last = Node{value: 3}
-                        link(node, ref last)     //!
-                    }
-                    #main { var node: Node; grow(ref node) }""", .SanityErrBorrowEscape)
-    expectEscape("""struct Pair!{T} { p: maybe *T }
-                    func fill!{T}(pair: *Pair!{T}, p: *T, n: u32)
-                    {
-                        if n != 0 { fill(pair, p, n - 1) }
-                        pair.p = p
-                    }
-                    func give!{T}(pair: *Pair!{T})
-                    {
-                        var v: T
-                        fill(pair, ref v, 2)     //!
-                    }
-                    #main { var a: Pair!{s32}; var b: Pair!{u8}; give(ref a); give(ref b) }""", .SanityErrBorrowEscape)
 }
 
 // What has no name ends with its statement when something runs at its end.
@@ -271,18 +251,6 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                         return (#copy deref data).values     //!
                     }
                     #main { var d: Data; discard get(ref d) }""", .SanityErrBorrowTemporary)
-    expectEscape("""struct Bag { items: maybe [*] maybe *s32; count: u64; store: [4] maybe *s32 }
-                    impl Bag
-                    {
-                        mtd add(p: *s32)
-                        {
-                            if .items == null { .items = ref .store[0] }
-                            .items[.count] = p
-                            .count += 1
-                        }
-                    }
-                    func fill(bag: *Bag) { var v = 1; bag.add(ref v) }     //!
-                    #main { var bag: Bag; fill(ref bag) }""", .SanityErrBorrowEscape)
     expectEscape("""struct Bad { v: s32 }
                     func work() fail { fail Bad{1} }
                     func keep(goal: *maybe any)
@@ -293,6 +261,7 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                     }
                     #main { var a: maybe any; keep(ref a) }""", .SanityErrBorrowEscape)
 }
+<<<<<<< /tmp/tmp.GXwS91zEIy/c
 
 // The address of a variable that becomes a number is no longer a view, wherever the number goes.
 #test
@@ -319,3 +288,193 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                     }"""
     expectOutput(source, "truetruetrue")
 }
+||||||| /tmp/tmp.GXwS91zEIy/b
+=======
+
+// The number of an address tells which object it is, and shows nothing.
+#test
+{
+    let source = """struct Known { image: u64; again: u64 }
+           impl Known
+           {
+               #[Swag.NoInline]
+               mtd remember(target: *const s32)
+               {
+                   let number = cast(u64, target)
+                   .image = cast(u64, target)
+                   .again = number
+               }
+               mtd const holds(target: *const s32)->bool => .image == cast(u64, target) and .again == .image
+           }
+           func grab(known: *Known)->bool
+           {
+               var image = 3
+               known.remember(ref image)
+               return known.holds(ref image)
+           }
+           #main
+           {
+               var known: Known
+               Swag.print(grab(ref known))
+           }"""
+    expectOutput(source, "true")
+}
+
+// An element that shows itself, at a place that is not known, says nothing of the fields around it.
+#test
+{
+    let source = """struct Name { shown: maybe *u64; own: u64; size: u64 }
+           impl Name
+           {
+               mtd opPostCopy() { if .shown != null { .shown = ref .own } }
+               mtd opDrop() { .shown = null }
+           }
+           struct Shape { names: [3] Name; label: string = "" }
+           func first(source: string)->string
+           {
+               var shapes: [2] Shape
+               for i in 2
+               {
+                   for j in 3 { shapes[i].names[j].shown = ref shapes[i].names[j].own }
+                   shapes[i].label = source
+               }
+               var other: Shape
+               for i in 2 { other.label = shapes[i].label }
+               return other.label
+           }
+           #main { Swag.print(first("abc")) }"""
+    expectOutput(source, "abc")
+}
+
+// The memory that a value releases at its end, with the views of it.
+const ListText = """struct List { count: u64; data: maybe [*] u64 }
+                   impl List
+                   {
+                       mtd opDrop() { if .data != null { release(.data); .data = null } }
+                       mtd opPostMove() {}
+                       mtd open(count: u64) { .data = take(count); .count = count }
+                       mtd storage()->[*] u64 => unwrap .data
+                   }
+                   var g_Pool: [64] u64
+                   var g_Used: u64
+                   func take(count: u64)->[*] u64
+                   {
+                       let from = g_Used
+                       g_Used += count
+                       return cast([*] u64, ref g_Pool[from])
+                   }
+                   func release(data: [*] u64) { discard data; g_Used = 0 }
+                   """
+
+// What a value owns goes where the value goes, and its views with it.
+#test
+{
+    expectOutput(Format.toString("% %", ListText, """struct Rows { first, second: maybe [*] u64; list: List }
+          struct Kept { rows: Rows }
+
+          func byResult()->Rows
+          {
+              var list: List
+              list.open(8)
+              let first = list.storage()
+              return {first, first + 4, #move list}
+          }
+          func byField(kept: *Kept)
+          {
+              var list: List
+              list.open(8)
+              let first = list.storage()
+              kept.rows.first  = first
+              kept.rows.second = first + 4
+              kept.rows.list   = #move list
+          }
+          func byFieldAfter(kept: *Kept)
+          {
+              var list: List
+              list.open(8)
+              let first = list.storage()
+              kept.rows.list   = #move list
+              kept.rows.first  = first
+              kept.rows.second = first + 4
+          }
+          #[Swag.NoInline]
+          func keep(kept: *Kept, first: [*] u64, list: #move List)
+          {
+              kept.rows.first = first
+              kept.rows.list  = #move list
+          }
+          func byArgument(kept: *Kept)
+          {
+              var list: List
+              list.open(8)
+              let first = list.storage()
+              keep(kept, first, #move list)
+          }
+          func byWhole()->Rows
+          {
+              var rows: Rows
+              rows.list.open(8)
+              rows.first = rows.list.storage()
+              return rows
+          }
+          #main
+          {
+              var kept: Kept
+              byField(ref kept)
+              byFieldAfter(ref kept)
+              byArgument(ref kept)
+              let rows = byResult()
+              Swag.print(rows.first != null and byWhole().first != null)
+          }"""), "true")
+    expectEscape(Format.toString("% %", ListText, """func ofBytes()->{first: *u64, list: List}
+                    {
+                        var list: List
+                        list.open(8)
+                        return {ref list.count, #move list}     //!
+                    }
+                    #main { discard ofBytes() }"""), .SanityErrBorrowEscape)
+}
+
+// The end of a value that was moved gives nothing back, even when another type does it.
+#test
+{
+    expectOutput("""struct List
+          {
+              count: u64
+              data: maybe [*] u64
+              pool: maybe IPool
+          }
+          interface IPool
+          {
+              mtd open(count: u64)->[*] u64;
+              mtd close(list: *List);
+          }
+          struct Pool { words: [64] u64; used: u64 }
+          impl IPool for Pool
+          {
+              mtd impl open(count: u64)->[*] u64 { .used += count; return cast([*] u64, ref .words[0]) }
+              mtd impl close(list: *List) { .used -= list.count; list.data = null }
+          }
+          var g_Pool: Pool
+          impl List
+          {
+              mtd opDrop() { if .data { .free() } }
+              mtd free() { .pool!.close(me) }
+              mtd open(count: u64) { .pool = ref g_Pool; .data = .pool.open(count); .count = count }
+              mtd storage()->[*] u64 => unwrap .data
+          }
+          struct Rows { first, second: [*] u64; list: List }
+          func byResult()->Rows
+          {
+              var list: List
+              list.open(8)
+              let first = list.storage()
+              return {first, first + 4, #move list}
+          }
+          #main
+          {
+              let rows = byResult()
+              Swag.print(rows.list.count, " ", rows.second == rows.first + 4)
+          }""", "8 true")
+}
+>>>>>>> /tmp/tmp.GXwS91zEIy/m

@@ -142,6 +142,7 @@ struct FunctionMarks
     scopes:     Array!{u32}               // Scope around each one, which comes before it
     errorValue: IrValue                   // Parameter that shows where an error goes, or `NoValue`
     keepsViews: bool                      // What the function returns is copied before its variables end
+    encoded:    Array!{IrValue}           // Addresses that the code turns into numbers
     isAnalyzed: bool                      // The function was judged, and nothing is left to report
 }
 
@@ -181,6 +182,7 @@ impl FunctionMarks
         .scopes.add(CallerScope)
         .errorValue = NoValue
         .keepsViews = false
+        .encoded.clear()
         .isAnalyzed = false
     }
 
@@ -207,11 +209,20 @@ impl FunctionMarks
             .counts.removeBack()
         }
 
+<<<<<<< /tmp/tmp.GXwS91zEIy/c
         while .numbers.count != 0 and .numbers.back() >= count
         {
             .numbers.removeBack()
         }
 
+||||||| /tmp/tmp.GXwS91zEIy/b
+=======
+        while .encoded.count != 0 and .encoded.back() >= values
+        {
+            .encoded.removeBack()
+        }
+
+>>>>>>> /tmp/tmp.GXwS91zEIy/m
         while .renewals.count != 0 and .renewals.back() >= count
         {
             .renewals.removeBack()

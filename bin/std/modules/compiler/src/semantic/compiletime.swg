@@ -252,7 +252,7 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     let source = cast(*const Image, ref image)
     let fill:        InterpreterFill = func|program, source|(running, target, offset, size) { fillData(program, source, running, target, offset, size) }
     var interpreter: Interpreter
-    let check  = interpreter.loadWith(ref image.module, image.size, fill)
+    let check  = interpreter.loadWith(ref image.module, image.size, fill, {runsLong: false})
     if not check.isValid()
     {
         // The code that uses a declaration already reported is not complete.
@@ -269,8 +269,15 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     if result.status == .OutOfBudget and limit > ShortSteps
     {
         // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again.
+        var options: InterpreterOptions
+        for ref function, i in image.module.functions where function.name == "Swag.multiplyWide"
+        {
+            function.isKept      = true
+            options.wideMultiply = cast(u32, i)
+        }
+
         optimizeModule(ref image.module, .Full)
-        discard interpreter.loadWith(ref image.module, image.size, fill)
+        discard interpreter.loadWith(ref image.module, image.size, fill, options)
         memory.release()
         interpreter.forbidMemory()
         bindHosts(program, ref image, ref interpreter, ref memory)

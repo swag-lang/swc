@@ -12,12 +12,13 @@ func lowerProgram(program: *Program)
     }
 
     resolveAll(program)
+    discard checkAttributes(program)
 
     dropGlobals(program)
 
     // A body can declare other functions, which are added at the end.
     var i, next = 0_u64
-    while i < program.functions.count or completeWaiting(program)
+    while i < program.functions.count or completeWaiting(program) or checkAttributes(program)
     {
         if i < program.functions.count
         {
@@ -100,7 +101,8 @@ func lowerFunction(program: *Program, index: u32)
     if info.bodyState != .Waiting or
        info.kind == .Host or
        info.kind == .Foreign or
-       info.kind == .Prototype
+       info.kind == .Prototype or
+       info.kind == .Attribute
     {
         return
     }
@@ -126,6 +128,12 @@ func lowerFunction(program: *Program, index: u32)
     if info.kind == .Equal
     {
         lowerEquality(program, index)
+        return
+    }
+
+    if info.kind == .Fields
+    {
+        lowerFields(program, index)
         return
     }
 

@@ -74,21 +74,22 @@ namespace Native
 #[Swag.EnumFlags]
 enum TypeFlags: u16
 {
-    Zero    = 0x00
-    Const   = 0x01       // The pointed values or the elements are read-only
-    Maybe   = 0x02       // Can be `null`
-    Joined  = 0x04       // Array whose elements are arrays indexed in the same brackets
-    Tuple   = 0x08       // Record whose fields have a position rather than a name
-    Method  = 0x10       // Function type declared with `mtd`
-    Unnamed = 0x20       // Array literal whose elements still adapt to their context
-    Open    = 0x40       // Remaining arguments of any type, written `...`
-    Simd    = 0x200      // Array of 16 or 32 bytes that is one value, written `#simd [N] T`
-    Generic = 0x100      // Struct that waits for its generic arguments, which only has a description
-    Named   = 0x80       // Type of a declared function, with the names of its parameters
-    Native  = 0x200      // Function type that follows the C convention
-    Union   = 0x400      // Record whose fields all start at the same place
-    Fail    = 0x800      // Function type whose calls can fail
-    Default = 0x1000     // Function type with the default values of its parameters
+    Zero      = 0x00
+    Const     = 0x01       // The pointed values or the elements are read-only
+    Maybe     = 0x02       // Can be `null`
+    Joined    = 0x04       // Array whose elements are arrays indexed in the same brackets
+    Tuple     = 0x08       // Record whose fields have a position rather than a name
+    Method    = 0x10       // Function type declared with `mtd`
+    Unnamed   = 0x20       // Array literal whose elements still adapt to their context
+    Open      = 0x40       // Remaining arguments of any type, written `...`
+    Simd      = 0x200      // Array of 16 or 32 bytes that is one value, written `#simd [N] T`
+    Generic   = 0x100      // Struct that waits for its generic arguments, which only has a description
+    Named     = 0x80       // Type of a declared function, with the names of its parameters
+    Native    = 0x200      // Function type that follows the C convention
+    Union     = 0x400      // Record whose fields all start at the same place
+    Fail      = 0x800      // Function type whose calls can fail
+    Default   = 0x1000     // Function type with the default values of its parameters
+    Attribute = 0x2000     // Function type that stands for an attribute, which is also its strict declaration
 }
 
 // Bytes that a closure can capture.
@@ -106,6 +107,7 @@ struct TypeRecord
     count:      u64           // Number of elements, of parameters or of record fields
     strict:     u32           // Declaration of the strict alias that makes the type distinct, or zero
     strictName: NameId        // Its name
+    owner:      u32           // Function plus one that a function type belongs to because of its attributes, or zero
 }
 
 // Holds one field of a struct.
@@ -120,6 +122,7 @@ struct Field
     isPrivate:  bool        // Only its type can use it
     isPublic:   bool        // The other modules can use it
     isReadOnly: bool        // Only its type can write it
+    uses:       u32         // Its attributes, as in [[Compiler.Semantic.Attributes]]
     isLate:     bool        // Starts without a value, and is checked when it is read
     align:      u32         // Least alignment asked for, or zero
     shares:     u32         // Field of the struct whose place it takes plus one, or zero
@@ -158,6 +161,7 @@ struct EnumMember
     token: TokenId     // Name in the source
     bits:  u64         // Value, or offset of a string in the module data
     count: u64         // Byte count of a string value
+    uses:  u32         // Its attributes, as in [[Compiler.Semantic.Attributes]]
 }
 
 // Holds the values of an enum.
@@ -349,7 +353,7 @@ impl TypeTable
     // gives the one of its value.
     //
     // `defaults` holds the default value of each parameter, or zero, then the source and the scope of these.
-    mtd functionOf(params: [..] const TypeId, result: TypeId, flags: TypeFlags = .Zero, names: [..] const NameId = [], defaults: [..] const u32 = [])->TypeId
+    mtd functionOf(params: [..] const TypeId, result: TypeId, flags: TypeFlags = .Zero, names: [..] const NameId = [], defaults: [..] const u32 = [], owner = 0_u32)->TypeId
     {
         let first  = cast(u32, .lists.count)
         let record = TypeRecord{
@@ -359,7 +363,8 @@ impl TypeTable
             index: first,
             count: params.count,
             size: 8,
-            align: 8}
+            align: 8,
+            owner: owner}
 
         .lists.add(params)
         .lists.add(names)
@@ -384,7 +389,7 @@ impl TypeTable
     mtd unnamed(type: TypeId)->TypeId
     {
         let record = deref .get(type)
-        if not (record.flags & (TypeFlags.Named | .Default))
+        if not (record.flags & (TypeFlags.Named | .Default)) and record.owner == 0
         {
             return type
         }
@@ -944,7 +949,10 @@ impl TypeTable
     {
         const Prime = 0x9E37_79B1_u32
         var hash = cast(u32, cast(u8, record.kind)) * 65536 + cast(u16, record.flags)
-        hash = (hash * #wrap Prime) ^ cast #wrap (u32, record.count) ^ record.strict
+        hash = (hash * #wrap Prime) ^
+               cast #wrap (u32, record.count) ^
+               record.strict ^
+               (record.owner * #wrap 31)
         if record.kind != .Record
         {
             hash = (hash * #wrap Prime) ^ record.element
@@ -962,6 +970,7 @@ impl TypeTable
     private mtd const isSame(left, right: *const TypeRecord)->bool
     {
         if left.strict != right.strict or
+           left.owner != right.owner or
            left.kind != right.kind or
            left.flags != right.flags or
            left.count != right.count

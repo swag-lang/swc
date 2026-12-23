@@ -334,7 +334,7 @@ private func lowerAttributed(body: *Body, node: NodeId)
     let warnings = body.warnings
     let isLocal  = tree.kindOf(what) == .SingleVarDecl or tree.kindOf(what) == .MultiVarDecl
     let target   = isLocal ? AttributeTarget.Local : .Block
-    let read     = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings})
+    let read     = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings}, body.parent)
     body.checks   = read.checks
     body.warnings = read.warnings
     if read.flags & .StrictFloat

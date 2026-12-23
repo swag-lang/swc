@@ -12,8 +12,10 @@ private const CpuSource: [..] const u8 = #include("../../../../../runtime/cpu.sw
 
 private const ReflectionSource: [..] const u8 = #include("../../../../../runtime/reflection.swg")
 
+private const AttributeSource: [..] const u8 = #include("../../../../../runtime/attributes.swg")
+
 // Number of sources a program can receive after its own.
-const LibrarySources = 8_u32
+const LibrarySources = 9_u32
 
 // Holds the sources of the runtime a program uses. They are only read when something needs them.
 struct Library
@@ -25,8 +27,9 @@ struct Library
     infoUnit:    u32                // Source of the records that describe types, or zero before it is read
     infoType:    TypeId             // Struct `Swag.TypeInfo`, or `Invalid` before it is known
     count:       u32                // Number of sources read
-    files:       [8] SourceFile     // Texts
-    syntaxes:    [8] SyntaxUnit     // Tokens and trees
+    isMerging:   bool               // The source being read also declares types that are already known
+    files:       [9] SourceFile     // Texts
+    syntaxes:    [9] SyntaxUnit     // Tokens and trees
 }
 
 // Adds a source of the compiler to the program, and returns its number.
@@ -84,6 +87,9 @@ func loadReflection(program: *Program)->bool
     let first = program.postponed.count
     library.infoUnit = addLibrary(program, "reflection", cast(string, ReflectionSource), RootSymbol)
     discard addLibrary(program, "types", InfoText, RootSymbol)
+    library.isMerging = true
+    discard addLibrary(program, "attributes", cast(string, AttributeSource), RootSymbol)
+    library.isMerging = false
     if program.isFlushing
     {
         // The statement that is being applied can need the methods of these types.

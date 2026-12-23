@@ -1051,11 +1051,12 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     {
         if not isView
         {
-            if source.flags & .Maybe
+            if value.isKnown() and value.kind == .Constant
             {
                 return reportCast(body, .SemaErrCannotCast, value, type, node, {role: .Explicit})
             }
 
+            // Nothing at all has no type, so it is no null of this one.
             failCast(body, isFound, node)
             return body.detach(Operand.place(type, address))
         }

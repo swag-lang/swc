@@ -60,17 +60,7 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
     default: target = evaluate(body, callee)
     }
 
-    for child in tree.childList(node, Slot.CallExpr.Arguments)
-    {
-        if tree.kindOf(child) == .NamedArgument and tree.node(child).flags & NodeFlag.ArgumentShorthand == 0
-        {
-            site.arguments.add(CallArgument{node: tree.child(child, Slot.NamedArgument.Value), name: body.nameOf(child), nameNode: child})
-        }
-        else
-        {
-            site.arguments.add(CallArgument{node: child})
-        }
-    }
+    addArguments(body, ref site, node)
 
     if after != 0
     {
@@ -122,6 +112,23 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
     return target.isValue()
            ? body.reject(.SemaErrNotCallable, callee, {"type", body.program.typeName(target.type)})
            : body.reject(.SemaErrNotCallable, callee)
+}
+
+// Adds the arguments that a call writes, without looking at them.
+func addArguments(body: *Body, site: *CallSite, node: NodeId)
+{
+    let tree = body.tree()
+    for child in tree.childList(node, Slot.CallExpr.Arguments)
+    {
+        if tree.kindOf(child) == .NamedArgument and tree.node(child).flags & NodeFlag.ArgumentShorthand == 0
+        {
+            site.arguments.add(CallArgument{node: tree.child(child, Slot.NamedArgument.Value), name: body.nameOf(child), nameNode: child})
+        }
+        else
+        {
+            site.arguments.add(CallArgument{node: child})
+        }
+    }
 }
 
 // Evaluates a value that something wrong was to receive, for the names it uses.
@@ -410,6 +417,7 @@ func matchArguments(body: *Body, site: *const CallSite, function: u32, order: *A
         }
 
         order[index] = cast(u32, i)
+        isOk         = isOk and not lacksName(body.program, argument, ref params[index])
     }
 
     for ref param, i in params
@@ -423,6 +431,15 @@ func matchArguments(body: *Body, site: *const CallSite, function: u32, order: *A
     }
 
     return isOk
+}
+
+// Returns whether a parameter marked `Swag.Named` receives an argument without its name.
+private func lacksName(program: *const Program, argument: *const CallArgument, param: *const Parameter)->bool
+{
+    return param.uses != 0 and
+           argument.name == 0 and
+           not argument.isTrailing and
+           nodeOfUse(program, param.uses, "Named") != 0
 }
 
 private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
@@ -1626,7 +1643,7 @@ private func missingArgument(body: *Body, info: FunctionInfo, param: Parameter, 
 }
 
 // Evaluates the default value of a parameter where the function is declared.
-private func defaultArgument(program: *Program, info: FunctionInfo, param: Parameter)->Operand
+func defaultArgument(program: *Program, info: FunctionInfo, param: Parameter)->Operand
 {
     var body = Body.forConstants(program, info.unit, info.container)
     body.receiver = info.receiver
@@ -1697,7 +1714,7 @@ private func notePrevious(body: *Body, site: *const CallSite, order: *const Arra
     }
 }
 
-private func reportMismatch(body: *Body, index: u32, site: *const CallSite, order: *const Array!{u32})->Operand
+func reportMismatch(body: *Body, index: u32, site: *const CallSite, order: *const Array!{u32})->Operand
 {
     let program = body.program
     let info    = deref program.function(index)
@@ -1746,6 +1763,11 @@ private func reportMismatch(body: *Body, index: u32, site: *const CallSite, orde
     for ref param in params
     {
         required += param.init == 0 ? 1 : 0
+    }
+
+    for ref argument, i in site.arguments where i < params.count and lacksName(program, argument, ref params[i])
+    {
+        return body.reject(.SemaErrArgumentNeedsName, argument.node, {"value", program.names.get(params[i].name)}, {"sym", name})
     }
 
     let limit = Math.max(params.count, hidden) - hidden
@@ -1932,7 +1954,14 @@ func typeOfFunction(body: *Body, first: Symbol, node: NodeId)->TypeId
         flags |= param.isMe ? .Method : .Zero
     }
 
-    return program.types.functionOf(types.toSlice(), result, flags, names.toSlice())
+    // A function with attributes has a description of its own.
+    var hasUses = info.attributes.uses != 0
+    for ref param in program.paramsOf(first.index)
+    {
+        hasUses = hasUses or param.uses != 0
+    }
+
+    return program.types.functionOf(types.toSlice(), result, flags, names.toSlice(), owner: hasUses ? first.index + 1 : 0)
 }
 
 // Returns the functions of a name that a value can stand for. Those that a source keeps for itself come

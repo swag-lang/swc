@@ -106,6 +106,9 @@ in the `compiler.*` files.
   be compared.
 - Evidence: a read of a `late` value is checked each time a path has not proven it, and ends with the message
   of any null address instead of one that names the `late` value. A variable declared `tls` is refused.
+- Evidence: the attributes `Swag.Deprecated`, `Swag.Signal`, `Swag.DynCast`, `Swag.PrintMicro` and
+  `Swag.PrintAst` are refused in a program. The copy of a `DynCast` value must take the identity of its new
+  type first (`bin/unittests/jit/types/dynamic_storage.swg`).
 - Next: compile the sources of `bin/runtime` as part of a program, and take the errors of `core` in order.
 - Done when: `bin/std/modules/core` compiles from its sources, and `bin/unittests/workspace` passes.
 - Related: std.compiler.008, compiler.build.120, platform.portability.003

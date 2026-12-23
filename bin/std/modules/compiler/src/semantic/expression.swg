@@ -428,6 +428,9 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
     case .Alias where symbol.value.first != 0:
         return symbolOperand(body, symbol.value.first, node)
 
+    case .Attribute:
+        return Operand.typeName(attributeType(body.program, id))
+
     case .Struct, .Enum, .Interface, .Alias:
         return symbol.type == Native.Invalid ? Operand.error() : Operand.typeName(symbol.type)
 
@@ -707,14 +710,6 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
     }
 
     let kind = body.kindOf(subject.type)
-    if text == "attributes" and
-       kind == .Struct and
-       isInfoStruct(program, subject.type) and
-       not program.units[body.unit].isOwn
-    {
-        return body.unsupported(node, "the attributes of a type")
-    }
-
     if kind == .Interface
     {
         return memberOfInterface(body, subject, node, access != 0 ? access : node)

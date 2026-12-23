@@ -240,7 +240,7 @@ private func lowerPrint(body: *Body, node: NodeId, value: Operand)
     {
         discard loadReflection(body.program)
         let type = body.program.types.withFlags(Native.Any, .Const)
-        discard callLibrary(body, "printAny", [convert(body, value, type, node, {role: .Explicit})], node)
+        discard callLibrary(body, "printAny", [convert(body, value, type, node, {role: .Explicit, isOpen: true})], node)
         return
     }
 

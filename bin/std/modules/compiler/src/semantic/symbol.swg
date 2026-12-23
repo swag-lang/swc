@@ -21,6 +21,7 @@ enum SymbolKind: u8
     Constant           // A constant
     Global             // A global variable
     Function           // A function; overloads follow each other
+    Attribute          // An attribute; overloads follow each other
 }
 
 // Holds one declaration that can be referred to by name.
@@ -58,8 +59,10 @@ enum FunctionKind: u8
     View          // Written by the compiler: finds a value of the type `receiver` in an `any`
     Preset        // Written by the compiler: gives a value of the type `receiver` its default value
     Equal         // Written by the compiler: tells whether two values of the type `receiver` are equal
+    Fields        // Written by the compiler: an operator of the struct `receiver` that compares its fields
     Hook          // Written by the compiler: runs the part `hook` of the lifetime of a value of the type `receiver`
     Globals       // Written by the compiler: ends the variables of the program, after `#drop`
+    Attribute     // An attribute, which has parameters and nothing else
     Prototype     // A method that an interface declares without a body, and that nothing writes
 }
 
@@ -75,6 +78,7 @@ struct Parameter
     isVariadic: bool        // Holds every remaining argument
     isConst:    bool        // The receiver cannot be written
     isMove:     bool        // Its argument is handed over
+    uses:       u32         // Its attributes, as in [[Compiler.Semantic.Attributes]]
     isForward:  bool        // Written `#fwd`, which declares one form that copies and one that moves
 }
 

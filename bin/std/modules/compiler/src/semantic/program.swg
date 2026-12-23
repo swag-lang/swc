@@ -93,6 +93,9 @@ struct Program
     hooks:           HashTable!{u64, u32}               // Function that runs a part of the lifetime of the values of a type
     implementers:    HashTable!{u64, bool}              // Sources that implement each type
     needed:          Array!{u32}                        // Functions that are only written because something calls them
+    attributeUses:   Array!{AttributeUse}               // Attributes, in the order they were met
+    attributeValues: Array!{AttributeValue}             // Values they give to their parameters
+    checkedUses:     u64                                // Number of attributes already checked
     origins:         Array!{ForeignOrigin}              // Where the functions without a body come from
     foreignHosts:    Array!{ForeignHost}                // Places of these functions in the hosts, one for each way they are called
     generics:        Array!{GenericDecl}                // Generic declarations
@@ -170,6 +173,9 @@ impl Program
         .implementers.clear()
         .needed.clear()
         .origins.clear()
+        .attributeUses.clear()
+        .attributeValues.clear()
+        .checkedUses = 0
         .foreignHosts.clear()
         .generics.clear()
         .mixins.clear()

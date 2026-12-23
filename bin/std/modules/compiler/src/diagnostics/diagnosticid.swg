@@ -349,6 +349,8 @@ enum DiagnosticId: u16
     SemaErrInterfaceBaseNotEmbedded
     SemaErrCannotCastToInterface
     SemaErrAttributeInlineMacroMixinConflict
+    SemaErrAttributeInlineNoinlineConflict
+    SemaErrArgumentNeedsName
     SemaErrBlockAfterCallNotCode
     SemaErrCodeTypeRestricted
     SemaErrInjectBindingUnknown
@@ -393,6 +395,15 @@ enum DiagnosticId: u16
     SemaErrLateWithInitializer
     SemaErrLateBadType
     SemaErrLateReadNeverSet
+    SemaErrNotAttribute
+    SemaErrAttributeRepeated
+    SemaErrInvalidAttributeParameterType
+    SemaErrOwnsNeedsPointer
+    SemaErrOwnsNeedsDrop
+    SemaErrOperatorAttributeInvalidOperator
+    SemaErrOperatorGenerationDuplicate
+    SemaErrOperatorGenerationFieldUnsupported
+    SemaNoteAttributeDeclaredUsage
 }
 
 // Holds the English text of one message.
@@ -834,6 +845,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrCannotCastToInterface,                "sema_err_cannot_cast_to_interface",                 .Error,   "argument {index} for call to '{sym}' cannot cast from '{type}' to interface '{requested-type}', because the struct does not implement it; [help] implement '{requested-type}' for '{type}', or use a different type"},
     {.SemaErrCannotCastToInterface,                "sema_err_cannot_cast_to_interface",                 .Error,   "cannot cast from '{type}' to interface '{requested-type}', because the struct does not implement it; [help] implement '{requested-type}' for '{type}', or use a different type"},
     {.SemaErrAttributeInlineMacroMixinConflict,    "sema_err_attribute_inline_macro_mixin_conflict",    .Error,   "'Swag.Inline', 'Swag.Macro', and 'Swag.Mixin' are mutually exclusive"},
+    {.SemaErrAttributeInlineNoinlineConflict,      "sema_err_attribute_inline_noinline_conflict",       .Error,   "'Swag.Inline' and 'Swag.NoInline' cannot be used together"},
+    {.SemaErrArgumentNeedsName,                    "sema_err_argument_needs_name",                      .Error,   "parameter '{value}' of '{sym}' needs a named argument; [help] write '{value}: <value>'"},
     {.SemaErrBlockAfterCallNotCode,                "sema_err_block_after_call_not_code",                .Error,   "cannot pass this block to the preceding call, because the call takes no trailing code block; [help] write 'scope { ... }' to open a scope"},
     {.SemaErrCodeTypeRestricted,                   "sema_err_code_type_restricted",                     .Error,   "type '{type}' can only be used as a parameter of a #[Swag.Macro] or #[Swag.Mixin] function; [help] move it to a macro or mixin parameter"},
     {.SemaErrInjectBindingUnknown,                 "sema_err_inject_binding_unknown",                   .Error,   "unknown '#inject' binding '{sym}': the injected code declares no matching '#code' parameter; [help] declare the parameter in the '#code(...)' signature, or fix the binding name"},
@@ -884,4 +897,13 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrLateNotField,                         "sema_err_late_not_field",                           .Error,   "'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead"},
     {.SemaErrLateWithInitializer,                  "sema_err_late_with_initializer",                    .Error,   "a 'late' field cannot have an initializer; [help] 'late' means the field starts unset and receives its value later: remove the initializer or the modifier"},
     {.SemaErrLateBadType,                          "sema_err_late_bad_type",                            .Error,   "'late' needs a non-null nullable-capable type, not '{type}'; [help] use a pointer, slice, string, interface or function type without 'maybe'"},
-    {.SemaErrLateReadNeverSet,                     "sema_err_late_read_never_set",                      .Error,   "'late' field '{value}' of '{sym}' is read here, but no path assigns it first; [help] assign the field before this read, or compare it with null"}]
+    {.SemaErrLateReadNeverSet,                     "sema_err_late_read_never_set",                      .Error,   "'late' field '{value}' of '{sym}' is read here, but no path assigns it first; [help] assign the field before this read, or compare it with null"},
+    {.SemaErrNotAttribute,                         "sema_err_not_attribute",                            .Error,   "'{sym}' cannot be used as an attribute; it is {a-sym-fam}"},
+    {.SemaErrAttributeRepeated,                    "sema_err_attribute_repeated",                       .Error,   "attribute '{sym}' is already applied here; [help] remove the repeated attribute"},
+    {.SemaErrInvalidAttributeParameterType,        "sema_err_invalid_attribute_parameter_type",         .Error,   "parameter type '{type}' is not allowed in an attribute; [help] use bool, char, string, integer, float, rune, enum, typeinfo, type, or a typed variadic of one of those"},
+    {.SemaErrOwnsNeedsPointer,                     "sema_err_owns_needs_pointer",                       .Error,   "'Swag.Owns' needs a pointer field, but '{sym}' has type '{type}'; [help] remove the attribute: a value field already lives and dies with its struct"},
+    {.SemaErrOwnsNeedsDrop,                        "sema_err_owns_needs_drop",                          .Error,   "'Swag.Owns' on '{sym}' needs an 'opDrop' in '{type}' to release what the field owns; [help] declare 'opDrop' and release the pointee there, or remove the attribute"},
+    {.SemaErrOperatorAttributeInvalidOperator,     "sema_err_operator_attribute_invalid_operator",      .Error,   "'Swag.Operators' cannot generate operator overload '{value}'; [help] generated operators are limited to 'opEquals' and 'opCompare'"},
+    {.SemaErrOperatorGenerationDuplicate,          "sema_err_operator_generation_duplicate",            .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because an overload is already declared"},
+    {.SemaErrOperatorGenerationFieldUnsupported,   "sema_err_operator_generation_field_unsupported",    .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because field '{sym}' does not support it"},
+    {.SemaNoteAttributeDeclaredUsage,              "sema_note_attribute_declared_usage",                .Note,    "the attribute declares what it accepts here"}]

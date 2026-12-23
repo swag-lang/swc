@@ -41,20 +41,6 @@ private func recordClippedStateBatch(painter: *Painter)->ClipRecordingResult
     return result
 }
 
-private func hashImage(image: *Image)->u64
-{
-    var hash = 14695981039346656037_u64
-    for y in image.height
-    {
-        for x in image.width
-        {
-            hash = (hash ^ cast(u64, image.pixelColor(cast(s32, x), cast(s32, y)).argb)) * #wrap 1099511628211_u64
-        }
-    }
-
-    return hash
-}
-
 #[Swag.TestTag("functional.pixel.clip.recording")]
 #test
 {

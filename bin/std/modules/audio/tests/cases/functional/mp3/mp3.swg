@@ -153,7 +153,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
     let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     discard expect voice.play(.Loop)
-    discard expect voice.updateNoSound()
+    discard expect voice.updateNative()
     Swag.require(voice.playbackSampleFrame() > 0 and voice.playbackSampleFrame() < sound.sampleFrameCount())
 }
 
@@ -289,6 +289,39 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     mp3AssertUsesReservoir("mp3-mono-22050", 22_050)
     mp3AssertUsesReservoir("mp3-mono-11025", 11_025)
     mp3AssertUsesReservoir(Name, 11_025)
+}
+
+// Padding longer than the last frame drops the frames it covers and trims the one before them.
+#test
+{
+    let fixture  = audioGetTestFixturePath("mp3-mpeg25-gapless-11025.mp3")
+    let original = expect SoundFile.load(fixture.toString())
+    let whole    = expect audioDecodeSoundPcm16(ref original)
+    var bytes    = expect File.readAllBytes(fixture.toString())
+
+    // The LAME extension starts 120 bytes after the tag; its last three delay bytes hold the padding.
+    let tag     = Utf8.indexOf(bytes.toSlice(), "Info")
+    let padding = bytes.storage() + tag + 120 + 0x16
+
+    let path = audioTempPath("mp3-long-padding", "mp3")
+    defer discard catch File.delete(path.toString())
+    for trimmed in [576_u32 + 100, 2 * 576]
+    {
+        let field = 529 + trimmed
+        padding[0] = (padding[0] & 0xF0) | cast(u8, field >> 8)
+        padding[1] = cast(u8, field & 0xFF)
+        expect File.writeAllBytes(path.toString(), bytes.toSlice())
+
+        let sound = expect SoundFile.load(path.toString())
+        Swag.require(sound.packetCount() == original.packetCount() - trimmed / 576)
+        Swag.require(sound.trailingTrim == trimmed % 576)
+        Swag.require(sound.sampleFrameCount() == original.sampleFrameCount() + original.trailingTrim - trimmed)
+
+        var pcm: Array!{s16}
+        pcm.resize(sound.sampleFrameCount())
+        expect sound.decodePcm16(0, pcm.toSlice())
+        Swag.require(pcm.toSlice() == whole[until pcm.count])
+    }
 }
 
 // Resynchronization crosses a read window and reuses the prior shape with a changed padding bit.

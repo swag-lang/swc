@@ -2,103 +2,36 @@
 
 using Swag, Core, Pixel
 
-func encoderStressPicture(shiftY: s32, flat: bool)->Nv12Frame fail
+func encoderStressPicture(shiftY: u64, flat: bool)->Nv12Frame fail
 {
-    const Width  = 1920
-    const Height = 1080
-    var rgb: Array!{u8}
-    rgb.resize(Width * Height * 3)
-    for y in Height
+    if flat
     {
-        for x in Width
-        {
-            let sourceY = (y + shiftY) % Height
-            let offset  = cast(u64, (y * Width + x) * 3)
-            rgb[offset]     = flat ? 30 : cast(u8, (x * 7 + sourceY * 3) & 255)
-            rgb[offset + 1] = flat ? 90 : cast(u8, (x * 5 + sourceY * 11) & 255)
-            rgb[offset + 2] = flat ? 200 : cast(u8, (x * 13 + sourceY * 2) & 255)
-        }
+        return try h264TestFrame(1920, 1080, func(_, _)->Color => Color.fromRgb(30, 90, 200))
     }
 
-    let image = Image.create(Width, Height, .RGB8, rgb.toSlice())
-    var frame: Nv12Frame
-    try frame.convertFrom(ref image)
-    return frame
-}
-
-func encoderStressTiles(bright: s32, width: s32 = 1920, height: s32 = 1080)->Nv12Frame fail
-{
-    var rgb: Array!{u8}
-    rgb.resize(width * height * 3)
-    for y in height
-    {
-        for x in width
-        {
-            let value  = cast(u8, 30 + ((x / 4 * 17 + y / 4 * 31) % 160) + bright)
-            let offset = cast(u64, (y * width + x) * 3)
-            rgb[offset]     = value
-            rgb[offset + 1] = value
-            rgb[offset + 2] = value
-        }
-    }
-
-    let image = Image.create(width, height, .RGB8, rgb.toSlice())
-    var frame: Nv12Frame
-    try frame.convertFrom(ref image)
-    return frame
+    return try h264ScrolledFrame(1920, 1080, shiftY: shiftY)
 }
 
 func encoderStressSparse(width, height: s32, changed: bool)->Nv12Frame fail
 {
-    var rgb: Array!{u8}
-    rgb.resize(cast(u64, width) * cast(u64, height) * 3)
-    for y in cast(u64, height)
+    let colorAt = func|changed|(x, y: u64)->Color
     {
-        for x in cast(u64, width)
-        {
-            let special = x % 16 == 0 and y % 16 == 15
-            let value   = cast(u8,
-                               special ? (changed ? 102 : 100) :
-                               30 + ((x / 4 * 17 + y / 4 * 31) % 160))
-            let offset = (y * cast(u64, width) + x) * 3
-            rgb[offset]     = value
-            rgb[offset + 1] = value
-            rgb[offset + 2] = value
-        }
+        let special = x % 16 == 0 and y % 16 == 15
+        let value   = cast(u8, special ? (changed ? 102 : 100) : 30 + ((x / 4 * 17 + y / 4 * 31) % 160))
+        return Color.fromRgb(value, value, value)
     }
 
-    let image = Image.create(width, height, .RGB8, rgb.toSlice())
-    var frame: Nv12Frame
-    try frame.convertFrom(ref image)
-    return frame
+    return try h264TestFrame(width, height, colorAt)
 }
 
 func requireStressPicture(source: *const Nv12Frame, decoded: *const PlanarFrame)
 {
-    Swag.require(decoded.width == source.width and decoded.height == source.height)
     Swag.require(decoded.matrix == .Bt709 and decoded.studioRange)
-    Swag.require(Slice.equals(decoded.luma.toSlice(), source.luma()))
-    let uv = source.chroma()
-    for index in decoded.chromaB.count
-    {
-        Swag.require(decoded.chromaB[index] == uv[index * 2])
-        Swag.require(decoded.chromaR[index] == uv[index * 2 + 1])
-    }
+    requireEncodedSamples(source, decoded)
 }
 
 private impl Nv12Frame
 {
-    mtd stressTint(deltaU, deltaV: s32)
-    {
-        let start = cast(u64, .width) * cast(u64, .height)
-        for index in (.bytes.count - start) / 2
-        {
-            let offset = start + index * 2
-            .bytes[offset]     = cast(u8, cast(s32, .bytes[offset]) + deltaU)
-            .bytes[offset + 1] = cast(u8, cast(s32, .bytes[offset + 1]) + deltaV)
-        }
-    }
-
     mtd stressSparseChroma(delta: s32)
     {
         let width = cast(u64, .width)
@@ -189,9 +122,9 @@ private impl Nv12Frame
 {
     let path = videoTempPath("h264-encoder-1080p-dc", "mp4")
     defer discard catch File.delete(path)
-    let base      = expect encoderStressTiles(0)
-    let brighter  = expect encoderStressTiles(1)
-    let brightest = expect encoderStressTiles(2)
+    let base      = expect h264TiledFrame(1920, 1080, 0)
+    let brighter  = expect h264TiledFrame(1920, 1080, 1)
+    let brightest = expect h264TiledFrame(1920, 1080, 2)
     var encoder   = expect H264.Encoder.create(1920, 1080)
     var writer    = expect Mp4.FragmentedWriter.create(path, 1920, 1080, 90_000, encoder.decoderConfig())
     let key       = expect encoder.encode(ref base, 0, 1_500)
@@ -259,9 +192,9 @@ private impl Nv12Frame
 {
     let path = videoTempPath("h264-encoder-chroma-1080p", "mp4")
     defer discard catch File.delete(path)
-    let base   = expect encoderStressTiles(0)
-    var tinted = expect encoderStressTiles(0)
-    tinted.stressTint(1, -1)
+    let base   = expect h264TiledFrame(1920, 1080, 0)
+    var tinted = expect h264TiledFrame(1920, 1080, 0)
+    tinted.tintChroma(1, -1)
     var encoder = expect H264.Encoder.create(1920, 1080)
     var writer  = expect Mp4.FragmentedWriter.create(path, 1920, 1080, 90_000, encoder.decoderConfig())
     let key     = expect encoder.encode(ref base, 0, 1_500)
@@ -291,8 +224,8 @@ private impl Nv12Frame
 {
     let path = videoTempPath("h264-encoder-chroma-ac-1080p", "mp4")
     defer discard catch File.delete(path)
-    let base    = expect encoderStressTiles(0)
-    var changed = expect encoderStressTiles(0)
+    let base    = expect h264TiledFrame(1920, 1080, 0)
+    var changed = expect h264TiledFrame(1920, 1080, 0)
     changed.stressSparseChroma(2)
     var encoder = expect H264.Encoder.create(1920, 1080)
     var writer  = expect Mp4.FragmentedWriter.create(path, 1920, 1080, 90_000, encoder.decoderConfig())
@@ -323,8 +256,8 @@ private impl Nv12Frame
 {
     let path = videoTempPath("h264-encoder-chroma-ac-4k", "mp4")
     defer discard catch File.delete(path)
-    let base    = expect encoderStressTiles(0, 3840, 2160)
-    var changed = expect encoderStressTiles(0, 3840, 2160)
+    let base    = expect h264TiledFrame(3840, 2160)
+    var changed = expect h264TiledFrame(3840, 2160)
     changed.stressSparseChroma(2)
     var encoder = expect H264.Encoder.create(3840, 2160)
     var writer  = expect Mp4.FragmentedWriter.create(path, 3840, 2160, 90_000, encoder.decoderConfig())
@@ -351,8 +284,8 @@ private impl Nv12Frame
 {
     let path = videoTempPath("h264-encoder-irregular-4k", "mp4")
     defer discard catch File.delete(path)
-    let base    = expect encoderStressTiles(0, 3840, 2160)
-    var changed = expect encoderStressTiles(0, 3840, 2160)
+    let base    = expect h264TiledFrame(3840, 2160)
+    var changed = expect h264TiledFrame(3840, 2160)
     changed.stressIrregularLumaChroma()
     var encoder = expect H264.Encoder.create(3840, 2160)
     var writer  = expect Mp4.FragmentedWriter.create(path, 3840, 2160, 90_000, encoder.decoderConfig())
@@ -454,8 +387,8 @@ func qpStressQuality(reference: *const Nv12Frame, decoded: *const PlanarFrame)->
 
 func runQpStress(width, height: s32) fail
 {
-    let base    = try encoderStressTiles(0, width, height)
-    var targets = [base, try encoderStressTiles(0, width, height), try encoderStressTiles(0, width, height)]
+    let base    = try h264TiledFrame(width, height)
+    var targets = [base, try h264TiledFrame(width, height), try h264TiledFrame(width, height)]
     targets[1].qpStressScroll(ref base)
     targets[2].qpStressTexture()
     var losslessTextureBytes: u64
@@ -548,8 +481,8 @@ func runQpStress(width, height: s32) fail
 // when the encoder compares the input only with its reconstructed reference.
 func runQpRepeatedInput(width, height: s32) fail
 {
-    let base   = try encoderStressTiles(0, width, height)
-    var source = try encoderStressTiles(0, width, height)
+    let base   = try h264TiledFrame(width, height)
+    var source = try h264TiledFrame(width, height)
     source.qpStressTexture()
     for qp in 2_u32
     {
@@ -642,7 +575,7 @@ func qpStressIdrScene(source: *const Nv12Frame, qp: u32)->u64 fail
 #[Swag.TestTag("stress")]
 #test
 {
-    var flat   = expect encoderStressTiles(0, 3840, 2160)
+    var flat   = expect h264TiledFrame(3840, 2160)
     let yCount = 3840_u64 * 2160
     for index in yCount
     {
@@ -654,7 +587,7 @@ func qpStressIdrScene(source: *const Nv12Frame, qp: u32)->u64 fail
         flat.bytes[yCount + index] = 128
     }
 
-    let textured          = expect encoderStressTiles(0, 3840, 2160)
+    let textured          = expect h264TiledFrame(3840, 2160)
     let flatExact         = expect qpStressIdrScene(ref flat, 0)
     let texturedExact     = expect qpStressIdrScene(ref textured, 0)
     let flatQuantized     = expect qpStressIdrScene(ref flat, 36)
@@ -667,8 +600,8 @@ func qpStressIdrScene(source: *const Nv12Frame, qp: u32)->u64 fail
 // Uniform screen deltas exercise single-DC CAVLC; texture exercises the general path.
 func qpStressCavlcProbe(width, height: s32, qp, mode: u32) fail
 {
-    let base    = try encoderStressTiles(0, width, height)
-    var source  = try encoderStressTiles(0, width, height)
+    let base    = try h264TiledFrame(width, height)
+    var source  = try h264TiledFrame(width, height)
     var encoder = try H264.Encoder.create(width, height, 60, qp)
     let key     = try encoder.encode(ref base, 0, 1_500)
     if mode == 0

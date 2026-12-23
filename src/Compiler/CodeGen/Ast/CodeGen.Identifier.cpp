@@ -295,18 +295,11 @@ namespace
         if (safeDefaultValueRef.isInvalid())
             return false;
 
-        std::span<const std::byte> payloadBytes;
-        const ConstantValue&       safeDefaultValue = codeGen.cstMgr().get(safeDefaultValueRef);
-        if (safeDefaultValue.isStruct())
-            payloadBytes = safeDefaultValue.getStruct();
-        else if (safeDefaultValue.isArray())
-            payloadBytes = safeDefaultValue.getArray();
-        else
+        if (!codeGen.cstMgr().get(safeDefaultValueRef).isStructOrArray())
             return false;
 
-        MicroBuilder&  builder    = codeGen.builder();
         const MicroReg payloadReg = codeGen.nextVirtualIntRegister();
-        builder.emitLoadRegPtrReloc(payloadReg, reinterpret_cast<uint64_t>(payloadBytes.data()), safeDefaultValueRef);
+        CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payloadReg, safeDefaultValueRef);
         CodeGenMemoryHelpers::emitMemCopy(codeGen, dstReg, payloadReg, localSize);
         return true;
     }
@@ -334,10 +327,30 @@ namespace
         return symVar.hasExtraFlag(SymbolVariableFlagsE::DefaultInitElided) && !isInsideMixinExpansion(codeGen);
     }
 
+    // Every field of a variable without a default is written before it is read. A 'late' field is
+    // the exception: it may be tested before it is set, so its storage starts at null.
+    Result emitVariableWithoutDefault(CodeGen& codeGen, const SymbolVariable& symVar, const MicroReg dstReg)
+    {
+        const TypeInfo& storageType = codeGen.typeMgr().get(symVar.typeRef()).unwrapAliasTypeOrSelf(codeGen.ctx());
+        if (storageType.isStruct())
+        {
+            for (const SymbolVariable* field : storageType.payloadSymStruct().fields())
+            {
+                if (!field || !field->hasExtraFlag(SymbolVariableFlagsE::LateInit))
+                    continue;
+
+                const uint32_t fieldSize = CodeGenFunctionHelpers::checkedTypeSizeInBytes(codeGen, codeGen.typeMgr().get(field->typeRef()));
+                CodeGenMemoryHelpers::emitMemZero(codeGen, codeGen.offsetAddressReg(dstReg, field->offset(), false), fieldSize);
+            }
+        }
+
+        return CodeGenMemoryHelpers::emitDynamicIdentity(codeGen, symVar.typeRef(), dstReg);
+    }
+
     Result emitVariableDefaultValueToAddress(CodeGen& codeGen, const SymbolVariable& symVar, const MicroReg dstReg, uint32_t localSize)
     {
         if (SymbolStruct::typeRequiresExplicitInitialization(codeGen.sema(), symVar.typeRef()))
-            return CodeGenMemoryHelpers::emitDynamicIdentity(codeGen, symVar.typeRef(), dstReg);
+            return emitVariableWithoutDefault(codeGen, symVar, dstReg);
 
         const TypeInfo* storageType = &codeGen.typeMgr().get(symVar.typeRef());
         if (const TypeInfo* unwrappedType = storageType->unwrapAliasType(codeGen.ctx()))
@@ -652,7 +665,7 @@ namespace
         if (CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, symVar))
         {
             if (skipInit)
-                return CodeGenMemoryHelpers::emitDynamicIdentity(codeGen, symVar.typeRef(), CodeGenFunctionHelpers::resolveCallerReturnStoragePayload(codeGen, symVar).reg);
+                return emitVariableWithoutDefault(codeGen, symVar, CodeGenFunctionHelpers::resolveCallerReturnStoragePayload(codeGen, symVar).reg);
 
             const uint32_t localSize = CodeGenFunctionHelpers::checkedTypeSizeInBytes(codeGen, codeGen.typeMgr().get(symVar.typeRef()));
             SWC_ASSERT(localSize > 0);
@@ -685,7 +698,7 @@ namespace
                 SWC_RESULT(storeVarInitToAddress(codeGen, symVar, initRef, symbolPayload, localSize));
             }
             else
-                SWC_RESULT(CodeGenMemoryHelpers::emitDynamicIdentity(codeGen, symVar.typeRef(), symbolPayload.reg));
+                SWC_RESULT(emitVariableWithoutDefault(codeGen, symVar, symbolPayload.reg));
 
             return Result::Continue;
         }

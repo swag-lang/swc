@@ -49,17 +49,7 @@ impl Work
         .body       = body
         .priority   = priority
         .node.entry = ref workEntry
-        if executor
-        {
-            if not executor.post(ref .node)
-            {
-                Swag.panic("cannot submit work while the executor is closing", #curlocation)
-            }
-        }
-        else
-        {
-            submitWork(ref .node, priority == .Background)
-        }
+        dispatchWork(ref .node, priority, executor)
     }
 
     // Returns whether the unit is submitted and not finished.
@@ -78,15 +68,21 @@ private func workEntry(node: *WorkNode)
     let work = assume cast (*Work, node)
     if let body = work.body
     {
-        if work.priority == .Background
-        {
-            let previous = __hostThreadEnterBackground()
-            runTaskBody(body)
-            __hostThreadLeaveBackground(previous)
-        }
-        else
-        {
-            runTaskBody(body)
-        }
+        runTaskBody(body, work.priority)
+    }
+}
+
+// Submits a prepared `node` to `executor`, or to the pool when there is none.
+internal func dispatchWork(node: *WorkNode, priority: TaskPriority, executor: maybe *Executor)
+{
+    if not executor
+    {
+        submitWork(node, priority == .Background)
+        return
+    }
+
+    if not executor.post(node)
+    {
+        Swag.panic("cannot submit work while the executor is closing", #curlocation)
     }
 }

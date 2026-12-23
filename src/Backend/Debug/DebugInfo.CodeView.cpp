@@ -1223,14 +1223,10 @@ namespace
                 std::vector<FieldDesc> fields;
                 const auto&            aggregate = originalType.payloadAggregate();
                 fields.reserve(aggregate.types.size());
-                uint64_t offset = 0;
+                AggregateLayout layout;
                 for (size_t i = 0; i < aggregate.types.size(); ++i)
                 {
-                    const TypeRef   fieldTypeRef = aggregate.types[i];
-                    const TypeInfo& fieldType    = ctx->typeMgr().get(fieldTypeRef);
-                    const uint32_t  alignment    = fieldType.alignOf(*ctx);
-                    if (alignment)
-                        offset = Math::alignUpU64(offset, alignment);
+                    const TypeRef fieldTypeRef = aggregate.types[i];
 
                     Utf8 fieldName;
                     if (i < aggregate.names.size() && aggregate.names[i].isValid())
@@ -1241,9 +1237,8 @@ namespace
                     FieldDesc field;
                     field.name      = std::move(fieldName);
                     field.typeIndex = memberTypeIndexFor(fieldTypeRef);
-                    field.offset    = offset;
+                    field.offset    = layout.place(*ctx, ctx->typeMgr().get(fieldTypeRef)).offset;
                     fields.push_back(std::move(field));
-                    offset += fieldType.sizeOf(*ctx);
                 }
 
                 return appendSyntheticStructType(typeRef, originalType.toName(*ctx), fields, originalType.sizeOf(*ctx), isConst);

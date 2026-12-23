@@ -139,22 +139,6 @@ internal func groupLanes(pixels, groups: u64)->u32
     return Math.max(1_u32, Math.min(Swag.workerCount() + 1, 16_u32, cast(u32, groups)))
 }
 
-// Runs a step once per lane. Lanes must write to disjoint memory.
-internal func runLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) fail) fail
-{
-    var jobs: Swag.TaskGroup
-    for lane in 1 until lanes
-    {
-        jobs.spawn(func|work, lane, lanes, step|() fail
-        {
-            try step(work, lane, lanes)
-        })
-    }
-
-    try step(work, 0, lanes)
-    try jobs.join()
-}
-
 // An opened codestream positioned on its first frame.
 struct Codestream
 {

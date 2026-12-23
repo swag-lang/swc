@@ -116,7 +116,7 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
     SWC_ASSERT(context.instructions);
     SWC_ASSERT(context.operands);
 
-    if (!context.builder || !context.sanitizerFunction || context.keepLocalStackBase)
+    if (!context.sanitizerFunction || context.keepLocalStackBase)
         return Result::Continue;
 
     MicroStorage&        storage      = *context.instructions;
@@ -278,17 +278,13 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
         if (!ops)
             continue;
 
-        const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-        for (size_t i = 0; i < modes.size(); ++i)
+        for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
         {
-            if (modes[i] == MicroInstrRegMode::None)
-                continue;
-
             // A base the code generator named but never defined cannot be explained.
-            if (baseless && context.debugStackBaseVirtualReg.isValid() && ops[i].reg == context.debugStackBaseVirtualReg)
+            if (baseless && context.debugStackBaseVirtualReg.isValid() && operand.reg == context.debugStackBaseVirtualReg)
                 return Result::Continue;
 
-            if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && (ops[i].reg == stackPointer || isFrameBase(ops[i].reg)))
+            if (operand.writes() && (operand.reg == stackPointer || isFrameBase(operand.reg)))
                 return Result::Continue;
         }
     }

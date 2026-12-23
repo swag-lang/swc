@@ -6,6 +6,9 @@ using Core, Gui
 struct Texts
 {
     ui_StylesSimplified:          string = " · some cell styles simplified"
+    ui_OneDrawingOmitted:         string = " · 1 drawing not shown"
+    ui_DrawingsOmitted:           string = " · % drawings not shown"
+    ui_DrawingsSimplified:        string = " · some drawings simplified"
     ui_ChartGroupsOmitted:        string = "Not drawn: % groups"     // Names the chart group families this viewer leaves out, such as "area".
     ui_ChartKindLine:             string = "line"
     ui_ChartKindColumn:           string = "column"

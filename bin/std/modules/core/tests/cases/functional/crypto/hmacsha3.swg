@@ -2,40 +2,16 @@
 
 using Swag
 
-func hmacSha3HexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
-func hmacSha3HexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, (hmacSha3HexDigit(text[index]) << 4) | hmacSha3HexDigit(text[index + 1])))
-        index += 2
-    }
-
-    return result
-}
-
 #test
 {
     // Standard HMAC-SHA-3 vectors cover SHA3-224, -256, -384, and -512 output sizes.
     var key: [20] u8
     Memory.set(key.buffer, 0x0B_u8, key.count)
     let message     = "Hi There"
-    let expected224 = hmacSha3HexBytes("3b16546bbc7be2706a031dcafd56373d9884367641d8c59af3c860f7")
-    let expected256 = hmacSha3HexBytes("ba85192310dffa96e2a3a40e69774351140bb7185e1202cdcc917589f95e16bb")
-    let expected384 = hmacSha3HexBytes("68d2dcf7fd4ddd0a2240c8a437305f61fb7334cfb5d0226e1bc27dc10a2e723a20d370b47743130e26ac7e3d532886bd")
-    let expected512 = hmacSha3HexBytes("eb3fbd4b2eaab8f5c504bd3a41465aacec15770a7cabac531e482f860b5ec7ba47ccb2c6f2afce8f88d22b6dc61380f23a668fd3888bb80537c0a0b86407689e")
+    let expected224 = hexBytes("3b16546bbc7be2706a031dcafd56373d9884367641d8c59af3c860f7")
+    let expected256 = hexBytes("ba85192310dffa96e2a3a40e69774351140bb7185e1202cdcc917589f95e16bb")
+    let expected384 = hexBytes("68d2dcf7fd4ddd0a2240c8a437305f61fb7334cfb5d0226e1bc27dc10a2e723a20d370b47743130e26ac7e3d532886bd")
+    let expected512 = hexBytes("eb3fbd4b2eaab8f5c504bd3a41465aacec15770a7cabac531e482f860b5ec7ba47ccb2c6f2afce8f88d22b6dc61380f23a668fd3888bb80537c0a0b86407689e")
     var digest224: [28] u8
     var digest256: [32] u8
     var digest384: [48] u8
@@ -67,7 +43,7 @@ func hmacSha3HexBytes(text: string)->Array!{u8}
         message[index] = cast(u8, index)
     }
 
-    let expected = hmacSha3HexBytes("812c453b4f70cbb835bb810f7910c17f16b0e3ebd2c71beceff07a4f9d564759")
+    let expected = hexBytes("812c453b4f70cbb835bb810f7910c17f16b0e3ebd2c71beceff07a4f9d564759")
     var actual: [32] u8
     expect Crypto.HmacSha3.compute(key.toSlice(), message.toSlice(), 32, actual)
     Swag.require(Crypto.constantTimeEqual(actual, expected.toSlice()))
@@ -122,7 +98,7 @@ func hmacSha3HexBytes(text: string)->Array!{u8}
         mac.update(message[48 to])
         var digest: [32] u8
         expect mac.finalize(digest)
-        let expected = hmacSha3HexBytes(Expected[index])
+        let expected = hexBytes(Expected[index])
         Swag.require(Crypto.constantTimeEqual(digest, expected.toSlice()))
         expect mac.reset("previous key", 64)
     }

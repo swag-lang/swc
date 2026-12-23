@@ -1,16 +1,16 @@
 #global if #os == Swag.TargetOs.Linux
 
-using Swag, Core, Core.Errors
+using Core, Core.Errors
 
 private func checkFAudio(code: u32, operation: string) fail
 {
     if code != 0
     {
-        fail SystemError{operation, errorID: code}
+        fail Swag.SystemError{operation, errorID: code}
     }
 }
 
-struct FAudioDriverNative
+struct FAudioBackend
 {
     mixerMutex:                                Swag.Mutex
     late FAudio_SetEngineProcedureEXT:         FAudio.FAudio_SetEngineProcedureEXT_fn
@@ -40,23 +40,26 @@ struct FAudioDriverNative
     late FAudioSourceVoice_GetFrequencyRatio:  FAudio.FAudioSourceVoice_GetFrequencyRatio_fn
 }
 
-impl FAudioDriverNative
+impl FAudioBackend
 {
     private mtd symbol!{T}(name: string)->T fail
     {
         let address = .library.symbol(name)
         if not address
         {
-            fail SystemError{"required FAudio entry point is unavailable"}
+            fail Swag.SystemError{"required FAudio entry point is unavailable"}
         }
 
         return cast(T, address)
     }
+}
 
-    mtd createFAudio() fail
+internal impl IBackend for FAudioBackend
+{
+    mtd impl create() fail
     {
         .library = try NativeLibrary.load("libFAudio.so.0")
-        defer #fail .destroyFAudio()
+        defer #fail .destroy()
         .FAudio_SetEngineProcedureEXT         = try .symbol!{FAudio.FAudio_SetEngineProcedureEXT_fn}("FAudio_SetEngineProcedureEXT")
         .FAudioCreate                         = try .symbol!{FAudio.FAudioCreate_fn}("FAudioCreate")
         .FAudio_Release                       = try .symbol!{FAudio.FAudio_Release_fn}("FAudio_Release")
@@ -99,7 +102,7 @@ impl FAudioDriverNative
                         "cannot open FAudio output device")
     }
 
-    mtd stopEngineFAudio()
+    mtd impl stopEngine()
     {
         if .engine
         {
@@ -111,9 +114,9 @@ impl FAudioDriverNative
         }
     }
 
-    mtd destroyFAudio()
+    mtd impl destroy()
     {
-        .stopEngineFAudio()
+        .stopEngine()
         if .master
         {
             .FAudioVoice_DestroyVoice(.master)
@@ -131,64 +134,26 @@ impl FAudioDriverNative
         .library.close()
     }
 
-    mtd setOutputVolumeFAudio(volume: f32) fail
+    mtd impl setOutputVolume(volume: f32) fail
     {
         try checkFAudio(.FAudioVoice_SetVolume(unwrap .master, volume, 0), "cannot set FAudio output volume")
     }
 
-    mtd outputVolumeFAudio()->f32
+    mtd impl outputVolume()->f32
     {
         var volume: f32
         .FAudioVoice_GetVolume(unwrap .master, ref volume)
         return volume
     }
-}
 
-#[Swag.CallingConvention(.C)]
-private func runFAudioMixer(procedure: FAudio.FAudioEngineCallEXT, engine: *FAudio.FAudio, output: *f32, user: *void)
-{
-    let native  = cast(*FAudioDriverNative, user)
-    let context = Swag.getContext()
-    if context == null or context.allocator.buffer == null
+    mtd impl outputChannels()->u32
     {
-        Swag.setContext(ref native.callbackContext)
+        var details: FAudio.FAudioVoiceDetails
+        .FAudioVoice_GetVoiceDetails(unwrap .master, ref details)
+        return details.InputChannels
     }
 
-    native.mixerMutex.lock()
-    procedure(engine, output)
-    native.mixerMutex.unlock()
-}
-
-#[Swag.CallingConvention(.C)]
-private func ignoreFAudioBuffer(_: *FAudio.FAudioVoiceCallback, _: maybe *void) {}
-#[Swag.CallingConvention(.C)]
-private func ignoreFAudioPass(_: *FAudio.FAudioVoiceCallback) {}
-#[Swag.CallingConvention(.C)]
-private func ignoreFAudioError(_: *FAudio.FAudioVoiceCallback, _: maybe *void, _: u32) {}
-#[Swag.CallingConvention(.C)]
-private func ignoreFAudioStart(_: *FAudio.FAudioVoiceCallback, _: u32) {}
-
-#[Swag.CallingConvention(.C)]
-private func onFAudioBufferEnd(_: *FAudio.FAudioVoiceCallback, context: maybe *void)
-{
-    let voice = cast(maybe *Voice, context)
-    if not voice or voice.hasState(.PendingDestroy)
-    {
-        return
-    }
-
-    let current = Swag.getContext()
-    if current == null or current.allocator.buffer == null
-    {
-        Swag.setContext(ref g_Driver.fAudio.callbackContext)
-    }
-
-    g_Driver.updateVoice(voice, .UpdateBuffers)
-}
-
-impl Voice
-{
-    func createFAudio(voice: *Voice, createFlags = VoiceCreateFlags.Default) fail
+    mtd impl createVoice(voice: *Voice) fail
     {
         let file = unwrap voice.file
         if not file.channelCount or file.channelCount > 8
@@ -226,34 +191,20 @@ impl Voice
         format.Samples.wValidBitsPerSample = format.Format.wBitsPerSample
         format.Format.nBlockAlign          = cast(u16, file.channelCount * (format.Format.wBitsPerSample / 8))
         format.Format.nAvgBytesPerSec      = file.sampleRate * format.Format.nBlockAlign
-        let flags  = createFlags.has(.PitchControl) ? 0_u32 : FAudio.FAUDIO_VOICE_NOPITCH
-        let native = ref g_Driver.fAudio
-        try checkFAudio(native.FAudio_CreateSourceVoice(unwrap native.engine, ref voice.handle, ref format.Format, flags, FAudio.FAUDIO_DEFAULT_FREQ_RATIO, ref native.callbacks, null, null), "cannot create FAudio source voice")
+        let flags = voice.createFlags.has(.PitchControl) ? 0_u32 : FAudio.FAUDIO_VOICE_NOPITCH
+        try checkFAudio(.FAudio_CreateSourceVoice(unwrap .engine, ref voice.handle, ref format.Format, flags, FAudio.FAUDIO_DEFAULT_FREQ_RATIO, ref .callbacks, null, null), "cannot create FAudio source voice")
     }
 
-    mtd destroyFAudio()
+    mtd impl destroyVoice(voice: *Voice) { .FAudioVoice_DestroyVoice(unwrap voice.handle) }
+
+    mtd impl feedVoice(voice: *Voice)->bool fail
     {
-        if .handle
-        {
-            g_Driver.fAudio.FAudioVoice_DestroyVoice(.handle)
-        }
-
-        .handle = null
-    }
-
-    mtd updateFAudio()->bool fail
-    {
-        if not .handle
-        {
-            return false
-        }
-
-        let native = ref g_Driver.fAudio
+        let handle = unwrap voice.handle
         var state: FAudio.FAudioVoiceState
-        native.FAudioSourceVoice_GetState(.handle, ref state, 0)
-        while state.BuffersQueued < NumDecodedBuffers - 1
+        .FAudioSourceVoice_GetState(handle, ref state, 0)
+        while state.BuffersQueued < Voice.NumDecodedBuffers - 1
         {
-            let {buffer, size} = try .readBuffer()
+            let {buffer, size} = try voice.readBuffer()
             if not size
             {
                 break
@@ -265,206 +216,157 @@ impl Voice
             }
 
             let submitted = FAudio.FAudioBuffer{AudioBytes: cast(u32, size),
-                                                pAudioData: cast(maybe [*] const u8, buffer), pContext: me}
-            try checkFAudio(native.FAudioSourceVoice_SubmitSourceBuffer(.handle, ref submitted, null),
-                            "cannot submit FAudio source buffer")
-            native.FAudioSourceVoice_GetState(.handle, ref state, 0)
+                                                pAudioData: cast(maybe [*] const u8, buffer), pContext: voice}
+            try checkFAudio(.FAudioSourceVoice_SubmitSourceBuffer(handle, ref submitted, null), "cannot submit FAudio source buffer")
+            .FAudioSourceVoice_GetState(handle, ref state, 0)
         }
 
         return state.BuffersQueued != 0
     }
 
-    mtd playFAudio(batchId: u32 = 0) fail
+    mtd impl startVoice(voice: *Voice, batchId: u32) fail
     {
-        Sync.scopedLock(ref g_Driver.fAudio.mixerMutex)
-        try checkFAudio(g_Driver.fAudio.FAudioSourceVoice_Start(unwrap .handle, 0, batchId), "cannot start FAudio voice")
+        Sync.scopedLock(ref .mixerMutex)
+        try checkFAudio(.FAudioSourceVoice_Start(unwrap voice.handle, 0, batchId), "cannot start FAudio voice")
     }
 
-    mtd stopFAudio(batchId: u32 = 0) fail
+    mtd impl stopVoice(voice: *Voice, batchId: u32) fail
     {
-        Sync.scopedLock(ref g_Driver.fAudio.mixerMutex)
-        if .handle
-        {
-            try checkFAudio(g_Driver.fAudio.FAudioSourceVoice_Stop(.handle, 0, batchId), "cannot pause FAudio voice")
-        }
+        Sync.scopedLock(ref .mixerMutex)
+        try checkFAudio(.FAudioSourceVoice_Stop(unwrap voice.handle, 0, batchId), "cannot pause FAudio voice")
     }
 
-    mtd resetFAudio() fail
+    mtd impl flushVoice(voice: *Voice) fail
     {
-        Sync.scopedLock(ref g_Driver.fAudio.mixerMutex)
-        if .handle
-        {
-            try checkFAudio(g_Driver.fAudio.FAudioSourceVoice_FlushSourceBuffers(.handle), "cannot flush FAudio voice")
-        }
+        Sync.scopedLock(ref .mixerMutex)
+        try checkFAudio(.FAudioSourceVoice_FlushSourceBuffers(unwrap voice.handle), "cannot flush FAudio voice")
     }
 
-    mtd playedFramesFAudio()->u64
+    mtd impl playedFrames(voice: *Voice)->u64
     {
-        if not .handle
-        {
-            return 0
-        }
-
         var state: FAudio.FAudioVoiceState
-        g_Driver.fAudio.FAudioSourceVoice_GetState(.handle, ref state, 0)
+        .FAudioSourceVoice_GetState(unwrap voice.handle, ref state, 0)
         return state.SamplesPlayed
     }
 
-    mtd setVolumeFAudio(volume: f32, batchId: u32 = 0) fail
+    mtd impl setFrequencyRatio(voice: *Voice, ratio: f32, batchId: u32) fail
     {
-        try checkFAudio(g_Driver.fAudio.FAudioVoice_SetVolume(unwrap .handle, Math.clamp(volume, 0, 1), batchId),
-                        "cannot set FAudio voice volume")
-    }
-
-    mtd volumeFAudio()->f32 fail
-    {
-        var volume: f32
-        g_Driver.fAudio.FAudioVoice_GetVolume(unwrap .handle, ref volume)
-        return volume
-    }
-
-    mtd setFrequencyRatioFAudio(ratio: f32, batchId: u32 = 0) fail
-    {
-        Sync.scopedLock(ref g_Driver.fAudio.mixerMutex)
-        if not Math.isFinite(ratio) or ratio < 1.0 / 1024.0 or ratio > FAudio.FAUDIO_DEFAULT_FREQ_RATIO
+        Sync.scopedLock(ref .mixerMutex)
+        if ratio < 1.0 / 1024.0 or ratio > FAudio.FAUDIO_DEFAULT_FREQ_RATIO
         {
             fail BadParameterError{"FAudio frequency ratio must be between 1/1024 and 2"}
         }
 
-        try checkFAudio(g_Driver.fAudio.FAudioSourceVoice_SetFrequencyRatio(unwrap .handle, ratio, batchId),
-                        "cannot set FAudio voice frequency ratio")
+        try checkFAudio(.FAudioSourceVoice_SetFrequencyRatio(unwrap voice.handle, ratio, batchId), "cannot set FAudio voice frequency ratio")
     }
 
-    mtd frequencyRatioFAudio()->f32 fail
+    mtd impl frequencyRatio(voice: *Voice)->f32
     {
         var ratio: f32
-        g_Driver.fAudio.FAudioSourceVoice_GetFrequencyRatio(unwrap .handle, ref ratio)
+        .FAudioSourceVoice_GetFrequencyRatio(unwrap voice.handle, ref ratio)
         return ratio
     }
 
-    mtd validatePanMasterFAudio() fail
+    mtd impl setRouting(voice: *Voice, buses: [..] const (*Bus)) fail
     {
-        let native = ref g_Driver.fAudio
-        var details: FAudio.FAudioVoiceDetails
-        native.FAudioVoice_GetVoiceDetails(cast(*FAudio.FAudioVoice, unwrap native.master), ref details)
-        if details.InputChannels != 2
-        {
-            fail BadParameterError{"stereo pan requires a stereo output route"}
-        }
-    }
-
-    mtd setPanFAudio(pan: f32, batchId: u32 = 0) fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        if pan == 0 and .panValue == 0
-        {
-            return
-        }
-
-        let file = unwrap .file
-        let sourceChannels = file.numChannels()
-        if sourceChannels == 0 or sourceChannels > 2
-        {
-            fail BadParameterError{"stereo pan supports mono and stereo sources"}
-        }
-
-        let matrix = try voicePanMatrix(sourceChannels, pan)
-
-        let native = ref g_Driver.fAudio
-        if .routingBusCount
-        {
-            for i in .routingBusCount
-            {
-                let bus         = unwrap .routingBuses[i]
-                let destination = cast(*FAudio.FAudioVoice, unwrap bus.handle)
-                try checkFAudio(native.FAudioVoice_SetOutputMatrix(.handle, destination, sourceChannels, bus.channelCount, ref matrix[0], batchId),
-                                "cannot set FAudio voice pan")
-            }
-        }
-        else
-        {
-            var details: FAudio.FAudioVoiceDetails
-            let destination = cast(*FAudio.FAudioVoice, unwrap native.master)
-            native.FAudioVoice_GetVoiceDetails(destination, ref details)
-            try checkFAudio(native.FAudioVoice_SetOutputMatrix(.handle, destination, sourceChannels, details.InputChannels, ref matrix[0], batchId),
-                            "cannot set FAudio voice pan")
-        }
-    }
-
-    mtd setRoutingFAudio(buses: [..] const (*Bus)) fail
-    {
-        if buses.count > 16
-        {
-            fail BadParameterError{"too many output buses"}
-        }
-
         var descriptors: [16] FAudio.FAudioSendDescriptor
         for i in buses.count
         {
             descriptors[i].pOutputVoice = buses[i].handle
         }
 
-        var sends = FAudio.FAudioVoiceSends{SendCount: cast(u32, buses.count), pSends: ref descriptors[0]}
-        try checkFAudio(g_Driver.fAudio.FAudioVoice_SetOutputVoices(unwrap .handle,
-                                                                    buses.count ? ref sends : null),
-                        "cannot route FAudio voice")
+        let sends = FAudio.FAudioVoiceSends{SendCount: cast(u32, buses.count), pSends: ref descriptors[0]}
+        try checkFAudio(.FAudioVoice_SetOutputVoices(unwrap voice.handle, buses.count ? ref sends : null), "cannot route FAudio voice")
     }
-}
 
-impl Bus
-{
-    func createFAudio(bus: *Bus, numChannels: u32, parent: maybe *Bus = null) fail
+    mtd impl setPan(voice: *Voice, pan: f32, batchId: u32) fail
     {
-        if numChannels > 8
+        let channels = voice.file!.numChannels()
+        let matrix   = try voicePanMatrix(channels, pan)
+        for bus in voice.route()
+        {
+            try checkFAudio(.FAudioVoice_SetOutputMatrix(unwrap voice.handle, unwrap bus.handle, channels, bus.channelCount, ref matrix[0], batchId), "cannot set FAudio voice pan")
+        }
+
+        if not voice.routingBusCount
+        {
+            try checkFAudio(.FAudioVoice_SetOutputMatrix(unwrap voice.handle, unwrap .master, channels, .outputChannels(), ref matrix[0], batchId), "cannot set FAudio voice pan")
+        }
+    }
+
+    mtd impl createBus(bus: *Bus, channelCount: u32, parent: maybe *Bus) fail
+    {
+        if channelCount > 8
         {
             fail BadParameterError{"audio bus supports at most 8 channels"}
         }
 
-        var descriptor: FAudio.FAudioSendDescriptor
-        var sends = FAudio.FAudioVoiceSends{SendCount: 1, pSends: ref descriptor}
-        let stage = audioBusProcessingStage(parent)
-
-        if parent
-        {
-            descriptor.pOutputVoice = parent.handle
-        }
-
-        let native = ref g_Driver.fAudio
-        try checkFAudio(native.FAudio_CreateSubmixVoice(unwrap native.engine,
-                                                        ref bus.handle,
-                                                        numChannels,
-                                                        44100,
-                                                        0,
-                                                        stage,
-                                                        parent ? ref sends : null,
-                                                        null),
+        var descriptor = FAudio.FAudioSendDescriptor{pOutputVoice: parent ? parent.handle : null}
+        let sends      = FAudio.FAudioVoiceSends{SendCount: 1, pSends: ref descriptor}
+        try checkFAudio(.FAudio_CreateSubmixVoice(unwrap .engine,
+                                                  ref bus.handle,
+                                                  channelCount,
+                                                  44100,
+                                                  0,
+                                                  audioBusProcessingStage(parent),
+                                                  parent ? ref sends : null,
+                                                  null),
                         "cannot create FAudio submix")
     }
 
-    mtd destroyFAudio()
-    {
-        if .handle
-        {
-            g_Driver.fAudio.FAudioVoice_DestroyVoice(.handle)
-        }
+    mtd impl destroyBus(bus: *Bus) { .FAudioVoice_DestroyVoice(unwrap bus.handle) }
 
-        .handle = null
+    mtd impl setVolume(handle: *void, volume: f32, batchId: u32) fail
+    {
+        try checkFAudio(.FAudioVoice_SetVolume(handle, volume, batchId), "cannot set FAudio volume")
     }
 
-    mtd setVolumeFAudio(volume: f32, batchId: u32 = 0) fail
-    {
-        try checkFAudio(g_Driver.fAudio.FAudioVoice_SetVolume(unwrap .handle, Math.clamp(volume, 0, 1), batchId),
-                        "cannot set FAudio bus volume")
-    }
-
-    mtd volumeFAudio()->f32 fail
+    mtd impl volume(handle: *void)->f32
     {
         var volume: f32
-        g_Driver.fAudio.FAudioVoice_GetVolume(unwrap .handle, ref volume)
+        .FAudioVoice_GetVolume(handle, ref volume)
         return volume
     }
+}
+
+#[Swag.CallingConvention(.C)]
+private func runFAudioMixer(procedure: FAudio.FAudioEngineCallEXT, engine: *FAudio.FAudio, output: *f32, user: *void)
+{
+    let native  = cast(*FAudioBackend, user)
+    let context = Swag.getContext()
+    if context == null or context.allocator.buffer == null
+    {
+        Swag.setContext(ref native.callbackContext)
+    }
+
+    native.mixerMutex.lock()
+    procedure(engine, output)
+    native.mixerMutex.unlock()
+}
+
+#[Swag.CallingConvention(.C)]
+private func ignoreFAudioBuffer(_: *FAudio.FAudioVoiceCallback, _: maybe *void) {}
+#[Swag.CallingConvention(.C)]
+private func ignoreFAudioPass(_: *FAudio.FAudioVoiceCallback) {}
+#[Swag.CallingConvention(.C)]
+private func ignoreFAudioError(_: *FAudio.FAudioVoiceCallback, _: maybe *void, _: u32) {}
+#[Swag.CallingConvention(.C)]
+private func ignoreFAudioStart(_: *FAudio.FAudioVoiceCallback, _: u32) {}
+
+#[Swag.CallingConvention(.C)]
+private func onFAudioBufferEnd(_: *FAudio.FAudioVoiceCallback, context: maybe *void)
+{
+    let voice = cast(maybe *Voice, context)
+    if not voice or voice.hasState(.PendingDestroy)
+    {
+        return
+    }
+
+    let current = Swag.getContext()
+    if current == null or current.allocator.buffer == null
+    {
+        Swag.setContext(ref g_Driver.fAudio.callbackContext)
+    }
+
+    g_Driver.updateVoice(voice, .UpdateBuffers)
 }

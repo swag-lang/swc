@@ -52,7 +52,7 @@ impl Mpeg2Stream
     {
         .frames = #move frames
         .sampleAtRank.clear()
-        .rankFrames()
+        rankByTime(ref .sampleAtRank, .frames.toSlice())
         .nextRank = 0
         .started  = false
     }
@@ -61,48 +61,10 @@ impl Mpeg2Stream
     mtd appendFrames(frames: [..] const SampleEntry) fail
     {
         .frames.add(frames)
-        .rankFrames()
-    }
-
-    // Places the samples that have no rank yet, by presentation time. Equal times keep the order
-    // the container stated.
-    private mtd rankFrames()
-    {
-        .sampleAtRank.reserve(.frames.count)
-        for index in .sampleAtRank.count until .frames.count
-        {
-            var at = .sampleAtRank.count
-            while at > 0 and .timeAt(at - 1) > .frames[index].presentationTime
-            {
-                at -= 1
-            }
-
-            .sampleAtRank.insertAt(at, cast(u32, index))
-        }
+        rankByTime(ref .sampleAtRank, .frames.toSlice())
     }
 
     private mtd const timeAt(rank: u64)->s64 => .frames[.sampleAtRank[rank]].presentationTime
-
-    mtd const presentationTimeAtRank(rank: u64)->s64 => rank < .frames.count ? .timeAt(rank) : 0
-
-    // Returns the first display rank at or after `rank` whose sample starts a clean decode, or
-    // the stream length when there is none.
-    mtd const syncRankAt(rank: u64)->u64
-    {
-        var scan = rank
-        while scan < .frames.count and not .frames[.sampleAtRank[scan]].isSync
-        {
-            scan += 1
-        }
-
-        return Math.min(scan, .frames.count)
-    }
-
-    // Positions the stream so the next decoded picture has display rank `rank`.
-    mtd seekTo(rank: u64) { .nextRank = rank }
-
-    // Pictures wait in the reference frames, which hold nothing else.
-    mtd releasePending() {}
 
     // Returns the sample decoding has to begin with to reach `sample`.
     //
@@ -187,9 +149,48 @@ impl Mpeg2Stream
         .started = true
         return unwrap .decoder.find(sample)
     }
+}
+
+internal impl IPictureTrack for Mpeg2Stream
+{
+    mtd impl replace(frames, _: [..] const SampleEntry) fail
+    {
+        var owned: Array!{SampleEntry}
+        owned.add(frames)
+        try .replaceFrames(#move owned)
+    }
+
+    mtd impl append(frames, _: [..] const SampleEntry) fail => try .appendFrames(frames)
+
+    mtd const impl frameCount()->u64 => .frames.count
+
+    mtd const impl sampleIndexAtRank(rank: u64)->u32 => .sampleAtRank[rank]
+
+    mtd const impl presentationTimeAtRank(rank: u64)->s64 => rank < .frames.count ? .timeAt(rank) : 0
+
+    // Returns the first display rank at or after `rank` whose sample starts a clean decode, or
+    // the stream length when there is none.
+    mtd const impl syncRankAt(rank: u64)->u64
+    {
+        var scan = rank
+        while scan < .frames.count and not .frames[.sampleAtRank[scan]].isSync
+        {
+            scan += 1
+        }
+
+        return Math.min(scan, .frames.count)
+    }
+
+    // Positions the stream so the next decoded picture has display rank `rank`.
+    mtd impl seekTo(rank: u64) { .nextRank = rank }
+}
+
+internal impl IPictureDecoder for Mpeg2Stream
+{
+    mtd const impl geometry()->PictureGeometry => {.width, .height, .sampleAspectWidth, .sampleAspectHeight}
 
     // Decodes the picture with the current display rank and hands over its planes unconverted.
-    mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let frame = try .nextFrame(source)
         frame.writePlanar(ref .decoder.sequence, target)
@@ -197,7 +198,7 @@ impl Mpeg2Stream
     }
 
     // Decodes the picture with the current display rank and converts it to packed colour.
-    mtd decodeNext(source: *ByteSource, target: *Image) fail
+    mtd impl decodeNext(source: *ByteSource, target: *Image) fail
     {
         let frame = try .nextFrame(source)
         frame.writePlanar(ref .decoder.sequence, ref .packed)

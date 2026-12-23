@@ -6,17 +6,11 @@ func writeOrfEntry(writer: *ByteStream, tag, kind: u16, count, value: u32, littl
 {
     if littleEndian
     {
-        writer.writeLittleEndian(tag)
-        writer.writeLittleEndian(kind)
-        writer.writeLittleEndian(count)
-        writer.writeLittleEndian(value)
+        writeLittleTiffEntry(writer, tag, kind, count, value)
     }
     else
     {
-        writer.writeBigEndian(tag)
-        writer.writeBigEndian(kind)
-        writer.writeBigEndian(count)
-        writer.writeBigEndian(value)
+        writeBigTiffEntry(writer, tag, kind, count, value)
     }
 }
 

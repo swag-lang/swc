@@ -161,26 +161,23 @@ bool Cast::foldConstantBitCast(Sema& sema, CastRequest& castRequest, TypeRef dst
         if (value.isUnsigned() != dstType.isIntLikeUnsigned())
             value.setUnsigned(dstType.isIntLikeUnsigned());
 
-        const ConstantValue result = ConstantValue::makeFromIntLike(ctx, value, dstType);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+        castRequest.setConstantFoldingResult(sema, ConstantValue::makeFromIntLike(ctx, value, dstType));
 
         return true;
     }
 
     if (srcFloat && dstFloat)
     {
-        const ApFloat&      value  = src.getFloat();
-        const ConstantValue result = ConstantValue::makeFloat(ctx, value, dstBits);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+        const ApFloat& value = src.getFloat();
+        castRequest.setConstantFoldingResult(sema, ConstantValue::makeFloat(ctx, value, dstBits));
 
         return true;
     }
 
     if (srcFloat && dstInt)
     {
-        const ApsInt        i      = Math::bitCastToApInt(src.getFloat(), dstType.isIntLikeUnsigned());
-        const ConstantValue result = ConstantValue::makeFromIntLike(ctx, i, dstType);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+        const ApsInt i = Math::bitCastToApInt(src.getFloat(), dstType.isIntLikeUnsigned());
+        castRequest.setConstantFoldingResult(sema, ConstantValue::makeFromIntLike(ctx, i, dstType));
 
         return true;
     }
@@ -195,9 +192,8 @@ bool Cast::foldConstantBitCast(Sema& sema, CastRequest& castRequest, TypeRef dst
             value.resize(dstBits);
         }
 
-        const ApFloat       f      = Math::bitCastToApFloat(value, dstBits);
-        const ConstantValue result = ConstantValue::makeFloat(ctx, f, dstBits);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+        const ApFloat f = Math::bitCastToApFloat(value, dstBits);
+        castRequest.setConstantFoldingResult(sema, ConstantValue::makeFloat(ctx, f, dstBits));
 
         return true;
     }
@@ -213,13 +209,11 @@ bool Cast::foldConstantBoolToIntLike(Sema& sema, CastRequest& castRequest, TypeR
 
     const TypeInfo&      dstType        = sema.typeMgr().get(dstTypeRef);
     const ConstantValue& src            = sema.cstMgr().get(castRequest.constantFoldingSrc());
-    const bool           b              = src.getBool();
     const auto           targetBits     = dstType.payloadIntLikeBits();
     const bool           targetUnsigned = dstType.isIntLikeUnsigned();
 
-    const ApsInt        value(b ? 1 : 0, targetBits, targetUnsigned);
-    const ConstantValue result = ConstantValue::makeFromIntLike(ctx, value, dstType);
-    castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+    const ApsInt value(src.getBool() ? 1 : 0, targetBits, targetUnsigned);
+    castRequest.setConstantFoldingResult(sema, ConstantValue::makeFromIntLike(ctx, value, dstType));
 
     return true;
 }
@@ -238,8 +232,7 @@ bool Cast::foldConstantBoolToFloat(Sema& sema, CastRequest& castRequest, TypeRef
     value.set(ApsInt(src.getBool() ? 1 : 0, 1, true), targetBits, isExact, overflow);
     SWC_ASSERT(!overflow);
 
-    const ConstantValue result = ConstantValue::makeFloat(ctx, value, targetBits);
-    castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+    castRequest.setConstantFoldingResult(sema, ConstantValue::makeFloat(ctx, value, targetBits));
 
     return true;
 }
@@ -251,8 +244,7 @@ bool Cast::foldConstantIntLikeToBool(Sema& sema, CastRequest& castRequest)
     const ApsInt         value = src.getIntLike();
     const bool           b     = !value.isZero();
 
-    const ConstantValue result = ConstantValue::makeBool(ctx, b);
-    castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+    castRequest.setConstantFoldingResult(sema, ConstantValue::makeBool(ctx, b));
 
     return true;
 }
@@ -263,8 +255,7 @@ bool Cast::foldConstantFloatToBool(Sema& sema, CastRequest& castRequest)
     const ConstantValue& src   = sema.cstMgr().get(castRequest.constantFoldingSrc());
     const bool           value = !src.getFloat().isZero();
 
-    const ConstantValue result = ConstantValue::makeBool(ctx, value);
-    castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+    castRequest.setConstantFoldingResult(sema, ConstantValue::makeBool(ctx, value));
 
     return true;
 }
@@ -386,8 +377,7 @@ bool Cast::foldConstantIntLikeToIntLike(Sema& sema, CastRequest& castRequest, Ty
             value.resize(targetBits);
     }
 
-    const ConstantValue result = ConstantValue::makeFromIntLike(ctx, value, dstType);
-    castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+    castRequest.setConstantFoldingResult(sema, ConstantValue::makeFromIntLike(ctx, value, dstType));
 
     return true;
 }
@@ -411,8 +401,7 @@ bool Cast::foldConstantIntLikeToFloat(Sema& sema, CastRequest& castRequest, Type
         return false;
     }
 
-    const ConstantValue result = ConstantValue::makeFloat(ctx, value, targetBits);
-    castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+    castRequest.setConstantFoldingResult(sema, ConstantValue::makeFloat(ctx, value, targetBits));
 
     return true;
 }
@@ -436,8 +425,7 @@ bool Cast::foldConstantFloatToIntLike(Sema& sema, CastRequest& castRequest, Type
         return false;
     }
 
-    const ConstantValue result = ConstantValue::makeFromIntLike(ctx, value, dstType);
-    castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+    castRequest.setConstantFoldingResult(sema, ConstantValue::makeFromIntLike(ctx, value, dstType));
 
     return true;
 }
@@ -460,8 +448,7 @@ bool Cast::foldConstantFloatToFloat(Sema& sema, CastRequest& castRequest, TypeRe
         return false;
     }
 
-    const ConstantValue result = ConstantValue::makeFloat(ctx, value, targetBits);
-    castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+    castRequest.setConstantFoldingResult(sema, ConstantValue::makeFloat(ctx, value, targetBits));
 
     return true;
 }
@@ -483,7 +470,7 @@ bool Cast::foldConstantIntLikeToPointer(Sema& sema, CastRequest& castRequest, Ty
     else
         result = ConstantValue::makeBlockPointer(ctx, dstType.payloadTypeRef(), ptrValue, dstType.flags());
 
-    castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+    castRequest.setConstantFoldingResult(sema, result);
 
     return true;
 }
@@ -515,9 +502,8 @@ bool Cast::foldConstantPointerToIntLike(Sema& sema, CastRequest& castRequest, Ty
         ptrValue = value.as64();
     }
 
-    const ApsInt        intValue = ApsInt::makeUnsigned64(ptrValue);
-    const ConstantValue result   = ConstantValue::makeFromIntLike(ctx, intValue, dstType);
-    castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(ctx, result));
+    const ApsInt intValue = ApsInt::makeUnsigned64(ptrValue);
+    castRequest.setConstantFoldingResult(sema, ConstantValue::makeFromIntLike(ctx, intValue, dstType));
 
     return true;
 }

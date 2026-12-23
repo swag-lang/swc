@@ -11,6 +11,9 @@ const MaxWorkers = 64_u32
 // Reads of the ready count an idle worker makes before it parks.
 const WorkerSpins = 4096_u32
 
+// The list index of a node that no ready list holds.
+const NoReadyShard = Swag.U32.Max
+
 // The number of parked observers a completion can single out.
 //
 // It must be a power of two, because a node picks its first candidate slot by masking its own address. A
@@ -268,24 +271,10 @@ private func activeScheduler()->*Scheduler
 #[Swag.NoDoc]
 internal func schedulerWorkerTarget(requested, hardware: u32, threadLimit: u32 = 0)->u32
 {
-    var available = hardware == 0 ? 1_u32 : hardware
-    var target    = requested
-    if target == 0
-    {
-        target = available > 1 ? available - 1 : 1
-    }
-
-    if available > MaxWorkers
-    {
-        available = MaxWorkers
-    }
-
-    if threadLimit != 0 and available > threadLimit
-    {
-        available = threadLimit
-    }
-
-    return target > available ? available : target
+    let available = Swag.max(hardware, 1)
+    let target    = requested != 0 ? requested : Swag.max(available - 1, 1)
+    let ceiling   = Swag.min(available, MaxWorkers)
+    return Swag.min(target, threadLimit != 0 ? Swag.min(ceiling, threadLimit) : ceiling)
 }
 
 // Parse the launch-time ceiling without an allocator or a standard-library dependency.
@@ -306,7 +295,7 @@ internal func parseRuntimeThreadLimit(value: string)->(u32, bool)
         }
 
         let number = cast(u32, digit - '0')
-        if result > (0xFFFF_FFFF_u32 - number) / 10
+        if result > (Swag.U32.Max - number) / 10
         {
             return (0, false)
         }
@@ -329,7 +318,7 @@ private func startWorkers(sched: *Scheduler, wanted: u32)
     }
 
     let hardware = __hostProcessorCount()
-    var target   = schedulerWorkerTarget(wanted, hardware, sched.threadLimit)
+    let target   = schedulerWorkerTarget(wanted, hardware, sched.threadLimit)
     var count    = sched.count.load()
     if target <= count
     {
@@ -362,12 +351,7 @@ private func startWorkers(sched: *Scheduler, wanted: u32)
         sched.capacity   = capacity
     }
 
-    if target > sched.capacity
-    {
-        target = sched.capacity
-    }
-
-    while count < target
+    while count < Swag.min(target, sched.capacity)
     {
         let worker = ref sched.workers![count]
         worker.scheduler = sched
@@ -730,8 +714,15 @@ private func popWork(sched: *Scheduler, home: u32, target: maybe *WorkNode = nul
             return null
         }
 
-        // A queued normal node stays in the list it was pushed on until it is claimed.
-        let shard = ref sched.shards[node.shard]
+        // A queued normal node stays in the list it was pushed on until it is claimed. One on its
+        // way to a list names none yet; the caller looks again.
+        let index = node.shard
+        if index == NoReadyShard
+        {
+            return null
+        }
+
+        let shard = ref sched.shards[index]
         shard.mutex.lock()
         defer shard.mutex.unlock()
         if node.state.load() != WorkStateQueued or node.background
@@ -933,6 +924,10 @@ internal func submitWork(node: *WorkNode, background = false)
     node.next       = null
     node.previous   = null
     node.background = background
+
+    // A join that finds the node queued before a list holds it must not search the list of an
+    // earlier submission.
+    node.shard = NoReadyShard
     node.state.store(WorkStateQueued)
 
     if sched.count.load() == 0

@@ -420,12 +420,15 @@ namespace
         MicroInstrRef              frameRef   = MicroInstrRef::invalid();
         uint64_t                   frameSize  = 0;
         bool                       inEntryRun = true;
+        size_t                     numUnused  = 0;
         SmallVector<MicroInstrRef> rets;
-        const auto                 markUsed = [&saves](const MicroReg reg) {
+        const auto                 markUsed = [&](const MicroReg reg) {
             for (Save& save : saves)
             {
-                if (save.reg == reg)
-                    save.used = true;
+                if (save.used || save.reg != reg)
+                    continue;
+                save.used = true;
+                --numUnused;
             }
         };
 
@@ -457,7 +460,12 @@ namespace
                 if (saves.empty() || frameRef.isInvalid())
                     return false;
                 inEntryRun = false;
+                numUnused  = saves.size();
             }
+
+            // Every save is needed: the rest of the function cannot free one.
+            if (!numUnused)
+                return false;
 
             if (inst.op == MicroInstrOpcode::Ret)
             {
@@ -493,13 +501,11 @@ namespace
                 for (const MicroReg reg : useDef.defs)
                     markUsed(reg);
             }
-            else if (ops)
+            else
             {
-                const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
                 {
-                    if (modes[i] != MicroInstrRegMode::None)
-                        markUsed(ops[i].reg);
+                    markUsed(operand.reg);
                 }
             }
         }
@@ -629,6 +635,11 @@ namespace
             }
 
             if (inst.op == MicroInstrOpcode::Push || isStackAdjustWithOp(inst, ops, stackPointer, MicroOp::Subtract, immediate))
+                return false;
+
+            // Any access through the stack pointer keeps the whole frame, and most frames have one early.
+            const MicroInstrDef& def = MicroInstr::info(inst.op);
+            if (ops && def.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && ops[def.memBaseOperandIndex].reg == stackPointer)
                 return false;
         }
 
@@ -876,18 +887,17 @@ namespace
             if (!ops)
                 continue;
 
-            const MicroInstrDef&        info  = MicroInstr::info(inst.op);
-            const auto                  modes = info.resolvedRegModes(ops);
+            const MicroInstrDef&        info = MicroInstr::info(inst.op);
             MicroPassHelpers::AmcLayout amcLayout;
             const bool                  amc         = MicroPassHelpers::amcLayoutFor(amcLayout, inst.op);
             const bool                  memForm     = info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands);
             const uint8_t               baseIndex   = amc ? amcLayout.baseIdx : info.memBaseOperandIndex;
             const uint8_t               offsetIndex = amc ? amcLayout.addIdx : info.memOffsetOperandIndex;
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
             {
-                if (modes[i] == MicroInstrRegMode::None || ops[i].reg != stackPointer)
+                if (operand.reg != stackPointer)
                     continue;
-                if (modes[i] != MicroInstrRegMode::Use || (!amc && !memForm) || i != baseIndex)
+                if (operand.mode != MicroInstrRegMode::Use || (!amc && !memForm) || operand.index != baseIndex)
                     return false;
 
                 const uint64_t offset = ops[offsetIndex].valueU64;
@@ -1225,7 +1235,7 @@ namespace
 
     bool hoistLoopCallFrame(const MicroPassContext& context, const CallConv& conv)
     {
-        if (!context.builder || !context.encoder)
+        if (!context.encoder)
             return false;
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
         MicroPassHelpers::LoopNest   nest;
@@ -1640,7 +1650,7 @@ namespace
     // thin wrapper and a function whose fast paths return before a call ends its slow path.
     bool formStackFreeTailCall(MicroPassContext& context, const CallConv& conv)
     {
-        if (!context.builder || context.forceFramePointer || !context.preservePersistentRegs ||
+        if (context.forceFramePointer || !context.preservePersistentRegs ||
             !context.builder->backendBuildCfg().optimizes() || context.builder->backendBuildCfg().debugInfo ||
             context.builder->ctx().cmdLine().targetOs != Runtime::TargetOs::Linux || conv.stackShadowSpace)
             return false;
@@ -2072,7 +2082,7 @@ namespace
     // deferred prologue, so the guard and its return must form a contiguous leaf prefix.
     bool sinkPrologueBelowEarlyExit(MicroPassContext& context, const CallConv& conv)
     {
-        if (!context.builder || context.forceFramePointer || !context.preservePersistentRegs ||
+        if (context.forceFramePointer || !context.preservePersistentRegs ||
             !context.builder->backendBuildCfg().optimizes() || context.builder->backendBuildCfg().debugInfo)
             return false;
 
@@ -2331,7 +2341,7 @@ namespace
     // nothing in the loop reading the copy.
     bool sinkLoopExitCopies(MicroPassContext& context, const CallConv& conv)
     {
-        if (!context.builder || !context.builder->backendBuildCfg().optimizes())
+        if (!context.builder->backendBuildCfg().optimizes() || !context.builder->mayHaveLoop())
             return false;
         auto& storage  = *context.instructions;
         auto& operands = *context.operands;
@@ -2422,8 +2432,6 @@ namespace
 
     bool shareIdenticalReturnTails(MicroPassContext& context, const CallConv& conv)
     {
-        if (!context.builder)
-            return false;
         std::vector<ReturnTail> tails;
         MicroInstrRef           firstRet       = MicroInstrRef::invalid();
         bool                    collectedFirst = false;
@@ -2512,10 +2520,9 @@ bool MicroPrologEpilogSanitizePass::unaddressedFrameRetainedSize(const MicroPass
 
         if (!ops)
             continue;
-        const auto modes = info.resolvedRegModes(ops);
-        for (size_t i = 0; i < modes.size(); ++i)
+        for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
         {
-            if (modes[i] != MicroInstrRegMode::None && ops[i].reg == stackPointer)
+            if (operand.reg == stackPointer)
                 return false;
         }
     }

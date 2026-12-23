@@ -38,47 +38,6 @@ func uastcFixture(blocks: [..] const u8, width, height: u32, channels: u8 = 3)->
     return result
 }
 
-func nextRandom(state: *u64)->u64
-{
-    var x = deref state
-    x ^= x << 13
-    x ^= x >> 7
-    x ^= x << 17
-    deref state = x
-    return x
-}
-
-// Returns a random valid UASTC block of `mode`: its prefix code, then random fields.
-func randomBlock(mode: u32, state: *u64)->[16] u8
-{
-    var code = 0_u8
-    for i in 128 where Uastc.HuffModes[i] == mode
-    {
-        code = cast(u8, i)
-        break
-    }
-
-    while true
-    {
-        var block: [16] u8
-        let low  = nextRandom(state)
-        let high = nextRandom(state)
-        for i in 8
-        {
-            block[i]     = Math.byteAt(low, i)
-            block[i + 8] = Math.byteAt(high, i)
-        }
-
-        block[0] = (block[0] & 0x80) | code
-        if Uastc.isValidBlock(block.buffer)
-        {
-            return block
-        }
-    }
-
-    unreachable
-}
-
 // Random blocks of every mode, one block row per mode, 64 blocks wide.
 func modeBlocks(seed: u64)->Array!{u8}
 {
@@ -88,7 +47,7 @@ func modeBlocks(seed: u64)->Array!{u8}
     {
         for 64
         {
-            result.add(randomBlock(mode, ref state))
+            result.add(randomUastcBlock(mode, ref state))
         }
     }
 
@@ -243,7 +202,7 @@ const Etc2Options: Pixel.DecodeOptions = {transcodeTarget: .ETC2}
         var blocks: Array!{u8}
         for 16
         {
-            blocks.add(randomBlock(cast(u32, nextRandom(ref state) % Uastc.ModeCount), ref state))
+            blocks.add(randomUastcBlock(cast(u32, nextRandom(ref state) % Uastc.ModeCount), ref state))
         }
 
         let channels = round % 2 ? 0_u8 : 3

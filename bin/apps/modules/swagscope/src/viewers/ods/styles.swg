@@ -46,6 +46,14 @@ private impl Delta
     }
 }
 
+// A condition that a cell style carries itself, as writers other than Calc save it.
+struct StyleCondition
+{
+    condition: String
+    style:     String
+    anchor:    String
+}
+
 private struct Named
 {
     name:   String
@@ -53,20 +61,24 @@ private struct Named
     parent: String
     delta:  Delta
     data:   String
+    maps:   Array!{StyleCondition}
 }
 
 // ODF style geometry and cell paint adapt directly to the native workbook model.
 struct Styles
 {
-    typography: Odf.StyleCatalog
-    names:      Array!{Named}
-    index:      HashTable!{String, u64}
-    cellIds:    HashTable!{String, u32}
-    defaults:   HashTable!{String, Delta}
-    cells:      Xlsx.CellStyles
-    data:       DataStyles
-    formats:    Array!{String}
-    cellData:   String
+    typography:    Odf.StyleCatalog
+    names:         Array!{Named}
+    index:         HashTable!{String, u64}
+    displayed:     HashTable!{String, String}     // Cell style names by the name Calc shows.
+    cellIds:       HashTable!{String, u32}
+    defaults:      HashTable!{String, Delta}
+    cells:         Xlsx.CellStyles
+    data:          DataStyles
+    formats:       Array!{String}
+    conditions:    Array!{u64}     // For each entry of `cells`, the style that holds its conditions, or `Swag.U64.Max`.
+    cellData:      String
+    hasConditions: bool
 }
 
 private func key(name, family: string)->String => Format.toString("%:%", family, name)
@@ -224,11 +236,54 @@ private func readDelta(result: *Delta, token: *const Package.Token)
     }
 }
 
+// The source without its `style:map` elements: their conditions are read with the cell styles, and would
+// otherwise mark the shared typography as incomplete.
+private func withoutStyleMaps(source: string)->String
+{
+    var result: #returntype
+    var scan   = Package.Scanner.create(source)
+    var token:  Package.Token
+    var last   = 0_u64
+    var inside = false
+    for
+    {
+        let at = scan.offset
+        if not scan.next(ref token)
+        {
+            break
+        }
+
+        if token.kind == .Text or not token.isElement("map")
+        {
+            continue
+        }
+
+        if not inside
+        {
+            result += source[last until at]
+        }
+
+        inside = token.kind == .Start and not token.empty
+        last   = scan.offset
+    }
+
+    result += source[last to]
+    return result
+}
+
 impl Styles
 {
     mtd read(source: string) fail
     {
-        try .typography.read(source)
+        if Utf8.contains(source, "style:map")
+        {
+            try .typography.read(withoutStyleMaps(source))
+        }
+        else
+        {
+            try .typography.read(source)
+        }
+
         .data.read(source)
         var scan      = Package.Scanner.create(source)
         var token:   Package.Token
@@ -251,9 +306,23 @@ impl Styles
                                      current.family == "table-row" or
                                      current.family == "table"
                     isDefault = token.isElement("default-style")
+                    if current.family == "table-cell" and token.attribute("display-name") != null
+                    {
+                        .displayed.add(token.attribute("display-name") orelse "", current.name)
+                    }
+
                     if current.name.count > 256 or current.parent.count > 256
                     {
                         fail Errors.UnsupportedFormatError{Odt.texts().err_TooLarge}
+                    }
+                }
+                else if inStyle and token.isElement("map")
+                {
+                    if current.maps.count < 64
+                    {
+                        current.maps.add(StyleCondition{token.attribute("condition") orelse "",
+                                                        token.attribute("apply-style-name") orelse "",
+                                                        token.attribute("base-cell-address") orelse ""})
                     }
                 }
                 else if inStyle
@@ -367,12 +436,15 @@ impl Styles
     {
         .typography.finish()
         .cells.styles.add(.cellLook(""))
+        .conditions.add(Swag.U64.Max)
         .formats.add(.data.code(.cellData))
         for style in .names where style.family == "table-cell"
         {
             .cellIds.add(style.name, cast(u32, .cells.styles.count))
             .cells.styles.add(.cellLook(style.name))
             .formats.add(.data.code(.dataStyleName(style.name)))
+            .conditions.add(.conditionStyle(style.name))
+            .hasConditions = .hasConditions or not style.maps.isEmpty()
         }
 
         .cells.normalFont = .cells.styles[0].font
@@ -402,6 +474,76 @@ impl Styles
         }
 
         return .cellData
+    }
+
+    // The nearest style along the parent chain that carries conditions.
+    private mtd const conditionStyle(name: string)->u64
+    {
+        var next = name
+        for 64
+        {
+            let entry = .index.tryFind(key(next, "table-cell"))
+            if not entry
+            {
+                break
+            }
+
+            let style = ref .names[entry.value]
+            if not style.maps.isEmpty()
+            {
+                return entry.value
+            }
+
+            next = style.parent
+        }
+
+        return Swag.U64.Max
+    }
+
+    // What a conditional style changes in the cell it applies to. `name` is saved or shown by Calc.
+    mtd const differential(name: string)->{style: Xlsx.DifferentialStyle, found: bool}
+    {
+        func flag(value: Docx.FormatSwitch)->s8 => value == .On ? 1 : value == .Off ? 0 : -1
+
+        var saved = String.from(name)
+        if let entry = .displayed.tryFind(saved)
+        {
+            saved = entry.value
+        }
+
+        if not .index.tryFind(key(saved, "table-cell"))
+        {
+            return {{}, false}
+        }
+
+        var result: Xlsx.DifferentialStyle
+        let delta      = .geometry(saved, "table-cell")
+        let properties = .typography.lookup(saved, .Cell)
+        var run:    Docx.RunFormat
+        properties.applyRun(ref run)
+        result.fill      = delta.mask & 1 ? delta.look.fill : 0
+        result.bold      = flag(run.bold)
+        result.italic    = flag(run.italic)
+        result.strike    = flag(run.strike)
+        result.underline = flag(run.underline)
+        result.limited   = delta.look.limited or properties.limited
+        if not run.color.isEmpty()
+        {
+            result.fontColor = color(Format.toString("#%", run.color))
+        }
+
+        for index in 4 where delta.mask & (2_u32 << index)
+        {
+            result.edges[index] = delta.look.edges[index]
+        }
+
+        let data = .dataStyleName(saved)
+        if data != .cellData
+        {
+            result.format.code = .data.code(data)
+        }
+
+        return {result, true}
     }
 
     private mtd const cellLook(name: string)->Xlsx.CellLook

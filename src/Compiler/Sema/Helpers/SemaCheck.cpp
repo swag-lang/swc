@@ -1092,9 +1092,7 @@ Result SemaCheck::isAssignable(Sema& sema, AstNodeRef leftExprRef, const SemaNod
                 auto diag = SemaError::report(sema, capture ? DiagnosticId::sema_err_assign_to_capture : DiagnosticId::sema_err_assign_to_let, leftExprRef);
                 SemaError::setReportArguments(sema, diag, leftView.sym());
 
-                diag.addNote(capture ? DiagnosticId::sema_note_capture_declared_here : DiagnosticId::sema_note_let_variable_declared_here);
-                diag.last().addArgument(Diagnostic::ARG_SYM, leftView.sym()->name(sema.ctx()));
-                diag.last().addSpan(leftView.sym()->codeRange(sema.ctx()));
+                SemaError::addSymbolNote(sema.ctx(), diag, capture ? DiagnosticId::sema_note_capture_declared_here : DiagnosticId::sema_note_let_variable_declared_here, *leftView.sym());
                 diag.report(sema.ctx());
 
                 return Result::Error;
@@ -1106,9 +1104,7 @@ Result SemaCheck::isAssignable(Sema& sema, AstNodeRef leftExprRef, const SemaNod
             auto diag = SemaError::report(sema, DiagnosticId::sema_err_assign_to_const, leftExprRef);
             SemaError::setReportArguments(sema, diag, leftView.sym());
 
-            diag.addNote(DiagnosticId::sema_note_constant_declared_here);
-            diag.last().addArgument(Diagnostic::ARG_SYM, leftView.sym()->name(sema.ctx()));
-            diag.last().addSpan(leftView.sym()->codeRange(sema.ctx()));
+            SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_constant_declared_here, *leftView.sym());
             diag.report(sema.ctx());
 
             return Result::Error;

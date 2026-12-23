@@ -325,11 +325,20 @@ namespace
         return static_cast<uint16_t>(moduleRootDepth + 2);
     }
 
+    // Whether a symbol declared in a scope settles a lookup there, either by answering it or by
+    // blocking it.
+    bool settlesLookup(const MatchContext& lookUpCxt, const Symbol& symbol)
+    {
+        return !symbol.isExcludedByCondition() && !lookUpCxt.isForeignPrivate(&symbol);
+    }
+
     // Copy only matching local symbols into the context, so unrelated identifiers
-    // need no visibility checks.
-    Result collect(Sema& sema, MatchContext& lookUpCxt, IdentifierRef idRef)
+    // need no visibility checks. With 'outSettled', the walk may end at the innermost scope whose
+    // own symbols settle the lookup: everything further out has a worse priority.
+    Result collect(Sema& sema, MatchContext& lookUpCxt, IdentifierRef idRef, bool* outSettled = nullptr)
     {
         lookUpCxt.symMaps.clear();
+        lookUpCxt.localSymbols.clear();
 
         // Expanded code keeps the source view it was written in, which owns its private names.
         lookUpCxt.compiler        = &sema.compiler();
@@ -383,6 +392,7 @@ namespace
         const SemaScope* scope = sema.lookupScope();
         while (scope)
         {
+            bool       settled   = false;
             const bool skipOwner = skipExpansionOwners && scope->isExpansionOwner();
             if (!skipOwner)
             {
@@ -403,7 +413,16 @@ namespace
 
                     const MatchPriority priority{.scopeDepth = scopeDepth, .visibility = VisibilityTier::LocalScope};
                     lookUpCxt.localSymbols.push_back({.symbol = symbol, .priority = priority});
+                    settled = settled || (outSettled && settlesLookup(lookUpCxt, *symbol));
                 }
+            }
+
+            // The symbol map of this scope is already collected and can hold homonyms of equal
+            // priority. Its using directives come after the scope's own symbols.
+            if (settled)
+            {
+                *outSettled = true;
+                return Result::Continue;
             }
 
             // Namespaces imported via "using" in this scope:
@@ -460,6 +479,25 @@ namespace
                 else
                     lookUpCxt.addSymbol(local.symbol, local.priority);
             }
+        }
+    }
+
+    // Looks up an unqualified name for its best candidates only. Most names in a body are locals
+    // and parameters, which the innermost scopes answer without reaching the enclosing types,
+    // namespaces and imported modules.
+    void lookupInnermost(Sema& sema, MatchContext& lookUpCxt, IdentifierRef idRef)
+    {
+        SWC_ASSERT(!lookUpCxt.symMapHint);
+
+        bool settled = false;
+        collect(sema, lookUpCxt, idRef, &settled);
+        lookup(lookUpCxt, idRef);
+
+        // Another worker can discard the settling symbol before it is looked up.
+        if (settled && lookUpCxt.empty() && !lookUpCxt.blockedByIgnored())
+        {
+            collect(sema, lookUpCxt, idRef);
+            lookup(lookUpCxt, idRef);
         }
     }
 
@@ -549,11 +587,17 @@ void Match::collectVisibleNames(Sema& sema, const SourceCodeRef& codeRef, std::v
 
 Result Match::match(Sema& sema, MatchContext& lookUpCxt, IdentifierRef idRef)
 {
-    SWC_RESULT(collect(sema, lookUpCxt, idRef));
+    // A hint names the maps to search, and outranked symbols are found in every scope.
+    const bool searchAll = lookUpCxt.symMapHint || lookUpCxt.keepOutrankedSymbols;
+    if (searchAll)
+        SWC_RESULT(collect(sema, lookUpCxt, idRef));
 
     while (true)
     {
-        lookup(lookUpCxt, idRef);
+        if (searchAll)
+            lookup(lookUpCxt, idRef);
+        else
+            lookupInnermost(sema, lookUpCxt, idRef);
         preferOwnModuleNamespace(sema, lookUpCxt, idRef);
         if (lookUpCxt.blockedByIgnored())
             return Result::Error;
@@ -682,10 +726,14 @@ Result Match::ghosting(Sema& sema, const Symbol& sym)
     MatchContext lookUpCxt;
     lookUpCxt.codeRef = sym.codeRef();
     if (sym.isFunction() && sym.ownerSymMap())
+    {
         lookUpCxt.symMapHint = sym.ownerSymMap();
+        collect(sema, lookUpCxt, sym.idRef());
+        lookup(lookUpCxt, sym.idRef());
+    }
+    else
+        lookupInnermost(sema, lookUpCxt, sym.idRef());
 
-    collect(sema, lookUpCxt, sym.idRef());
-    lookup(lookUpCxt, sym.idRef());
     if (lookUpCxt.empty())
         return sema.waitIdentifier(sym.idRef(), sym.codeRef());
 

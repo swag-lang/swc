@@ -336,7 +336,8 @@ are also available.
   with the body after an authored break when the page geometry matches. Supported continuation
   captions appear before the continued text. Tracked changes show their
   markup or their accepted projection, with next and previous change navigation, and comments
-  return to their authored ranges. Multi-column sections, revisions inside headers,
+  return to their authored ranges. Equations keep their fractions, scripts, radicals, matrices and
+  operators, and a notice says when some are simplified. Multi-column sections, revisions inside headers,
   footnotes and comments, charts and complex table or drawing fidelity are not reproduced.
 - `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
@@ -385,7 +386,9 @@ are also available.
   Frozen panes, the autofilter and its picker, bar, line, area, pie, scatter, stacked, 3D and
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
-  supported. Print preview and PDF output use one saved rectangular print area and repeat up to
+  supported. Shapes keep their preset or custom outline, connectors and nested groups keep their
+  place, flips and rotation, and the sheet's details count the drawings that are not shown or name them
+  as simplified. Print preview and PDF output use one saved rectangular print area and repeat up to
   39 saved title rows. Supported paper sizes, orientations and four page margins apply to the print
   grid, which uses uniform cells. Disjoint areas use the whole visible sheet. Formulas
   are not calculated, and formula search is not reproduced.
@@ -401,9 +404,10 @@ are also available.
   explicit hidden-range reveal with XLSX. Formulas and external links never run. Column, bar, line,
   area, pie, ring and scatter charts, combinations, secondary axes and labels,
   number styles in seven languages, pictures, text boxes and common shapes, frozen and free splits
-  and cell annotations (kept as searchable notes) are supported. Database ranges, named ranges,
-  stored filter criteria, conditional formats, validation lists, sparklines and exact font metrics
-  are not reproduced.
+  and cell annotations (kept as searchable notes) are supported. Conditional formats, data bars, icon
+  sets, sparklines and validation lists show as in XLSX, from saved values; a rule outside that set
+  marks the sheet simplified. Database ranges, stored filter criteria and exact font metrics are not
+  reproduced.
 - `OpenDocument Presentation` reads ODP through the same fitted canvas, title outline, slide
   navigation and text mode. Authored page dimensions, common graphic/presentation/text style
   inheritance, basic master backgrounds/static shapes, positioned text boxes, rectangles and
@@ -435,7 +439,7 @@ are also available.
   `.ppt`/`.pps` presentations and `.pot`/`.potx`/`.potm` templates receive a format-specific
   unsupported notice. It fits one slide at a time at its authored aspect ratio. The first
   visible slide can appear while the rest of the deck is decoded. Text boxes, bounded
-  raster pictures, solid backgrounds, common shapes, simple connectors, groups, and static tables
+  raster pictures, solid, picture and gradient backgrounds, common shapes, simple connectors, groups, and static tables
   keep their supported positions and sizes. Supported shapes and their text follow authored rotation
   and flips, including within groups. Title placeholders inherit layout/master bounds
   and basic theme colors and text sizes. Cached bar, column, line, area, scatter, pie and doughnut

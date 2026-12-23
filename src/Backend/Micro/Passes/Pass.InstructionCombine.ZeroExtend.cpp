@@ -667,13 +667,13 @@ namespace InstructionCombine
     bool isValueZeroExtended32(const Context& ctx, uint32_t valueId)
     {
         SmallVector<uint32_t> visited;
-        return ctx.ssa && valueIsZeroExtended32(ctx, valueId, visited, 0);
+        return valueIsZeroExtended32(ctx, valueId, visited, 0);
     }
 
     uint64_t valueUpperBoundOf(const Context& ctx, uint32_t valueId)
     {
         SmallVector<uint32_t> visited;
-        return ctx.ssa ? valueUpperBound(ctx, valueId, visited, 0) : K_UNBOUNDED;
+        return valueUpperBound(ctx, valueId, visited, 0);
     }
 
     namespace
@@ -876,8 +876,6 @@ namespace InstructionCombine
 
     uint32_t knownTrailingZeros(const Context& ctx, const MicroReg reg, const MicroInstrRef atRef)
     {
-        if (!ctx.ssa)
-            return 0;
         TrailingZeroState state;
         return regTrailingZeros(ctx, reg, atRef, state, 0);
     }
@@ -996,8 +994,6 @@ namespace InstructionCombine
             ctx.zeroExtendedFrameObjects.clear();
             ctx.frameAddresses.clear();
             ctx.frameStackPointerOffsets.reset();
-            if (!ctx.ssa || !ctx.passContext || !ctx.passContext->builder)
-                return;
             const MicroPassContext& context   = *ctx.passContext;
             const MicroReg          frameBase = context.debugStackBaseVirtualReg;
             if (!frameBase.isVirtualInt())
@@ -1014,11 +1010,10 @@ namespace InstructionCombine
                 const MicroInstrOperand* ops = it->ops(*ctx.operands);
                 if (!ops)
                     continue;
-                const auto modes = MicroInstr::info(it->op).resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : MicroInstr::regOperands(it->op, ops))
                 {
-                    if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && ops[i].reg.isVirtualInt())
-                        ++definitions.getOrInsert(ops[i].reg.packed);
+                    if (operand.writes() && operand.reg.isVirtualInt())
+                        ++definitions.getOrInsert(operand.reg.packed);
                 }
                 if ((it->op == MicroInstrOpcode::LoadRegReg || it->op == MicroInstrOpcode::LoadAddrRegMem) &&
                     ops[0].reg == frameBase && ops[1].reg == ctx.stackPointer && ops[2].opBits == MicroOpBits::B64)
@@ -1110,13 +1105,12 @@ namespace InstructionCombine
                                       (inst.op == MicroInstrOpcode::LoadRegReg || inst.op == MicroInstrOpcode::LoadAddrRegMem || inst.op == MicroInstrOpcode::LoadAddrAmcRegMem);
 
                 // Every other appearance of a frame address is an escape.
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
                 {
-                    if (modes[i] != MicroInstrRegMode::Use && modes[i] != MicroInstrRegMode::UseDef)
+                    if (!operand.reads())
                         continue;
-                    const MicroReg reg = ops[i].reg;
-                    if (reg == ctx.stackPointer || !isFrameAddress(reg) || (hasBase && i == baseIndex) || (recorded && i == 1))
+                    const MicroReg reg = operand.reg;
+                    if (reg == ctx.stackPointer || !isFrameAddress(reg) || (hasBase && operand.index == baseIndex) || (recorded && operand.index == 1))
                         continue;
                     if (!spoil(reg, it.current))
                         return;
@@ -1190,7 +1184,7 @@ namespace InstructionCombine
         // no larger than 64, which fits a byte.
         bool isWholeRegisterBitCount(const Context& ctx, const MicroSsaState::ReachingDef& def)
         {
-            if (def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+            if (!def.isInstruction(MicroInstrOpcode::OpBinaryRegReg))
                 return false;
             const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
             if (!ops || (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64))
@@ -1247,7 +1241,7 @@ namespace InstructionCombine
         // whole register and the extension is a copy. This is how `token >> 4` lowers.
         bool tryWidenNarrowShiftBeforeExtend(Context& ctx, const MicroInstrRef ref, const MicroReg dst, const MicroReg src, const MicroOpBits srcBits, const MicroSsaState::ReachingDef& reaching)
         {
-            if (reaching.isPhi || !reaching.inst || (srcBits != MicroOpBits::B8 && srcBits != MicroOpBits::B16))
+            if (!reaching.isInstruction() || (srcBits != MicroOpBits::B8 && srcBits != MicroOpBits::B16))
                 return false;
             const MicroInstrOperand* shiftOps = reaching.inst->ops(*ctx.operands);
             if (reaching.inst->op != MicroInstrOpcode::OpBinaryRegImm || !shiftOps || shiftOps[0].reg != src || shiftOps[1].opBits != srcBits ||
@@ -1276,14 +1270,11 @@ namespace InstructionCombine
 
     bool tryDropRedundantZeroExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
         // The destination may be a physical register: the extension into the
         // return register of a `u32` function is the one every such function
         // ends with, and a full copy is what the allocator can fold away.
-        if (!ops || !ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt())
+        if (!ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt())
             return false;
         const MicroOpBits dstBits = ops[2].opBits;
         const MicroOpBits srcBits = ops[3].opBits;
@@ -1323,7 +1314,7 @@ namespace InstructionCombine
         // definition its source reads. Null for any other one.
         const MicroInstrOperand* dwordExtendOperands(MicroSsaState::ReachingDef& outReaching, const Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
         {
-            if (ctx.isClaimed(ref) || !ctx.ssa)
+            if (ctx.isClaimed(ref))
                 return nullptr;
             const MicroInstrOperand* ops = inst.ops(*ctx.operands);
             if (!ops || !ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32)
@@ -1416,16 +1407,11 @@ namespace InstructionCombine
     // fixup, the chain every trip waits on.
     bool tryDivideBoundedByConstant(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
-        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
-        const bool        immediate = inst.op == MicroInstrOpcode::OpBinaryRegImm;
-        const MicroOpBits bits      = immediate ? ops[1].opBits : ops[2].opBits;
-        const MicroOp     op        = immediate ? ops[2].microOp : ops[3].microOp;
-        const bool        remainder = op == MicroOp::ModuloUnsigned;
+        const MicroInstrOperand* ops       = inst.ops(*ctx.operands);
+        const bool               immediate = inst.op == MicroInstrOpcode::OpBinaryRegImm;
+        const MicroOpBits        bits      = immediate ? ops[1].opBits : ops[2].opBits;
+        const MicroOp            op        = immediate ? ops[2].microOp : ops[3].microOp;
+        const bool               remainder = op == MicroOp::ModuloUnsigned;
         if ((op != MicroOp::DivideUnsigned && !remainder) || !ops[0].reg.isVirtualInt() || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
             return false;
 
@@ -1536,15 +1522,10 @@ namespace InstructionCombine
     // of two is left alone, as its remainder is a mask.
     bool tryPairRemainderWithDivision(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
-        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
-        const bool        byImmediate = inst.op == MicroInstrOpcode::OpBinaryRegImm;
-        const MicroOp     op          = ops[byImmediate ? 2 : 3].microOp;
-        const MicroOpBits bits        = ops[byImmediate ? 1 : 2].opBits;
+        const MicroInstrOperand* ops         = inst.ops(*ctx.operands);
+        const bool               byImmediate = inst.op == MicroInstrOpcode::OpBinaryRegImm;
+        const MicroOp            op          = ops[byImmediate ? 2 : 3].microOp;
+        const MicroOpBits        bits        = ops[byImmediate ? 1 : 2].opBits;
         if ((op != MicroOp::ModuloUnsigned && op != MicroOp::ModuloSigned) || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
             return false;
         const MicroReg dividend = ops[0].reg;
@@ -1584,7 +1565,7 @@ namespace InstructionCombine
                 if (!def.valid())
                     return K_NO_VALUE;
                 valueId = def.valueId;
-                if (def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegReg)
+                if (!def.isInstruction(MicroInstrOpcode::LoadRegReg))
                     break;
                 const MicroInstrOperand* copyOps = def.inst->ops(*ctx.operands);
                 if (!copyOps || !copyOps[1].reg.isVirtualInt() || copyOps[1].reg == copyOps[0].reg ||
@@ -1637,7 +1618,7 @@ namespace InstructionCombine
                     continue;
                 const MicroReg                   candidate = divideOps[0].reg;
                 const MicroSsaState::ReachingDef held      = ctx.ssa->reachingDef(candidate, ref);
-                if (held.valid() && !held.isPhi && held.instRef == it.current && candidate != dividend)
+                if (held.isInstruction() && held.instRef == it.current && candidate != dividend)
                     quotient = candidate;
                 break;
             }
@@ -1723,9 +1704,6 @@ namespace InstructionCombine
 
     bool tryNarrowMaskedArithmetic(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
         if (!isDwordToQwordExtend(ops))
             return false;
@@ -1796,11 +1774,8 @@ namespace InstructionCombine
     // bit.
     bool tryWidenMaskedNarrowValue(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || getNumBits(ops[2].opBits) < 32 ||
+        if (!ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || getNumBits(ops[2].opBits) < 32 ||
             (ops[3].opBits != MicroOpBits::B8 && ops[3].opBits != MicroOpBits::B16))
             return false;
 

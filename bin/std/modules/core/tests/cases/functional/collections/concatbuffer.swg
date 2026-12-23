@@ -600,3 +600,22 @@ func inspectConcatBuffer(buffer: ConcatBuffer)->bool
     let copied   = multiple.moveToArray()
     Swag.require(copied.count == 8 and copied[7] == 8 and multiple.count() == 8)
 }
+
+#test
+{
+    // Both byte orders state the same bytes on every host, also across an overwrite.
+    var buffer: ConcatBuffer
+    buffer.addLittleEndian(0x1234_u16)
+    buffer.addBigEndian(0x1234_u16)
+    let middle = buffer.position()
+    buffer.addLittleEndian(0x01020304_u32)
+    buffer.addBigEndian(0x0102030405060708_u64)
+
+    const Expected: [16] u8 = [0x34, 0x12, 0x12, 0x34, 4, 3, 2, 1, 1, 2, 3, 4, 5, 6, 7, 8]
+    Swag.require(Slice.equals(unwrap buffer.toSlice(), Expected))
+
+    buffer.setPosition(middle)
+    buffer.addBigEndian(0x01020304_u32)
+    Swag.require(buffer.count() == Expected.count)
+    Swag.require(Slice.equals(buffer.toSlice()![4 until 8], Expected[8 until 12]))
+}

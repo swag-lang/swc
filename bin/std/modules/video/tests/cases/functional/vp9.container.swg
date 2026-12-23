@@ -296,8 +296,8 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
     track.colorDescription = {kind: .Nclx, matrix: 1}
     var frames: Array!{SampleEntry}
     frames.add({offset: 0, size: 1, isSync: true})
-    var pictures: Mp4.CodedPictures
-    expect pictures.open(ref track, #move frames)
+    var pictures: PictureStream
+    expect Mp4.openPictures(ref pictures, ref track, frames.toSlice())
     Swag.require(pictures.vp9.matrixCoefficients == 1)
 }
 
@@ -447,8 +447,8 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
     {
         bytes[sizes[0]] = hidden ? 0x80 : 0x82
         var media = ByteSource.openMemory(bytes.toSlice())
-        stream.packets.seekTo(0)
-        expect stream.decodeNextPlanes(ref media, ref picture)
+        stream.packets.IPictureTrack.seekTo(0)
+        expect stream.IPictureDecoder.decodeNextPlanes(ref media, ref picture)
         let expected = KeyPictures[hidden ? 0 : 1]
         Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == expected[0])
         Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == expected[1])

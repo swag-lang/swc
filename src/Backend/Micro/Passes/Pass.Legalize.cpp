@@ -36,20 +36,12 @@
 //     teach the register allocator to keep the freshly-introduced virtual
 //     register away from physical registers that are still live, so the
 //     rewrite cannot be undone by a later coalescing.
-//
-// Note: the scratch-frame scaffolding (stackScratchFrameSize / insertScratchFrame /
-// computeStackScratchBaseOffset) is wired but currently unused — the float
-// immediate rewrite uses push/pop around the scratch reg instead. The hooks
-// stay in place because some encoder backends will need a function-wide
-// scratch slot rather than a transient push.
 
 SWC_BEGIN_NAMESPACE();
 
 namespace
 {
-    constexpr uint64_t U32_MASK             = 0xFFFFFFFFu;
-    constexpr uint64_t REG_STACK_SLOT_SIZE  = 8;
-    constexpr uint64_t LEGALIZE_STACK_ALIGN = 16;
+    constexpr uint64_t U32_MASK = 0xFFFFFFFFu;
 
     bool hasOperand(const MicroInstr& inst, const MicroInstrOperand* ops, uint8_t operandIndex)
     {
@@ -184,19 +176,16 @@ namespace
 
             if (const MicroInstrOperand* ops = scanInst.ops(*context.operands))
             {
-                const auto modes   = info.resolvedRegModes(ops);
-                uint64_t   defined = 0;
-                for (size_t i = 0; i < modes.size(); ++i)
+                uint64_t defined = 0;
+                for (const auto& operand : MicroInstr::regOperands(scanInst.op, ops))
                 {
-                    if (modes[i] == MicroInstrRegMode::None)
-                        continue;
-                    const uint32_t bit = MicroPhysLiveness::bitOf(ops[i].reg);
+                    const uint32_t bit = MicroPhysLiveness::bitOf(operand.reg);
                     if (bit >= MicroPhysLiveness::K_INVALID_BIT)
                         continue;
                     const uint64_t mask = 1ull << bit;
-                    if (modes[i] == MicroInstrRegMode::Use || modes[i] == MicroInstrRegMode::UseDef)
+                    if (operand.reads())
                         liveRegs |= pendingRegs & mask;
-                    if (modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef)
+                    if (operand.writes())
                         defined |= mask;
                 }
                 pendingRegs &= ~(liveRegs | defined);
@@ -217,106 +206,36 @@ namespace
         }
     }
 
-    MicroReg allocateVirtualIntReg(const MicroPassContext& context, uint32_t& nextVirtualIntRegIndex)
+    MicroReg allocateVirtualIntReg(uint32_t& nextVirtualIntRegIndex)
     {
         SWC_ASSERT(nextVirtualIntRegIndex < MicroReg::K_MAX_INDEX);
         const MicroReg result = MicroReg::virtualIntReg(nextVirtualIntRegIndex);
         ++nextVirtualIntRegIndex;
-        SWC_UNUSED(context);
         return result;
     }
 
-    MicroReg allocateVirtualFloatReg(const MicroPassContext& context, uint32_t& nextVirtualFloatRegIndex)
+    MicroReg allocateVirtualFloatReg(uint32_t& nextVirtualFloatRegIndex)
     {
         SWC_ASSERT(nextVirtualFloatRegIndex < MicroReg::K_MAX_INDEX);
         const MicroReg result = MicroReg::virtualFloatReg(nextVirtualFloatRegIndex);
         ++nextVirtualFloatRegIndex;
-        SWC_UNUSED(context);
         return result;
     }
 
-    uint64_t immediateValueU64(const MicroInstrOperand& operand)
+    void addVirtualForbiddenRegs(const MicroPassContext& context, MicroReg virtualReg, std::initializer_list<MicroReg> concreteRegs)
     {
-        if (!operand.hasWideImmediateValue())
-            return operand.valueU64;
-
-        const ApInt& value = operand.wideImmediateValue();
-        if (!value.fit64())
-            return 0;
-        return value.as64();
+        for (const MicroReg concreteReg : concreteRegs)
+            addVirtualForbiddenReg(context, virtualReg, concreteReg);
     }
 
-    uint64_t computeStackScratchBaseOffset(const MicroPassContext& context, const Encoder& encoder, MicroInstrRef instRef, uint64_t stackScratchFrameSize)
+    // A fresh integer register, kept away from the registers of the rewrite and from those that
+    // stay live after the instruction.
+    MicroReg allocateScratchReg(const MicroPassContext& context, MicroInstrRef instRef, std::initializer_list<MicroReg> forbiddenRegs, uint32_t& nextVirtualIntRegIndex)
     {
-        if (!stackScratchFrameSize)
-            return 0;
-
-        SWC_ASSERT(context.instructions);
-        SWC_ASSERT(context.operands);
-
-        const MicroReg stackPointerReg = encoder.stackPointerReg();
-        int64_t        stackDelta      = 0;
-
-        const MicroStorage::View view  = context.instructions->view();
-        const auto               endIt = view.end();
-        for (auto it = view.begin(); it != endIt && it.current != instRef; ++it)
-        {
-            const MicroInstr&        scanInst = *it;
-            const MicroInstrOperand* scanOps  = scanInst.ops(*context.operands);
-            if (!scanOps)
-                continue;
-
-            if (scanInst.op == MicroInstrOpcode::Push)
-            {
-                stackDelta += static_cast<int64_t>(REG_STACK_SLOT_SIZE);
-                continue;
-            }
-
-            if (scanInst.op == MicroInstrOpcode::Pop)
-            {
-                stackDelta -= static_cast<int64_t>(REG_STACK_SLOT_SIZE);
-                continue;
-            }
-
-            if (scanInst.op != MicroInstrOpcode::OpBinaryRegImm)
-                continue;
-            if (scanOps[0].reg != stackPointerReg || scanOps[1].opBits != MicroOpBits::B64)
-                continue;
-
-            const uint64_t immValue = immediateValueU64(scanOps[3]);
-            if (scanOps[2].microOp == MicroOp::Subtract)
-                stackDelta += static_cast<int64_t>(immValue);
-            else if (scanOps[2].microOp == MicroOp::Add)
-                stackDelta -= static_cast<int64_t>(immValue);
-        }
-
-        if (std::cmp_less_equal(stackDelta, stackScratchFrameSize))
-            return 0;
-        return static_cast<uint64_t>(stackDelta - static_cast<int64_t>(stackScratchFrameSize));
-    }
-
-    void insertScratchFrame(const MicroPassContext& context, const Encoder& encoder, uint64_t frameSize)
-    {
-        if (!frameSize)
-            return;
-
-        const auto beginIt = context.instructions->view().begin();
-        if (beginIt == context.instructions->view().end())
-            return;
-
-        const MicroReg      stackPointerReg = encoder.stackPointerReg();
-        const MicroInstrRef firstRef        = beginIt.current;
-
-        auto stackAdjustOps = MicroOperands::regOpImm(stackPointerReg, MicroOpBits::B64, MicroOp::Subtract, frameSize);
-        context.instructions->insertSyntheticBefore(*context.operands, firstRef, MicroInstrOpcode::OpBinaryRegImm, stackAdjustOps);
-
-        stackAdjustOps[2].microOp = MicroOp::Add;
-        // Inserting before the current instruction preserves its successor and iterator.
-        for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
-        {
-            if (it->op == MicroInstrOpcode::Ret)
-                context.instructions->insertSyntheticBefore(*context.operands, it.current, MicroInstrOpcode::OpBinaryRegImm, stackAdjustOps);
-        }
+        const MicroReg result = allocateVirtualIntReg(nextVirtualIntRegIndex);
+        addVirtualForbiddenRegs(context, result, forbiddenRegs);
+        addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, result);
+        return result;
     }
 
     void removeInstruction(const MicroPassContext& context, MicroInstrRef instRef)
@@ -358,18 +277,10 @@ namespace
 
         // Some encoders cannot store a 64-bit immediate to memory directly.
         // Rewrite as two 32-bit stores at [offset] and [offset + 4].
-        std::array<MicroInstrOperand, 4> lowOps;
-        lowOps[0].reg      = memReg;
-        lowOps[1].opBits   = MicroOpBits::B32;
-        lowOps[2].valueU64 = memOffset;
-        lowOps[3].valueU64 = lowU32;
+        const auto lowOps = MicroOperands::list(memReg, MicroOpBits::B32, memOffset, lowU32);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadMemImm, lowOps);
 
-        std::array<MicroInstrOperand, 4> highOps;
-        highOps[0].reg      = memReg;
-        highOps[1].opBits   = MicroOpBits::B32;
-        highOps[2].valueU64 = memOffset + 4;
-        highOps[3].valueU64 = highU32;
+        const auto highOps = MicroOperands::list(memReg, MicroOpBits::B32, memOffset + 4, highU32);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadMemImm, highOps);
         removeInstruction(context, instRef);
     }
@@ -412,10 +323,8 @@ namespace
         removeInstruction(context, instRef);
     }
 
-    void applyRewriteLoadFloatRegImm(const MicroPassContext& context, const Encoder& encoder, MicroInstrRef instRef, const MicroInstr& inst, const MicroInstrOperand* ops, uint64_t stackScratchBaseOffset, uint32_t& nextVirtualIntRegIndex)
+    void applyRewriteLoadFloatRegImm(const MicroPassContext& context, MicroInstrRef instRef, const MicroInstr& inst, const MicroInstrOperand* ops, uint32_t& nextVirtualIntRegIndex)
     {
-        SWC_UNUSED(encoder);
-        SWC_UNUSED(stackScratchBaseOffset);
         SWC_ASSERT(ops);
         SWC_ASSERT(inst.op == MicroInstrOpcode::LoadRegImm || inst.op == MicroInstrOpcode::LoadRegPtrImm || inst.op == MicroInstrOpcode::LoadRegPtrReloc);
         SWC_ASSERT(inst.numOperands >= 3);
@@ -441,7 +350,7 @@ namespace
         // and it holds an integer register while it does it - in the middle of
         // whatever loop the constant happens to sit in. Only a plain immediate
         // qualifies: the relocated forms already name an address of their own.
-        if (inst.op == MicroInstrOpcode::LoadRegImm && context.builder && context.taskContext && context.taskContext->hasCompiler())
+        if (inst.op == MicroInstrOpcode::LoadRegImm && context.hasCompiler())
         {
             const bool wideImmediate = ops[2].hasWideImmediateValue();
             if (!wideImmediate || ops[2].wideImmediateValue().fit64())
@@ -479,23 +388,16 @@ namespace
         // move (movd/movq on x86, fmov on ARM, etc.); if some target can't encode
         // a direct GP-to-float move, it will report a follow-up conformance issue
         // on the LoadRegReg and the legalize loop will lower it further.
-        const MicroReg scratchReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-        addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, scratchReg);
+        const MicroReg scratchReg = allocateScratchReg(context, instRef, {}, nextVirtualIntRegIndex);
 
-        std::array<MicroInstrOperand, 3> loadImmOps;
-        loadImmOps[0].reg              = scratchReg;
-        loadImmOps[1].opBits           = opBits;
-        loadImmOps[2]                  = ops[2];
+        const auto          loadImmOps = MicroOperands::list(scratchReg, opBits, ops[2]);
         const MicroInstrRef loadImmRef = context.instructions->insertDerivedBefore(*context.operands, instRef, inst.op, loadImmOps);
 
         // The replacement GP load now owns the address materialization.
-        if (context.builder)
+        for (MicroRelocation& relocation : context.builder->codeRelocations())
         {
-            for (MicroRelocation& relocation : context.builder->codeRelocations())
-            {
-                if (relocation.instructionRef == instRef)
-                    relocation.instructionRef = loadImmRef;
-            }
+            if (relocation.instructionRef == instRef)
+                relocation.instructionRef = loadImmRef;
         }
 
         const auto moveOps = MicroOperands::regReg(dstReg, scratchReg, opBits);
@@ -532,10 +434,7 @@ namespace
         MicroReg accReg = address.dstReg;
         if (accReg == address.baseReg || accReg == address.indexReg)
         {
-            accReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-            addVirtualForbiddenReg(context, accReg, address.baseReg);
-            addVirtualForbiddenReg(context, accReg, address.indexReg);
-            addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, accReg);
+            accReg = allocateScratchReg(context, instRef, {address.baseReg, address.indexReg}, nextVirtualIntRegIndex);
         }
 
         const auto moveOps = MicroOperands::regReg(accReg, address.indexReg, MicroOpBits::B64);
@@ -606,10 +505,7 @@ namespace
         MicroReg scaledIndexReg = dstReg;
         if (dstReg == baseReg)
         {
-            scaledIndexReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-            addVirtualForbiddenReg(context, scaledIndexReg, dstReg);
-            addVirtualForbiddenReg(context, scaledIndexReg, indexReg);
-            addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, scaledIndexReg);
+            scaledIndexReg = allocateScratchReg(context, instRef, {dstReg, indexReg}, nextVirtualIntRegIndex);
         }
 
         if (lowFactor)
@@ -648,6 +544,15 @@ namespace
     {
         const auto ops = MicroOperands::regReg(dstReg, srcReg, opBits);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadRegReg, ops);
+    }
+
+    // Copies a register the rewrite is about to overwrite, away from the operands still to be read.
+    MicroReg saveReg(const MicroPassContext& context, MicroInstrRef instRef, MicroReg reg, std::initializer_list<MicroReg> operandRegs, uint32_t& nextVirtualIntRegIndex)
+    {
+        const MicroReg result = allocateScratchReg(context, instRef, operandRegs, nextVirtualIntRegIndex);
+        addVirtualForbiddenReg(context, result, reg);
+        insertMoveRegReg(context, instRef, result, reg, MicroOpBits::B64);
+        return result;
     }
 
     void insertLoadRegMem(const MicroPassContext& context, MicroInstrRef instRef, MicroReg dstReg, MicroReg memReg, uint64_t memOffset, MicroOpBits opBits)
@@ -693,21 +598,13 @@ namespace
     {
         SWC_ASSERT(opcode == MicroInstrOpcode::OpTernaryRegRegReg || opcode == MicroInstrOpcode::CompareExchangeRegMemReg);
 
-        std::array<MicroInstrOperand, 5> ops;
-        ops[0].reg = reg0;
-        ops[1].reg = reg1;
-        ops[2].reg = reg2;
-        ops[3]     = tail3;
-        ops[4]     = tail4;
+        const auto ops = MicroOperands::list(reg0, reg1, reg2, tail3, tail4);
         context.instructions->insertDerivedBefore(*context.operands, instRef, opcode, ops);
     }
 
     void insertLoadRegImm(const MicroPassContext& context, MicroInstrRef instRef, MicroReg dstReg, MicroOpBits opBits, const MicroInstrOperand& immOperand)
     {
-        std::array<MicroInstrOperand, 3> ops;
-        ops[0].reg    = dstReg;
-        ops[1].opBits = opBits;
-        ops[2]        = immOperand;
+        const auto ops = MicroOperands::list(dstReg, opBits, immOperand);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadRegImm, ops);
     }
 
@@ -735,12 +632,7 @@ namespace
         else
             immOperand = ops[3];
 
-        const MicroReg scratchReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-        SWC_ASSERT(scratchReg.isValid());
-        addVirtualForbiddenReg(context, scratchReg, originalReg);
-        addVirtualForbiddenReg(context, scratchReg, issue.requiredReg);
-        addVirtualForbiddenReg(context, scratchReg, issue.forbiddenReg);
-        addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, scratchReg);
+        const MicroReg scratchReg = allocateScratchReg(context, instRef, {originalReg, issue.requiredReg, issue.forbiddenReg}, nextVirtualIntRegIndex);
 
         insertLoadRegImm(context, instRef, scratchReg, opBits, immOperand);
 
@@ -787,13 +679,12 @@ namespace
 
         MicroReg scratchReg = MicroReg::invalid();
         if (srcReg.isAnyFloat())
-            scratchReg = allocateVirtualFloatReg(context, nextVirtualFloatRegIndex);
+            scratchReg = allocateVirtualFloatReg(nextVirtualFloatRegIndex);
         else
-            scratchReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
+            scratchReg = allocateVirtualIntReg(nextVirtualIntRegIndex);
         SWC_ASSERT(scratchReg.isValid());
 
-        addVirtualForbiddenReg(context, scratchReg, memReg);
-        addVirtualForbiddenReg(context, scratchReg, srcReg);
+        addVirtualForbiddenRegs(context, scratchReg, {memReg, srcReg});
 
         insertLoadRegMem(context, instRef, scratchReg, memReg, memOffset, opBits);
         insertBinaryRegReg(context, instRef, scratchReg, srcReg, op, opBits);
@@ -825,23 +716,13 @@ namespace
         MicroReg savedRequiredReg = MicroReg::invalid();
         if (shouldPreserveRequiredReg)
         {
-            savedRequiredReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-            addVirtualForbiddenReg(context, savedRequiredReg, requiredReg);
-            addVirtualForbiddenReg(context, savedRequiredReg, originalDstReg);
-            addVirtualForbiddenReg(context, savedRequiredReg, originalSrcReg);
-            addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, savedRequiredReg);
-            insertMoveRegReg(context, instRef, savedRequiredReg, requiredReg, MicroOpBits::B64);
+            savedRequiredReg = saveReg(context, instRef, requiredReg, {originalDstReg, originalSrcReg}, nextVirtualIntRegIndex);
         }
 
         MicroReg helperReg = MicroReg::invalid();
         if (conflict)
         {
-            helperReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-            addVirtualForbiddenReg(context, helperReg, requiredReg);
-            addVirtualForbiddenReg(context, helperReg, originalDstReg);
-            addVirtualForbiddenReg(context, helperReg, originalSrcReg);
-            addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, helperReg);
-            insertMoveRegReg(context, instRef, helperReg, requiredReg, MicroOpBits::B64);
+            helperReg = saveReg(context, instRef, requiredReg, {originalDstReg, originalSrcReg}, nextVirtualIntRegIndex);
         }
 
         const MicroReg    fixedOperandReg  = operandIsDst ? originalDstReg : originalSrcReg;
@@ -888,19 +769,10 @@ namespace
         MicroReg   savedRequiredReg          = MicroReg::invalid();
         if (shouldPreserveRequiredReg)
         {
-            savedRequiredReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-            addVirtualForbiddenReg(context, savedRequiredReg, requiredReg);
-            addVirtualForbiddenReg(context, savedRequiredReg, originalDstReg);
-            addVirtualForbiddenReg(context, savedRequiredReg, originalMemReg);
-            addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, savedRequiredReg);
-            insertMoveRegReg(context, instRef, savedRequiredReg, requiredReg, MicroOpBits::B64);
+            savedRequiredReg = saveReg(context, instRef, requiredReg, {originalDstReg, originalMemReg}, nextVirtualIntRegIndex);
         }
 
-        const MicroReg scratchReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-        addVirtualForbiddenReg(context, scratchReg, requiredReg);
-        addVirtualForbiddenReg(context, scratchReg, originalDstReg);
-        addVirtualForbiddenReg(context, scratchReg, originalMemReg);
-        addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, scratchReg);
+        const MicroReg scratchReg = allocateScratchReg(context, instRef, {requiredReg, originalDstReg, originalMemReg}, nextVirtualIntRegIndex);
 
         insertLoadRegMem(context, instRef, scratchReg, originalMemReg, memOffset, opBits);
         if (originalDstReg != requiredReg)
@@ -933,23 +805,13 @@ namespace
         MicroReg   savedRequiredReg        = MicroReg::invalid();
         if (mustPreserveRequiredReg)
         {
-            savedRequiredReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-            addVirtualForbiddenReg(context, savedRequiredReg, requiredReg);
-            addVirtualForbiddenReg(context, savedRequiredReg, originalMemReg);
-            addVirtualForbiddenReg(context, savedRequiredReg, originalSrcReg);
-            addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, savedRequiredReg);
-            insertMoveRegReg(context, instRef, savedRequiredReg, requiredReg, MicroOpBits::B64);
+            savedRequiredReg = saveReg(context, instRef, requiredReg, {originalMemReg, originalSrcReg}, nextVirtualIntRegIndex);
         }
 
         MicroReg rewrittenMemReg = originalMemReg;
         if (originalMemReg == requiredReg)
         {
-            rewrittenMemReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-            addVirtualForbiddenReg(context, rewrittenMemReg, requiredReg);
-            addVirtualForbiddenReg(context, rewrittenMemReg, originalMemReg);
-            addVirtualForbiddenReg(context, rewrittenMemReg, originalSrcReg);
-            addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, rewrittenMemReg);
-            insertMoveRegReg(context, instRef, rewrittenMemReg, requiredReg, MicroOpBits::B64);
+            rewrittenMemReg = saveReg(context, instRef, requiredReg, {originalMemReg, originalSrcReg}, nextVirtualIntRegIndex);
         }
 
         insertMoveRegReg(context, instRef, requiredReg, originalSrcReg, MicroOpBits::B64);
@@ -971,7 +833,7 @@ namespace
 
         // The moves inserted below can grow the operand storage under `ops`:
         // every operand is copied first.
-        MicroInstrOperand rewritten[8]   = {ops[0], ops[1], ops[2], ops[3], ops[4], ops[5], ops[6], ops[7]};
+        auto              rewritten      = MicroOperands::with<8>(ops);
         MicroReg          rewrittenBase  = rewritten[0].reg;
         MicroReg          rewrittenIndex = rewritten[1].reg;
         const MicroReg    source         = rewritten[2].reg;
@@ -982,18 +844,12 @@ namespace
         MicroReg savedRequiredReg = MicroReg::invalid();
         if (mustPreserveRegAfterInstruction(context, instRef, requiredReg))
         {
-            savedRequiredReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-            addVirtualForbiddenReg(context, savedRequiredReg, requiredReg);
-            addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, savedRequiredReg);
-            insertMoveRegReg(context, instRef, savedRequiredReg, requiredReg, MicroOpBits::B64);
+            savedRequiredReg = saveReg(context, instRef, requiredReg, {rewrittenBase, rewrittenIndex, source}, nextVirtualIntRegIndex);
         }
 
         if (rewrittenBase == requiredReg)
         {
-            rewrittenBase = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-            addVirtualForbiddenReg(context, rewrittenBase, requiredReg);
-            addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, rewrittenBase);
-            insertMoveRegReg(context, instRef, rewrittenBase, requiredReg, MicroOpBits::B64);
+            rewrittenBase = saveReg(context, instRef, requiredReg, {rewrittenBase, rewrittenIndex, source}, nextVirtualIntRegIndex);
         }
         if (rewrittenIndex == requiredReg)
         {
@@ -1001,10 +857,7 @@ namespace
                 rewrittenIndex = rewrittenBase;
             else
             {
-                rewrittenIndex = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-                addVirtualForbiddenReg(context, rewrittenIndex, requiredReg);
-                addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, rewrittenIndex);
-                insertMoveRegReg(context, instRef, rewrittenIndex, requiredReg, MicroOpBits::B64);
+                rewrittenIndex = saveReg(context, instRef, requiredReg, {rewrittenBase, rewrittenIndex, source}, nextVirtualIntRegIndex);
             }
         }
 
@@ -1044,13 +897,7 @@ namespace
         MicroReg savedRequiredReg = MicroReg::invalid();
         if (shouldPreserve)
         {
-            savedRequiredReg = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-            addVirtualForbiddenReg(context, savedRequiredReg, requiredReg);
-            addVirtualForbiddenReg(context, savedRequiredReg, originalReg0);
-            addVirtualForbiddenReg(context, savedRequiredReg, originalReg1);
-            addVirtualForbiddenReg(context, savedRequiredReg, originalReg2);
-            addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, savedRequiredReg);
-            insertMoveRegReg(context, instRef, savedRequiredReg, requiredReg, MicroOpBits::B64);
+            savedRequiredReg = saveReg(context, instRef, requiredReg, {originalReg0, originalReg1, originalReg2}, nextVirtualIntRegIndex);
         }
 
         MicroReg rewrittenReg1 = originalReg1;
@@ -1060,13 +907,7 @@ namespace
         {
             if (originalReg1 == requiredReg)
             {
-                rewrittenReg1 = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-                addVirtualForbiddenReg(context, rewrittenReg1, requiredReg);
-                addVirtualForbiddenReg(context, rewrittenReg1, originalReg0);
-                addVirtualForbiddenReg(context, rewrittenReg1, originalReg1);
-                addVirtualForbiddenReg(context, rewrittenReg1, originalReg2);
-                addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, rewrittenReg1);
-                insertMoveRegReg(context, instRef, rewrittenReg1, requiredReg, MicroOpBits::B64);
+                rewrittenReg1 = saveReg(context, instRef, requiredReg, {originalReg0, originalReg1, originalReg2}, nextVirtualIntRegIndex);
             }
 
             if (originalReg2 == requiredReg)
@@ -1077,13 +918,7 @@ namespace
                 }
                 else
                 {
-                    rewrittenReg2 = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
-                    addVirtualForbiddenReg(context, rewrittenReg2, requiredReg);
-                    addVirtualForbiddenReg(context, rewrittenReg2, originalReg0);
-                    addVirtualForbiddenReg(context, rewrittenReg2, originalReg1);
-                    addVirtualForbiddenReg(context, rewrittenReg2, originalReg2);
-                    addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, rewrittenReg2);
-                    insertMoveRegReg(context, instRef, rewrittenReg2, requiredReg, MicroOpBits::B64);
+                    rewrittenReg2 = saveReg(context, instRef, requiredReg, {originalReg0, originalReg1, originalReg2}, nextVirtualIntRegIndex);
                 }
             }
 
@@ -1110,12 +945,10 @@ namespace
         const MicroOpBits opBits         = ops[2].opBits;
         const MicroOp     op             = ops[3].microOp;
         const MicroReg    forbiddenReg   = issue.forbiddenReg;
-        const MicroReg    scratchReg     = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
+        const MicroReg    scratchReg     = allocateVirtualIntReg(nextVirtualIntRegIndex);
         SWC_ASSERT(forbiddenReg.isValid());
         SWC_ASSERT(scratchReg.isValid());
-        addVirtualForbiddenReg(context, scratchReg, forbiddenReg);
-        addVirtualForbiddenReg(context, scratchReg, originalDstReg);
-        addVirtualForbiddenReg(context, scratchReg, originalSrcReg);
+        addVirtualForbiddenRegs(context, scratchReg, {forbiddenReg, originalDstReg, originalSrcReg});
 
         const MicroReg movedReg = (issue.operandIndex == 0) ? originalDstReg : originalSrcReg;
         insertMoveRegReg(context, instRef, scratchReg, movedReg, MicroOpBits::B64);
@@ -1148,13 +981,10 @@ namespace
         const MicroInstrOperand tail3        = ops[3];
         const MicroInstrOperand tail4        = ops[4];
         const MicroReg          forbiddenReg = issue.forbiddenReg;
-        const MicroReg          scratchReg   = allocateVirtualIntReg(context, nextVirtualIntRegIndex);
+        const MicroReg          scratchReg   = allocateVirtualIntReg(nextVirtualIntRegIndex);
         SWC_ASSERT(forbiddenReg.isValid());
         SWC_ASSERT(scratchReg.isValid());
-        addVirtualForbiddenReg(context, scratchReg, forbiddenReg);
-        addVirtualForbiddenReg(context, scratchReg, originalReg0);
-        addVirtualForbiddenReg(context, scratchReg, originalReg1);
-        addVirtualForbiddenReg(context, scratchReg, originalReg2);
+        addVirtualForbiddenRegs(context, scratchReg, {forbiddenReg, originalReg0, originalReg1, originalReg2});
 
         const MicroReg movedReg = issue.operandIndex == 0 ? originalReg0 : issue.operandIndex == 1 ? originalReg1
                                                                                                    : originalReg2;
@@ -1177,7 +1007,7 @@ namespace
         removeInstruction(context, instRef);
     }
 
-    void applyLegalizeIssue(const MicroPassContext& context, const Encoder& encoder, MicroInstrRef instRef, const MicroInstr& inst, MicroInstrOperand* ops, const MicroConformanceIssue& issue, uint64_t stackScratchBaseOffset, uint32_t& nextVirtualIntRegIndex, uint32_t& nextVirtualFloatRegIndex)
+    void applyLegalizeIssue(const MicroPassContext& context, MicroInstrRef instRef, const MicroInstr& inst, MicroInstrOperand* ops, const MicroConformanceIssue& issue, uint32_t& nextVirtualIntRegIndex, uint32_t& nextVirtualFloatRegIndex)
     {
         // Encoder reports one issue at a time; apply one targeted rewrite/fix.
         switch (issue.kind)
@@ -1198,7 +1028,7 @@ namespace
                 applyRewriteLoadAddrAmcScale(context, instRef, inst, ops, nextVirtualIntRegIndex);
                 return;
             case MicroConformanceIssueKind::RewriteLoadFloatRegImm:
-                applyRewriteLoadFloatRegImm(context, encoder, instRef, inst, ops, stackScratchBaseOffset, nextVirtualIntRegIndex);
+                applyRewriteLoadFloatRegImm(context, instRef, inst, ops, nextVirtualIntRegIndex);
                 return;
             case MicroConformanceIssueKind::RewriteRegImmToRegReg:
                 applyRewriteRegImmToRegReg(context, instRef, inst, ops, issue, nextVirtualIntRegIndex);
@@ -1241,16 +1071,9 @@ Result MicroLegalizePass::run(MicroPassContext& context)
     SWC_ASSERT(context.instructions);
     SWC_ASSERT(context.operands);
     const auto& encoder                  = *(context.encoder);
-    uint64_t    stackScratchFrameSize    = 0;
     uint32_t    nextVirtualIntRegIndex   = 0;
     uint32_t    nextVirtualFloatRegIndex = 0;
     bool        virtualRegIndicesReady   = false;
-
-    if (stackScratchFrameSize)
-    {
-        stackScratchFrameSize = Math::alignUpU64(stackScratchFrameSize, LEGALIZE_STACK_ALIGN);
-        insertScratchFrame(context, encoder, stackScratchFrameSize);
-    }
 
     // Iterate once over instructions, but keep fixing a given instruction
     // until the encoder reports it conformant.
@@ -1279,9 +1102,8 @@ Result MicroLegalizePass::run(MicroPassContext& context)
 
         for (;;)
         {
-            context.passChanged                   = true;
-            const uint64_t stackScratchBaseOffset = computeStackScratchBaseOffset(context, encoder, instRef, stackScratchFrameSize);
-            applyLegalizeIssue(context, encoder, instRef, inst, ops, issue, stackScratchBaseOffset, nextVirtualIntRegIndex, nextVirtualFloatRegIndex);
+            context.passChanged = true;
+            applyLegalizeIssue(context, instRef, inst, ops, issue, nextVirtualIntRegIndex, nextVirtualFloatRegIndex);
 
             const MicroInstr* currentInst = context.instructions->ptr(instRef);
             if (!currentInst)

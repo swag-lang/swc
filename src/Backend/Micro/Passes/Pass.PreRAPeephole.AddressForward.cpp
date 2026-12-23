@@ -37,30 +37,9 @@ namespace PreRaPeephole
 
         AddressEffect addressEffectOf(const Context& ctx, const MicroInstr& inst, MicroReg addrReg, MicroReg inputA, MicroReg inputB)
         {
-            AddressEffect        effect;
-            const MicroInstrDef& info = MicroInstr::info(inst.op);
-            if (ctx.encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef))
-            {
-                const MicroInstrUseDef useDef = inst.collectUseDef(*ctx.operands, ctx.encoder);
-                effect.readsAddr              = std::ranges::find(useDef.uses, addrReg) != useDef.uses.end();
-                for (const MicroReg def : useDef.defs)
-                    effect.changesInput |= def == addrReg || def == inputA || (inputB.isValid() && def == inputB);
-            }
-            else if (const MicroInstrOperand* ops = inst.ops(*ctx.operands))
-            {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
-                {
-                    if (modes[i] == MicroInstrRegMode::None)
-                        continue;
-                    const MicroReg reg = ops[i].reg;
-                    if (modes[i] == MicroInstrRegMode::Use || modes[i] == MicroInstrRegMode::UseDef)
-                        effect.readsAddr |= reg == addrReg;
-                    if (modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef)
-                        effect.changesInput |= reg == addrReg || reg == inputA || (inputB.isValid() && reg == inputB);
-                }
-            }
-            return effect;
+            const MicroPassHelpers::RegTouch address = MicroPassHelpers::regTouch(inst, *ctx.operands, addrReg, ctx.encoder);
+            return {.readsAddr    = address.use,
+                    .changesInput = address.def || MicroPassHelpers::regTouch(inst, *ctx.operands, inputA, ctx.encoder, inputB).def};
         }
 
         // `ioSteps` counts the instructions walked since the definition, the
@@ -479,13 +458,10 @@ namespace PreRaPeephole
 
     bool tryForwardLoadAddr(Context& ctx, const MicroInstrRef defRef, const MicroInstr& defInst)
     {
-        if (defInst.op != MicroInstrOpcode::LoadAddrRegMem || ctx.isClaimed(defRef))
-            return false;
-
         const MicroInstrOperand* defOps = defInst.ops(*ctx.operands);
         // Folding a truncated address into a memory operand would restore
         // discarded high bits and could access a different cell.
-        if (!defOps || defOps[2].opBits != MicroOpBits::B64)
+        if (defOps[2].opBits != MicroOpBits::B64)
             return false;
 
         const MicroReg addrReg = defOps[0].reg;
@@ -552,11 +528,8 @@ namespace PreRaPeephole
     // lea form stays opaque to them.
     bool tryFoldZeroDisplacementLoadAddr(Context& ctx, const MicroInstrRef defRef, const MicroInstr& defInst)
     {
-        if (defInst.op != MicroInstrOpcode::LoadAddrRegMem || ctx.isClaimed(defRef))
-            return false;
-
         const MicroInstrOperand* defOps = defInst.ops(*ctx.operands);
-        if (!defOps || defOps[3].valueU64 != 0 || defOps[2].opBits != MicroOpBits::B64)
+        if (defOps[3].valueU64 != 0 || defOps[2].opBits != MicroOpBits::B64)
             return false;
         if (!defOps[0].reg.isVirtualInt() || !defOps[1].reg.isVirtualInt() || defOps[0].reg == defOps[1].reg)
             return false;
@@ -570,11 +543,8 @@ namespace PreRaPeephole
 
     bool tryForwardLoadAddrAmc(Context& ctx, const MicroInstrRef defRef, const MicroInstr& defInst)
     {
-        if (defInst.op != MicroInstrOpcode::LoadAddrAmcRegMem || ctx.isClaimed(defRef))
-            return false;
-
         const MicroInstrOperand* defOps = defInst.ops(*ctx.operands);
-        if (!defOps || defOps[3].opBits != MicroOpBits::B64)
+        if (defOps[3].opBits != MicroOpBits::B64)
             return false;
 
         const MicroReg addrReg = defOps[0].reg;

@@ -423,6 +423,48 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     }
 }
 
+// Attribute bits that no pixel sets do not hide the picture, unless the extension area calls them alpha.
+#test
+{
+    for bpp in [16_u8, 32_u8]
+    {
+        for attributeType in [0_u8, 2_u8, 3_u8]
+        {
+            var cb: ConcatBuffer
+            addTgaImageHeader(ref cb, TGA_TYPE_RGB, bpp, bpp == 16 ? 1_u8 : 8_u8, 1, 1)
+            if bpp == 16
+            {
+                cb.addNative(0x7C00_u16)
+            }
+            else
+            {
+                cb.addNative(0x00FF_0000_u32)
+            }
+
+            // The extension area ends with its attribute type, and the footer states where it starts.
+            if attributeType
+            {
+                let extension = cast(u32, cb.count())
+                for 494
+                {
+                    cb.addNative(0_u8)
+                }
+
+                cb.addNative(attributeType)
+                cb.addNative(extension)
+                cb.addNative(0_u32)
+                cb.addBytes("TRUEVISION-XFILE.")
+                cb.addNative(0_u8)
+            }
+
+            let image = expect Image.decode("unset-alpha.tga", nnBytes(cb.toSlice()))
+            Swag.require(image.pixelFormat == .BGRA8)
+            Swag.require(image.pixels[0] == 0 and image.pixels[1] == 0 and image.pixels[2] == 255)
+            Swag.require(image.pixels[3] == (attributeType == 3 ? 0_u8 : 255_u8))
+        }
+    }
+}
+
 // Truevision's legacy extensions select the same decoder as TGA.
 #test
 {

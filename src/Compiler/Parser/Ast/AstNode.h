@@ -82,6 +82,11 @@ struct AstNode
         return *this;
     }
 
+    // Names the inline expansion this node belongs to (see NodePayload). It follows the node's
+    // reference, so copying a node leaves it alone.
+    uint32_t inlineExpansion() const { return inlineExpansion_.load(std::memory_order_acquire); }
+    void     setInlineExpansion(uint32_t expansion) { inlineExpansion_.store(expansion, std::memory_order_release); }
+
     // A move is a copy: the source keeps its payload pointer.
     AstNode(AstNode&& other) noexcept :
         AstNode(other)
@@ -101,7 +106,8 @@ struct AstNode
 
     static void collectChildren(SmallVector<AstNodeRef>& out, const Ast& ast, SpanRef spanRef);
     static void collectChildren(SmallVector<AstNodeRef>& out, std::initializer_list<AstNodeRef> nodes);
-    void        collectChildrenFromAst(SmallVector<AstNodeRef>& out, const Ast& ast) const;
+    // Append the children present in the source; an omitted one leaves no entry.
+    void collectChildrenFromAst(SmallVector<AstNodeRef>& out, const Ast& ast) const;
 
     static void collectChildren(const SmallVector<AstNodeRef>& out, const Ast& ast)
     {
@@ -343,6 +349,7 @@ protected:
     ParserFlags           parserFlags_{};
     std::atomic<uint8_t>  sideTables_{0}; // Fills padding before codeRef_.
     SourceCodeRef         codeRef_;
+    std::atomic<uint32_t> inlineExpansion_{0};
 };
 
 template<AstNodeId I, typename E = void>

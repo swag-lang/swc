@@ -2,12 +2,14 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroTypes.h"
 #include "Compiler/CodeGen/Core/CodeGen.h"
+#include "Compiler/CodeGen/Core/CodeGenExprView.h"
 #include "Compiler/CodeGen/Core/CodeGenMemoryHelpers.h"
+#include "Compiler/CodeGen/Core/CodeGenTypeHelpers.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
 
 SWC_BEGIN_NAMESPACE();
 
-namespace CodeGenIntegerConversion
+namespace CodeGenScalarConversion
 {
     inline void convertOperand(CodeGen& codeGen, MicroReg& outReg, const TypeInfo& srcType, MicroOpBits srcBits, MicroOpBits dstBits)
     {
@@ -72,6 +74,42 @@ namespace CodeGenIntegerConversion
         }
 
         return false;
+    }
+
+    // A fresh register holding the numeric operand 'payload', read as a value of 'type'.
+    inline MicroReg loadOperand(CodeGen& codeGen, const CodeGenNodePayload& payload, const TypeInfo& type)
+    {
+        const MicroReg    result = codeGen.nextVirtualRegisterForType(type.typeRef(), type);
+        const MicroOpBits opBits = CodeGenTypeHelpers::numericBits(type);
+        SWC_ASSERT(opBits != MicroOpBits::Zero);
+
+        MicroBuilder& builder = codeGen.builder();
+        if (payload.isAddress())
+            builder.emitLoadRegMem(result, payload.reg, 0, opBits);
+        else
+            builder.emitLoadRegReg(result, payload.reg, opBits);
+        return result;
+    }
+
+    // A fresh register holding the numeric operand 'operandRef', converted to 'resultTypeRef'.
+    inline MicroReg materializeOperand(CodeGen& codeGen, AstNodeRef operandRef, TypeRef resultTypeRef)
+    {
+        const CodeGenNodePayload& payload    = codeGen.payload(operandRef);
+        const TypeRef             srcTypeRef = CodeGenExprView::payloadTypeRef(codeGen, payload, operandRef);
+        const TypeInfo&           srcType    = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), srcTypeRef);
+        MicroReg                  result     = loadOperand(codeGen, payload, srcType);
+        if (srcTypeRef == resultTypeRef)
+            return result;
+
+        const TypeInfo& dstType = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), resultTypeRef);
+        if (srcType.typeRef() == dstType.typeRef())
+            return result;
+
+        const MicroOpBits dstBits = CodeGenTypeHelpers::numericBits(dstType);
+        SWC_ASSERT(dstBits != MicroOpBits::Zero);
+        if (!tryConvertScalarOperand(codeGen, result, {&srcType, CodeGenTypeHelpers::numericBits(srcType)}, {&dstType, dstBits}, dstType.typeRef()))
+            SWC_INTERNAL_ERROR();
+        return result;
     }
 }
 

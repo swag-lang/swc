@@ -190,6 +190,6 @@ impl IPictureParser for Mpeg2Parser
 
     mtd impl openStream(stream: *PictureStream, frames: #move Array!{SampleEntry}) fail
     {
-        try stream.open(PictureMpeg2, .setup.toSlice(), frames.toSlice(), [])
+        try stream.open(PictureKind.Mpeg2, .setup.toSlice(), frames.toSlice(), [])
     }
 }

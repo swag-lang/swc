@@ -121,20 +121,6 @@ private func ac3TestPackets(path: string)->Array!{SoundPacket} fail
     return result
 }
 
-private func dolbyTonePower(samples: [*] const s16, firstFrame, frameCount, channels, channel: u64, frequency: f64, sampleRate = 48_000.0_f64)->f64
-{
-    var real, imaginary: f64
-    for frame in frameCount
-    {
-        let angle = 2.0 * Math.ConstF64.Pi * frequency * cast(f64, frame) / sampleRate
-        let value = cast(f64, samples[(firstFrame + frame) * channels + channel])
-        real      += value * Math.cos(angle)
-        imaginary -= value * Math.sin(angle)
-    }
-
-    return real * real + imaginary * imaginary
-}
-
 private func eac3TestPackets(path: string)->Array!{SoundPacket} fail
 {
     let bytes  = try File.readAllBytes(path)
@@ -519,8 +505,8 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     const Frequencies: [6] f64 = [300, 400, 500, 600, 700, 800]
     for channel in 6
     {
-        let wanted = dolbyTonePower(samples, 2048, 2048, 6, channel, Frequencies[channel])
-        let other  = dolbyTonePower(samples, 2048, 2048, 6, channel, Frequencies[(channel + 1) % 6])
+        let wanted = audioTonePower(samples, 2048, 2048, 6, channel, Frequencies[channel])
+        let other  = audioTonePower(samples, 2048, 2048, 6, channel, Frequencies[(channel + 1) % 6])
         Swag.require(wanted > 8.0 * other)
     }
 }
@@ -547,8 +533,8 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size == 3 * 1536 * 2 * #sizeof(s16))
     let samples = cast([*] const s16, unwrap decoded.buffer)
-    Swag.require(dolbyTonePower(samples, 2048, 2048, 2, 0, 440) > 8.0 * dolbyTonePower(samples, 2048, 2048, 2, 0, 660))
-    Swag.require(dolbyTonePower(samples, 2048, 2048, 2, 1, 660) > 8.0 * dolbyTonePower(samples, 2048, 2048, 2, 1, 440))
+    Swag.require(audioTonePower(samples, 2048, 2048, 2, 0, 440) > 8.0 * audioTonePower(samples, 2048, 2048, 2, 0, 660))
+    Swag.require(audioTonePower(samples, 2048, 2048, 2, 1, 660) > 8.0 * audioTonePower(samples, 2048, 2048, 2, 1, 440))
 }
 
 private func decodeDolbyFixture(fixture: string, encoding: SoundFileEncoding, rate, channels: u32, packets = 3_u64)->Array!{s16}
@@ -595,12 +581,12 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
     const Frequencies: [5] f64 = [167, 199, 241, 313, 337]
     for channel in 5
     {
-        let wanted = dolbyTonePower(ac3.storage(), 512, 2048, 5, channel, Frequencies[channel])
-        let other  = dolbyTonePower(ac3.storage(), 512, 2048, 5, channel, Frequencies[(channel + 1) % 5])
+        let wanted = audioTonePower(ac3.storage(), 512, 2048, 5, channel, Frequencies[channel])
+        let other  = audioTonePower(ac3.storage(), 512, 2048, 5, channel, Frequencies[(channel + 1) % 5])
         Swag.require(wanted > 8.0 * other)
 
-        let eac3Wanted = dolbyTonePower(eac3.storage(), 512, 2048, 5, channel, Frequencies[channel])
-        let eac3Other  = dolbyTonePower(eac3.storage(), 512, 2048, 5, channel, Frequencies[(channel + 1) % 5])
+        let eac3Wanted = audioTonePower(eac3.storage(), 512, 2048, 5, channel, Frequencies[channel])
+        let eac3Other  = audioTonePower(eac3.storage(), 512, 2048, 5, channel, Frequencies[(channel + 1) % 5])
         Swag.require(eac3Wanted > 8.0 * eac3Other)
     }
 }
@@ -632,10 +618,10 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
     const ThreeFrequencies: [3] f64 = [167, 199, 241]     // FL, FR, FC.
     for channel in ThreeFrequencies.count
     {
-        let wanted = dolbyTonePower(three.storage(), 512, 2048, 3, channel, ThreeFrequencies[channel])
+        let wanted = audioTonePower(three.storage(), 512, 2048, 3, channel, ThreeFrequencies[channel])
         for other in ThreeFrequencies.count where other != channel
         {
-            let unrelated = dolbyTonePower(three.storage(), 512, 2048, 3, channel, ThreeFrequencies[other])
+            let unrelated = audioTonePower(three.storage(), 512, 2048, 3, channel, ThreeFrequencies[other])
             Swag.require(wanted > 8.0 * unrelated)
         }
     }
@@ -643,10 +629,10 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
     const QuadFrequencies: [4] f64 = [167, 199, 241, 51]     // FL, FR, SL, SR.
     for channel in QuadFrequencies.count
     {
-        let wanted = dolbyTonePower(quad.storage(), 512, 2048, 4, channel, QuadFrequencies[channel])
+        let wanted = audioTonePower(quad.storage(), 512, 2048, 4, channel, QuadFrequencies[channel])
         for other in QuadFrequencies.count where other != channel
         {
-            let unrelated = dolbyTonePower(quad.storage(), 512, 2048, 4, channel, QuadFrequencies[other])
+            let unrelated = audioTonePower(quad.storage(), 512, 2048, 4, channel, QuadFrequencies[other])
             Swag.require(wanted > 8.0 * unrelated)
         }
     }
@@ -654,10 +640,10 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
     const ThreeOneFrequencies: [4] f64 = [167, 199, 241, 337]     // FL, FR, FC, BC.
     for channel in ThreeOneFrequencies.count
     {
-        let wanted = dolbyTonePower(threeOne.storage(), 512, 2048, 4, channel, ThreeOneFrequencies[channel])
+        let wanted = audioTonePower(threeOne.storage(), 512, 2048, 4, channel, ThreeOneFrequencies[channel])
         for other in ThreeOneFrequencies.count where other != channel
         {
-            let unrelated = dolbyTonePower(threeOne.storage(), 512, 2048, 4, channel, ThreeOneFrequencies[other])
+            let unrelated = audioTonePower(threeOne.storage(), 512, 2048, 4, channel, ThreeOneFrequencies[other])
             Swag.require(wanted > 8.0 * unrelated)
         }
     }
@@ -742,8 +728,8 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 #test
 {
     let samples   = decodeDolbyFixture("eac3-mono-24000.eac3", .Eac3, 24_000, 1)
-    let tone      = dolbyTonePower(samples.storage(), 512, 2048, 1, 0, 168.5, 24_000.0)
-    let unrelated = dolbyTonePower(samples.storage(), 512, 2048, 1, 0, 275.0, 24_000.0)
+    let tone      = audioTonePower(samples.storage(), 512, 2048, 1, 0, 168.5, 24_000.0)
+    let unrelated = audioTonePower(samples.storage(), 512, 2048, 1, 0, 275.0, 24_000.0)
     Swag.require(tone > 8.0 * unrelated and tone > 1_000_000.0)
 }
 
@@ -773,8 +759,8 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
     const Frequencies: [6] f64 = [300, 400, 500, 600, 700, 800]
     for channel in 6
     {
-        let wanted = dolbyTonePower(samples, 2048, 2048, 6, channel, Frequencies[channel])
-        let other  = dolbyTonePower(samples, 2048, 2048, 6, channel, Frequencies[(channel + 1) % 6])
+        let wanted = audioTonePower(samples, 2048, 2048, 6, channel, Frequencies[channel])
+        let other  = audioTonePower(samples, 2048, 2048, 6, channel, Frequencies[(channel + 1) % 6])
         Swag.require(wanted > 8.0 * other)
     }
 }

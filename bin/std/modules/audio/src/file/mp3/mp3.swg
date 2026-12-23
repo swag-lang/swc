@@ -314,6 +314,15 @@ internal func openFile(path: string)->SoundFile fail
         paddingFrames = 0
     }
 
+    // The padding can cover whole frames, which then hold nothing to play.
+    var audibleEnd = totalFrames
+    while paddingFrames >= packets.back().sampleFrameCount
+    {
+        let frameCount = cast(u64, packets.popBack().sampleFrameCount)
+        paddingFrames -= frameCount
+        audibleEnd    -= frameCount
+    }
+
     let options = PacketStreamOptions{leadingTrimFrames: trimFrames,
                                       trailingTrimFrames: paddingFrames}
     source.close()
@@ -322,7 +331,7 @@ internal func openFile(path: string)->SoundFile fail
                                           .Mp3,
                                           firstHeader.sampleRate,
                                           firstHeader.channels,
-                                          totalFrames,
+                                          audibleEnd,
                                           packets.toSlice(),
                                           config.toSlice(),
                                           options)

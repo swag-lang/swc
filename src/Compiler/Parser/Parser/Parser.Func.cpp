@@ -90,9 +90,7 @@ namespace
             return;
         }
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, ast);
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : ast.childrenOf(node))
         {
             measureAutoInlineBody(result, ast, childRef, firstToken, isMethod);
             if (result.blocked)

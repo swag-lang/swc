@@ -2,37 +2,6 @@
 
 using Swag, Core, Core.Errors
 
-func rawPutNumber(bytes: [..] u8, offset, size: u64, value: u32, littleEndian: bool)
-{
-    for index in size
-    {
-        let shift = (littleEndian ? index : size - index - 1) * 8
-        bytes[offset + index] = cast(u8, (value >> shift) & 255)
-    }
-}
-
-func rawPutDirectory(bytes: [..] u8, offset: u64, entries: [..] const ([4] u32), next: u32, littleEndian: bool)
-{
-    rawPutNumber(bytes, offset, 2, cast(u32, entries.count), littleEndian)
-    for entry, index in entries
-    {
-        let field = offset + 2 + index * 12
-        rawPutNumber(bytes, field, 2, entry[0], littleEndian)
-        rawPutNumber(bytes, field + 2, 2, entry[1], littleEndian)
-        rawPutNumber(bytes, field + 4, 4, entry[2], littleEndian)
-        if entry[1] == 3 and entry[2] == 1
-        {
-            rawPutNumber(bytes, field + 8, 2, entry[3], littleEndian)
-        }
-        else
-        {
-            rawPutNumber(bytes, field + 8, 4, entry[3], littleEndian)
-        }
-    }
-
-    rawPutNumber(bytes, offset + 2 + entries.count * 12, 4, next, littleEndian)
-}
-
 func rawPreviewFixture(large, small: [..] const u8, littleEndian: bool)->Array!{u8}
 {
     const LargeOffset = 192_u32
@@ -45,19 +14,19 @@ func rawPreviewFixture(large, small: [..] const u8, littleEndian: bool)->Array!{
     let header = result.toSlice()
     header[0] = littleEndian ? 0x49_u8 : 0x4D_u8
     header[1] = header[0]
-    rawPutNumber(header, 2, 2, 42, littleEndian)
-    rawPutNumber(header, 4, 4, 8, littleEndian)
+    putTiffNumber(header, 2, 2, 42, littleEndian)
+    putTiffNumber(header, 4, 4, 8, littleEndian)
     let version = littleEndian ? 1_u32 : 0x01000000_u32
     let root: [3] [4] u32 = [[274, 3, 1, 6], [330, 13, 1, 64], [50706, 1, 4, version]]
     let sub:  [3] [4] u32 = [[259, 3, 1, 7], [273, 4, 2, 164], [279, 4, 2, 172]]
     let next: [3] [4] u32 = [[274, 3, 1, 8], [513, 4, 1, smallOffset], [514, 4, 1, smallLength]]
-    rawPutDirectory(header, 8, root, 112, littleEndian)
-    rawPutDirectory(header, 64, sub, 0, littleEndian)
-    rawPutDirectory(header, 112, next, 0, littleEndian)
-    rawPutNumber(header, 164, 4, LargeOffset, littleEndian)
-    rawPutNumber(header, 168, 4, LargeOffset + firstStrip, littleEndian)
-    rawPutNumber(header, 172, 4, firstStrip, littleEndian)
-    rawPutNumber(header, 176, 4, largeLength - firstStrip, littleEndian)
+    putTiffDirectory(header, 8, root, 112, littleEndian)
+    putTiffDirectory(header, 64, sub, 0, littleEndian)
+    putTiffDirectory(header, 112, next, 0, littleEndian)
+    putTiffNumber(header, 164, 4, LargeOffset, littleEndian)
+    putTiffNumber(header, 168, 4, LargeOffset + firstStrip, littleEndian)
+    putTiffNumber(header, 172, 4, firstStrip, littleEndian)
+    putTiffNumber(header, 176, 4, largeLength - firstStrip, littleEndian)
     result.add(large)
     result.add(small)
     return #move result
@@ -105,7 +74,7 @@ func decodeRawFixture(bytes: [..] const u8, options: DecodeOptions = {}, preferr
         var sony = rawPreviewFixture(large.toSlice(), small.toSlice(), littleEndian)
         const MakeOffset = 180_u32
         const SonyRoot: [3][4] u32 = [[271, 2, SonyMake.count, MakeOffset], [274, 3, 1, 6], [330, 13, 1, 64]]
-        rawPutDirectory(sony.toSlice(), 8, SonyRoot, 112, littleEndian)
+        putTiffDirectory(sony.toSlice(), 8, SonyRoot, 112, littleEndian)
         Memory.copy(sony.storage() + MakeOffset, SonyMake.buffer, SonyMake.count)
         expect File.writeAllBytes(fileName, sony.toSlice())
         requireSameRawPixels(expect Raw.loadPreview(fileName).image, main)
@@ -150,16 +119,16 @@ func decodeRawFixture(bytes: [..] const u8, options: DecodeOptions = {}, preferr
     var invalid  = rawPreviewFixture(large.toSlice(), small.toSlice(), true)
     let fileName = makeTempImagePath(".DNG", prefix: "swag-dng-invalid-")
     defer discard catch File.delete(fileName)
-    rawPutNumber(invalid.toSlice(), 46, 4, 8, true)
+    putTiffNumber(invalid.toSlice(), 46, 4, 8, true)
     expect File.writeAllBytes(fileName, invalid.toSlice())
     requireError(try Raw.loadPreview(fileName), InvalidFormatError)
 
-    rawPutNumber(invalid.toSlice(), 46, 4, 112, true)
-    rawPutNumber(invalid.toSlice(), 164, 4, Swag.U32.Max, true)
+    putTiffNumber(invalid.toSlice(), 46, 4, 112, true)
+    putTiffNumber(invalid.toSlice(), 164, 4, Swag.U32.Max, true)
     expect File.writeAllBytes(fileName, invalid.toSlice())
     requireError(try Raw.loadPreview(fileName), InvalidFormatError)
 
-    rawPutNumber(invalid.toSlice(), 34, 2, 0, true)
+    putTiffNumber(invalid.toSlice(), 34, 2, 0, true)
     expect File.writeAllBytes(fileName, invalid.toSlice())
     requireError(try Raw.loadPreview(fileName), UnsupportedFormatError)
 }
@@ -180,35 +149,35 @@ func rawNikonNoteFixture(jpeg: [..] const u8, innerLittleEndian: bool, scan = fa
     var header = result.toSlice()
     header[0] = 0x4D
     header[1] = header[0]
-    rawPutNumber(header, 2, 2, 42, false)
-    rawPutNumber(header, 4, 4, 8, false)
+    putTiffNumber(header, 2, 2, 42, false)
+    putTiffNumber(header, 4, 4, 8, false)
     if scan or p7100
     {
         let identity = cast([..] const u8, p7100 ? "COOLPIX P7100\0" : "Nikon Scan 4.0.3 W\0")
         let tag      = p7100 ? 272_u32 : 305_u32
         let root: [4] [4] u32 = [[271, 2, 6, 128], [274, 3, 1, 6], [tag, 2, cast(u32, identity.count), NikonScanSoftwareOffset], [34665, 4, 1, 64]]
-        rawPutDirectory(header, 8, root, 0, false)
+        putTiffDirectory(header, 8, root, 0, false)
         Memory.copy(header.buffer + NikonScanSoftwareOffset, identity.buffer, identity.count)
     }
     else
     {
         let root: [3] [4] u32 = [[271, 2, 6, 128], [274, 3, 1, 6], [34665, 4, 1, 64]]
-        rawPutDirectory(header, 8, root, 0, false)
+        putTiffDirectory(header, 8, root, 0, false)
     }
 
     let exif: [1] [4] u32 = [[37500, 7, 10 + (scan or p7100 ? PreviewIfdOffset : JpegOffset + size), NoteOffset]]
-    rawPutDirectory(header, 64, exif, 0, false)
+    putTiffDirectory(header, 64, exif, 0, false)
     Memory.copy(header.buffer + 128, NikonMake.buffer, NikonMake.count)
     Memory.copy(header.buffer + NoteOffset, NoteHeader.buffer, NoteHeader.count)
     var note = header[TiffOffset until header.count]
     note[0] = innerLittleEndian ? 0x49_u8 : 0x4D_u8
     note[1] = note[0]
-    rawPutNumber(note, 2, 2, 42, innerLittleEndian)
-    rawPutNumber(note, 4, 4, 8, innerLittleEndian)
+    putTiffNumber(note, 2, 2, 42, innerLittleEndian)
+    putTiffNumber(note, 4, 4, 8, innerLittleEndian)
     let privateDirectory: [1] [4] u32 = [[17, 4, 1, PreviewIfdOffset]]
     let previewDirectory: [2] [4] u32 = [[513, 4, 1, JpegOffset], [514, 4, 1, size]]
-    rawPutDirectory(note, 8, privateDirectory, 0, innerLittleEndian)
-    rawPutDirectory(note, PreviewIfdOffset, previewDirectory, 0, innerLittleEndian)
+    putTiffDirectory(note, 8, privateDirectory, 0, innerLittleEndian)
+    putTiffDirectory(note, PreviewIfdOffset, previewDirectory, 0, innerLittleEndian)
     result.add(jpeg)
     return #move result
 }
@@ -224,20 +193,20 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
     var header = result.toSlice()
     header[0] = 0x49
     header[1] = header[0]
-    rawPutNumber(header, 2, 2, 42, true)
-    rawPutNumber(header, 4, 4, 8, true)
+    putTiffNumber(header, 2, 2, 42, true)
+    putTiffNumber(header, 4, 4, 8, true)
     let root: [5] [4] u32 = [[274, 3, 1, 8],
                              [513, 4, 1, NoteOffset + JpegOffset + size],
                              [514, 4, 1, cast(u32, large.count)],
                              [50706, 1, 4, 1],
                              [50740, 1, JpegOffset + size, NoteOffset]]
-    rawPutDirectory(header, 8, root, 0, true)
+    putTiffDirectory(header, 8, root, 0, true)
     var note = header[NoteOffset until header.count]
     Memory.copy(note.buffer, NoteHeader.buffer, NoteHeader.count)
     note[6] = innerLittleEndian ? 0x49_u8 : 0x4D_u8
     note[7] = note[6]
     let previewDirectory: [2] [4] u32 = [[3, 4, 1, size], [4, 4, 1, JpegOffset]]
-    rawPutDirectory(note, 8, previewDirectory, 0, innerLittleEndian)
+    putTiffDirectory(note, 8, previewDirectory, 0, innerLittleEndian)
     result.add(small)
     result.add(large)
     return #move result
@@ -260,7 +229,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
         requireSameRawPixels(expect decodeRawFixture(raw.toSlice()).image, expected)
 
         // The JPEG still lives in the outer file but its last byte falls outside the maker note.
-        rawPutNumber(raw.toSlice(), 70, 4, cast(u32, raw.count - 161), false)
+        putTiffNumber(raw.toSlice(), 70, 4, cast(u32, raw.count - 161), false)
         requireError(try decodeRawFixture(raw.toSlice()), InvalidFormatError)
     }
 }
@@ -360,7 +329,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
         Swag.require(preview.orientation == 8 and preview.encodedBytes == small.count)
 
         // A private offset cannot escape its note to reuse the standard JPEG.
-        rawPutNumber(raw.toSlice(), 126, 4, 40 + cast(u32, small.count), innerLittleEndian)
+        putTiffNumber(raw.toSlice(), 126, 4, 40 + cast(u32, small.count), innerLittleEndian)
         expect File.writeAllBytes(fileName, raw.toSlice())
         let fallback = expect Raw.loadPreview(fileName, preferredSide: 1)
         requireSameRawPixels(fallback.image, main)
@@ -389,17 +358,17 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
         let header = raw.toSlice()
         header[0] = littleEndian ? 0x49_u8 : 0x4D_u8
         header[1] = header[0]
-        rawPutNumber(header, 2, 2, 42, littleEndian)
-        rawPutNumber(header, 4, 4, 8, littleEndian)
+        putTiffNumber(header, 2, 2, 42, littleEndian)
+        putTiffNumber(header, 4, 4, 8, littleEndian)
         const Fields: [13][4] u32 = [[254, 4, 1, 1], [256, 4, 1, 2], [257, 4, 1, 2], [258, 3, 3, BitsOffset],
                                      [259, 3, 1, 1], [262, 3, 1, 2], [271, 2, Make.count, MakeOffset], [273, 4, 1, RgbOffset],
                                      [274, 3, 1, 6], [277, 3, 1, 3], [278, 4, 1, 2], [279, 4, 1, RgbRows.count], [330, 4, 1, SubOffset]]
         let sub: [2][4] u32 = [[513, 4, 1, JpegOffset], [514, 4, 1, cast(u32, jpeg.count)]]
-        rawPutDirectory(header, 8, Fields, 0, littleEndian)
-        rawPutDirectory(header, SubOffset, sub, 0, littleEndian)
+        putTiffDirectory(header, 8, Fields, 0, littleEndian)
+        putTiffDirectory(header, SubOffset, sub, 0, littleEndian)
         for channel in 3
         {
-            rawPutNumber(header, BitsOffset + channel * 2, 2, 8, littleEndian)
+            putTiffNumber(header, BitsOffset + channel * 2, 2, 8, littleEndian)
         }
 
         Memory.copy(raw.storage() + MakeOffset, Make.buffer, Make.count)
@@ -437,18 +406,18 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
         let tiff = raw.toSlice()
         tiff[0] = littleEndian ? 0x49_u8 : 0x4D_u8
         tiff[1] = tiff[0]
-        rawPutNumber(tiff, 2, 2, 42, littleEndian)
-        rawPutNumber(tiff, 4, 4, 8, littleEndian)
+        putTiffNumber(tiff, 2, 2, 42, littleEndian)
+        putTiffNumber(tiff, 4, 4, 8, littleEndian)
         const Root: [2][4] u32 = [[271, 2, 6, 40], [330, 4, 1, 64]]
         let preview: [4][4] u32 = [[259, 3, 1, 6], [513, 4, 1, 160], [514, 4, 1, cast(u32, jpeg.count)], [531, 3, 1, 1]]
-        rawPutDirectory(tiff, 8, Root, 0, littleEndian)
+        putTiffDirectory(tiff, 8, Root, 0, littleEndian)
         Memory.copy(raw.storage() + 40, Make.buffer, Make.count)
-        rawPutDirectory(tiff, Child, preview, 0, littleEndian)
-        rawPutNumber(tiff, Child, 2, 3, littleEndian)
+        putTiffDirectory(tiff, Child, preview, 0, littleEndian)
+        putTiffNumber(tiff, Child, 2, 3, littleEndian)
         raw.add(jpeg.toSlice())
         requireSameRawPixels(expect decodeRawFixture(raw.toSlice()).image, expected)
 
-        rawPutNumber(raw.toSlice(), Child + 2 + 3 * 12 + 8, 2, 3, littleEndian)
+        putTiffNumber(raw.toSlice(), Child + 2 + 3 * 12 + 8, 2, 3, littleEndian)
         requireError(try decodeRawFixture(raw.toSlice()), InvalidFormatError)
     }
 }

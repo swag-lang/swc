@@ -96,7 +96,10 @@ struct NativeRDataAllocationMapEntry
 
 struct NativeObjDescription
 {
-    uint32_t  index = 0;
+    uint32_t index = 0;
+
+    // Archive members hold their bare file name: a module has tens of thousands of them, and each
+    // full path costs several hundred bytes. NativeBackendBuilder::objectPath completes it.
     fs::path  objPath;
     ByteArray objBytes;
 
@@ -183,7 +186,8 @@ public:
         return result;
     }
 
-    Result buildObject(uint32_t objIndex);
+    fs::path objectPath(const NativeObjDescription& description) const { return description.objPath.has_parent_path() ? description.objPath : buildDir / description.objPath; }
+    Result   buildObject(uint32_t objIndex);
 
     // Serialize the current partition into COFF bytes, including the finer
     // partition used for a shared library's companion static archive.

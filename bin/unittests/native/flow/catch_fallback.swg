@@ -148,6 +148,7 @@ struct FallbackOwned
 impl FallbackOwned
 {
     mtd opDrop() { g_fallbackDrops += 1 }
+    mtd opPostCopy() {}
 }
 
 func fallbackOwned(ok: bool)->FallbackOwned fail

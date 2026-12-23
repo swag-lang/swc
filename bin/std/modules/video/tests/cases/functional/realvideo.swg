@@ -235,11 +235,11 @@ func realVideoCompare(name: string)
     stream.rebuildOrder()
 
     // Model the stream after ranks 0 and 1 were returned from the two-sample window.
-    stream.nextRank       = 2
-    stream.emitRank       = 2
-    stream.nextDecode     = 2
-    stream.maxEmittedTime = 80
-    stream.hasEmittedTime = true
+    stream.nextRank        = 2
+    stream.queue.firstRank = 2
+    stream.nextDecode      = 2
+    stream.maxEmittedTime  = 80
+    stream.hasEmittedTime  = true
 
     const LateClock: [1] SampleEntry = [SampleEntry{2, 1, 40, false}]
     requireError(try stream.appendFrames(LateClock), InvalidFormatError)
@@ -300,6 +300,30 @@ func realVideoClockPacket(timestamp, kind: u32)->[13] u8
     discard expect clock.presentationTime(anchor, anchor[0 until 0], Swag.S64.Min)
 
     requireError(try clock.presentationTime(behind, behind[0 until 0], Swag.S64.Min), InvalidFormatError)
+}
+
+// A sample that cannot be read does not shift the pictures decoded after it.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("rv40-ipb.mkv"))
+    var source = ByteSource.openMemory(bytes.toSlice())
+    var container: Matroska.Decoder
+    let api:       IDecoder = ref container
+    discard expect api.open(ref source)
+
+    var expected, picture: PlanarFrame
+    expect container.video.realvideo.IPictureDecoder.decodeNextPlanes(ref source, ref picture)
+    expect container.video.realvideo.IPictureDecoder.decodeNextPlanes(ref source, ref expected)
+
+    container.video.realvideo.IPictureTrack.seekTo(0)
+    expect container.video.realvideo.IPictureDecoder.decodeNextPlanes(ref source, ref picture)
+    let failing = container.video.realvideo.nextDecode
+    let size    = container.video.realvideo.frames[failing].size
+    container.video.realvideo.frames[failing].size = 1
+    requireError(try container.video.realvideo.IPictureDecoder.decodeNextPlanes(ref source, ref picture), InvalidFormatError)
+    container.video.realvideo.frames[failing].size = size
+    expect container.video.realvideo.IPictureDecoder.decodeNextPlanes(ref source, ref picture)
+    Swag.require(picture.luma.toSlice() == expected.luma.toSlice())
 }
 
 // Truncated entropy data fails normally, and a decoder can restart at the next intact I picture.

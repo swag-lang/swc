@@ -1074,9 +1074,7 @@ namespace
                 if (currentFn && !currentFn->name(sema.ctx()).starts_with("__"))
                 {
                     diag.addArgument(Diagnostic::ARG_SYM, currentFn->name(sema.ctx()));
-                    diag.addNote(DiagnosticId::sema_note_function_declared_here);
-                    diag.last().addArgument(Diagnostic::ARG_SYM, currentFn->name(sema.ctx()));
-                    diag.last().addSpan(currentFn->codeRange(sema.ctx()));
+                    SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_function_declared_here, *currentFn);
                 }
                 diag.report(sema.ctx());
 
@@ -1128,9 +1126,7 @@ namespace
                 }
                 else
                 {
-                    diag.addNote(DiagnosticId::sema_note_function_declared_here);
-                    diag.last().addArgument(Diagnostic::ARG_SYM, currentFn->name(sema.ctx()));
-                    diag.last().addSpan(currentFn->codeRange(sema.ctx()));
+                    SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_function_declared_here, *currentFn);
                 }
             }
             diag.report(sema.ctx());

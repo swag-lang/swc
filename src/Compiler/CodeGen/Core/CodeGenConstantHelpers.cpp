@@ -42,14 +42,10 @@ ConstantRef CodeGenConstantHelpers::ensureStaticPayloadConstant(CodeGen& codeGen
     if (typeRef.isInvalid())
         typeRef = cst.typeRef();
 
-    std::span<const std::byte> payload;
-    if (cst.isStruct())
-        payload = cst.getStruct();
-    else if (cst.isArray())
-        payload = cst.getArray();
-    else
+    if (!cst.isStructOrArray())
         return cstRef;
 
+    const std::span<const std::byte> payload = cst.getStructOrArray();
     if (cst.isPayloadBorrowed())
     {
         DataSegmentRef payloadRef;
@@ -137,6 +133,19 @@ ConstantRef CodeGenConstantHelpers::materializeStaticPayloadConstant(CodeGen& co
     return codeGen.cstMgr().addConstant(ctx, value);
 }
 
+Result CodeGenConstantHelpers::materializeTypedNullConstant(ConstantRef& outRef, CodeGen& codeGen, ConstantRef nullCstRef, TypeRef typeRef)
+{
+    const TypeInfo& type        = codeGen.typeMgr().get(typeRef);
+    const uint64_t  sizeInBytes = type.sizeOf(codeGen.ctx());
+    SWC_ASSERT(sizeInBytes <= std::numeric_limits<uint32_t>::max());
+
+    SmallVector<std::byte> bytes;
+    bytes.resize(sizeInBytes);
+    SWC_RESULT(ConstantLower::lowerToBytes(codeGen.sema(), std::span{bytes.data(), bytes.size()}, nullCstRef, type));
+    outRef = materializeStaticPayloadConstant(codeGen, typeRef, std::span{bytes.data(), bytes.size()});
+    return Result::Continue;
+}
+
 ConstantRef CodeGenConstantHelpers::materializeRuntimeBufferConstant(CodeGen& codeGen, TypeRef typeRef, const void* targetPtr, uint64_t count)
 {
     ConstantManager&  cstMgr          = codeGen.cstMgr();
@@ -193,16 +202,20 @@ ConstantRef CodeGenConstantHelpers::materializeRuntimeStringConstant(CodeGen& co
     return cstMgr.publishRuntimeStringConstant(cacheShardIndex, typeRef, value, cstRef);
 }
 
+void CodeGenConstantHelpers::emitLoadConstantAddress(CodeGen& codeGen, MicroReg reg, ConstantRef cstRef)
+{
+    const ConstantValue& cst     = codeGen.cstMgr().get(cstRef);
+    const uint64_t       address = cst.isValuePointer() ? cst.getValuePointer() : reinterpret_cast<uint64_t>(cst.getStructOrArray().data());
+    codeGen.builder().emitLoadRegPtrReloc(reg, address, cstRef);
+}
+
 Result CodeGenConstantHelpers::loadTypeInfoConstantReg(MicroReg& outReg, CodeGen& codeGen, TypeRef typeRef)
 {
     ConstantRef typeInfoCstRef = ConstantRef::invalid();
     SWC_RESULT(codeGen.cstMgr().makeTypeInfo(codeGen.sema(), typeInfoCstRef, typeRef, codeGen.curNodeRef()));
 
-    const ConstantValue& typeInfoCst = codeGen.cstMgr().get(typeInfoCstRef);
-    SWC_ASSERT(typeInfoCst.isValuePointer());
-
     outReg = codeGen.nextVirtualIntRegister();
-    codeGen.builder().emitLoadRegPtrReloc(outReg, typeInfoCst.getValuePointer(), typeInfoCstRef);
+    emitLoadConstantAddress(codeGen, outReg, typeInfoCstRef);
     return Result::Continue;
 }
 
@@ -211,13 +224,10 @@ CodeGenNodePayload CodeGenConstantHelpers::makeAddressPayloadFromConstant(CodeGe
     const ConstantValue& cst = codeGen.cstMgr().get(cstRef);
     SWC_ASSERT(cst.isStructOrArray());
 
-    const std::span<const std::byte> bytes = cst.isStruct() ? cst.getStruct() : cst.getArray();
-    const uint64_t                   addr  = reinterpret_cast<uint64_t>(bytes.data());
-
     CodeGenNodePayload payload;
     payload.typeRef = cst.typeRef();
     payload.reg     = codeGen.nextVirtualIntRegister();
-    codeGen.builder().emitLoadRegPtrReloc(payload.reg, addr, cstRef);
+    emitLoadConstantAddress(codeGen, payload.reg, cstRef);
     payload.setIsAddress();
     return payload;
 }

@@ -103,23 +103,9 @@ func tinyLosslessJpeg(predictor: u8)->Array!{u8}
 const SensorData   = 512_u32
 const SensorMatrix = 384_u32
 
-func writeSensorValue(bytes: [..] u8, pos, size: u64, value: u32, littleEndian: bool)
+func writeSensorField(bytes: [..] u8, index: u32, field: TiffEntry, littleEndian: bool)
 {
-    for index in size
-    {
-        let shift = (littleEndian ? index : size - index - 1) * 8
-        bytes[pos + index] = cast(u8, (value >> shift) & 255)
-    }
-}
-
-func writeSensorField(bytes: [..] u8, index: u32, field: [4] u32, littleEndian: bool)
-{
-    let pos = 8 + 2 + cast(u64, index) * 12
-    writeSensorValue(bytes, pos, 2, field[0], littleEndian)
-    writeSensorValue(bytes, pos + 2, 2, field[1], littleEndian)
-    writeSensorValue(bytes, pos + 4, 4, field[2], littleEndian)
-    let size = field[1] == 3 and field[2] == 1 ? 2 : 4
-    writeSensorValue(bytes, pos + 8, size, field[3], littleEndian)
+    putTiffEntry(bytes, 8 + 2 + cast(u64, index) * 12, field, littleEndian)
 }
 
 func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opcodes = false, colorMatrixOnly = false, sampleBits = 16_u32)->Array!{u8}
@@ -131,8 +117,8 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     let header = result.toSlice()
     header[0] = littleEndian ? 0x49_u8 : 0x4D_u8
     header[1] = header[0]
-    writeSensorValue(header, 2, 2, 42, littleEndian)
-    writeSensorValue(header, 4, 4, Ifd, littleEndian)
+    putTiffNumber(header, 2, 2, 42, littleEndian)
+    putTiffNumber(header, 4, 4, Ifd, littleEndian)
     let version               = littleEndian ? 0x00000401_u32 : 0x01040000_u32
     let pattern               = littleEndian ? 0x02010100_u32 : 0x00010102_u32
     let depth                 = encoded ? 8_u32 : sampleBits
@@ -149,7 +135,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
         [33422, 1, 4, pattern], [50706, 1, 4, version], colorMatrixOnly ? color : neutral,
         colorMatrixOnly ? neutral : forward, [51022, 7, 20, SensorData + payloadSize]]
     let count = cast(u32, fields.count) - (opcodes ? 0 : 1)
-    writeSensorValue(header, Ifd, 2, count, littleEndian)
+    putTiffNumber(header, Ifd, 2, count, littleEndian)
     for index in count
     {
         writeSensorField(header, index, fields[index], littleEndian)
@@ -162,15 +148,15 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     {
         let pos       = SensorMatrix + index * 8
         let numerator = colorMatrixOnly ? Inverse[index] : Forward[index]
-        writeSensorValue(header, pos, 4, cast #bit(u32, numerator), littleEndian)
-        writeSensorValue(header, pos + 4, 4, 10_000_000, littleEndian)
+        putTiffNumber(header, pos, 4, cast #bit(u32, numerator), littleEndian)
+        putTiffNumber(header, pos + 4, 4, 10_000_000, littleEndian)
     }
 
     for index in 3
     {
         let pos = AsShotNeutral + index * 8
-        writeSensorValue(header, pos, 4, 1, littleEndian)
-        writeSensorValue(header, pos + 4, 4, 1, littleEndian)
+        putTiffNumber(header, pos, 4, 1, littleEndian)
+        putTiffNumber(header, pos + 4, 4, 1, littleEndian)
     }
 
     if encoded
@@ -193,7 +179,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
 
             if depth == 16
             {
-                writeSensorValue(bytes, SensorData + index * 2, 2, full, littleEndian)
+                putTiffNumber(bytes, SensorData + index * 2, 2, full, littleEndian)
             }
             else
             {
@@ -244,8 +230,8 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
             for row in 4
             {
                 let offset = SensorData + (3 - row) * 12 + 1
-                writeSensorValue(bytes, Offsets + row * 4, 4, offset, littleEndian)
-                writeSensorValue(bytes, Lengths + row * 4, 4, rowBytes + 1, littleEndian)
+                putTiffNumber(bytes, Offsets + row * 4, 4, offset, littleEndian)
+                putTiffNumber(bytes, Lengths + row * 4, 4, rowBytes + 1, littleEndian)
                 Memory.copy(fixture.storage() + offset, payload.buffer + row * rowBytes, rowBytes)
             }
 
@@ -255,7 +241,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
             Swag.require(Memory.compare(separated.image.pixels.storage(), full.image.pixels.storage(), full.image.byteCount) == 0)
 
             // Truncated strips must also be rejected during a geometry-only probe.
-            writeSensorValue(bytes, Lengths + 4, 4, rowBytes - 1, littleEndian)
+            putTiffNumber(bytes, Lengths + 4, 4, rowBytes - 1, littleEndian)
             var rejected = false
             expect File.writeAllBytes(fileName, bytes)
             discard catch Raw.loadPreview(fileName, {decodePixels: false}) as e
@@ -350,10 +336,10 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     writeSensorField(bytes, 6, [273, 4, 2, StripOffsets], true)
     writeSensorField(bytes, 9, [278, 4, 1, 3], true)
     writeSensorField(bytes, 10, [279, 4, 2, StripLengths], true)
-    writeSensorValue(bytes, StripOffsets, 4, SensorData + LastStrip.count, true)
-    writeSensorValue(bytes, StripOffsets + 4, 4, SensorData, true)
-    writeSensorValue(bytes, StripLengths, 4, FirstStrip.count, true)
-    writeSensorValue(bytes, StripLengths + 4, 4, LastStrip.count, true)
+    putTiffNumber(bytes, StripOffsets, 4, SensorData + LastStrip.count, true)
+    putTiffNumber(bytes, StripOffsets + 4, 4, SensorData, true)
+    putTiffNumber(bytes, StripLengths, 4, FirstStrip.count, true)
+    putTiffNumber(bytes, StripLengths + 4, 4, LastStrip.count, true)
 
     var reader = Raw.Reader{bytes: bytes, littleEndian: true}
     let layout = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
@@ -381,7 +367,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     let encoded = tinyLosslessJpeg(1)
     var fixture = makeSensorDng(true, encoded.toSlice())
     let bytes   = fixture.toSlice()
-    writeSensorValue(bytes, 8, 2, 17, true)
+    putTiffNumber(bytes, 8, 2, 17, true)
     writeSensorField(bytes, 1, [256, 4, 1, 6], true)
     writeSensorField(bytes, 2, [257, 4, 1, 6], true)
     writeSensorField(bytes, 6, [322, 4, 1, 4], true)
@@ -390,8 +376,8 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     writeSensorField(bytes, 16, [325, 4, 4, TileLengths], true)
     for index in 4
     {
-        writeSensorValue(bytes, TileOffsets + 4 * index, 4, SensorData, true)
-        writeSensorValue(bytes, TileLengths + 4 * index, 4, cast(u32, encoded.count), true)
+        putTiffNumber(bytes, TileOffsets + 4 * index, 4, SensorData, true)
+        putTiffNumber(bytes, TileLengths + 4 * index, 4, cast(u32, encoded.count), true)
     }
 
     var reader = Raw.Reader{bytes: bytes, littleEndian: true}
@@ -443,15 +429,15 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
             let referenceBytes = reference.toSlice()
             Memory.clear(tiled.storage() + SensorData, 4 * tileBytes)
             Memory.clear(reference.storage() + SensorData, 4 * sourceRowBytes)
-            writeSensorValue(bytes, 8, 2, 17, littleEndian)
+            putTiffNumber(bytes, 8, 2, 17, littleEndian)
             writeSensorField(bytes, 6, [322, 4, 1, 3], littleEndian)
             writeSensorField(bytes, 9, [323, 4, 1, 3], littleEndian)
             writeSensorField(bytes, 10, [324, 4, 4, TileOffsets], littleEndian)
             writeSensorField(bytes, 16, [325, 4, 4, TileLengths], littleEndian)
             for index in 4
             {
-                writeSensorValue(bytes, TileOffsets + 4 * index, 4, SensorData + (3 - index) * tileBytes, littleEndian)
-                writeSensorValue(bytes, TileLengths + 4 * index, 4, tileBytes, littleEndian)
+                putTiffNumber(bytes, TileOffsets + 4 * index, 4, SensorData + (3 - index) * tileBytes, littleEndian)
+                putTiffNumber(bytes, TileLengths + 4 * index, 4, tileBytes, littleEndian)
             }
 
             for value, index in ExpectedSensor
@@ -465,8 +451,8 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
                 let sample      = cast(u32, value) << (bits - 8)
                 if bits == 16
                 {
-                    writeSensorValue(referenceBytes, sourceStart + 2 * x, 2, sample, littleEndian)
-                    writeSensorValue(bytes, start + 2 * col, 2, sample, littleEndian)
+                    putTiffNumber(referenceBytes, sourceStart + 2 * x, 2, sample, littleEndian)
+                    putTiffNumber(bytes, start + 2 * col, 2, sample, littleEndian)
                 }
                 else
                 {
@@ -528,10 +514,10 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
         writeSensorField(bytes, 6, [273, 4, 2, StripOffsets], littleEndian)
         writeSensorField(bytes, 9, [278, 4, 1, 3], littleEndian)
         writeSensorField(bytes, 10, [279, 4, 2, StripLengths], littleEndian)
-        writeSensorValue(bytes, StripOffsets, 4, SensorData, littleEndian)
-        writeSensorValue(bytes, StripOffsets + 4, 4, SensorData + 24, littleEndian)
-        writeSensorValue(bytes, StripLengths, 4, 24, littleEndian)
-        writeSensorValue(bytes, StripLengths + 4, 4, 8, littleEndian)
+        putTiffNumber(bytes, StripOffsets, 4, SensorData, littleEndian)
+        putTiffNumber(bytes, StripOffsets + 4, 4, SensorData + 24, littleEndian)
+        putTiffNumber(bytes, StripLengths, 4, 24, littleEndian)
+        putTiffNumber(bytes, StripLengths + 4, 4, 8, littleEndian)
 
         let strips = expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
         Swag.require(strips.data.offset == single.data.offset and strips.data.length == single.data.length)
@@ -540,7 +526,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
         Swag.require(actual.byteCount == expected.byteCount)
         Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
 
-        writeSensorValue(bytes, StripOffsets + 4, 4, SensorData + 25, littleEndian)
+        putTiffNumber(bytes, StripOffsets + 4, 4, SensorData + 25, littleEndian)
         var rejected = false
         discard catch Raw.inspectDngSensorPreview(ref reader, 8, 8, 6) as e
         {
@@ -576,22 +562,22 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     const Calibration = 256_u32
     var fixture = makeSensorDng(true, colorMatrixOnly: true)
     let bytes   = fixture.toSlice()
-    writeSensorValue(bytes, 8, 2, 17, true)
+    putTiffNumber(bytes, 8, 2, 17, true)
     writeSensorField(bytes, 16, [50723, 10, 9, Calibration], true)
     let denominator = cast #bit(u32, -7_s32)
     for index in 9
     {
         let at = Calibration + index * 8
-        writeSensorValue(bytes, at, 4, index % 4 ? 0_u32 : denominator, true)
-        writeSensorValue(bytes, at + 4, 4, denominator, true)
+        putTiffNumber(bytes, at, 4, index % 4 ? 0_u32 : denominator, true)
+        putTiffNumber(bytes, at + 4, 4, denominator, true)
     }
 
     var reader = Raw.Reader{bytes: bytes, littleEndian: true}
     discard expect Raw.inspectDngSensorPreview(ref reader, 8, 8, 6)
 
     // This fraction rounds to 1.0 at f32 precision but is not an identity coefficient.
-    writeSensorValue(bytes, Calibration, 4, 2_147_483_646, true)
-    writeSensorValue(bytes, Calibration + 4, 4, 2_147_483_647, true)
+    putTiffNumber(bytes, Calibration, 4, 2_147_483_646, true)
+    putTiffNumber(bytes, Calibration + 4, 4, 2_147_483_647, true)
     var rejected = false
     discard catch Raw.inspectDngSensorPreview(ref reader, 8, 8, 6) as e
     {
@@ -626,7 +612,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
 {
     // Four 36-bit rows need 20 bytes due to the byte-aligned start of each row.
     var fixture = makeSensorDng(true, sampleBits: 9)
-    writeSensorValue(fixture.toSlice(), 8 + 2 + 10 * 12 + 8, 4, 18, true)
+    putTiffNumber(fixture.toSlice(), 8 + 2 + 10 * 12 + 8, 4, 18, true)
     var reader   = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
     var rejected = false
     discard catch Raw.inspectDngSensorPreview(ref reader, 8, 8, 6) as e
@@ -653,7 +639,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     layout.data = {0, mosaic.count}
     for index in mosaic.count / 2
     {
-        writeSensorValue(mosaic, index * 2, 2, cast(u32, index * 149 + 100), true)
+        putTiffNumber(mosaic, index * 2, 2, cast(u32, index * 149 + 100), true)
     }
 
     let full    = expect Raw.decodeDngSensorPreview(mosaic, ref layout, {})
@@ -749,7 +735,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     var fixture = makeSensorDng(true, colorMatrixOnly: true)
     for index in 9
     {
-        writeSensorValue(fixture.toSlice(), SensorMatrix + index * 8, 4, 0, true)
+        putTiffNumber(fixture.toSlice(), SensorMatrix + index * 8, 4, 0, true)
     }
 
     var reader   = Raw.Reader{bytes: fixture.toSlice(), littleEndian: true}
@@ -792,12 +778,12 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
         var bytes: [2 * Samples + TableBytes] u8
         for index in Samples
         {
-            writeSensorValue(bytes, index * 2, 2, (index * 167 + index / RawWidth * 53) & 255, littleEndian)
+            putTiffNumber(bytes, index * 2, 2, (index * 167 + index / RawWidth * 53) & 255, littleEndian)
         }
 
         for entry in 256_u32
         {
-            writeSensorValue(bytes, 2 * Samples + 2 * entry, 2, entry, littleEndian)
+            putTiffNumber(bytes, 2 * Samples + 2 * entry, 2, entry, littleEndian)
         }
 
         // The odd crop and width leave a scalar tail after two complete SIMD groups.
@@ -841,7 +827,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
             {
                 let index  = row * RawWidth + column
                 let sample = ((index * 197 + row * 313) ^ (column * 1403)) & limit
-                writeSensorValue(words, index * 2, 2, sample, true)
+                putTiffNumber(words, index * 2, 2, sample, true)
                 for bit in bits
                 {
                     let at   = column * bits + bit
@@ -891,29 +877,29 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     for littleEndian in [true, false]
     {
         var bytes: [164] u8
-        writeSensorValue(bytes, 8, 2, 4, littleEndian)
+        putTiffNumber(bytes, 8, 2, 4, littleEndian)
         writeSensorField(bytes, 0, [50937, 4, 3, Dimensions], littleEndian)
         writeSensorField(bytes, 1, [50938, 11, 6, FirstMap], littleEndian)
         writeSensorField(bytes, 2, [50939, 11, 6, SecondMap], littleEndian)
         writeSensorField(bytes, 3, [50940, 11, 6, Curve], littleEndian)
         for value, index in [1_u32, 2, 1]
         {
-            writeSensorValue(bytes, Dimensions + 4 * index, 4, value, littleEndian)
+            putTiffNumber(bytes, Dimensions + 4 * index, 4, value, littleEndian)
         }
 
         for value, index in [0.0_f32, 1, 1, 60, 1, 1]
         {
-            writeSensorValue(bytes, FirstMap + 4 * index, 4, cast #bit (u32, value), littleEndian)
+            putTiffNumber(bytes, FirstMap + 4 * index, 4, cast #bit (u32, value), littleEndian)
         }
 
         for value, index in [0.0_f32, 1, 1, -60, 1, 1]
         {
-            writeSensorValue(bytes, SecondMap + 4 * index, 4, cast #bit (u32, value), littleEndian)
+            putTiffNumber(bytes, SecondMap + 4 * index, 4, cast #bit (u32, value), littleEndian)
         }
 
         for value, index in [0.0_f32, 0, 0.5, 0.25, 1, 1]
         {
-            writeSensorValue(bytes, Curve + 4 * index, 4, cast #bit (u32, value), littleEndian)
+            putTiffNumber(bytes, Curve + 4 * index, 4, cast #bit (u32, value), littleEndian)
         }
 
         var reader   = Raw.Reader{bytes: bytes, littleEndian: littleEndian}
@@ -929,7 +915,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
         Swag.require(Math.isEqualEpsilon(pixel.z, 0, 0.000002))
 
         // The middle knot now repeats the first knot's x position.
-        writeSensorValue(bytes, Curve + 8, 4, 0, littleEndian)
+        putTiffNumber(bytes, Curve + 8, 4, 0, littleEndian)
         requireError(try Raw.prepareDngColorProfile(ref fields, ref profile, identity, identity, {1, 1, 1}, 0.25, 1, true), InvalidFormatError)
     }
 }

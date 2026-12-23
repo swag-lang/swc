@@ -1150,8 +1150,6 @@ Result MicroInductionVariablePass::run(MicroPassContext& context)
 {
     SWC_ASSERT(context.instructions != nullptr);
     SWC_ASSERT(context.operands != nullptr);
-    if (!context.builder)
-        return Result::Continue;
     if (!context.builder->hasLabelReferences())
         return Result::Continue;
 
@@ -1183,8 +1181,7 @@ Result MicroInductionVariablePass::run(MicroPassContext& context)
         if (!hasOtherLoop)
             break;
     }
-    if (context.optimizerStats)
-        context.optimizerStats->observeBudget("induction-variable-rounds", rounds, K_MAX_LOCAL_ROUNDS, stopped);
+    context.observeBudget("induction-variable-rounds", rounds, K_MAX_LOCAL_ROUNDS, stopped);
     return Result::Continue;
 }
 

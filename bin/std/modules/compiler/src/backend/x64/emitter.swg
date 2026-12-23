@@ -3650,6 +3650,11 @@ private impl Emitter
         switch op.shape
         {
         case .Constant:
+            if op.isPooled
+            {
+                return
+            }
+
             if op.imm == Swag.U64.Max
             {
                 asm.vex(true, .P66, .Op0F, 0x76, dst, dst, regOperand(dst))
@@ -3740,6 +3745,13 @@ private impl Emitter
         .asm.vex(true, .P66, .Op0F38, Opcodes[size], dst, NoReg, from)
     }
 
+    // Returns part `c` of the result of operation `index`, or the memory that holds a constant.
+    mtd vectorOperand(index, c: u32)->Operand
+    {
+        let op = ref .body.vectorOps[index]
+        return op.isPooled ? memOperand(.poolVector([op.imm, op.imm, op.imm, op.imm])) : regOperand(op.register(c))
+    }
+
     mtd emitVectorStep(op: *const VectorOp, copies: u32)
     {
         let asm = ref .asm
@@ -3822,6 +3834,13 @@ private impl Emitter
                 .emitFetch(op, c, op.registers(copies), mem)
 
             case .Store:
+                if op.imm
+                {
+                    .emitTripleStore(op, a, c + 1 == registers, mem)
+                    mem.disp += cast(s32, VectorBytes / 4 * 3)
+                    continue
+                }
+
                 if op.c != NoValue
                 {
                     let mask = ops[op.c].register(c)
@@ -3838,7 +3857,7 @@ private impl Emitter
                 asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, NoReg, regOperand(a))
 
             case .Binary:
-                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].register(c)))
+                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, .vectorOperand(op.b, c))
 
             case .MulHigh:
 
@@ -3858,7 +3877,7 @@ private impl Emitter
                 .emitVectorMulAdd(op, dst, a, ops[op.b].register(c), ops[op.c].register(c))
 
             case .Compare:
-                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].register(c)))
+                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, .vectorOperand(op.b, c), trail: 1)
                 asm.byte(cast(u8, op.imm))
 
             case .Shift:
@@ -3866,10 +3885,36 @@ private impl Emitter
                 asm.byte(cast(u8, op.imm))
 
             case .Blend:
-                asm.vex(not .isHalfStep, .P66, .Op0F3A, 0x4C, dst, ops[op.b].register(c), regOperand(a))
+                asm.vex(not .isHalfStep, .P66, .Op0F3A, 0x4C, dst, ops[op.b].register(c), .vectorOperand(op.a, c), trail: 1)
                 asm.byte((ops[op.c].register(c) - FirstXmm) << 4)
             }
         }
+    }
+
+    // Stores the three low bytes of each lane of `a`. What follows them in memory can change unless
+    // `isLast`.
+    mtd emitTripleStore(op: *const VectorOp, a: Reg, isLast: bool, mem: Mem)
+    {
+        const Together = [0x0908_0605_0402_0100_u64, 0x8080_8080_0E0D_0C0A, 0x0908_0605_0402_0100, 0x8080_8080_0E0D_0C0A]
+
+        let asm = ref .asm
+        let dst = op.regs[0]
+        var end = mem
+        end.disp += 12
+        asm.vex(true, .P66, .Op0F38, 0x00, dst, a, memOperand(.poolVector(Together)))
+        asm.vex(false, .None, .Op0F, 0x11, dst, NoReg, memOperand(mem))
+        if not isLast
+        {
+            asm.vex(true, .P66, .Op0F3A, 0x39, dst, NoReg, memOperand(end))
+            asm.byte(1)
+            return
+        }
+
+        .takeHighHalf(dst, dst)
+        asm.vex(false, .P66, .Op0F, 0xD6, dst, NoReg, memOperand(end))
+        end.disp += 8
+        asm.vex(false, .P66, .Op0F3A, 0x16, dst, NoReg, memOperand(end))
+        asm.byte(2)
     }
 
     // Stores the low bits of each lane, two vectors at a time.
@@ -3892,12 +3937,12 @@ private impl Emitter
             var b      = isWide ? ops[op.a].register(c + 1) : second
             if op.b != NoValue
             {
-                let mask = ops[op.b].regs[0]
-                asm.vex(true, .P66, .Op0F, 0xDB, first, a, regOperand(mask))
+                let mask = .vectorOperand(op.b, 0)
+                asm.vex(true, .P66, .Op0F, 0xDB, first, a, mask)
                 a = first
                 if isWide
                 {
-                    asm.vex(true, .P66, .Op0F, 0xDB, second, b, regOperand(mask))
+                    asm.vex(true, .P66, .Op0F, 0xDB, second, b, mask)
                     b = second
                 }
             }
@@ -4016,7 +4061,7 @@ private impl Emitter
         let size = sizeLog2(from.type)
         if op.isInterleaved
         {
-            let high = regOperand(.body.vectorOps[op.b].register(c / 2))
+            let high = .vectorOperand(op.b, c / 2)
             asm.vex(not .isHalfStep, .P66, .Op0F, 0x60 + size, op.regs[c], a, high)
             asm.vex(not .isHalfStep, .P66, .Op0F, 0x68 + size, op.regs[c + 1], a, high)
             return

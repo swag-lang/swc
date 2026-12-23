@@ -317,6 +317,16 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
         return Operand.error()
     }
 
+    // A function that always fails is not run: its mistake is reported where it is.
+    var analyzer: ValueAnalyzer
+    for source in image.sources where source != NoValue
+    {
+        if reportFunctionValues(program, program.owners[source], ref analyzer)
+        {
+            return Operand.error()
+        }
+    }
+
     // Lowering what the expression calls can have added constants.
     let moved = Memory.align(program.module.data.count, 16)
     for ref inst in image.module.functions[0].code where inst.op == .GlobalAddress and inst.imm >= place
@@ -785,14 +795,14 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->O
     return Operand.error()
 }
 
-private struct StopPlace
+struct StopPlace
 {
     unit:  u32
     token: TokenId = NoToken
 }
 
 // Finds the token where an evaluation stopped, unless it is in a library of the compiler.
-private func stopPlace(program: *Program, position: u32)->StopPlace
+func stopPlace(program: *Program, position: u32)->StopPlace
 {
     for ref unit, i in program.units where not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
     {

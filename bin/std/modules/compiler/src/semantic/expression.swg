@@ -1668,7 +1668,15 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
             builder.trapWhen(builder.compare(.LeU, .I64, limit, wanted), .Bounds)
         }
 
-        let result = Operand.place(element, base.first, base.bits + offset.bits * size, flags)
+        // The address of an element is a value of its own, as with an index that is not known: the analysis of
+        // the values only takes a pointer for null where the access itself starts from it.
+        var result = Operand.place(element, base.first, base.bits + offset.bits * size, flags)
+        if record.kind != .Array and offset.bits != 0
+        {
+            result.first = builder.compute(.Add, .I64, base.first, builder.constant(.I64, result.bits))
+            result.bits  = 0
+        }
+
         body.lastElement = {result.first, NoValue, offset.bits, record.kind == .Array ? record.count : 0, size}
         return result
     }
@@ -2463,7 +2471,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     case .CompilerInject:
         return evaluateInject(body, node, 0)
 
-    case .CompilerSafety:
+    case .CompilerSafety, .CompilerSanity:
         var checks: SafetyChecks
         if not readChecks(program, body.unit, argument, ref checks)
         {
@@ -2482,7 +2490,8 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
             checks = cast(SafetyChecks, cast(u16, value.bits & 0xFFFF))
         }
 
-        return Operand.boolean(body.checks & checks == checks)
+        let active = word == .CompilerSanity ? sanityOf(body.checks) : body.checks
+        return Operand.boolean(active & checks == checks)
 
     case .CompilerHasTag:
         return hasTag(body, argument)

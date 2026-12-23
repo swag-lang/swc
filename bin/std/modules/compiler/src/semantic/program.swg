@@ -97,6 +97,8 @@ struct Program
     runtimeHosts:    [RuntimeCall] u32                  // Place of each one in the hosts plus one
     context:         u64                                // First argument of the printing functions
     checks:          SafetyChecks                       // Checks to generate, unless a source changes them
+    marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
+    foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
     module:          IrModule                           // Result
     messages:        Array!{TrapMessage}                // Texts of the assertions
     dataMap:         DataMap                            // Where the values and the addresses of its data are

@@ -54,11 +54,13 @@ private const StackAlignment = 16_u32
 // jumps to begins.
 struct FunctionBuilder
 {
-    target:   IrFunction     // Function being written
-    position: u32            // Source position given to the next instructions
-    block:    u32            // Current block
-    isDead:   bool           // Whether the current position cannot be reached
+    target:   IrFunction                // Function being written
+    position: u32                       // Source position given to the next instructions
+    block:    u32                       // Current block
+    isDead:   bool                      // Whether the current position cannot be reached
     origins:  Array!{ElementOrigin}     // What is known of the addresses of elements
+    checks:   SafetyChecks = .All       // Static checks asked for the next instructions
+    marks:    FunctionMarks             // What the analysis of the values reads beside the instructions
 
     private
     {
@@ -79,6 +81,7 @@ impl FunctionBuilder
         .reached.clear()
         .traps.clear()
         .origins.clear()
+        .marks.clear()
         .wide.clear()
         .isDead   = false
         .position = 0
@@ -258,6 +261,7 @@ impl FunctionBuilder
         .target.arguments.resize(mark.arguments)
         .reached.resize(mark.blocks)
         .traps.resize(mark.traps)
+        .marks.rewind(mark.code)
         while .origins.count != 0 and .origins.back().address >= mark.values
         {
             .origins.removeBack()
@@ -307,6 +311,11 @@ impl FunctionBuilder
             return
         }
 
+        if .checks != (.marks.ranges.isEmpty() ? .All : .marks.ranges.back().checks)
+        {
+            .marks.ranges.add(CheckRange{cast(u32, .target.code.count), .checks})
+        }
+
         if .target.code.count == 0
         {
             .target.code.reserve(FirstCapacity)
@@ -315,6 +324,15 @@ impl FunctionBuilder
         var located = inst
         located.position = .position
         .target.emit(.block, located)
+    }
+
+    // Tells the analysis of the values which operands the source gives to the operation that comes next.
+    mtd markValue(kind: ValueMarkKind, type: IrType, a, b: IrValue, name = "")
+    {
+        if not .isDead
+        {
+            .marks.values.add(ValueMark{cast(u32, .target.code.count), kind, type, a, b, .position, name})
+        }
     }
 
     // Adds an operation that writes a new value of type `type`.

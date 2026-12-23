@@ -841,19 +841,36 @@ for i in 3 { list.items[i] = 1; deref list = other } }""",
     expectOutput(source, "10")
 }
 
+private const LetTypes = """struct Inner { v: s32 }
+impl Inner { mtd put() { .v = 9 }; mtd look()->s32 => .v; mtd const read()->s32 => .v }
+struct Box { a: s32, list: [2] s32, part: Inner, away: maybe *s32 }
+func set(p: *s32) { deref p = 7 }
+func give(p: *Box) { p.a = 7 }
+func see(p: *const Box)->s32 => p.a
+"""
+
 #test
 {
-    // A method that writes nothing in its receiver takes a 'let'.
-    let source =
-        """struct Box { a: u64 }
-           impl Box { mtd look()->u64 => .a }
-           #[Swag.NoInline] func make()->Box => Box{7}
-           #main
-           {
-               let box = make()
-               Swag.print(box.look())
-           }"""
-    expectOutput(source, "7")
+    // A method that writes nothing in its receiver takes a 'let', whatever it writes elsewhere.
+    for code in ["=> .a", "=> .list[1]", "=> .part.look()", "=> .part.read()", "=> see(me)", "=> (deref me).a",
+                 "{ var sum = 0; for v in .list { sum += v }; return sum }", "{ if .away { deref .away = 3 }; return .a }",
+                 "{ var other = deref me; other.a = 5; return .a }"]
+    {
+        let source = Format.toString("%impl Box { mtd look()->s32 % }\n#[Swag.NoInline] func make()->Box => Box{a: 7}\n#main { let box = make(); discard box.look(); Swag.print(box.a) }", LetTypes, code)
+        expectOutput(source.toString(), "7")
+    }
+}
+
+#test
+{
+    // One that writes it by itself, through a part of it, or through what it calls does not.
+    for code in [".a = 7", ".list[1] = 7", ".part.v = 7", ".part.put()", ".clear()", "me.clear()", "set(ref .a)",
+                 "set(ref .list[0])", "give(me)", "let p = me; p.a = 7", "for ref v in .list { deref v = 7 }", "with .part { .v = 7 }",
+                 "let f = func|ref a = .a|() { a = 7 }; f()", ".a, .part.v = 7"]
+    {
+        let source = Format.toString("%impl Box { mtd clear() { .a = 7 }; mtd act() { % } }\n#[Swag.NoInline] func make()->Box => Box{a: 1}\n#main { let box = make(); box.act() }", LetTypes, code)
+        expectMessages(source.toString(), "9:27 sema_err_cannot_cast_const: 'act' needs a receiver of type '*Box', but it is called on '*const Box'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver")
+    }
 }
 
 // The subject of a `with` can be what it assigns.

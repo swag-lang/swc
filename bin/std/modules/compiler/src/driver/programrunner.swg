@@ -83,6 +83,7 @@ struct ProgramStop
     file:     String            // Path of the source that a panic names
     line:     u32               // Line and column in it
     column:   u32
+    isLimit:  bool     // The program is right, and asks for what this engine does not have
 }
 
 // Holds a shared library that a program calls.
@@ -203,6 +204,8 @@ impl ProgramRunner
                 call.stops = true
             })
 
+            // What an interpreter runs has one thread, and no place in it to come back to.
+            case "pthread_create", "siglongjmp" where host.library.length != 0: .interpreter.bindHost(index, func(call) { call.stops = true })
             default: break
             }
         }
@@ -263,7 +266,9 @@ impl ProgramRunner
         case .Trapped:       return {Semantic.trapText(result.trap), Semantic.trapMessage(result.trap), result.position}
         case .StackOverflow: return {"the program uses too much stack", position: result.position}
         case .BadAddress:    return {"the program uses memory that it does not own", position: result.position}
-        case .HostStopped:   return .printed!.panic
+        case .HostStopped where .printed!.panic.message.length != 0: return .printed.panic
+        case .HostStopped:   return {message: "an interpreter has no threads, and cannot leave several functions at once", isLimit: true}
+        case .BadCall where not .libraries.isEmpty(): return {message: "an interpreter cannot give a function to the system", isLimit: true}
         case .OutOfBudget:   return {"the program does not end", position: result.position}
         default:             return {Format.toString("the interpreter stopped: %", result.status), position: result.position}
         }

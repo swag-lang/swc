@@ -1037,7 +1037,7 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false, isJoined
             }
             else if not item.isCancelled
             {
-                emitHook(body, .Drop, item.place)
+                endTemporary(body, ref item)
             }
 
             continue

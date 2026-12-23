@@ -321,6 +321,34 @@ func openEnum(body: *Body, type: TypeId)->TypeId
     return previous
 }
 
+// Finds a name from a position, then in the runtime, whose names every source sees.
+func findEverywhere(body: *Body, name: NameId)->Found
+{
+    let program = body.program
+    let space   = runtimeScope(program)
+    var found   = findName(body, name)
+    if found.symbol == 0 and found.owner == Native.Invalid and loadReflection(program)
+    {
+        found = findName(body, name)
+    }
+
+    if found.symbol == 0 and found.owner == Native.Invalid
+    {
+        found.symbol = findVisible(program, body.unit, space, name)
+        if found.symbol == 0 and loadMissing(program, space, program.names.get(name))
+        {
+            found.symbol = findVisible(program, body.unit, space, name)
+        }
+    }
+
+    // What the compiler provides keeps its full name.
+    let isHidden = found.symbol != 0 and
+                   program.symbols[found.symbol].parent == space and
+                   not program.units[body.unit].isOwn and
+                   isProvided(program.names.get(name))
+    return isHidden ? Found{} : found
+}
+
 private func evaluateName(body: *Body, node: NodeId)->Operand
 {
     let name  = body.nameOf(node)
@@ -366,13 +394,7 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
             return outside
         }
 
-        // Every source sees the names of the runtime.
-        discard loadReflection(body.program)
-        found = findName(body, name)
-        if found.symbol == 0 and found.owner == Native.Invalid
-        {
-            found.symbol = findVisible(body.program, body.unit, runtimeScope(body.program), name)
-        }
+        found = findEverywhere(body, name)
     }
 
     if found.symbol != 0 or found.owner != Native.Invalid
@@ -624,9 +646,62 @@ func requirePresent(body: *Body, node: NodeId)->Operand
     let present = body.builder.addBlock()
     var held    = left
     held.flags |= .Checked
-    body.builder.branch(body.scalar(testNonZero(body, left)), present, body.onAbsent)
+    body.builder.branch(body.scalar(testNonZero(body, left)), present, addAbsence(body))
     body.builder.begin(present)
     return held
+}
+
+// Returns the block where a chain goes when one of its values is null.
+private func addAbsence(body: *Body)->u32
+{
+    let block = body.builder.addBlock()
+    body.absences.add({block, body.defers.count})
+    return block
+}
+
+// Leaves a chain for `after`, and writes the ways that its tests since the first `count` ones take to
+// `absent`. A value without name ends with the statement on the paths that built it only.
+private func joinAbsences(body: *Body, count: u64, absent, after: u32)
+{
+    let builder  = ref body.builder
+    let absences = ref body.absences
+    let first    = absences.count > count ? absences[count].defers : body.defers.count
+    var guards: Array!{Operand}
+    for i in first until body.defers.count
+    {
+        let item = ref body.defers[i]
+        if item.kind != .Temporary or item.isCancelled
+        {
+            guards.add(Operand.nothing())
+            continue
+        }
+
+        let guard = Operand.value(Native.Bool, builder.newValue(.I8))
+        body.store(guard, item.guard == NoValue ? Operand.boolean(true) : Operand.value(Native.Bool, item.guard))
+        guards.add(guard)
+    }
+
+    builder.jump(after)
+    for a in count until absences.count
+    {
+        let absence = absences[a]
+        builder.begin(absence.block)
+        for guard, i in guards where guard.kind != .Nothing
+        {
+            let item    = ref body.defers[first + i]
+            let isBuilt = first + i < absence.defers
+            body.store(guard, isBuilt and item.guard != NoValue ? Operand.value(Native.Bool, item.guard) : Operand.boolean(isBuilt))
+        }
+
+        builder.jump(absent)
+    }
+
+    for guard, i in guards where guard.kind != .Nothing
+    {
+        body.defers[first + i].guard = guard.first
+    }
+
+    absences.resize(count)
 }
 
 // Evaluates a chain that holds `?.`, which is null as soon as one of the values before them is.
@@ -636,15 +711,13 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
 {
     let types   = ref body.program.types
     let builder = ref body.builder
-    let outer   = body.onAbsent
     let absent  = builder.addBlock()
     let after   = builder.addBlock()
     let facts   = saveFacts(body)
     let inner   = body.tree().slot(chain, 0)
+    let tests   = body.absences.count
     body.destination = {}
-    body.onAbsent    = absent
     var value = body.detach(settle(body, evaluate(body, inner, expected), inner))
-    body.onAbsent = outer
     var isWrong = value.isError()
     if not isWrong and value.kind != .Nothing and not value.isValue()
     {
@@ -667,9 +740,8 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
             value = rejectNonValue(body, value, chain)
         }
 
-        builder.jump(after)
+        joinAbsences(body, tests, absent, after)
         builder.begin(absent)
-        builder.jump(after)
         builder.begin(after)
         restoreFacts(body, ref facts)
         forgetChanged(body, inner, other)
@@ -680,7 +752,7 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
     if other != 0 and types.allowsNull(value.type) and not (value.flags & .Checked)
     {
         let present = builder.addBlock()
-        builder.branch(body.scalar(testNonZero(body, value)), present, absent)
+        builder.branch(body.scalar(testNonZero(body, value)), present, addAbsence(body))
         builder.begin(present)
     }
 
@@ -689,16 +761,18 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
     var kept = value
     kept.type = type
     body.store(result, kept)
-    builder.jump(after)
+    let isKept = builder.addBlock()
+    joinAbsences(body, tests, absent, isKept)
     restoreFacts(body, ref facts)
     forgetChanged(body, inner)
     builder.begin(absent)
     if result.kind == .Place
     {
         // This path does not run the instruction that computed the address in the other one.
-        builder.emit({op: .SlotAddress, type: .I64, dst: result.first, a: slot - 1, b: NoValue})
+        builder.repeatSlot(slot - 1, result.first)
     }
 
+    var built: Array!{Deferred}
     if other == 0
     {
         result.type = types.withFlags(type, .Maybe)
@@ -706,15 +780,18 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
     }
     else
     {
+        let mark   = body.defers.count
         let second = evaluateValue(body, other, type)
         let isOpen = not second.isError() and types.allowsNull(second.type) and not (second.flags & .Checked)
         result.type = isOpen and isNullable ? types.withFlags(type, .Maybe) : type
         let last = convert(body, second, result.type, other)
         body.store(result, last)
         isWrong = last.isError()
+        built   = takeTemporaries(body, mark)
     }
 
-    builder.begin(after)
+    var none: Array!{Deferred}
+    joinTemporaries(body, ref none, ref built, isKept, after)
     restoreFacts(body, ref facts)
     forgetChanged(body, inner, other)
     return isWrong ? Operand.error() : result
@@ -926,7 +1003,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             return body.reject(.SemaErrFieldInternal, node, {"sym", text}, {"type", program.typeName(subject.type)})
         }
 
-        if isForgotten(program, layout, text)
+        if not program.units[body.unit].isOwn and isForgotten(program, layout, text)
         {
             return body.unsupported(node, "this field of the context")
         }
@@ -1970,6 +2047,7 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
     let plain   = types.withoutFlags(isOpen ? types.plainOf(value.type) : value.type, .Maybe)
     let present = builder.addBlock()
     let absent  = builder.addBlock()
+    let isKept  = builder.addBlock()
     let after   = builder.addBlock()
     let held    = body.detach(value)
     let result  = newRegister(body, plain)
@@ -1978,7 +2056,7 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
     var kept = held
     kept.type = plain
     body.store(result, kept)
-    builder.jump(after)
+    builder.jump(isKept)
     builder.begin(absent)
     let facts = saveFacts(body)
     let mark  = body.defers.count
@@ -1996,8 +2074,9 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
     }
 
     body.store(result, convert(body, other, type, right))
-    finishTemporaries(body, mark)
-    builder.begin(after)
+    var none: Array!{Deferred}
+    var built = takeTemporaries(body, mark)
+    joinTemporaries(body, ref none, ref built, isKept, after)
     var output = result
     output.type = type
     return output
@@ -2050,6 +2129,11 @@ private func giveArm(body: *Body, target, value: Operand, node: NodeId, isTaken:
     }
 
     discard give(body, target, item, node)
+    if value.flags & .Owned
+    {
+        // The value can be where the result of the statement goes next, so it does not wait for its end.
+        endNow(body, value)
+    }
 }
 
 private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->Operand
@@ -2156,19 +2240,20 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     let result  = types.kindOf(type) == .Invalid ? Operand.error() : body.isAggregate(type) ? body.addStorage(type) : newRegister(body, type)
     let slot    = cast(u32, builder.target.slots.count)
     giveArm(body, result, convert(body, right, type, elseNode, joinRole(body, type)), elseNode, isTaken)
-    finishTemporaries(body, mark)
-    builder.jump(after)
+    var onRight  = takeTemporaries(body, mark)
+    let rightEnd = builder.addBlock()
+    builder.jump(rightEnd)
     builder.begin(thenEnd)
     body.defers.add(leftEnds.toSlice())
     if result.kind == .Place
     {
         // This arm does not run the instruction that computed the address in the other one.
-        builder.emit({op: .SlotAddress, type: .I64, dst: result.first, a: slot - 1, b: NoValue})
+        builder.repeatSlot(slot - 1, result.first)
     }
 
     giveArm(body, result, convert(body, left, type, thenNode, joinRole(body, type)), thenNode, isTaken)
-    finishTemporaries(body, mark)
-    builder.begin(after)
+    var onLeft = takeTemporaries(body, mark)
+    joinTemporaries(body, ref onRight, ref onLeft, rightEnd, after)
     return own(body, result)
 }
 

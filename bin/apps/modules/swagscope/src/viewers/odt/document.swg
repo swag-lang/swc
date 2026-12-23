@@ -24,8 +24,94 @@ struct Document
 private struct Inline
 {
     name: String
-    run:  Docx.RunFormat
+    look: u32     // The look of the text around the element, in `RunLooks`.
     link: bool
+}
+
+// A run format with the markup that it stands for.
+private struct RunLook
+{
+    run:     Docx.RunFormat
+    opening: String
+    closing: String
+    hidden:  bool
+}
+
+// The formats of the runs of a document. Runs repeat a few of them, so each is derived and written once.
+private struct RunLooks
+{
+    items:   Array!{RunLook}
+    derived: HashTable!{u64, u32}     // The look that a style gives over another one, by both identities.
+}
+
+private const ParagraphTags = ["p", "h1", "h2", "h3", "h4", "h5", "h6"]     // By outline level.
+private const PlainLook     = 0_u32     // The text that no style touches.
+private const RunLooksLimit = 4096_u64
+
+private impl RunLooks
+{
+    mtd reset()
+    {
+        .items.clear()
+        .derived.clear()
+        var plain: Docx.RunFormat
+        plain.size = 24
+        discard .add(plain)
+    }
+
+    mtd add(run: Docx.RunFormat)->u32
+    {
+        // The markup of a mark that no text contains tells what stands before the text and after it.
+        const Mark = "\x01"
+        var look = RunLook{run: run}
+        var markup: String
+        run.appendHtml(ref markup, Mark)
+        let at = Utf8.indexOf(markup, Mark)
+        look.hidden = at == Swag.U64.Max
+        if not look.hidden
+        {
+            look.opening = markup.toString()[until at]
+            look.closing = markup.toString()[at + 1 to]
+        }
+
+        .items.add(#move look)
+        return cast(u32, .items.count - 1)
+    }
+
+    // The look of text in the style `properties` inside text of the look `base`.
+    mtd derive(base: u32, properties: *const Odf.Properties)->u32
+    {
+        let key = Math.make64(base, properties.id)
+        if let known = .derived.tryFind(key)
+        {
+            return known.value
+        }
+
+        var run = .items[base].run
+        properties.applyRun(ref run)
+        let result = .add(run)
+        .derived.add(key, result)
+        return result
+    }
+}
+
+// Whether the text has a character that a run writes in its complex-script format. `RunLook` holds the other format.
+private func mayHoldComplexScript(source: string)->bool
+{
+    // The lead bytes of the blocks that `Docx.isComplexScript` names, and of a few neighbors.
+    for byte in cast([..] const u8, source) where byte >= 0xD6 and (byte <= 0xE0 or byte == 0xEF)
+    {
+        return true
+    }
+
+    return false
+}
+
+// What the opening tag of a paragraph says of its style.
+private struct ParagraphLook
+{
+    css:  String     // Escaped for an attribute.
+    look: u32
 }
 
 private struct Frame
@@ -343,7 +429,7 @@ private struct PausedParagraph
     paragraph: String
     tag:       String
     runText:   String
-    run:       Docx.RunFormat
+    look:      u32
     inlines:   Array!{Inline}
     floats:    String
     start:     u64
@@ -373,6 +459,9 @@ private struct Label
     picture:  String     // The picture of the label in the package, and its size in points.
     across:   f64
     tall:     f64
+    placed:   bool     // The label gives the paragraph its left margin and first line, in twips.
+    left:     s32
+    first:    s32
 }
 
 // One open `text:list` and the item that is open in it.
@@ -398,7 +487,7 @@ private struct Reader
 {
     fileName:     string = ""
     late archive: *const Archive.Zip
-    styles:       Odf.StyleCatalog
+    late styles:  *const Odf.StyleCatalog
     document:     Document
     source:       string = ""     // The content part, which the deleted text is read again from.
     depth:        u64             // The nesting of the elements read so far, and of the open body and skipped element.
@@ -419,7 +508,9 @@ private struct Reader
     paragraph:    String
     tag:          String
     runText:      String
-    run:          Docx.RunFormat
+    look:         u32     // The look of the open run.
+    looks:        RunLooks
+    styled:       HashTable!{u64, ParagraphLook}     // The looks of the paragraphs, by style and place.
     inlines:      Array!{Inline}
     frames:       Array!{Frame}
     cells:        Array!{Repeated}
@@ -461,6 +552,8 @@ private struct Reader
     encodedBytes: u64
     formulaParts: u64
     textPreview:  bool
+    lines:        f64      // About how many lines the projection takes, for the length of an opening.
+    unsettled:    bool     // The projection depends on text that an opening does not read.
 }
 
 // The tint of commented text, which leaves the text of a light page its own color.
@@ -485,7 +578,7 @@ func loadPreview(fileName: string)->Preview fail
         return {}
     }
 
-    let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.text", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
+    let archive = try openText(fileName)
     let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
     let content = try parts.text("content.xml", limit: RichThumbnailXmlLimit)
     var styled  = catch readStyledPreview(content, ref parts) orelse {}
@@ -494,42 +587,51 @@ func loadPreview(fileName: string)->Preview fail
         return #move styled
     }
 
-    var reader: Reader
-    reader.archive     = ref archive
-    reader.source      = content
-    reader.textPreview = true
+    var styles: Odf.StyleCatalog
+    styles.finish()
+    var reader   = Reader{archive: ref archive, source: content, styles: ref styles, textPreview: true}
     var document = try reader.read()
     return {html: #move document.html}
 }
 
+private func openText(fileName: string)->Archive.Zip fail
+{
+    return try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.text", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
+}
+
 private func readStyledPreview(content: string, parts: *const Package.PartReader)->Preview fail
 {
-    var reader: Reader
-    reader.archive     = parts.archive
-    reader.source      = content
-    reader.textPreview = true
-    try reader.styles.read(try parts.text("styles.xml", required: false, limit: RichThumbnailXmlLimit))
-    try reader.styles.read(content)
-    if reader.styles.styles.count > PreviewStyleLimit or Swag.isCancelled()
+    var styles: Odf.StyleCatalog
+    try styles.read(try parts.text("styles.xml", required: false, limit: RichThumbnailXmlLimit))
+    try styles.read(Odf.contentHead(content))
+    if styles.styles.count > PreviewStyleLimit or Swag.isCancelled()
     {
         return {}
     }
 
-    reader.styles.finish()
-    let document = try reader.read()
+    styles.finish()
+    var reader   = Reader{archive: parts.archive, source: content, styles: ref styles, textPreview: true}
+    var document = try reader.read()
     if document.html.isEmpty() or Swag.isCancelled()
     {
         return {}
     }
 
-    var html = reader.paperHtml(document.html)
-    if html.count > RichThumbnailHtmlLimit
+    reader.layOnPaper(ref document.html)
+    if document.html.count > RichThumbnailHtmlLimit
     {
         return {}
     }
 
-    return {html: #move html, layoutWidth: reader.styles.page.pageWidthCssPixels()}
+    return {html: #move document.html, layoutWidth: styles.page.pageWidthCssPixels()}
 }
+
+// How much of the content part an opening reads: enough for most texts, then enough for a text that starts after a very
+// long list of automatic styles or of tracked changes. A part that the first size holds is as fast to read whole.
+private const OpeningSources = [512 * 1024_u64, 4 * 1024 * 1024]
+private const OpeningLines   = 160.0_f64     // About three pages of text, which cover the tallest windows.
+private const LineCharacters = 80.0_f64      // What a line of a page is counted for.
+private const LineExtent     = 14.0_f64      // The points of a picture that count as a line.
 
 impl Document
 {
@@ -566,26 +668,69 @@ impl Document
 
     func load(fileName: string)->Document fail
     {
-        let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.text", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
+        let archive = try openText(fileName)
         let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
         let content = try parts.text("content.xml")
-        var styles: Odf.StyleCatalog
-        try styles.read(try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024))
-        try styles.read(content)
-        styles.finish()
-        let review = try ReviewIndex.parse(content)
-        var reader = Reader{fileName: fileName, archive: ref archive, source: content, styles: styles, review: review}
-        var result = try reader.read()
+        let styles  = try readStyles(try parts.text("styles.xml", required: false, limit: StylesLimit), content)
+        let review  = try ReviewIndex.parse(content)
+        var reader  = Reader{fileName: fileName, archive: ref archive, source: content, styles: ref styles, review: review}
+        var result  = try reader.read()
         if result.changes.count
         {
-            var accepting = Reader{fileName: fileName, archive: ref archive, source: content, styles: #move styles, review: review, showMarkup: false}
+            var accepting = Reader{fileName: fileName, archive: ref archive, source: content, styles: ref styles, review: review, showMarkup: false}
             var accepted  = try accepting.read()
-            result.acceptedHtml = #move accepted.html
+            swap(ref result.acceptedHtml, ref accepted.html)
         }
 
         result.properties = Package.DocumentProperties.read(fileName, ref archive)
         return result
     }
+
+    // Projects the beginning of a long text from the beginning of its content part, for the reader to see while `load`
+    // projects all of it. The text is made of whole blocks in the markup that `load` gives them.
+    //
+    // The document has no text when the content part is short, or when its beginning settles no block.
+    func loadOpening(fileName: string)->Document fail => try loadOpeningWithin(fileName, OpeningSources)
+
+    // Tries each of the `sources` in turn, which are sizes of the beginning to read, until one gives enough text.
+    func loadOpeningWithin(fileName: string, sources: [..] const u64)->Document fail
+    {
+        let archive = try openText(fileName)
+        let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
+        let entry   = parts.tryFindEntry("content.xml")
+        if not entry or entry.uncompressedSize <= sources[0]
+        {
+            return {}
+        }
+
+        let common = try parts.text("styles.xml", required: false, limit: StylesLimit)
+        var result: #returntype
+        for limit in sources
+        {
+            let content = try parts.textStart("content.xml", limit)
+            let styles  = try readStyles(common, content)
+            let review  = try ReviewIndex.parse(content)
+            var reader  = Reader{fileName: fileName, archive: ref archive, source: content, styles: ref styles, review: review}
+            result = try reader.readOpening()
+            if reader.lines >= OpeningLines or limit >= entry.uncompressedSize or Swag.isCancelled()
+            {
+                break
+            }
+        }
+
+        return result
+    }
+}
+
+private const StylesLimit = 8 * 1024 * 1024_u64
+
+private func readStyles(common, content: string)->Odf.StyleCatalog fail
+{
+    var styles: #returntype
+    try styles.read(common)
+    try styles.read(Odf.contentHead(content))
+    styles.finish()
+    return styles
 }
 
 // The height a picture takes at `measure` points of width, from the size its markup records.
@@ -639,9 +784,15 @@ private impl Reader
         .releasePageFrames(ref .document.html)
         .paragraphAt         = .document.html.count
         .document.html       += "<p>"
-        .run                 = {}
-        .run.size            = 24
+        .look                = PlainLook
         .document.simplified = true
+    }
+
+    // The size of the open run, in points.
+    mtd const textSize()->f64
+    {
+        let size = .looks.items[.look].run.size
+        return cast(f64, size ? size : 24) * 0.5
     }
 
     mtd flushRun()
@@ -651,12 +802,25 @@ private impl Reader
             return
         }
 
-        var escaped: String
-        Package.appendHtmlEscaped(ref escaped, .runText)
         .textChars += .runText.count
-        .appendRun(escaped)
+        if .marked() or mayHoldComplexScript(.runText)
+        {
+            var escaped: String
+            Package.appendHtmlEscaped(ref escaped, .runText)
+            .appendRun(escaped)
+        }
+        else if let look = ref .looks.items[.look] where not look.hidden
+        {
+            .paragraph += look.opening
+            Package.appendHtmlEscaped(ref .paragraph, .runText)
+            .paragraph += look.closing
+        }
+
         .runText.clear()
     }
+
+    // Whether review marks change the look of the text.
+    mtd const marked()->bool => not .openComments.isEmpty() or (.showMarkup and not .openChanges.isEmpty())
 
     mtd appendTrusted(source: string)
     {
@@ -669,7 +833,20 @@ private impl Reader
     // deletions struck out in the color of their author, reformatted text is bold and a commented range is tinted.
     mtd appendRun(source: string)
     {
-        var run = .run
+        let look = ref .looks.items[.look]
+        if not .marked() and not mayHoldComplexScript(source)
+        {
+            if not look.hidden
+            {
+                .paragraph += look.opening
+                .paragraph += source
+                .paragraph += look.closing
+            }
+
+            return
+        }
+
+        var run = look.run
         if not .openComments.isEmpty() and (run.highlight.isEmpty() or run.highlight == "none")
         {
             run.highlight = CommentTint
@@ -791,7 +968,7 @@ private impl Reader
         .deletion = {active: true, inline: not .tag.isEmpty(), depth: .depth}
         let opening = .deletion.inline ? .openingTag() : String{}
         let tag     = .tag
-        let run     = .run
+        let look    = .look
         var scan    = Package.Scanner.create(.source[region.start until region.end])
         var token: Package.Token
         while scan.next(ref token)
@@ -809,7 +986,7 @@ private impl Reader
         {
             // A deleted list or table closed the paragraph, whose text goes on below it.
             .tag           = tag
-            .run           = run
+            .look          = look
             .paragraphAt   = .document.html.count
             .document.html += opening
         }
@@ -875,11 +1052,19 @@ private impl Reader
         var aside = .asides.popBack()
         let notes = aside.kind == .Comment ? ref .comments : aside.kind == .Endnote ? ref .endnotes : ref .footnotes
         .document.paragraphs = aside.paragraphs
-        .heldBytes           += html.count
-        aside.html           = #move html
-        aside.index          = notes.count + 1
-        .openChanges         = #move aside.openChanges
-        .openComments        = #move aside.openComments
+        .heldBytes += html.count
+        swap(ref aside.html, ref html)
+        aside.index = notes.count + 1
+        if aside.kind == .Comment and
+           not aside.name.isEmpty() and
+           not .review.ranged.tryFind(aside.name)
+        {
+            // Only the rest of the source tells whether the comment is about a range.
+            .unsettled = true
+        }
+
+        .openChanges  = #move aside.openChanges
+        .openComments = #move aside.openComments
         .appendRun(aside.referenceHtml())
         if aside.kind == .Comment and .review.ranged.tryFind(aside.name) and .openComments.count < 64
         {
@@ -952,7 +1137,9 @@ private impl Reader
     {
         .flowParagraph()
         .document.html += .paragraph.isEmpty() ? "<br>" : .paragraph.toString()
-        .document.html += Format.toString("</%>", .tag)
+        .document.html += "</"
+        .document.html += .tag
+        .document.html += ">"
         if not .floats.isEmpty()
         {
             .document.html.insert(.paragraphAt, .floats.toString())
@@ -960,6 +1147,10 @@ private impl Reader
         }
 
         .document.paragraphs += 1
+        if .paused.isEmpty() and .tables.isEmpty()
+        {
+            .lines += 1 + cast(f64, .textChars) / LineCharacters
+        }
     }
 
     // A frame whose offset from the paragraph is below its top lets the lines above it run the full width, so the
@@ -1025,13 +1216,12 @@ private impl Reader
         return Math.max((width - .indent) / (.lineHeight / LineFactor * GlyphFactor), 1)
     }
 
-    mtd beginMeasure(properties: *const Odf.Properties)
+    mtd beginMeasure(properties: *const Odf.Properties, label: *const Label)
     {
-        let size   = cast(f64, .run.size ? .run.size : 24) * 0.5
-        let format = properties.paragraph
-        .lineHeight = size * LineFactor
-        .indent     = (format.indentMask & 1 ? cast(f64, format.left) / 20 : 0) +
-                      (format.indentMask & 2 ? cast(f64, format.right) / 20 : 0)
+        let format = ref properties.paragraph
+        let left   = label.placed ? label.left : (format.indentMask & 1 ? format.left : 0)
+        .lineHeight  = .textSize() * LineFactor
+        .indent      = cast(f64, left) / 20 + (format.indentMask & 2 ? cast(f64, format.right) / 20 : 0)
         .spaceBefore = format.before > 0 ? cast(f64, format.before) / 20 : 0
         .spaceAfter  = format.after > 0 ? cast(f64, format.after) / 20 : 0
         .textChars   = 0
@@ -1193,19 +1383,18 @@ private impl Reader
     mtd startParagraph(token: *const Package.Token)
     {
         .finishParagraph()
-        var properties = .styles.lookup(token.attribute("style-name") orelse "", .Paragraph)
+        let properties = .styles.lookup(token.attribute("style-name") orelse "", .Paragraph)
         .document.simplified = .document.simplified or properties.limited
-        let label = .placeLabel(token, ref properties)
-        .run      = {}
-        .run.size = 24
-        properties.applyRun(ref .run)
+        let label = .placeLabel(token, properties)
+        let shape = .paragraphLook(properties, ref label)
+        .look = shape.look
         if not .openChanges.isEmpty() and .document.changes[.openChanges.back() - 1].text.count
         {
             // The list shows the paragraphs of a change apart.
             .document.changes[.openChanges.back() - 1].addText(" ")
         }
 
-        .beginMeasure(ref properties)
+        .beginMeasure(properties, ref label)
         .overflowColumn()
         var level = properties.paragraph.heading()
         if token.isElement("h")
@@ -1214,7 +1403,7 @@ private impl Reader
             level = Math.clamp(level, 1, 6)
         }
 
-        .tag = level ? Format.toString("h%", level) : String.from("p")
+        .tag = ParagraphTags[level]
         let flowing = .paused.isEmpty()
         let master  = flowing and
                       properties.masterPage.count and
@@ -1262,26 +1451,11 @@ private impl Reader
 
         .syncColumns()
         .releasePageFrames(ref .document.html)
-        .paragraphAt = .document.html.count
-
-        // A highlight set on the paragraph's text paints behind the text, which every run carries,
-        // and not behind the empty line or the whole block.
-        var block = .run
-        block.highlight.clear()
-        var css = properties.paragraph.css()
-        css += block.css()
-        if .run.bold == .On
-        {
-            css += "font-weight:bold;"
-        }
-
-        if .run.italic == .On
-        {
-            css += "font-style:italic;"
-        }
-
-        .document.html += Format.toString("<% style=\"", .tag)
-        Package.appendHtmlEscaped(ref .document.html, css)
+        .paragraphAt   = .document.html.count
+        .document.html += "<"
+        .document.html += .tag
+        .document.html += " style=\""
+        .document.html += shape.css
         .document.html += "\">"
         .appendLabel(ref label)
         if flowing and not .pendingMarks.isEmpty()
@@ -1291,15 +1465,63 @@ private impl Reader
         }
     }
 
+    // The look of a paragraph of the style `properties` that stands where its label puts it.
+    mtd paragraphLook(properties: *const Odf.Properties, label: *const Label)->*const ParagraphLook
+    {
+        if .looks.items.count > RunLooksLimit and .paused.isEmpty() and .inlines.isEmpty()
+        {
+            .looks.reset()
+            .styled.clear()
+        }
+
+        // A label moves a paragraph by at most 31,680 twips.
+        let place = label.placed ? Math.make32(cast #wrap(u16, label.left), cast #wrap(u16, label.first)) : 0_u32
+        let key   = Math.make64((properties.id << 1) | (label.placed ? 1 : 0), place)
+        if let known = .styled.tryFind(key)
+        {
+            return ref known.value
+        }
+
+        var format = properties.paragraph
+        if label.placed
+        {
+            format.left       = label.left
+            format.first      = label.first
+            format.indentMask |= 5
+        }
+
+        // A highlight set on the paragraph's text paints behind the text, which every run carries,
+        // and not behind the empty line or the whole block.
+        var result: ParagraphLook
+        result.look = .looks.derive(PlainLook, properties)
+        let run   = ref .looks.items[result.look].run
+        var block = deref run
+        block.highlight.clear()
+        var css = format.css()
+        css += block.css()
+        if run.bold == .On
+        {
+            css += "font-weight:bold;"
+        }
+
+        if run.italic == .On
+        {
+            css += "font-style:italic;"
+        }
+
+        Package.appendHtmlEscaped(ref result.css, css)
+        return ref .styled.add(key, #move result).value
+    }
+
     // The label of the paragraph that `token` opens, and the place of its text: the item of a list, or the number of
     // a heading. The first paragraph of an item shows its label, and the others stand at the margin of its text.
-    mtd placeLabel(token: *const Package.Token, properties: *Odf.Properties)->Label
+    mtd placeLabel(token: *const Package.Token, properties: *const Odf.Properties)->Label
     {
-        func apply(properties: *Odf.Properties, spot: Odf.LabelPlace)
+        func place(label: *Label, spot: Odf.LabelPlace)
         {
-            properties.paragraph.left       = cast(s32, Math.round(Math.clamp(spot.left, -1584, 1584) * 20))
-            properties.paragraph.first      = cast(s32, Math.round(Math.clamp(spot.first, -1584, 1584) * 20))
-            properties.paragraph.indentMask |= 5
+            label.placed = true
+            label.left   = cast(s32, Math.round(Math.clamp(spot.left, -1584, 1584) * 20))
+            label.first  = cast(s32, Math.round(Math.clamp(spot.first, -1584, 1584) * 20))
         }
 
         var result: #returntype
@@ -1330,7 +1552,7 @@ private impl Reader
                 spot.first = ownFirst ? first : 0
             }
 
-            apply(properties, spot)
+            place(ref result, spot)
             return result
         }
 
@@ -1359,8 +1581,9 @@ private impl Reader
         }
 
         let spot = level.place(left, first, ownLeft, ownFirst)
-        apply(properties, spot)
-        return {text, .labelRoom(level, spot, text, properties), level.followed, level.run}
+        result = {text, .labelRoom(level, spot, text, properties), level.followed, level.run}
+        place(ref result, spot)
+        return result
     }
 
     // The width that a label takes before its text. The tab after a label that is wider than its own room ends at the
@@ -1406,7 +1629,7 @@ private impl Reader
             .paragraph += Format.toString("<span style=\"display:inline-block;text-indent:0;min-width:%pt;box-sizing:border-box;padding-right:3pt;\">", numbers.format(label.room, 2))
         }
 
-        var run = .run
+        var run = .looks.items[.look].run
         run.overlay(ref label.run)
         let across  = cast(u32, Math.round(Math.clamp(label.across, 0, 144) * 96 / 72))
         let tall    = cast(u32, Math.round(Math.clamp(label.tall, 0, 144) * 96 / 72))
@@ -1635,6 +1858,11 @@ private impl Reader
         .document.html.removeBack(.document.html.count - table.startAt)
         .document.html += html
         try .checkSize()
+        if .tables.isEmpty() and .paused.isEmpty()
+        {
+            .lines += cast(f64, table.rows.count)
+        }
+
         if .tables.isEmpty() and .measuring()
         {
             // The rows give the table its height, and a balanced section takes the whole table as a block.
@@ -2021,27 +2249,29 @@ private impl Reader
     mtd pauseText()
     {
         var paused: PausedParagraph
-        paused.html      = #move .document.html
-        paused.paragraph = #move .paragraph
-        paused.tag       = #move .tag
-        paused.runText   = #move .runText
-        paused.run       = .run
-        paused.inlines   = #move .inlines
-        paused.floats    = #move .floats
-        paused.start     = .paragraphAt
-        paused.below     = #move .lateFloats
-        paused.lateAt    = .lateAt
-        paused.lists     = #move .lists
-        paused.measures  = [.lineHeight, .indent, .spaceBefore, .spaceAfter, cast(f64, .textChars), .frameBelow, .frameBeside]
-        .heldBytes       += paused.html.count + paused.paragraph.count
+        .swapTexts(ref paused)
+        paused.look     = .look
+        paused.inlines  = #move .inlines
+        paused.start    = .paragraphAt
+        paused.lateAt   = .lateAt
+        paused.lists    = #move .lists
+        paused.measures = [.lineHeight, .indent, .spaceBefore, .spaceAfter, cast(f64, .textChars), .frameBelow, .frameBeside]
+        .heldBytes      += paused.html.count + paused.paragraph.count
         .paused.add(#move paused)
-        .document.html.clear()
-        .paragraph.clear()
-        .tag.clear()
-        .runText.clear()
         .inlines.clear()
-        .floats.clear()
         .lists.clear()
+    }
+
+    // Exchanges the open texts with those of `paused`. Moving a `String` over another one would copy its bytes, and the
+    // projection is long.
+    mtd swapTexts(paused: *PausedParagraph)
+    {
+        swap(ref .document.html, ref paused.html)
+        swap(ref .paragraph, ref paused.paragraph)
+        swap(ref .tag, ref paused.tag)
+        swap(ref .runText, ref paused.runText)
+        swap(ref .floats, ref paused.floats)
+        swap(ref .lateFloats, ref paused.below)
     }
 
     // Returns what was projected since `pauseText`, and goes back to the paused paragraph.
@@ -2049,27 +2279,21 @@ private impl Reader
     {
         .finishParagraph()
         var paused = .paused.popBack()
-        var result: #returntype = #move .document.html
-        .heldBytes     -= Math.min(.heldBytes, paused.html.count + paused.paragraph.count)
-        .document.html = #move paused.html
-        .paragraph     = #move paused.paragraph
-        .tag           = #move paused.tag
-        .runText       = #move paused.runText
-        .run           = paused.run
-        .inlines       = #move paused.inlines
-        .floats        = #move paused.floats
-        .paragraphAt   = paused.start
-        .lateFloats    = #move paused.below
-        .lateAt        = paused.lateAt
-        .lists         = #move paused.lists
-        .lineHeight    = paused.measures[0]
-        .indent        = paused.measures[1]
-        .spaceBefore   = paused.measures[2]
-        .spaceAfter    = paused.measures[3]
-        .textChars     = cast(u64, paused.measures[4])
-        .frameBelow    = paused.measures[5]
-        .frameBeside   = paused.measures[6]
-        return result
+        .heldBytes -= Math.min(.heldBytes, paused.html.count + paused.paragraph.count)
+        .swapTexts(ref paused)
+        .look        = paused.look
+        .inlines     = #move paused.inlines
+        .paragraphAt = paused.start
+        .lateAt      = paused.lateAt
+        .lists       = #move paused.lists
+        .lineHeight  = paused.measures[0]
+        .indent      = paused.measures[1]
+        .spaceBefore = paused.measures[2]
+        .spaceAfter  = paused.measures[3]
+        .textChars   = cast(u64, paused.measures[4])
+        .frameBelow  = paused.measures[5]
+        .frameBeside = paused.measures[6]
+        return #move paused.html
     }
 
     mtd openBox()
@@ -2082,7 +2306,7 @@ private impl Reader
     {
         var text  = .resumeText()
         let frame = .frames.backPtr()
-        frame.text    = #move text
+        swap(ref frame.text, ref text)
         frame.boxOpen = false
     }
 
@@ -2246,7 +2470,7 @@ private impl Reader
         var coverUp   = 0.0_f64
         if over
         {
-            let size    = cast(f64, .run.size ? .run.size : 24) * 0.5
+            let size    = .textSize()
             let perLine = Math.max(area / (size * GlyphFactor), 1)
             coverUp = .coverTop(frame, perLine, size * LineFactor)
             if here and .measuring()
@@ -2286,7 +2510,7 @@ private impl Reader
             below = frame.y
             if frame.anchor == "char" and (frame.style.placeUpFrom == "char" or frame.style.placeUpFrom == "line")
             {
-                let size = cast(f64, .run.size ? .run.size : 24) * 0.5
+                let size = .textSize()
                 below += .coverTop(frame, Math.max(area / (size * GlyphFactor), 1), size * LineFactor) - frame.y
             }
         }
@@ -2381,7 +2605,8 @@ private impl Reader
             return
         }
 
-        var frame       = .frames.popBack()
+        var frame = .frames.popBack()
+        .lines += Math.max(frame.extent, 0) / LineExtent
         let floating    = frame.anchor != "as-char"
         let description = frame.description.isEmpty() ? String.from(texts().ui_ImageDescription) : frame.description
         if floating and not frame.text.isEmpty()
@@ -2594,9 +2819,9 @@ private impl Reader
             else if token.isElement("span") or token.isElement("a")
             {
                 .flushRun()
-                var item       = Inline{name: token.name, run: .run}
+                var item       = Inline{name: token.name, look: .look}
                 let properties = .styles.lookup(token.attribute("style-name") orelse "", .Text)
-                properties.applyRun(ref .run)
+                .look = .looks.derive(.look, properties)
                 .document.simplified = .document.simplified or properties.limited
                 if token.isElement("a")
                 {
@@ -2818,7 +3043,7 @@ private impl Reader
                     .paragraph += "</a>"
                 }
 
-                .run = item.run
+                .look = item.look
             }
             else if token.isElement("section") and .section.active and .section.depth == .depth
             {
@@ -2895,11 +3120,75 @@ private impl Reader
         .depth -= 1
     }
 
-    mtd read()->Document fail
+    mtd begin()
     {
+        .looks.reset()
         .document.html = ""
         .layout        = .styles.page
         .masterName    = .styles.first
+    }
+
+    // Projects the first blocks of a source that can stop anywhere between two tokens.
+    //
+    // No later text changes the markup of a finished block, so the result is what the whole projection begins with. A
+    // block that the source does not finish, or that `unsettled` tells about, is left out.
+    mtd readOpening()->Document fail
+    {
+        .begin()
+        var scan          = Package.Scanner.create(.source)
+        var token: Package.Token
+        var settled       = 0_u64
+        var insideColumns = false
+        while .lines < OpeningLines * .layout.columns and scan.next(ref token)
+        {
+            if Swag.isCancelled()
+            {
+                return {}
+            }
+
+            try .readToken(ref token)
+            if .unsettled
+            {
+                break
+            }
+
+            if .tag.isEmpty() and
+               .paused.isEmpty() and
+               .tables.isEmpty() and
+               .frames.isEmpty() and
+               not .section.active
+            {
+                settled       = .document.html.count
+                insideColumns = .columnsOpen
+            }
+        }
+
+        if scan.damaged
+        {
+            fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
+
+        if not .document.paragraphs or not settled
+        {
+            return {}
+        }
+
+        // An open note or text box keeps the text around it in the first paused paragraph.
+        let html = .paused.isEmpty() ? .document.html.toString() : .paused[0].html.toString()
+        var result: #returntype
+        result.html = html[until settled]
+        if insideColumns
+        {
+            result.html += "</div></div>"
+        }
+
+        .setPaper(ref result)
+        return result
+    }
+
+    mtd read()->Document fail
+    {
+        .begin()
         var scan = Package.Scanner.create(.source)
         var token: Package.Token
         while scan.next(ref token)
@@ -2971,17 +3260,23 @@ private impl Reader
             return #move .document
         }
 
-        let page = ref .styles.page
-        .document.readingWidth  = page.pageWidthCssPixels()
-        .document.readingHeight = page.valid and page.height > 0 ?
-                                  cast(f32, Math.clamp(page.height * 4 / 3, 320, 1600)) :
-                                  .document.readingWidth * 1.25
         .document.simplified = .document.simplified or .styles.page.limited
-        .document.html       = .paperHtml(.document.html)
+        .setPaper(ref .document)
         return #move .document
     }
 
-    mtd const paperHtml(source: string)->String
+    // Gives the text of `document` the paper of the first page.
+    mtd const setPaper(document: *Document)
+    {
+        let page = ref .styles.page
+        document.readingWidth  = page.pageWidthCssPixels()
+        document.readingHeight = page.valid and page.height > 0 ?
+                                 cast(f32, Math.clamp(page.height * 4 / 3, 320, 1600)) :
+                                 document.readingWidth * 1.25
+        .layOnPaper(ref document.html)
+    }
+
+    mtd const layOnPaper(body: *String)
     {
         let background   = .styles.pageColor.isEmpty() ? String.from("FFFFFF") : .styles.pageColor
         let insets       = .styles.page.cssInsets()
@@ -2991,8 +3286,7 @@ private impl Reader
         let rgb  = catch StrConv.toU32(Format.toString("0x%", background)) orelse 0xFFFFFF_u32
         let luma = ((rgb >> 16) & 255) * 299 + ((rgb >> 8) & 255) * 587 + (rgb & 255) * 114
         html += Format.toString("background-color:#%;color:#%\">", background, luma < 128000 ? "FFFFFF" : "202024")
-        html += source
-        html += "</body></html>"
-        return html
+        body.insert(0, html.toString())
+        deref body += "</body></html>"
     }
 }

@@ -261,16 +261,20 @@ lives in `app.scope.viewers.003`.
   default grid. The document text keeps its logical reading and selection order.
 - Related: app.scope.docx.001
 
-### app.scope.docx.011 — Present the first page of a large DOCX before projecting the full body
+### app.scope.docx.011 — Present the first page of every large DOCX before projecting the full body
 
-- Evidence: styling and laying out a long body no longer hold the window, but its first screens still
-  wait for the opening worker to validate the entire `word/document.xml` part and project the whole
-  document: about a second for 20,000 paragraphs. Every box of the body then stays resident, about
-  200 MB of laid-out words for that document.
-- Next: index body ranges and section dependencies with bounded package reads, then resolve the
-  first readable page and its referenced assets on the opening worker.
-- Done when: later body content and unrelated images do not delay the first page. Section
-  geometry, navigation, search and print remain revision-consistent, with bounded cancellation.
+- Evidence: a long document opens on its first screens, projected from the beginning of
+  `word/document.xml`, while the whole body is read and laid out. Some long documents still show
+  nothing until then: one with footnotes and no page break after its first screens, because notes
+  are placed on complete sheets; one whose first table is longer than the opening; and one without
+  a styles part whose later content switches the page to the colors of paper. A note referenced
+  several times gets its later return links with the whole document. Every box of the body stays
+  resident, about 200 MB of laid-out words for 20,000 paragraphs.
+- Next: cut a long table between two rows, and end the opening of a document with notes at the last
+  sheet that is certainly complete. Lay the boxes out by window, as the source of a large HTML file is.
+- Done when: later body content does not delay the first page of those documents, and the resident
+  boxes follow the part being read. Section geometry, navigation, search and print stay consistent
+  with the opened revision.
 - Related: app.scope.docx.001, app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.docx.014 — Match the finer layout of Word equations

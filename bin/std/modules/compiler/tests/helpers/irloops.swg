@@ -281,14 +281,16 @@ private impl IrLoopWriter
             .values.add(.convert(input))
         }
 
-        // The arrays start at any offset, and an offset that is not a multiple of a lane is rare.
+        // The arrays start at any offset, and an offset that is not a multiple of a lane is rare. Floats
+        // have none: they would be NaN with different bits, and an operation can return either one.
         let size = laneSize(.type)
         for ref array in .addresses
         {
             array.first = bound ? 0 : 128 + cast(s64, .offset())
             if .dice.chance(5)
             {
-                array.first += .dice.below(4)
+                let rest = .dice.below(4)
+                array.first += kind == .Integers ? rest : 0
             }
         }
 

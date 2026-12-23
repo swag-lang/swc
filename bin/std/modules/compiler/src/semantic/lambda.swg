@@ -678,7 +678,9 @@ private func functionNamed(program: *Program, value: Operand)->u32
 {
     for i in program.functions.count where program.function(cast(u32, i)).target == value.first
     {
-        return program.function(cast(u32, i)).generic == 0 ? cast(u32, i) : NoValue
+        // Those that the compiler writes state no parameter.
+        let info = program.function(cast(u32, i))
+        return info.generic == 0 and info.paramCount == program.types.get(value.type).count ? cast(u32, i) : NoValue
     }
 
     return NoValue

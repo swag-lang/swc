@@ -84,7 +84,7 @@ internal impl OptimizationPlan
         .copies.start(module, ref .calls)
         .kept.start(module)
         .signatures.start(module)
-        .queue.start(module, ref .calls, ref .links)
+        .queue.start(module, ref .calls, ref .links, ref .copies)
     }
 }
 

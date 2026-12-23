@@ -577,8 +577,10 @@ private func lowerBranches(body: *Body, thenNode, elseNode: NodeId, no: u32, fac
         applyFacts(body, condition, false)
     }
 
+    // A condition that is known at compile time proves no more than another one.
+    let isKnown = builder.isDead and elseNode == 0
     lowerStatement(body, elseNode)
-    if builder.isDead
+    if builder.isDead and not (isKnown and not isThenDead)
     {
         restoreFacts(body, ref thenFacts)
     }

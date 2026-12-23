@@ -6,7 +6,8 @@ using Core
 //
 // Functions that reach each other form a cycle, and none of them can come after all the others. There, a
 // function only waits for the ones that it can copy, neither recursive nor kept, and the passes must not
-// read the code of the others. A function waits for the whole of every other cycle that it can reach.
+// read the code of the others. A function waits for the whole of every other cycle that it can reach, also through
+// the first code of a function of its cycle, which it copies.
 struct FunctionQueue
 {
     private
@@ -75,9 +76,9 @@ impl FunctionQueue
 {
     // Prepares the functions of `module`.
     //
-    // `calls` holds its direct calls, and `links` the functions whose address is taken too. Both must stay
-    // as they are until the last function is finished.
-    mtd start(module: *const IrModule, calls, links: *const CallOrder)
+    // `calls` holds its direct calls, `links` the functions whose address is taken too, and `copies` the first code
+    // of functions that call each other. They must stay as they are until the last function is finished.
+    mtd start(module: *const IrModule, calls, links: *const CallOrder, copies: *CycleCopies)
     {
         let count = cast(u32, module.functions.count)
         .links = links
@@ -100,6 +101,16 @@ impl FunctionQueue
             {
                 .waiting.add(callee, function)
                 .pending[function] += 1
+            }
+
+            // The calls of a copy become its own.
+            for copied in calls.callsOf(function) where links.cycleOf[copied] == cycle and copies.copyOf(copied) != null
+            {
+                for callee in links.callsOf(copied) where links.cycleOf[callee] != cycle
+                {
+                    .outside.add(links.cycleOf[callee], function)
+                    .pending[function] += 1
+                }
             }
         }
 

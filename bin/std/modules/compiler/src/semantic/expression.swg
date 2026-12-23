@@ -1153,7 +1153,9 @@ func pointedBy(body: *Body, value: Operand, node: NodeId)->Operand
     let flags  = record.flags & .Const ? OperandFlags.Zero : OperandFlags.Mutable
     if value.kind == .Data
     {
-        return body.loadData(record.element, value.bits)
+        var known = body.loadData(record.element, value.bits)
+        known.path = value.path
+        return known
     }
 
     body.locate(node)

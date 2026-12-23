@@ -387,6 +387,11 @@ func declareNamed(body: *Body, unit: u32, name: NameId, token: TokenId, value: O
     {
         var held = known
         discard body.declareLocalOf(unit, name, token, held)
+        if value.flags & .Checked and program.types.allowsNull(type)
+        {
+            body.checked.add(addPath(body, 0, cast(u32, body.locals.count)))
+        }
+
         return
     }
 

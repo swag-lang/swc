@@ -496,3 +496,31 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
            }"""
     expectOutput(source, "7\n")
 }
+
+// A `let` known at compile time keeps the proof of what it was read from, and what the compiler wrote can be called.
+#test
+{
+    const Source = """
+        struct S { x: s32 = 5 }
+        #main
+        {
+            let info = cast(*const Swag.TypeInfoStruct, #typeof(S))
+            var s: S
+            if info.opInit != null
+            {
+                let init = info.opInit
+                let same = init
+                s.x = 1
+                same(ref s)
+                Swag.print(s.x)
+            }
+
+            s.x = 2
+            let init = unwrap info.opInit
+            init(ref s)
+            Swag.print(s.x)
+        }
+        """
+    expectOutput(Source, "55")
+    expectMessages("struct S { x: s32 }\nfunc f() { let i = cast(*const Swag.TypeInfoStruct, #typeof(S)); let d = i.opInit; var s: S; d(ref s) }", """2:94 sema_err_nullable_call: cannot call a 'maybe func(maybe *void)' value that can still be null; [help] test the function value against null before calling. Use '!' only when null would break an invariant""")
+}

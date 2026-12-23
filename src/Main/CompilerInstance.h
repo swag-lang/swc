@@ -2,6 +2,7 @@
 #include "Backend/Runtime.h"
 #include "Compiler/ModuleApi/ModuleApi.Types.h"
 #include "Compiler/Sema/Helpers/SemaEscapeTypes.h"
+#include "Compiler/Sema/Helpers/SemaSafety.h"
 #include "Compiler/Sema/Symbol/IdentifierManager.h"
 #include "Compiler/SourceFile.h"
 #include "Main/CompilerTagRegistry.h"
@@ -194,6 +195,11 @@ public:
     void markNativeBackendStarted() { nativeBackendStarted_.store(true, std::memory_order_release); }
     bool nativeBackendStarted() const { return nativeBackendStarted_.load(std::memory_order_acquire); }
     bool importedNativeExecuted() const { return importedNativeExecuted_.load(std::memory_order_acquire); }
+    // Whether any code of this module can carry value borrow guards. Only the build configuration
+    // and an attribute turn them on, and the attribute is noted before it reaches a function: code
+    // that can carry one was published by a worker that had seen the note.
+    void noteValueBorrowSafety() { valueBorrowSafetyNoted_.store(true, std::memory_order_relaxed); }
+    bool mayUseValueBorrowSafety() const { return SemaSafety::hasMask(SemaSafety::mask(buildCfg_.safetyGuards), Runtime::SafetyWhat::ValueBorrow) || valueBorrowSafetyNoted_.load(std::memory_order_relaxed); }
     bool hasImportedStaticLinkInputs() const { return !moduleStaticLinkReadTimes_.empty(); }
 
     SymbolModule*       symModule() { return symModule_; }
@@ -648,6 +654,7 @@ private:
     bool                                                             nativeArtifactBuilt_    = false;
     std::atomic_bool                                                 importedNativeExecuted_ = false;
     std::atomic_bool                                                 nativeBackendStarted_   = false;
+    std::atomic_bool                                                 valueBorrowSafetyNoted_ = false;
     WorkspaceBuildLogState                                           workspaceBuildLogState_{};
     std::optional<WorkspaceModuleLogState>                           workspaceModuleLogState_;
     bool                                                             runtimeAllocatorSafety_ = false;

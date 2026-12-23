@@ -1655,7 +1655,7 @@ Result Sema::postNode(AstNode& node)
 
     if (result == Result::Continue)
     {
-        if (const auto* function = frame().currentFunction())
+        if (const auto* function = compiler().mayUseValueBorrowSafety() ? frame().currentFunction() : nullptr)
         {
             const Runtime::SafetyWhat guards      = runtimeSafetyGuards();
             const auto*               expansion   = frame().currentInlinePayload();

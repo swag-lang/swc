@@ -58,6 +58,9 @@ func traits(op: IrOp)->OpTrait => Traits[cast(u8, op)]
 
 func isFloat(type: IrType)->bool => type == .F32 or type == .F64
 
+// Tells whether a value of type `type` lives in a vector register.
+func isInXmm(type: IrType)->bool => type >= .F32
+
 // Returns the base-two logarithm of the size of `type`.
 func sizeLog2(type: IrType)->u8
 {
@@ -66,6 +69,8 @@ func sizeLog2(type: IrType)->u8
     case .I8:        return 0
     case .I16:       return 1
     case .I32, .F32: return 2
+    case .V128:      return 4
+    case .V256:      return 5
     default:         return 3
     }
 }
@@ -118,6 +123,7 @@ enum InstForm: u8
     AndNot        // `And`: `~a & b`
     Count         // `Select`: `b`, plus one when the condition `c` holds
     LowHalf       // `And`: the low 32 bits of `a`
+    Packed        // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
     SwapBytes     // `Load`: the first byte is the highest one
     Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }
@@ -232,6 +238,8 @@ struct Body
     tableEntries: Array!{u32}     // Blocks that the tables lead to
 
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
+    hasVectors:     bool     // Some values are vectors
+    hasWide:        bool     // Some of them have 32 bytes
 
     private
     {
@@ -272,12 +280,16 @@ impl Body
         .packOps.clear()
         .tables.clear()
         .tableEntries.clear()
-        .lastWrite = 0
+        .lastWrite  = 0
+        .hasVectors = false
+        .hasWide    = false
 
         .arguments.add(function.arguments.toSlice())
         .values.resize(function.values.count)
         for i in function.values.count
         {
+            .hasVectors = .hasVectors or function.values[i] >= .V128
+            .hasWide    = .hasWide or function.values[i] == .V256
             with .values[i]
             {
                 .type = function.values[i]
@@ -728,13 +740,25 @@ private impl Body
                 .values[.arguments[inst.b + i]].uses += 1
             }
 
+        case .Packed:
+            let op = vectorOpOf(inst.detail)
+            copy.form            = .Packed
+            copy.b               = isUnary(op) ? NoValue : inst.b
+            copy.c               = readsTarget(op) ? cast(u32, inst.imm) : NoValue
+            copy.imm             = inst.detail
+            .values[copy.a].uses += 1
+            for value in [copy.b, copy.c] where value != NoValue
+            {
+                .values[value].uses += 1
+            }
+
         case .Trap, .Breakpoint:
             copy.dst = NoValue
 
         case .Const:
 
             // A constant holds only the bits of its type.
-            copy.imm = zeroExtend(inst.type, inst.imm)
+            copy.imm = inst.type >= .V128 ? inst.imm : zeroExtend(inst.type, inst.imm)
 
         case .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress:
             copy.type = .I64
@@ -1049,6 +1073,18 @@ private impl Body
             .forward(ref inst.b)
             .forward(ref inst.c)
 
+        case .Packed:
+            .forward(ref inst.a)
+            if inst.b != NoValue
+            {
+                .forward(ref inst.b)
+            }
+
+            if inst.c != NoValue
+            {
+                .forward(ref inst.c)
+            }
+
         default:
             .forward(ref inst.a)
             if traits(inst.op) & .TwoOperands
@@ -1074,6 +1110,9 @@ private impl Body
         case .GlobalAddress:
             inst.op = .SlotAddress
             inst.c  = .addAddress(Address{kind: .Data, disp: cast #bit(s64, inst.imm)})
+
+        case .Packed:
+            .simplifyPacked(inst)
 
         case .Load:
             inst.c = .foldAddress(inst.a, cast #bit(s64, inst.imm))
@@ -1817,7 +1856,7 @@ private impl Body
         inst.imm = 0
 
         var bits: u64
-        if not .constantOf(inst.b, ref bits)
+        if inst.type >= .V128 or not .constantOf(inst.b, ref bits)
         {
             return
         }

@@ -475,7 +475,8 @@ impl Vectorizer
         while index < cast(u32, body.blocks.count)
         {
             let latch       = LoopFlattener.findLatch(body, index)
-            let isCandidate = latch != NoValue or .isCandidate(index)
+            let last        = latch != NoValue ? latch : index
+            let isCandidate = (latch != NoValue or .isCandidate(index)) and not .hasVectorValues(index, last)
             .block  = index
             .latch  = latch != NoValue ? latch : index
             .isFlat = latch != NoValue
@@ -545,6 +546,26 @@ private impl Vectorizer
         mtd const body()->*Body => unwrap .target
         mtd lastInst()->*Inst   => ref .insts[.insts.count - 1]
         mtd lastBlock()->*Block => ref .blocks[.blocks.count - 1]
+    }
+
+    // Tells whether the blocks from `first` to `last` already work on vectors.
+    mtd const hasVectorValues(first, last: u32)->bool
+    {
+        if not .body().hasVectors
+        {
+            return false
+        }
+
+        for i in .body().blocks[first].first until .body().blocks[last].end
+        {
+            let inst = ref .body().insts[i]
+            if inst.op == .Packed or inst.type >= .V128
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Returns whether `block` is a loop of one block.

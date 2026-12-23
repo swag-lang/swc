@@ -21,7 +21,7 @@ private const AddOpcodes:   [4] u8 = [0xFC, 0xFD, 0xFE, 0xD4]
 private const SplatOpcodes: [4] u8 = [0x78, 0x79, 0x58, 0x59]
 
 // Returns the form of an operation on lanes of type `type`.
-private func formOf(op: IrVector, type: IrType)->PackedForm
+func formOf(op: IrVector, type: IrType)->PackedForm
 {
     let size    = sizeLog2(type)
     let isFloat = isFloat(type)
@@ -90,11 +90,13 @@ private func formOf(op: IrVector, type: IrType)->PackedForm
     case .Sha256Schedule2:  return form(0xCD, .Op0F38)
     case .Sha1Rounds:       return form(0xCC, .Op0F3A)
     case .CpuId, .ReadXcr0: return {}
+
+    case .Extract, .Insert, .Constant: return {}
     }
 }
 
 // Returns the byte that follows the instruction, and whether there is one.
-private func trailOf(op: IrVector, type: IrType, selector: u8)->{ has: bool, byte: u8 }
+func trailOf(op: IrVector, type: IrType, selector: u8)->{ has: bool, byte: u8 }
 {
     switch op
     {

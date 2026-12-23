@@ -1049,9 +1049,9 @@ private impl Emitter
         if .body.values[value].remat
         {
             let inst = .body.definition(value)
-            if isFloat(inst.type) and inst.op == .Const
+            if isInXmm(inst.type) and inst.op == .Const
             {
-                return memOperand(.poolMem(inst.imm))
+                return memOperand(.poolOf(inst.type, inst.imm))
             }
 
             .recompute(scratch, value)
@@ -1078,9 +1078,20 @@ private impl Emitter
 
     mtd loadConst(dst: Reg, type: IrType, bits: u64)
     {
-        if not isFloat(type)
+        if not isInXmm(type)
         {
             .asm.movImm(dst, bits, true)
+        }
+        else if type >= .V128
+        {
+            if bits
+            {
+                .moveVector(type, dst, memOperand(.poolOf(type, bits)))
+            }
+            else
+            {
+                .clearVector(dst)
+            }
         }
         else if bits
         {
@@ -1116,6 +1127,12 @@ private impl Emitter
         return Mem{fix: .Pool, disp: cast(s32, (.pool.count - 1) * 8)}
     }
 
+    // Returns the place of a constant for a vector register.
+    mtd poolOf(type: IrType, bits: u64)->Mem
+    {
+        return type >= .V128 ? .poolVector([bits, bits, bits, bits]) : .poolMem(bits)
+    }
+
     // Returns the place of 32 bytes that go together.
     mtd poolVector(parts: [4] u64)->Mem
     {
@@ -1140,7 +1157,11 @@ private impl Emitter
     // Moves an operand to a register, over the width of `type`.
     mtd loadOperand(dst: Reg, operand: Operand, type: IrType)
     {
-        if isXmm(dst)
+        if type >= .V128
+        {
+            .moveVector(type, dst, operand)
+        }
+        else if isXmm(dst)
         {
             .asm.movFloat(type == .F64, dst, operand)
         }
@@ -1179,6 +1200,10 @@ private impl Emitter
         if place < 32
         {
             .moveReg2(cast(u8, place), src, .typeOf(value))
+        }
+        else if .typeOf(value) >= .V128
+        {
+            .storeVector(.typeOf(value), .homeOf(place), src)
         }
         else if isXmm(src)
         {
@@ -1360,7 +1385,7 @@ private impl Emitter
             let reg = .regOf(inst.dst)
             if reg != NoReg
             {
-                if isFloat(inst.type)
+                if isInXmm(inst.type)
                 {
                     .loadConst(reg, inst.type, inst.imm)
                 }
@@ -1540,6 +1565,9 @@ private impl Emitter
         case .Vector:
             .emitPacked(inst)
 
+        case .Packed:
+            .emitPackedValue(inst)
+
         case .Prefetch:
             .asm.rm(0, 0x118, 0, 1, Mem{base: .registerOf(inst.a, R11)})
 
@@ -1566,6 +1594,11 @@ private impl Emitter
             .emitAtomic(inst)
 
         case .Call, .CallHost, .CallIndirect:
+            if .body.hasWide
+            {
+                .asm.clearHighVectors()
+            }
+
             .emitCall(inst)
 
         case .Jump:
@@ -1582,6 +1615,11 @@ private impl Emitter
             .emitBranch(inst, at)
 
         case .Return:
+            if .body.hasWide
+            {
+                .asm.clearHighVectors()
+            }
+
             if inst.a != NoValue
             {
                 .load(isFloat(.typeOf(inst.a)) ? Xmm0 : Rax, inst.a)
@@ -1715,7 +1753,7 @@ private impl Emitter
             return
         }
 
-        let target = isFloat(.typeOf(dst)) ? .floatTarget(dst) : .intTarget(dst)
+        let target = isInXmm(.typeOf(dst)) ? .floatTarget(dst) : .intTarget(dst)
         .load(target, src)
         .storePlace(dst, target)
     }
@@ -2899,6 +2937,7 @@ private impl Emitter
         {
         case .Nop:                                                    return (inst.flags & .Vector) ? 160 : 0
         case .Select:                                                 return 12
+        case .Packed:                                                 return 8
         case .Branch:                                                 return 7
         case .Return:                                                 return 12
         case .Store:                                                  return (inst.flags & .ImmB) ? 7 : 4
@@ -3107,7 +3146,13 @@ private impl Emitter
     mtd emitLoad(inst: *const Inst)
     {
         let mem = .addressOf(inst.c, isLast: true)
-        if isFloat(inst.type)
+        if inst.type >= .V128
+        {
+            let target = .floatTarget(inst.dst)
+            .moveVector(inst.type, target, memOperand(mem))
+            .storePlace(inst.dst, target)
+        }
+        else if isFloat(inst.type)
         {
             let target = .floatTarget(inst.dst)
             .asm.movFloat(inst.type == .F64, target, memOperand(mem))
@@ -3135,7 +3180,7 @@ private impl Emitter
             return
         }
 
-        let float   = isFloat(inst.type)
+        let float   = isInXmm(inst.type)
         let scratch = float ? .abi.floatScratch : R10
         var value   = .body.values[inst.b].remat ? NoReg : .regOf(inst.b)
         if value == NoReg
@@ -3144,7 +3189,11 @@ private impl Emitter
             .load(value, inst.b)
         }
 
-        if float
+        if inst.type >= .V128
+        {
+            .storeVector(inst.type, mem, value)
+        }
+        else if float
         {
             .asm.storeFloat(inst.type == .F64, mem, value)
         }

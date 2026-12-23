@@ -214,6 +214,11 @@ private impl IfConverter
 
                 if .definitions[inst.dst] > 1
                 {
+                    if isVector(function.values[inst.dst])
+                    {
+                        return .None
+                    }
+
                     results  += 1
                     hasFloat = hasFloat or isFloat(function.values[inst.dst])
                 }

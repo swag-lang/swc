@@ -643,9 +643,13 @@ private impl ValueNumbering
             return .numberOfConstant(inst.type, inst.imm)
 
         case .SlotAddress, .FuncAddress, .HostAddress, .GlobalAddress:
-            let index = inst.op == .GlobalAddress ? 0_u32 : inst.a
+            let index = inst.op == .GlobalAddress ? inst.detail : inst.a
             let imm   = inst.op == .SlotAddress or inst.op == .GlobalAddress ? inst.imm : 0
             return .numberOfExpression(inst.op, .I64, .I64, index, 0, imm)
+
+        case .Packed:
+            let third = .numberOf(cast(u32, inst.imm))
+            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), third | cast(u64, inst.detail) << 32)
 
         case .Select, .MulAddF:
             return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), .numberOf(cast(u32, inst.imm)))
@@ -737,7 +741,17 @@ private impl ValueNumbering
     {
         .simplifyAddress(inst)
         let address = .splitAddress(inst.a, inst.imm)
-        let number  = .numberInMemory(inst.type, address.base, address.offset)
+        let base    = ref .facts[address.base]
+        if isVector(inst.type) and base.op == .GlobalAddress and base.a == 1 and inst.imm == 0
+        {
+            // What a constant holds does not depend on the memory.
+            var constant = constantVector(ref .module!.data, inst.a, address.offset, inst.type)
+            constant.dst = inst.dst
+            .visitComputation(ref constant)
+            return
+        }
+
+        let number = .numberInMemory(inst.type, address.base, address.offset)
         let known   = .contentOf(number)
         if .canMaterialize(known)
         {

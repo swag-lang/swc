@@ -40,6 +40,7 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full)
 internal struct Optimizer
 {
     calls:      CallOrder
+    lifter:     VectorLifter
     parameters: ParameterPropagator
     evaluator:  CallEvaluator
     inliner:    Inliner
@@ -96,6 +97,8 @@ internal impl Optimizer
             discard .evaluator.run(module, function)
             discard .inliner.run(module, index, ref .calls)
         }
+
+        discard .lifter.run(module, function)
 
         discard .cfg.run(function)
         discard .slots.run(function)

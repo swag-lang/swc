@@ -254,6 +254,14 @@ impl FunctionBuilder
         return result
     }
 
+    // Returns the address of byte `offset` of the module data, where nothing ever changes.
+    mtd constantAddress(offset: u64)->IrValue
+    {
+        let result = .newValue(.I64)
+        .emit({op: .GlobalAddress, type: .I64, dst: result, a: NoValue, b: NoValue, imm: offset, detail: 1})
+        return result
+    }
+
     // Compares two values of type `type`.
     mtd compare(op: IrOp, type: IrType, a, b: IrValue)->IrValue
     {

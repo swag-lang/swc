@@ -1539,6 +1539,8 @@ func irWidth(type: IrType)->u32
     case .I16:       return 16
     case .I32, .F32: return 32
     case .I64, .F64: return 64
+    case .V128:      return 128
+    case .V256:      return 256
     }
 }
 

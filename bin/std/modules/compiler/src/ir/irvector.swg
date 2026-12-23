@@ -73,6 +73,9 @@ enum IrVector: u8
     Sha256Rounds     // t = two rounds on state t and a, with words b
     CpuId            // The four 32-bit registers of `cpuid`, for the leaf and the subleaf in the first two lanes of t
     ReadXcr0         // The 32-bit integer at t is the state that the system saves
+    Extract          // Only on values: lane `selector` of a
+    Insert           // Only on values: a with b as lane `selector`
+    Constant         // Only on values: the vector at address a, in data that never changes
 }
 
 // Returns what [[Compiler.IrInst.detail]] holds for an operation of [[Compiler.IrOp.Vector]].
@@ -81,6 +84,50 @@ enum IrVector: u8
 func vectorDetail(op: IrVector, isWide: bool, selector: u8 = 0)->u32
 {
     return cast(u32, cast(u8, op)) | cast(u32, selector) << 8 | (isWide ? 0x1_0000_u32 : 0)
+}
+
+// Returns what [[Compiler.IrInst.detail]] holds for an operation of [[Compiler.IrOp.Packed]] on lanes of type
+// `lane`, or on halves of 32 bytes for `Extract` and `Insert`.
+//
+// The operands are the vectors themselves, and `imm` is the one that the operation also changes. Some
+// differ: `Splat` takes the lane, a shift the 64-bit number, `Insert` the lane it writes and `Constant`
+// an address. An operand that the operation does not read is the same as `a`.
+func packedDetail(op: IrVector, lane: IrType, isWide: bool, selector: u8 = 0)->u32
+{
+    return vectorDetail(op, isWide, selector) | cast(u32, cast(u8, lane)) << 20
+}
+
+// Returns the type of the lanes that `detail` tells for a `Packed`.
+#[Swag.Inline]
+func packedLane(detail: u32)->IrType
+{
+    let code = cast(u8, detail >> 20 & 0xF)
+    return deref cast(*const IrType, ref code)
+}
+
+// Returns the type of the vectors that `detail` tells.
+#[Swag.Inline]
+func packedType(detail: u32)->IrType => isWideVector(detail) ? .V256 : .V128
+
+// Returns the type of what the `Packed` operation of `detail` gives.
+func packedResult(detail: u32)->IrType
+{
+    let op = vectorOpOf(detail)
+    return op == .SignMask ? .I32 : op == .Extract ? packedLane(detail) : packedType(detail)
+}
+
+// Returns the type of the first operand of the `Packed` operation of `detail`.
+func packedFirst(detail: u32)->IrType
+{
+    let op = vectorOpOf(detail)
+    return op == .Splat ? packedLane(detail) : op == .Constant ? .I64 : packedType(detail)
+}
+
+// Returns the type of the second operand of the `Packed` operation of `detail`, when it reads one.
+func packedSecond(detail: u32)->IrType
+{
+    let op = vectorOpOf(detail)
+    return op >= .Shl and op <= .ShrS ? .I64 : op == .Insert ? packedLane(detail) : packedType(detail)
 }
 
 #[Swag.Inline]
@@ -115,6 +162,7 @@ func acceptsLanes(op: IrVector, type: IrType)->bool
     case .ShrS, .PackU, .PackS:                                 return type == .I16 or type == .I32
     case .SignMask:                                             return type == .I8 or type == .I32 or type == .I64
     case .TruncToInt:                                           return type == .I32
+    case .Extract, .Insert, .Constant:                          return false
     default:                                                    return isInt
     }
 }
@@ -126,4 +174,4 @@ func readsTarget(op: IrVector)->bool
 }
 
 // Tells whether the operand `b` of an operation is not read.
-func isUnary(op: IrVector)->bool => op >= .Splat and op <= .SignMask or op == .AesInverseMix or op >= .CpuId
+func isUnary(op: IrVector)->bool => op >= .Splat and op <= .SignMask or op == .AesInverseMix or op >= .CpuId and op != .Insert

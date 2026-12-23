@@ -52,6 +52,7 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
         case .AtomicStore:                                                     traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
         case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange:   traits = Binary | IrTraits.LoadsMemory | IrTraits.Effect
         case .AtomicCompare:                                                   traits = Binary | IrTraits.ReadsImm | IrTraits.LoadsMemory | IrTraits.Effect
+        case .Packed:                                                          traits = Binary | IrTraits.ReadsImm
         case .Vector:                                                          traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.ReadsImm | IrTraits.Effect
         case .Call, .CallHost:                                                 traits = IrTraits.Writes | IrTraits.ReadsList | IrTraits.Effect
         case .CallIndirect:                                                    traits = Unary | IrTraits.ReadsList | IrTraits.Effect
@@ -68,13 +69,15 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
 
 private const Traits: [#typeof(IrOp).values.count] IrTraits = #run buildTraits()
 
-private const TypeSizes: [7] u8  = [0, 1, 2, 4, 8, 4, 8]
-private const TypeMasks: [7] u64 = [0,
+private const TypeSizes: [9] u8  = [0, 1, 2, 4, 8, 4, 8, 16, 32]
+private const TypeMasks: [9] u64 = [0,
                                     0xFF,
                                     0xFFFF,
                                     0xFFFF_FFFF,
                                     0xFFFF_FFFF_FFFF_FFFF,
                                     0xFFFF_FFFF,
+                                    0xFFFF_FFFF_FFFF_FFFF,
+                                    0xFFFF_FFFF_FFFF_FFFF,
                                     0xFFFF_FFFF_FFFF_FFFF]
 
 #[Swag.Inline]
@@ -100,7 +103,8 @@ private const TypeMasks: [7] u64 = [0,
     func maskOf(type: IrType)->u64 => TypeMasks[cast(u8, type)]
 
     func isInteger(type: IrType)->bool => type >= .I8 and type <= .I64
-    func isFloat(type: IrType)->bool   => type >= .F32
+    func isFloat(type: IrType)->bool   => type == .F32 or type == .F64
+    func isVector(type: IrType)->bool  => type >= .V128
 }
 
 // Reads `bits`, the value of an integer of type `type`, as a signed number.

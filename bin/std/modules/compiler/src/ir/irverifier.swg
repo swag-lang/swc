@@ -331,6 +331,43 @@ private impl IrVerifier
                .fails("operation % does not work on lanes of type %", unwrap #typeof(IrVector).values[code].name, nameOf(inst.type))
     }
 
+    // Checks a `Packed`, whose operands are vectors but for the few that take a scalar.
+    mtd requirePacked(inst: *const IrInst)->bool
+    {
+        let detail = inst.detail
+        if (detail & 0xFF) >= #typeof(IrVector).values.count or (detail >> 20 & 0xF) >= #typeof(IrType).values.count
+        {
+            return .fails("vector operation % does not exist", detail)
+        }
+
+        let op   = vectorOpOf(detail)
+        let lane = packedLane(detail)
+        let type = packedType(detail)
+        let last = cast(u32, inst.imm)
+        if inst.type != packedResult(detail)
+        {
+            return .fails("gives %, not %", nameOf(packedResult(detail)), nameOf(inst.type))
+        }
+
+        if op == .Extract or op == .Insert
+        {
+            let size = sizeOf(lane)
+            if size == 0 or size >= sizeOf(type) or selectorOf(detail) >= sizeOf(type) / size
+            {
+                return .fails("vectors do not have lane % of type %", selectorOf(detail), nameOf(lane))
+            }
+        }
+        else if op == .CpuId or op == .ReadXcr0 or (op != .Constant and not acceptsLanes(op, lane))
+        {
+            return .fails("operation % does not work on lanes of type %", unwrap #typeof(IrVector).values[detail & 0xFF].name, nameOf(lane))
+        }
+
+        return .require("dst", inst.dst, inst.type) and
+               .require("a", inst.a, packedFirst(detail)) and
+               (isUnary(op) ? inst.b == inst.a or .fails("operand b is not a") : .require("b", inst.b, packedSecond(detail))) and
+               (not readsTarget(op) ? last == inst.a or .fails("operand imm is not a") : .require("imm", last, type))
+    }
+
     mtd requireInteger(type: IrType)->bool => isInteger(type) or .fails("works on integers, not on %", nameOf(type))
     mtd requireFloat(type: IrType)->bool   => isFloat(type) or .fails("works on floats, not on %", nameOf(type))
 
@@ -417,6 +454,9 @@ private impl IrVerifier
                    .require("b", inst.b, .I64) and
                    .require("imm", cast(u32, inst.imm), .I64) and
                    .requireVector(inst)
+
+        case .Packed:
+            return .requirePacked(inst)
 
         case .MemEqual:
             return .require("dst", inst.dst, .I8) and

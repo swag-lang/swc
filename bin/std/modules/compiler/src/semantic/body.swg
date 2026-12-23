@@ -442,7 +442,8 @@ impl Body
                    : value
         }
 
-        return Operand.place(value.type, .builder.compute(.GlobalAddress, .I64, imm: value.bits))
+        let isFixed = isVector(.program, value.type)
+        return Operand.place(value.type, isFixed ? .builder.constantAddress(value.bits) : .builder.compute(.GlobalAddress, .I64, imm: value.bits))
     }
 
     // Returns the address of a value in memory.

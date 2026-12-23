@@ -35,6 +35,7 @@ struct Decoder
     private
     {
         function:    maybe *const IrFunction
+        spilled:     IrFunction     // The function, when its vector values had to go in memory
         values:      Array!{ValueInfo}
         slotOffsets: Array!{u32}
         blockStarts: Array!{u32}
@@ -83,8 +84,13 @@ impl Decoder
     // Adds function `index` to the decoded code. Returns false when its frame is too large.
     mtd decodeFunction(index: u32)->bool
     {
-        let function = ref .module.functions[index]
+        var function = ref .module.functions[index]
         let first    = cast(u32, .code.count)
+        if hasVectorValues(function)
+        {
+            spillVectorValues(function, ref .spilled)
+            function = ref .spilled
+        }
 
         .function = function
         .scratch  = cast(u32, function.values.count)
@@ -629,6 +635,9 @@ private impl Decoder
         case .MemCopy:
             .emit(.MemCopy, 0, inst.a, inst.b)
             .emitConstant(0, inst.imm)
+
+        case .Packed:
+            unreachable
 
         case .Vector:
             .emit(.Vector, 0, inst.a, inst.b, cast(u8, type))

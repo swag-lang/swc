@@ -297,7 +297,7 @@ impl Allocator
 
     private mtd const freeRegister(body: *const Body, abi: *const Abi, use: LoopUse, span, forbidden: u32)->Reg
     {
-        let order: [..] const Reg = isFloat(body.values[use.value].type) ? abi.floatOrder : abi.intOrder
+        let order: [..] const Reg = isInXmm(body.values[use.value].type) ? abi.floatOrder : abi.intOrder
         for reg in order where not (forbidden & (1_u32 << reg))
         {
             // A single read is not worth saving a register.

@@ -3,6 +3,9 @@
 using Core
 
 // Names the machine types an IR value can have. A pointer is an `I64` and a `bool` an `I8`.
+//
+// A vector is only what the optimizer makes of the operations on vectors in memory: no parameter, result
+// nor argument of a call is one.
 enum IrType: u8
 {
     Void     // No value
@@ -12,6 +15,8 @@ enum IrType: u8
     I64      // 64-bit integer or address
     F32      // 32-bit float
     F64      // 64-bit float
+    V128     // 16 bytes, whose lanes each operation chooses; a `Const` repeats its 64 bits
+    V256     // 32 bytes, in the same way
 }
 
 // Names every IR operation.
@@ -71,7 +76,7 @@ enum IrOp: u8
     Load               // d: T = memory at a + imm (signed offset)
     Store              // memory at a + imm = b, of type T
     SlotAddress        // d = address of stack slot a, plus imm
-    GlobalAddress      // d = address of byte imm of the module data
+    GlobalAddress      // d = address of byte imm of the module data; `detail` is one when they never change, which can be left out
     FuncAddress        // d = address of function a of the module
     HostAddress        // d = address of host function a of the module
     MemCopy            // copies imm bytes from b to a; the ranges do not overlap
@@ -86,6 +91,7 @@ enum IrOp: u8
     AtomicExchange     // d: T = integer at a, which becomes b
     AtomicCompare      // d: T = integer at a, which becomes b when it was value `imm`
     Vector             // the operation of `detail` on vectors of `T` in memory: writes a from b and value `imm`; see [[Compiler.IrVector]]
+    Packed             // d: T = the operation of `detail` on vector values a, b and value `imm`; see [[Compiler.packedDetail]]
     Call               // d = function a of the module (args at b, imm of them)
     CallHost           // d = host function a of the module (args at b, imm of them), C convention
     CallIndirect       // d = the function whose address is value a (args at b, imm of them), C convention
@@ -127,7 +133,7 @@ struct IrInst
     public b:        u32        // Second operand
     public position: u32        // Byte offset in the source it comes from
     public imm:      u64        // Constant operand
-    public detail:   u32        // What a `Vector` does, from [[Compiler.vectorDetail]]
+    public detail:   u32        // What a `Vector` or a `Packed` does, from [[Compiler.vectorDetail]] or [[Compiler.packedDetail]]
 }
 
 // Holds a run of instructions entered at its first one and left by its last one.

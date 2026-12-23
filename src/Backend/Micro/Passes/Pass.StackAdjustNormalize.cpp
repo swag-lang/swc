@@ -22,11 +22,10 @@
 //                                      list of inline sub/add SP sites, and
 //                                      maximum depth reached, and the depth
 //                                      at every call. A call below the frame
-//                                      depth prevents normalization when its
-//                                      stack arguments would move; one whose
-//                                      reservation is only shadow space and
-//                                      alignment padding may sit lower, by a
-//                                      multiple of the stack alignment.
+//                                      depth may sit lower, by a multiple of
+//                                      the stack alignment, when its outgoing
+//                                      area can follow the stack pointer; any
+//                                      other one prevents normalization.
 //
 //   validateOffsetRebase             : dry-run rewrite; checks that no
 //                                      [sp + off] reference would overflow
@@ -37,6 +36,8 @@
 //                                      offset to the new SP origin and
 //                                      replace `mov reg, sp` copies with
 //                                      a single rebased address definition.
+//                                      Offsets inside the outgoing area of a
+//                                      moved call already name the new origin.
 //
 //   final fix-up                     : drop the original sub/add SP sites
 //                                      and emit one sub at function entry
@@ -116,7 +117,7 @@ namespace
         return true;
     }
 
-    bool rebaseInstructionStackOffsets(const MicroInstr& inst, MicroInstrOperand* ops, MicroReg stackPointer, uint64_t delta, bool apply)
+    bool rebaseInstructionStackOffsets(const MicroInstr& inst, MicroInstrOperand* ops, MicroReg stackPointer, uint64_t delta, uint64_t callFrameSize, bool apply)
     {
         if (!ops || !delta)
             return true;
@@ -126,6 +127,8 @@ namespace
         {
             if (info.memBaseOperandIndex < inst.numOperands && info.memOffsetOperandIndex < inst.numOperands && ops[info.memBaseOperandIndex].reg == stackPointer)
             {
+                if (ops[info.memOffsetOperandIndex].valueU64 < callFrameSize)
+                    return true;
                 if (!tryAddOffset(ops[info.memOffsetOperandIndex].valueU64, delta, apply))
                     return false;
             }
@@ -180,20 +183,45 @@ namespace
         return op == MicroInstrOpcode::CallLocal || op == MicroInstrOpcode::CallExtern || op == MicroInstrOpcode::CallIndirect;
     }
 
-    // Whether an instruction between a call's reservation and the call keeps that
-    // reservation free of arguments. Stack arguments and register home slots are
-    // written through the stack pointer, or a copy of it, after the subtract; a
-    // label or a jump would let another path reach the call.
-    bool keepsPaddingOnlyFrame(const MicroPassContext& context, const MicroInstr& inst, MicroReg stackPointer)
+    // What an instruction between a call's reservation and its release does with the reserved area.
+    enum class CallFrameUse : uint8_t
+    {
+        None,    // Leaves the stack pointer alone.
+        Offset,  // Reaches the stack through a plain displacement, which can be placed on either side.
+        Unknown, // Copies the stack pointer, indexes from it, or lets another path in.
+    };
+
+    CallFrameUse callFrameUse(const MicroPassContext& context, const MicroInstr& inst, MicroReg stackPointer)
     {
         if (inst.op == MicroInstrOpcode::Label || inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop)
-            return false;
-        if (MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::TerminatorInstruction))
-            return false;
+            return CallFrameUse::Unknown;
+
+        const MicroInstrDef& info = MicroInstr::info(inst.op);
+        if (info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            return CallFrameUse::Unknown;
 
         const MicroInstrUseDef useDef = inst.collectUseDef(*context.operands, context.encoder);
-        return !std::ranges::contains(useDef.uses, stackPointer) && !std::ranges::contains(useDef.defs, stackPointer);
+        if (std::ranges::contains(useDef.defs, stackPointer))
+            return CallFrameUse::Unknown;
+        if (!std::ranges::contains(useDef.uses, stackPointer))
+            return CallFrameUse::None;
+
+        const MicroInstrOperand* ops = inst.ops(*context.operands);
+        if (!info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) || std::ranges::count(useDef.uses, stackPointer) != 1)
+            return CallFrameUse::Unknown;
+        return ops[info.memBaseOperandIndex].reg == stackPointer ? CallFrameUse::Offset : CallFrameUse::Unknown;
     }
+
+    // The reservation of one call, followed from its subtract along straight-line code.
+    struct OpenCallFrame
+    {
+        uint64_t amount     = 0;
+        size_t   firstIndex = 0; // First instruction depth recorded after the subtract.
+        size_t   callIndex  = 0; // Index of its call in the recorded call depths.
+        bool     open       = false;
+        bool     hasCall    = false;
+        bool     hasAccess  = false;
+    };
 
     bool analyzeFunctionStackAdjustments(const MicroPassContext& context, const CallConv& conv, AnalyzeResult& outResult)
     {
@@ -208,9 +236,8 @@ namespace
 
         FlatKeyMap<uint64_t> labelDepthById;
 
-        uint64_t depth = 0;
-        // True from a stack subtract until something could place data in the area it reserved.
-        bool paddingOnlyFrame = false;
+        uint64_t      depth = 0;
+        OpenCallFrame callFrame;
         for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
         {
             const MicroInstrOpcode   op       = it->op;
@@ -231,17 +258,36 @@ namespace
             const bool      isStackAdjust = tryParseStackAdjust(*it, ops, conv.stackPointer, adjustInfo);
             if (MicroInstr::info(it->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
             {
-                outResult.callDepths.push_back({.depth = depth, .paddingOnlyFrame = paddingOnlyFrame && canMoveCallFrame(it->op)});
-                paddingOnlyFrame = false;
+                // An area nobody wrote holds only shadow space and padding, so its call moves
+                // whatever follows. One with arguments waits for the release that closes it.
+                callFrame.open = callFrame.open && !callFrame.hasCall && canMoveCallFrame(it->op);
+                outResult.callDepths.push_back({.depth = depth, .movable = callFrame.open && !callFrame.hasAccess});
+                callFrame.hasCall   = true;
+                callFrame.callIndex = outResult.callDepths.size() - 1;
             }
-            else if (!isStackAdjust && paddingOnlyFrame)
+            else if (!isStackAdjust && callFrame.open)
             {
-                paddingOnlyFrame = keepsPaddingOnlyFrame(context, *it, conv.stackPointer);
+                const CallFrameUse use = callFrameUse(context, *it, conv.stackPointer);
+                callFrame.open         = use != CallFrameUse::Unknown;
+                callFrame.hasAccess    = callFrame.hasAccess || use == CallFrameUse::Offset;
             }
 
             if (isStackAdjust)
             {
-                paddingOnlyFrame = adjustInfo.op == MicroOp::Subtract;
+                if (adjustInfo.op == MicroOp::Subtract)
+                {
+                    callFrame = {.amount = adjustInfo.amount, .firstIndex = outResult.instructionDepths.size(), .open = true};
+                }
+                else
+                {
+                    if (callFrame.open && callFrame.hasCall && adjustInfo.amount == callFrame.amount)
+                    {
+                        outResult.callDepths[callFrame.callIndex].movable = true;
+                        for (InstructionDepth& entry : std::span(outResult.instructionDepths).subspan(callFrame.firstIndex))
+                            entry.callFrameSize = callFrame.amount;
+                    }
+                    callFrame.open = false;
+                }
 
                 if (outResult.stackAdjustRefs.empty())
                     outResult.stackAdjustRefs.reserve(context.instructions->count() / 4 + 1);
@@ -288,7 +334,7 @@ namespace
 
             const MicroInstr&  inst = *context.instructions->ptr(entry.instRef);
             MicroInstrOperand* ops  = inst.ops(*context.operands);
-            if (!rebaseInstructionStackOffsets(inst, ops, conv.stackPointer, delta, false))
+            if (!rebaseInstructionStackOffsets(inst, ops, conv.stackPointer, delta, entry.callFrameSize, false))
                 return false;
 
             MicroReg copiedStackReg = MicroReg::invalid();
@@ -317,7 +363,7 @@ namespace
 
             const MicroInstr&  inst = *context.instructions->ptr(entry.instRef);
             MicroInstrOperand* ops  = inst.ops(*context.operands);
-            SWC_ASSERT(rebaseInstructionStackOffsets(inst, ops, conv.stackPointer, delta, true));
+            SWC_ASSERT(rebaseInstructionStackOffsets(inst, ops, conv.stackPointer, delta, entry.callFrameSize, true));
 
             MicroReg   copiedStackReg = MicroReg::invalid();
             const bool parseOk        = parseStackPointerCopyForRebase(inst, ops, conv.stackPointer, copiedStackReg);
@@ -358,17 +404,16 @@ Result MicroStackAdjustNormalizePass::run(MicroPassContext& context)
     if (!analysisResult.frameSize)
         return Result::Continue;
     // Outgoing call frames are interpreted relative to the call-time stack pointer.
-    // If we hoist a smaller call frame to a larger function-wide frame, stack-passed
-    // arguments would move to the wrong ABI slots. A call that reserved only shadow
-    // space and alignment padding reads nothing there, so it may run lower as long
-    // as its stack pointer keeps the alignment it had. The area it then exposes to
-    // the callee lies below its original stack pointer, where nothing is live.
+    // A call hoisted to a larger function-wide frame takes its outgoing area along: the
+    // bytes at the bottom of that frame are the only ones it may expose to the callee,
+    // and no other call uses them at the same time. The stack pointer must keep the
+    // alignment it had, and the area must be known to move whole.
     const uint64_t stackAlignment = conv.stackAlignment ? conv.stackAlignment : 16;
     for (const CallDepth& call : analysisResult.callDepths)
     {
         if (call.depth == analysisResult.frameSize)
             continue;
-        if (!call.paddingOnlyFrame || (analysisResult.frameSize - call.depth) % stackAlignment)
+        if (!call.movable || (analysisResult.frameSize - call.depth) % stackAlignment)
             return Result::Continue;
     }
 

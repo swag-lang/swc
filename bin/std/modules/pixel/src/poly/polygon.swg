@@ -3,6 +3,8 @@
 using Core.Math
 
 const ClipperScaleCoords = 1000.0_f64     // Scale from floating path pixels to integer Clipper coordinates.
+const OffsetReachFloor   = 2.0_f32        // Reach that an offset corner always has, relative to the offset.
+const OffsetReachLimit   = 8.0_f32        // Farthest an offset moves a corner, relative to the offset.
 
 // Owns an ordered polygon contour and cached geometric properties.
 //
@@ -160,6 +162,10 @@ impl Polygon
     // its edge normals, once per point — and every edge normal is shared by the two points it
     // joins, so a contour normalizes each of its edges twice. Here each edge is normalized once
     // and read by both of its ends.
+    //
+    // A direction reaches no farther than 'OffsetReachLimit', and less between short edges: the
+    // exact corner of a needle lies so far away that a detail smaller than a pixel would otherwise
+    // be filled over many of them.
     internal mtd const fillOffsetDirections(target: *Array!{Vector2})
     {
         target.clear()
@@ -220,7 +226,19 @@ impl Polygon
                 offsetPoint += Vector2.normalizedOrZero(n0 + n1) * 1
             }
 
-            target.add(offsetPoint - points[i])
+            var direction = offsetPoint - v1
+            let reach     = direction.lengthSquared()
+            if reach > OffsetReachFloor * OffsetReachFloor
+            {
+                let shortest = Math.sqrt(Math.min(v0.distanceSquaredTo(v1), v1.distanceSquaredTo(v2)))
+                let limit    = Math.clamp(shortest * 2, OffsetReachFloor, OffsetReachLimit)
+                if reach > limit * limit
+                {
+                    direction *= limit / Math.sqrt(reach)
+                }
+            }
+
+            target.add(v1 + direction - points[i])
         }
     }
 

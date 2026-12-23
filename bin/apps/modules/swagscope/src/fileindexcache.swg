@@ -197,24 +197,24 @@ func registerFileIndexCommands(catalog: *Commands.Catalog) fail
     let index = Commands.Binding{spec: {name: "scope.files.index",
                                         title: "Index Files",
                                         description: "Open or build a file index for a folder or volume in the background.",
-                                        argumentHelp: "Use --root with a folder path and --refresh to rebuild a saved index.",
+                                        argumentHelp: "Use root: with a folder path and refresh: to rebuild a saved index.",
                                         argumentType: IndexOptions,
                                         argumentRequired: true},
                                  invoke: func(_, arguments, _) fail
                                  {
                                      var options: IndexOptions
-                                     discard try CommandLine.parse(ref options, arguments)
+                                     discard try Commands.parse(ref options, arguments)
                                      try startFileIndex(options.root, options.refresh)
                                  }}
     let status = Commands.Binding{spec: {name: "scope.files.indexStatus",
                                          title: "File Index Status",
                                          description: "Read the file index state, including whether realtime viewers have paused work.",
-                                         argumentHelp: "Use --root to inspect a particular indexed folder or volume.",
+                                         argumentHelp: "Use root: to inspect a particular indexed folder or volume.",
                                          argumentType: IndexStatusOptions},
                                   invoke: func(_, arguments, receive) fail
                                   {
                                       var options: IndexStatusOptions
-                                      discard try CommandLine.parse(ref options, arguments)
+                                      discard try Commands.parse(ref options, arguments)
                                       let root = options.root.isEmpty() ? String{} : try Path.absolute(options.root)
                                       if receive
                                       {
@@ -224,13 +224,13 @@ func registerFileIndexCommands(catalog: *Commands.Catalog) fail
     let search = Commands.Binding{spec: {name: "scope.files.search",
                                          title: "Search Indexed Files",
                                          description: "Find files and folders in a published index.",
-                                         argumentHelp: "Use --text with a name or a folder path followed by a name fragment. End the text with a slash to list the folder and everything indexed under it. Use --limit for the maximum paths and --root to select an index.",
+                                         argumentHelp: "Use text: with a name or a folder path followed by a name fragment. End the text with a slash to list the folder and everything indexed under it. Use limit: for the maximum paths and root: to select an index.",
                                          argumentType: SearchOptions,
                                          argumentRequired: true},
                                   invoke: func(_, arguments, receive) fail
                                   {
                                       var options: SearchOptions
-                                      discard try CommandLine.parse(ref options, arguments)
+                                      discard try Commands.parse(ref options, arguments)
                                       let root   = options.root.isEmpty() ? String{} : try Path.absolute(options.root)
                                       let result = try searchIndexedFiles(options.text, options.limit ? Math.min(options.limit, 1000) : 200, root)
                                       if receive

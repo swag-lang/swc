@@ -137,19 +137,20 @@ func isAllowed(body: *Body, type, goal: TypeId, node: NodeId)->bool
     let program = body.program
     let place   = program.interfaces.items[implementationFor(program, type, goal) - 1].symbol
     let shape   = program.types.interfaceOf(goal).symbol
-    for i in program.functions.count
+    let count   = program.constrained.count
+    for i in count
     {
-        let info = deref program.function(cast(u32, i))
+        let index = program.constrained[i]
+        let info  = deref program.function(index)
         if info.container != place or
-           not info.hasConstraints or
            info.generic != 0 or
            program.find(shape, program.symbols[info.symbol].name) == 0
         {
             continue
         }
 
-        resolveSignature(program, cast(u32, i))
-        if not acceptsConstraints(body, cast(u32, i), node)
+        resolveSignature(program, index)
+        if not acceptsConstraints(body, index, node)
         {
             return false
         }
@@ -413,7 +414,31 @@ func findOwned(body: *Body, owner: SymbolId, name: NameId)->SymbolId
 {
     let inner = innerScope(body, owner)
     let found = inner == 0 ? 0 : findVisible(body.program, body.unit, inner, name)
-    return found != 0 ? found : findVisible(body.program, body.unit, owner, name)
+    let own   = found != 0 ? found : findVisible(body.program, body.unit, owner, name)
+    return own != 0 ? own : findNested(body, owner, name)
+}
+
+// Returns a method of a type that the functions around the code declare, or zero.
+private func findNested(body: *Body, owner: SymbolId, name: NameId)->SymbolId
+{
+    let program = body.program
+    var place   = body.parent
+    while program.symbols[place].kind == .Block
+    {
+        let found = program.find(place, name)
+        if found != 0 and program.symbols[found].kind == .Function
+        {
+            let info = program.function(program.symbols[found].index)
+            if info.isMethod and program.types.kindOf(info.receiver) == .Struct and program.types.structOf(info.receiver).symbol == owner
+            {
+                return found
+            }
+        }
+
+        place = program.symbols[place].parent
+    }
+
+    return 0
 }
 
 // Returns the operand of what [[findOwned]] finds, with the overloads that the type declares by itself.

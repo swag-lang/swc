@@ -105,17 +105,17 @@ func meanDifference(a, b: Pixel.Image)->f32
     return total / cast(f32, a.width * a.height)
 }
 
+// Selects the exact Windows reference of a case that floating-point differences between hosts affect.
+func windowsGoldenName(name: string)->String
+{
+    return #os == Swag.TargetOs.Windows ? Format.toString("%.windows", name) : String.from(name)
+}
+
 // Compares `image` to the golden `name` under tests/goldens, recording it when missing. Goldens are
 // checked in the release configuration only.
 func goldenCheck(image: *const Pixel.Image, name: string, loc = #callerlocation)
 {
     Pixel.Testing.assertImageGolden(image, name, {}, loc)
-}
-
-// Selects an exact Windows reference for cases affected by host floating-point differences.
-func windowsGoldenName(name: string)->String
-{
-    return #os == Swag.TargetOs.Windows ? Format.toString("%.windows", name) : String.from(name)
 }
 
 // Requires that `a` and `b` show a different image: the feature that separates them is not inert.

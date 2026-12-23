@@ -500,17 +500,17 @@ impl RichEditCtrl
         let menu = MenuCtrl.createPopup(me, owner: me)
         if not readOnly
         {
-            menu.addItem(strings().edit_Cut, CtxCut, rightName: "Ctrl X", disabled: not hasSel)
+            menu.addItem(strings().edit_Cut, CtxCut, shortcut: "Ctrl X", disabled: not hasSel)
         }
 
-        menu.addItem(.selectionCommandLabel(.ClipboardCopy), CtxCopy, rightName: "Ctrl C", disabled: not hasSel)
+        menu.addItem(.selectionCommandLabel(.ClipboardCopy), CtxCopy, shortcut: "Ctrl C", disabled: not hasSel)
         if not readOnly
         {
-            menu.addItem(strings().edit_Paste, CtxPaste, rightName: "Ctrl V", disabled: not Clipboard.hasString())
+            menu.addItem(strings().edit_Paste, CtxPaste, shortcut: "Ctrl V", disabled: not Clipboard.hasString())
         }
 
         menu.addSeparator()
-        menu.addItem(.selectionCommandLabel(.SelectAllFile), CtxSelectAll, rightName: "Ctrl A")
+        menu.addItem(.selectionCommandLabel(.SelectAllFile), CtxSelectAll, shortcut: "Ctrl A")
 
         let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true) orelse ""
         switch picked

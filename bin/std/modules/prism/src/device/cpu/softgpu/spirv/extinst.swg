@@ -39,7 +39,71 @@ func packUnorm(x: f32, scale: f32)->u32
     return cast(u32, Math.roundEven(v * scale))
 }
 
-// Executes an extended instruction of the GLSL.std.450 set.
+// Executes one of the few extended instructions that shaders use most, in each of the memories `mems`.
+// Returns false for another one, left to `execExtInst`. The record is the same.
+#[Swag.NoInline, Swag.Safety(.All, false)]
+func execCommonExt(mems: [*] const u64, count: u32, rec: [*] u32)->bool
+{
+    let d  = rec[1]
+    let n  = rec[3]
+    let a  = rec[5]
+    let b  = rec[7]
+    let op = cast(GlslOp, rec[2])
+    if op != .Sqrt and op != .FMin and op != .FMax and op != .FClamp and op != .Normalize
+    {
+        return false
+    }
+
+    for lane in count
+    {
+        let f = asF32(groupPtr(mems[lane]))
+        switch op
+        {
+        case .Sqrt:
+            for i in n
+            {
+                f[d + i] = Math.sqrt(f[a + i])
+            }
+
+        case .FMin:
+            for i in n
+            {
+                f[d + i] = f[b + i] < f[a + i] ? f[b + i] : f[a + i]
+            }
+
+        case .FMax:
+            for i in n
+            {
+                f[d + i] = f[a + i] < f[b + i] ? f[b + i] : f[a + i]
+            }
+
+        case .FClamp:
+            let c = rec[9]
+            for i in n
+            {
+                let low = f[a + i] < f[b + i] ? f[b + i] : f[a + i]
+                f[d + i] = f[c + i] < low ? f[c + i] : low
+            }
+
+        default:     // Normalize
+            var sum = f[a] * f[a]
+            for i in 1 until n
+            {
+                sum = Math.mulAdd(f[a + i], f[a + i], sum)
+            }
+
+            let len = Math.sqrt(sum)
+            for i in n
+            {
+                f[d + i] = f[a + i] / len
+            }
+        }
+    }
+
+    return true
+}
+
+// Executes another extended instruction of the GLSL.std.450 set.
 //
 // `rec` is `[op, d, glslOp, resultWords, argCount, (slot, words)*]`.
 #[Swag.Safety(.All, false)]
@@ -55,6 +119,9 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
     let c   = rec[9]
     switch cast(GlslOp, rec[2])
     {
+    case GlslOp.InterpolateAtCentroid, GlslOp.InterpolateAtSample, GlslOp.InterpolateAtOffset:
+        m.interpolate(mod, lane, rec)
+
     case GlslOp.Round:
         for i in n
         {
@@ -237,12 +304,6 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
             f[d + i] = Math.log2(f[a + i])
         }
 
-    case GlslOp.Sqrt:
-        for i in n
-        {
-            f[d + i] = Math.sqrt(f[a + i])
-        }
-
     case GlslOp.InverseSqrt:
         for i in n
         {
@@ -290,14 +351,15 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
 
     case GlslOp.Modf:
 
-        // The whole part goes through the pointer, the fraction is the result.
+        // The whole part goes through the pointer, the fraction is the result. Both have the sign of
+        // the operand, even when they are zero.
         let tmp  = m.tmp.storage()
         let tmpf = asF32(tmp)
         for i in n
         {
             let whole = Math.trunc(f[a + i])
             tmpf[i]  = whole
-            f[d + i] = f[a + i] - whole
+            f[d + i] = cast #bit (f32, (cast #bit (u32, f[a + i] - whole) & 0x7FFF_FFFF) | (mem[a + i] & 0x8000_0000))
         }
 
         m.storeValue(mod, lane, mem[b], mem[b + 1], n, NoValue, 0, tmp)
@@ -336,7 +398,7 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         {
             let whole = Math.trunc(f[a + i])
             f[d + n / 2 + i] = whole
-            f[d + i]         = f[a + i] - whole
+            f[d + i]         = cast #bit (f32, (cast #bit (u32, f[a + i] - whole) & 0x7FFF_FFFF) | (mem[a + i] & 0x8000_0000))
         }
 
     case GlslOp.FrexpStruct:
@@ -363,18 +425,6 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
 
             f[d + i]         = significand
             s[d + n / 2 + i] = exponent
-        }
-
-    case GlslOp.FMin:
-        for i in n
-        {
-            f[d + i] = f[b + i] < f[a + i] ? f[b + i] : f[a + i]
-        }
-
-    case GlslOp.FMax:
-        for i in n
-        {
-            f[d + i] = f[a + i] < f[b + i] ? f[b + i] : f[a + i]
         }
 
     case GlslOp.UMin:
@@ -415,13 +465,6 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
             let lhs = f[a + i]
             let rhs = f[b + i]
             f[d + i] = Math.isNaN(lhs) ? rhs : (Math.isNaN(rhs) ? lhs : Math.max(lhs, rhs))
-        }
-
-    case GlslOp.FClamp:
-        for i in n
-        {
-            let low = f[a + i] < f[b + i] ? f[b + i] : f[a + i]
-            f[d + i] = f[c + i] < low ? f[c + i] : low
         }
 
     case GlslOp.UClamp:
@@ -555,19 +598,6 @@ func execExtInst(mod: *const Module, m: *Machine, lane: *Lane, rec: [*] u32)
         f[d]     = x
         f[d + 1] = y
         f[d + 2] = z
-
-    case GlslOp.Normalize:
-        var sum = f[a] * f[a]
-        for i in 1 until n
-        {
-            sum = Math.mulAdd(f[a + i], f[a + i], sum)
-        }
-
-        let len = Math.sqrt(sum)
-        for i in n
-        {
-            f[d + i] = f[a + i] / len
-        }
 
     case GlslOp.FaceForward:
         var dot = f[b] * f[c]

@@ -31,7 +31,7 @@ using Core, Pixel
     view.rebuild()
     let plain      = view.elementById("plain")
     let nested     = view.elementById("nested")
-    let parseCount = view.sheet.parseCount
+    let parseCount = view.styles.sheet.parseCount
 
     let cases: [4] { viewportWidth: u32, plainWidth: f32, nestedWidth: f32 } = [
         {400, 40,  40},
@@ -44,7 +44,7 @@ using Core, Pixel
         Swag.require(changed)
         Swag.require(view.layout.constBox(view.boxOfNode(plain)).content.width == sample.plainWidth)
         Swag.require(view.layout.constBox(view.boxOfNode(nested)).content.width == sample.nestedWidth)
-        Swag.require(view.sheet.parseCount == parseCount)
+        Swag.require(view.styles.sheet.parseCount == parseCount)
     }
 }
 

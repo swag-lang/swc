@@ -10,6 +10,7 @@ using Core
 struct ViewPath
 {
     offsets: Array!{u64}
+    seen:    HashSet!{TypeId}     // Structs already looked into
     type:    TypeId     // The part
     isConst: bool       // One of the pointers only lets its target be read
 }
@@ -21,11 +22,13 @@ private const MaxSteps = 8_u32
 func findThrough(program: *Program, type, goal: TypeId, path: *ViewPath, distance = 0_u64, depth = 0_u32)->bool
 {
     completeType(program, type)
-    if program.types.kindOf(type) != .Struct or depth > MaxSteps
+    if program.types.kindOf(type) != .Struct or depth > MaxSteps or path.seen.contains(type)
     {
         return false
     }
 
+    // Two structs can lend each other, and many ways can lead to the same one.
+    path.seen.add(type)
     let isShape = program.types.kindOf(goal) == .Interface
     if type == goal or isShape and implementationFor(program, type, goal) != 0
     {
@@ -164,21 +167,23 @@ func targetInfo(body: *Body, node: NodeId)->Operand
 {
     let tree = body.tree()
     var item = node
-    while tree.kindOf(item) == .NamedType
+    while tree.kindOf(item) == .NamedType or tree.kindOf(item) == .ParenExpr
     {
         item = tree.slot(item, 0)
     }
 
-    let kind = tree.kindOf(item)
-    if kind != .Identifier and kind != .MemberAccessExpr and kind != .CallExpr
+    let kind     = tree.kindOf(item)
+    let isChoice = kind == .ConditionalExpr
+    if kind != .Identifier and kind != .MemberAccessExpr and kind != .CallExpr and not isChoice
     {
         return Operand.nothing()
     }
 
-    let mark  = body.builder.mark()
-    let ends  = body.defers.count
-    let tried = beginAttempt(body.program)
-    let found = evaluate(body, item)
+    let mark   = body.builder.mark()
+    let ends   = body.defers.count
+    let tried  = beginAttempt(body.program)
+    let wanted = isChoice ? infoPointer(body.program) : 0_u32
+    let found  = evaluate(body, item, wanted)
     endAttempt(body.program, tried)
     body.builder.rewind(mark)
     body.defers.resize(ends)
@@ -187,7 +192,7 @@ func targetInfo(body: *Body, node: NodeId)->Operand
         return Operand.nothing()
     }
 
-    return evaluate(body, item)
+    return evaluate(body, item, wanted)
 }
 
 // Tells whether what a value or a description has as its type can be seen as the type that a description names.

@@ -17,9 +17,9 @@ using Core, Viewers
         bodyPlaceholders += 1
         Swag.require(Utf8.contains(shape.html,
                                    "<p style=\"margin-left:1.8750vw;text-indent:-1.8750vw;line-height:"))
-        Swag.require(Utf8.contains(shape.html, "<span style=\"color:#156082;\">▪</span> If data objects"))
+        Swag.require(Utf8.contains(shape.html, "color:#156082;\">▪ </span>If data objects"))
         Swag.require(Utf8.contains(shape.html,
-                                   "<span style=\"color:#156082;\">▪</span> Such data set"))
+                                   "color:#156082;\">▪ </span>Such data set"))
     }
 
     Swag.require(bodyPlaceholders == 1 and not dataMatrix.simplified)
@@ -30,7 +30,7 @@ using Core, Viewers
     for shape in clusterSlide.shapes where Utf8.contains(shape.html, "<p>&nbsp;</p>")
     {
         emptyParagraphs += 1
-        Swag.require(not Utf8.contains(shape.html, "▪</span> &nbsp;</p>"))
+        Swag.require(not Utf8.contains(shape.html, "▪ </span>&nbsp;</p>"))
     }
 
     Swag.require(emptyParagraphs > 0)
@@ -43,11 +43,11 @@ using Core, Viewers
                                     Utf8.contains(shape.plainText, "Noise refers")
     {
         noiseBodyPlaceholders += 1
-        Swag.require(Utf8.contains(shape.html, "<span style=\"color:#156082;\">▪</span> Noise refers"))
+        Swag.require(Utf8.contains(shape.html, "color:#156082;\">▪ </span>Noise refers"))
         Swag.require(Utf8.contains(shape.html,
-                                   "<span style=\"color:#156082;\">—</span> Examples:"))
+                                   "color:#156082;\">— </span>Examples:"))
         Swag.require(Utf8.contains(shape.html, "font-size:2.5000vw;margin-left:5.6250vw;text-indent:-1.8750vw;"))
-        Swag.require(not Utf8.contains(shape.html, "—</span> &nbsp;</p>"))
+        Swag.require(not Utf8.contains(shape.html, "— </span>&nbsp;</p>"))
     }
 
     Swag.require(noiseBodyPlaceholders == 1)

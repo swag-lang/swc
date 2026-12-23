@@ -60,7 +60,7 @@ private func styleImportWidth(view: *HtmlView, id: string)->f32
     view.resize(660, 300)
     view.applyLayout()
     view.rebuild()
-    let parseCount = view.sheet.parseCount
+    let parseCount = view.styles.sheet.parseCount
 
     let cases: [3] { viewport: u32, order: f32, media: f32 } = [{540, 100, 120}, {660, 100, 40}, {480, 40, 40}]
     for sample in cases
@@ -72,6 +72,6 @@ private func styleImportWidth(view: *HtmlView, id: string)->f32
         Swag.require(styleImportWidth(view, "outside") == 40 and
                      styleImportWidth(view, "late") == 40 and
                      styleImportWidth(view, "conditional") == 40)
-        Swag.require(view.sheet.parseCount == parseCount)
+        Swag.require(view.styles.sheet.parseCount == parseCount)
     }
 }

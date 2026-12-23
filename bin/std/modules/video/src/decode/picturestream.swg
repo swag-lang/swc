@@ -1,6 +1,6 @@
 //! Format: Format-neutral coded picture track.
-//! Supported: Opening, extending, replacing, seeking, and decoding indexed H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, VP8, VP9, AV1 and ProRes picture tracks through one surface.
-//! Not supported: This file does not decode or encode a concrete picture format.
+//! Supported: Opening, extending, replacing, seeking, and decoding indexed H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, VP8, VP9, AV1, ProRes, DNxHD and VC-1 picture tracks through one surface.
+//! Not supported: This file does not decode or encode a concrete picture format. CineForm, DV and DVCPRO HD, HAP, Ut Video, `v210` and `r210`, Matroska `V_UNCOMPRESSED`, APV, MS-MPEG-4, Windows Media Video 7 and 8, Theora and VP3, VP6, VVC, EVC, Cinepak, Animation, RPZA, SMC, Sorenson Video 1 and 3, Microsoft RLE, 8BPS and Fraps stay out by choice, and readers name them.
 //! Role: This file owns which coded picture format a container opened, so no reader has to ask.
 //
 #global internal
@@ -19,6 +19,8 @@ enum PictureKind
     Mpeg2
     ProRes
     Av1
+    Dnxhd
+    Vc1
 }
 
 // The size of the decoded pictures, after the stream's own cropping, and the shape of their pixels.
@@ -61,6 +63,13 @@ interface IPictureTrack
     mtd releasePending() {}
 }
 
+// Reports a stored sample that shows nothing and that no other picture misses. The decode goes on
+// with the next one.
+struct LostPictureError
+{
+    using base: Swag.BaseError
+}
+
 // Decodes the pictures that an [[IPictureTrack]] selects, in display order.
 interface IPictureDecoder
 {
@@ -79,6 +88,35 @@ func decodeThroughPlanes(decoder: IPictureDecoder, source: *ByteSource, target: 
     var planes: PlanarFrame
     try decoder.decodeNextPlanes(source, ref planes)
     planes.view().convertToRgb(target)
+}
+
+// Returns the size that the key packet `data` of a VP8, VP9 or AV1 track states, for a container
+// that states none.
+func statedPictureSize(kind: PictureKind, data: [..] const u8)->PictureGeometry fail
+{
+    if kind == .Vp9
+    {
+        let header = try Vp9.parseKeyFrameHeader(data)
+        return {cast(s32, header.width), cast(s32, header.height)}
+    }
+
+    if kind == .Av1
+    {
+        return try Av1.readPictureSize(data)
+    }
+
+    // The size follows a start code, clause 9.1 of RFC 6386. Its two upper bits are a scale.
+    const KeyHeaderSize = 10_u64
+    if data.count < KeyHeaderSize or
+       data[0] & 1 or
+       data[3] != 0x9D or
+       data[4] != 0x01 or
+       data[5] != 0x2A
+    {
+        fail InvalidFormatError{"VP8 track does not start with a key picture"}
+    }
+
+    return {Math.make16(data[7], data[6]) & 0x3FFF, Math.make16(data[9], data[8]) & 0x3FFF}
 }
 
 // Returns how many processors frame threads may keep busy.
@@ -138,6 +176,8 @@ struct PictureStream
     av1:       Av1.Stream
     mpeg2:     Mpeg2.Mpeg2Stream
     prores:    ProRes.Stream
+    dnxhd:     Dnxhd.Stream
+    vc1:       Vc1.Vc1Stream
     kind:      PictureKind
 }
 
@@ -146,8 +186,10 @@ impl PictureStream
     // Configures the decoder from the container's decoder configuration record and installs the
     // access units of the track. `kind` selects the codec and its configuration format.
     // `prefix` is what the container took off the front of every stored frame, if it did.
+    // H.264 crops its last macroblocks to the dimensions from the container.
+    // WMV9 pictures have no other size than the one from the container.
     // VP8, VP9 and AV1 check the dimensions from the container against the raw pictures, and VP9, AV1
-    // and ProRes use the container's `matrixCoefficients` for pictures that declare none.
+    // ProRes and DNxHD use the container's `matrixCoefficients` for pictures that declare none.
     mtd open(kind: PictureKind, config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8, width = 0_s32, height = 0_s32, undisplayed: [..] const SampleEntry = [], matrixCoefficients = UnspecifiedMatrix) fail
     {
         .kind = kind
@@ -180,6 +222,12 @@ impl PictureStream
             return
         }
 
+        if kind == PictureKind.Dnxhd
+        {
+            try .dnxhd.open(config, frames, prefix, matrixCoefficients)
+            return
+        }
+
         var owned: Array!{SampleEntry}
         owned.add(frames)
         switch kind
@@ -199,12 +247,25 @@ impl PictureStream
             .mpeg4.prefix.add(prefix)
             try .mpeg4.open(config, #move owned)
 
+        case .Vc1:
+            .vc1.decoder.containerWidth  = width
+            .vc1.decoder.containerHeight = height
+            .vc1.prefix.clear()
+            .vc1.prefix.add(prefix)
+            try .vc1.open(config, #move owned)
+
         case .Mpeg2:
             .mpeg2.prefix.clear()
             .mpeg2.prefix.add(prefix)
             try .mpeg2.open(config, #move owned)
 
         default:
+            for ref decoder in .avc.decoders
+            {
+                decoder.containerWidth  = width
+                decoder.containerHeight = height
+            }
+
             .avc.prefix.clear()
             .avc.prefix.add(prefix)
             try .avc.open(config, #move owned)
@@ -248,6 +309,8 @@ impl PictureStream
         case .Vp9:       return ref stream.vp9.packets
         case .Av1:       return ref stream.av1.packets
         case .ProRes:    return ref stream.prores.packets
+        case .Dnxhd:     return ref stream.dnxhd.packets
+        case .Vc1:       return ref stream.vc1
         }
     }
 
@@ -266,6 +329,8 @@ impl PictureStream
         case .Vp9:       return ref stream.vp9
         case .Av1:       return ref stream.av1
         case .ProRes:    return ref stream.prores
+        case .Dnxhd:     return ref stream.dnxhd
+        case .Vc1:       return ref stream.vc1
         }
     }
 
@@ -278,6 +343,11 @@ impl PictureStream
     mtd const syncRankAt(rank: u64)->u64                                                             => .track().syncRankAt(rank)
     mtd const sampleIndexAtRank(rank: u64)->u32                                                      => .track().sampleIndexAtRank(rank)
     mtd seekTo(rank: u64) { .track().seekTo(rank) }
+
+    // Returns the first rank that decodes without the samples before the installed ones, when the
+    // first of these comes from the middle of a track.
+    mtd firstRankOfWindow(source: *ByteSource)->u64 fail => .kind == .Avc ? try .avc.firstRankOfWindow(source) : 0
+
     mtd releasePending() { .track().releasePending() }
     mtd decodeNext(source: *ByteSource, target: *Image) fail => try .decoder().decodeNext(source, target)
     mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail => try .decoder().decodeNextPlanes(source, target)

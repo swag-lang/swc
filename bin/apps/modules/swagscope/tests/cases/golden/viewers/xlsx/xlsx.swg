@@ -131,3 +131,10 @@ using Core, Gui, Viewers
 {
     picturedViewer(scopeTestFixturePath("xlsx/split-panes.xlsx"), false, "viewer.xlsx.splitpanes.encre", 900, 560)
 }
+
+// Metafiles of both kinds on a worksheet in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("metafile/metafiles.xlsx"), false, "viewer.xlsx.metafiles.encre", 860, 460)
+}

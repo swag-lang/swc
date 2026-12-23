@@ -21,11 +21,13 @@ struct RunReport
 }
 
 // Checks that the `#main` of a program prints `expected` and finishes, in every mode.
-func expectOutput(source, expected: string, options: LoweringOptions = {}, caller = #callerlocation)
+//
+// `callsAddresses` lets the program call a function of the test by its address.
+func expectOutput(source, expected: string, options: LoweringOptions = {}, callsAddresses = false, caller = #callerlocation)
 {
     for mode in RunMode
     {
-        let report = runProgram(source, mode, options, caller)
+        let report = runProgram(source, mode, options, caller, callsAddresses)
         if report.output != expected or not report.isEnded
         {
             let place = report.location
@@ -60,6 +62,20 @@ func expectTrap(source: string, trap: IrTrap, line, column: u32, options: Loweri
         let report  = runProgram(source, mode, choices, caller)
         let isThere = report.location.line == line and report.location.column == column
         if report.isEnded or report.trap != trap or not isThere
+        {
+            Swag.panic(Format.toString("%: trap % at %:%, printed `%`", mode, report.trap, report.location.line, report.location.column, report.output), caller)
+        }
+    }
+}
+
+// Checks that a program reads or writes at null at a position. Machine code does not test the addresses that it uses.
+func expectNullAccess(source: string, line, column: u32, caller = #callerlocation)
+{
+    for mode in [RunMode.Interpreted, .InterpretedOptimized]
+    {
+        let report  = runProgram(source, mode, {skipsValues: true}, caller)
+        let isThere = report.location.line == line and report.location.column == column
+        if report.isEnded or report.trap != .NullAddress or not isThere
         {
             Swag.panic(Format.toString("%: trap % at %:%, printed `%`", mode, report.trap, report.location.line, report.location.column, report.output), caller)
         }
@@ -103,7 +119,7 @@ func expectMessages(source, expected: string, caller = #callerlocation)
     }
 }
 
-private func runProgram(source: string, mode: RunMode, options: LoweringOptions, caller: Swag.SourceCodeLocation)->RunReport
+private func runProgram(source: string, mode: RunMode, options: LoweringOptions, caller: Swag.SourceCodeLocation, callsAddresses = false)->RunReport
 {
     var file   = SourceFile.fromText("test.swg", source)
     var unit:   SyntaxUnit
@@ -144,7 +160,7 @@ private func runProgram(source: string, mode: RunMode, options: LoweringOptions,
         }
     }
 
-    runFunctions(ref program.module, functions.toSlice(), mode, ref report, ref output, ref file, caller)
+    runFunctions(ref program.module, functions.toSlice(), mode, ref report, ref output, ref file, caller, callsAddresses)
 
     report.output = output.text.toString()
     return report
@@ -160,12 +176,12 @@ private func requireValid(module: *const IrModule, caller: Swag.SourceCodeLocati
 }
 
 // Runs functions in order, until one of them does not return.
-private func runFunctions(module: *const IrModule, functions: [..] const u32, mode: RunMode, report: *RunReport, output: *RunOutput, file: *SourceFile, caller: Swag.SourceCodeLocation)
+private func runFunctions(module: *const IrModule, functions: [..] const u32, mode: RunMode, report: *RunReport, output: *RunOutput, file: *SourceFile, caller: Swag.SourceCodeLocation, callsAddresses: bool)
 {
     if mode == .Interpreted or mode == .InterpretedOptimized
     {
         var interpreter: Interpreter
-        var isForeign:   bool
+        var isForeign = callsAddresses
         for ref host in module.hosts
         {
             // The memory that the host gives is not known to the interpreter.
@@ -194,7 +210,7 @@ private func runFunctions(module: *const IrModule, functions: [..] const u32, mo
 
             if result.status != .HostStopped
             {
-                Swag.require(result.status == .Trapped, "the interpreter stopped the program", caller)
+                Swag.require(result.status == .Trapped, Format.toString("the interpreter stopped the program: %", result.status), caller)
                 report.isEnded  = false
                 report.trap     = result.trap
                 report.location = file.locationOf(result.position)

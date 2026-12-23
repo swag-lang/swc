@@ -1347,12 +1347,7 @@ func findVisibleLink(view: *HtmlView, url: string)->HtmlLinkHit
     view.resize(720, 480)
     view.applyLayout()
 
-    var steps = 0_u32
-    while view.isLoading() and steps < 4_000
-    {
-        view.streamStep()
-        steps += 1
-    }
+    completeHtmlDocument(ref host, view)
 
     Swag.require(not view.isLoading())
 

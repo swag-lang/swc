@@ -277,8 +277,11 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
         return
     }
 
-    var low  = settle(body, settleBeside(body, left, right, lowNode), lowNode)
-    var high = settle(body, settleBeside(body, right, low.isError() ? left : low, highNode), highNode)
+    // A number without a type has the one of the other bound, however small.
+    let first  = adaptBound(body, left, right, lowNode)
+    let second = adaptBound(body, right, left, highNode)
+    var low    = settle(body, settleBeside(body, first, second, lowNode), lowNode)
+    var high   = settle(body, settleBeside(body, second, low.isError() ? first : low, highNode), highNode)
     if low.isError() or high.isError()
     {
         return
@@ -311,6 +314,15 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
     }
 
     lowerCounter(body, node, names, low, high, isInclusive)
+}
+
+// Gives a bound known without a suffix the type of the other one, when that holds it.
+private func adaptBound(body: *Body, value, peer: Operand, node: NodeId)->Operand
+{
+    let isBare   = value.kind == .Constant and not (value.flags & .Suffixed)
+    let isMeant  = peer.kind != .Constant or cast(bool, peer.flags & .Suffixed)
+    let isNumber = TypeTable.isInteger(body.kindOf(peer.type)) and body.kindOf(value.type) != .Rune
+    return isBare and isMeant and isNumber and accepts(body.program, value, peer.type, {}) ? convert(body, value, peer.type, node) : value
 }
 
 // Lowers a loop over the numbers from `low` to `high`, which have the same type.
@@ -513,7 +525,16 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
         }
     }
 
-    declareCounter(body, names, 1, Operand.value(Native.U64, index), inner)
+    var place   = Operand.value(Native.U64, index)
+    let indexer = isArray ? types.get(value.type).index : 0_u32
+    if indexer != 0
+    {
+        // The values of an enum index this array.
+        let stored = body.irType(indexer)
+        place = Operand.value(indexer, stored == .I64 ? index : builder.compute(.Truncate, stored, index))
+    }
+
+    declareCounter(body, names, 1, place, inner)
     lowerInside(body, node, ref loop)
     beginStep(builder, loop.step)
     advance(body, index, .I64)

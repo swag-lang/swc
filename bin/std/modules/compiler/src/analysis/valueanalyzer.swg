@@ -9,25 +9,41 @@ enum ValueKind: u8
     Bits        // It is the constant `bits`
     Slot        // It is the address of stack variable `slot`, plus `bits`
     Address     // It is another address, which is not null
+    Moved       // For the word of a variable: `#move` abandoned the bytes of the mask `bits`, in move `slot`
 }
 
 struct ValueFact
 {
-    kind: ValueKind
-    slot: u32
-    bits: u64
+    kind:  ValueKind
+    isOld: bool     // An address that is older than the `#move` of what it shows
+    slot:  u32
+    bits:  u64
 }
 
 impl ValueFact
 {
     #[Swag.Inline]
     {
-        func opEquals(me, other: ValueFact)->bool => .kind == other.kind and .slot == other.slot and .bits == other.bits
+        func opEquals(me, other: ValueFact)->bool
+        {
+            return .kind == other.kind and
+                   .isOld == other.isOld and
+                   .slot == other.slot and
+                   .bits == other.bits
+        }
+
         mtd const isNull()->bool => .kind == .Bits and .bits == 0
     }
 }
 
-private func knownFact(bits: u64)->ValueFact => {.Bits, 0, bits}
+private func knownFact(bits: u64)->ValueFact => {kind: .Bits, bits: bits}
+private func slotFact(slot: u32, bits: u64, isOld = false)->ValueFact => {.Slot, isOld, slot, bits}
+
+// Returns the fact of an address some bytes after another.
+private func placeAt(base: ValueFact, offset: u64)->ValueFact
+{
+    return base.kind == .Slot ? slotFact(base.slot, base.bits + #wrap offset, base.isOld) : base
+}
 
 // Holds what is known of one cell.
 private struct KnownCell
@@ -43,6 +59,8 @@ struct ValueFinding
     position: u32        // Byte offset in the source, as in [[Compiler.IrInst]]
     name:     string     // Function whose argument is wrong, or nothing
     what:     string     // What it accepts
+    move:     u32        // Index in the marks of the `#move` it is about, or `NoValue`
+    view:     u32        // Index in the marks of the variable that shows what was moved, or `NoValue`
 }
 
 // Follows the values of one function along its paths, and finds the operations that always fail.
@@ -84,9 +102,14 @@ struct ValueAnalyzer
         isWidened: bool     // A block where paths meet knows nothing, to end the visits
         isChanged: bool     // The last visit found something that the next one can use
 
+        movedCell: u32      // Cell of the abandoned bytes of the first word of the variables, or `NoValue` without `#move`
+        firstSlot: u32      // First cell of the variables
+        hasMoved:  bool     // Some bytes can be abandoned
+
         checks:    Semantic.SafetyChecks
         nextRange: u64
         nextMark:  u64
+        nextMove:  u64
     }
 }
 
@@ -107,7 +130,7 @@ impl ValueAnalyzer
             return
         }
 
-        .prepare(function)
+        .prepare(function, marks)
         var visits = 0
         while true
         {
@@ -130,7 +153,7 @@ impl ValueAnalyzer
 
 private impl ValueAnalyzer
 {
-    mtd prepare(function: *IrFunction)
+    mtd prepare(function: *IrFunction, marks: *const FunctionMarks)
     {
         .graph.buildOrder(function)
         let values = function.values.count
@@ -164,6 +187,19 @@ private impl ValueAnalyzer
             .cellOf[i] = NoValue
         }
 
+        // An address that a variable holds changes when what it shows is moved.
+        let hasMoves = not marks.moves.isEmpty()
+        if hasMoves
+        {
+            for ref view in marks.views where .cellOf[view.value] == NoValue
+            {
+                .cellOf[view.value] = cast(u32, .cells)
+                .cells += 1
+            }
+        }
+
+        .firstSlot = cast(u32, .cells)
+
         reset(ref .slotCell, function.slots.count, 0)
         for slot, i in function.slots
         {
@@ -178,6 +214,19 @@ private impl ValueAnalyzer
             for cell in .slotCell[i] until last
             {
                 .slotOf[cell] = cast(u32, i)
+            }
+        }
+
+        .hasMoved  = false
+        .movedCell = NoValue
+        if hasMoves
+        {
+            .movedCell = cast(u32, .cells)
+            .cells     += .cells - .firstSlot
+            .slotOf.resize(.cells)
+            for i in .movedCell until cast(u32, .cells)
+            {
+                .slotOf[i] = .slotOf[i - .movedCell + .firstSlot]
             }
         }
 
@@ -233,6 +282,8 @@ private impl ValueAnalyzer
                 {
                     .setCell(entry.cell, entry.fact)
                 }
+
+                .hasMoved = .movedCell != NoValue
 
                 if not .keepsRow(block)
                 {
@@ -317,12 +368,19 @@ private impl ValueAnalyzer
         var kept    = 0_u64
         for i in entries.count
         {
-            let entry = entries[i]
+            var entry = entries[i]
             if .now[entry.cell] == entry.fact and not .isWidened
             {
                 .meets[entry.cell] = .meeting
                 entries[kept]      = entry
                 kept += 1
+            }
+            else if not .isWidened and joinFacts(ref entry.fact, .now[entry.cell])
+            {
+                .meets[entry.cell] = .meeting
+                .isChanged         = .isChanged or entries[i].fact != entry.fact
+                entries[kept]      = entry
+                kept               += 1
             }
             else
             {
@@ -360,7 +418,13 @@ private impl ValueAnalyzer
                 .nextMark += 1
             }
 
-            .follow(function, ref function.code[i])
+            while .nextMove < marks.moves.count and marks.moves[.nextMove].at <= i
+            {
+                .abandon(function, ref marks.moves[.nextMove], cast(u32, .nextMove))
+                .nextMove += 1
+            }
+
+            .follow(function, marks, ref function.code[i])
         }
     }
 
@@ -401,7 +465,32 @@ private impl ValueAnalyzer
         }
 
         .nextMark = low
+        .nextMove = 0
+        while .nextMove < marks.moves.count and marks.moves[.nextMove].at < first
+        {
+            .nextMove += 1
+        }
     }
+}
+
+// Keeps in `fact` what two paths say together, when they only disagree on what was moved.
+//
+// An address is only older than a move when it is on both paths, and a byte abandoned on both.
+private func joinFacts(fact: *ValueFact, other: ValueFact)->bool
+{
+    if fact.kind != other.kind
+    {
+        return false
+    }
+
+    if fact.kind == .Moved
+    {
+        fact.bits &= other.bits
+        return fact.bits != 0
+    }
+
+    fact.isOld = fact.isOld and other.isOld
+    return fact.kind == .Slot and fact.slot == other.slot and fact.bits == other.bits
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -518,6 +607,102 @@ private impl ValueAnalyzer
         }
     }
 
+    // Forgets which bytes are abandoned, as a call can give a value to any of them.
+    mtd forgetMoved()
+    {
+        if not .hasMoved
+        {
+            return
+        }
+
+        for i in reversed(.known.count) where .known[i] >= .movedCell
+        {
+            .setCell(.known[i], {})
+        }
+
+        .hasMoved = false
+    }
+
+    // Returns the move that abandoned one of the `count` bytes of a place, or `NoValue`. With `isWritten`, they
+    // have a value again.
+    mtd movedAt(function: *IrFunction, place: ValueFact, count: u64, isWritten = false)->u32
+    {
+        if not .hasMoved or place.kind != .Slot
+        {
+            return NoValue
+        }
+
+        var result = NoValue
+        let limit  = cast(u64, wordsOf(function.slots[place.slot].size)) * 8
+        let end    = place.bits < limit and count > limit - place.bits ? limit : place.bits + #wrap count
+        var at     = place.bits
+        while at < end and at < limit
+        {
+            let next = Math.min(at / 8 * 8 + 8, end)
+            let cell = .movedCell + .slotCell[place.slot] - .firstSlot + cast(u32, at / 8)
+            let mask = bytesOf(at & 7, next - at)
+            var fact = .now[cell]
+            if fact.kind == .Moved and fact.bits & mask != 0
+            {
+                result = fact.slot
+                if isWritten
+                {
+                    fact.bits &= ~mask
+                    .setCell(cell, fact.bits != 0 ? fact : {})
+                }
+            }
+
+            at = next
+        }
+
+        return result
+    }
+
+    // Returns the mask of `count` bytes of a word.
+    func bytesOf(first, count: u64)->u64 => ((1_u64 << count) - 1) << first
+
+    // Follows a value given away by its variable: its bytes are abandoned, and what points to them is old.
+    mtd abandon(function: *IrFunction, mark: *const MoveMark, index: u32)
+    {
+        let source = placeAt(.factOf(mark.source), mark.sourceOffset)
+        let target = placeAt(.factOf(mark.target), mark.targetOffset)
+        if source.kind != .Slot or
+           target.kind == .Slot and
+           target.slot == source.slot or
+           target.kind != .Slot and
+           .escaped[source.slot]
+        {
+            // It can also be moved to itself.
+            return
+        }
+
+        let limit = cast(u64, wordsOf(function.slots[source.slot].size)) * 8
+        let end   = Math.min(source.bits + mark.size, limit)
+        var at    = source.bits
+        while at < end
+        {
+            let next = Math.min(at / 8 * 8 + 8, end)
+            let cell = .movedCell + .slotCell[source.slot] - .firstSlot + cast(u32, at / 8)
+            let fact = .now[cell]
+            let mask = bytesOf(at & 7, next - at) | (fact.kind == .Moved ? fact.bits : 0)
+            .setCell(cell, {kind: .Moved, slot: index, bits: mask})
+            at = next
+        }
+
+        .hasMoved  = true
+        .mayForget = true
+        for cell in .known
+        {
+            let fact = .now[cell]
+            if fact.kind == .Slot and
+               fact.slot == source.slot and
+               fact.bits - #wrap source.bits < mark.size
+            {
+                .now[cell].isOld = true
+            }
+        }
+    }
+
     // Writes `count` bytes of a stack variable, all zero or all unknown.
     mtd fill(function: *IrFunction, place: ValueFact, count: u64, isZero: bool)
     {
@@ -528,6 +713,7 @@ private impl ValueAnalyzer
             return
         }
 
+        discard .movedAt(function, place, count, true)
         let end  = Math.min(count > size - place.bits ? size : place.bits + count, limit)
         var word = place.bits / 8
         while word * 8 < end
@@ -567,7 +753,8 @@ private impl ValueAnalyzer
     // Writes `size` bytes of a stack variable.
     mtd writeWord(function: *IrFunction, place: ValueFact, size: u64, value: ValueFact)
     {
-        let first  = place.bits & 7
+        let first = place.bits & 7
+        discard .movedAt(function, place, size, true)
         let isHeld = place.bits / 8 < wordsOf(function.slots[place.slot].size) and first + size <= 8
         if value.kind == .Slot and (not isHeld or size != 8 or .escaped[place.slot])
         {
@@ -615,7 +802,7 @@ private impl ValueAnalyzer
                 let fact = .now[.slotCell[source.slot] + source.bits / 8 + word]
                 if isDirect
                 {
-                    .writeWord(function, {.Slot, target.slot, target.bits + word * 8}, 8, fact)
+                    .writeWord(function, slotFact(target.slot, target.bits + word * 8), 8, fact)
                 }
                 else
                 {
@@ -631,7 +818,7 @@ private impl ValueAnalyzer
             if target != source and (not isDirect or word * 8 < count)
             {
                 let done = isDirect ? word * 8 : 0_u64
-                .fill(function, {.Slot, target.slot, target.bits + done}, count - done, false)
+                .fill(function, slotFact(target.slot, target.bits + done), count - done, false)
             }
         }
         else
@@ -650,13 +837,29 @@ private impl ValueAnalyzer
     {
         if .checks & check
         {
-            .findings.add(ValueFinding{id, position, name, what})
+            .findings.add(ValueFinding{id, position, name, what, NoValue, NoValue})
         }
     }
 
-    // Judges the address of an access to memory.
-    mtd access(function: *IrFunction, address: ValueFact, offset: u64, position: u32)
+    // Judges an access to `count` bytes, from `offset` after the address `base`.
+    mtd access(function: *IrFunction, marks: *const FunctionMarks, base: IrValue, offset, count: u64, position: u32, isWritten: bool)
     {
+        let address = .factOf(base)
+        if .hasMoved and (address.isOld or not isWritten) and .checks & .Lifecycle
+        {
+            let move = .movedAt(function, placeAt(address, offset), count)
+            if move != NoValue
+            {
+                var view = NoValue
+                for ref item, i in marks.views where item.value == base
+                {
+                    view = cast(u32, i)
+                }
+
+                .findings.add(ValueFinding{isWritten ? .SanityErrWriteAfterMove : .SanityErrUseAfterMove, position, "", "", move, view})
+            }
+        }
+
         if address.isNull()
         {
             .report(.SanityErrNullDeref, .Null, position)
@@ -706,7 +909,7 @@ private impl ValueAnalyzer
         return type == .F32 ? cast(f64, cast #bit(f32, cast(u32, bits & 0xFFFF_FFFF))) : cast #bit(f64, bits)
     }
 
-    mtd follow(function: *IrFunction, inst: *const IrInst)
+    mtd follow(function: *IrFunction, marks: *const FunctionMarks, inst: *const IrInst)
     {
         switch inst.op
         {
@@ -720,18 +923,18 @@ private impl ValueAnalyzer
             .setFact(inst.dst, .factOf(inst.a))
 
         case .SlotAddress:
-            .setFact(inst.dst, {.Slot, inst.a, inst.imm})
+            .setFact(inst.dst, slotFact(inst.a, inst.imm))
 
         case .GlobalAddress, .FuncAddress:
-            .setFact(inst.dst, {.Address, 0, 0})
+            .setFact(inst.dst, {kind: .Address})
 
         case .Load:
             let address = .factOf(inst.a)
-            .access(function, address, inst.imm, inst.position)
+            .access(function, marks, inst.a, inst.imm, sizeOf(inst.type), inst.position, false)
             var result: ValueFact
             if address.kind == .Slot
             {
-                result = .wordAt(function, {.Slot, address.slot, address.bits + #wrap inst.imm}, sizeOf(inst.type))
+                result = .wordAt(function, placeAt(address, inst.imm), sizeOf(inst.type))
             }
 
             .setFact(inst.dst, result)
@@ -739,10 +942,10 @@ private impl ValueAnalyzer
         case .Store:
             let address = .factOf(inst.a)
             let value   = .factOf(inst.b)
-            .access(function, address, inst.imm, inst.position)
+            .access(function, marks, inst.a, inst.imm, sizeOf(inst.type), inst.position, true)
             if address.kind == .Slot
             {
-                .writeWord(function, {.Slot, address.slot, address.bits + #wrap inst.imm}, sizeOf(inst.type), value)
+                .writeWord(function, placeAt(address, inst.imm), sizeOf(inst.type), value)
             }
             else
             {
@@ -752,7 +955,7 @@ private impl ValueAnalyzer
 
         case .MemZero:
             let address = .factOf(inst.a)
-            .access(function, address, 0, inst.position)
+            .access(function, marks, inst.a, 0, inst.imm, inst.position, true)
             if address.kind == .Slot
             {
                 .fill(function, address, inst.imm, true)
@@ -765,8 +968,8 @@ private impl ValueAnalyzer
         case .MemCopy:
             let target = .factOf(inst.a)
             let source = .factOf(inst.b)
-            .access(function, target, 0, inst.position)
-            .access(function, source, 0, inst.position)
+            .access(function, marks, inst.a, 0, inst.imm, inst.position, true)
+            .access(function, marks, inst.b, 0, inst.imm, inst.position, false)
             .copy(function, target, source, inst.imm)
 
         case .Select:
@@ -794,6 +997,7 @@ private impl ValueAnalyzer
             }
 
             .forgetEscaped()
+            .forgetMoved()
             .setFact(inst.dst, {})
 
         default:
@@ -836,7 +1040,7 @@ private impl ValueAnalyzer
             let by   = a.kind == .Bits and inst.op == .Add ? a : b
             if by.kind == .Bits and base.kind == .Slot
             {
-                .setFact(inst.dst, {.Slot, base.slot, inst.op == .Add ? base.bits + #wrap by.bits : base.bits - #wrap by.bits})
+                .setFact(inst.dst, slotFact(base.slot, inst.op == .Add ? base.bits + #wrap by.bits : base.bits - #wrap by.bits, base.isOld))
                 return
             }
 
@@ -856,6 +1060,7 @@ private impl ValueAnalyzer
         // An atomic access or an operation on vectors writes where `a` tells.
         if traits & .Effect
         {
+            .forgetMoved()
             .forgetEscaped()
         }
     }

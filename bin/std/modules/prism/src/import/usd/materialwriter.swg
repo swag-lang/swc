@@ -38,7 +38,9 @@ impl SceneWriter
             let look = MaterialLook{
                 isColored: .colored[index],
                 isTinted: .tinted[index],
-                isLayered: needsOpenPbr(material, .tinted[index] and not .colored[index]) or .animatesLayers(material)}
+                isLayered: needsOpenPbr(material, .tinted[index] and not .colored[index]) or
+                           .animatesLayers(material) or
+                           (.masksAlpha(material) and not material.unlit)}
             try .writeNetworks(prim, material, look)
             try .animateMaterial(prim, material, look)
         }
@@ -133,7 +135,7 @@ impl SceneWriter
             .writeInput(shader, "inputs:diffuseColor", {color.x, color.y, color.z}, base, "rgb")
         }
 
-        .writeOpacity(shader, source, base)
+        try .writeOpacity(material, shader, source, base, isMasked: .masksAlpha(source))
 
         // Metalness, roughness, occlusion and normals.
         let surface = try .writeTexture(material, source, .MetallicRoughness, scale: {1, source.roughness, source.metallic, 1})
@@ -178,7 +180,13 @@ impl SceneWriter
     private mtd writeUnlit(material, shader: u32, source: Material, isColored: bool) fail
     {
         let color = source.baseColor
-        let base  = try .writeTexture(material, source, .BaseColor, scale: color)
+        var baked: String
+        if .masksAlpha(source)
+        {
+            baked = try .bakedOpacity(source)
+        }
+
+        let base = try .writeTexture(material, source, .BaseColor, scale: color, baked: baked)
         .writeInput(shader, "inputs:diffuseColor", Vector3.Zero, "", "")
         .writeInput(shader, "inputs:metallic", 0, "", "")
         .writeInput(shader, "inputs:roughness", 1, "", "")
@@ -192,23 +200,40 @@ impl SceneWriter
             .writeInput(shader, "inputs:emissiveColor", {color.x, color.y, color.z}, base, "rgb")
         }
 
-        .writeOpacity(shader, source, base)
+        try .writeOpacity(material, shader, source, base, isMasked: not baked.isEmpty())
     }
 
-    // Writes how the alpha of the base color, from the texture prim `base` if there is one, and
-    // the transmission cover the background.
-    private mtd writeOpacity(shader: u32, source: Material, base: string)
+    // Reports whether the opacity of `source` is the product of two textures, the alpha of the base
+    // color and the opacity, which a preview surface cannot multiply.
+    mtd const masksAlpha(source: Material)->bool
     {
-        if source.alphaMode == .Mask and (source.alphaCutoff > 0 or .animates(.AlphaCutoff))
-        {
-            .writeInput(shader, "inputs:opacity", source.baseColor.w, base, "a")
-            .writeInput(shader, "inputs:opacityThreshold", .cutoffOf(source), "", "")
-            return
-        }
+        return multipliesOpacity(deref .scene, source) and
+               .hasImage(source.texture(.BaseColor)) and
+               .hasImage(source.texture(.Opacity))
+    }
 
-        if source.alphaMode == .Blend
+    // Writes how the alpha of the base color, from the texture prim `base` if there is one, the
+    // opacity texture and the transmission cover the background. `isMasked` tells that the alpha of
+    // the base color hides the opacity texture.
+    private mtd writeOpacity(material, shader: u32, source: Material, base: string, isMasked: bool) fail
+    {
+        if source.alphaMode != .Opaque
         {
-            .writeInput(shader, "inputs:opacity", source.baseColor.w, base, "a")
+            let mask = isMasked ? String{} : try .writeTexture(material, source, .Opacity, scale: {source.baseColor.w, 1, 1, 1})
+            if mask.isEmpty()
+            {
+                .writeInput(shader, "inputs:opacity", source.baseColor.w, base, "a")
+            }
+            else
+            {
+                .writeInput(shader, "inputs:opacity", source.baseColor.w, mask, "r")
+            }
+
+            if source.alphaMode == .Mask and (source.alphaCutoff > 0 or .animates(.AlphaCutoff))
+            {
+                .writeInput(shader, "inputs:opacityThreshold", .cutoffOf(source), "", "")
+            }
+
             return
         }
 
@@ -274,13 +299,13 @@ impl SceneWriter
 
     // Writes the texture that `slot` reads as a shader prim named after the slot, with the
     // coordinates it reads, and returns its path. Returns an empty string when the slot has no
-    // image.
+    // image. The shader reads the file `baked` instead when there is one.
     //
     // The shader outputs `sample * scale + bias`.
-    private mtd writeTexture(material: u32, source: Material, slot: TextureSlot, scale: Vector4, bias: Vector4 = {})->String fail
+    private mtd writeTexture(material: u32, source: Material, slot: TextureSlot, scale: Vector4, bias: Vector4 = {}, baked: string = "")->String fail
     {
         let reference = source.texture(slot)
-        let file      = try .textureFile(reference)
+        let file      = baked.count ? String.from(baked) : try .textureFile(reference)
         if file.isEmpty()
         {
             return {}
@@ -340,10 +365,20 @@ impl SceneWriter
             prim.author("outputs:result", "float2", Value{})
         }
 
-        let result = Format.toString("%.outputs:result", .layer.pathOf(reader))
+        var result = Format.toString("%.outputs:result", .layer.pathOf(reader))
         if reference.transform.isIdentity() and not isMoving
         {
             return result
+        }
+
+        if reference.transform.skew != 0
+        {
+            let turn = .addShader(material, Format.toString("%Turn", textureName), "UsdTransform2d")
+            let node = ref .layer.prims[turn]
+            node.connect("inputs:in", "float2", result)
+            node.authorTurn(reference.transform)
+            node.author("outputs:result", "float2", Value{})
+            result = Format.toString("%.outputs:result", .layer.pathOf(turn))
         }
 
         let shader = .addShader(material, Format.toString("%Transform", textureName), "UsdTransform2d")
@@ -380,6 +415,19 @@ impl SceneWriter
     }
 }
 
+// Reports whether `material` shows both the alpha of its base color texture and an opacity texture.
+func multipliesOpacity(scene: Scene, material: Material)->bool
+{
+    if material.alphaMode == .Opaque or not material.texture(.Opacity).isPresent()
+    {
+        return false
+    }
+
+    let image = scene.imageOf(material.texture(.BaseColor))
+    return image != NoImage and
+           (not scene.images[image].isValid() or scene.images[image].pixelFormat.hasAlpha())
+}
+
 // Reports whether the texels of `slot` are colors, which images store in sRGB.
 func holdsColor(slot: TextureSlot)->bool
 {
@@ -400,20 +448,50 @@ private func wrapToken(wrap: TextureWrap)->string
     }
 }
 
+// Writes a skewed transform as a turn, a scale and another turn, for coordinates whose V points up:
+// a `UsdTransform2d` scales before it turns, and has no skew.
+private func unskewed(transform: TextureTransform)->{first: Angle, scale: Vector2, second: Angle}
+{
+    let axes     = transform.axes()
+    let evenSum  = (axes.u.x + axes.v.y) / 2
+    let evenGap  = (axes.u.x - axes.v.y) / 2
+    let crossSum = -(axes.v.x + axes.u.y) / 2
+    let crossGap = (axes.u.y - axes.v.x) / 2
+    let same     = Math.sqrt(evenSum * evenSum + crossGap * crossGap)
+    let mirrored = Math.sqrt(evenGap * evenGap + crossSum * crossSum)
+    let sum      = Math.atan2(crossGap, evenSum)
+    let gap      = Math.atan2(crossSum, evenGap)
+    return {Angle.fromRadians((sum - gap) / 2), {same + mirrored, same - mirrored}, Angle.fromRadians((sum + gap) / 2)}
+}
+
 impl Prim
 {
     // Appends the inputs of a `UsdTransform2d`, or of its MaterialX twin.
     //
     // The transform maps coordinates whose V points down. Between two flips of V, it keeps its
-    // scale, turns the other way round, and moves the origin from the top to the bottom.
+    // scale, turns the other way round, and moves the origin from the top to the bottom. A skewed
+    // one follows the node [[Prism.Usd.Prim.authorTurn]] fills.
     mtd authorTransform(transform: TextureTransform)
     {
-        let scale       = transform.scale
-        let cosine      = transform.rotation.cos()
-        let sine        = transform.rotation.sin()
-        let translation = Vector2{transform.offset.x + sine * scale.y, 1 - transform.offset.y - cosine * scale.y}
-        .author("inputs:rotation", "float", scalarValue!{f32}(.Float, transform.rotation.toDegrees()))
+        let axes  = transform.axes()
+        var turn  = transform.rotation
+        var scale = transform.scale
+        if transform.skew != 0
+        {
+            let parts = unskewed(transform)
+            turn  = parts.second
+            scale = parts.scale
+        }
+
+        let translation = Vector2{transform.offset.x + axes.u.y, 1 - transform.offset.y - axes.v.y}
+        .author("inputs:rotation", "float", scalarValue!{f32}(.Float, turn.toDegrees()))
         .author("inputs:scale", "float2", scalarValue!{Vector2}(.Vec2f, scale))
         .author("inputs:translation", "float2", scalarValue!{Vector2}(.Vec2f, translation))
+    }
+
+    // Appends the input of the node that turns the coordinates before a skewed transform.
+    mtd authorTurn(transform: TextureTransform)
+    {
+        .author("inputs:rotation", "float", scalarValue!{f32}(.Float, unskewed(transform).first.toDegrees()))
     }
 }

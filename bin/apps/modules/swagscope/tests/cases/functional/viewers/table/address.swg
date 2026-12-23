@@ -75,16 +75,16 @@ func titles(host: *Testing.HeadlessHost, window: *ViewerWindow, query: string)->
 
     view.sortBy(1)
     Swag.require(titles(ref host, window, "2") == Format.toString("%|%|", shown, source))
-    view.sendCommandEvent("scope.table.goToRow", ["--position=2:3"])
+    view.sendCommandEvent("scope.table.goToRow", ["position: 2:3"])
     Swag.require(view.list.focusIndex == 1 and view.focusedRow() == 2 and view.currentColumn == 2)
-    view.sendCommandEvent("scope.table.goToSourceRow", ["--position=2:name"])
+    view.sendCommandEvent("scope.table.goToSourceRow", ["position: 2:name"])
     Swag.require(view.list.focusIndex == 2 and view.focusedRow() == 1 and view.currentColumn == 0)
 
     Swag.require(view.addFilter(0, "!Anchor"))
     let gone = Format.toString(strings.ui_SourceRowHidden, 2)
     Swag.require(titles(ref host, window, "2") == Format.toString("%|% (off)|", shown, gone))
     view.revealLine(0)
-    view.sendCommandEvent("scope.table.goToSourceRow", ["--position=2"])
+    view.sendCommandEvent("scope.table.goToSourceRow", ["position: 2"])
     Swag.require(view.list.focusIndex == 0)
 }
 
@@ -99,6 +99,6 @@ func titles(host: *Testing.HeadlessHost, window: *ViewerWindow, query: string)->
     let view   = assume cast(*Table.Panel, window.currentView)
     Swag.require(titles(ref host, window, "PRI") == Format.toString("%|", Format.toString(Table.texts().ui_GoToColumn, "unit price")))
     view.setColumnShown(2, false)
-    view.sendCommandEvent("scope.table.goToColumn", ["--column=3"])
+    view.sendCommandEvent("scope.table.goToColumn", ["column: 3"])
     Swag.require(view.currentColumn == 2 and view.layout.hiddenCount() == 0)
 }

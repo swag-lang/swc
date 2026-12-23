@@ -59,6 +59,47 @@ private func constantPlace(body: *Body, node: NodeId)->Operand
            : Operand.nothing()
 }
 
+// Returns whether the address of a struct parameter, or of one of its fields, lets something write there.
+//
+// The function is then written again with its own copy of the value.
+private func lendsParameter(body: *Body, value: Operand, operand: NodeId, expected: TypeId)->bool
+{
+    let tree = body.tree()
+    var root = operand
+    while tree.kindOf(root) == .MemberAccessExpr or tree.kindOf(root) == .ParenExpr
+    {
+        root = tree.slot(root, 0)
+    }
+
+    // An address that is only compared, or a value that has no copy, stays the one of the caller.
+    let index = tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0_u32
+    if index == 0 or
+       body.compared == operand or
+       not (value.flags & .Parameter) or
+       body.typeOf(expected).kind == .Pointer and
+       body.typeOf(expected).flags & .Const
+    {
+        return false
+    }
+
+    let local = ref body.locals[index - 1]
+    if lifetimeOf(body.program, local.value.type) & .Unique or
+       not local.isParam or
+       local.isExpanded or
+       local.isOuter or
+       body.kindOf(local.value.type) != .Struct
+    {
+        return false
+    }
+
+    if not body.isLooking and not body.written.contains(local.name)
+    {
+        body.written.add(local.name)
+    }
+
+    return true
+}
+
 private func evaluateReference(body: *Body, node, operand: NodeId, expected: TypeId)->Operand
 {
     let program = body.program
@@ -109,11 +150,13 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
                 not body.locals[value.local - 1].isFixed and
                 body.tree().kindOf(operand) == .Identifier and
                 not body.isAggregate(value.type)
-    let isWritable = isOwn or (isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable))
-    let flags      = isWritable ? TypeFlags.Zero : .Const
-    let type       = isArray ? types.blockPointerTo(value.type, flags) : types.pointerTo(value.type, flags)
-    var address    = body.addressOf(value)
-    let element    = body.lastElement
+    let isWritable = isOwn or
+                     lendsParameter(body, value, operand, expected) or
+                     (isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable))
+    let flags   = isWritable ? TypeFlags.Zero : .Const
+    let type    = isArray ? types.blockPointerTo(value.type, flags) : types.pointerTo(value.type, flags)
+    var address = body.addressOf(value)
+    let element = body.lastElement
     if element.count != 0 and
        element.address == value.first and
        body.tree().kindOf(operand) == .IndexExpr
@@ -460,8 +503,7 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
     if isBare and tree.node(node).modifiers == 0 and hasSpecial(body, left, "opBinary")
     {
         // The parameter of the operator tells which struct the literal is.
-        let operator = operatorNumber(body.program, body.operatorOf(node))
-        return applyToLiteral(body, left, operator, node, rightNode)
+        return applyToLiteral(body, left, operatorNumber(body.program, body.operatorOf(node)), node, rightNode)
     }
 
     let isReached = TypeTable.isNumeric(kind) and reachesChoice(body, rightNode)
@@ -1118,21 +1160,31 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
         return compareValues(body, body.operatorOf(node), left, evaluate(body, rightNode, left.type), node, leftNode, rightNode)
     }
 
-    if tree.kindOf(rightNode) == .NullLiteral or tree.kindOf(leftNode) == .NullLiteral
+    let isEquality = body.operatorOf(node) == .SymEqualEqual or body.operatorOf(node) == .SymBangEqual
+    if isEquality
     {
-        body.nullTested = insideParens(tree, tree.kindOf(rightNode) == .NullLiteral ? leftNode : rightNode)
+        body.nullTested = insideParens(tree, leftNode)
     }
 
     // Whether a `late` value was given can be asked without reading it.
+    body.compared = tree.kindOf(leftNode) == .UnaryExpr ? tree.slot(leftNode, 0) : 0_u32
     let left = tree.kindOf(rightNode) == .NullLiteral ? evaluateSlot(body, leftNode, false) : evaluate(body, leftNode)
     if left.isError() and tree.kindOf(rightNode) == .AutoMemberAccessExpr
     {
         return left
     }
 
+    // Comparing writes nothing, so a literal can be seen as a slice that is only read.
+    let peer = not left.isValue() ? 0_u32 : body.kindOf(left.type) == .Slice ? body.program.types.withFlags(left.type, .Const) : left.type
+    if isEquality
+    {
+        body.nullTested = insideParens(tree, rightNode)
+    }
+
+    body.compared = tree.kindOf(rightNode) == .UnaryExpr ? tree.slot(rightNode, 0) : 0_u32
     let right = tree.kindOf(leftNode) == .NullLiteral
                 ? evaluateSlot(body, rightNode, false)
-                : evaluate(body, rightNode, left.isValue() ? left.type : 0)
+                : evaluate(body, rightNode, peer)
     return compareValues(body, body.operatorOf(node), left, right, node, leftNode, rightNode)
 }
 
@@ -1163,6 +1215,16 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
     let program    = body.program
     let isEquality = operator == .SymEqualEqual or operator == .SymBangEqual
     let isSame     = operator == .SymEqualEqual
+    if isEquality and (left.kind == .Generic or right.kind == .Generic)
+    {
+        let a = genericType(body, left)
+        let b = genericType(body, right)
+        if a.kind != .Generic and b.kind != .Generic
+        {
+            return compareValues(body, operator, a, b, node, leftNode, rightNode)
+        }
+    }
+
     if left.kind == .Type and right.kind == .Type and isEquality
     {
         // The description of a type does not depend on whether its values can be null.
@@ -1337,6 +1399,19 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
         return isSame ? result : invert(body, result)
     }
 
+    if leftKind == .Slice and rightKind == .Array or leftKind == .Array and rightKind == .Slice
+    {
+        // An array is compared with a slice as a view of it.
+        let isFirst = leftKind == .Array
+        let view    = program.types.withFlags(isFirst ? right.type : left.type, .Const)
+        let array   = isFirst ? left : right
+        if body.typeOf(array.type).element == body.typeOf(view).element and accepts(program, array, view, {})
+        {
+            let seen = convert(body, array, view, isFirst ? leftNode : rightNode)
+            return compareValues(body, operator, isFirst ? seen : left, isFirst ? right : seen, node, leftNode, rightNode)
+        }
+    }
+
     let isAlike = left.type == right.type or canCompareContent(body, left.type, right.type)
     var met: Array!{TypeId}
     if not isAlike or not isComparable(body, left.type, ref met)
@@ -1391,6 +1466,7 @@ private func canCompareContent(body: *Body, left, right: TypeId)->bool
     return a.kind == b.kind and
            a.element == b.element and
            a.count == b.count and
+           (a.kind != .Array or a.index == b.index) and
            (TypeTable.isPair(a.kind) or a.kind == .Array)
 }
 
@@ -2027,10 +2103,10 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let isAnd    = body.operatorOf(node) == .KwdAnd
         let leftNode = tree.child(node, Slot.LogicalExpr.Left)
         let next     = builder.addBlock()
-        body.plain   = {}
-        let left     = isAnd
-                       ? lowerSide(body, leftNode, next, no)
-                       : lowerSide(body, leftNode, yes, next)
+        body.plain = {}
+        let left = isAnd
+                   ? lowerSide(body, leftNode, next, no)
+                   : lowerSide(body, leftNode, yes, next)
         let first = body.side
         let facts = saveFacts(body)
         builder.begin(next)

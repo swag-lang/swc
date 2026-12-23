@@ -8,18 +8,20 @@ Reference product: [LibreOffice Draw Guide](https://books.libreoffice.org/en/DG7
 
 - Evidence: unbounded groups with absolute child bounds work. The ODG
   Atlas map of France uses absolute linear contours, solid fills and strokes. Bézier curves,
-  arcs and relative commands fall outside this path subset. Rectangles, ellipses, custom shapes
+  arcs, relative commands, open and self-crossing paths, partial ellipses and saved custom-shape
+  formulas are drawn (`odg/outlines/shapes.fodg`). Rectangles, ellipses, custom shapes
   and frames carrying `draw:transform` with a rotation and a translation land where LibreOffice
-  24.2 draws them (rotation about the page origin, then the translation). Bounded groups with
-  skew, rotated lines and connectors, and curved or multi-segment connectors can fall back to
-  simplified reading. Draw and Impress 24.2 ignore a `draw:transform` on `draw:g`, so Scope draws
+  24.2 draws them (rotation about the page origin, then the translation). Rotated lines,
+  sheared shapes and curved or multi-segment connectors are drawn, and bounds on a group are ignored
+  as in Draw. Text in a sheared frame is not sheared. Captions, measures, 3D scenes and custom shapes
+  without a saved path stay simplified. Draw and Impress 24.2 ignore a `draw:transform` on `draw:g`, so Scope draws
   group children at their own absolute coordinates.
   [Published ODG Atlas map](https://github.com/gaborjager/odg-atlas/blob/89b185e49abed4d087ebf3884d12917c60bfcce5/output/regions-france.odg) · [LibreOffice Draw glue points](https://help.libreoffice.org/latest/en-US/text/simpress/guide/gluepoints.html)
   The GRASS GIS project-structure diagram keeps its four vertical labels in the fitted canvas
-  and preserves their words in the copyable text view. Its open, multi-segment paths still need
-  authored stroke geometry.
+  and preserves their words in the copyable text view; it has not been compared again since
+  open paths are drawn.
   [Published GRASS GIS drawing](https://github.com/OSGeo/grass/blob/918b69a1a3197b61ecf280b5d109b0466ee8f7b7/doc/help_project_structure.odg).
-- Next: retain Bézier curves, arcs and open polylines. Compare grouped ODG and FODG drawings for
+- Next: compare the GRASS GIS diagram with Draw again, then draw captions and measure lines. Compare grouped ODG and FODG drawings for
   rotated lines and connector endpoints. Keep paint
   effects and layer inspection with their respective entries.
 - Done when: nested and transformed geometry lands at its authored bounds, connectors use their
@@ -32,10 +34,10 @@ Reference product: [LibreOffice Draw Guide](https://books.libreoffice.org/en/DG7
   a different master size as simplified. Solid fills, strokes, linear, axial, radial and ellipsoid
   gradients, square and rectangular gradients and hatches, including hatch page backgrounds,
   work as stepped polygons because HtmlView has no radial or repeating gradient, while bitmap
-  backgrounds, captions, round caps, shadows and dashes on rounded or polygonal outlines remain
-  limited. Dashes, markers and opacity on lines, boxes and ellipses share the Impress path.
+  backgrounds, captions, shadows and gradient or hatch transparency remain limited. Dashes, caps,
+  markers and opacity follow any outline and share the Impress path.
 - Next: bind each page's width/height to its master layout and add an ODG/FODG pair with mixed
-  page sizes, bitmap background, inherited bitmap fill, dash, join and cap.
+  page sizes, bitmap background and inherited bitmap fill.
 - Done when: fit, thumbnails and export use the selected page's dimensions; inherited fills,
   strokes and background remain recognizable, and unsupported treatments have local labels.
 - Related: app.scope.odg.001, app.scope.odp.003

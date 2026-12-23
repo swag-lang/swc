@@ -32,13 +32,17 @@ struct FragmentQuad
 {
     public
     {
-        lanes:        [4] FragmentLane     // The four pixels in lane order.
-        x:            u32     // Column of the top left pixel; even.
-        y:            u32     // Row of the top left pixel; even.
-        primitiveId:  u32     // `gl_PrimitiveID`: index of the primitive in the draw, counted from zero.
-        sampleId:     u32     // `gl_SampleID`: the sample a sample-rate invocation shades, zero otherwise.
-        varyingCount: u32     // Number of varying locations that hold values.
+        lanes:         [4] FragmentLane     // The four pixels in lane order.
+        x:             u32     // Column of the top left pixel; even.
+        y:             u32     // Row of the top left pixel; even.
+        primitiveId:   u32     // `gl_PrimitiveID`: index of the primitive in the draw, counted from zero.
+        layer:         u32     // `gl_Layer`: the one of the provoking vertex.
+        viewportIndex: u32     // `gl_ViewportIndex`: the one of the provoking vertex.
+        sampleId:      u32     // `gl_SampleID`: the sample a sample-rate invocation shades, zero otherwise.
+        varyingCount:  u32     // Number of varying locations that hold values.
     }
+
+    rasterizer: maybe *Rasterizer     // Interpolates the primitive elsewhere in the pixels, while the quad is shaded.
 }
 
 impl FragmentQuad
@@ -62,7 +66,47 @@ impl FragmentQuad
         let b      = .lanes[top].varyings[location]
         return Math.Vector4{a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w}
     }
+
+    // Returns the number of samples of a pixel.
+    //
+    // This method and the three that follow answer only while the quad is being shaded.
+    mtd const sampleCount()->u32 => .rasterizer ? .rasterizer.samples : 1
+
+    // Returns the varying at `location` of `lane` where a `centroid` varying is evaluated: the center of the pixel
+    // when the primitive covers it whole or not at all, else its first covered sample.
+    mtd const atCentroid(location, lane: u32)->Math.Vector4 => .atSample(location, lane, .rasterizer ? .rasterizer.centroids[lane] : NoSample)
+
+    // Returns the varying at `location` of `lane` at the sample `sample` of its pixel, or at the center of the
+    // pixel when it has no such sample.
+    mtd const atSample(location, lane, sample: u32)->Math.Vector4
+    {
+        let rasterizer = .rasterizer
+        if not rasterizer or location >= .varyingCount
+        {
+            return {}
+        }
+
+        let at = sample < rasterizer.samples ? cast(s32, sample) : -1
+        return rasterizer.varying(location, rasterizer.weightsAt(lane, at))
+    }
+
+    // Returns the varying at `location` of `lane` at (`x`, `y`) pixels from the center of its pixel.
+    //
+    // The position is rounded to 1/256 of a pixel, the grid of the rasterizer.
+    mtd const atOffset(location, lane: u32, x, y: f32)->Math.Vector4
+    {
+        let rasterizer = .rasterizer
+        if not rasterizer or location >= .varyingCount
+        {
+            return {}
+        }
+
+        return rasterizer.varying(location, rasterizer.weightsOff(lane, x, y))
+    }
 }
+
+// Stands for the center of a pixel where a sample is expected.
+internal const NoSample = Swag.U32.Max
 
 // What the fragment shader produced for one lane.
 struct FragmentLaneResult

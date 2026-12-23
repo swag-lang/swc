@@ -348,7 +348,7 @@ enum HtmlTabKind
 }
 
 // What fills the space a tab leaves.
-enum HtmlTabLeader
+enum HtmlTabLeader: u8
 {
     None
     Dot
@@ -377,6 +377,7 @@ struct HtmlComputedStyle
     floatRight: bool
     clearLeft:  bool
     clearRight: bool
+    tableFixed: bool     // The declared column widths of a table win over the content of its cells.
 
     // Inherited.
     color:                   Color
@@ -681,6 +682,7 @@ enum HtmlProperty
     ListStyle
     Cursor
     BoxSizing
+    TableLayout
     Float
     Clear
     Margin
@@ -834,6 +836,7 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     case "list-style":                 return .ListStyle
     case "cursor":                     return .Cursor
     case "box-sizing":                 return .BoxSizing
+    case "table-layout":               return .TableLayout
     case "float":                      return .Float
     case "clear":                      return .Clear
     case "margin":                     return .Margin
@@ -2424,6 +2427,9 @@ impl HtmlComputedStyle
 
         case .BoxSizing:
             .boxSizing = value == "border-box" ? .BorderBox : .ContentBox
+
+        case .TableLayout:
+            .tableFixed = value == "fixed"
 
         case .Float:
             .floatLeft  = value == "left"

@@ -231,6 +231,47 @@ private func readSample!{T}(plane: [*] const u8, x: u64)->u32
     }
 }
 
+// Converts inks with the profile of the document. Neighbors often repeat their color.
+private func storeProfiledRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] const u8, width: u64, channels: u32, profile: *const Icc.InkProfile)
+{
+    const FullScale = T == u16 ? 65535_u32 : 255_u32
+    let target = cast([*] T, destination)
+    var last:  [4] u32
+    var color: [3] T
+    for x in width
+    {
+        let samples: [4] u32 = [readSample!{T}(planes[0], x), readSample!{T}(planes[1], x), readSample!{T}(planes[2], x), readSample!{T}(planes[3], x)]
+        if x == 0 or samples != last
+        {
+            last = samples
+            var inks: [4] f32
+            for ref ink, index in inks
+            {
+                deref ink = cast(f32, FullScale - samples[index]) / cast(f32, FullScale)
+            }
+
+            let light = profile.toLinearSrgb(inks)
+            #static if T == u16
+            {
+                color = [Icc.linearToSrgbWord(light.x), Icc.linearToSrgbWord(light.y), Icc.linearToSrgbWord(light.z)]
+            }
+            else
+            {
+                color = [Icc.linearToSrgbByte(light.x), Icc.linearToSrgbByte(light.y), Icc.linearToSrgbByte(light.z)]
+            }
+        }
+
+        let pixel = target + x * channels
+        pixel[0] = color[0]
+        pixel[1] = color[1]
+        pixel[2] = color[2]
+        if channels == 4
+        {
+            pixel[3] = cast(T, readSample!{T}(planes[4], x))
+        }
+    }
+}
+
 // Photoshop stores inks inverted: full scale is bare paper.
 private func storeCmykRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] const u8, width: u64, channels: u32)
 {
@@ -421,6 +462,7 @@ struct ColorLayout
     mode:    u16     // Photoshop color mode.
     depth:   u16     // Bits per stored sample.
     palette: [..] const u8 = []     // Colors of an indexed document.
+    inks:    maybe *const Icc.InkProfile     // Colors of the inks of a CMYK document that names them.
 }
 
 impl ColorLayout
@@ -544,7 +586,18 @@ impl ColorLayout
                 storeIndexedRow(target, rows[0], width, .palette)
 
             case ModeCmyk:
-                if .depth == 8
+                if let inks = .inks
+                {
+                    if .depth == 8
+                    {
+                        storeProfiledRow!{u8}(target, rows, width, channels, inks)
+                    }
+                    else
+                    {
+                        storeProfiledRow!{u16}(target, rows, width, channels, inks)
+                    }
+                }
+                else if .depth == 8
                 {
                     storeCmykRow!{u8}(target, rows, width, channels)
                 }

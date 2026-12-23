@@ -490,7 +490,7 @@ private impl CallEvaluator
         let place   = registers[inst.a]
         let size    = isBlock ? inst.imm : cast(u64, sizeOf(inst.type))
         let start   = isBlock ? place.bits : place.bits + #wrap inst.imm
-        if not place.isAddress or not .isInMemory(start, size)
+        if not place.isAddress or not .isInMemory(start, size) or (not isBlock and isVector(inst.type))
         {
             return false
         }

@@ -1,9 +1,9 @@
 #global internal
 #global namespace Runtime
 
-// The functions of the system that [[NativeText]] needs. The first one returns the number of bytes
-// written, or an error below zero.
-const SystemText = #raw """
+// The functions of the Linux system that [[NativeText]] and [[LinuxText]] need. The first one returns the number of
+// bytes written, or an error below zero.
+const LinuxSystemText = #raw """
 namespace System
 {
     func write(descriptor: s32, text: [*] const u8, count: u64)->s64;
@@ -16,11 +16,8 @@ namespace System
 }
 """
 
-// The functions of the program that has no host, in the subset that the semantic layer accepts.
-//
-// Those of `Host` have the names and the parameters of `RuntimeCall`. The text of the numbers is the
-// one of `bin/runtime/print.swg`: a change there is a change here.
-const NativeText = #raw """
+// What the system does for a program that has no host.
+const LinuxText = #raw """
 namespace Host
 {
     // Private pages that can be read and written, without a file.
@@ -53,7 +50,168 @@ namespace Host
         discard System.close(cast(s32, file))
         return total
     }
+}
+"""
 
+// The functions of `kernel32.dll` that [[WindowsText]] needs.
+const WindowsSystemText = #raw """
+namespace Kernel
+{
+    func GetStdHandle(which: u32)->u64;
+    func WriteFile(file: u64, text: [*] const u8, count: u32, written: *u32, overlapped: u64)->s32;
+    func ExitProcess(code: u32);
+    func GetCommandLineW()->[*] const u16;
+    func VirtualAlloc(address, size: u64, kind, protection: u32)->u64;
+    func VirtualFree(address, size: u64, kind: u32)->s32;
+}
+"""
+
+// The same for Windows, under the names that [[LinuxSystemText]] gives where [[NativeText]] uses them.
+const WindowsText = #raw """
+namespace System
+{
+    func write(descriptor: s32, text: [*] const u8, count: u64)->s64
+    {
+        const Largest = 0x4000_0000_u64
+
+        var written: u32
+        let file = Kernel.GetStdHandle(descriptor == 1 ? 0xFFFF_FFF5_u32 : 0xFFFF_FFF4)
+        let size = cast(u32, count < Largest ? count : Largest)
+        return Kernel.WriteFile(file, text, size, ref written, 0) != 0 ? cast(s64, written) : -1
+    }
+
+    func exit(code: s32) { Kernel.ExitProcess(cast #bit (u32, code)) }
+}
+
+namespace Host
+{
+    // Pages that can be read and written.
+    func __ReserveMemory(_: u64, size: u64)->u64 => Kernel.VirtualAlloc(0, size, 0x3000, 4)
+
+    func __ReleaseMemory(_: u64, address, _: u64) { discard Kernel.VirtualFree(address, 0, 0x8000) }
+
+    // The bytes of the arguments, of which only the first ones are kept.
+    struct ArgumentText
+    {
+        buffer:   u64
+        capacity: u64
+        count:    u64
+    }
+
+    func addByte(text: *ArgumentText, value: u32)
+    {
+        if text.count < text.capacity { deref cast(*u8, text.buffer + text.count) = cast(u8, value) }
+        text.count += 1
+    }
+
+    // Adds the character at `at` in UTF-8, and returns the place of the next one. Half a pair alone becomes the
+    // character that stands for an error.
+    func addCharacter(text: *ArgumentText, line: [*] const u16, at: u64)->u64
+    {
+        var value = cast(u32, line[at])
+        var next  = at + 1
+        if value >= 0xD800 and value < 0xE000
+        {
+            let low    = cast(u32, line[next])
+            let isPair = value < 0xDC00 and low >= 0xDC00 and low < 0xE000
+            value = isPair ? 0x10000 + ((value - 0xD800) << 10) + (low - 0xDC00) : 0xFFFD
+            next  += isPair ? 1 : 0
+        }
+
+        if value < 0x80
+        {
+            addByte(text, value)
+            return next
+        }
+
+        if value < 0x800 { addByte(text, 0xC0 | value >> 6) }
+        else if value < 0x10000
+        {
+            addByte(text, 0xE0 | value >> 12)
+            addByte(text, 0x80 | value >> 6 & 0x3F)
+        }
+        else
+        {
+            addByte(text, 0xF0 | value >> 18)
+            addByte(text, 0x80 | value >> 12 & 0x3F)
+            addByte(text, 0x80 | value >> 6 & 0x3F)
+        }
+
+        addByte(text, 0x80 | value & 0x3F)
+        return next
+    }
+
+    // Splits the line of the process, by the rules of `bin/runtime/commandline.swg`: a change there is a change
+    // here.
+    func __ReadArguments(_: u64, buffer, capacity: u64)->u64
+    {
+        const Space     = 32_u16
+        const Tab       = 9_u16
+        const Quote     = 34_u16
+        const Backslash = 92_u16
+
+        var text: ArgumentText
+        text.buffer   = buffer
+        text.capacity = capacity
+        let line = Kernel.GetCommandLineW()
+
+        // The name of the program has no escape.
+        let isQuoted = line[0] == Quote
+        var at = isQuoted ? 1_u64 : 0
+        while line[at] != 0 and (isQuoted ? line[at] != Quote : line[at] != Space and line[at] != Tab)
+        {
+            at = addCharacter(ref text, line, at)
+        }
+
+        if isQuoted and line[at] != 0 { at += 1 }
+        addByte(ref text, 0)
+        while true
+        {
+            while line[at] == Space or line[at] == Tab { at += 1 }
+            if line[at] == 0 { break }
+
+            var isInside = false
+            while line[at] != 0 and (isInside or line[at] != Space and line[at] != Tab)
+            {
+                var slashes = 0_u64
+                while line[at] == Backslash
+                {
+                    slashes += 1
+                    at      += 1
+                }
+
+                let isEscape = line[at] == Quote
+                for isEscape ? slashes / 2 : slashes { addByte(ref text, Backslash) }
+                if isEscape
+                {
+                    at += 1
+                    if slashes % 2 != 0 { addByte(ref text, Quote) }
+                    else if isInside and line[at] == Quote
+                    {
+                        addByte(ref text, Quote)
+                        at       += 1
+                        isInside = false
+                    }
+                    else { isInside = not isInside }
+                }
+                else if slashes == 0 { at = addCharacter(ref text, line, at) }
+            }
+
+            addByte(ref text, 0)
+        }
+
+        return text.count
+    }
+}
+"""
+
+// The functions of the program that has no host, in the subset that the semantic layer accepts.
+//
+// Those of `Host` have the names and the parameters of `RuntimeCall`. The text of the numbers is the
+// one of `bin/runtime/print.swg`: a change there is a change here.
+const NativeText = #raw """
+namespace Host
+{
     func __StopWithPanic(_: u64, text, count, file, fileCount: u64, line, column: u32)
     {
         if fileCount != 0

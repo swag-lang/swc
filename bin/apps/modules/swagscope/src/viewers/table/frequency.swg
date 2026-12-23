@@ -139,7 +139,7 @@ impl Panel
                            .list.focusIndex == line,
                            func|view = me, row = value.firstRow|()
                            {
-                               view.sendCommandEvent("scope.table.goToSourceRow", [Format.toString("--position=%", row + 1).toString()])
+                               view.sendCommand!{ColumnOptions}("scope.table.goToSourceRow", {position: row + 1})
                            },
                            detail: detail,
                            disabled: line == Swag.U32.Max)

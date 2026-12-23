@@ -757,7 +757,7 @@ impl EquationReader
 
     private mtd enter(token: *const Package.Token)
     {
-        let name  = token.name.toString()
+        let name  = token.name
         let colon = Utf8.indexOf(name, ':'_rune)
         let index = cast(u32, .nodes.count)
         let local = colon == Swag.U64.Max ? name : name[colon + 1 to]
@@ -852,7 +852,7 @@ impl EquationReader
 
         if .inner
         {
-            let name  = token.name.toString()
+            let name  = token.name
             let colon = Utf8.indexOf(name, ':'_rune)
             let owner = ref .nodes[.open.back()]
             if owner.settings.count < 64

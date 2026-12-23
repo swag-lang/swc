@@ -105,6 +105,7 @@ func resolveAll(program: *Program)
         if instanceOf(program, program.functions[j].container) == 0 and not program.units[program.functions[j].unit].isLazy
         {
             resolveSignature(program, cast(u32, j))
+            checkErased(program, cast(u32, j))
         }
 
         j += 1
@@ -532,7 +533,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
             before: before,
             attributes: item.attributes})
         let id = declareUnique(program, item)
-        program.setSymbol(item.index, id)
+        program.function(item.index).symbol = id
 
     case .SingleVarDecl:
         collectVariable(program, item, tree.child(node, Slot.SingleVarDecl.Name))
@@ -561,6 +562,11 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     case .CompilerCallOne where program.tokenKind(unit, tree.node(node).token) == .CompilerForeignLib:
 
         // Nothing here gives a program to a linker, which alone uses the name of an import library.
+        break
+
+    case .CompilerImport where Path.hasExtension(program.units[unit].source.path, ".swgs"):
+
+        // The driver has read the imports of a script, as those of a `module.swg`.
         break
 
     default:
@@ -750,8 +756,14 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
         program.owners.add(cast(u32, program.functions.count))
     }
 
+    let index = cast(u32, program.functions.count)
+    if added.hasConstraints
+    {
+        program.constrained.add(index)
+    }
+
     program.functions.add(added)
-    return cast(u32, program.functions.count - 1)
+    return index
 }
 
 private func collectFunction(program: *Program, item: Symbol, before: NodeId, traits: Traits)
@@ -789,7 +801,14 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         return
     }
 
-    let owner    = ref program.symbols[item.parent]
+    // A method declared in a function belongs to the type around it.
+    var holder = item.parent
+    while flags & NodeFlag.FuncMethod and program.symbols[holder].kind == .Block and program.symbols[holder].parent != 0
+    {
+        holder = program.symbols[holder].parent
+    }
+
+    let owner    = ref program.symbols[holder]
     let isShape  = owner.kind == .Interface
     let isInType = owner.kind == .Struct or owner.kind == .Enum or isShape or owner.kind == .Implementation
     let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
@@ -866,7 +885,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
 
     added.index = addFunction(program, info)
     let id = declareUnique(program, added)
-    program.setSymbol(added.index, id)
+    program.function(added.index).symbol = id
 }
 
 // Returns the type that the function around a block is for, which those declared inside are for too.
@@ -882,6 +901,11 @@ private func receiverAround(program: *Program, parent: SymbolId)->TypeId
 func targetOf(program: *Program, index: u32)->u32
 {
     let info = program.function(index)
+    if info.shared != 0
+    {
+        return targetOf(program, info.shared - 1)
+    }
+
     if info.target == NoValue
     {
         info.target = cast(u32, program.module.functions.count)
@@ -1395,6 +1419,10 @@ private func layoutStruct(program: *Program, index: u32)
         .isDynamic  = symbol.attributes.flags & .DynCast != .Zero
         .tag        = tag
         .firstCase  = cast(u32, program.types.cases.count)
+        for ref field in fields
+        {
+            .isLending = .isLending or field.isUsing
+        }
     }
 
     program.types.fields.add(fields.toSlice())
@@ -1777,7 +1805,7 @@ func writeDefault(body: *Body, type: TypeId, offset: u64, token: TokenId)
     if record.kind == .Array
     {
         let kind = program.types.kindOf(record.element)
-        if kind == .Struct or kind == .Array
+        if kind == .Struct or kind == .Record or kind == .Array
         {
             let size = program.types.sizeOf(record.element)
             for i in record.count
@@ -2313,7 +2341,7 @@ private func describeHost(program: *Program, index: u32)
         }
     }
 
-    program.module.hosts[info.target] = #move host
+    deref ref program.module.hosts[info.target] = #move host
 }
 
 // Returns whether a function was made by giving values to the parameters of a generic one.

@@ -18,6 +18,8 @@ struct Local
     isUnset:    bool                         // Declared without a value that its type needs
     isOuter:    bool                         // Belongs to the function around, which this one cannot reach
     isExpanded: bool                         // Parameter of a macro or of a mixin
+    isMixed:    bool                         // Declared by a macro or by a mixin, which other uses can need
+    isTyped:    bool                         // Its declaration states its type
     isMany:     bool                         // Selected code declares another one of the same name in the same block
     isFresh:    bool                         // Nothing can have given a value to its `late` fields yet
     jumpCount:  u32                          // Number of statements that can be left around the declaration
@@ -61,27 +63,27 @@ struct Absence
 // Holds a `defer` statement met in the body, or the end of a value.
 struct Deferred
 {
-    kind:        DeferKind     // What it is
-    isLowered:   bool          // The code of a statement was written at least once
-    isCancelled: bool          // The value belongs to something else
-    modifiers:   u16           // `NodeModifier.Fail` or `NoFail` when it does not always run
-    body:        NodeId        // Statement to run
-    before:      NodeId        // Node that precedes the statement
-    parent:      SymbolId      // Scope the statement looks names up in
-    local:       u32           // Variable that ends plus one, or zero
-    localCount:  u64           // Number of names the statement can see
-    place:       Operand       // Value that ends
+    kind:        DeferKind             // What it is
+    isLowered:   bool                  // The code of a statement was written at least once
+    isCancelled: bool                  // The value belongs to something else
+    modifiers:   u16                   // `NodeModifier.Fail` or `NoFail` when it does not always run
+    body:        NodeId                // Statement to run
+    before:      NodeId                // Node that precedes the statement
+    parent:      SymbolId              // Scope the statement looks names up in
+    local:       u32                   // Variable that ends plus one, or zero
+    localCount:  u64                   // Number of names the statement can see
+    place:       Operand               // Value that ends
     guard:       IrValue = NoValue     // Tells whether the path taken built the value, or `NoValue` when all do
-    expansion:   u32           // Macro that holds the statement, or zero for the function itself
-    view:        u32           // Names the statement can see
+    expansion:   u32                   // Macro that holds the statement, or zero for the function itself
+    view:        u32                   // Names the statement can see
 }
 
 // Side of `and` or `or`, whose types are reported together.
 struct ConditionSide
 {
-    type:      TypeId               // Its type
-    isWanted:  bool                 // The next condition is such a side
-    isRefused: bool                 // It cannot be a `bool`
+    type:      TypeId     // Its type
+    isWanted:  bool       // The next condition is such a side
+    isRefused: bool       // It cannot be a `bool`
     negation:  NodeId = NoValue     // The `not` whose operand is the next condition, or [[Compiler.NoValue]]
 }
 
@@ -102,6 +104,7 @@ struct Body
     isInferring:    bool                         // The first returned value gives the return type
     openNode:       NodeId                       // Array type whose initial value gives the size, or zero
     isConstant:     bool                         // Only compile-time values are accepted
+    isAssumed:      bool                         // An `unreachable` that is not checked tells that a path is never taken
     isLooking:      bool                         // The value of the expression is not needed, only its type
     isPattern:      bool                         // The signature is that of a generic function, whose types are not known
     readsGlobals:   bool                         // The code runs at compile time, with the variables of the program
@@ -113,6 +116,7 @@ struct Body
     doubted:        Array!{u32}                  // Proven paths that `swc` does not know in the current loop
     isRefused:      bool                         // Something that decides where the code goes was refused
     startErrors:    u32                          // Errors of the program before this code
+    isArgument:     bool                         // The literal being evaluated is an argument, or a part of one
     isDiscardable:  bool                         // The last function called allows its result to be ignored
     checks:         SafetyChecks                 // Mistakes the code detects
     isNative:       bool                         // The function types follow the C convention
@@ -135,7 +139,7 @@ struct Body
     defers:         Array!{Deferred}             // Statements to run when their block is left
     addressed:      Array!{NameId}               // Names whose address is taken
     asksPlace:      bool                         // The next element is needed where it is rather than as a value
-    absences: Array!{Absence}     // Tests of the chains around the code, whose failure ends them
+    absences:       Array!{Absence}              // Tests of the chains around the code, whose failure ends them
     boxed:          Array!{NameId}               // Names in registers that an `any` refers to, which need an address
     qualified:      Operand                      // Value before the `.Interface` just read, or nothing
     openEnums:      Array!{TypeId}               // Enums that a `switch` or a `with` is about, whose members need no dot
@@ -144,11 +148,14 @@ struct Body
     variablePaths:  Array!{u32}                  // Path of each variable by its number, or zero
     caseTests:      Array!{CaseTest}             // What was told about tagged unions, in the order of the code
     plain:          PlainCondition               // Left part of the last `and` or `or` lowered, when it proves nothing
-    nullTested:     NodeId                       // Call whose result is only compared with `null`
+    nullTested:     NodeId                       // Call whose result is only compared
     asserted:       AssertedMember               // Member of a tagged union that `!` or `unwrap` applies to
     checked:        Array!{u32}                  // Paths that are proven not to be null here
     slotNode:       NodeId                       // Expression whose place is asked for, whether it has a value or not
     keepsParts:     bool                         // The values built by the next condition live until the end of the statement
+    written:        Array!{NameId}               // Parameters that something can write, which need their own copy
+    isCapturing:    bool                         // A closure takes the value, which can still be none
+    compared:       NodeId                       // Place whose address is only compared
     lendsLets:      bool                         // The arrays declared with `let` need a place, since something can write in one
     statements:     [..] const u32 = []          // Statements of the current block
     returnedName:   NameId                       // Variable that every `return` names, or zero
@@ -311,7 +318,7 @@ impl Body
             }
         }
 
-        .locals.add(Local{name: name, token: token, value: value})
+        .locals.add(Local{name: name, token: token, value: value, isMixed: .expansion != 0})
         let local = .locals.backPtr()
         local.value.local = cast(u32, .locals.count)
         return local
@@ -364,7 +371,7 @@ impl Body
 
             // What an instance does not use can depend on its arguments.
             // An error can hide a use. The runtime leaves names unused in some configurations.
-            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0 or .program.units[.unit].isOwn
+            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0 or local.isMixed or .program.units[.unit].isOwn
             {
                 continue
             }
@@ -472,7 +479,8 @@ impl Body
                    : value
         }
 
-        return Operand.place(value.type, .builder.compute(.GlobalAddress, .I64, imm: value.bits))
+        let isFixed = isVector(.program, value.type)
+        return Operand.place(value.type, isFixed ? .builder.constantAddress(value.bits) : .builder.compute(.GlobalAddress, .I64, imm: value.bits))
     }
 
     // Returns the address of a value in memory.
@@ -568,7 +576,16 @@ impl Body
             }
 
             let source = .placeOf(value)
-            .builder.copyMemory(target.first, target.bits, source.first, source.bits, .sizeOf(target.type))
+            let size   = .sizeOf(target.type)
+            if isVector(.program, target.type)
+            {
+                .builder.copyVector(target.first, target.bits, source.first, source.bits, size)
+            }
+            else
+            {
+                .builder.copyMemory(target.first, target.bits, source.first, source.bits, size)
+            }
+
             return
         }
 

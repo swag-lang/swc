@@ -698,7 +698,7 @@ private impl ConditionMerger
                 continue
             }
 
-            if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or .definitions.isVariable[inst.dst]
+            if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or .definitions.isVariable[inst.dst] or isOptional(inst)
             {
                 return false
             }

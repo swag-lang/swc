@@ -13,7 +13,7 @@ Some redistributions are documented closer to the files they cover:
 - `apps/modules/swagscope/tests/README.md`: media viewer fixtures and provenance, including copies of Prism's scene fixtures.
 - `apps/modules/swagvault/THIRDPARTY.md`: WinFsp and the other Swag Vault dependencies.
 - `std/modules/audio/tests/README.md`: audio test fixtures.
-- `std/modules/audio/src/codec/dts/THIRDPARTY.md`: FFmpeg's DTS ADPCM predictor codebook.
+- `std/modules/audio/src/codec/dts/THIRDPARTY.md`: FFmpeg's DTS ADPCM predictor and Huffman codebooks, and the DTS-HD tables of ETSI TS 102 114.
 - `std/modules/audio/src/codec/opus/THIRDPARTY.md`: libopus SILK and CELT tables.
 - `std/modules/audio/src/codec/vorbis/THIRDPARTY.md`: the libvorbis floor 1 inverse decibel table.
 - `std/modules/core/tests/README.md`: peer-script fixtures.
@@ -214,6 +214,19 @@ The values are those of Tables E4.1 to E4.7 of ATSC A/52, taken from that projec
 written as one array. They were compared with FFmpeg's tables and agree except in quantizer 4, whose
 first vector FFmpeg does not have. They have not been checked against the standard itself. The
 decoder around them was written for Swag.
+
+## HE-AAC band replication and parametric stereo tables
+
+- Licence: MIT
+- Copyright: Copyright (c) 2026 Karpelès Lab Inc.
+- Origin: crate `oxideav-aac` 0.2.0, <https://github.com/OxideAV/oxideav-aac>
+- Used by: `sbr.tables.swg` and `ps.tables.swg` in `std/modules/audio/src/codec/aac/`.
+
+The values are those of ISO/IEC 14496-3, clauses 4.6.18 and 8.6.4: the Huffman codes, the noise
+table, the prototype filters and the band maps. They were taken from that project's transcription
+and rewritten in the form this decoder reads. Every Huffman code is a complete prefix code, and
+decodes of conformance streams agree with FFmpeg within one PCM16 step. They have not been
+checked against the standard itself. The decoder around them was written for Swag.
 
 ## MP3 normative tables
 

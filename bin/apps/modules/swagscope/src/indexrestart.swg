@@ -172,7 +172,7 @@ impl ViewerWorkspace
                 if let entry = document.lens.chosenEntry() where entry.pathDetail and entry.arguments.count
                 {
                     let token = entry.arguments[0].toString()
-                    if Utf8.startsWith(token, "--path=") and document.privacy.mayRemember(token[7 to])
+                    if Utf8.startsWith(token, "path: ") and document.privacy.mayRemember(token[6 to])
                     {
                         state.command   = entry.commandId() orelse ""
                         state.selection = token

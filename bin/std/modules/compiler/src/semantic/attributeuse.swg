@@ -84,8 +84,48 @@ func nodeOfUse(program: *const Program, uses: u32, name: string)->NodeId
     return 0
 }
 
-// Returns whether a test has a tag that starts with `integration.`, which a run leaves out unless it asks for it.
-func isIntegration(program: *const Program, uses: u32)->bool
+// Returns whether a test runs with the sources and the tags that were asked for.
+//
+// A tag after `!` leaves its tests out, whatever the others are. A test whose tag starts with `integration.` needs
+// something that only a chosen run gives, such as a display, so that it is left out unless its tag is asked for.
+func isSelected(program: *const Program, info: *const FunctionInfo)->bool
+{
+    var isKept = program.testFiles.isEmpty()
+    for ref file in program.testFiles
+    {
+        isKept = isKept or Utf8.contains(cast([..] const u8, program.units[info.unit].source.path), file.toString())
+    }
+
+    if not isKept
+    {
+        return false
+    }
+
+    let tag         = tagOfTest(program, info.attributes.uses)
+    var hasIncluded = false
+    var isIncluded  = false
+    for ref filter in program.testTags
+    {
+        let text = filter.toString()
+        if text.count != 0 and text[0] == '!'
+        {
+            if text[1 until text.count] == tag
+            {
+                return false
+            }
+        }
+        else
+        {
+            hasIncluded = true
+            isIncluded  = isIncluded or text == tag
+        }
+    }
+
+    return hasIncluded ? isIncluded : not Utf8.startsWith(cast([..] const u8, tag), "integration.")
+}
+
+// Returns the text given to `#[Swag.TestTag]`, or nothing.
+private func tagOfTest(program: *const Program, uses: u32)->string
 {
     var item = uses
     while item != 0
@@ -97,14 +137,15 @@ func isIntegration(program: *const Program, uses: u32)->bool
             let list = tree.childList(use.call, Slot.CallExpr.Arguments)
             if list.count == 1 and tree.kindOf(list[0]) == .StringLiteral
             {
-                return Utf8.startsWith(cast([..] const u8, program.tokenText(use.unit, tree.node(list[0]).token)), "\"integration.")
+                let text = program.tokenText(use.unit, tree.node(list[0]).token)
+                return text[1 until text.count - 1]
             }
         }
 
         item = use.previous
     }
 
-    return false
+    return ""
 }
 
 // Checks the attributes that the program declares where they are written. Returns whether this asks for functions.

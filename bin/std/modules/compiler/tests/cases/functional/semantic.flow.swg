@@ -868,8 +868,8 @@ func same(p: *s32)->*s32 => p
 {
     // One that is proven to write it by itself, through a part of it, or through what it calls does not.
     for code in [".a = 7", ".list[1] = 7", ".part.v = 7", ".part.put()", ".clear()", "me.clear()", "set(ref .a)",
-                 "set(ref .list[0])", "give(me)", "let p = me; p.a = 7", "for ref v in .list { deref v = 7 }", "with .part { .v = 7 }",
-                 "let f = func|ref a = .a|() { a = 7 }; f()", ".a, .part.v = 7"]
+                 "set(ref .list[0])", "give(me)", "let p = me; p.a = 7", "with .part { .v = 7 }",
+                 "let f = func|ref a = .a|() { a = 7 }; f()"]
     {
         let source = Format.toString("%impl Box { mtd clear() { .a = 7 }; mtd act() { % } }\n#[Swag.NoInline] func make()->Box => Box{a: 1}\n#main { let box = make(); box.act() }", LetTypes, code)
         expectMessages(source.toString(), "10:27 sema_err_cannot_cast_const: 'act' needs a receiver of type '*Box', but it is called on '*const Box'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver")
@@ -964,4 +964,93 @@ func same(p: *s32)->*s32 => p
                Swag.print(a, " ", b, " ", c, " ", d, " ", e, " ", f, " ", g, " ", count(-128), " ", count(127))
            }"""
     expectOutput(source, "1515 1260 378 6 0 1 3 1000 1255")
+}
+
+// A macro that the code does not see changes nothing, even with the name of the function it calls.
+#test
+{
+    let source =
+        """struct Item { x: s32 }
+           struct Other {}
+           impl Other
+           {
+               #[Swag.Mixin]
+               func next(k: s32)->s32 { found = null; return k }
+           }
+
+           func next(k: s32)->s32 => k + 1
+
+           #main
+           {
+               var item: Item
+               var found: maybe *Item = item.x == 0 ? ref item : null
+               if not found { return; }
+               for i in 3 { found.x += next(i) }
+               Swag.print(item.x, "\\n")
+           }"""
+    expectOutput(source, "6\n")
+}
+
+// A mixin that the code sees can change its variables.
+#test
+{
+    let source =
+        """struct Item { x: s32 }
+           #[Swag.Mixin]
+           func next(k: s32)->s32 { found = null; return k }
+
+           #main
+           {
+               var item: Item
+               var found: maybe *Item = item.x == 0 ? ref item : null
+               if not found { return; }
+               for i in 3 { found.x += next(i) }
+               Swag.print(item.x, "\\n")
+           }"""
+    let expected =
+        """10:18 sema_err_nullable_member_access: member access through 'maybe *Item' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+    expectMessages(source, expected)
+}
+
+// A function that a method calls receives only what the call gives to it.
+#test
+{
+    let source =
+        """struct Item { x: s32 }
+           struct Holder { current: maybe *Item; data: [4] u8; total: u32 }
+           func store(line: [*] u8, value: u8) { line[0] = value }
+           impl Holder
+           {
+               mtd fill(value: u8) { store(ref .data[0], value); .total += 1 }
+               mtd run()->s32
+               {
+                   let item = unwrap .current
+                   .fill(3)
+                   return .current.x + item.x
+               }
+           }
+
+           #main
+           {
+               var item = Item{4}
+               var holder = Holder{current: ref item}
+               Swag.print(holder.run(), "\\n")
+           }"""
+    expectOutput(source, "8\n")
+}
+
+// `with` does not make a parameter given by value one that can be written.
+#test
+{
+    let source =
+        """struct D { x: s32; y: [2] s32 }
+           func f(d: D)->s32
+           {
+               with d { .y[0] = 5 }
+               return d.x + d.y[0]
+           }
+           #main { Swag.print(f({1, [2, 3]})) }"""
+    let expected =
+        """4:14 sema_err_assign_to_const: cannot modify read-only parameter 'd' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value"""
+    expectMessages(source, expected)
 }

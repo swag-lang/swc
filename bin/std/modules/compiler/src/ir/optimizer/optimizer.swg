@@ -28,7 +28,10 @@ enum OptimizationLevel: u8
 //
 // At most `workers` threads take part, or one per processor when it is zero. The result does not depend
 // on their number.
-func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32)
+//
+// `isDone` tells the functions that were optimized before and stay as they are, or is empty. What they can
+// call must be among them.
+func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32, isDone: [..] const bool = [])
 {
     // Threads take longer to start than a small module to optimize.
     const MinParallelSize = 4000_u64
@@ -38,13 +41,14 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
     }
 
     var size = 0_u64
-    for ref function in module.functions
+    for ref function, i in module.functions where isDone.count == 0 or not isDone[i]
     {
         size += function.code.count
     }
 
     var plan: OptimizationPlan
     plan.start(module, level)
+    plan.isDone = isDone
     let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
     Driver.forEachIndex(count, count, func|ref plan, module, level|(_: u64)
     {
@@ -61,6 +65,7 @@ internal struct OptimizationPlan
     kept:       KeptFunctions
     signatures: Signatures
     queue:      FunctionQueue
+    isDone:     [..] const bool = []     // Functions that stay as they are, or nothing
 }
 
 internal impl OptimizationPlan
@@ -86,6 +91,7 @@ internal struct Optimizer
 {
     plan:       maybe *OptimizationPlan
     alone:      OptimizationPlan     // Used when no other thread takes part
+    lifter:     VectorLifter
     evaluator:  CallEvaluator
     inliner:    Inliner
     indirects:  IndirectResolver
@@ -93,6 +99,7 @@ internal struct Optimizer
     cfg:        CfgSimplifier
     slots:      SlotPromoter
     forwarder:  SlotForwarder
+    zeros:      ZeroTrimmer
     webs:       WebRenamer
     numbers:    ValueNumbering
     deadCode:   DeadCodeEliminator
@@ -133,7 +140,11 @@ internal impl Optimizer
         var function = plan.queue.next(NoValue)
         while function != NoValue
         {
-            .optimizeFunction(module, function, level)
+            if plan.isDone.count == 0 or not plan.isDone[function]
+            {
+                .optimizeFunction(module, function, level)
+            }
+
             function = plan.queue.next(function)
         }
     }
@@ -151,11 +162,13 @@ internal impl Optimizer
             discard .inliner.run(module, index, ref .plan!.calls, ref .plan.links)
         }
 
+        discard .lifter.run(module, function)
+
         discard .cfg.run(function)
         discard .slots.run(function)
         if level == .Full
         {
-            .forwardSlots(function)
+            discard .forwardSlots(module, function)
         }
 
         .numberValues(module, function)
@@ -198,6 +211,12 @@ internal impl Optimizer
             changed = true
         }
 
+        // The paths that write to the source of a copy can be apart from the ones that read the copy now.
+        if level == .Full and changed and .forwardSlots(module, function)
+        {
+            changed = true
+        }
+
         if level == .Full and .rotateLoops(function)
         {
             changed = true
@@ -220,6 +239,11 @@ internal impl Optimizer
         }
 
         .graph.build(function)
+        if level == .Full and hasMemZero(function) and .zeros.run(function, ref .graph)
+        {
+            .graph.build(function)
+        }
+
         .copies.run(function, ref .graph)
         if level == .Full
         {
@@ -258,7 +282,7 @@ internal impl Optimizer
 
             discard .cfg.run(function)
             discard .slots.run(function)
-            .forwardSlots(function)
+            discard .forwardSlots(module, function)
             .numberValues(module, function)
         }
     }
@@ -290,23 +314,28 @@ internal impl Optimizer
     }
 
     // A copy can be read by another one.
-    mtd forwardSlots(function: *IrFunction)
+    mtd forwardSlots(module: *const IrModule, function: *IrFunction)->bool
     {
         const MaxRounds = 3
+        var changed = false
         for MaxRounds
         {
             .graph.forgetValues()
             if not hasSlotCopy(function)
             {
-                return
+                break
             }
 
             .graph.build(function)
-            if not .forwarder.run(function, ref .graph)
+            if not .forwarder.run(module, function, ref .graph)
             {
-                return
+                break
             }
+
+            changed = true
         }
+
+        return changed
     }
 
     mtd mergeConditions(module: *IrModule, function: *IrFunction)->bool

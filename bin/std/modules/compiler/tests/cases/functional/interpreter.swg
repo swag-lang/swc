@@ -450,11 +450,5 @@ func smallHost(value: s16)->s8 => cast #wrap (s8, value - 1)
         expected += windowsHost(-1, 0.5, 3, 7, 9 + i, 1) + 2.5
     }
 
-    expectOutput(text, Format.toString("%", cast(s64, (expected + 17) * 2)))
-    expectMessages("""
-        #[Swag.CallingConvention(.WindowsX64)]
-        alias Call = func(string)
-        func run(call: Call) { call("a") }
-        #main { }
-        """, "4:24 sema_err_not_supported: a structure in a call with the convention of Windows is not supported yet by this compiler")
+    expectOutput(text, Format.toString("%", cast(s64, (expected + 17) * 2)), callsAddresses: true)
 }

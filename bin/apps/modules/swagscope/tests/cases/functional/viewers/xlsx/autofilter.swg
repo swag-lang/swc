@@ -34,7 +34,7 @@ using Core, Gui, Gui.Testing, Viewers
     let entry = unwrap window.lens.chosenEntry()
     Swag.require(entry.commandId() == Xlsx.WorkbookCommands.Filter and not entry.run)
     window.lens.close()
-    window.sendCommandEvent(Xlsx.WorkbookCommands.Filter, ["--address=A1", "--value", "COSTA RICA"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Filter, ["address: A1", "value:", "COSTA RICA"])
     Swag.require(grid.rowOffsets[1] < grid.rowOffsets[2])
     Swag.require(grid.rowOffsets[2] == grid.rowOffsets[3] and grid.rowOffsets[3] == grid.rowOffsets[4])
     Swag.require(grid.rowOffsets[4] < grid.rowOffsets[5] and grid.rowOffsets[6] < grid.rowOffsets[7])
@@ -43,7 +43,7 @@ using Core, Gui, Gui.Testing, Viewers
 
     grid.setColumnFilter({0, 1}, "Coast")
     Swag.require(grid.rowOffsets[4] == grid.rowOffsets[5])
-    window.sendCommandEvent(Xlsx.WorkbookCommands.Filter, ["--address", "A1", "--clear"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Filter, ["address:", "A1", "clear: true"])
     Swag.require(grid.rowOffsets[3] < grid.rowOffsets[4] and grid.rowOffsets[4] == grid.rowOffsets[5])
     grid.setColumnFilter({0, 1}, "")
     Swag.require(grid.rowOffsets[4] < grid.rowOffsets[5] and grid.rowOffsets[2] == grid.rowOffsets[3])
@@ -124,7 +124,7 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(selected.count == 2 and
                  Utf8.compare(selected[0], "Costa Rica", .UnicodeNoCase) == 0 and
                  selected[1] == "World")
-    window.sendCommandEvent(Xlsx.WorkbookCommands.Filter, ["--address=B1", "--select", "--choices", "0", "2"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Filter, ["address: B1", "select: true", "choices:", "0", "2"])
     Swag.require(filter.active(2) and
                  grid.rowOffsets[2] < grid.rowOffsets[3] and
                  grid.rowOffsets[3] == grid.rowOffsets[4])

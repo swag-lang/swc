@@ -106,8 +106,8 @@ private func mippedTexture()->Texture
     var words: [4] [8] u32
     for l in 4
     {
-        words[l][0] = bitsOf(0.125 + 0.25 * cast(f32, l & 1))
-        words[l][1] = bitsOf(0.125 + 0.25 * cast(f32, l >> 1))
+        words[l][0] = bits(0.125 + 0.25 * cast(f32, l & 1))
+        words[l][1] = bits(0.125 + 0.25 * cast(f32, l >> 1))
     }
 
     let quad = runShading("image-sample-2d.spv", itf, words)
@@ -149,8 +149,8 @@ private func mippedTexture()->Texture
     var words: [4] [8] u32
     for l in 4
     {
-        words[l][0] = bitsOf(0.25 + 0.5 * cast(f32, l & 1))
-        words[l][1] = bitsOf(0.25 + 0.5 * cast(f32, l >> 1))
+        words[l][0] = bits(0.25 + 0.5 * cast(f32, l & 1))
+        words[l][1] = bits(0.25 + 0.5 * cast(f32, l >> 1))
     }
 
     var quad = runShading("image-sample-2d.spv", itf, words)
@@ -173,8 +173,8 @@ private func mippedTexture()->Texture
     // A footprint beyond the last level clamps the level read, not the level of detail.
     for l in 4
     {
-        words[l][0] = bitsOf(0.125 + 4.0 * cast(f32, l & 1))
-        words[l][1] = bitsOf(0.125 + 4.0 * cast(f32, l >> 1))
+        words[l][0] = bits(0.125 + 4.0 * cast(f32, l & 1))
+        words[l][1] = bits(0.125 + 4.0 * cast(f32, l >> 1))
     }
 
     sampler.mipFilter = .Linear
@@ -220,7 +220,7 @@ private func mippedTexture()->Texture
         {
             for c in 3
             {
-                words[l][c] = bitsOf(directions[run * 4 + l][c])
+                words[l][c] = bits(directions[run * 4 + l][c])
             }
         }
 
@@ -265,9 +265,9 @@ private func mippedTexture()->Texture
     var words:   [4] [8] u32
     for l in 4
     {
-        words[l][0] = bitsOf(0.5 + 0.25 * cast(f32, l & 1))
-        words[l][1] = bitsOf(0.5 + 0.25 * cast(f32, l >> 1))
-        words[l][2] = bitsOf(layers[l])
+        words[l][0] = bits(0.5 + 0.25 * cast(f32, l & 1))
+        words[l][1] = bits(0.5 + 0.25 * cast(f32, l >> 1))
+        words[l][2] = bits(layers[l])
     }
 
     let quad = runShading("image-array.spv", itf, words)
@@ -320,9 +320,9 @@ private func mippedTexture()->Texture
     var words: [4] [8] u32
     for l in 4
     {
-        words[l][0] = bitsOf(0.5 + 0.25 * cast(f32, l & 1))
-        words[l][1] = bitsOf(0.5 + 0.25 * cast(f32, l >> 1))
-        words[l][2] = bitsOf(0.5)
+        words[l][0] = bits(0.5 + 0.25 * cast(f32, l & 1))
+        words[l][1] = bits(0.5 + 0.25 * cast(f32, l >> 1))
+        words[l][2] = bits(0.5)
     }
 
     let quad = runShading("image-volume.spv", itf, words)
@@ -366,9 +366,9 @@ private func mippedTexture()->Texture
     var words:   [4] [8] u32
     for l in 4
     {
-        words[l][0] = bitsOf(0.5)
-        words[l][1] = bitsOf(0.5)
-        words[l][2] = bitsOf(refs[l])
+        words[l][0] = bits(0.5)
+        words[l][1] = bits(0.5)
+        words[l][2] = bits(refs[l])
     }
 
     let quad = runShading("image-shadow.spv", itf, words)
@@ -407,8 +407,8 @@ private func mippedTexture()->Texture
     var words: [4] [8] u32
     for l in 4
     {
-        words[l][0] = bitsOf(0.5)
-        words[l][1] = bitsOf(0.5)
+        words[l][0] = bits(0.5)
+        words[l][1] = bits(0.5)
     }
 
     let quad = runShading("image-gather.spv", itf, words)
@@ -490,8 +490,8 @@ private func mippedTexture()->Texture
     {
         words[l][0] = texels[l][0]
         words[l][1] = texels[l][1]
-        words[l][4] = bitsOf((cast(f32, texels[l][0]) + 0.5) / 4)
-        words[l][5] = bitsOf((cast(f32, texels[l][1]) + 0.5) / 2)
+        words[l][4] = bits((cast(f32, texels[l][0]) + 0.5) / 4)
+        words[l][5] = bits((cast(f32, texels[l][1]) + 0.5) / 2)
     }
 
     let quad = runShading("image-uint.spv", itf, words)
@@ -541,8 +541,8 @@ private func mippedTexture()->Texture
     for l in 4
     {
         words[l][0] = indices[l]
-        words[l][4] = bitsOf(0.3)
-        words[l][5] = bitsOf(0.6)
+        words[l][4] = bits(0.3)
+        words[l][5] = bits(0.6)
     }
 
     let quad = runShading("image-bindless.spv", itf, words)

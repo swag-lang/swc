@@ -243,3 +243,16 @@
     expectMessages("func f(x: mtd||(s32)) { discard x }\n#main { }",
                    "1:11 sema_err_not_supported: this function type is not supported yet by this compiler")
 }
+
+// A closure receives a variable whose value is known.
+#test
+{
+    let source =
+        """#main
+           {
+               let big = Swag.S32.Max
+               let f: func||()->s32 = func|big|()->s32 { return big }
+               Swag.print(f(), "\\n")
+           }"""
+    expectOutput(source, "2147483647\n")
+}

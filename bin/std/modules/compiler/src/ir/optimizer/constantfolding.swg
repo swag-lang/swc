@@ -42,6 +42,11 @@ func foldBinary(op: IrOp, type: IrType, left, right: u64)->Folded
     case .Mul:
         return known(a * #wrap b, type)
 
+    case .MulHigh:
+        var high: u64
+        discard Swag.mulWide(a, b, ref high)
+        return known(high, type)
+
     case .And:
         return known(a & b, type)
 
@@ -180,6 +185,11 @@ func foldUnary(op: IrOp, type, from: IrType, operand: u64)->Folded
 
     case .Not:
         return known(~a, type)
+
+    case .CountOnes:     return known(Swag.countOnes(a), type)
+    case .LeadingZeros:  return known(Swag.leadingZeros(a) - (64 - sizeOf(type) * 8), type)
+    case .TrailingZeros: return known(Swag.min(Swag.trailingZeros(a), sizeOf(type) * 8), type)
+    case .SwapBytes:     return known(Swag.byteSwap(a) >> (64 - sizeOf(type) * 8), type)
 
     case .NegF:
         return known(a ^ (1_u64 << (sizeOf(type) * 8 - 1)), type)

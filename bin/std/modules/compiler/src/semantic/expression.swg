@@ -194,7 +194,9 @@ func evaluatePlace(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 func evaluateValue(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 {
     var value = evaluate(body, node, expected)
-    if value.kind == .Type and expected != Native.Invalid and acceptsInfo(body.program, expected)
+    if (value.kind == .Type or value.kind == .Generic) and
+       expected != Native.Invalid and
+       acceptsInfo(body.program, expected)
     {
         value = valueOfType(body, value)
     }
@@ -456,6 +458,12 @@ func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
     if local.isOuter and local.shared != 0
     {
         return symbolOperand(body, local.shared, node)
+    }
+
+    if local.isOuter and node != 0 and body.isLooking and local.value.isValue()
+    {
+        // Only its type matters.
+        return Operand.place(local.value.type, body.builder.constant(.I64, 0))
     }
 
     if local.isOuter and node != 0
@@ -994,9 +1002,14 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             }
 
             var part = readLate(body, placeOfField(body, subject, ref field), 0)
-            part.path = subject.path == 0 ? 0 : findPath(body, subject.path, field.name)
+            part = subject.path == 0 ? part : withPath(body, part, findPath(body, subject.path, field.name))
             let inner = followPointer(body, part, node)
-            let kind  = inner.isError() ? TypeKind.Invalid : body.kindOf(inner.type)
+            if inner.isError()
+            {
+                return inner
+            }
+
+            let kind = body.kindOf(inner.type)
             if kind == .Struct or kind == .Record
             {
                 let found = fieldOf(body, inner, name, node)
@@ -1126,7 +1139,7 @@ private func typeMember(body: *Body, type: TypeId, node: NodeId)->Operand
     if kind == .Enum
     {
         completeType(program, type)
-        let value = enumValue(program, type, name)
+        let value = enumValue(program, program.types.plainOf(type), name)
         if value.kind != .Nothing
         {
             return value
@@ -1332,8 +1345,12 @@ func hasMember(body: *Body, subject: Operand, name: NameId)->bool
         return true
     }
 
-    let layout = deref program.types.structOf(type)
-    return layout.symbol != 0 and (findOwned(body, layout.symbol, name) != 0 or hasImplementation(program, type, name))
+    if program.types.structOf(type).symbol == 0
+    {
+        return false
+    }
+
+    return hasCallee(body, type, name) or hasImplementation(program, type, name)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2005,9 +2022,11 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
 
     let result = body.program.types.withoutFlags(value.type, .Maybe)
     body.locate(node)
-    if value.kind == .Constant and body.isConstant
+    if value.kind == .Constant and (body.isConstant or value.type != Native.Null and value.bits != 0)
     {
-        return body.reject(.SemaErrExprNotConst, node)
+        var present = value
+        present.type = result
+        return present
     }
 
     var held = body.detach(value)
@@ -2185,6 +2204,45 @@ private func giveArm(body: *Body, target, value: Operand, node: NodeId, isTaken:
 
 private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
+    return evaluateArms(body, node, expected != 0 ? expected : typeOfLists(body, node))
+}
+
+// Returns the type for the arms of a `?:` when both are array literals and the elements of one are only numbers
+// without type, which then take the type of the others, or `Invalid`.
+private func typeOfLists(body: *Body, node: NodeId)->TypeId
+{
+    let tree   = body.tree()
+    let first  = insideParens(tree, tree.child(node, Slot.ConditionalExpr.Then))
+    let second = insideParens(tree, tree.child(node, Slot.ConditionalExpr.Else))
+    if tree.kindOf(first) != .ArrayLiteral or tree.kindOf(second) != .ArrayLiteral
+    {
+        return Native.Invalid
+    }
+
+    let types  = ref body.program.types
+    var lowLeft, lowRight: Operand
+    let left   = elementOfLiteral(body, first, ref lowLeft)
+    let right  = elementOfLiteral(body, second, ref lowRight)
+    let isOpen = TypeTable.isLiteral(types.kindOf(left.type))
+    if not left.isValue() or
+       not right.isValue() or
+       isOpen == TypeTable.isLiteral(types.kindOf(right.type))
+    {
+        return Native.Invalid
+    }
+
+    let type  = isOpen ? right.type : left.type
+    let far   = isOpen ? left : right
+    let low   = isOpen ? lowLeft : lowRight
+    let count = tree.childList(first, Slot.ArrayLiteral.Children).count
+    let isFit = accepts(body.program, far, type, {}) and (not low.isValue() or accepts(body.program, low, type, {}))
+    return isFit and count == tree.childList(second, Slot.ArrayLiteral.Children).count
+           ? body.program.types.arrayOf(type, count)
+           : Native.Invalid
+}
+
+private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
+{
     let tree     = body.tree()
     let types    = ref body.program.types
     let builder  = ref body.builder
@@ -2205,6 +2263,8 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     let mark     = body.defers.count
     let asked    = expected != 0 ? expected : typeForArm(body, thenNode, elseNode)
     var left     = proven(body, body.detach(evaluateGivenItem(body, thenNode, asked)))
+    let isOpen   = isBareArray(body, elseNode) or left.isError() or TypeTable.isLiteral(types.kindOf(left.type))
+    left         = settleArm(body, left, expected, thenNode, elseNode)
     let leftEnds = setAside(body, mark)
     let thenEnd  = builder.addBlock()
     builder.jump(thenEnd)
@@ -2213,10 +2273,8 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     body.isConstant = wasConstant and not (known.isKnown() and known.bits != 0)
     builder.begin(onElse)
     applyFacts(body, tree.child(node, Slot.ConditionalExpr.Condition), false)
-    let isBare = tree.kindOf(elseNode) == .ArrayLiteral and tree.listOf(elseNode, 0).count != 0
-    let isOpen = left.isError() or isBare or TypeTable.isLiteral(types.kindOf(left.type))
-    let hint   = expected != 0 or isOpen ? expected : left.type
-    var right  = proven(body, body.detach(evaluateGivenItem(body, elseNode, hint)))
+    let hint  = expected != 0 or isOpen ? expected : left.type
+    var right = proven(body, body.detach(evaluateGivenItem(body, elseNode, hint)))
     body.isConstant = wasConstant
     mergeFacts(body, passed)
     mergeFacts(body, facts)
@@ -2241,11 +2299,11 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     if isInteger and TypeTable.isInteger(types.kindOf(expected))
     {
         // Each literal takes the expected type by itself, or does not fit. One that is never chosen does
-        // not have to.
+        // not have to. One computed at run time is converted at the end of its own arm.
         let takesLeft  = not known.isKnown() or known.bits != 0
         let takesRight = not known.isKnown() or known.bits == 0
-        left  = takesLeft ? convert(body, left, expected, thenNode) : left
-        right = takesRight ? convert(body, right, expected, elseNode) : right
+        left  = takesLeft and left.kind == .Constant ? convert(body, left, expected, thenNode) : left
+        right = takesRight and right.kind == .Constant ? convert(body, right, expected, elseNode) : right
         left  = takesLeft ? left : right
         right = takesRight ? right : left
         if left.isError() or right.isError()
@@ -2276,7 +2334,12 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
                : convert(body, known.bits != 0 ? left : right, type, node, joinRole(body, type))
     }
 
-    var type = expected
+    // A choice between two values that are there is never null.
+    let present = types.allowsNull(expected) ? types.withoutFlags(expected, .Maybe) : expected
+    let isWhole = present != expected and
+                  accepts(body.program, left, present, {}) and
+                  accepts(body.program, right, present, {})
+    var type = isWhole ? present : expected
     if expected == 0 or
        not accepts(body.program, left, expected, {}) or
        not accepts(body.program, right, expected, {})
@@ -2311,6 +2374,27 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     var onLeft = takeTemporaries(body, mark)
     joinTemporaries(body, ref onRight, ref onLeft, rightEnd, after)
     return own(body, result)
+}
+
+private func isBareArray(body: *Body, node: NodeId)->bool
+{
+    let tree = body.tree()
+    return tree.kindOf(node) == .ArrayLiteral and tree.listOf(node, 0).count != 0
+}
+
+// Gives its type to the first arm of `?:` when it computes a number that still adapts, as `1 << count` does.
+//
+// The instructions that convert it belong to its arm, which ends before the other one starts.
+private func settleArm(body: *Body, value: Operand, expected: TypeId, node, other: NodeId)->Operand
+{
+    if value.type != Native.IntegerLiteral or value.kind == .Constant
+    {
+        return value
+    }
+
+    let type = expected != 0 ? expected : evaluateItemQuietly(body, other).type
+    let kind = body.kindOf(type)
+    return TypeTable.isInteger(kind) or TypeTable.isFloat(kind) ? convert(body, value, type, node) : settle(body, value, node)
 }
 
 // Returns the type that the other arm of `?:` gives to one that has none of its own, or zero.
@@ -2463,6 +2547,24 @@ private func commonType(body: *Body, left, right: *Operand, leftNode, rightNode:
 // ------------------------------------------------------------------------------------------------
 // Compiler words
 
+// Returns whether an expression is an array literal, or an array that a literal holds.
+private func isPartOfLiteral(body: *const Body, node: NodeId, type: TypeId)->bool
+{
+    let tree = body.tree()
+    if tree.kindOf(node) == .ArrayLiteral
+    {
+        return true
+    }
+
+    var item = node
+    while tree.kindOf(item) == .MemberAccessExpr
+    {
+        item = tree.slot(item, 0)
+    }
+
+    return item != node and tree.kindOf(item) == .StructLiteral and body.kindOf(type) == .Array
+}
+
 private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
 {
     let program  = body.program
@@ -2610,6 +2712,12 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
         return type == Native.Invalid ? Operand.error() : {kind: .Type, type: type, first: 1}
     }
 
+    if value.kind == .Generic and word == .CompilerTypeOf
+    {
+        value = genericType(body, value)
+        return value.kind == .Type ? {kind: .Type, type: value.type, first: 1} : rejectNonValue(body, value, argument)
+    }
+
     if value.kind == .Type and value.first != 0 and word == .CompilerTypeOf
     {
         value = infoOf(program, value.type)
@@ -2618,7 +2726,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     if value.isValue()
     {
         value = settle(body, value, argument)
-        if body.tree().kindOf(argument) == .ArrayLiteral
+        if isPartOfLiteral(body, argument, value.type)
         {
             // The literal itself cannot be written.
             value.type = program.types.withFlags(value.type, .Const)
@@ -2797,6 +2905,7 @@ func lookQuietly(body: *Body, node: NodeId)->Operand
 {
     let mark        = body.builder.mark()
     let ends        = body.defers.count
+    let facts       = saveFacts(body)
     let wasConstant = body.isConstant
     let wasLooking  = body.isLooking
     let tried       = beginAttempt(body.program)
@@ -2808,6 +2917,7 @@ func lookQuietly(body: *Body, node: NodeId)->Operand
     body.builder.rewind(mark)
     body.defers.resize(ends)
     endAttempt(body.program, tried)
+    restoreFacts(body, ref facts)
     return value
 }
 

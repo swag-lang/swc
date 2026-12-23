@@ -46,10 +46,20 @@ internal enum Transfer
 internal struct ColorEncoding
 {
     rgb      = true
-    hasIcc:   bool
-    transfer: Transfer
-    gamma:    u32       // Encoding exponent in units of 1e-7 for the Gamma transfer.
+    hasIcc:    bool
+    transfer:  Transfer
+    gamma:     u32      // Encoding exponent in units of 1e-7 for the Gamma transfer.
     standard = true     // sRGB primaries over D65.
+    primaries: ColorPrimaries
+}
+
+internal impl ColorEncoding
+{
+    // Tells whether displaying the samples takes more than their own power curve or the sRGB curve.
+    mtd const needsConversion()->bool
+    {
+        return not .hasIcc and ((.rgb and not .standard) or (.transfer != .Srgb and .transfer != .Gamma))
+    }
 }
 
 internal struct Upsampling
@@ -200,6 +210,21 @@ func readColorEncoding(input: *BitInput)->ColorEncoding fail
         return {}
     }
 
+    func readChromaticity(input: *BitInput, target: *ColorPrimaries, index: u32) fail
+    {
+        target.x[index] = cast(f32, unzigzag(try input.tier(CoordinateTiers))) * 1e-6
+        target.y[index] = cast(f32, unzigzag(try input.tier(CoordinateTiers))) * 1e-6
+    }
+
+    func setPrimaries(target: *ColorPrimaries, x, y: [3] f32)
+    {
+        for i in 3
+        {
+            target.x[i] = x[i]
+            target.y[i] = y[i]
+        }
+    }
+
     var result: ColorEncoding
     result.hasIcc = try input.read(1) != 0
     let space = try input.tier(EnumTiers)
@@ -215,25 +240,51 @@ func readColorEncoding(input: *BitInput)->ColorEncoding fail
     }
 
     let white = try input.tier(EnumTiers)
-    result.standard = white == 1
-    if white == 2
+    result.standard  = white == 1
+    result.primaries = SrgbPrimaries
+    switch white
     {
-        for 2
-        {
-            discard try input.tier(CoordinateTiers)
-        }
+    case 1:
+        break
+
+    case 2:
+        try readChromaticity(input, ref result.primaries, 3)
+
+    case 10:
+        result.primaries.x[3] = 1.0 / 3
+        result.primaries.y[3] = 1.0 / 3
+
+    case 11:
+        result.primaries.x[3] = 0.314
+        result.primaries.y[3] = 0.351
+
+    default:
+        fail InvalidFormatError{"JPEG XL white point is unknown"}
     }
 
     if result.rgb
     {
         let primaries = try input.tier(EnumTiers)
         result.standard = result.standard and primaries == 1
-        if primaries == 2
+        switch primaries
         {
-            for 6
+        case 1:
+            break
+
+        case 2:
+            for i in 3_u32
             {
-                discard try input.tier(CoordinateTiers)
+                try readChromaticity(input, ref result.primaries, i)
             }
+
+        case 9:
+            setPrimaries(ref result.primaries, [0.708, 0.170, 0.131], [0.292, 0.797, 0.046])
+
+        case 11:
+            setPrimaries(ref result.primaries, [0.680, 0.265, 0.150], [0.320, 0.690, 0.060])
+
+        default:
+            fail InvalidFormatError{"JPEG XL primaries are unknown"}
         }
     }
 

@@ -72,6 +72,11 @@ private func scopeName(options: *const Options)->String
         return options.directories.count == 1 ? options.directories[0] : Format.toString("% locations", options.directories.count)
     }
 
+    if options.script.length
+    {
+        return options.script
+    }
+
     if options.files.count
     {
         return options.files.count == 1 ? options.files[0] : Format.toString("% files", options.files.count)
@@ -101,6 +106,11 @@ private impl Session
             return ExitCode.CommandLine
         }
 
+        if .options.script.length
+        {
+            return .runScript()
+        }
+
         let paths = collectPaths(.options, .writer)
         if not .writer.errorCount and paths.isEmpty()
         {
@@ -121,6 +131,29 @@ private impl Session
 
         var program = SourceProgram{options: .options, writer: .writer, name: name}
         .runSources(ref program, paths.toSlice(), .options.artifact == .Default ? .Executable : .options.artifact)
+        return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
+    }
+
+    // Runs the command on a script, with the modules that it imports.
+    mtd runScript()->s32
+    {
+        let path = absolutePath(.options.directory, .options.script)
+        if not File.exists(path)
+        {
+            .writer.error("cmd_err_invalid_file", Format.toString("cannot use file '%': path does not exist", .options.script))
+            return ExitCode.CommandLine
+        }
+
+        var set: ModuleSet
+        if not set.load(.options, .writer)
+        {
+            return ExitCode.CompileError
+        }
+
+        var imported = ImportedSources{.options, ref set}
+        let name     = .options.artifactName.length ? .options.artifactName : set.modules[0].name
+        var program  = SourceProgram{options: .options, writer: .writer, name: name, imports: imported.importsOf(0, .writer)}
+        .runSources(ref program, [path], .options.artifact == .Default ? .Executable : .options.artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }
 
@@ -164,19 +197,14 @@ private impl Session
         {
             done = DocumentationWriter{.options, .writer, ref set}.run()
         }
-
-        var imported = ImportedSources{.options, .writer, ref set}
-        for index in set.order where .options.command != .Doc
+        else
         {
-            // What needs a wrong module would repeat its errors, and `swc` stops there too.
-            if .writer.errorCount and not isReadOnly(.options.command)
-            {
-                break
-            }
-
-            let errors = .writer.errorCount
-            passed += .runModule(ref set.modules[index], ref imported, index)
-            done   += .writer.errorCount == errors ? 1 : 0
+            let isSingle = isReadOnly(.options.command)
+            let threads  = .options.workers ? cast(u64, .options.workers) : Hardware.processorCount()
+            var queue    = ModuleQueue{.options, .writer, ref set, ImportedSources{.options, ref set}, isSingle ? 1 : threads}
+            queue.run()
+            passed = queue.passed
+            done   = queue.done
         }
 
         if .options.workspace.length
@@ -190,48 +218,219 @@ private impl Session
 
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }
+}
 
-    // Compiles a module, then runs or tests it when the command asks for it.
-    //
-    // A module that is only there because another one needs it is checked. So is one that is no program for
-    // `run`.
-    mtd runModule(setup: *ModuleSetup, imported: *ImportedSources, index: u32)->u32
+// Runs the command on the modules of a set in order.
+//
+// Several threads prepare the next modules, each one with its own program, and keep what they report. The
+// thread that asked takes them in order to report it, write the files and run the programs, so that nothing
+// depends on the number of threads.
+#[Swag.NoCopy]
+private struct ModuleQueue
+{
+    options:  *const Options
+    writer:   *RecordWriter
+    set:      *const ModuleSet
+    imported: ImportedSources
+    threads:  u64     // Number of modules prepared at once
+    finished: u64     // Number of modules that are finished
+    passed:   u32     // Number of tests that passed
+    done:     u64     // Number of modules without an error
+}
+
+private impl ModuleQueue
+{
+    // Runs every module, or stops after the first one with an error.
+    mtd run()
     {
-        var watch: Time.Stopwatch
-        watch.start()
-        let errors  = .writer.errorCount
-        var options = deref .options
-        if options.workspace.length
+        if .threads > 1 and .set.order.count > 1
         {
-            let isAsked = options.workspaceModule.isEmpty() or options.workspaceModule == setup.name
-            let isRun   = options.command == .Run and (not isAsked or setup.artifact != .Executable)
-            if isRun or options.command == .Test and not isAsked
+            .imported.isShared = true
+            .runFrom(0, null)
+            return
+        }
+
+        for index in .set.order where not .isStopped()
+        {
+            var run = ModuleRun{options: deref .options, setup: ref .set.modules[index], writer: deref .writer, program: SourceProgram{options: .options, writer: .writer}}
+            run.open(ref .imported, index, .writer)
+            run.prepare()
+            .finish(ref run)
+        }
+    }
+
+    // Runs the modules from `first` on, after `last`, which is the one before. Each one is in its own frame of
+    // the stack. As it keeps its memory until its turn, the next ones only start when the first ones are
+    // finished.
+    mtd runFrom(first: u64, last: maybe *ModuleRun)
+    {
+        while .finished < first and not .isStopped()
+        {
+            var run = unwrap last
+            for first - 1 - .finished
             {
-                options.command = .Sema
+                run = unwrap run.previous
+            }
+
+            // One that is ready can show an error, which leaves the next ones out.
+            let mustWait = first == .set.order.count or first - .finished >= .threads
+            if not mustWait and not run.task.isDone()
+            {
+                break
+            }
+
+            run.task.wait()
+            .finish(run)
+            .finished += 1
+        }
+
+        if first == .set.order.count or .isStopped()
+        {
+            return
+        }
+
+        let index = .set.order[first]
+        var run   = ModuleRun{options: deref .options, setup: ref .set.modules[index], writer: deref .writer, program: SourceProgram{options: .options, writer: .writer}}
+        run.previous = last
+        run.open(ref .imported, index, null)
+        run.start()
+
+        // One that nothing asks for any more stops as soon as it can.
+        defer
+        {
+            run.task.cancel()
+            run.task.wait()
+        }
+
+        .runFrom(first + 1, ref run)
+    }
+
+    mtd finish(run: *ModuleRun)
+    {
+        let errors = .writer.errorCount
+        run.finish(.writer)
+        .passed += run.program.passed
+        .done   += .writer.errorCount == errors ? 1 : 0
+    }
+
+    // What needs a wrong module would repeat its errors, and `swc` stops there too.
+    mtd isStopped()->bool => .writer.errorCount != 0 and not isReadOnly(.options.command)
+}
+
+// Runs the command on one module. Its address must not change once it is open.
+//
+// A module that is only there because another one needs it is checked. So is one that is no program for `run`.
+#[Swag.NoCopy]
+private struct ModuleRun
+{
+    options:   Options
+    setup:     *const ModuleSetup
+    writer:    RecordWriter
+    program:   SourceProgram
+    output:    maybe *RecordWriter     // Receives what it reports, or nothing to keep it in `held`
+    held:      String
+    errors:    u32     // Number of errors and warnings reported before it
+    warnings:  u32
+    fileCount: u64
+    watch:     Time.Stopwatch
+    task:      Swag.Task!{void}
+    previous:  maybe *ModuleRun     // The module before it in the order
+}
+
+private impl ModuleRun
+{
+    // Finds what the module needs, which reads sources that other modules can need too. What it reports goes to
+    // `output`, or waits for [[Compiler.Driver.ModuleRun.finish]] without it.
+    mtd open(imported: *ImportedSources, index: u32, output: maybe *RecordWriter)
+    {
+        .watch.start()
+        defer .watch.stop()
+        let run     = me
+        let setup   = .setup
+        let command = .options.command
+        .errors              = .writer.errorCount
+        .warnings            = .writer.warningCount
+        .output              = output
+        .writer.output       = func|run|(text: string) { run.write(text) }
+        .program.options     = ref .options
+        .program.writer      = ref .writer
+        .program.space       = setup.space
+        .program.guards      = setup.guards
+        .program.isUnguarded = setup.isUnguarded
+        if .options.workspace.length
+        {
+            let isAsked = .options.workspaceModule.isEmpty() or .options.workspaceModule == setup.name
+            let isRun   = command == .Run and (not isAsked or setup.artifact != .Executable)
+            if isRun or command == .Test and not isAsked
+            {
+                .options.command = .Sema
             }
         }
 
-        let paths   = setup.sources(ref options, .writer)
-        var program = SourceProgram{options: ref options, writer: .writer, space: setup.space, guards: setup.guards, isUnguarded: setup.isUnguarded}
-        if not isReadOnly(.options.command)
+        if not isReadOnly(command)
         {
-            program.imports = imported.importsOf(index)
+            .program.imports = imported.importsOf(index, ref .writer)
+        }
+    }
+
+    // Starts [[Compiler.Driver.ModuleRun.prepare]] on another thread.
+    mtd start()
+    {
+        let run = me
+        .task.submit(func|run|() { run.prepare() })
+    }
+
+    // Does all that other modules can do at the same time.
+    mtd prepare()
+    {
+        .watch.start()
+        defer .watch.stop()
+        let setup = .setup
+        let paths = setup.sources(ref .options, ref .writer)
+        .fileCount = paths.count
+        if .writer.errorCount != .errors or paths.isEmpty()
+        {
+            return
         }
 
-        if .writer.errorCount == errors and paths.count
+        .program.name     = .options.artifactName.length ? .options.artifactName : setup.output.length ? setup.output : setup.name
+        .program.artifact = .options.artifact != .Default ? .options.artifact : setup.artifact == .Default ? Artifact.Object : setup.artifact
+        switch .options.command
         {
-            program.name = .options.artifactName.length ? .options.artifactName : setup.output.length ? setup.output : setup.name
-            let kind = .options.artifact != .Default ? .options.artifact : setup.artifact == .Default ? Artifact.Object : setup.artifact
-            .runSources(ref program, paths.toSlice(), kind)
+        case .Suite:  discard runSuite(ref .options, paths.toSlice(), ref .writer)
+        case .Format: formatSources(ref .options, paths.toSlice(), ref .writer)
+        default:      .program.prepare(paths.toSlice())
         }
+    }
 
+    // Reports what the module kept, then writes its file or runs it.
+    mtd finish(writer: *RecordWriter)
+    {
+        .watch.start()
+        .output = writer
+        writer.write(.held)
+        .program.finish()
         if .options.workspace.length
         {
-            let files = countText(paths.count + program.importedCount(), "file")
-            let tests = program.passed ? Format.toString("% passed", program.passed) : String{}
-            .writer.stage("module", .writer.errorCount != errors ? .Error : .Ok, [setup.name.toString(), files.toString(), tests.toString()], watch.elapsedMicroseconds())
+            let files = countText(.fileCount + .program.importedCount(), "file")
+            let tests = .program.passed ? Format.toString("% passed", .program.passed) : String{}
+            .writer.stage("module", .writer.errorCount != .errors ? .Error : .Ok, [.setup.name.toString(), files.toString(), tests.toString()], .watch.elapsedMicroseconds())
         }
 
-        return program.passed
+        writer.errorCount   += .writer.errorCount - .errors
+        writer.warningCount += .writer.warningCount - .warnings
+        .program.release()
+    }
+
+    mtd write(text: string)
+    {
+        if let output = .output
+        {
+            output.write(text)
+        }
+        else
+        {
+            .held.append(text)
+        }
     }
 }

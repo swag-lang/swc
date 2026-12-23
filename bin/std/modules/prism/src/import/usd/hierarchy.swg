@@ -211,7 +211,7 @@ impl SceneReader
             try .placeInstances(index, prim)
 
         case "DomeLight", "DomeLight_1":
-            .reportAnimation(prim, "UsdLuxDomeLight.timeSamples")
+            .reportDome(prim, inside)
             if inside.isVisible
             {
                 .addDome(prim, inside.world)
@@ -230,11 +230,6 @@ impl SceneReader
         default:
             if isDrawable(typeName)
             {
-                if let points = builder.stage.prims[prim].property("points") where points.sampleCount() > 1 and typeName != "Mesh"
-                {
-                    builder.ignore("UsdGeomPointBased.points.timeSamples")
-                }
-
                 .placeMesh(index, try .meshOf(prim))
             }
             else if let feature = ignoredSchema(typeName)
@@ -266,7 +261,7 @@ impl SceneReader
 
     // Gives node `index` the transform of `prim` and its animation. Returns the transform at the
     // first second.
-    private mtd placeNode(index, prim: u32, transform: LocalTransform)->Affine fail
+    mtd placeNode(index, prim: u32, transform: LocalTransform)->Affine fail
     {
         let builder = .builder
         if transform.isIdentity()
@@ -303,14 +298,36 @@ impl SceneReader
         return matrix
     }
 
-    // Names `feature` as ignored when a property of `prim` changes over time, besides those that
-    // place and show it.
-    private mtd reportAnimation(prim: u32, feature: string)
+    // Names as ignored the animation of the dome light `prim`, which the still environment of the scene
+    // cannot follow: that of its properties, of its place or of its visibility.
+    private mtd reportDome(prim: u32, inside: Surroundings)
     {
-        for ref property in .builder.stage.prims[prim].properties where property.sampleCount() > 1 and not isPlacing(property.name)
+        let builder    = .builder
+        var isAnimated = inside.blinks
+        for ref property in builder.stage.prims[prim].properties where property.name != "visibility" and property.varies()
         {
-            .builder.ignore(feature)
+            isAnimated = true
         }
+
+        for ancestor in builder.primStack
+        {
+            for ref property in builder.stage.prims[ancestor].properties where Utf8.startsWith(property.name, "xformOp:") and property.varies()
+            {
+                isAnimated = true
+            }
+        }
+
+        if isAnimated
+        {
+            builder.ignore("UsdLuxDomeLight.timeSamples")
+        }
+    }
+
+    // Drives the property `path` of node `node` with the keyframes `sampler`.
+    mtd addTrack(node: u32, path: AnimationPath, sampler: *AnimationSampler)
+    {
+        .animation.channels.add({node, path, cast(u32, .animation.samplers.count)})
+        .animation.samplers.add(#move deref sampler)
     }
 
     // Adds the channel that shows and hides node `index` as `prim` does.
@@ -409,13 +426,15 @@ impl SceneReader
         var clip:       AnimationSampler
         switch builder.stage.prims[source].typeName.toString()
         {
-        case "Mesh":   primitives = try .readMesh(source, ref clip)
-        case "Points": primitives = try .readPoints(source)
-        case "BasisCurves", "NurbsCurves": primitives = try .readCurves(source)
-        default:       primitives = try .readShape(source)
+        case "Mesh", "TetMesh": primitives = try .readMesh(source, ref clip)
+        case "NurbsPatch":      primitives = try .readPatch(source, ref clip)
+        case "Points":          primitives = try .readPoints(source, ref clip)
+        case "BasisCurves", "NurbsCurves", "HermiteCurves": primitives = try .readCurves(source, ref clip)
+        default:                primitives = try .readShape(source)
         }
 
         try .splitTiles(source, ref primitives)
+        .reportFrozen(source)
         var result = NoMesh
         if not primitives.isEmpty()
         {
@@ -430,6 +449,29 @@ impl SceneReader
 
         .meshes.add(key, result)
         return result
+    }
+
+    // Names as ignored what changes the shape of the gprim `prim` over time and stays as it starts:
+    // the size of a solid, or how the points of a mesh or of curves connect.
+    private mtd reportFrozen(prim: u32)
+    {
+        const Names: [..] const string = ["axis", "basis", "cornerIndices", "cornerSharpnesses", "creaseIndices", "creaseLengths",
+                                          "creaseSharpnesses", "curveVertexCounts", "doubleSided", "faceVertexCounts", "faceVertexIndices",
+                                          "height", "holeIndices", "knots", "length", "order", "orientation", "pointWeights", "radius",
+                                          "radiusBottom", "radiusTop", "size", "surfaceFaceVertexIndices", "tetVertexIndices", "type",
+                                          "uKnots", "uOrder", "uVertexCount", "vKnots", "vOrder", "vVertexCount", "width", "wrap"]
+        let element = ref .builder.stage.prims[prim]
+
+        // `readFrames` lists the points that move while their faces change.
+        if let points = element.property("points") where points.sampleCount() > 1
+        {
+            return
+        }
+
+        for ref property in element.properties where Slice.contains(Names, property.name.toString()) and property.varies()
+        {
+            .builder.ignore(Format.toString("UsdGeom%.%.timeSamples", element.typeName, property.name))
+        }
     }
 
     // Returns the prim that holds the geometry of the gprim `prim`: its prototype when it is an
@@ -649,7 +691,8 @@ func isDrawable(typeName: string)->bool
     switch typeName
     {
     case "Mesh", "Points", "Cube", "Sphere", "Cone", "Plane": return true
-    case "BasisCurves", "NurbsCurves": return true
+    case "BasisCurves", "NurbsCurves", "HermiteCurves":       return true
+    case "NurbsPatch", "TetMesh": return true
     case "Cylinder", "Cylinder_1", "Capsule", "Capsule_1":    return true
     }
 
@@ -663,9 +706,6 @@ func ignoredSchema(typeName: string)->maybe string
     switch typeName
     {
     case "", "Xform", "Scope", "SkelRoot", "Skeleton": return null
-    case "HermiteCurves": return "UsdGeomHermiteCurves"
-    case "NurbsPatch":    return "UsdGeomNurbsPatch"
-    case "TetMesh":       return "UsdGeomTetMesh"
     case "PortalLight":   return "UsdLuxPortalLight"
     case "GeometryLight": return "UsdLuxGeometryLight"
     case "PluginLight":   return "UsdLuxPluginLight"

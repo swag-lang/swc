@@ -32,7 +32,7 @@ implementations with [[Audio.registerCodec]] during initialization. Codecs opera
 caller-owned buffers and report both consumed input bytes and produced output
 bytes.
 
-The built-in packet codecs decode AAC-LC, AC-3, the common independent E-AC-3 profile, DTS Core,
+The built-in packet codecs decode AAC-LC, AC-3, E-AC-3, DTS Core,
 FLAC, MPEG Layers II and III, Vorbis, Opus, and the Microsoft and IMA ADPCM variants of WAVE without calling
 an operating-system media decoder. Layer III covers all three MPEG
 versions at every sampling frequency, Layer II the two standard ones, and a `.mp3` file opens through [[Audio.SoundFile.load]],
@@ -43,13 +43,17 @@ voice restarts a decode on the page before any seek target. A Vorbis stream keep
 sampling rate and up to eight channels in the WAVE order; an Opus stream plays at 48 kHz whatever
 its band, drops the pre-skip its header states, and applies the header's output gain. An ADPCM
 WAVE file is indexed by its blocks and decodes to sixteen-bit PCM with the reference nibble
-expansion, so it seeks and plays like any other packetized sound. A DTS-HD access unit is decoded through its complete backward-compatible
-Core prefix; its extension substream is ignored rather than mistaken for part of that Core frame.
+expansion, so it seeks and plays like any other packetized sound. A DTS-HD Master Audio access unit gives the lossless
+sound of its extension substream, with up to eight channels, whether it completes a Core or stands alone. Above
+96 kHz it plays the lower half of its bandwidth, at 96 or 88.2 kHz. DTS-HD High Resolution and DTS 96/24 units give the
+channels, the finer samples, and the bands above 24 kHz that their extensions add. The low bit-rate coder of
+DTS Express has no decoder: such a sound fails when it opens.
 Core frames using high-frequency vector quantization retain their scalar-coded bands and omit the
-VQ-coded highest bands, as the format permits for a constrained decoder. Four-tap ADPCM prediction
+VQ-coded highest bands, as the format permits for a constrained decoder. A lossless sound that completes such a Core
+differs from its source in these bands. Four-tap ADPCM prediction
 retains its history across consecutive Core frames.
 FLAC is lossless, and a sixteen-bit stream up
 to eight channels therefore reaches the mixer as the exact samples that were encoded; a deeper
-stream is scaled down to the sixteen bits every packet codec here produces. E-AC-3 streams using
-dependent substreams, Adaptive Hybrid Transform, enhanced coupling, spectral extension, or
-transient processing fail explicitly instead of producing approximate PCM.
+stream is scaled down to the sixteen bits every packet codec here produces. An E-AC-3 sound
+plays with the channels of its dependent substreams, up to eight. One that needs enhanced coupling fails
+when it opens.

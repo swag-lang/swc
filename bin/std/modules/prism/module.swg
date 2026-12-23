@@ -112,17 +112,18 @@ and source channel (`-imfchan`: `r`, `g`, `b`, `m` for alpha, or `l` for luminan
 3MF imports the build of a package: objects, nested components that share their meshes, and the
 parts of the production extension. Each facet keeps its own normal. Base materials, color groups,
 composite materials, textures and multiproperties of the materials extension are read, with their
-metallic, specular and translucent display properties. Beam lattices are drawn as closed cones
-with their caps and balls, or as their representation mesh; their clipping mesh is not applied,
-and is listed in [[Prism.Scene.ignoredExtensions]]. Objects of type `other` are hidden. A package
-that requires another extension is refused; an optional one is skipped and listed there too.
+metallic, specular and translucent display properties. Transparent layers of textures and colors
+are drawn over each other. Beam lattices are drawn as closed cones with their caps and balls, cut by
+their clipping mesh, or as their representation mesh. Objects of type `other` are hidden. A package
+that requires another extension is refused; an optional one is skipped and listed in
+[[Prism.Scene.ignoredExtensions]].
 
 FBX imports binary files of either byte order and ASCII files, of versions 6.0 to 7.7: the model
 hierarchy with its pivots, polygon meshes with their smoothing groups and tangents, lines, Lambert, Phong
 and common physically based materials, embedded or neighboring textures, skins, blend shapes with
 their shapes in between, animation stacks with their layers and repeated curves, cameras and
-lights. Of the levels of detail of a group, those the file shows stay visible, or the first one.
-NURBS surfaces, patches and area lights are not read.
+lights. NURBS surfaces become polygons. Of the levels of detail of a group, those the file shows stay
+visible, or the first one. [[Prism.Fbx.Importer]] lists what is left out.
 
 Points and lines sit beside the triangles of a mesh, in [[Prism.Mesh.marks]]. Each
 [[Prism.MarkSet]] is drawn with one material and optional colors, at a size in pixels or in scene

@@ -3,7 +3,7 @@
 
 using Core, Gui, Pixel
 
-private const FileLimit     = 16 * 1024 * 1024_u64
+private const FileLimit     = 256 * 1024 * 1024_u64
 private const CellTextLimit = 64 * 1024_u64
 const PreviewFileLimit      = 512 * 1024_u64
 private alias NotebookDecoder = Serialization.Decoder!{Serialization.Read.Json}
@@ -167,7 +167,13 @@ private func decodeJsonKey(token: string)->String fail
     return try reader.readNative!{String}()
 }
 
-// Normalizes scalar cell sources and scalar text/plain MIME values to the array form used by the
+// Names the fields [[normalizeSources]] rewrites.
+private func isNormalizedField(name: string)->bool
+{
+    return name == "source" or name == "text" or name == "text/plain" or name == "execution_count"
+}
+
+// Normalizes scalar cell sources, stream texts and text/plain MIME values to the array form used by the
 // document model. Execution counts become strings so both the usual integer and JSON null remain
 // distinguishable in the reader. This lexical transformation leaves all other validation to the
 // strict JSON decoder.
@@ -192,10 +198,7 @@ private func normalizeSources(source: string)->String
 
         var field        = source[at + 1 until end]
         let escapedField = field.count <= "execution_count".count * 6 and Utf8.contains(field, '\\'_rune)
-        if not escapedField and
-           field != "source" and
-           field != "text/plain" and
-           field != "execution_count"
+        if not escapedField and not isNormalizedField(field)
         {
             at = end + 1
             continue
@@ -224,7 +227,7 @@ private func normalizeSources(source: string)->String
             decodedField = catch decodeJsonKey(source[at until end + 1]) orelse String{}
 
             field = decodedField.toString()
-            if field != "source" and field != "text/plain" and field != "execution_count"
+            if not isNormalizedField(field)
             {
                 at = end + 1
                 continue
@@ -454,11 +457,15 @@ private func startsWithHeading(source: string)->bool
 }
 
 // Converts notebook cells to a reading document with bounded stored rasters and flat tables.
-func renderMarkdown(document: *const Document)->String
+//
+// `images` receives the saved images, which the text then names by index as
+// [[Gui.Markdown.Source]] describes. Without it the text holds their encoded bytes.
+func renderMarkdown(document: *const Document, images: maybe *Array!{String} = null)->String
 {
-    let labels     = texts()
+    let labels = texts()
     var result:  #returntype
     var rasters: SavedRasterBudget
+    rasters.images = images
     var tableBytes = 1024 * 1024_u64
     for cell, index in document.cells
     {
@@ -592,32 +599,81 @@ private func pluginProbe(content: Viewer.ProbeContent)->bool
     return Utf8.contains(head, "\"cells\"") and Utf8.contains(head, "\"nbformat\"")
 }
 
+// One notebook and the reading document made from it, both prepared away from the interface.
+struct Reading
+{
+    document: Document
+    source:   Markdown.Source
+    headings: Array!{DocumentHeading}
+}
+
+private impl Reading
+{
+    func load(fileName: string)->Reading fail
+    {
+        let source   = try File.readAllText(fileName)
+        var document = try parseNotebook(source)
+        return render(#move document)
+    }
+
+    // Writes the reading document in the current language.
+    func render(document: #move Document)->Reading
+    {
+        var result: #returntype
+        result.document    = #move document
+        result.source.text = renderMarkdown(ref result.document, ref result.source.images)
+        result.headings    = Markdown.parseHeadings(result.source.text)
+        return result
+    }
+}
+
 // Retains the decoded notebook so a language change can reword its generated reading without
 // reopening the file. The outline always addresses the current rendered source.
 #[Swag.ReflectPublic]
 struct Panel
 {
-    using wnd:     Wnd
-    document:      Document
-    services:      Viewer.HostServices
-    late markdown: *Markdown.View
-    late outline:  *DocumentOutline
+    using wnd:    Wnd
+    document:     Document
+    cellCount:    u64
+    load:         Viewer.BackgroundLoad!{Reading}
+    rewording:    bool     // Whether the load rewrites the shown document for another language.
+    services:     Viewer.HostServices
+    markdown:     maybe *Markdown.View
+    search:       DocumentSearch
+    late outline: *DocumentOutline
 }
 
-private impl Panel
+impl Panel
 {
     mtd countText()->String
     {
-        return .document.cells.count == 1 ? String.from(texts().ui_OneCell) : Format.toString(texts().ui_Cells, .document.cells.count)
+        return .cellCount == 1 ? String.from(texts().ui_OneCell) : Format.toString(texts().ui_Cells, .cellCount)
     }
 
-    mtd refreshReading()
+    // Rewrites the reading for the current language, keeping the shown one until it is ready.
+    mtd reword()
     {
-        var heading = Swag.U64.Max
-        var focused = false
-        var padding: Math.Vector4
-        if .markdown != null
+        if .load.started
         {
+            // The document is with the running load, whose end starts over.
+            .rewording = true
+            return
+        }
+
+        .rewording = false
+        .load.start(func|panel = me|()->Reading fail => Reading.render(#move panel.document), me)
+    }
+
+    mtd showReading(reading: *Reading)
+    {
+        var heading  = Swag.U64.Max
+        var focused  = false
+        var padding: Math.Vector4
+        let replaced = .markdown != null
+        if .markdown
+        {
+            // The worker reads the text that the shown view owns.
+            .search.stop()
             let offset = .markdown.readingOffset()
             for entry, index in .outline.headings where entry.sourceOffset <= offset
             {
@@ -629,42 +685,129 @@ private impl Panel
             .markdown.destroyNow()
         }
 
-        let rendered = renderMarkdown(ref .document)
-        with .markdown = Markdown.View.createText(me, rendered, Markdown.Style.theme())
+        let view = Markdown.View.createSource(me, #move reading.source, Markdown.Style.theme())
+        with view
         {
             .dockStyle   = .Center
             .padding     = padding
             .sigScrolled += func|panel = me|(_) { panel.outline.followOpenReading() }
         }
 
-        let headings = Markdown.parseHeadings(rendered)
-        .outline.publish(headings.toSlice())
+        .document  = #move reading.document
+        .cellCount = .document.cells.count
+        .markdown  = view
+        .search.open(me, func|view|(cursor, text)->bool => readSearchText(view, cursor, text))
+        .outline.publish(reading.headings.toSlice())
         .applyLayout()
-        if heading < headings.count
+        if heading < reading.headings.count
         {
-            discard .markdown.revealHeading(headings[heading].sourceOffset)
+            discard view.revealHeading(reading.headings[heading].sourceOffset)
         }
 
         if focused
         {
-            .markdown.setFocus()
+            view.setFocus()
         }
 
         .outline.followOpenReading()
+        .services.showDetails(me, .countText())
+        .services.informationChanged(me)
+        if replaced
+        {
+            .services.searchChanged(me)
+        }
     }
+
+    // Returns the search of the whole notebook as it reads: cell sources, saved text and tables. A cell
+    // cut at its display limit is searched up to there. A match names the block of text that holds it.
+    mtd searchApi()->Viewer.SearchApi
+    {
+        with var result = .search.api()
+        {
+            .revealMatch = func|panel = me|(match, _)->bool
+            {
+                return panel.markdown != null and panel.markdown.revealText(match.major, match.offset, match.length)
+            }
+
+            .matchBounds = func|panel = me|(_, bounds)->bool
+            {
+                return panel.markdown != null and panel.markdown.searchMatchRect(bounds)
+            }
+
+            .clear = func|panel = me|()
+            {
+                panel.search.clear()
+                panel.markdown?.clearSearchHighlight()
+            }
+        }
+
+        return result
+    }
+}
+
+// Reads the next blocks on the search worker.
+private func readSearchText(view: *Markdown.View, cursor: *u64, result: *SearchText)->bool
+{
+    let source = view.sourceText()
+    if deref cursor >= source.count
+    {
+        return false
+    }
+
+    var part = Markdown.readText(source, cursor)
+    result.text = #move part.text
+    for block in part.blocks
+    {
+        result.places.add({block.sourceOffset, block.start})
+    }
+
+    return true
 }
 
 impl IWnd for Panel
 {
+    mtd impl onDestroyEvent(_: *DestroyEvent) => .search.stop()
+
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
         if evt.kind == .LanguageChanged
         {
-            .refreshReading()
-            .services.showDetails(me, .countText())
+            .reword()
         }
 
         .wnd.IWnd.onNotifyEvent(evt)
+    }
+
+    mtd impl onTaskEvent(evt: *TaskEvent)
+    {
+        if .search.claim(evt)
+        {
+            return
+        }
+
+        if not .load.claim(evt)
+        {
+            evt.accepted = false
+            return
+        }
+
+        var reading: Reading
+        let failure = .load.finishDiagnostic(ref reading)
+        if failure.kind != .None
+        {
+            .services.failed(me, ref failure)
+            return
+        }
+
+        .outline.preparing = false
+
+        .showReading(ref reading)
+        if .rewording
+        {
+            .reword()
+        }
+
+        .services.loadingChanged(me)
     }
 }
 
@@ -704,29 +847,57 @@ func createViewer(host: Viewer.Host)
         return
     }
 
-    let source = catch File.readAllText(fileName)
-    {
-        host.reject(texts().ui_ReadFailed)
-        return
-    }
-
-    var document = catch parseNotebook(source.toString())
-    {
-        host.reject(texts().ui_Invalid)
-        return
-    }
-
     with let panel = Wnd.create!{Panel}(host.contentParent(), "scope.notebook")
     {
         .backgroundStyle = .View
         .services        = host.services()
-        .document        = #move document
     }
 
     host.attachView(panel)
-    panel.outline             = DocumentOutline.create(host)
-    panel.outline.follow      = func|panel|() { panel.outline.markReading(panel.markdown.readingOffset(), atEnd: panel.markdown.readingProgress() >= 1) }
-    panel.outline.sigSelected += func|panel|(_, offset) { discard panel.markdown.revealHeading(offset) }
-    panel.refreshReading()
-    host.setDetails(panel.countText())
+    with panel.outline = DocumentOutline.create(host)
+    {
+        .preparing = true
+        .follow    = func|panel|()
+        {
+            if let view = panel.markdown
+            {
+                panel.outline.markReading(view.readingOffset(), atEnd: view.readingProgress() >= 1)
+            }
+        }
+
+        .sigSelected += func|panel|(_, offset)
+        {
+            if let view = panel.markdown
+            {
+                discard view.revealHeading(offset)
+            }
+        }
+
+        .refresh()
+    }
+
+    host.setSearch(panel.searchApi())
+    panel.load.start(fileName, ref Reading.load, panel)
+
+    with var lifecycle: Viewer.LifecycleApi
+    {
+        .isLoading = func|panel|()->bool
+        {
+            return panel.load.isPending() or not panel.markdown or panel.markdown.isLoading()
+        }
+
+        .needsLoadingOverlay = func|panel|()->bool
+        {
+            return not panel.markdown or panel.markdown.readingOffset() == Swag.U64.Max
+        }
+
+        .retire = func|panel|()->bool
+        {
+            let loaded   = panel.load.retire()
+            let searched = panel.search.retire()
+            return loaded and searched
+        }
+    }
+
+    host.setLifecycle(lifecycle)
 }

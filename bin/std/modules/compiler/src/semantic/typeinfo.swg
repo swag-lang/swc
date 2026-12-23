@@ -768,7 +768,8 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
         writeArguments(program, offset, instance)
     }
 
-    if flags & .Methods
+    // Only the instances of a generic struct have methods.
+    if flags & .Methods and program.symbols[layout.symbol].kind != .Generic
     {
         writeMethods(program, offset, layout.symbol)
     }
@@ -896,23 +897,27 @@ private func writeField(program: *Program, offset: u64, field: *const Field, isB
     }
 }
 
+// Returns the type that stands for a generic struct itself.
+private func rootOf(program: *Program, index: u32)->TypeId
+{
+    let types = ref program.types
+    let known = program.infos.roots.tryFind(index)
+    if known != null
+    {
+        return known.value
+    }
+
+    var root = types.addStruct(program.generics[index].name, program.generics[index].symbol)
+    root = types.withFlags(root, .Generic)
+    program.infos.roots.add(index, root)
+    types.structs[types.get(root).index].state = .Done
+    return root
+}
+
 // Writes the declaration that an instance comes from, and its arguments.
 private func writeArguments(program: *Program, offset: u64, number: u32)
 {
-    let types    = ref program.types
-    let instance = program.instances[number - 1]
-    let index    = instance.generic
-    let known    = program.infos.roots.tryFind(index)
-    var root     = known != null ? known.value : 0_u32
-    if known == null
-    {
-        let name = program.generics[index].name
-        root = types.addStruct(name, program.generics[index].symbol)
-        root = types.withFlags(root, .Generic)
-        program.infos.roots.add(index, root)
-        types.structs[types.get(root).index].state = .Done
-    }
-
+    let root = rootOf(program, program.instances[number - 1].generic)
     program.relocate(offset + #offsetof(Swag.TypeInfoStruct.fromGeneric), describe(program, root))
     writeGenericValues(program, offset + #offsetof(Swag.TypeInfoStruct.generics), number)
 }
@@ -961,11 +966,12 @@ private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
     while i < program.symbols.count
     {
         let item     = ref program.symbols[i]
-        let isMethod = item.parent == symbol and item.kind == .Function
+        let isOwn    = item.parent == symbol or program.symbols[item.parent].kind == .Implementation and program.symbols[item.parent].parent == symbol
+        let isMethod = isOwn and item.kind == .Function
         let isWhole  = isMethod and program.function(item.index).generic == 0
-        if isWhole and not (item.attributes.flags & (AttributeFlags.Macro | .Mixin))
+        if isWhole and not (item.attributes.flags & (AttributeFlags.Macro | .Mixin | .Compiler))
         {
-            // One that is written again in each caller has no address.
+            // One that is written again in each caller has no address, and the program has none of the compiler.
             found.add(i)
         }
 
@@ -1196,7 +1202,28 @@ func infoOf(program: *Program, type: TypeId)->Operand
 // Returns the value of an operand that names a type, and any other operand as it is.
 func valueOfType(body: *Body, value: Operand)->Operand
 {
-    return value.kind == .Type and value.type != Native.Invalid ? infoOf(body.program, value.type) : value
+    let named = genericType(body, value)
+    return named.kind == .Type and named.type != Native.Invalid ? infoOf(body.program, named.type) : value
+}
+
+// Gives an address to the variable that a value in registers comes from.
+//
+// The function is written again with this name in memory.
+func boxLocal(body: *Body, value: Operand)
+{
+    let isVariable = value.local != 0 and value.flags & (OperandFlags.Mutable | .Parameter) != .Zero
+    let name       = isVariable ? body.locals[value.local - 1].name : 0_u32
+    if isVariable and not body.boxed.contains(name)
+    {
+        body.boxed.add(name)
+    }
+}
+
+// Returns the type that a generic struct named without arguments stands for where only a description is needed.
+func genericType(body: *Body, value: Operand)->Operand
+{
+    let isGeneric = value.kind == .Generic and body.program.symbols[value.first].kind == .Generic
+    return isGeneric ? Operand.typeName(rootOf(body.program, body.program.symbols[value.first].index)) : value
 }
 
 // Checks an expression whose value is needed, where a type stands for its description.
@@ -1320,14 +1347,9 @@ func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgum
     var source = held
     if held.kind != .Place or isCopied
     {
-        if isVariable and held.local != 0
+        if isVariable
         {
-            // The function is written again with this name in memory.
-            let name = body.locals[held.local - 1].name
-            if not body.boxed.contains(name)
-            {
-                body.boxed.add(name)
-            }
+            boxLocal(body, held)
         }
 
         source = body.addStorage(held.type)
@@ -1410,8 +1432,8 @@ func lowerKindOf(body: *Body, value: Operand, node, call: NodeId)->Operand
 
     if body.kindOf(value.type) == .Interface
     {
-        let object = requireValue(body, value, node)
-        return Operand.value(infoPointer(program), describeObject(body, object))
+        let object = call == body.nullTested ? value : requireValue(body, value, node)
+        return Operand.value(kindType(body, value, call), describeObject(body, object))
     }
 
     if body.kindOf(value.type) != .Any
@@ -1425,11 +1447,20 @@ func lowerKindOf(body: *Body, value: Operand, node, call: NodeId)->Operand
         return Operand.data(type, describe(program, boxedType(program, value)))
     }
 
-    // A null `any` has no type, which only a comparison can tell: nothing would stop a read through the result.
+    // A null `any` has no type, which only a comparison receives: nothing would stop a read through the result.
     let given  = call == body.nullTested ? value : requireValue(body, value, node)
     var result = callLibrary(body, "infoOf", [given], node)
-    result.type = type
+    result.type = kindType(body, value, call)
     return result
+}
+
+// Returns the type of what the call `Swag.kindOf(value)` gives.
+private func kindType(body: *Body, value: Operand, call: NodeId)->TypeId
+{
+    let types  = ref body.program.types
+    let type   = infoPointer(body.program)
+    let isNull = call == body.nullTested and types.allowsNull(value.type) and not (value.flags & .Checked)
+    return isNull ? types.withFlags(type, types.get(type).flags | .Maybe) : type
 }
 
 // Evaluates `Swag.makeAny(address, type)`.

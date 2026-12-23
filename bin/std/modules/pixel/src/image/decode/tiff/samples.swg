@@ -213,8 +213,8 @@ private func copyChannels!{T}(source: [*] const T, target: [*] T, pixels: u64, s
     }
 }
 
-// Multiplies the light left by a color ink and the black ink.
-private func convertCmykRow!{T}(source: [*] const T, target: [*] T, pixels: u64, samples, fullScale: u32)
+// Multiplies the light left by a color ink and the black ink. The target can be the source.
+internal func convertCmykRow!{T}(source: [*] const T, target: [*] T, pixels: u64, samples, fullScale: u32)
 {
     for x in pixels
     {

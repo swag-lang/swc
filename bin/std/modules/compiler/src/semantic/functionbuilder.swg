@@ -356,11 +356,28 @@ impl FunctionBuilder
         }
     }
 
+    // Tells the analysis of the values that a variable no longer has the value just copied from `source`.
+    mtd markMove(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset: u64, size, position: u32, name: string)
+    {
+        if not .isDead
+        {
+            .marks.moves.add(MoveMark{cast(u32, .target.code.count), source, target, sourceOffset, targetOffset, size, position, name})
+        }
+    }
+
     // Adds an operation that writes a new value of type `type`.
     mtd compute(op: IrOp, type: IrType, a: IrValue = NoValue, b: IrValue = NoValue, imm = 0_u64)->IrValue
     {
         let result = .newValue(type)
         .emit({op: op, type: type, dst: result, a: a, b: b, imm: imm})
+        return result
+    }
+
+    // Returns the address of byte `offset` of the module data, where nothing ever changes.
+    mtd constantAddress(offset: u64)->IrValue
+    {
+        let result = .newValue(.I64)
+        .emit({op: .GlobalAddress, type: .I64, dst: result, a: NoValue, b: NoValue, imm: offset, detail: 1})
         return result
     }
 
@@ -472,6 +489,14 @@ impl FunctionBuilder
             let sourceAddress = .addressAt(source, sourceOffset)
             .emit({op: .MemCopy, dst: NoValue, a: targetAddress, b: sourceAddress, imm: size})
         }
+    }
+
+    // Copies a vector of `size` bytes.
+    mtd copyVector(target: IrValue, targetOffset: u64, source: IrValue, sourceOffset, size: u64)
+    {
+        let targetAddress = .addressAt(target, targetOffset)
+        let sourceAddress = .addressAt(source, sourceOffset)
+        .emit({op: .MemCopy, dst: NoValue, a: targetAddress, b: sourceAddress, imm: size, detail: 1})
     }
 
     // Clears `size` bytes.

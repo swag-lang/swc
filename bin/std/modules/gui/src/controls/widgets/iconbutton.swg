@@ -232,7 +232,13 @@ impl IWnd for IconButton
 
         if evt.updatedFields.has(.ToolTip)
         {
-            .toolTip = evt.toolTip
+            .toolTip      = evt.toolTip
+            .toolTipHints = evt.toolTipHints
+        }
+
+        if evt.updatedFields.has(.Shortcut)
+        {
+            .toolTipShortcut = evt.shortcut
         }
 
         if evt.updatedFields.has(.Checked) and .isChecked != evt.checked

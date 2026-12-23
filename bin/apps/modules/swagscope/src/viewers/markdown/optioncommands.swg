@@ -11,7 +11,7 @@ private enum ReadingTheme { App, GitHub, Newsprint, Night, Pixyll, Whitey }
 internal const ReadingWidths = [ReadingWidth.Narrow, .Medium, .Wide, .Fluid]
 internal const ReadingThemes = [ReadingTheme.App, .GitHub, .Newsprint, .Night, .Pixyll, .Whitey]
 
-private struct ReadingOptions
+struct ReadingOptions
 {
     #[CommandLine.ArgParams(help: "Width of the text.")]
     width: ReadingWidth
@@ -28,7 +28,7 @@ impl ZoomButton
     mtd applyReadingOptions(arguments: [..] const string)
     {
         var options: ReadingOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if parsed.isSet(ref options.zoom)
         {
             .applyZoom(options.zoom)
@@ -60,7 +60,7 @@ impl ZoomButton
 
     mtd describeReadingCommands(entries: *Viewer.LensEntries)
     {
-        entries.addArgumentCommand(ConfigureReading, appStrings().cmd_Options, .Options, func|zoom = me|(args) { zoom.applyReadingOptions(args) }, list: false, argumentHelp: "Use --width (Narrow, Medium, Wide or Fluid), --theme (App, GitHub, Newsprint, Night, Pixyll or Whitey), or --zoom with a whole percentage.", argumentType: ReadingOptions)
+        entries.addArgumentCommand(ConfigureReading, appStrings().cmd_Options, .Options, func|zoom = me|(args) { zoom.applyReadingOptions(args) }, list: false, argumentHelp: "Use width: with Narrow, Medium, Wide or Fluid, theme: with App, GitHub, Newsprint, Night, Pixyll or Whitey, or zoom: with a whole percentage.", argumentType: ReadingOptions)
         if entries.query.isEmpty() and entries.prefix == .None
         {
             return

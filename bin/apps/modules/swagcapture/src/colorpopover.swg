@@ -68,9 +68,8 @@ impl IWnd for ColorPopover
         let titleY    = titleFont.opticalLineTop(PopoverPadding + PopoverTitleRow * 0.5)
         painter.drawString(PopoverPadding, titleY, .title, titleFont, colors.text)
 
-        let keyFont = theme.createDefaultFont(metrics.defaultFontSize - 1)
-        let key     = Gui.strings().key_Escape
-        painter.drawString(width - PopoverPadding - Painter.measureString(key, keyFont).width, keyFont.opticalLineTop(PopoverPadding + PopoverTitleRow * 0.5), key, keyFont, colors.faintText)
+        let key = Input.formatKeyShortcut(.None, .Escape)
+        paintKeyCaps(me, painter, width - PopoverPadding - keyCapsWidth(me, key), PopoverPadding + PopoverTitleRow * 0.5, key)
 
         let current = Math.Rectangle{x: PopoverPadding, y: .hexEdit.position.vertCenter() - PopoverSwatch * 0.5, width: PopoverSwatch, height: PopoverSwatch}
         paintSwatch(painter, current, .color, metrics, colors)

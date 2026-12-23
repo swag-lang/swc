@@ -299,3 +299,48 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: see whether the copy of the declaration for a specialization keeps the type between parentheses.
 - Done when: the program prints `1.50000000`, and a test covers a generic tagged union with one and with
   two specializations.
+
+### compiler.frontend.039 — End the proof of `unwrap` with its block in a function literal
+
+- Evidence: in a function literal, `unwrap` inside an `if` still proves its path after the `if`. The same code
+  in a named function is refused with `sema_err_cannot_cast`.
+
+  ```swag
+  struct Item { value: s32 }
+  struct Holder { item: maybe *Item }
+  func show(item: *Item) { Swag.print(item.value) }
+
+  #main
+  {
+      let test = func(holder: *Holder, flag: bool)
+      {
+          if flag { show(unwrap holder.item) }
+          show(holder.item)     // Accepted, though nothing proves it when `flag` is false
+      }
+
+      var holder: Holder
+      test(ref holder, false)
+  }
+  ```
+
+- Next: compare how the frames that hold the narrowing facts are opened for the body of a function literal and
+  of a named function.
+- Done when: the second call is refused in both, and a test covers a function literal and a closure.
+
+### compiler.frontend.040 — Refuse a method that writes a literal whatever the literal holds
+
+- Evidence: read on Linux, 2026-12-23, `swc sema`. A method without `const` is refused on a literal of constants
+  and on the result of a function, and accepted on a literal that holds a run-time value. What it writes is lost
+  in the three cases.
+
+  ```swag
+  struct S { x: s32 }
+  impl S { mtd put()->s32 { .x = 1; return .x } }
+
+  func constant()->s32 { return S{3}.put() }          // Refused: 'put' needs a receiver of type '*S'
+  func given(k: s32)->s32 { return S{k}.put() }       // Accepted
+  ```
+
+- Next: give a literal the same rule in both cases. The proposal is to refuse both, as the compiler written in
+  Swag does: the receiver must then be a variable, which shows that it changes.
+- Done when: both functions get the same answer, and a test covers a literal and the result of a function.

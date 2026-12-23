@@ -50,7 +50,7 @@ using Swag, Core, Gui, Pixel
 
     for item, index in panel.menu.items where item and item.id == ActionCapture.RecordVideo
     {
-        Swag.require(item.rightName.text == Input.formatKeyShortcut(.CtrlShift, .F10))
+        Swag.require(item.shortcut == Input.formatKeyShortcut(.CtrlShift, .F10))
         Swag.require(panel.menu.items[index - 1]!.separator and panel.menu.items[index + 1]!.separator)
         Swag.require(panel.menu.items[index - 2]!.id == ResidentPanel.MoreCaptures)
     }

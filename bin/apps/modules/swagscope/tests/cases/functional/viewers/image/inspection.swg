@@ -65,7 +65,7 @@ func readReport(view: *Picture.Panel, arguments: [..] const string = [])->Pictur
     Swag.require(view.histogramPanel.rows.count == 7)
     Swag.require(Utf8.contains(view.histogramPanel.readingLabel.text(), "25%"))
 
-    let report = readReport(view, ["--bins=4"])
+    let report = readReport(view, ["bins: 4"])
     Swag.require(report.ready and report.pixels == 8 and report.width == 4 and report.height == 2)
     Swag.require(report.highlightPixels == 2 and report.shadowPixels == 1 and report.channels.count == 5)
     let red = ref report.channels[1]
@@ -95,7 +95,7 @@ func readReport(view: *Picture.Panel, arguments: [..] const string = [])->Pictur
     Swag.require(report.ready and report.pixels == 8 and report.channels[0].bins.isEmpty())
 
     // A new threshold makes that reading old: the next answer counts again.
-    view.sendCommandEvent(Picture.PictureCommands.ConfigureInspection, ["--shadow=40"])
+    view.sendCommandEvent(Picture.PictureCommands.ConfigureInspection, ["shadow: 40"])
     Swag.require(not readReport(view).ready)
     settleAnalysis(ref host, view)
     Swag.require(readReport(view).shadowPixels == 5)
@@ -125,15 +125,15 @@ func readReport(view: *Picture.Panel, arguments: [..] const string = [])->Pictur
         return image.pixelColor(cast(s32, at.x), cast(s32, at.y))
     }
 
-    view.sendCommandEvent(Picture.PictureCommands.SetChannel, ["--channel=Opaque"])
+    view.sendCommandEvent(Picture.PictureCommands.SetChannel, ["channel: Opaque"])
     Swag.require(shown(view, ref host, window, 2, 0) == Color.fromRgb(0, 200, 0))
     Swag.require(Utf8.contains(view.shownDetails(), Picture.texts().ui_ChannelOpaque))
 
-    view.sendCommandEvent(Picture.PictureCommands.SetChannel, ["--channel=Alpha"])
+    view.sendCommandEvent(Picture.PictureCommands.SetChannel, ["channel: Alpha"])
     Swag.require(shown(view, ref host, window, 2, 0) == Color.fromRgb(0, 0, 0))
     Swag.require(shown(view, ref host, window, 1, 0) == Color.fromRgb(255, 255, 255))
 
-    view.sendCommandEvent(Picture.PictureCommands.SetChannel, ["--channel=Composite"])
+    view.sendCommandEvent(Picture.PictureCommands.SetChannel, ["channel: Composite"])
     view.sendCommandEvent(Picture.PictureCommands.Clipping)
     let marks = ImageInspection{}
     Swag.require(shown(view, ref host, window, 0, 0) == marks.highlightColor)
@@ -141,12 +141,12 @@ func readReport(view: *Picture.Panel, arguments: [..] const string = [])->Pictur
     Swag.require(shown(view, ref host, window, 0, 1) == Color.fromRgb(100, 100, 100))
 
     // A shadow threshold of 40 % takes the gray row in; the pixels themselves never change.
-    view.sendCommandEvent(Picture.PictureCommands.ConfigureInspection, ["--shadow=40"])
+    view.sendCommandEvent(Picture.PictureCommands.ConfigureInspection, ["shadow: 40"])
     Swag.require(shown(view, ref host, window, 0, 1) == marks.shadowColor)
     Swag.require(view.imageView.picture()!.pixelColor(0, 1) == Color.fromRgb(100, 100, 100))
 
     // Thresholds that cross are refused.
-    view.sendCommandEvent(Picture.PictureCommands.ConfigureInspection, ["--shadow=80", "--highlight=20"])
+    view.sendCommandEvent(Picture.PictureCommands.ConfigureInspection, ["shadow: 80", "highlight: 20"])
     Swag.require(Math.isEqualEpsilon(Picture.g_Inspection.thresholds.shadow, 0.4, 0.0001))
 }
 
@@ -161,12 +161,12 @@ func readReport(view: *Picture.Panel, arguments: [..] const string = [])->Pictur
     defer host.shutdown()
     let view = assume cast(*Picture.Panel, window.currentView)
     view.sendCommandEvent(Picture.PictureCommands.Histogram)
-    view.sendCommandEvent(Picture.PictureCommands.ConfigureInspection, ["--area=Visible"])
+    view.sendCommandEvent(Picture.PictureCommands.ConfigureInspection, ["area: Visible"])
     settleAnalysis(ref host, view)
     Swag.require(view.histogramReport(0).pixels == 8)
 
     view.imageView.setZoom(ImageView.MaxZoom)
-    view.sendCommandEvent("scope.image.setZoom", ["--percent=6400"])
+    view.sendCommandEvent("scope.image.setZoom", ["percent: 6400"])
     let client = view.imageView.paddedClientRect()
     view.imageView.setPosition({view.imageView.position.x, view.imageView.position.y, view.imageView.position.width - client.width + 64, view.imageView.position.height - client.height + 64})
     view.imageView.setPanOffset({1000, 1000})
@@ -252,9 +252,9 @@ func readReport(view: *Picture.Panel, arguments: [..] const string = [])->Pictur
     let window = framedViewerWindow(ref host, scopeTestFixturePath("png/sample.png"), false)
     defer host.shutdown()
     let view = assume cast(*Picture.Panel, window.currentView)
-    view.sendCommandEvent(Picture.PictureCommands.SetZoom, ["--percent=137"])
+    view.sendCommandEvent(Picture.PictureCommands.SetZoom, ["percent: 137"])
     Swag.require(view.zoomPercent() == 137 and not view.imageView.isFitted)
-    view.sendCommandEvent(Picture.PictureCommands.SetZoom, ["--percent=9000"])
+    view.sendCommandEvent(Picture.PictureCommands.SetZoom, ["percent: 9000"])
     Swag.require(view.zoomPercent() == 137)
 
     let dialog = view.createZoomDialog()
@@ -267,7 +267,7 @@ func readReport(view: *Picture.Panel, arguments: [..] const string = [])->Pictur
     var typed = false
     for ref entry in results.sections[0]!.entries where entry.id == Picture.PictureCommands.SetZoom
     {
-        typed = entry.arguments.count == 1 and entry.arguments[0] == "--percent=250"
+        typed = entry.arguments.count == 1 and entry.arguments[0] == "percent: 250"
     }
 
     Swag.require(typed)
@@ -294,7 +294,7 @@ func readReport(view: *Picture.Panel, arguments: [..] const string = [])->Pictur
     Swag.require(view.imageView.sampling == .Pixel and view.imageView.gridZoom == 0)
     view.sendCommandEvent(Picture.PictureCommands.Smooth)
     view.sendCommandEvent(Picture.PictureCommands.PixelGrid)
-    view.sendCommandEvent(Picture.PictureCommands.ConfigureInspection, ["--grid-zoom=400"])
+    view.sendCommandEvent(Picture.PictureCommands.ConfigureInspection, ["gridZoom: 400"])
     Swag.require(view.imageView.sampling == .Linear and view.imageView.gridZoom == 4)
     view.imageView.setZoom(4)
     Swag.require(view.imageView.showsPixelGrid())

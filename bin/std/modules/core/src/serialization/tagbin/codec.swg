@@ -681,8 +681,8 @@ namespace TagBin
             try appendValueBytes(output, payloadStart, try value.extensionPayload().toSlice())
 
         case .Opaque:
-            let bytes   = try value.opaquePayload()
-            let payload = bytes.toSlice()
+            let owner   = try value.opaquePayload()
+            let payload = owner.toSlice()
             if kind == PackedArrayKind
             {
                 var packedInput = ByteStream.openRead(payload)

@@ -133,6 +133,31 @@ public struct ElementaryFrame
     }
 }
 
+// Describes the sound of an AAC stream before and after the tools of HE-AAC.
+//
+// HE-AAC codes the low bands of the sound, often as one channel, and rebuilds the rest from
+// parameters beside them. Containers disagree on which of the two shapes they state.
+public struct AacFormat
+{
+    public
+    {
+        coreSampleRate:      u32      // Sample rate of the coded channels, in hertz.
+        coreChannels:        u32      // Number of coded channels.
+        sampleRate:          u32      // Sample rate of the decoded sound, in hertz.
+        channels:            u32      // Number of decoded channels.
+        packetFrames:        u32      // Decoded sample frames in every packet. The coded channels have 1024.
+        usesBandReplication: bool     // The stream is HE-AAC.
+    }
+}
+
+// Reads the shape of an AAC stream from its decoder configuration and its first packets.
+//
+// `config` is the MPEG-4 `AudioSpecificConfig` record. It can leave HE-AAC unstated, so packets are
+// read from `source` when it does; one that cannot be read shows nothing. Fails when `config` describes
+// a stream that [[Audio.PacketDecoder.aacLc]] does not decode.
+public func aacFormat(config: [..] const u8, source: *ByteSource, packets: [..] const SoundPacket)->AacFormat fail
+    => try Aac.streamFormat(config, false, source, packets)
+
 // Number of leading bytes that describe any frame [[Audio.elementaryFrame]] reads.
 public const ElementaryFrameHeaderBytes = 32_u64
 
@@ -140,7 +165,8 @@ public const ElementaryFrameHeaderBytes = 32_u64
 //
 // A transport or program stream carries sound as such a stream, without a packet table. AAC must
 // be framed by ADTS headers, or by the synchronized elements of LATM for
-// [[Audio.SoundFileEncoding.AacLatm]]; AC-3, E-AC-3, DTS, and MPEG Layers II and III frame themselves.
+// [[Audio.SoundFileEncoding.AacLatm]], and its frames describe the coded channels, before HE-AAC adds
+// to them; AC-3, E-AC-3, DTS, and MPEG Layers II and III frame themselves.
 // [[Audio.ElementaryFrameHeaderBytes]] bytes are enough and fewer can fail, except at the end of
 // the stream. Fails when no supported frame starts there, and for every other encoding.
 public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->ElementaryFrame fail

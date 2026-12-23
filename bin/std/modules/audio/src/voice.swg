@@ -438,9 +438,9 @@ public impl Voice
             let decodedTarget = target + file.leadingTrim
             let low = file.packetAtDecodedFrame(decodedTarget)
 
-            // Transform codecs overlap adjacent blocks. Decode one preroll packet and discard it
+            // Transform codecs overlap adjacent blocks. Decode the packets before and discard them
             // so a random seek has the same samples as uninterrupted playback.
-            let preroll = file.packetBefore(low)
+            let preroll = file.prerollPacket(low)
             .streamPacketIdx   = preroll
             .seekDiscardFrames = cast(u32, (decodedTarget - file.packetStarts[preroll]))
         }

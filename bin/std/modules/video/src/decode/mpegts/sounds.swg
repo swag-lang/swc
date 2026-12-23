@@ -1,6 +1,6 @@
 //! Format: Sound frames of an elementary stream inside an MPEG-2 transport stream.
 //! Supported: ADTS and LATM AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III frames, with silence where the stream has gaps.
-//! Not supported: MPEG Layer I, HE-AAC, lossless extensions, and streams that change their sample rate or channel layout, whose other frames become silence.
+//! Not supported: MPEG Layer I, lossless extensions, and streams that change their sample rate or channel layout, whose other frames become silence.
 //! Role: This file builds the packet table of one sound track while the stream is read once.
 //
 #global namespace MpegTs

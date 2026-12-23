@@ -282,3 +282,10 @@ in the `compiler.*` files.
   importer reads in place of the sources.
 - Done when: a program built against the shared library of core, without its sources, runs its tests.
 - Related: std.compiler.021.
+
+### std.compiler.027 — Refuse the result of a function of a namespace as a receiver
+
+- Evidence: for `mtd get()` without `const`, `D.make().get()` is refused, as in swc, because the result of a
+  function cannot be changed. `N.D.make().get()`, with the namespace `N` in front, is accepted.
+- Next: find the type through the whole path of names when the receiver of a call is checked.
+- Done when: both forms give `sema_err_cannot_cast_const` at the same place as swc.

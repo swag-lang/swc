@@ -71,6 +71,11 @@ impl SourceProgram
         {
             .lower()
             .report()
+            if not .lowered.addedError.isEmpty()
+            {
+                .writer.error("sema_err_not_supported", .lowered.addedError.toString(),
+                              note: "this source belongs to the runtime or to the compiler, which adds it to the program")
+            }
         }
 
         var tokenCount = .set.tokenCount()
@@ -120,6 +125,13 @@ impl SourceProgram
 
         if isTest
         {
+            // One module of a workspace can have no test with the tag.
+            if not options.testTags.isEmpty() and passed + refused == 0 and options.workspace.isEmpty()
+            {
+                .writer.error("cmd_err_test_filter_no_match", "no '#test' function ran with the active test filters",
+                              help: "check '--test-tag', or run without it")
+            }
+
             .stage("test", [testText(passed, refused).toString()], watch.elapsedMicroseconds())
         }
     }
@@ -221,11 +233,13 @@ impl SourceProgram
         return {
             safety: .safety(isTest),
             hasTests: isTest,
+            testTags: .options.testTags.toSlice(),
             needsStart: .options.command == .Test,
             modules: .modules.toSlice(),
             isDevmode: .options.configuration != .Release,
             configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,
+            tellsAdded: true,
             isFile: isBuild,
             context: isBuild ? 0 : context}
     }

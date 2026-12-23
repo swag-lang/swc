@@ -1561,8 +1561,17 @@ private func isFromMethod(body: *Body, callee: NodeId)->bool
         return false
     }
 
-    let made = tree.kindOf(tree.child(node, Slot.CallExpr.Callee))
-    return made == .MemberAccessExpr or made == .AutoMemberAccessExpr
+    let made = tree.child(node, Slot.CallExpr.Callee)
+    if tree.kindOf(made) != .MemberAccessExpr
+    {
+        return tree.kindOf(made) == .AutoMemberAccessExpr
+    }
+
+    // The function of a type, as in `Type.make()`, has no receiver.
+    let left = tree.child(made, Slot.MemberAccessExpr.Left)
+    let name = tree.kindOf(left) == .Identifier ? body.nameOf(left) : 0_u32
+    let kind = name == 0 or body.findLocal(name) != 0 ? SymbolKind.None : body.program.symbols[findSymbol(body, name)].kind
+    return kind == .None or kind == .Constant or kind == .Global
 }
 
 // Converts the value written before the dot to the first parameter of a function, taking its address

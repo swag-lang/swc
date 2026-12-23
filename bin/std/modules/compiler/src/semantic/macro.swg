@@ -961,6 +961,17 @@ func swapParamNames(body: *Body, names: *Array!{NameId})
     }
 }
 
+// Returns whether the code being checked can call a macro or a mixin.
+//
+// The runtime only knows those of the program through the arguments of its generic functions.
+private func isKnownMixin(body: *Body, function: u32)->bool
+{
+    let program = body.program
+    return program.instance != 0 or
+           not program.units[body.unit].isOwn or
+           program.units[program.function(function).unit].isOwn
+}
+
 // Returns the macros and the mixins that a node calls by name, one after the other from `start`.
 func nextMixin(body: *Body, node: NodeId, start: u64)->u64
 {
@@ -987,7 +998,7 @@ func nextMixin(body: *Body, node: NodeId, start: u64)->u64
     let name  = tree.kindOf(callee) == .Identifier ? body.nameOf(callee) : 0_u32
     let known = name == 0 ? null : program.firstMixins.tryFind(name)
     var index = known == null ? Swag.U64.Max : cast(u64, known.value)
-    while index != Swag.U64.Max and index < start
+    while index != Swag.U64.Max and (index < start or not isKnownMixin(body, program.mixins[index].function))
     {
         index = program.mixins[index].next
     }

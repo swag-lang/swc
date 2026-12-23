@@ -1,5 +1,5 @@
 //! Format: VP9 picture track of a container.
-//! Supported: Every profile, single and superframe packets, packets that show no picture, repeated pictures, seeks from key packets, `vpcC` records and WebM codec features.
+//! Supported: Every profile, single and superframe packets, packets that show no picture, repeated pictures, seeks from key packets, tracks that start with an intra-only picture, `vpcC` records and WebM codec features.
 //! Not supported: RGB.
 //! Role: This file joins stored packets to the VP9 decoder and presents its pictures by display rank.
 //
@@ -106,8 +106,9 @@ func readCodecFeatures(bytes: [..] const u8)->Configuration
 // The leading fields of a coded frame that a packet index reads without a decoder.
 private struct FrameTag
 {
-    isKey:   bool
-    isShown: bool
+    isKey:       bool
+    isShown:     bool
+    isIntraOnly: bool     // It decodes alone like a key, but replaces only some of the references.
 }
 
 // Reads the marker, profile, kind and display flag, which the first byte holds whole.
@@ -126,6 +127,12 @@ private func readFrameTag(bytes: [..] const u8)->FrameTag fail
     var tag: FrameTag
     tag.isShown = showsExisting or (flags & 1) != 0
     tag.isKey   = not showsExisting and (flags & 2) == 0
+    if not tag.isShown and not tag.isKey and bytes.count > 1
+    {
+        // The flag follows the error resilience flag, which that reserved bit moves by one place.
+        tag.isIntraOnly = (bytes[1] & (isProfile3 ? 0x40_u8 : 0x80_u8)) != 0
+    }
+
     return tag
 }
 
@@ -172,9 +179,10 @@ impl Stream
     {
         try config.checkSupported()
         try DecodeOptions{}.checkImage(width, height, .RGB8)
-        .width  = width
-        .height = height
+        .width              = width
+        .height             = height
         .matrixCoefficients = config.matrixCoefficients
+        .packets.triesFirst = true
         try .packets.open(frames, prefix, undisplayed)
     }
 
@@ -193,8 +201,14 @@ impl Stream
             let tag   = try readFrameTag(bytes)
             if restarts and not frame and not tag.isKey
             {
-                // The references still held belong to another part of the track.
-                fail InvalidFormatError{"VP9 packet marked as a key does not start with a key picture"}
+                if not tag.isIntraOnly
+                {
+                    fail InvalidFormatError{"VP9 packet marked as a key does not start with a key picture"}
+                }
+
+                // The references still held belong to another part of the track. A picture that
+                // needs more of them than the intra-only ones have replaced finds an empty slot.
+                .decoder.reset()
             }
 
             // The shown picture survives the hidden ones after it.

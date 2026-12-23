@@ -224,11 +224,13 @@ func waitForMatroskaAudio(reader: *Reader, count: u32)
 }
 
 // Returns the MD5 of every picture as planes, luminance then both chrominances.
-func videoPlanesDigest(reader: *Reader)->String
+//
+// A Matroska reader only counts its pictures once it reaches the last one, so `count` states them.
+func videoPlanesDigest(reader: *Reader, count = 0_u64)->String
 {
     var digest: Hash.Md5
     digest.reset()
-    for index in reader.frameCount()
+    for index in count ? count : reader.frameCount()
     {
         var planes: PlanarFrame
         expect reader.decodeFramePlanesInto(ref planes, index)

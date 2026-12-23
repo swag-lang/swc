@@ -146,6 +146,7 @@ impl PictureStream
     // Configures the decoder from the container's decoder configuration record and installs the
     // access units of the track. `kind` selects the codec and its configuration format.
     // `prefix` is what the container took off the front of every stored frame, if it did.
+    // H.264 crops its last macroblocks to the dimensions from the container.
     // VP8, VP9 and AV1 check the dimensions from the container against the raw pictures, and VP9, AV1
     // and ProRes use the container's `matrixCoefficients` for pictures that declare none.
     mtd open(kind: PictureKind, config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8, width = 0_s32, height = 0_s32, undisplayed: [..] const SampleEntry = [], matrixCoefficients = UnspecifiedMatrix) fail
@@ -205,6 +206,12 @@ impl PictureStream
             try .mpeg2.open(config, #move owned)
 
         default:
+            for ref decoder in .avc.decoders
+            {
+                decoder.containerWidth  = width
+                decoder.containerHeight = height
+            }
+
             .avc.prefix.clear()
             .avc.prefix.add(prefix)
             try .avc.open(config, #move owned)
@@ -278,6 +285,11 @@ impl PictureStream
     mtd const syncRankAt(rank: u64)->u64                                                             => .track().syncRankAt(rank)
     mtd const sampleIndexAtRank(rank: u64)->u32                                                      => .track().sampleIndexAtRank(rank)
     mtd seekTo(rank: u64) { .track().seekTo(rank) }
+
+    // Returns the first rank that decodes without the samples before the installed ones, when the
+    // first of these comes from the middle of a track.
+    mtd firstRankOfWindow(source: *ByteSource)->u64 fail => .kind == .Avc ? try .avc.firstRankOfWindow(source) : 0
+
     mtd releasePending() { .track().releasePending() }
     mtd decodeNext(source: *ByteSource, target: *Image) fail => try .decoder().decodeNext(source, target)
     mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail => try .decoder().decodeNextPlanes(source, target)

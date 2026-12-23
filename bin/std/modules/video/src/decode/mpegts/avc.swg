@@ -15,8 +15,6 @@ private const AvcNalSei              = 6_u32
 private const AvcNalSequence         = 7_u32
 private const AvcNalPicture          = 8_u32
 
-private const RecoveryPointMessage = 6_u32
-
 #[Swag.NoCopy]
 struct AvcParser
 {
@@ -72,29 +70,11 @@ impl AvcParser
     {
         var rbsp: Array!{u8}
         unescapeRbsp(ref rbsp, unit.head[1 until unit.head.count])
-        let bytes  = rbsp.toSlice()
-        var offset = 0_u64
-        while offset + 2 < bytes.count
+        let point = H264.RecoveryPoint.find(rbsp.toSlice())
+        if point.isFound
         {
-            let kind = readSeiNumber(bytes, ref offset)
-            let size = readSeiNumber(bytes, ref offset)
-            if size > bytes.count - offset
-            {
-                return
-            }
-
-            if kind == RecoveryPointMessage
-            {
-                var reader: BitReader
-                reader.init(bytes[offset until offset + size])
-                let delay = reader.ue()
-                discard reader.bit()
-                .isBroken = reader.bit() != 0
-                .recovers = not reader.overran and not delay
-                return
-            }
-
-            offset += size
+            .isBroken = point.isBroken
+            .recovers = not point.delay
         }
     }
 
@@ -179,24 +159,6 @@ impl AvcParser
             needsField: .awaitsField}
         return .Picture
     }
-}
-
-// Reads a type or a size of a supplemental message, which a run of 255 extends.
-func readSeiNumber(bytes: [..] const u8, offset: *u64)->u32
-{
-    var result = 0_u32
-    while deref offset < bytes.count
-    {
-        let value = bytes[deref offset]
-        deref offset += 1
-        result       += value
-        if value != 255
-        {
-            break
-        }
-    }
-
-    return result
 }
 
 impl IPictureParser for AvcParser

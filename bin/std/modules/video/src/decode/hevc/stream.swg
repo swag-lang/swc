@@ -93,8 +93,9 @@ struct HevcStream
     nextDecode:          u64     // Next sample to decode.
     nextRank:            u64     // Display rank the next decode call returns.
     skipBefore:          u64
-    prefix:              Array!{u8}      // Bytes the container took off the front of every stored frame.
-    dropped:             Array!{u64}     // Display ranks of pictures the standard says not to show.
+    prefix:              Array!{u8}             // Bytes the container took off the front of every stored frame.
+    sampleSets:          Array!{Array!{u8}}     // Parameter sets that samples of a container ask for by number.
+    dropped:             Array!{u64}            // Display ranks of pictures the standard says not to show.
     decodeLimit:         u64 = Swag.U64.Max
     skippedNonReference: u64
     readsAnnexB:         bool
@@ -471,6 +472,10 @@ impl HevcStream
         if .lanes.latest != NoFrameLane and lane != .lanes.latest
         {
             decoder.inheritPredictionState(ref .decoders[.lanes.latest])
+            if not .readsAnnexB
+            {
+                try decoder.inheritParameterSets(ref .decoders[.lanes.latest])
+            }
         }
 
         if .syncFlags[sample] == HevcCraRestart
@@ -493,6 +498,10 @@ impl HevcStream
         else
         {
             try readStoredFrame(source, entry, .prefix.toSlice(), payload)
+            if entry.parameterSets
+            {
+                payload.insertAt(0, .sampleSets[entry.parameterSets - 1].toSlice())
+            }
         }
 
         .nextDecode += 1

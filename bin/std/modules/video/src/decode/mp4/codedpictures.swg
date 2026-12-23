@@ -22,5 +22,7 @@ internal func openPictures(video: *PictureStream, track: *const Track, frames: [
         return
     }
 
+    video.avc.sampleSets  = track.sampleSets
+    video.hevc.sampleSets = track.sampleSets
     try video.open(track.pictureKind(), config, frames, [], track.width, track.height, matrixCoefficients: declaredMatrix)
 }

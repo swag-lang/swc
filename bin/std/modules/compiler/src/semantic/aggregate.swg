@@ -535,6 +535,42 @@ func joinArrays(body: *Body, left, right: TypeId)->TypeId
     return element == Native.Invalid ? element : types.arrayOf(element, first.count, first.flags)
 }
 
+// Returns a value of the type that the elements of an array literal have together, or nothing when
+// they need a type from their context.
+func elementOfLiteral(body: *Body, node: NodeId)->Operand
+{
+    let list = body.tree().childList(node, Slot.ArrayLiteral.Children)
+    if list.count == 0
+    {
+        return Operand.nothing()
+    }
+
+    for child in list
+    {
+        switch body.tree().kindOf(insideParens(body.tree(), child))
+        {
+        case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr:
+            return Operand.nothing()
+        default: break
+        }
+    }
+
+    let wasLooking = body.isLooking
+    let tried      = beginAttempt(body.program)
+    body.isLooking = true
+    var first: Operand
+    let type = commonElement(body, list, ref first)
+    body.isLooking = wasLooking
+    endAttempt(body.program, tried)
+    if type == Native.Invalid
+    {
+        return Operand.nothing()
+    }
+
+    // A literal still adapts, and what is constant can be converted by its value.
+    return list.count == 1 and first.isValue() ? first : Operand.value(type, 0)
+}
+
 // Finds the type of the elements of an array literal that has no type from its context.
 //
 // They join as the operands of an operator do. The elements are only looked at here, and written
@@ -583,7 +619,7 @@ private func commonElement(body: *Body, children: [..] const u32, first: *Operan
             continue
         }
 
-        type = type == Native.Invalid ? value.type : joinElements(body, type, value, child)
+        type = type == Native.Invalid ? provenType(body, value) : joinElements(body, type, value, child)
         if type == Native.Invalid
         {
             return type

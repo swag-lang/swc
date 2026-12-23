@@ -15,6 +15,7 @@ private struct SwitchState
     facts:    Array!{u32}         // What is known before the statement
     merged:   Array!{u32}         // What every section that ends normally agrees on
     isMerged: bool                // `merged` is set
+    isStatic: bool                // The choice is made at compile time
 }
 
 func lowerSwitch(body: *Body, node: NodeId)
@@ -37,6 +38,7 @@ func lowerSwitch(body: *Body, node: NodeId)
 
         if state.value.isError()
         {
+            body.isRefused = true
             return
         }
 
@@ -382,7 +384,7 @@ private func checkDuplicate(body: *Body, state: *SwitchState, value: Operand, no
            known.first == value.first
         {
             let text = value.kind == .Type ? body.program.typeName(value.type) : body.program.constantText(value)
-            body.report(.SemaErrSwitchCaseDuplicate, node, {"value", text})
+            body.report(state.isStatic ? .SemaErrStaticSwitchCaseDuplicate : .SemaErrSwitchCaseDuplicate, node, {"value", text})
             body.report(.SemaNotePreviousCaseValue, state.places[i])
             return
         }
@@ -433,4 +435,90 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
     }
 
     return true
+}
+
+// ------------------------------------------------------------------------------------------------
+// Compile-time switch
+
+// Returns the statements or the declarations a `#static switch` selects, or zero.
+//
+// Every label is checked, whichever one matches.
+func chooseSection(outer: *Body, node: NodeId)->NodeId
+{
+    let tree      = outer.tree()
+    let program   = outer.program
+    let valueNode = tree.child(node, Slot.CompilerSwitch.Value)
+    let isWhole   = tree.node(node).modifiers & NodeModifier.Complete != 0
+    var state     = SwitchState{node: node, isStatic: true}
+    state.value = evaluateConstant(outer, valueNode, Native.Invalid, 0)
+    if state.value.isValue() and TypeTable.isLiteral(outer.kindOf(state.value.type))
+    {
+        state.value = settle(outer, state.value, valueNode)
+    }
+
+    if state.value.isValue() and
+       not isSwitchable(outer, state.value.type) and
+       not isInfoPointer(program, state.value.type)
+    {
+        outer.report(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
+        state.value = Operand.error()
+    }
+
+    if state.value.isError()
+    {
+        outer.isRefused = true
+        return 0
+    }
+
+    var selected, other = 0_u32
+    for child in tree.childList(node, Slot.CompilerSwitch.Cases)
+    {
+        let content = tree.child(child, Slot.CompilerSwitchCase.Body)
+        if outer.operatorOf(child) == .KwdDefault
+        {
+            if other != 0
+            {
+                outer.report(.SemaErrStaticSwitchMultipleDefault, child)
+            }
+            else if isWhole
+            {
+                outer.report(.SemaErrSwitchCompleteHasDefault, child)
+            }
+
+            other = content
+            continue
+        }
+
+        for label in tree.childList(child, Slot.CompilerSwitchCase.Values)
+        {
+            let value = evaluateConstant(outer, label, state.value.type, 0)
+            if value.isError()
+            {
+                // Which section was meant is not known.
+                outer.isRefused = true
+                return 0
+            }
+
+            checkDuplicate(outer, ref state, value, label)
+            var body   = openConstant(outer)
+            let test   = compareValues(ref body, .SymEqualEqual, state.value, value, label, valueNode, label)
+            let result = requireKnown(ref body, test, label)
+            if result.isError()
+            {
+                return 0
+            }
+
+            if selected == 0 and result.bits != 0
+            {
+                selected = content
+            }
+        }
+    }
+
+    if isWhole and other == 0
+    {
+        discard checkComplete(outer, ref state)
+    }
+
+    return selected != 0 ? selected : other
 }

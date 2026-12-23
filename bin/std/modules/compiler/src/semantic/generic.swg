@@ -1321,7 +1321,7 @@ private func deduceValue(body: *Body, deduction: *Deduction, pattern: NodeId, va
     }
 
     let isLoose = TypeTable.isLiteral(body.kindOf(value.type))
-    return deduce(body.program, deduction, pattern, isLoose ? settle(body, value, node).type : value.type, isLoose)
+    return deduce(body.program, deduction, pattern, isLoose ? settle(body, value, node).type : provenType(body, value), isLoose)
 }
 
 // Matches a type with the pattern of a parameter. Another shape is no conflict: the call tells it.

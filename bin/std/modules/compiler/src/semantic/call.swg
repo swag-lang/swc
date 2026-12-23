@@ -10,6 +10,8 @@ struct CallArgument
     name:        NameId      // Parameter it names, or zero
     nameNode:    NodeId      // Where the name is written
     value:       Operand     // Its value, once evaluated
+    element:     Operand     // Common type of the elements of an array literal, as a value nobody has
+    isLiteral:   bool        // `element` is known
     isEvaluated: bool        // `value` is known
     isCode:      bool        // One of the functions receives it as code
     isTrailing:  bool        // Block written after the call
@@ -136,10 +138,11 @@ func evaluateQuietly(body: *Body, node: NodeId)->Operand
 {
     switch body.tree().kindOf(node)
     {
-    case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr:
+    case .AutoMemberAccessExpr:
         return Operand.error()
 
-    case .CompilerCodeBlock, .CompilerCodeExpr, .EmbeddedBlock:
+    case .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr,
+         .CompilerCodeBlock, .CompilerCodeExpr, .EmbeddedBlock:
         markNames(body, node)
         return Operand.error()
 
@@ -576,6 +579,23 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
         return Operand.error()
     }
 
+    for ref argument in site.arguments where not argument.isEvaluated and argument.node != 0
+    {
+        let node = insideParens(body.tree(), argument.node)
+        if body.tree().kindOf(node) == .ArrayLiteral
+        {
+            // The first element names the type, unless a parameter does, and none is chosen yet.
+            let children = body.tree().childList(node, Slot.ArrayLiteral.Children)
+            if children.count != 0 and body.tree().kindOf(children[0]) == .AutoMemberAccessExpr
+            {
+                return body.reject(.SemaErrCannotComputeAutoScope, children[0])
+            }
+
+            argument.element   = elementOfLiteral(body, node)
+            argument.isLiteral = argument.element.isValue()
+        }
+    }
+
     var best        = NoValue
     var isAmbiguous = false
     for index in fitting
@@ -627,12 +647,18 @@ private func markCode(body: *Body, site: *CallSite, functions: [..] const u32)->
     {
         let params = program.paramsOf(index)
         let unit   = program.function(index).unit
-        if params.count == 0 or not isCodeParam(program, unit, ref params[params.count - 1])
+        var hasCode = false
+        for ref param in params
+        {
+            hasCode = hasCode or isCodeParam(program, unit, param)
+        }
+
+        if not hasCode
         {
             continue
         }
 
-        hasTaken = true
+        hasTaken = hasTaken or isCodeParam(program, unit, ref params[params.count - 1])
         var order: Array!{u32}
         discard matchArguments(body, site, index, ref order)
         for ref param, i in params where order[i] != NoValue and isCodeParam(program, unit, param)
@@ -846,6 +872,11 @@ private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, typ
 
     if not argument.isEvaluated
     {
+        if argument.isLiteral and (body.kindOf(type) == .Slice or body.kindOf(type) == .Array)
+        {
+            return accepts(body.program, argument.element, body.typeOf(type).element, {role: .Argument})
+        }
+
         // The shape of a literal rules out most types.
         return isLambda(body, argument.node)
                ? fitsLambda(body, argument.node, type)
@@ -921,6 +952,14 @@ func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
         return isLeftPlain ? 1 : -1
     }
 
+    // A method is preferred on a value, and a function without `me` on a type.
+    let isLeftMethod  = program.function(left).isMethod
+    let isRightMethod = program.function(right).isMethod
+    if isLeftMethod != isRightMethod
+    {
+        return isLeftMethod == site.hasReceiver ? 1 : -1
+    }
+
     if not site.hasReceiver
     {
         return 0
@@ -962,7 +1001,11 @@ private func fitOf(body: *Body, argument: *const CallArgument, param: Parameter)
     let isBare  = not argument.isEvaluated or isFresh(value)
     let isTaken = value.flags & .Moved or param.isForward and isBare
     let isAsked = param.isMove == isTaken
-    let isSame  = argument.isEvaluated ? isExact(body, value, param.type) : isExactLambda(body, argument.node, param.type)
+    let isSame  = argument.isEvaluated
+                  ? isExact(body, value, param.type)
+                  : argument.isLiteral
+                  ? isExact(body, argument.element, body.typeOf(param.type).element)
+                  : isExactLambda(body, argument.node, param.type)
     return isAsked ? isSame ? 3 : 2 : isSame ? 1 : 0
 }
 
@@ -1396,6 +1439,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     let result = returnTypeOf(body, index, site.node)
     if isWrong or result == Native.Invalid
     {
+        endWhenNoReturn(body, info)
         return Operand.error()
     }
 
@@ -1576,9 +1620,15 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
 
     body.isDiscardable = info.attributes.flags & .Discardable != .Zero
     let isHandled = not info.isFallible or requireHandler(body, info, site.node)
-    return isWrong or not isHandled
-           ? Operand.error()
-           : expand(body, index, values.toSlice(), site.destination, site.node)
+    if isWrong or not isHandled
+    {
+        return Operand.error()
+    }
+
+    // The calls of the expanded code say nothing about this one.
+    let expanded = expand(body, index, values.toSlice(), site.destination, site.node)
+    body.isDiscardable = info.attributes.flags & .Discardable != .Zero
+    return expanded
 }
 
 // Puts the last arguments of a call side by side, and returns the slice that views them.
@@ -1805,7 +1855,8 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
 {
     let program = body.program
     let record  = deref body.typeOf(target.type)
-    if record.flags & .Maybe and not (target.flags & .Checked)
+    let known   = withPath(body, target, pathOf(body, site.calleeNode))
+    if record.flags & .Maybe and not (known.flags & .Checked)
     {
         return body.reject(.SemaErrNullableCall, site.calleeNode, {"type", program.typeName(target.type)})
     }

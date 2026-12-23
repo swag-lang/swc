@@ -954,7 +954,7 @@ private func offsetPointer(body: *Body, operator: TokenKind, left, right: Operan
         step = size == 1 ? count : builder.compute(.Mul, .I64, count, builder.constant(.I64, size))
     }
 
-    return Operand.value(left.type, builder.compute(operator == .SymPlus ? .Add : .Sub, .I64, base, step))
+    return Operand.value(provenType(body, left), builder.compute(operator == .SymPlus ? .Add : .Sub, .I64, base, step))
 }
 
 // ------------------------------------------------------------------------------------------------

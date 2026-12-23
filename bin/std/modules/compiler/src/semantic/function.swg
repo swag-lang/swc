@@ -175,7 +175,8 @@ func lowerFunction(program: *Program, index: u32)
         checks: info.attributes.checks,
         isNative: cast(bool, info.attributes.flags & .Native),
         warnings: info.attributes.warnings,
-        before: info.before}
+        before: info.before,
+        startErrors: hadErrors}
 
     let expansion = program.expansion
     defer program.expansion = expansion
@@ -379,7 +380,7 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
            info.attributes.flags & .Inline and
            local.name != 0 and
            lifetimeOf(program, local.value.type) == .Zero and
-           actsBetween(body, info.before, content)
+           actsBetween(body, firstNode(body.tree(), content) - 1, content)
         {
             // An inline function holds the value itself, whatever it or the caller then writes.
             var place = body.addStorage(local.value.type)
@@ -435,6 +436,13 @@ private func closeFunction(body: *Body, info: FunctionInfo)
     if body.returnType != Native.Void and body.returnType != Native.Invalid
     {
         let program = body.program
+        if body.isRefused or program.errors != body.startErrors
+        {
+            // What was refused may have been what leaves the function.
+            body.builder.trap(.Unreachable)
+            return
+        }
+
         let type    = resultNodeOf(program, info)
         let name    = program.names.get(program.symbols[info.symbol].name)
         body.report(.SemaErrMissingReturn, type != 0 ? type : info.isLambda ? bodyOf(program, info) : info.node, {"sym", name}, {"requested-type", program.typeName(body.returnType)})

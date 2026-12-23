@@ -743,3 +743,28 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   types of two words: slice, `any` and interface.
 - Done when: a native case captures a value of each of these types, constant and not constant, by value and
   by `name = expression`.
+
+### compiler.codegen.051 — Call an operator through a `using` field that is not the only field
+
+- Evidence: the executable of this program stops on an access violation (exit code 139). With a single field
+  in `D`, it prints `true`.
+
+  ```swag
+  struct B { x: s32 }
+  impl B { mtd const opEquals(k: s32)->bool => .x == k }
+  struct D
+  {
+      using b: B
+      z: s32
+  }
+  #main
+  {
+      let d = D{{7}, 1}
+      Swag.print(d == 7, "\n")
+  }
+  ```
+
+- Next: compare how the receiver is passed for `d == 7` and for `d.b == 7`; the second form gives the address
+  of the field.
+- Done when: the program prints `true`, and a native case covers a comparison, an arithmetic operator and an
+  assignment through a `using` field at an offset other than zero.

@@ -808,7 +808,7 @@ func leavingLocal(body: *Body, value: Operand)->u32
 
     for ref item in body.defers
     {
-        if item.kind == .Statement and mentions(body, item.before + 1, item.body, local.name)
+        if item.kind == .Statement and item.modifiers != NodeModifier.Fail and mentions(body, item.before + 1, item.body, local.name)
         {
             return 0
         }
@@ -827,7 +827,7 @@ func findReturned(body: *Body, before, last: NodeId)->NameId
     var result = 0_u32
     for i in before + 1 to last
     {
-        if tree.kindOf(i) == .DeferStmt
+        if tree.kindOf(i) == .DeferStmt and tree.node(i).modifiers != NodeModifier.Fail
         {
             return 0
         }

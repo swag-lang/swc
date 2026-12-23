@@ -85,7 +85,11 @@ struct Body
     readsGlobals:   bool                    // The code runs at compile time, with the variables of the program
     outerCount:     u64                     // Names of the function around a constant expression, which come first
     owner:          TypeId                  // Enum whose values are being computed, or `Invalid`
+    bareEnum:       TypeId                  // Enum whose members can be written without a dot, or `Invalid`
     looseFloat:     TypeId                  // Type of a choice between float literals, or `Invalid` for the usual one
+    reproven:       Array!{u32}             // Paths that the code of a macro or of a mixin proved
+    isRefused:      bool                    // Something that decides where the code goes was refused
+    startErrors:    u32                     // Errors of the program before this code
     isDiscardable:  bool                    // The last function called allows its result to be ignored
     checks:         SafetyChecks            // Mistakes the code detects
     isNative:       bool                    // The function types follow the C convention

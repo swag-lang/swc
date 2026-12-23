@@ -225,8 +225,6 @@ The semantic layer differs on purpose in these cases:
 - A struct literal that a function returns is built in the place that receives it, also when the function
   is expanded in its caller. No `opPostMove` runs. `native/operators/fresh_aggregate_ownership.swg` counts
   the one that the C++ compiler runs, so it fails here.
-- The address of a parameter that is passed by value is not the address of the argument, even when the
-  function is expanded. `native/functions/value_borrow_injection.swg` compares the two, so it fails here.
 - A `const` method cannot write a field of its receiver, as the reference says. The C++ compiler accepts it.
 - `ref p` on a struct parameter gives a `*const`, and `func|ref p|` a capture that cannot be written. With
   `swc` the write goes to a copy of the argument, and the caller never sees it.

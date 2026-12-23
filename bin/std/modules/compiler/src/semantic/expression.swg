@@ -290,6 +290,27 @@ func evaluateSuffix(body: *Body, node: NodeId, isNegative: bool)->Operand
 // ------------------------------------------------------------------------------------------------
 // Names
 
+// Makes a bare name reach the members of the enum that a declaration asks for, directly or as the
+// element of an array, and returns what was open before.
+//
+// Only a name that nothing else has can reach them.
+func openEnum(body: *Body, type: TypeId)->TypeId
+{
+    let previous = body.bareEnum
+    var item     = type
+    while body.kindOf(item) == .Array
+    {
+        item = body.typeOf(item).element
+    }
+
+    if body.kindOf(item) == .Enum
+    {
+        body.bareEnum = item
+    }
+
+    return previous
+}
+
 private func evaluateName(body: *Body, node: NodeId)->Operand
 {
     let name  = body.nameOf(node)
@@ -333,6 +354,16 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
     }
 
     let outside = evaluateOutside(body, node)
+    if outside.kind == .Nothing and body.bareEnum != Native.Invalid
+    {
+        completeType(body.program, body.bareEnum)
+        let value = enumValue(body.program, body.bareEnum, name)
+        if value.kind != .Nothing
+        {
+            return value
+        }
+    }
+
     return outside.kind != .Nothing
            ? outside
            : body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
@@ -1324,17 +1355,18 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
         return body.reject(.SemaErrNullableIndex, body.tree().slot(node, 0), {"type", program.typeName(value.type)})
     }
 
-    // An enum indexes the arrays declared with it, and nothing else.
+    // An array declared with an enum refuses the values of another one.
     var position = index
     if record.kind == .Array and record.index != 0
     {
-        if program.types.plainOf(index.type) != record.index
+        let given = body.kindOf(index.type)
+        if given == .Enum and program.types.plainOf(index.type) != record.index
         {
             let wanted = program.typeName(record.index)
             return body.reject(.SemaErrIndexEnumMismatch, indexNode, {"requested-type", wanted}, {"type", program.typeName(index.type)})
         }
 
-        position.type = body.typeOf(record.index).element
+        position.type = given == .Enum ? body.typeOf(record.index).element : index.type
     }
 
     let offset = indexValue(body, position, indexNode)
@@ -1689,8 +1721,17 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
     let record = body.typeOf(value.type)
     if not (record.flags & .Maybe) or value.flags & .Checked and record.kind != .Any
     {
-        let word = body.program.tokenText(body.unit, tree.node(node).token)
-        return body.reject(.SemaErrNotnullAlreadyProven, node, {"tok", word}, {"type", body.program.typeName(value.type)})
+        // The same code can need the word for other types, or at another call.
+        if body.expansion != 0 or body.program.instance != 0 or body.reproven.contains(value.path)
+        {
+            var result = value
+            result.type = provenType(body, value)
+            return result
+        }
+
+        let word  = body.program.tokenText(body.unit, tree.node(node).token)
+        let inner = tree.child(node, Slot.ErrorManagementExpr.Value)
+        return body.reject(.SemaErrNotnullAlreadyProven, inner, {"tok", word}, {"type", body.program.typeName(provenType(body, value))})
     }
 
     let result = body.program.types.withoutFlags(value.type, .Maybe)
@@ -2195,6 +2236,12 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     }
 
     completeType(program, value.type)
+    if word != .CompilerTypeOf and isIncomplete(program, value.type)
+    {
+        // One of its fields was refused where it is declared.
+        return Operand.error()
+    }
+
     let record = body.typeOf(value.type)
     switch word
     {
@@ -2209,6 +2256,34 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
         // Its members are those of its description.
         return {kind: .Type, type: value.type, first: 1}
     }
+}
+
+// Returns whether a type holds a field whose type was refused, so that its size is not known.
+private func isIncomplete(program: *Program, type: TypeId)->bool
+{
+    var held = type
+    while program.types.get(held).kind == .Array
+    {
+        held = program.types.get(held).element
+    }
+
+    let kind = program.types.get(held).kind
+    if kind != .Struct and kind != .Record
+    {
+        return false
+    }
+
+    let layout = deref program.types.structOf(held)
+    for i in layout.fieldCount
+    {
+        let field = program.types.fields[layout.firstField + i].type
+        if field == Native.Invalid or isIncomplete(program, field)
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Tells whether the program has a tag. The only one known here is the order of bytes.
@@ -2240,7 +2315,41 @@ private func isDefined(body: *Body, node: NodeId)->Operand
         return Operand.boolean(local != 0 or found.symbol != 0 or found.owner != Native.Invalid)
     }
 
-    return body.unsupported(node, "'#defined' for this expression")
+    if tree.kindOf(node) != .MemberAccessExpr
+    {
+        return body.unsupported(node, "'#defined' for this expression")
+    }
+
+    // What is before the dot is only looked at.
+    let left  = tree.child(node, Slot.MemberAccessExpr.Left)
+    let owner = lookQuietly(body, left)
+    if owner.isError()
+    {
+        return Operand.boolean(false)
+    }
+
+    let name = body.nameOf(tree.child(node, Slot.MemberAccessExpr.Name))
+    completeType(body.program, owner.type)
+    return Operand.boolean(hasMember(body, owner, name) or not lookQuietly(body, node).isError())
+}
+
+// Evaluates an expression without its code and without its errors.
+private func lookQuietly(body: *Body, node: NodeId)->Operand
+{
+    let mark        = body.builder.mark()
+    let ends        = body.defers.count
+    let wasConstant = body.isConstant
+    let wasLooking  = body.isLooking
+    let tried       = beginAttempt(body.program)
+    body.isConstant = false
+    body.isLooking  = true
+    let value = evaluate(body, node)
+    body.isConstant = wasConstant
+    body.isLooking  = wasLooking
+    body.builder.rewind(mark)
+    body.defers.resize(ends)
+    endAttempt(body.program, tried)
+    return value
 }
 
 private func offsetOf(body: *Body, node: NodeId)->Operand

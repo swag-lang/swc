@@ -1206,9 +1206,7 @@ func lowerKindOf(body: *Body, value: Operand, node: NodeId)->Operand
 
     if body.kindOf(value.type) == .Interface
     {
-        let isKnown = not program.types.allowsNull(value.type) or cast(bool, value.flags & .Checked)
-        let info    = infoPointer(program)
-        return Operand.value(isKnown ? info : program.types.withFlags(info, .Maybe), describeObject(body, value))
+        return Operand.value(infoPointer(program), describeObject(body, value))
     }
 
     if body.kindOf(value.type) != .Any
@@ -1222,9 +1220,8 @@ func lowerKindOf(body: *Body, value: Operand, node: NodeId)->Operand
         return Operand.data(type, describe(program, boxedType(program, value)))
     }
 
-    var result     = callLibrary(body, "infoOf", [value], node)
-    let isNullable = program.types.allowsNull(value.type) and value.flags & .Checked == .Zero
-    result.type = isNullable ? program.types.withFlags(type, .Maybe) : type
+    var result = callLibrary(body, "infoOf", [value], node)
+    result.type = type
     return result
 }
 

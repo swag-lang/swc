@@ -177,7 +177,7 @@ func flushPostponed(program: *Program)
 private func isCondition(program: *Program, item: Postponed)->bool
 {
     let kind = program.treeOf(item.unit).kindOf(item.node)
-    return kind == .CompilerIf or kind == .File
+    return kind == .CompilerIf or kind == .CompilerSwitch or kind == .File
 }
 
 // Applies the implementation blocks postponed from the place `first`, which only a library adds.
@@ -364,7 +364,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     case .CompilerFunc, .CompilerShortFunc:
         collectEntry(program, item, before)
 
-    case .Impl, .CompilerIf, .CompilerDiagnostic:
+    case .Impl, .CompilerIf, .CompilerSwitch, .CompilerDiagnostic:
         program.postponed.add({unit, parent, node, before, traits})
 
     case .UsingDecl:
@@ -495,7 +495,7 @@ private func targetOf(program: *Program, unit: u32, node: NodeId)->AttributeTarg
         let list = tree.childList(node, Slot.VarDeclList.Children)
         return list.count == 0 ? .Global : targetOf(program, unit, list[0])
 
-    case .TopLevelBlock, .CompilerIf, .Impl, .NamespaceDecl:
+    case .TopLevelBlock, .CompilerIf, .CompilerSwitch, .Impl, .NamespaceDecl:
         return .List
 
     default:
@@ -797,8 +797,14 @@ private func applyStatement(program: *Program, item: Postponed)
     }
 
     var branch = item.node
-    while tree.kindOf(branch) == .CompilerIf
+    while tree.kindOf(branch) == .CompilerIf or tree.kindOf(branch) == .CompilerSwitch
     {
+        if tree.kindOf(branch) == .CompilerSwitch
+        {
+            branch = chooseSection(ref body, branch)
+            continue
+        }
+
         let chosen = evaluateStaticCondition(ref body, tree.child(branch, Slot.CompilerIf.Condition))
         branch = tree.child(branch, chosen ? Slot.CompilerIf.Then : Slot.CompilerIf.Else)
     }

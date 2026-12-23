@@ -404,6 +404,8 @@ enum DiagnosticId: u16
     SemaErrOperatorGenerationDuplicate
     SemaErrOperatorGenerationFieldUnsupported
     SemaNoteAttributeDeclaredUsage
+    SemaErrStaticSwitchCaseDuplicate
+    SemaErrStaticSwitchMultipleDefault
 }
 
 // Holds the English text of one message.
@@ -906,4 +908,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrOperatorAttributeInvalidOperator,     "sema_err_operator_attribute_invalid_operator",      .Error,   "'Swag.Operators' cannot generate operator overload '{value}'; [help] generated operators are limited to 'opEquals' and 'opCompare'"},
     {.SemaErrOperatorGenerationDuplicate,          "sema_err_operator_generation_duplicate",            .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because an overload is already declared"},
     {.SemaErrOperatorGenerationFieldUnsupported,   "sema_err_operator_generation_field_unsupported",    .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because field '{sym}' does not support it"},
-    {.SemaNoteAttributeDeclaredUsage,              "sema_note_attribute_declared_usage",                .Note,    "the attribute declares what it accepts here"}]
+    {.SemaNoteAttributeDeclaredUsage,              "sema_note_attribute_declared_usage",                .Note,    "the attribute declares what it accepts here"},
+    {.SemaErrStaticSwitchCaseDuplicate, "sema_err_static_switch_case_duplicate", .Error, "duplicate static case value '{value}'; [help] remove the duplicate case value"},
+    {.SemaErrStaticSwitchMultipleDefault, "sema_err_static_switch_multiple_default", .Error, "static switch has more than one 'default' section; [help] keep one 'default' section"}]

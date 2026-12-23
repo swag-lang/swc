@@ -36,13 +36,20 @@ func changesName(body: *Body, node: NodeId, name: NameId, isWhole = false, depth
     }
 
     let kind = tree.kindOf(node)
-    if kind == .CompilerInject or namesCode(body, node) or nextMixin(body, node, 0) != Swag.U64.Max
+    if namesCode(body, node)
+    {
+        return codeChangesName(body, body.codes[body.locals[body.findLocal(body.nameOf(node)) - 1].value.first], name, isWhole, depth + 1)
+    }
+
+    if kind == .CompilerInject and not namesCode(body, tree.slot(node, 0)) or nextMixin(body, node, 0) != Swag.U64.Max
     {
         // What it writes is somewhere else.
         return true
     }
 
-    if kind == .AssignStmt and namesTarget(body, tree.child(node, Slot.AssignStmt.Left), name, isWhole)
+    // An operator that computes the new value of a pointer from the old one never makes it null.
+    let isKept = isWhole and body.operatorOf(node) != .SymEqual
+    if kind == .AssignStmt and not isKept and namesTarget(body, tree.child(node, Slot.AssignStmt.Left), name, isWhole)
     {
         return true
     }
@@ -80,6 +87,16 @@ func changesName(body: *Body, node: NodeId, name: NameId, isWhole = false, depth
     }
 
     return false
+}
+
+// Looks in the code given to a macro, whose names are those of its caller.
+private func codeChangesName(body: *Body, code: CodeValue, name: NameId, isWhole: bool, depth: u32)->bool
+{
+    let site = siteOf(body)
+    enterSite(body, ref code.site)
+    let result = changesName(body, code.node, name, isWhole, depth) or changesName(body, code.condition, name, isWhole, depth)
+    enterSite(body, ref site)
+    return result
 }
 
 private func namesTarget(body: *Body, node: NodeId, name: NameId, isWhole: bool)->bool
@@ -225,6 +242,12 @@ func withPath(body: *const Body, value: Operand, path: u32)->Operand
     return result
 }
 
+// Returns the type of a value, without `maybe` when it is proven not to be null.
+func provenType(body: *const Body, value: Operand)->TypeId
+{
+    return value.flags & .Checked ? body.program.types.withoutFlags(value.type, .Maybe) : value.type
+}
+
 // Returns the paths proven not to be null at the current position.
 func saveFacts(body: *Body)->Array!{u32}
 {
@@ -255,6 +278,18 @@ func mergeFacts(body: *Body, facts: *const Array!{u32})
 // Forgets what was known about a path that receives a new value, and about its fields.
 func forgetPath(body: *Body, path: u32)
 {
+    forgetFields(body, path)
+    for i in reversed(body.checked.count) where body.checked[i] == path
+    {
+        body.checked.removeAt(i)
+    }
+}
+
+// Forgets what was known about the fields reached from a path.
+//
+// An operator that computes the new value of a pointer from the old one never makes it null.
+func forgetFields(body: *Body, path: u32)
+{
     if path == 0
     {
         return
@@ -262,8 +297,8 @@ func forgetPath(body: *Body, path: u32)
 
     for i in reversed(body.checked.count)
     {
-        var item   = body.checked[i]
-        let isMark = body.paths[item - 1].name == AssignedName
+        let isMark = body.paths[body.checked[i] - 1].name == AssignedName
+        var item   = body.paths[body.checked[i] - 1].parent
         while item != 0 and item != path
         {
             item = body.paths[item - 1].parent
@@ -324,9 +359,19 @@ func applyFacts(body: *Body, node: NodeId, isTrue: bool)
 func addFact(body: *Body, node: NodeId)
 {
     let path = pathOf(body, node)
-    if path != 0 and not body.checked.contains(path)
+    if path == 0
+    {
+        return
+    }
+
+    if not body.checked.contains(path)
     {
         body.checked.add(path)
+    }
+
+    if body.expansion != 0
+    {
+        body.reproven.add(path)
     }
 }
 

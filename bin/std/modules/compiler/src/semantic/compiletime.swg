@@ -4,7 +4,7 @@
 using Core
 
 // Instructions that one evaluation at compile time can run.
-private const StepLimit = 100_000_000_s64
+private const StepLimit = 1_000_000_000_s64
 
 // Instructions that all of those of a program can run.
 const TotalSteps = 1_000_000_000_s64

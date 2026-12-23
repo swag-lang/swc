@@ -99,6 +99,12 @@ func resolveType(body: *Body, node: NodeId)->TypeId
             return body.returnType
         }
 
+        if body.function != NoValue and not body.isInferring
+        {
+            // The type of the result was refused where it is written.
+            return Native.Invalid
+        }
+
         discard body.unsupported(node, "'#returntype' here")
         return Native.Invalid
 
@@ -498,7 +504,9 @@ func evaluateInitial(body: *Body, node: NodeId, type: TypeId, name: NameId)->Ope
     }
 
     completeType(body.program, type)
-    let value = isTaken ? evaluateGiven(body, node, type) : evaluate(body, node, type)
+    let previous = openEnum(body, type)
+    let value    = isTaken ? evaluateGiven(body, node, type) : evaluate(body, node, type)
+    body.bareEnum = previous
     if body.typeOf(type).count == OpenCount
     {
         return value

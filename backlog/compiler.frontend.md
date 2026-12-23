@@ -272,3 +272,10 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: give a field only the attributes that are written on it, then check enum values and function
   parameters, where the same was observed without a reduced program.
 - Done when: the assertion holds, and a test covers fields, enum values and parameters.
+
+### compiler.frontend.037 — Evaluate `#defined` on a member of an unknown name
+
+- Evidence: `#main { Swag.print(#defined(Zork.a.b), "\n") }` ends with "internal compiler error: job 'Sema'
+  returned an error without a diagnostic".
+- Next: treat a failure on any part of the path as "not defined", as for a single name.
+- Done when: the program prints `false`, and a test covers an unknown first, middle and last part.

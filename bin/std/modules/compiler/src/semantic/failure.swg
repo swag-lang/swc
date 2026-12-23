@@ -208,6 +208,7 @@ func lowerFail(body: *Body, node: NodeId)
     if lifetimeOf(program, value.type) != .Zero
     {
         discard body.unsupported(valueNode, "an error value with a lifetime function")
+        body.builder.isDead = true
         return
     }
 
@@ -223,12 +224,14 @@ func lowerFail(body: *Body, node: NodeId)
         if record.size > ErrorCapacity or record.align > ErrorContent
         {
             discard body.unsupported(valueNode, "an error value of this size")
+            body.builder.isDead = true
             return
         }
 
         if value.type == Native.Null
         {
             discard body.unsupported(valueNode, "this error value")
+            body.builder.isDead = true
             return
         }
 
@@ -436,7 +439,8 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     let hasFailure = body.failures != failures
     body.failures = failures
     var isWrong = value.isError()
-    if not isWrong and not hasFailure
+    let isAssumed = guard.word == .KwdAssume and tree.kindOf(insideParens(tree, guard.operand)) == .CastExpr
+    if not isWrong and not hasFailure and not isAssumed
     {
         body.report(.SemaErrErrorMgmtOperandNotFallible, node, {"tok", body.program.tokenText(body.unit, tree.node(node).token)})
         isWrong = true

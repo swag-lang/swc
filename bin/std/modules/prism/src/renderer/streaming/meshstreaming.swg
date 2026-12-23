@@ -250,6 +250,43 @@ internal struct StreamedMeshLevel
     ready:      bool     // Whether its load delivered it and it waits for a frame.
 }
 
+// The texels the casters of a primitive needed over the recent plans, which a retained shadow
+// view no longer measures: the largest over one or two periods, so that the demand of a caster
+// that left or shrank ends.
+internal struct CasterDemand
+{
+    current:  f32     // Largest over the period `period`,
+    previous: f32     // and over the one before it.
+    period:   u32
+}
+
+internal impl CasterDemand
+{
+    // Plans of a period, longer than a view is retained and its feedback takes to come back.
+    const Plans = ShadowView.RetainedPlans + 16
+
+    // Adds a caster that needed `texels` at plan `plan`.
+    mtd add(texels: f32, plan: u32)
+    {
+        let period = plan / Plans
+        if period != .period
+        {
+            .previous = period == .period + 1 ? .current : 0
+            .current  = 0
+            .period   = period
+        }
+
+        .current = Math.max(.current, texels)
+    }
+
+    // Returns what the casters need at plan `plan`, zero once none was drawn for a period.
+    mtd const held(plan: u32)->f32
+    {
+        let period = plan / Plans
+        return period == .period ? Math.max(.current, .previous) : period == .period + 1 ? .current : 0
+    }
+}
+
 // One primitive of the scene the renderer streams.
 internal struct StreamedMesh
 {
@@ -284,6 +321,7 @@ internal struct StreamedMesh
     requested:        f32                              // Priority its whole load or header was last given.
     scale:            f32                              // Maximum screen pixels per local unit in the current view batch.
     shadow:           f32                              // Shadow texels one local unit covers at the nearest point of its casters in the last frame.
+    casters:          CasterDemand                     // What `shadow` was in the recent frames that drew it in a view of the shadow atlas.
     coverage:         f32                              // Share of the screen the boxes of its draws covered.
     seen:             bool                             // Whether a camera draw of the current view batch shows it.
     drawn:            u32                              // Finest level a draw or a caster of the last frame drew; `NoLevel` for none.
@@ -1204,13 +1242,34 @@ internal impl MeshStreaming
         }
     }
 
-    // Keep the last draws until after planning, so a fading level can survive a view change.
-    mtd resetDrawDemand()
+    // Reports whether a view needs a cluster the plans have not read yet: only its demand, renewed
+    // by every draw, holds its place.
+    mtd const awaitsClusterReads()->bool
+    {
+        for load in .clusterDemand
+        {
+            let cluster = ref .meshes[load.mesh].clusters.clusters[load.cluster]
+            if cluster.priority > 0 and
+               not cluster.resident and
+               not cluster.request.isValid() and
+               cluster.uploadSequence == 0
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Keep the last draws until after planning, so a fading level can survive a view change. With
+    // `holdCasters`, the levels the recent casters needed stay asked for while the shadow views
+    // that drew them are retained.
+    mtd resetDrawDemand(holdCasters: bool)
     {
         for index in .active.items
         {
             let streamed = ref .meshes[index]
-            streamed.shadow = 0
+            streamed.shadow = holdCasters ? streamed.casters.held(.plans) : 0
             streamed.drawn  = NoLevel
         }
     }
@@ -1763,6 +1822,7 @@ impl Renderer
                 streamed.sourceGoal  = NoLevel
                 streamed.scale       = 0
                 streamed.shadow      = 0
+                streamed.casters     = {}
                 streamed.coverage    = 0
                 streamed.seen        = false
                 streamed.drawn       = NoLevel
@@ -2124,6 +2184,10 @@ internal impl Renderer
             {
                 let streamed = ref streaming.meshes[streaming.byPrimitive[primitive]]
                 streamed.shadow = Math.max(streamed.shadow, measure.texels)
+                if not view.paged
+                {
+                    streamed.casters.add(measure.texels, streaming.plans)
+                }
             }
         }
 
@@ -2312,6 +2376,9 @@ internal impl Renderer
         slot.indices  = {}
         slot.bytes    = 0
     }
+
+    // Reports whether geometry no view asks for may leave to make room for others.
+    mtd const isMeshMemoryTight()->bool => .meshResidentBytes() > .meshMemoryBudget - .meshMemoryBudget / 8
 
     // Returns resident geometry bytes, including scene uploads, streamed whole meshes and levels.
     mtd const meshResidentBytes()->u64

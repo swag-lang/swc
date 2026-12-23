@@ -70,7 +70,7 @@ struct AnimationClipInfo
 {
     public
     {
-        clip:     u64        // One-based number of the clip, as `--clip` takes it.
+        clip:     u64        // One-based number of the clip, as `clip:` takes it.
         name:     String     // Name given by the source file, possibly empty.
         duration: f32        // Length in seconds.
     }
@@ -81,7 +81,7 @@ struct AnimationPlayerInfo
 {
     public
     {
-        player:  u64      // One-based number of the player, as `--player` takes it.
+        player:  u64      // One-based number of the player, as `player:` takes it.
         clip:    u64      // One-based number of the clip it plays, or zero for none.
         time:    f32      // Position in the clip, in seconds.
         speed:   f32      // Clip seconds per real second.
@@ -165,22 +165,74 @@ impl SceneSummary
     }
 }
 
-private struct FovArguments { degrees: f32 }
-private struct ProjectionArguments { orthographic: bool }
-private struct PresetArguments { view: CameraPreset }
-private struct VariantArguments { variant: u64 }
-private struct FitArguments { authored: bool }
-private struct NodeListArguments { offset: u64; count: u64 = 100 }
-
-private struct AnimationArguments
+// Arguments of [[Prism.ViewCommands.SetFov]].
+struct FovArguments
 {
-    player:  u64 = 1
-    clip:    u64
-    time:    f32
-    speed:   f32
-    weight:  f32
-    looping: bool
-    paused:  bool
+    public
+    {
+        degrees: f32     // Vertical angle, above 1 and below 170 degrees.
+    }
+}
+
+// Arguments of [[Prism.ViewCommands.SetProjection]].
+struct ProjectionArguments
+{
+    public
+    {
+        orthographic: bool     // Whether the view is orthographic instead of in perspective.
+    }
+}
+
+// Arguments of [[Prism.ViewCommands.SetPreset]].
+struct PresetArguments
+{
+    public
+    {
+        view: CameraPreset     // Side the camera looks from.
+    }
+}
+
+// Arguments of [[Prism.ViewCommands.SetVariant]].
+struct VariantArguments
+{
+    public
+    {
+        variant: u64     // Number of the variant, from 1, or 0 for the materials of the scene.
+    }
+}
+
+// Arguments of [[Prism.ViewCommands.FitScene]].
+struct FitArguments
+{
+    public
+    {
+        authored: bool     // Takes the view of the first camera of the scene.
+    }
+}
+
+// Arguments of [[Prism.ViewCommands.SceneNodes]].
+struct NodeListArguments
+{
+    public
+    {
+        offset: u64           // First node to list, from 0.
+        count:  u64 = 100     // Number of nodes to list, up to 1000.
+    }
+}
+
+// Arguments of [[Prism.ViewCommands.SetAnimation]].
+struct AnimationArguments
+{
+    public
+    {
+        player:  u64 = 1     // Number of the player, from 1.
+        clip:    u64         // Number of the clip, from 1, or 0 for none.
+        time:    f32         // Time in the clip, in seconds.
+        speed:   f32         // Playback speed.
+        weight:  f32         // Share in the pose, from 0 to 1.
+        looping: bool        // Whether the clip starts again at its end.
+        paused:  bool        // Whether the player is paused.
+    }
 }
 
 impl ViewCommands
@@ -190,7 +242,8 @@ impl ViewCommands
         name: "prism.view.camera.fov.set",
         title: "Set Field of View",
         description: "Change the vertical field of view of the 3D camera, which becomes a perspective one.",
-        argumentHelp: "Pass --degrees with a vertical angle above 1 and below 170 degrees.",
+        argumentHelp: "Pass degrees: with a vertical angle above 1 and below 170 degrees.",
+        argumentType: FovArguments,
         argumentRequired: true}
 
     // Chooses a perspective or an orthographic view and returns a [[Prism.CameraChange]].
@@ -198,7 +251,8 @@ impl ViewCommands
         name: "prism.view.camera.projection.set",
         title: "Set Projection",
         description: "Show the scene in perspective or in an orthographic view of the same height at the target.",
-        argumentHelp: "Pass --orthographic=true or --orthographic=false.",
+        argumentHelp: "Pass orthographic: true or orthographic: false.",
+        argumentType: ProjectionArguments,
         argumentRequired: true}
 
     // Turns the camera to one of the usual views and returns a [[Prism.CameraChange]].
@@ -206,7 +260,8 @@ impl ViewCommands
         name: "prism.view.camera.preset",
         title: "Camera View",
         description: "Look at the model from the front, the back, a side, above, below or a corner, keeping the target and the distance.",
-        argumentHelp: "Pass --view with Front, Back, Left, Right, Top, Bottom or Isometric.",
+        argumentHelp: "Pass view: with Front, Back, Left, Right, Top, Bottom or Isometric.",
+        argumentType: PresetArguments,
         argumentRequired: true}
 
     // Frames the scene with the camera and returns a [[Prism.CameraChange]].
@@ -214,7 +269,8 @@ impl ViewCommands
         name: "prism.view.camera.fit",
         title: "Fit Camera to Scene",
         description: "Move the camera so that the whole scene is in view, keeping its direction.",
-        argumentHelp: "Pass --authored=true to take the view of the first camera of the scene instead."}
+        argumentHelp: "Pass authored: true to take the view of the first camera of the scene instead.",
+        argumentType: FitArguments}
 
     // Reads the [[Prism.SceneCounts]] of the scene.
     const SceneStats = Commands.Spec{
@@ -227,7 +283,8 @@ impl ViewCommands
         name: "prism.scene.node.list",
         title: "List Scene Nodes",
         description: "List the nodes of the scene by index, with their name, mesh, light, camera and visibility.",
-        argumentHelp: "Pass --offset with the first node to list, from 0, and --count with how many, up to 1000. The default is the first 100."}
+        argumentHelp: "Pass offset: with the first node to list, from 0, and count: with how many, up to 1000. The default is the first 100.",
+        argumentType: NodeListArguments}
 
     // Reads the clips of the scene and the players of the view as an [[Prism.AnimationReport]].
     const AnimationState = Commands.Spec{
@@ -240,7 +297,8 @@ impl ViewCommands
         name: "prism.animation.set",
         title: "Set Animation",
         description: "Play, pause or change a clip of the scene: pick the clip a player plays, its time, its speed, its weight, whether it loops.",
-        argumentHelp: "Pass --player with its number from 1, or the next number to add one (default 1). Then any of --clip with a clip number from 1, or 0 for none, --time in seconds, --speed, --weight from 0 to 1, --looping=true or false, --paused=true or false.",
+        argumentHelp: "Pass player: with its number from 1, or the next number to add one (default 1). Then any of clip: with a clip number from 1, or 0 for none, time: in seconds, speed:, weight: from 0 to 1, looping: true or false, paused: true or false.",
+        argumentType: AnimationArguments,
         argumentRequired: true}
 
     // Reads the material variants of the scene as a [[Prism.MaterialVariantReport]].
@@ -254,7 +312,8 @@ impl ViewCommands
         name: "prism.scene.variant.set",
         title: "Set Material Variant",
         description: "Show the scene with the materials of one of its variants.",
-        argumentHelp: "Pass --variant with a variant number from 1, or 0 for the scene's own materials.",
+        argumentHelp: "Pass variant: with a variant number from 1, or 0 for the scene's own materials.",
+        argumentType: VariantArguments,
         argumentRequired: true}
 
     // Registers the commands that follow the camera, the scene and the animation of the host, as far
@@ -272,10 +331,10 @@ impl ViewCommands
                                       invoke: func|provider = me|(_, arguments, receive) fail
                                       {
                                           var input: FovArguments
-                                          let parsed = try CommandLine.parse(ref input, arguments)
+                                          let parsed = try Commands.parse(ref input, arguments)
                                           if not parsed.isSet(ref input.degrees) or not (input.degrees > 1 and input.degrees < 170)
                                           {
-                                              fail BadParameterError{"The field of view needs --degrees above 1 and below 170"}
+                                              fail BadParameterError{"The field of view needs degrees: above 1 and below 170"}
                                           }
 
                                           provider.camera.setOrthographic(false)
@@ -290,10 +349,10 @@ impl ViewCommands
                                       invoke: func|provider = me|(_, arguments, receive) fail
                                       {
                                           var input: ProjectionArguments
-                                          let parsed = try CommandLine.parse(ref input, arguments)
+                                          let parsed = try Commands.parse(ref input, arguments)
                                           if not parsed.isSet(ref input.orthographic)
                                           {
-                                              fail BadParameterError{"The projection needs --orthographic"}
+                                              fail BadParameterError{"The projection needs orthographic"}
                                           }
 
                                           provider.camera.setOrthographic(input.orthographic)
@@ -307,10 +366,10 @@ impl ViewCommands
                                       invoke: func|provider = me|(_, arguments, receive) fail
                                       {
                                           var input: PresetArguments
-                                          let parsed = try CommandLine.parse(ref input, arguments)
+                                          let parsed = try Commands.parse(ref input, arguments)
                                           if not parsed.isSet(ref input.view)
                                           {
-                                              fail BadParameterError{"The camera view needs --view"}
+                                              fail BadParameterError{"The camera view needs view"}
                                           }
 
                                           var yaw, pitch: f32
@@ -354,7 +413,7 @@ impl ViewCommands
                                           invoke: func|provider = me|(_, arguments, receive) fail
                                           {
                                               var input: FitArguments
-                                              discard try CommandLine.parse(ref input, arguments)
+                                              discard try Commands.parse(ref input, arguments)
                                               let summary = unwrap provider.summary
                                               if input.authored
                                               {
@@ -389,7 +448,7 @@ impl ViewCommands
                                           invoke: func|provider = me|(_, arguments, receive) fail
                                           {
                                               var input: NodeListArguments
-                                              let parsed = try CommandLine.parse(ref input, arguments)
+                                              let parsed = try Commands.parse(ref input, arguments)
                                               if parsed.isSet(ref input.count) and (input.count == 0 or input.count > 1000)
                                               {
                                                   fail BadParameterError{"The node count must be from 1 to 1000"}
@@ -420,7 +479,7 @@ impl ViewCommands
                                           invoke: func|provider = me|(_, arguments, receive) fail
                                           {
                                               var input: VariantArguments
-                                              let parsed = try CommandLine.parse(ref input, arguments)
+                                              let parsed = try Commands.parse(ref input, arguments)
                                               if not parsed.isSet(ref input.variant) or input.variant > (unwrap provider.summary).variants.count
                                               {
                                                   fail BadParameterError{"The variant must be from 0 to the number of variants of the scene"}
@@ -452,7 +511,7 @@ impl ViewCommands
                                               let summary = unwrap provider.summary
                                               let players = unwrap provider.players
                                               var input: AnimationArguments
-                                              let parsed  = try CommandLine.parse(ref input, arguments)
+                                              let parsed  = try Commands.parse(ref input, arguments)
                                               if input.player == 0 or input.player > players.count + 1
                                               {
                                                   fail BadParameterError{"The player must be from 1 to the next free number"}

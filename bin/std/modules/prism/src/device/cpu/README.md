@@ -1,7 +1,7 @@
 # Prism.CpuDevice
 
-A software implementation of `Prism.IDevice` on top of SoftGpu. It runs without a GPU, in one
-thread, and gives the same bytes on every host, so Prism can have image goldens.
+A software implementation of `Prism.IDevice` on top of SoftGpu. It runs without a GPU and gives
+the same bytes on every host, with any number of threads, so Prism can have image goldens.
 
 ## Use
 
@@ -29,13 +29,13 @@ turn on, `submit` fails with a `ShaderFaultError` when a shader did something un
 
 ## Files
 
-Only six files name SoftGpu types: `textures.swg` (Image.Texture and Sampler), `shaders.swg`
+These files name SoftGpu types: `textures.swg` (Image.Texture and Sampler), `shaders.swg`
 (Spirv.Module and the traits of the fragment stage), `bindings.swg` (Spirv.IBindings),
 `acceleration.swg` (Ray.BottomLevel and TopLevel, built with the hierarchy builder of the traced
 scene), `execute.swg` (Raster, the attachments over textures, the fragment runner) and `mesh.swg` (the
 mesh pipelines and their draws).
 `texel.swg` is the float/texel codec (nearest-even rounding, table-driven sRGB, no `pow`).
-`idevice.swg` is the `IDevice` implementation, `device.swg` the records and slot tables.
+`idevice.swg` is the `IDevice` implementation, `device.swg` the options, the records and the slot tables.
 
 ## Tests
 

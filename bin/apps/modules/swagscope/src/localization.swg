@@ -556,8 +556,8 @@ struct AppStrings
     help_OpenViewerRecent:         string = "Reopen a file in the viewer that recorded it."
     help_ClearViewerRecent:        string = "Forget the recent files of the active viewer."
     help_KeepViewerRecent:         string = "Keep viewer history on this device for 30 days."
-    help_KeepViewerRecentArgument: string = "Use --enabled true or --enabled false to set retention."
-    help_OpenViewerRecentArgument: string = "Use --path with a file in the active viewer’s recent list."
+    help_KeepViewerRecentArgument: string = "Use enabled: true or enabled: false to set retention."
+    help_OpenViewerRecentArgument: string = "Use path: with a file in the active viewer’s recent list."
     cmd_ClearHistory:              string = "Clear History…"        // Command emptying the list of recent files, after a confirmation.
     cmd_ClearCaches:               string = "Clear Caches"          // Command removing stored previews and media lookup caches.
     cmd_Find:                      string = "Find in Document"      // Command showing the find bar.

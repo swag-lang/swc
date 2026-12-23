@@ -128,6 +128,9 @@ Use `goldens` when changes can reach snapshots beyond a confidently bounded set.
 Use `python tools/tool.py tests` with `functional`, `goldens`, `smoke` or `integrations` for a
 repository-wide campaign. Select each pass for the behavior it covers. The `parity` coverage suite
 selects tests tagged `integration.renderer.opengl` that exercise the renderers directly.
+Run the Vulkan integrations of Prism with `python tools/tool.py batches --vulkan --module std/prism`.
+Tag a Vulkan test `integration.renderer.vulkan.long` when it takes more than 30 seconds on lavapipe.
+Open its device with `openTestDevice`, which shares the native device and its pipelines.
 
 ### Generated-code optimizations
 

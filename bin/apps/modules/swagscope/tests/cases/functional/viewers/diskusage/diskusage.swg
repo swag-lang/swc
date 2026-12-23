@@ -158,7 +158,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     let explorer = unwrap window.explorer
     explorer.setMode(.Details)
 
-    let token = Format.toString("--paths=%", root)
+    let token = Format.toString("paths: %", root)
     Swag.require(window.runWindowCommand("scope.location.openFixture", [token.toString()]))
     Swag.require(window.isLocationViewer() and not window.isExploring())
     let view = unwrap window.locationView.view
@@ -212,7 +212,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     shipFrame(ref host)
     registerAppStrings(ref host.app.resources)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    let token  = Format.toString("--paths=%", root)
+    let token  = Format.toString("paths: %", root)
     Swag.require(window.runWindowCommand("scope.location.openDiskusage", [token.toString()]))
     Swag.require(window.locationView.view is Panel)
     let panel  = assume cast(*Panel, window.locationView.view)
@@ -350,7 +350,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(not panel.query.hasTypeFilter and not panel.clearType.isLocallyVisible())
     Swag.require(panel.projected.rows.count > 2 and panel.projected.rows[1].entry.directory)
 
-    let withoutExtension = expect window.lens.runCommand(FilterTypeAction, ["--extension="])
+    let withoutExtension = expect window.lens.runCommand(FilterTypeAction, ["extension: "])
     Swag.require(withoutExtension.status == .Completed)
     settleUsageResults(ref host, panel)
     Swag.require(panel.query.hasTypeFilter and panel.query.typeFilter.isEmpty())
@@ -429,7 +429,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
 
     panel.refresh()
     let nested = Path.combine(root, "nested")
-    let next   = Format.toString("--paths=%", nested)
+    let next   = Format.toString("paths: %", nested)
     Swag.require(window.runWindowCommand("scope.location.openDiskusage", [next.toString()]))
     while not window.isLocationViewer() or window.locationRequest.paths[0] != nested
     {
@@ -1122,7 +1122,7 @@ struct UsageCapture
 
         if capture.mode == .Treemap and capture.light
         {
-            discard expect window.lens.runCommand(FilterTypeAction, ["--extension=.zip"])
+            discard expect window.lens.runCommand(FilterTypeAction, ["extension: .zip"])
             settleUsageResults(ref host, panel)
         }
 

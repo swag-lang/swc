@@ -62,6 +62,11 @@ impl IActionUI for ActionQuickStyle
             icon     = .Undo
         }
 
+        if Slice.contains(ActionQuickStyle.PresetIds, cxt.id)
+        {
+            evt.argumentType = #typeof(QuickStyleCommandOptions)
+        }
+
         evt.icon = main.theme().icon(icon)
         evt.updatedFields |= .Name | .Icon
         if cxt.id != .Reset
@@ -98,7 +103,7 @@ impl IActionUI for ActionQuickStyle
             if editorCaptureOf(quick.main)
             {
                 var options: QuickStyleCommandOptions
-                discard catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+                discard catch Commands.parse(ref options, cxt.arguments) { return true; }
                 quick.editPreset(cxt.id, options)
             }
         }

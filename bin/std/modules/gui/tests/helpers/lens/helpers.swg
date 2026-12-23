@@ -138,6 +138,13 @@ func addViewAsSection(results: *Lens.Results, chosen: *u64)
     }
 }
 
+// The arguments of `test.open`.
+struct LensOpenArguments
+{
+    path:     String
+    readOnly: bool
+}
+
 // Answers the state of a command that takes a document path, and records the arguments it receives.
 func lensConsoleHost(host: *Testing.HeadlessHost, received: *Array!{String})
 {
@@ -147,7 +154,8 @@ func lensConsoleHost(host: *Testing.HeadlessHost, received: *Array!{String})
         {
             state.name             = "Open Document"
             state.help             = "Open a document in this window."
-            state.argumentHelp     = "Use the absolute document path, then --read-only to open it without changes."
+            state.argumentHelp     = "Use the absolute document path, then readOnly: true to open it without changes."
+            state.argumentType     = #typeof(LensOpenArguments)
             state.argumentRequired = true
             state.updatedFields.add(.Name)
             state.accepted = true
@@ -181,7 +189,7 @@ func lensConsoleExamples(lens: *Lens.View, root: *Wnd)
             {
                 .bindId = "test.open"
                 .target = root
-                .arguments.add(path)
+                .arguments.add(Format.toString("path: %", path))
             }
         }
     })
@@ -208,7 +216,7 @@ func lensCatalogSource(lens: *Lens.View, zoom: *s32)
         let set: Commands.Invoke = func|zoom|(_, arguments, receive) fail
         {
             var input: LensZoomArguments
-            discard try CommandLine.parse(ref input, arguments)
+            discard try Commands.parse(ref input, arguments)
             deref zoom = input.zoom
             if receive
             {
@@ -230,7 +238,7 @@ func lensCatalogSource(lens: *Lens.View, zoom: *s32)
         }
 
         let bindings: [3] Commands.Binding = [
-            {spec: {name: "test.view.zoom", title: "Set View Zoom", description: "Changes the zoom of the test view.", argumentHelp: "Use --zoom with a whole percentage.", argumentRequired: true}, invoke: set},
+            {spec: {name: "test.view.zoom", title: "Set View Zoom", description: "Changes the zoom of the test view.", argumentHelp: "Use zoom: with a whole percentage.", argumentRequired: true}, invoke: set},
             {spec: {name: "test.view.status", title: "View Status", description: "Reads the zoom of the test view."}, invoke: get},
             {spec: {name: "test.view.reset", title: "Reset View Zoom", description: "Brings the zoom of the test view back to 100 percent."}, disabled: deref zoom == 0, reason: "The zoom is already reset.", invoke: reset}]
         try catalog.add("view.1", "Model View", bindings)

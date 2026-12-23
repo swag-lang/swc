@@ -54,13 +54,13 @@ func headings(view: *Table.Panel)->String
 {
     var host: Testing.HeadlessHost
     let view = openWide(ref host)
-    view.sendCommandEvent("scope.table.showColumn", ["--column=1", "--visible=false"])
-    view.sendCommandEvent("scope.table.showColumn", ["--column=6", "--visible=false"])
-    view.sendCommandEvent("scope.table.moveColumn", ["--column=3", "--position=1"])
+    view.sendCommandEvent("scope.table.showColumn", ["column: 1", "visible: false"])
+    view.sendCommandEvent("scope.table.showColumn", ["column: 6", "visible: false"])
+    view.sendCommandEvent("scope.table.moveColumn", ["column: 3", "position: 1"])
     Swag.require(headings(view) == "price name stock place ", headings(view))
     Swag.require(view.strip.entries.count == 1)
 
-    view.sendCommandEvent("scope.table.sortColumn", ["--column=3", "--descending=true"])
+    view.sendCommandEvent("scope.table.sortColumn", ["column: 3", "descending: true"])
     Swag.require(view.list.header.sortColumn == 0 and view.documentRow(0) == 1)
     var line: ListLine
     view.fillLine(ref line, 0)
@@ -88,12 +88,12 @@ func headings(view: *Table.Panel)->String
     let view   = openWide(ref host)
     let header = view.list.header
     let fitted = header.itemWidthForColumn(1)
-    view.sendCommandEvent("scope.table.columnWidth", ["--column=2", "--width=210"])
+    view.sendCommandEvent("scope.table.columnWidth", ["column: 2", "width: 210"])
     Swag.require(header.itemWidthForColumn(1) == 210)
     header.setItemWidthForColumn(0, 130)
     view.moveColumn(0, 5)
     Swag.require(header.itemWidthForColumn(0) == 210 and header.itemWidthForColumn(5) == 130)
-    view.sendCommandEvent("scope.table.columnWidth", ["--column=2", "--width=0"])
+    view.sendCommandEvent("scope.table.columnWidth", ["column: 2", "width: 0"])
     Swag.require(header.itemWidthForColumn(0) == fitted)
 }
 
@@ -104,14 +104,14 @@ func headings(view: *Table.Panel)->String
     var host: Testing.HeadlessHost
     let view   = openWide(ref host, 420)
     let header = view.list.header
-    view.sendCommandEvent("scope.table.freezeColumns", ["--count=1"])
+    view.sendCommandEvent("scope.table.freezeColumns", ["count: 1"])
     let place = view.list.cellTextRect(0, 0)
-    view.sendCommandEvent("scope.table.goToColumn", ["--column=6"])
+    view.sendCommandEvent("scope.table.goToColumn", ["column: 6"])
     let scroll = view.list.scrollWnd.scrollPosition().x
     Swag.require(scroll > 0 and view.currentColumn == 5)
     Swag.require(view.list.cellTextRect(0, 0).x == place.x and header.itemViewPositionForColumn(0) == header.itemPositionForColumn(0))
 
-    view.sendCommandEvent("scope.table.goToColumn", ["--column=2"])
+    view.sendCommandEvent("scope.table.goToColumn", ["column: 2"])
     Swag.require(view.list.scrollWnd.scrollPosition().x < scroll)
     Swag.require(header.itemViewPositionForColumn(1) >= header.frozenExtent() - 1)
     discard host.render()

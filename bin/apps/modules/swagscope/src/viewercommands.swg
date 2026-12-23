@@ -269,14 +269,14 @@ impl ViewerWindow
                                           }}
             let pin = Commands.Binding{spec: {name: ViewerCommands.PinFolder, title: strings.explore_PinFolder,
                                               description: "Toggle whether a folder is pinned in Places.",
-                                              argumentHelp: "Use --path with a folder to toggle its pin, or omit it to use the current folder.",
+                                              argumentHelp: "Use path: with a folder to toggle its pin, or omit it to use the current folder.",
                                               argumentType: PathOptions},
                                        invoke: func|owner = me|(_, arguments, _) fail
                                        {
                                            var options: PathOptions
                                            if arguments.count
                                            {
-                                               discard try CommandLine.parse(ref options, arguments)
+                                               discard try Commands.parse(ref options, arguments)
                                                if options.path.isEmpty()
                                                {
                                                    fail BadParameterError{"Pinning needs a folder"}
@@ -593,7 +593,7 @@ impl ViewerWindow
                         .checked = choice.key == "archive"
                         .glyph   = me.pluginIcon(plugin)
                         .id      = ViewerCommands.ChooseViewer
-                        .arguments.add(Format.toString("--viewer=%", choice.key))
+                        .arguments.add(Format.toString("viewer: %", choice.key))
                     }
                 }
             }
@@ -627,7 +627,7 @@ impl ViewerWindow
                 .checked = index == me.activeChoiceIndex
                 .glyph   = me.pluginIcon(ref me.index.plugins[choice.pluginIndex])
                 .id      = ViewerCommands.ChooseViewer
-                .arguments.add(Format.toString("--viewer=%", choice.key))
+                .arguments.add(Format.toString("viewer: %", choice.key))
             }
         }
     }
@@ -913,7 +913,7 @@ impl ViewerWindow
                 {
                     .lead = Format.toString("%", wanted)
                     .id   = ViewerCommands.RevealOffset
-                    .arguments.add(Format.toString("--offset=%", start))
+                    .arguments.add(Format.toString("offset: %", start))
                 }
 
                 return
@@ -941,7 +941,7 @@ impl ViewerWindow
             {
                 .lead = Format.toString("%:%", wanted, reached)
                 .id   = ViewerCommands.RevealOffset
-                .arguments.add(Format.toString("--offset=%", offset))
+                .arguments.add(Format.toString("offset: %", offset))
             }
 
             return
@@ -988,8 +988,8 @@ impl ViewerWindow
                     .lead      = Format.toString("%", line + 1)
                     .monoTitle = key == "code"
                     .id        = ViewerCommands.RevealOffset
-                    .arguments.add(Format.toString("--offset=%", hit))
-                    .arguments.add(Format.toString("--length=%", length))
+                    .arguments.add(Format.toString("offset: %", hit))
+                    .arguments.add(Format.toString("length: %", length))
                 }
             }
 
@@ -1175,7 +1175,7 @@ impl ViewerWindow
                 .monoDetail = true
                 let exploring = me.isExploring()
                 .id = exploring ? ViewerCommands.Explore : ViewerCommands.Open
-                .arguments.add(Format.toString("--path=%", exploring ? folder : one.file.toString()))
+                .arguments.add(Format.toString("path: %", exploring ? folder : one.file.toString()))
                 .openMenu = func|window = me|(row, point) { window.showLensPathActions(row.detail, point) }
             }
         }
@@ -1274,14 +1274,14 @@ impl ViewerWindow
         entry.detail     = Path.directoryName(path) orelse ""
         entry.monoDetail = true
         entry.glyph      = .theme().fileGlyph(entry.title, directory, .themeMetrics().menuPopup_IconSize)
-        entry.arguments.add(Format.toString("--path=%", path))
+        entry.arguments.add(Format.toString("path: %", path))
         entry.openMenu = func|window = me|(row, point)
         {
             var options: PathOptions
             let arguments = CommandLine.argumentViews(row.arguments.toSlice())
             catch
             {
-                discard try CommandLine.parse(ref options, arguments.toSlice())
+                discard try Commands.parse(ref options, arguments.toSlice())
                 window.showLensPathActions(options.path, point)
             }
         }
@@ -1406,14 +1406,14 @@ impl ViewerWindow
             icon = .commandGlyph(.Quit)
 
         case ViewerCommands.Open, ViewerCommands.OpenSibling:
-            evt.argumentHelp     = "Use --path with a file path. With no arguments, scope.open opens the file picker."
+            evt.argumentHelp     = "Use path: with a file path. With no arguments, scope.open opens the file picker."
             evt.argumentType     = PathOptions
             evt.argumentRequired = evt.id == ViewerCommands.OpenSibling
             name                 = texts.cmd_Open
             icon                 = .commandGlyph(.OpenFile)
 
         case ViewerCommands.ChooseViewer:
-            evt.argumentHelp     = "Use --viewer with one of the viewer keys shown for the current file."
+            evt.argumentHelp     = "Use viewer: with one of the viewer keys shown for the current file."
             evt.argumentType     = ViewerOptions
             evt.argumentRequired = true
             name                 = texts.lens_ViewAs
@@ -1421,7 +1421,7 @@ impl ViewerWindow
             disabled             = not hasFile and not (exploring and .explorer and .explorer.listing.isArchive)
 
         case ViewerCommands.RevealOffset:
-            evt.argumentHelp     = "Use --offset and optional --length in bytes in the active file."
+            evt.argumentHelp     = "Use offset: and optional length: in bytes in the active file."
             evt.argumentType     = OffsetOptions
             evt.argumentRequired = true
             name                 = texts.cmd_GoToLine
@@ -1429,7 +1429,7 @@ impl ViewerWindow
             disabled             = not search or compare
 
         case ViewerCommands.Explore:
-            evt.argumentHelp = "Use --path with an existing folder. With no arguments, Scope opens the current file's folder or the folder picker."
+            evt.argumentHelp = "Use path: with an existing folder. With no arguments, Scope opens the current file's folder or the folder picker."
             evt.argumentType = PathOptions
             name = texts.cmd_Explore
             icon = .commandGlyph(.ExploreFolder)
@@ -1483,7 +1483,7 @@ impl ViewerWindow
             name                 = texts.cmd_OpenLink
             icon                 = .commandGlyph(.OpenExternal)
             hidden               = not hasFile or exploring
-            evt.argumentHelp     = "Use --url with the web address from the document, or --path with a file and an optional --section."
+            evt.argumentHelp     = "Use url: with the web address from the document, or path: with a file and an optional section."
             evt.argumentType     = LinkOptions
             evt.argumentRequired = true
 
@@ -1574,7 +1574,7 @@ impl ViewerWindow
             hidden = not search and (not exploring or .explorer!.treeMode)
 
         case ViewerCommands.GoToLine:
-            evt.argumentHelp = "Use --position with line or line:column, both starting at one. With no arguments, Scope opens the line-search lens."
+            evt.argumentHelp = "Use position: with line or line:column, both starting at one. With no arguments, Scope opens the line-search lens."
             evt.argumentType = Viewer.PositionOptions
             name   = texts.cmd_GoToLine
             icon   = .commandGlyph(.GoTo)
@@ -1600,7 +1600,7 @@ impl ViewerWindow
             toggle  = true
 
         case ViewerCommands.SearchMatch:
-            evt.argumentHelp     = "Use --match with the one-based match number in the current search results."
+            evt.argumentHelp     = "Use match: with the one-based match number in the current search results."
             evt.argumentType     = SearchMatchOptions
             evt.argumentRequired = true
             name                 = texts.cmd_GoToSearchMatch
@@ -1608,7 +1608,7 @@ impl ViewerWindow
             disabled             = not .canOpenSearchResults()
 
         case ViewerSearchResults.ContextCommand:
-            evt.argumentHelp = "Use --radius with 12, 24 or 48 characters per side."
+            evt.argumentHelp = "Use radius: with 12, 24 or 48 characters per side."
             evt.argumentType = SearchContextOptions
             name   = .searchResults.isContextExpanded() ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext
             icon   = .commandGlyph(.Information)
@@ -1675,7 +1675,7 @@ impl ViewerWindow
             }
 
         case OutlineHeadingCommand:
-            evt.argumentHelp     = "Use a heading's --target value from the active document outline."
+            evt.argumentHelp     = "Use a heading's target: value from the active document outline."
             evt.argumentType     = OutlineHeadingOptions
             evt.argumentRequired = true
             let outline = .activeDocumentOutline()
@@ -1756,7 +1756,7 @@ impl ViewerWindow
             hidden = not browsing
 
         case ViewerCommands.SearchBelow:
-            evt.argumentHelp = "Use --query with the names and facts to look for, or omit it to keep the query in force."
+            evt.argumentHelp = "Use query: with the names and facts to look for, or omit it to keep the query in force."
             evt.argumentType = QueryOptions
             name    = texts.explore_SearchBelow
             icon    = .commandGlyph(.Search)
@@ -1784,7 +1784,7 @@ impl ViewerWindow
             disabled = not exploring or not .explorer!.search.active or .explorer!.search.progress.skipped == 0
 
         case ViewerCommands.ShowInItsFolder:
-            evt.argumentHelp = "Use --path with a file or folder, or omit it to use the chosen search result."
+            evt.argumentHelp = "Use path: with a file or folder, or omit it to use the chosen search result."
             evt.argumentType = PathOptions
             name             = texts.explore_ShowInItsFolder
             icon             = .commandGlyph(.ParentFolder)
@@ -1800,7 +1800,7 @@ impl ViewerWindow
             disabled = not exploring or (.explorer!.filter.text().count == 0 and not .explorer.hasKindFilter())
 
         case ViewerCommands.RemoveCriterion:
-            evt.argumentHelp = "Use --criterion with one criterion as the query writes it, such as ext:md, or omit it to remove the last one."
+            evt.argumentHelp = "Use criterion: with one criterion as the query writes it, such as ext:md, or omit it to remove the last one."
             evt.argumentType = CriterionOptions
             name             = texts.explore_RemoveCriterion
             icon             = .commandGlyph(.Remove)
@@ -1826,7 +1826,7 @@ impl ViewerWindow
             name    = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
             icon    = .commandGlyph(pinned ? .StarFilled : .Star)
             hidden  = not eligible
-            evt.argumentHelp = "Use --path with a folder to toggle its pin, or omit it to use the current folder."
+            evt.argumentHelp = "Use path: with a folder to toggle its pin, or omit it to use the current folder."
             evt.argumentType = PathOptions
             checked = pinned
             toggle  = true
@@ -1836,7 +1836,7 @@ impl ViewerWindow
             name                 = up ? texts.explore_MovePinUp : texts.explore_MovePinDown
             icon                 = .commandGlyph(up ? .ChevronUp : .ChevronDown)
             disabled             = .historyWindow().pinnedFolders.count < 2
-            evt.argumentHelp     = "Use --path with a pinned folder."
+            evt.argumentHelp     = "Use path: with a pinned folder."
             evt.argumentType     = PathOptions
             evt.argumentRequired = true
 
@@ -1875,7 +1875,7 @@ impl ViewerWindow
             name                 = texts.explore_MovePinTo
             icon                 = .commandGlyph(.ChevronRight)
             disabled             = .historyWindow().pinnedFolders.count < 2
-            evt.argumentHelp     = "Use --path with a pinned folder and --position with its new place, from 1."
+            evt.argumentHelp     = "Use path: with a pinned folder and position: with its new place, from 1."
             evt.argumentType     = PinPlaceOptions
             evt.argumentRequired = true
 
@@ -1883,7 +1883,7 @@ impl ViewerWindow
             name                 = texts.explore_ToggleSection
             icon                 = .commandGlyph(.ChevronDown)
             hidden               = not .placesTree()
-            evt.argumentHelp     = "Use --section with Pinned, Folders, Drives or Recent."
+            evt.argumentHelp     = "Use section: with Pinned, Folders, Drives or Recent."
             evt.argumentType     = PlaceSectionOptions
             evt.argumentRequired = true
 
@@ -1897,7 +1897,7 @@ impl ViewerWindow
         case ViewerCommands.OpenPlace:
             name                 = texts.home_Places
             icon                 = .commandGlyph(.PlacePin)
-            evt.argumentHelp     = "Use --path with a folder."
+            evt.argumentHelp     = "Use path: with a folder."
             evt.argumentType     = PathOptions
             evt.argumentRequired = true
 
@@ -3017,13 +3017,13 @@ func sortCommandName(column: u32)->string
     }
 }
 
-private struct PathOptions { path: String }
-private struct PlaceSectionOptions
+struct PathOptions { path: String }
+struct PlaceSectionOptions
 {
     #[CommandLine.ArgParams(help: "Section of places to fold or unfold.")]
     section: ViewerHomePlaceGroup
 }
-private struct PinPlaceOptions
+struct PinPlaceOptions
 {
     #[CommandLine.ArgParams(help: "Pinned folder to move.")]
     path: String
@@ -3041,7 +3041,7 @@ private struct CriterionOptions
     #[CommandLine.ArgParams(help: "Criterion to remove, as the query writes it, such as ext:md. Without it, the last one is removed.")]
     criterion: String
 }
-private struct LinkOptions
+struct LinkOptions
 {
     #[CommandLine.ArgParams(help: "Web address to open in the browser.")]
     url: String
@@ -3071,7 +3071,7 @@ struct TabOptions
     #[CommandLine.ArgParams(help: "Number of the tab, from 1.")]
     tab: u64
 }
-private struct SearchMatchOptions
+struct SearchMatchOptions
 {
     #[CommandLine.ArgParams(help: "Number of the match in the search results, from 1.")]
     match: u64
@@ -3096,16 +3096,16 @@ impl ViewerWindow
             return .runCommand(id)
         }
 
-        if arguments.count == 1 and not CommandLine.isOption(arguments[0], {})
+        if arguments.count == 1 and not Commands.isNamed(.sendComputeCommandStateEvent(id).argumentType, arguments[0])
         {
             return .runCommand(id, arguments[0])
         }
 
         if isArchiveEntryAction(id) and
-           (arguments[0] == "--member" or Utf8.startsWith(arguments[0], "--member="))
+           Commands.isNamed(#typeof(ArchiveEntryOptions), arguments[0])
         {
             var options: ArchiveEntryOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             if .isExploring()
             {
                 .explorer!.runArchiveEntryAction(id, ref options)
@@ -3121,7 +3121,7 @@ impl ViewerWindow
            id == ViewerCommands.ShowInItsFolder
         {
             var options: PathOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             if id != ViewerCommands.OpenPlace and options.path.isEmpty()
             {
                 return true
@@ -3133,7 +3133,7 @@ impl ViewerWindow
         if isPathMenuAction(id)
         {
             var options: PathOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             .runFileAction(id, options.path)
             return true
         }
@@ -3142,12 +3142,12 @@ impl ViewerWindow
         {
         case ViewerCommands.ToggleSection:
             var options: PlaceSectionOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             .togglePlaceSection(options.section)
 
         case ViewerCommands.MovePinTo:
             var options: PinPlaceOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             if options.position
             {
                 discard .movePinnedFolder(options.path, options.position - 1)
@@ -3155,7 +3155,7 @@ impl ViewerWindow
 
         case ViewerCommands.OpenLink:
             var options: LinkOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             if Env.isWebUrl(options.url)
             {
                 discard Env.openUrl(options.url)
@@ -3167,22 +3167,22 @@ impl ViewerWindow
 
         case ViewerCommands.SearchBelow:
             var options: QueryOptions
-            discard catch CommandLine.parse(ref options, arguments) { return false; }
+            discard catch Commands.parse(ref options, arguments) { return false; }
             return .runCommand(id, options.query)
 
         case ViewerCommands.RemoveCriterion:
             var options: CriterionOptions
-            discard catch CommandLine.parse(ref options, arguments) { return false; }
+            discard catch Commands.parse(ref options, arguments) { return false; }
             return .runCommand(id, options.criterion)
 
         case ViewerCommands.OpenViewerRecent:
             var options: PathOptions
-            discard catch CommandLine.parse(ref options, arguments) { return false; }
+            discard catch Commands.parse(ref options, arguments) { return false; }
             return not options.path.isEmpty() and .runCommand(id, options.path)
 
         case ViewerCommands.Open, ViewerCommands.OpenSibling, ViewerCommands.Explore:
             var options: PathOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             if not options.path.isEmpty()
             {
                 discard .runCommand(id, options.path)
@@ -3190,12 +3190,12 @@ impl ViewerWindow
 
         case ViewerCommands.KeepViewerRecent:
             var options: RecentRetentionOptions
-            let parsed = catch CommandLine.parse(ref options, arguments) { return false; }
+            let parsed = catch Commands.parse(ref options, arguments) { return false; }
             return parsed.isSet(ref options.enabled) and .runCommand(id, options.enabled ? "true" : "false")
 
         case ViewerCommands.ChooseViewer:
             var options: ViewerOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             if not options.viewer.isEmpty()
             {
                 discard .runCommand(id, options.viewer)
@@ -3210,7 +3210,7 @@ impl ViewerWindow
 
         case ViewerCommands.RevealOffset:
             var options: OffsetOptions
-            let result = catch CommandLine.parse(ref options, arguments) { return true; }
+            let result = catch Commands.parse(ref options, arguments) { return true; }
             if result.isSet(ref options.offset) and .acceptsViewCommands()
             {
                 .revealLensOffset(options.offset, options.length)
@@ -3218,7 +3218,7 @@ impl ViewerWindow
 
         case ViewerCommands.SearchMatch:
             var options: SearchMatchOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             if options.match and .canOpenSearchResults()
             {
                 .searchResults.revealMatch(options.match - 1)
@@ -3229,12 +3229,12 @@ impl ViewerWindow
 
         case ViewerSearchResults.ContextCommand:
             var options: SearchContextOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             .searchResults.setContextRadius(options.radius)
 
         case TabCommands.Select, TabCommands.Close, TabCommands.CloseOthers:
             var options: TabOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             let workspace = .workspace
             if workspace and options.tab and options.tab <= workspace.scenes.count
             {

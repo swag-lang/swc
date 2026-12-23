@@ -72,7 +72,7 @@ private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceComman
                             TraceCommands.ToggleFrameAnalysis, TraceCommands.SetFrameBudget, TraceCommands.InspectFrameAnalysis,
                             TraceCommands.ListCounters, TraceCommands.InspectCounter, TraceCommands.InspectFlows, TraceCommands.FollowFlow]
 
-private struct FollowFlowRequest
+struct FollowFlowRequest
 {
     #[CommandLine.ArgParams(help: "Index of the link, as the dependencies list it.")]
     link: u32
@@ -90,7 +90,7 @@ private struct CounterRangeRequest
     endUs: f64
 }
 
-private struct GroupCollapseRequest
+struct GroupCollapseRequest
 {
     #[CommandLine.ArgParams(help: "Index of the group, from 0.")]
     group: u32
@@ -99,19 +99,19 @@ private struct GroupCollapseRequest
     collapsed: bool
 }
 
-private struct TrackFilterRequest
+struct TrackFilterRequest
 {
     #[CommandLine.ArgParams(help: "Part of the name or of the identifier of a track or process. Empty shows them all.")]
     query: String
 }
 
-private struct TrackSelectionRequest
+struct TrackSelectionRequest
 {
     #[CommandLine.ArgParams(help: "Index of a visible track, from 0.")]
     track: u32
 }
 
-private struct SortRangeRequest
+struct SortRangeRequest
 {
     column:     u32
     descending: bool
@@ -202,16 +202,12 @@ func commandInfo(id: string)->CommandInfo
 
 func sendSelection(wnd: *Wnd, location: Location, reveal: bool, frame = true)
 {
-    let track = Format.toString("--track=%", location.track)
-    let event = Format.toString("--event=%", location.event)
-    wnd.sendCommandEvent(TraceCommands.Select, [track.toString(), event.toString(), reveal ? "--reveal=true" : "--reveal=false", frame ? "--frame=true" : "--frame=false"])
+    wnd.sendCommand!{SelectEventRequest}(TraceCommands.Select, {track: location.track, event: location.event, reveal: reveal, frame: frame})
 }
 
 func sendMeasurement(wnd: *Wnd, startUs, endUs: f64)
 {
-    let start = Format.toString("--start-us=%{g}", startUs)
-    let end   = Format.toString("--end-us=%{g}", endUs)
-    wnd.sendCommandEvent(TraceCommands.Measure, [start.toString(), end.toString()])
+    wnd.sendCommand!{TraceInterval}(TraceCommands.Measure, {startUs: Format.toString("%{g}", startUs), endUs: Format.toString("%{g}", endUs)})
 }
 
 impl Panel
@@ -459,7 +455,7 @@ impl Panel
 
         case TraceCommands.FilterTracks:
             var request: TrackFilterRequest
-            let parsed = try CommandLine.parse(ref request, arguments)
+            let parsed = try Commands.parse(ref request, arguments)
             if not parsed.isSet(ref request.query)
             {
                 fail BadParameterError{texts().args_FilterTracks}
@@ -470,7 +466,7 @@ impl Panel
 
         case TraceCommands.SetGroupCollapsed:
             var request: GroupCollapseRequest
-            let parsed = try CommandLine.parse(ref request, arguments)
+            let parsed = try Commands.parse(ref request, arguments)
             if not parsed.isSet(ref request.group) or
                not parsed.isSet(ref request.collapsed) or
                request.group >= view.groups.count or
@@ -483,7 +479,7 @@ impl Panel
 
         case TraceCommands.SelectTrack:
             var request: TrackSelectionRequest
-            let parsed = try CommandLine.parse(ref request, arguments)
+            let parsed = try Commands.parse(ref request, arguments)
             if not parsed.isSet(ref request.track) or
                request.track >= view.tracks.count or
                not view.tracks[request.track].shown
@@ -510,7 +506,7 @@ impl Panel
 
         case TraceCommands.FollowFlow:
             var request: FollowFlowRequest
-            let parsed = try CommandLine.parse(ref request, arguments)
+            let parsed = try Commands.parse(ref request, arguments)
             let target = view.document.flowNeighbor(view.selection, request.link)
             if not parsed.isSet(ref request.link) or not view.document.contains(target)
             {
@@ -533,7 +529,7 @@ impl Panel
 
         case TraceCommands.InspectCounter:
             var request: CounterRangeRequest
-            let parsed = try CommandLine.parse(ref request, arguments)
+            let parsed = try Commands.parse(ref request, arguments)
             if not parsed.isSet(ref request.track) or
                request.track >= view.document.tracks.count or
                view.document.tracks[request.track].role != .Counter
@@ -571,7 +567,7 @@ impl Panel
         case TraceCommands.SetFrameBudget:
             let pane    = unwrap .frameAnalysis
             var request = pane.options
-            discard try CommandLine.parse(ref request, arguments)
+            discard try Commands.parse(ref request, arguments)
             if request.budgetMs <= 0 or not Math.isFinite(request.budgetMs * 1000)
             {
                 fail BadParameterError{texts().err_FrameBudget}
@@ -600,7 +596,7 @@ impl Panel
 
         case TraceCommands.SortAnalysis:
             var request: SortRangeRequest
-            let parsed = try CommandLine.parse(ref request, arguments)
+            let parsed = try Commands.parse(ref request, arguments)
             if not parsed.isSet(ref request.column) or request.column >= RangeColumns.count
             {
                 fail BadParameterError{texts().err_AnalysisSort}
@@ -615,7 +611,7 @@ impl Panel
 
         case TraceCommands.SortOccurrences:
             var request: SortRangeRequest
-            let parsed = try CommandLine.parse(ref request, arguments)
+            let parsed = try Commands.parse(ref request, arguments)
             if not parsed.isSet(ref request.column) or request.column >= 4
             {
                 fail BadParameterError{texts().err_OccurrenceSort}
@@ -647,7 +643,7 @@ impl Panel
 
         case TraceCommands.Range, TraceCommands.Measure:
             var request: TraceInterval
-            let parsed = try CommandLine.parse(ref request, arguments)
+            let parsed = try Commands.parse(ref request, arguments)
             if not parsed.isSet(ref request.startUs) or
                not parsed.isSet(ref request.endUs) or
                not Math.isFinite(request.startUs) or
@@ -670,7 +666,7 @@ impl Panel
 
         case TraceCommands.Select:
             var request: SelectEventRequest
-            let parsed   = try CommandLine.parse(ref request, arguments)
+            let parsed   = try Commands.parse(ref request, arguments)
             let location = Location{request.track, request.event}
             if not parsed.isSet(ref request.track) or
                not parsed.isSet(ref request.event) or
@@ -754,7 +750,7 @@ impl Panel
     private mtd setOccurrenceFilters(arguments: [..] const string) fail
     {
         var request: OccurrenceFilters
-        let parsed  = try CommandLine.parse(ref request, arguments)
+        let parsed  = try Commands.parse(ref request, arguments)
         let current = ref .occurrenceFilters
         if not parsed.isSet(ref request.selectedTracks)
         {

@@ -57,9 +57,9 @@ using Swag, Core, Gui
 
     let options = ref f.main.captureOptions
     Swag.require(options.recordVideoQuality == .Balanced)
-    hud.sendCommandEvent(ActionRecording.Configure, ["--quality", "Compact"])
+    hud.sendCommandEvent(ActionRecording.Configure, ["quality:", "Compact"])
     Swag.require(options.recordVideoQuality == .Compact)
-    hud.sendCommandEvent(ActionRecording.Configure, ["--quality=Balanced"])
+    hud.sendCommandEvent(ActionRecording.Configure, ["quality: Balanced"])
 
     // The quality is chosen on the pill: a press moves to the next one and the button names it.
     let quality = unwrap hud.qualityButton

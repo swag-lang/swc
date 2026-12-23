@@ -80,11 +80,11 @@ func describeChangeReview!{T}(page: *RichDocumentPage!{T}, entries: *Viewer.Lens
                                func|page|(arguments)
                                {
                                    var options: MarkupOptions
-                                   let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+                                   let parsed = catch Commands.parse(ref options, arguments) { return; }
                                    setMarkup(page, parsed.isSet(ref options.show) ? options.show : not page.document.showingMarkup)
                                },
                                disabled: none,
-                               argumentHelp: "Use --show=true to draw the tracked changes, or --show=false to read the text with every change accepted. Without --show the display toggles.",
+                               argumentHelp: "Use show: true to draw the tracked changes, or show: false to read the text with every change accepted. Without show: the display toggles.",
                                argumentType: MarkupOptions)
     entries.add(strings.cmd_NextChange, .ChevronDown, func|page|() { stepChange(page, true) }, disabled: none, bindId: commands.next)
     entries.add(strings.cmd_PreviousChange, .ChevronUp, func|page|() { stepChange(page, false) }, disabled: none, bindId: commands.previous)
@@ -94,12 +94,12 @@ func describeChangeReview!{T}(page: *RichDocumentPage!{T}, entries: *Viewer.Lens
                                func|page|(arguments)
                                {
                                    var options: ChangeOptions
-                                   discard catch CommandLine.parse(ref options, arguments) { return; }
+                                   discard catch Commands.parse(ref options, arguments) { return; }
                                    goToChange(page, options.index)
                                },
                                disabled: none,
                                list: false,
-                               argumentHelp: "Use --index with the number of the tracked change, counted from 1 in the order of the change list.",
+                               argumentHelp: "Use index: with the number of the tracked change, counted from 1 in the order of the change list.",
                                argumentType: ChangeOptions)
     if entries.prefix == .Line or (entries.query.isEmpty() and entries.prefix == .None)
     {
@@ -109,6 +109,6 @@ func describeChangeReview!{T}(page: *RichDocumentPage!{T}, entries: *Viewer.Lens
     for ref change, index in page.document.changes where index < ListedChanges
     {
         let title = Format.toString("%. % · %", index + 1, change.label(), change.author)
-        entries.addInvocation(commands.goTo, [Format.toString("--index=%", index + 1).toString()], title.toString(), .Edit, checked: page.document.currentChange == index + 1)
+        entries.addInvocation(commands.goTo, [Format.toString("index: %", index + 1).toString()], title.toString(), .Edit, checked: page.document.currentChange == index + 1)
     }
 }

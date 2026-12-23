@@ -18,23 +18,18 @@ impl ActionProperties
 
 private struct ColorOptions { slot: ColorSlot; argb: u32; undoGroup: u64 }
 private struct ChoiceOptions { row: ChoiceRow; value: u32 }
-private struct ImageKindOptions { kind: FormImageKind }
-private struct StepNumberOptions { number: u32 }
-private struct TextAlignmentOptions { align: FormTextAlign; vertical: bool }
+struct ImageKindOptions { kind: FormImageKind }
+struct StepNumberOptions { number: u32 }
+struct TextAlignmentOptions { align: FormTextAlign; vertical: bool }
 
 func sendColorCommand(main: *MainWnd, slot: ColorSlot, color: Color, undoGroup: u64)
 {
-    let role  = Format.toString("--slot=%", Reflection.enumName(ColorSlot, ref slot, fullyQualified: false))
-    let argb  = Format.toString("--argb=%", cast(u32, color.argb))
-    let group = Format.toString("--undo-group=%", undoGroup)
-    main.sendCommandEvent(ActionProperties.Color, [role.toString(), argb.toString(), group.toString()])
+    main.sendCommand!{ColorOptions}(ActionProperties.Color, {slot: slot, argb: cast(u32, color.argb), undoGroup: undoGroup})
 }
 
 func sendStyleChoice(main: *MainWnd, row: ChoiceRow, value: u32)
 {
-    let name   = Format.toString("--row=%", Reflection.enumName(ChoiceRow, ref row, fullyQualified: false))
-    let option = Format.toString("--value=%", value)
-    main.sendCommandEvent(ActionProperties.Choice, [name.toString(), option.toString()])
+    main.sendCommand!{ChoiceOptions}(ActionProperties.Choice, {row: row, value: value})
 }
 
 private func canSetColor(prop: *PropWnd, slot: ColorSlot)->bool
@@ -114,23 +109,28 @@ impl IActionUI for ActionProperties
         {
         case .Color:
             evt.name         = texts.act_SetColor
-            evt.argumentHelp = "Use --slot (Border, StrokeOutline, Fill or CalloutText) and --argb (a 32-bit ARGB color)."
+            evt.argumentHelp = "Use slot: with Border, StrokeOutline, Fill or CalloutText, and argb: with a 32-bit ARGB color."
+            evt.argumentType = #typeof(ColorOptions)
 
         case .Choice:
             evt.name         = texts.act_SetStyleChoice
-            evt.argumentHelp = "Use --row (ShapeKind, StepKind, Dash, StartCap or EndCap) and --value (the zero-based style value)."
+            evt.argumentHelp = "Use row: with ShapeKind, StepKind, Dash, StartCap or EndCap, and value: with the zero-based style value."
+            evt.argumentType = #typeof(ChoiceOptions)
 
         case .ImageKind:
             evt.name         = texts.act_SetImageKind
-            evt.argumentHelp = "Use --kind (Image, Blur, Pixelate, Zoom or Capture)."
+            evt.argumentHelp = "Use kind: with Image, Blur, Pixelate, Zoom or Capture."
+            evt.argumentType = #typeof(ImageKindOptions)
 
         case .StepNumber:
             evt.name         = texts.act_SetStepNumber
-            evt.argumentHelp = "Use --number from 1 to 999."
+            evt.argumentHelp = "Use number: from 1 to 999."
+            evt.argumentType = #typeof(StepNumberOptions)
 
         case .TextAlignment:
             evt.name         = texts.act_SetTextAlignment
-            evt.argumentHelp = "Use --align (LeftTop, Center or RightBottom). Use --vertical for vertical alignment."
+            evt.argumentHelp = "Use align: with LeftTop, Center or RightBottom, and vertical: true for vertical alignment."
+            evt.argumentType = #typeof(TextAlignmentOptions)
         }
 
         evt.icon     = main.theme().icon(.Edit)
@@ -151,7 +151,7 @@ impl IActionUI for ActionProperties
         {
         case .Color:
             var options: ColorOptions
-            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
             if parsed.isSet(ref options.slot) and
                parsed.isSet(ref options.argb) and
                canSetColor(prop, options.slot)
@@ -165,7 +165,7 @@ impl IActionUI for ActionProperties
 
         case .Choice:
             var options: ChoiceOptions
-            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
             if parsed.isSet(ref options.row) and
                parsed.isSet(ref options.value) and
                canSetChoice(prop, options.row)
@@ -179,7 +179,7 @@ impl IActionUI for ActionProperties
 
         case .ImageKind:
             var options: ImageKindOptions
-            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
             if let image = prop.getSelectedForm!{FormImage}() where parsed.isSet(ref options.kind) and image.subKind == .None
             {
                 prop.pushTypedValue(cast(u32, options.kind), FormImage, #nameof(FormImage.kind), true)
@@ -187,7 +187,7 @@ impl IActionUI for ActionProperties
 
         case .StepNumber:
             var options: StepNumberOptions
-            discard catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            discard catch Commands.parse(ref options, cxt.arguments) { return true; }
             if options.number >= 1 and options.number <= 999 and prop.getSelectedFormType() == FormStep
             {
                 prop.pushTypedValue(options.number, FormStep, #nameof(FormStep.index), true)
@@ -195,7 +195,7 @@ impl IActionUI for ActionProperties
 
         case .TextAlignment:
             var options: TextAlignmentOptions
-            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
             let style  = main.selectedTextStyle()
             if parsed.isSet(ref options.align) and style.found
             {

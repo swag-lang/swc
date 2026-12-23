@@ -311,8 +311,8 @@ help_ViewerRecent Afficher les fichiers ouverts dans le viewer actif.
 help_OpenViewerRecent Rouvrir un fichier dans le viewer qui l’a enregistré.
 help_ClearViewerRecent Oublier les fichiers récents du viewer actif.
 help_KeepViewerRecent Conserver l’historique des viewers sur cet appareil pendant 30 jours.
-help_KeepViewerRecentArgument Utilisez --enabled true ou --enabled false pour régler la conservation.
-help_OpenViewerRecentArgument Utilisez --path avec un fichier de la liste des récents du viewer actif.
+help_KeepViewerRecentArgument Utilisez enabled: true ou enabled: false pour régler la conservation.
+help_OpenViewerRecentArgument Utilisez path: avec un fichier de la liste des récents du viewer actif.
 cmd_ClearHistory Effacer l'historique…
 cmd_ClearCaches Effacer les caches
 cmd_Find Rechercher dans le document

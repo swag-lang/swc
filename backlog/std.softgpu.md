@@ -66,9 +66,10 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.008 — Document and attribute the public API and test data
 
-- Evidence: the public API audit is incomplete, some declarations have only brief comments, and the
-  block-decoder tables have third-party sources and licenses recorded only in fixture documentation.
-- Next: complete API comments, regenerate module help, and add missing third-party notices.
+- Evidence: every public declaration of `SoftGpu` has a comment, but the page of the module has two links to
+  internal names, `Texture.decodeBlocks` and `linearToSrgb` in `Prism.SoftGpu.Image`. The block-decoder
+  tables have third-party sources and licenses recorded only in fixture documentation.
+- Next: replace the two links, regenerate module help, and add missing third-party notices.
 - Done when: the public API audit passes and every fixture names its source and license.
 
 ### std.softgpu.009 — Make the module error text thread-safe

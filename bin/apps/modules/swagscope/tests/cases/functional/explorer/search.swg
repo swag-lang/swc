@@ -338,7 +338,7 @@ func shownResults(explorer: *Explorer)->String
     let window   = openSearchFolder(ref host, root)
     let explorer = unwrap window.explorer
     defer host.shutdown()
-    Swag.require(window.runWindowCommand(ViewerCommands.SearchBelow, ["--query=alpha ext:md"]))
+    Swag.require(window.runWindowCommand(ViewerCommands.SearchBelow, ["query: alpha ext:md"]))
     completeSearch(ref host, explorer)
     Swag.require(shownResults(explorer) == "notes/alpha.md", shownResults(explorer).toString())
 

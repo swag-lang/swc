@@ -1422,9 +1422,9 @@ func testBeginInlineText(host: *Gui.Testing.HeadlessHost, main: *MainWnd, index:
     Swag.require(main.propWnd.slotColor(slot) == original)
 
     let catalog = expect main.lens.listMcpCommands(#raw """{"query":"capture.properties.color","target":"app"}""")
-    Swag.require(Utf8.contains(catalog, "capture.properties.color") and Utf8.contains(catalog, "--argb"))
+    Swag.require(Utf8.contains(catalog, "capture.properties.color") and Utf8.contains(catalog, "argb"))
     let name    = Reflection.enumName(ColorSlot, ref slot, fullyQualified: false)
-    let request = Format.toString(#raw """{"name":"capture.properties.color","arguments":["--slot=%","--argb=%"]}""", name, cast(u32, first.argb))
+    let request = Format.toString(#raw """{"name":"capture.properties.color","arguments":{"slot":"%","argb":"%"}}""", name, cast(u32, first.argb))
     let call    = expect main.lens.runMcpCommand(request)
     Swag.require(Utf8.contains(call, "queued"))
     host.pumpPostedEvents()
@@ -1594,9 +1594,9 @@ internal func testFindColorPopover(wnd: *Gui.Wnd)->maybe *ColorPopover
     let row = unwrap lens.chosenEntry()
     Swag.require(row.id == ActionInPlace.Tool and not row.run)
     lens.close()
-    editor.sendCommandEvent(ActionInPlace.Tool, ["--tool", "Arrow"])
+    editor.sendCommandEvent(ActionInPlace.Tool, ["tool:", "Arrow"])
     Swag.require(editor.editMode == .Arrow)
-    editor.sendCommandEvent(ActionInPlace.Tool, ["--tool=Marker"])
+    editor.sendCommandEvent(ActionInPlace.Tool, ["tool: Marker"])
     Swag.require(editor.editMode == .Marker)
     let forms = editor.capture!.forms.count
     Swag.require(forms > 0)

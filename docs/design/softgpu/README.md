@@ -26,6 +26,20 @@ Floating-point results follow `Core.Math` and the selected compiler configuratio
 operations belong to Core. SoftGpu tests exercise math only through its image, interpreter and
 raster contracts.
 
+## Decoder
+
+`Spirv.Decoder` turns the words of a module into the instructions of `Ins`, which `Spirv.Machine` runs. It
+lives only during `Module.parse`. Its files in `softgpu/spirv/` follow what they decode:
+
+- `decoder.swg` holds the decoder, what it knows of each id, and the emission of code;
+- `declarations.swg` the types, constants and variables, `entrypoints.swg` the entry points and their interface;
+- `instructions.swg` the dispatch of the instructions of a function, `memory.swg` those on pointers,
+  `controlflow.swg` the blocks, phis and calls, `imagedecode.swg` and `int64decode.swg` those of their name;
+- `forwarding.swg` finds the copies that a function does not need.
+
+A module that is refused fails with "unsupported" and the feature when the interpreter does not run it, and
+with "invalid SPIR-V" when the module itself is malformed.
+
 ## Widths and subgroups
 
 The register layout gives a component of 8, 16 or 32 bits one word and a component of 64 bits two.

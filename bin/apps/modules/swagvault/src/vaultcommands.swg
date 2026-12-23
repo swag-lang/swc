@@ -53,7 +53,7 @@ struct VaultPathOptions
     path: String
 }
 
-private struct VaultSwitchOptions { enabled: bool }
+struct VaultSwitchOptions { enabled: bool }
 private struct VaultIdleOptions { minutes: u32 }
 
 impl MainWindow
@@ -161,7 +161,7 @@ impl MainWindow
                 .checked    = me.chosenPath == path
                 .glyph      = me.theme().fileGlyph(path, false, me.themeMetrics().menuPopup_IconSize)
                 .id         = VaultCommands.SelectVault
-                .arguments.add("--path")
+                .arguments.add("path:")
                 .arguments.add(path)
             }
         }
@@ -270,6 +270,7 @@ impl MainWindow
         case VaultCommands.OpenFile:
             evt.help         = texts.help_OpenFile
             evt.argumentHelp = texts.args_OpenFile
+            evt.argumentType = #typeof(VaultPathOptions)
             name             = texts.ui_OpenFile
             icon             = .OpenFile
             disabled         = (not .canOpenVaultFile() or .resident.batch)
@@ -277,6 +278,7 @@ impl MainWindow
         case VaultCommands.SelectVault:
             evt.help             = texts.help_SelectVault
             evt.argumentHelp     = texts.args_SelectVault
+            evt.argumentType     = #typeof(VaultPathOptions)
             evt.argumentRequired = true
             name                 = texts.lens_Vaults
             icon                 = .Folder
@@ -429,24 +431,28 @@ impl MainWindow
             disabled = .operation.progress.isCanceled()
 
         case VaultCommands.PrivacyMode:
+            evt.argumentType = #typeof(VaultSwitchOptions)
             name    = texts.ui_PrivacyMode
             icon    = .Lock
             toggle  = true
             checked = .privacyMode
 
         case VaultCommands.UnmountOnLock:
+            evt.argumentType = #typeof(VaultSwitchOptions)
             name    = texts.ui_UnmountOnLock
             icon    = .Lock
             toggle  = true
             checked = .autoUnmount.onSessionLock
 
         case VaultCommands.UnmountOnSuspend:
+            evt.argumentType = #typeof(VaultSwitchOptions)
             name    = texts.ui_UnmountOnSuspend
             icon    = .Pause
             toggle  = true
             checked = .autoUnmount.onSuspend
 
         case VaultCommands.UnmountOnIdle:
+            evt.argumentType = #typeof(VaultSwitchOptions)
             name    = texts.ui_UnmountOnIdle
             icon    = .HourGlass
             toggle  = true
@@ -454,6 +460,7 @@ impl MainWindow
 
         case VaultCommands.IdleTimeout:
             evt.argumentHelp = texts.args_IdleTimeout
+            evt.argumentType = #typeof(VaultIdleOptions)
             name             = texts.ui_IdleTimeout
             icon             = .HourGlass
             disabled         = not .autoUnmount.onIdle
@@ -535,7 +542,7 @@ impl MainWindow
                 .disabled  = not me.autoUnmount.onIdle
                 .checked   = me.autoUnmount.idleMinutes == minutes
                 .checkable = true
-                .arguments.add(Format.toString("--minutes=%", minutes))
+                .arguments.add(Format.toString("minutes: %", minutes))
             }
         }
     }
@@ -558,7 +565,7 @@ impl MainWindow
     private mtd setPrivacyOption(id: WndId, arguments: [..] const string = [])
     {
         var options: VaultSwitchOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         switch id
         {
         case VaultCommands.PrivacyMode:
@@ -603,19 +610,19 @@ impl MainWindow
 
         case VaultCommands.IdleTimeout:
             var options: VaultIdleOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             .setIdleTimeout(options.minutes)
             return true
 
         case VaultCommands.OpenFile, VaultCommands.SelectVault,
              VaultCommands.OpenDrive, VaultCommands.Unmount, VaultCommands.ForceUnmount:
-            if arguments.count == 1 and not CommandLine.isOption(arguments[0], {})
+            if arguments.count == 1 and not Commands.isNamed(#typeof(VaultPathOptions), arguments[0])
             {
                 return .runCommand(id, arguments[0])
             }
 
             var options: VaultPathOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true; }
             if not options.path.isEmpty()
             {
                 return .runCommand(id, options.path)

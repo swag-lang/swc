@@ -267,13 +267,13 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     // A query that leaves nothing gives its rows back when the criterion in the way is lifted.
     explorer.filter.setText("alp ext:md size:>1GB")
     Swag.require(explorer.shown.isEmpty() and explorer.emptyClear.isLocallyVisible())
-    Swag.require(window.runWindowCommand(ViewerCommands.RemoveCriterion, ["--criterion=ext:md"]))
+    Swag.require(window.runWindowCommand(ViewerCommands.RemoveCriterion, ["criterion: ext:md"]))
     Swag.require(explorer.filter.text() == "alp size:>1GB" and explorer.shown.isEmpty())
     Swag.require(window.runWindowCommand(ViewerCommands.RemoveCriterion, []))
     Swag.require(explorer.filter.text() == "alp" and
                  explorer.shown.count == 3 and
                  not explorer.emptyClear.isLocallyVisible())
-    Swag.require(not window.runWindowCommand(ViewerCommands.RemoveCriterion, ["--criterion=ext:md"]))
+    Swag.require(not window.runWindowCommand(ViewerCommands.RemoveCriterion, ["criterion: ext:md"]))
     host.clickWnd(explorer.queryChip)
     Swag.require(explorer.filter.text().count == 0 and explorer.shown.count == 4)
     Swag.require(window.isExploring() and window.currentFile.isEmpty())

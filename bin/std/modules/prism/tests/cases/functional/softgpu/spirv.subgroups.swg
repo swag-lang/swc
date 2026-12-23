@@ -210,14 +210,14 @@ using Swag, Core
 // result, and count in nothing else.
 #test
 {
-    var module = loadCheckedModule("subgroups-frag.spv")
+    var module = loadModule("subgroups-frag.spv", checked: true)
     var binds  = TestBindings{}
     var quad   = SoftGpu.Spirv.FragmentQuad{}
     let values: [4] f32 = [1, 2, 4, 8]
+    placeQuad(ref quad)
     for l in 4
     {
-        quad.inputs[l].varyings[0] = cast #bit (u32, values[l])
-        quad.inputs[l].fragCoord   = [cast(f32, l & 1) + 0.5, cast(f32, l >> 1) + 0.5, 0.5, 1.0]
+        quad.inputs[l].varyings[0] = bits(values[l])
         quad.inputs[l].helper      = l == 0 or l == 3
     }
 
@@ -240,7 +240,7 @@ using Swag, Core
 // A vertex is alone in a subgroup of the same size.
 #test
 {
-    var module = loadCheckedModule("subgroups-vert.spv")
+    var module = loadModule("subgroups-vert.spv", checked: true)
     var binds  = TestBindings{}
     var inputs:  SoftGpu.Spirv.VertexInputs
     var outputs: SoftGpu.Spirv.VertexOutputs
@@ -252,17 +252,10 @@ using Swag, Core
     Swag.require(outputs.position[3] == 1)
 }
 
-// Runs case `which` of `subgroups-faults.comp` over one subgroup, and returns the message of its only
-// fault, or an empty text.
+// Runs case `which` of `subgroups-faults.comp` over one subgroup, see [[faultOf]].
 func subgroupFault(which, k: u32, loc: Swag.SourceCodeLocation = #callerlocation)->String
 {
-    var module = loadCheckedModule("subgroups-faults.spv", loc)
-    var binds  = TestBindings{}
-    discard binds.addZeroBuffer(0, 1, 0, 4)
-    binds.setPush([which, k])
-    module.runCompute(unwrap module.entry("main"), ref binds, [1, 1, 1])
-    Swag.require(module.faults().count <= 1)
-    return module.faults().count == 0 ? String.from("") : module.faults()[0].message()
+    return faultOf("subgroups-faults.spv", 4, [which, k], loc: loc)
 }
 
 // A checked module reports an invocation outside the subgroup, and the use of a value that comes from
@@ -295,11 +288,7 @@ func subgroupFault(which, k: u32, loc: Swag.SourceCodeLocation = #callerlocation
 {
     var words = loadWords("subgroups-refused.spv")
     Swag.require(parseFailure(words.toSlice()).contains("unsupported cluster of 8 invocations (a subgroup has 4)"))
-    var at = 5_u32
-    while (words[at] & 0xFFFF) != 349
-    {
-        at += words[at] >> 16
-    }
+    var at = findOp(words.toSlice(), 349)
 
     // The cluster size in place of the scope.
     words[at + 3] = words[at + 6]
@@ -309,6 +298,5 @@ func subgroupFault(which, k: u32, loc: Swag.SourceCodeLocation = #callerlocation
 // The scheduler compares positions, so a branch may go back to the header of a loop only.
 #test
 {
-    let refused = loadWords("subgroups-order.spv")
-    Swag.require(parseFailure(refused.toSlice()).contains("unsupported order of blocks in a module that uses subgroups"))
+    Swag.require(parseFailure(loadWords("subgroups-order.spv").toSlice()).contains("unsupported order of blocks in a module that uses subgroups"))
 }

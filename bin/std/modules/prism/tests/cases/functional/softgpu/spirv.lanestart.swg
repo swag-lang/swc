@@ -44,7 +44,7 @@ func runLaneStart(module: *SoftGpu.Spirv.Module, at: s32, value: u32)->[4] u32
         var quad: SoftGpu.Spirv.FragmentQuad
         for l in 4
         {
-            quad.inputs[l].varyings[0] = cast #bit (u32, x[l])
+            quad.inputs[l].varyings[0] = bits(x[l])
         }
 
         module.runFragmentQuad(unwrap module.entry("main"), ref binds, ref quad)
@@ -65,13 +65,7 @@ func runRays(module: *SoftGpu.Spirv.Module, scene: *const SoftGpu.Ray.TopLevel, 
     discard binds.addBuffer(0, 0, 0, Swag.makeSlice(cast([*] const u32, rays.buffer), rays.count * 12))
     let out = binds.addZeroBuffer(0, 1, 0, count * RayWords)
     module.runCompute(unwrap module.entry("main"), ref binds, [(count + 3) / 4, 1, 1])
-    var result: Array!{u32}
-    for i in count * RayWords
-    {
-        result.add(binds.word(out, i))
-    }
-
-    return result
+    return binds.words(out, count * RayWords)
 }
 
 // Builds a scene of one opaque triangle at z = 0.
@@ -94,8 +88,8 @@ func buildTriangle(level: *SoftGpu.Ray.BottomLevel, top: *SoftGpu.Ray.TopLevel)
     let others = [TestRay{origin: [5, 5, -3]}, TestRay{origin: [1, 2, -3], tMax: 1}, TestRay{origin: [2, 1, -7]}, TestRay{origin: [1, 2, 3]}]
     for checked in [false, true]
     {
-        var used  = checked ? loadCheckedModule("rayquery.spv") : loadModule("rayquery.spv")
-        var fresh = checked ? loadCheckedModule("rayquery.spv") : loadModule("rayquery.spv")
+        var used  = loadModule("rayquery.spv", checked)
+        var fresh = loadModule("rayquery.spv", checked)
         let first = runRays(ref used, ref top, hits)
         let next  = runRays(ref used, ref top, others)
         requireWords(next.toSlice(), runRays(ref fresh, ref top, others).toSlice())
@@ -123,7 +117,7 @@ func runQueryIndex(module: *SoftGpu.Spirv.Module, scene: *const SoftGpu.Ray.TopL
     var top:   SoftGpu.Ray.TopLevel
     buildTriangle(ref level, ref top)
     var used         = loadModule("lanestart-rayquery.spv")
-    let hit: [4] u32 = [0, 1, cast #bit (u32, 3.0_f32), 5]
+    let hit: [4] u32 = [0, 1, bits(3), 5]
     for at in 2_s32
     {
         Swag.require(runQueryIndex(ref used, ref top, at, 1, 2) == hit)
@@ -137,7 +131,7 @@ func runQueryIndex(module: *SoftGpu.Spirv.Module, scene: *const SoftGpu.Ray.TopL
         Swag.require(runQueryIndex(ref used, ref top, 1, 1, 2) == hit)
     }
 
-    var checked = loadCheckedModule("lanestart-rayquery.spv")
+    var checked = loadModule("lanestart-rayquery.spv", checked: true)
     Swag.require(runQueryIndex(ref checked, ref top, 0, 1, 2) == hit)
     requireNoFault(ref checked)
     discard runQueryIndex(ref checked, ref top, 0, 0, 2)
@@ -152,13 +146,7 @@ func runGroups(module: *SoftGpu.Spirv.Module, input: [..] const u32, outputWords
     discard binds.addBuffer(0, 0, 0, input)
     let out = binds.addZeroBuffer(0, 1, 0, outputWords)
     module.runCompute(unwrap module.entry("main"), ref binds, [groups, 1, 1])
-    var result: Array!{u32}
-    for i in outputWords
-    {
-        result.add(binds.word(out, i))
-    }
-
-    return result
+    return binds.words(out, outputWords)
 }
 
 // The invocations of a subgroup take other branches and leave their loops after other iterations than
@@ -180,10 +168,10 @@ func runGroups(module: *SoftGpu.Spirv.Module, input: [..] const u32, outputWords
 
     for checked in [false, true]
     {
-        var used = checked ? loadCheckedModule("subgroups-flow.spv") : loadModule("subgroups-flow.spv")
+        var used = loadModule("subgroups-flow.spv", checked)
         for seed in 64_u32
         {
-            var fresh = checked ? loadCheckedModule("subgroups-flow.spv") : loadModule("subgroups-flow.spv")
+            var fresh = loadModule("subgroups-flow.spv", checked)
             let input = inputOf(seed)
             requireWords(runGroups(ref used, input, 64, 1).toSlice(), runGroups(ref fresh, input, 64, 1).toSlice())
         }

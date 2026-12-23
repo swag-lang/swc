@@ -192,7 +192,7 @@ func renderedHertz(player: *Audio.Midi.SequencePlayer, seconds: f64)->f64
     Swag.require(view.playback.position() == 3)
     host.keyPress(.Left, .Control)
     Swag.require(view.playback.position() == 0)
-    view.sendCommandEvent("scope.midi.goToTime", ["--position=0:01"])
+    view.sendCommandEvent("scope.midi.goToTime", ["position: 0:01"])
     Swag.require(view.playback.position() == 1 and roll.playhead.tick == 200)
     scope
     {
@@ -329,27 +329,27 @@ func renderedHertz(player: *Audio.Midi.SequencePlayer, seconds: f64)->f64
     let mix    = ref roll.mix
     Swag.require(roll.lanes.count == 2 and roll.laneCaption(ref roll.lanes[0]) == "channel 1")
 
-    view.sendCommandEvent("scope.midi.muteTrack", ["--track=2"])
+    view.sendCommandEvent("scope.midi.muteTrack", ["track: 2"])
     Swag.require(mix.isMuted(1) and roll.isTrackFaint(1) and not roll.isTrackFaint(2))
     Swag.require(roll.laneCaption(ref roll.lanes[0]) == Midi.texts().ui_Muted)
 
-    view.sendCommandEvent("scope.midi.muteTrack", ["--track=2", "--enabled=true"])
+    view.sendCommandEvent("scope.midi.muteTrack", ["track: 2", "enabled: true"])
     Swag.require(mix.isMuted(1))
-    view.sendCommandEvent("scope.midi.muteTrack", ["--track=2"])
+    view.sendCommandEvent("scope.midi.muteTrack", ["track: 2"])
     Swag.require(not mix.isMuted(1))
 
-    view.sendCommandEvent("scope.midi.soloTrack", ["--track=2"])
+    view.sendCommandEvent("scope.midi.soloTrack", ["track: 2"])
     Swag.require(mix.isAudible(1) and not mix.isAudible(2))
     Swag.require(Math.abs(renderedHertz(ref view.playback.player, 0.5) - 440) < 5)
     Swag.require(roll.laneCaption(ref roll.lanes[0]) == Midi.texts().ui_Solo)
-    for arguments in [["--track=0"], ["--track=9"], ["--track=x"]]
+    for arguments in [["track: 0"], ["track: 9"], ["track: x"]]
     {
         view.sendCommandEvent("scope.midi.soloTrack", arguments)
         Swag.require(mix.isSoloed(1) and not mix.isSoloed(0) and not mix.isSoloed(2))
     }
 
     // A muted track stays silent when it is soloed too.
-    view.sendCommandEvent("scope.midi.muteTrack", ["--track=2"])
+    view.sendCommandEvent("scope.midi.muteTrack", ["track: 2"])
     discard renderedHertz(ref view.playback.player, 0.2)
     Swag.require(renderedHertz(ref view.playback.player, 0.6) == 0)
 

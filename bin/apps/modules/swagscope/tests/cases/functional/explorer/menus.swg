@@ -122,7 +122,7 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
         Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
 
         let parent = expect Path.absolute(unwrap Path.directoryName(scopeTestFixtureDirectory()))
-        let opened = window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", parent)])
+        let opened = window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("path: %", parent)])
         Swag.require(opened)
         waitMenuExplorer(ref host, window)
         Swag.require(Path.equals(explorer.listing.path, parent))

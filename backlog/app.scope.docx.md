@@ -292,3 +292,25 @@ lives in `app.scope.viewers.003`.
   those that hold.
 - Done when: each lead is either refuted, or fixed and held by a focused test.
 - Related: app.scope.docx.003, app.scope.docx.004, app.scope.docx.010
+
+### app.scope.docx.013 — Open macro-enabled documents and Word templates
+
+- Evidence: the Word reader claims `.docx` only, so `.docm`, `.dotx` and `.dotm` files, which share its
+  package structure, do not open as a document. The presentation reader already opens `.pptm` with
+  its VBA part inert.
+- Next: claim the three suffixes, and add a macro-enabled fixture whose `vbaProject.bin` stays unread.
+- Done when: each form opens in the Word reader and in Explorer previews as an equivalent `.docx`
+  does, and no macro, link or template action runs.
+- Related: app.scope.xlsx.032
+
+### app.scope.docx.014 — Lay out Word equations
+
+- Evidence: the body reader has no case for `m:oMath`. Its `m:r` and `m:t` elements are read as ordinary
+  runs, so a fraction, an exponent or a root loses its structure (x² reads as `x2`) and no notice names
+  the loss. The worksheet drawing reader already lays out fractions and paired scripts, and the ODT
+  reader projects roots and matrices to HTML.
+- Next: project fractions, scripts, radicals and matrices of `m:oMath` and `m:oMathPara` to the ODT
+  reader's HTML forms, and disclose the other structures.
+- Done when: a fixture shows inline and display equations with their structure, and each unsupported
+  structure keeps readable text with a visible notice.
+- Related: app.scope.xlsx.021, app.scope.odt.003

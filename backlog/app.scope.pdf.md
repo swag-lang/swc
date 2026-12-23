@@ -15,7 +15,7 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
   local links and typed page jumps. Back and Forward restore the page, point and zoom.
   The snapshots lack text selections, and same-page search reveals do not create history entries.
   The PDF context menu displays URI references and copies printable addresses as text. After
-  Standard authentication, it also reads RC4 and AESV2 strings with a known owning object. On
+  Standard authentication, it also reads RC4, AESV2 and AESV3 strings with a known owning object. On
   physical page 4 of Adobe’s ActionScript XMP programming guide, Scope previously displayed
   the link label with no address to copy. Okular and PDF.js recover the literal URI
   `http://adobe.com/devnet/xmp/` from annotation 432. Links whose encrypted string ownership
@@ -131,8 +131,9 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
 ### app.scope.pdf.013 — Search and copy text on scanned pages
 
 - Evidence: a scanned PDF page is a picture without a text layer, so search and copy find nothing
-  on it.
-- Next: detect pages without extractable text, recognize them with std.neural.012 on request or
+  on it. `PdfView.textCoverage` counts these pages, and the information sheet and an empty search
+  report them.
+- Next: recognize the pages counted as pictures with std.neural.012 on request or
   during indexing, and give the recognized lines to the page's search and selection as an
   invisible layer over the scan.
 - Done when: searching a word on a scanned page highlights it, copying returns the recognized

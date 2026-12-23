@@ -1268,25 +1268,31 @@ namespace
         auto& storage  = *context.instructions;
         auto& operands = *context.operands;
 
-        std::unordered_map<uint64_t, MicroInstrRef> labels;
+        // Few functions keep a label right in front of a return, so look for those first.
+        SmallVector<uint64_t, 4> returnLabels;
+        size_t                   runBegin = 0;
         for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
         {
             if (it->op == MicroInstrOpcode::Label)
-                labels.emplace(it->ops(operands)[0].valueU64, it.current);
+            {
+                returnLabels.push_back(it->ops(operands)[0].valueU64);
+                continue;
+            }
+            if (it->op != MicroInstrOpcode::Ret)
+                returnLabels.resize(runBegin);
+            runBegin = returnLabels.size();
         }
+        returnLabels.resize(runBegin);
+        if (returnLabels.empty())
+            return false;
+        std::ranges::sort(returnLabels);
 
         std::vector<MicroInstrRef> jumps;
         for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
         {
             if (it->op != MicroInstrOpcode::JumpCond || it->ops(operands)[0].cpuCond != MicroCond::Unconditional)
                 continue;
-            const auto label = labels.find(it->ops(operands)[2].valueU64);
-            if (label == labels.end())
-                continue;
-            MicroInstrRef ref = storage.findNextInstructionRef(label->second);
-            while (ref.isValid() && storage.ptr(ref)->op == MicroInstrOpcode::Label)
-                ref = storage.findNextInstructionRef(ref);
-            if (ref.isValid() && storage.ptr(ref)->op == MicroInstrOpcode::Ret)
+            if (std::ranges::binary_search(returnLabels, it->ops(operands)[2].valueU64))
                 jumps.push_back(it.current);
         }
         if (jumps.empty())

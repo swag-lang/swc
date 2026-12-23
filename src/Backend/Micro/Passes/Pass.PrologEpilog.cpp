@@ -907,7 +907,7 @@ bool MicroPrologEpilogPass::needsUnwindableVectorSlots(const MicroPassContext& c
 
     if (hostTargetOs() == Runtime::TargetOs::Windows)
         return true;
-    return !context.builder || context.builder->ctx().cmdLine().targetOs == Runtime::TargetOs::Windows;
+    return context.builder->ctx().cmdLine().targetOs == Runtime::TargetOs::Windows;
 }
 
 void MicroPrologEpilogPass::insertSavedRegsPrologue(const MicroPassContext& context, const CallConv& conv, MicroInstrRef insertBeforeRef) const

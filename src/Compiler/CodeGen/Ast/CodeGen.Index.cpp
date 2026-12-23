@@ -328,60 +328,22 @@ namespace
         SWC_UNREACHABLE();
     }
 
-    bool resolveAggregateArrayConstIndexInfo(CodeGen& codeGen, AstNodeRef indexRef, const TypeInfo& indexedType, uint32_t& outOffset, TypeRef& outResultTypeRef)
+    // Sema only accepts a constant index into an aggregate array, and checks its bounds.
+    CodeGenStructHelpers::StructLikeFieldLayout resolveAggregateArrayElementLayout(CodeGen& codeGen, AstNodeRef indexRef, const TypeInfo& indexedType)
     {
-        outOffset        = 0;
-        outResultTypeRef = TypeRef::invalid();
-        if (!indexedType.isAggregateArray())
-            return false;
-
+        SWC_ASSERT(indexedType.isAggregateArray());
         const SemaNodeView indexView = codeGen.viewConstant(indexRef);
-        if (indexView.cstRef().isInvalid())
-            return false;
+        SWC_ASSERT(indexView.cstRef().isValid());
+        const int64_t constIndex = indexView.cst()->getIntLike().asI64();
+        SWC_ASSERT(constIndex >= 0);
 
-        const ConstantValue& indexCst = *indexView.cst();
-        if (!codeGen.typeMgr().get(indexCst.typeRef()).isIntLike())
-            return false;
-
-        const int64_t constIndex = indexCst.getIntLike().asI64();
-        if (constIndex < 0)
-            return false;
-
-        const auto& aggregateTypes = indexedType.payloadAggregate().types;
-        if (std::cmp_greater_equal(constIndex, aggregateTypes.size()))
-            return false;
-
-        uint64_t offset = 0;
-        for (size_t i = 0; i < aggregateTypes.size(); ++i)
-        {
-            const TypeInfo& elemType  = codeGen.typeMgr().get(aggregateTypes[i]);
-            const uint32_t  elemAlign = std::max<uint32_t>(elemType.alignOf(codeGen.ctx()), 1);
-            const uint64_t  elemSize  = elemType.sizeOf(codeGen.ctx());
-            if (elemSize)
-                offset = ((offset + static_cast<uint64_t>(elemAlign) - 1) / static_cast<uint64_t>(elemAlign)) * static_cast<uint64_t>(elemAlign);
-
-            if (std::cmp_equal(i, constIndex))
-            {
-                SWC_ASSERT(offset <= std::numeric_limits<uint32_t>::max());
-                outOffset        = static_cast<uint32_t>(offset);
-                outResultTypeRef = aggregateTypes[i];
-                return true;
-            }
-
-            offset += elemSize;
-        }
-
-        return false;
+        CodeGenStructHelpers::StructLikeFieldLayoutCursor cursor;
+        return CodeGenStructHelpers::structLikeFieldLayout(codeGen, cursor, indexedType, static_cast<size_t>(constIndex));
     }
 
     Result emitAggregateArrayConstIndexAddress(CodeGen& codeGen, CodeGenNodePayload& outPayload, AstNodeRef indexedNodeRef, AstNodeRef indexRef, const TypeInfo& indexedType, const CodeGenNodePayload& indexedPayload)
     {
-        uint32_t fieldOffset   = 0;
-        TypeRef  resultTypeRef = TypeRef::invalid();
-
-        const bool hasConstInfo = resolveAggregateArrayConstIndexInfo(codeGen, indexRef, indexedType, fieldOffset, resultTypeRef);
-        SWC_ASSERT(hasConstInfo);
-        SWC_ASSERT(resultTypeRef.isValid());
+        const auto element = resolveAggregateArrayElementLayout(codeGen, indexRef, indexedType);
 
         MicroReg baseReg = indexedPayload.reg;
         if (!indexedPayload.isAddress())
@@ -394,10 +356,10 @@ namespace
                 SWC_UNREACHABLE();
         }
 
-        outPayload.typeRef = resultTypeRef;
+        outPayload.typeRef = element.typeRef;
         outPayload.setIsAddress();
         outPayload.reg = codeGen.nextVirtualIntRegister();
-        codeGen.builder().emitLoadAddressRegMem(outPayload.reg, baseReg, fieldOffset, MicroOpBits::B64);
+        codeGen.builder().emitLoadAddressRegMem(outPayload.reg, baseReg, element.offset, MicroOpBits::B64);
         return Result::Continue;
     }
 

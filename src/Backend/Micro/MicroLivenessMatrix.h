@@ -311,10 +311,8 @@ class MicroBlockLiveness
     };
 
 public:
-    using EdgeList = MicroControlFlowGraph::EdgeList;
-
     // Returns false, leaving no usable partition, once more than maxBlocks blocks appear.
-    bool partition(std::span<const EdgeList> successors, std::span<const EdgeList> predecessors, uint32_t maxBlocks)
+    bool partition(const MicroEdgeLists& successors, const MicroEdgeLists& predecessors, uint32_t maxBlocks)
     {
         SWC_ASSERT(successors.size() == predecessors.size());
         successors_   = successors;
@@ -530,8 +528,8 @@ private:
             transfer(idx, std::span<uint64_t>{row_});
     }
 
-    std::span<const EdgeList>                   successors_;
-    std::span<const EdgeList>                   predecessors_;
+    MicroEdgeLists                              successors_;
+    MicroEdgeLists                              predecessors_;
     std::vector<uint32_t>                       blockStarts_;
     std::vector<uint32_t>                       blockOf_;
     std::vector<uint64_t>                       liveIn_;

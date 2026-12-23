@@ -26,10 +26,10 @@ namespace
     // A synthetic instruction graph with explicit uses and definitions for liveness solvers.
     struct LivenessGraph
     {
-        std::vector<MicroControlFlowGraph::EdgeList> successors;
-        std::vector<MicroControlFlowGraph::EdgeList> predecessors;
-        std::vector<std::vector<uint32_t>>           uses;
-        std::vector<std::vector<uint32_t>>           defs;
+        std::vector<std::vector<uint32_t>> successors;
+        std::vector<std::vector<uint32_t>> predecessors;
+        std::vector<std::vector<uint32_t>> uses;
+        std::vector<std::vector<uint32_t>> defs;
 
         explicit LivenessGraph(const uint32_t count) :
             successors(count),
@@ -45,6 +45,13 @@ namespace
             predecessors[to].push_back(from);
         }
 
+        bool partition(MicroBlockLiveness& solver, const uint32_t maxBlocks)
+        {
+            packedSuccessors_   = pack(successors);
+            packedPredecessors_ = pack(predecessors);
+            return solver.partition(packedSuccessors_.lists(), packedPredecessors_.lists(), maxBlocks);
+        }
+
         void transfer(const uint32_t idx, const std::span<uint64_t> row) const
         {
             for (const uint32_t bit : defs[idx])
@@ -52,6 +59,31 @@ namespace
             for (const uint32_t bit : uses[idx])
                 DenseBits::set(row, bit);
         }
+
+    private:
+        struct PackedEdges
+        {
+            std::vector<uint32_t> offsets;
+            std::vector<uint32_t> edges;
+
+            MicroEdgeLists lists() const { return {offsets, edges.data()}; }
+        };
+
+        static PackedEdges pack(const std::vector<std::vector<uint32_t>>& lists)
+        {
+            PackedEdges packed;
+            packed.offsets.push_back(0);
+            for (const std::vector<uint32_t>& list : lists)
+            {
+                packed.edges.insert(packed.edges.end(), list.begin(), list.end());
+                packed.offsets.push_back(static_cast<uint32_t>(packed.edges.size()));
+            }
+            return packed;
+        }
+
+        // The solver reads the edges it was partitioned with until it publishes.
+        PackedEdges packedSuccessors_;
+        PackedEdges packedPredecessors_;
     };
 
     // The instruction worklist the block solver replaces, started from empty rows.
@@ -88,10 +120,10 @@ namespace
         return liveIn;
     }
 
-    Result verifyBlockLiveness(MicroBlockLiveness& solver, const LivenessGraph& graph, const uint32_t words)
+    Result verifyBlockLiveness(MicroBlockLiveness& solver, LivenessGraph& graph, const uint32_t words)
     {
         const uint32_t count = static_cast<uint32_t>(graph.successors.size());
-        if (!solver.partition(graph.successors, graph.predecessors, count))
+        if (!graph.partition(solver, count))
             return Result::Error;
 
         const auto transfer = [&](const uint32_t idx, const std::span<uint64_t> row) {
@@ -1383,7 +1415,7 @@ SWC_TEST_BEGIN(RegAlloc_BlockLivenessMatchesInstructionFixedPoint)
         branches.edge(idx, idx + 1);
         branches.edge(idx, 0);
     }
-    return solver.partition(branches.successors, branches.predecessors, 7) ? Result::Error : Result::Continue;
+    return branches.partition(solver, 7) ? Result::Error : Result::Continue;
 }
 SWC_TEST_END()
 

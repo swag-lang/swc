@@ -116,7 +116,7 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
     SWC_ASSERT(context.instructions);
     SWC_ASSERT(context.operands);
 
-    if (!context.builder || !context.sanitizerFunction || context.keepLocalStackBase)
+    if (!context.sanitizerFunction || context.keepLocalStackBase)
         return Result::Continue;
 
     MicroStorage&        storage      = *context.instructions;

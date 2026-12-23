@@ -7,6 +7,8 @@
 
 using Core, Core.Math
 
+const Alpha32Mask = 0xFF000000_u32
+
 const Expand5Low  = cast(Simd.U8x16, [0_u8, 8, 16, 25, 33, 41, 49, 58, 66, 74, 82, 90, 99, 107, 115, 123])
 const Expand5High = cast(Simd.U8x16, [132_u8, 140, 148, 156, 165, 173, 181, 189, 197, 206, 214, 222, 230, 239, 247, 255])
 const ReverseU16  = cast(Simd.U8x16, [14_u8, 15, 12, 13, 10, 11, 8, 9, 6, 7, 4, 5, 2, 3, 0, 1])
@@ -311,6 +313,50 @@ func decodeBgrMasked16Row(source: [*] const u8,
         dst    += 3
         count  -= 1
     }
+}
+
+// Tells whether any 32-bit pixel, whose alpha is its last byte, has a nonzero alpha.
+func hasPacked32Alpha(pixels: [*] const u32, count: u64)->bool
+{
+    if count and (pixels[0] & Alpha32Mask)
+    {
+        return true
+    }
+
+    let alpha = Simd.splat(Alpha32Mask)
+    let zero  = Simd.splat(0_u32)
+    var x     = 0_u64
+    while count - x >= 16
+    {
+        let first  = Simd.load(pixels + x) | Simd.load(pixels + x + 4)
+        let second = Simd.load(pixels + x + 8) | Simd.load(pixels + x + 12)
+        if Simd.anyTrue(((first | second) & alpha) != zero)
+        {
+            return true
+        }
+
+        x += 16
+    }
+
+    while count - x >= 4
+    {
+        if Simd.anyTrue((Simd.load(pixels + x) & alpha) != zero)
+        {
+            return true
+        }
+
+        x += 4
+    }
+
+    for i in x until count
+    {
+        if pixels[i] & Alpha32Mask
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 func decodeBgra5551RowImpl!{REVERSE: bool}(source: [*] const u8, destination: [*] u8, pixelCount: u64, alphaFromBit: bool)

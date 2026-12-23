@@ -92,49 +92,6 @@ private const AndFirst  = cast(Math.Simd.U32x4, [128_u32, 64, 32, 16])
 private const AndLast   = cast(Math.Simd.U32x4, [8_u32, 4, 2, 1])
 private const BgrToBgra = cast(Math.Simd.U8x16, [0_u8, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128])
 
-func hasDibAlpha(pixels: [*] const u32, count: u64)->bool
-{
-    if count and (pixels[0] & DibAlpha)
-    {
-        return true
-    }
-
-    let alpha = Math.Simd.splat(DibAlpha)
-    let zero  = Math.Simd.splat(0_u32)
-    var x     = 0_u64
-    while count - x >= 16
-    {
-        let first  = Math.Simd.load(pixels + x) | Math.Simd.load(pixels + x + 4)
-        let second = Math.Simd.load(pixels + x + 8) | Math.Simd.load(pixels + x + 12)
-        if Math.Simd.anyTrue(((first | second) & alpha) != zero)
-        {
-            return true
-        }
-
-        x += 16
-    }
-
-    while count - x >= 4
-    {
-        if Math.Simd.anyTrue((Math.Simd.load(pixels + x) & alpha) != zero)
-        {
-            return true
-        }
-
-        x += 4
-    }
-
-    for i in x until count
-    {
-        if pixels[i] & DibAlpha
-        {
-            return true
-        }
-    }
-
-    return false
-}
-
 #[Swag.Inline]
 func loadDibColors!{BIT_COUNT: u16}(source: [*] const u8)->Math.Simd.U32x4
 {
@@ -314,7 +271,7 @@ func decodeDib(result: *Image, dib: DibHeader, src, last: [*] const u8) fail
         // A nonzero alpha byte means native alpha. The older all-zero
         // layout takes its transparency from the AND mask.
         let pixels = cast([*] const u32, xorData)
-        if not hasAndMask or hasDibAlpha(pixels, cast(u64, width) * cast(u64, height))
+        if not hasAndMask or PackedPixel.hasPacked32Alpha(pixels, cast(u64, width) * cast(u64, height))
         {
             Memory.copy(result.pixels.storage(), xorData, result.byteCount)
         }

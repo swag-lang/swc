@@ -39,18 +39,12 @@ namespace PreRaPeephole
 
     bool Context::claimAll(std::initializer_list<MicroInstrRef> refs)
     {
-        for (const MicroInstrRef ref : refs)
-            if (isClaimed(ref) || isRelocated(ref))
-                return false;
-
-        for (const MicroInstrRef ref : refs)
-            claimed.insert(ref.get());
-        return true;
+        return std::ranges::none_of(refs, [&](const MicroInstrRef ref) { return isRelocated(ref); }) && RewriteQueue::claimAll(refs);
     }
 
     bool hasVirtualForbiddenPhysRegs(const Context& ctx, MicroReg reg)
     {
-        if (!ctx.builder || !reg.isVirtual())
+        if (!reg.isVirtual())
             return false;
 
         return ctx.builder->virtualRegForbiddenPhysRegs().contains(reg);
@@ -58,9 +52,6 @@ namespace PreRaPeephole
 
     void mergeVirtualForbiddenRegs(const Context& ctx, const MicroReg fromReg, const MicroReg toReg)
     {
-        if (!ctx.builder)
-            return;
-
         ctx.builder->mergeVirtualRegForbiddenPhysRegs(fromReg, toReg);
     }
 

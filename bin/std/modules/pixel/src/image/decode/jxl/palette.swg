@@ -6,6 +6,9 @@
 
 using Swag, Core, Core.Errors
 
+// Implicit colors of deeper samples have the range of this depth.
+const MaximumColorDepth = 24_u32
+
 // The fixed RGB offsets for negative palette indices in the JPEG XL bitstream.
 const ImplicitDeltas: [72][3] s16 = [
     [0, 0, 0], [4, 4, 4], [11, 0, 0], [0, 0, -13],
@@ -62,11 +65,12 @@ internal func paletteValue(colors: [*] const s32, index: s32, size, component, d
     return cast(s32, (shade * range) >> 2)
 }
 
-internal func restorePalettePlane(output: [..] s32, indices, colors: [*] const s32, palette: *const ModularStep, width, height, component, depth: u32, weights: *const Weights) fail
+internal func restorePalettePlane!{Rows, T}(output: [..] s32, indices, colors: [*] const s32, palette: *const ModularStep, width, height, component, storedDepth: u32, weights: *const Weights) fail
 {
+    let depth    = Math.min(storedDepth, MaximumColorDepth)
     let mode     = palette.predictor
     let weighted = mode == 6
-    var state: WeightedRows
+    var state: Rows
     if weighted
     {
         state.reset(width)
@@ -81,30 +85,25 @@ internal func restorePalettePlane(output: [..] s32, indices, colors: [*] const s
         {
             let at     = y * width + x
             let index  = indices[at]
-            var sample = paletteValue(colors, index, palette.value, component, depth)
+            var sample = cast(T, paletteValue(colors, index, palette.value, component, depth))
             if mode and index < cast(s32, palette.deltas)
             {
-                let left      = x ? row[x - 1] : (y ? previous[x] : 0_s32)
-                let top       = y ? previous[x] : left
-                let diagonal  = x and y ? previous[x - 1] : left
-                let ahead     = x + 1 < width and y ? previous[x + 1] : top
-                let behind    = x > 1 ? row[x - 2] : left
-                let nextAhead = x + 2 < width and y ? previous[x + 2] : ahead
-                let above     = y > 1 ? (previous - width)[x] : top
-                let nearby    = Neighbors{left, top, diagonal, ahead, behind, nextAhead, above}
+                let left      = cast(T, x ? row[x - 1] : (y ? previous[x] : 0_s32))
+                let top       = y ? cast(T, previous[x]) : left
+                let diagonal  = x and y ? cast(T, previous[x - 1]) : left
+                let ahead     = x + 1 < width and y ? cast(T, previous[x + 1]) : top
+                let behind    = x > 1 ? cast(T, row[x - 2]) : left
+                let nextAhead = x + 2 < width and y ? cast(T, previous[x + 2]) : ahead
+                let above     = y > 1 ? cast(T, (previous - width)[x]) : top
+                let nearby    = Neighbors!{T}{left, top, diagonal, ahead, behind, nextAhead, above}
                 var unusedProperty: s32
-                sample += weighted ? (try state.predict(weights, ref nearby, x, width, ref unusedProperty)) : predict(ref nearby, mode)
+                sample += weighted ? (try state.predict(weights, ref nearby, x, width, ref unusedProperty)) : predict!{T}(ref nearby, mode)
             }
 
-            if Math.abs(sample) > 0x100000
-            {
-                fail InvalidFormatError{"JPEG XL delta palette exceeds the sample range"}
-            }
-
-            row[x] = sample
+            row[x] = try checkedSample!{T}(sample)
             if weighted
             {
-                state.accept(x, sample)
+                state.accept(x, row[x])
             }
         }
 

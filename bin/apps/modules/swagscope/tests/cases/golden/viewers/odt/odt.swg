@@ -84,3 +84,13 @@ using Core, Gui, Viewers
 {
     picturedViewer(scopeTestFixturePath("odt/lists.odt"), false, "viewer.odt.lists.encre", 700, 900)
 }
+
+// Picture marks, wide labels and frames below their first lines, on Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("odt/marks/marks.odt"), true, 700, 760)
+    var image  = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.odt.marks.paper")
+}

@@ -198,6 +198,36 @@ private func nameTableAt(data: [..] const u8, faceOffset: u64)->[..] const u8 fa
     return unwrap table
 }
 
+// The family names a face declares for the other languages of Windows, which that system shows in place of
+// the English one. A record that does not decode is left out.
+private func localizedFamilyNamesIn(nameTable: [..] const u8, familyName, typographicFamilyName: string)->Array!{String} fail
+{
+    var result: #returntype
+    let stringOffset = try readU16(nameTable, 4)
+    for index in try readU16(nameTable, 2)
+    {
+        let record = 6_u64 + cast(u64, index) * 12
+        let nameID = try readU16(nameTable, record + 6)
+        if (nameID != NAME_ID_FAMILY and nameID != NAME_ID_TYPOGRAPHIC_FAMILY) or
+           (try readU16(nameTable, record)) != 3 or
+           (try readU16(nameTable, record + 4)) == 0x0409
+        {
+            continue
+        }
+
+        let name = catch decodeNameRecord(nameTable, stringOffset, record) orelse {}
+        if not name.isEmpty() and
+           name != familyName and
+           name != typographicFamilyName and
+           not result.contains(name)
+        {
+            result.add(name)
+        }
+    }
+
+    return result
+}
+
 // Catalog readers need names and style tables, not a glyph workspace or a copy of the file.
 #[Swag.Propagate]
 func metadataIn(data: [..] const u8, faceIndex: u32)->FaceMetadata fail
@@ -212,6 +242,8 @@ func metadataIn(data: [..] const u8, faceIndex: u32)->FaceMetadata fail
     result.styleName             = nameOr(decodeBestName(names, NAME_ID_STYLE), DEFAULT_STYLE_NAME)
     result.typographicFamilyName = nameOr(decodeBestName(names, NAME_ID_TYPOGRAPHIC_FAMILY), result.familyName)
     result.typographicStyleName  = nameOr(decodeBestName(names, NAME_ID_TYPOGRAPHIC_STYLE), result.styleName)
+
+    result.localizedFamilyNames = localizedFamilyNamesIn(names, result.familyName, result.typographicFamilyName)
 
     var bold   = result.styleName.contains("Bold")
     var italic = result.styleName.contains("Italic") or result.styleName.contains("Oblique")

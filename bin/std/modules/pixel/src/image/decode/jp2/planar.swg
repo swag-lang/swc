@@ -89,11 +89,6 @@ private func checkPlanes(stream: *const Stream, width, height: u32, targets: [..
         return
     }
 
-    if geometry.count < 3
-    {
-        fail InvalidFormatError{"JPEG 2000 color transform needs three components"}
-    }
-
     for c in 1_u32 to 2
     {
         if targets[0].width != targets[c].width or

@@ -87,9 +87,10 @@ using Core, Gui.Testing, Pixel, Viewers
     Swag.require(not overridden.simplified and overridden.background == "123456")
     Swag.require(not overridden.themeBackgroundHtml.toSlice().count)
 
-    let omitted = expect Pptx.SlidePage.load(ref reader, names[2], 960, ref cache)
-    Swag.require(omitted.simplified and omitted.usesFittedCanvas())
-    Swag.require(not omitted.themeBackgroundHtml.toSlice().count)
+    // A cropped picture of the theme follows the rules of a picture that the slide states itself.
+    let cropped = expect Pptx.SlidePage.load(ref reader, names[2], 960, ref cache)
+    Swag.require(not cropped.simplified and cropped.usesFittedCanvas())
+    Swag.require(Utf8.contains(cropped.canvasHtml(960, 540), "width:125.0000vw;"))
 }
 
 // A fill written in the slide, its layout or its master covers the slide and reads its own part's pictures.
@@ -248,14 +249,32 @@ using Core, Gui.Testing, Pixel, Viewers
     Swag.require(not shaded.simplified and shaded.background == "404040")
     Swag.require(not shaded.themeBackgroundHtml.toSlice().count)
 
-    // An effect is left out of the drawn picture; a pattern or a missing picture leaves a plain color.
+    // The dots of a pattern alternate its two colors, half of each.
+    let pattern = expect Pptx.SlidePage.load(ref reader, "ppt/pattern.xml", 400, ref cache, 200)
+    Swag.require(not pattern.simplified)
+    let dots      = draw(ref pattern)
+    var sum: Math.Vector4
+    var low, high = 128
+    for x in 100 until 132
+    {
+        for y in 50 until 82
+        {
+            let dot = dots.pixelColor(x, y)
+            sum.x += cast(f32, dot.r) / 1024
+            sum.z += cast(f32, dot.b) / 1024
+            low   = Math.min(low, cast(s32, dot.r))
+            high  = Math.max(high, cast(s32, dot.r))
+        }
+    }
+
+    Swag.require(low < 0x50 and high > 0xA0, Format.toString("% %", low, high))
+    Swag.require(Math.abs(sum.x - 0x77) < 8 and Math.abs(sum.z - 0x99) < 8, Format.toString("% %", sum.x, sum.z))
+
+    // An effect is left out of the drawn picture; a missing picture leaves a plain color.
     let tinted = expect Pptx.SlidePage.load(ref reader, "ppt/tinted.xml", 400, ref cache, 200)
     Swag.require(tinted.omissions & Pptx.SlideOmission.Background != 0)
     Swag.require(draw(ref tinted).pixelColor(300, 100) == green)
-    for name in ["pattern", "missing"]
-    {
-        let page = expect Pptx.SlidePage.load(ref reader, Format.toString("ppt/%.xml", name), 400, ref cache, 200)
-        Swag.require(page.usesFittedCanvas() and page.omissions & Pptx.SlideOmission.Background != 0, name)
-        Swag.require(not page.themeBackgroundHtml.toSlice().count, name)
-    }
+    let missing = expect Pptx.SlidePage.load(ref reader, "ppt/missing.xml", 400, ref cache, 200)
+    Swag.require(missing.usesFittedCanvas() and missing.omissions & Pptx.SlideOmission.Background != 0)
+    Swag.require(not missing.themeBackgroundHtml.toSlice().count)
 }

@@ -10,6 +10,9 @@ struct Texts
     ui_DrawingsOmitted:           string = " · % drawings not shown"
     ui_DrawingsSimplified:        string = " · some drawings simplified"
     ui_ChartGroupsOmitted:        string = "Not drawn: % groups"     // Names the chart group families this viewer leaves out, such as "area".
+    ui_ChartPartsOmitted:         string = "Not drawn: %"            // Names the parts of a chart this viewer leaves out, such as "trendlines".
+    ui_ChartTrendlines:           string = "trendlines"
+    ui_ChartErrorBars:            string = "error bars"
     ui_ChartKindLine:             string = "line"
     ui_ChartKindColumn:           string = "column"
     ui_ChartKindArea:             string = "area"

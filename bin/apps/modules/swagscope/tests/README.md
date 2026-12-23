@@ -754,6 +754,13 @@ out in the chart.
 
 - SHA-256: `5d30014940b65cdc3d24c0082651d9e9571e389872197d8cd21b6a4cc71b421a`
 
+`xlsx/drawings/pictures-and-strokes.xlsx` is an original one-sheet workbook, `Drawings`, covered by
+this repository's licence and written by a script with two generated bitmaps. It isolates cropped,
+turned, flipped, framed and faded pictures, picture and pattern fills, dashes, line heads and labels
+whose paragraphs differ.
+
+- SHA-256: `1b1a80a686a6949569522b310625f1518441f3ae2f5f5317c4170532e957b682`
+
 `xlsx/rules-gallery.xlsx` is an original three-sheet workbook of fictional figures. `Rules` holds
 seven rows of data over columns B to H, each with its own conditional format: a data bar, a three
 color scale, `3Arrows` icons with thresholds 0, 33 and 67, two cell-is rules (greater than 40 in

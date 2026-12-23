@@ -83,6 +83,11 @@ using Swag
     Swag.require(Math.readLittleEndian!{u64}(source) == 0x0807_0605_0403_0201)
     Swag.require(Math.readBigEndian!{s16}(stored.buffer) == -255)
 
+    let bytes = cast([..] const u8, stored)
+    Swag.require(Math.readBigEndian!{u32}(bytes, 5) == 0x0506_0708)
+    Swag.require(Math.readLittleEndian!{u32}(bytes, 5) == 0x0807_0605)
+    Swag.require(Math.readLittleEndian!{s16}(bytes, 0) == 0x01FF)
+
     var target: [9] u8
     Math.writeBigEndian!{u32}(target.buffer + 1, 0x0102_0304)
     Math.writeLittleEndian!{u32}(target.buffer + 5, 0x0807_0605)

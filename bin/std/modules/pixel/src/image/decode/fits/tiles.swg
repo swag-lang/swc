@@ -149,6 +149,29 @@ private func unpackGzipTile(codec: *Compress.Gzip, output: [*] u8, count: u64, e
     }
 }
 
+// Early writers stored the integers of a tile as 32-bit words, whatever the depth of the image.
+private func unpackGzipIntegers(codec: *Compress.Gzip, output: [*] u8, count, bytesPerSample: u64, encoded: [..] const u8, wide: *Array!{u8}) fail
+{
+    wide.reserve(count * 4)
+    let words  = wide.storage()
+    let actual = try codec.decompressInto(Swag.makeSlice(words, count * 4), encoded)
+    if actual == count * bytesPerSample
+    {
+        Memory.copy(output, words, actual)
+        return
+    }
+
+    if actual != count * 4
+    {
+        fail InvalidFormatError{"FITS gzip tile does not match the declared tile dimensions"}
+    }
+
+    for sample in count
+    {
+        Memory.copy(output + sample * bytesPerSample, words + (sample + 1) * 4 - bytesPerSample, bytesPerSample)
+    }
+}
+
 private func decodeDoubleTile!{Stride: u64}(output, decoded: [*] u8, w, h, d: u64, wire: maybe [*] u8, layout: *const Layout)
 {
     let width            = cast(u64, layout.width)
@@ -278,6 +301,10 @@ private func decodeTileRange(target: [*] u8, data: [..] const u8, layout: *const
                 let raw = fallbackWords.storage()
                 try unpackGzipTile(ref gzip, raw, decodedBytes, packet)
                 decodeDoubleSamples!{1}(decoded, raw, sampleCount, 1, 0)
+            }
+            else if tiles.compression == .Gzip and not quantized and bytesPerSample < 4
+            {
+                try unpackGzipIntegers(ref gzip, decoded, sampleCount, bytesPerSample, packet, ref storedIntegers)
             }
             else
             {

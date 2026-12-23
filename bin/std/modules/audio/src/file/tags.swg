@@ -307,7 +307,7 @@ internal impl SoundTags
                 return false
             }
 
-            let extended = version == 4 ? syncSafe(extendedBytes) : bigEndian(extendedBytes) + 4
+            let extended = version == 4 ? syncSafe(extendedBytes) : cast(u64, Math.readBigEndian!{u32}(extendedBytes, 0)) + 4
             if extended > tagEnd - offset
             {
                 return false
@@ -351,7 +351,7 @@ internal impl SoundTags
                        cast(u64, tag[offset + 5])
 
             case 3:
-                size = bigEndian(tag[offset + 4 until offset + 8])
+                size = Math.readBigEndian!{u32}(tag, offset + 4)
 
             default:
                 let sizeBytes = tag[offset + 4 until offset + 8]
@@ -545,7 +545,7 @@ internal impl SoundTags
             return false
         }
 
-        let kind = bigEndian(block[0 until 4])
+        let kind = Math.readBigEndian!{u32}(block, 0)
         var at   = 4_u64
         for 2
         {
@@ -554,7 +554,7 @@ internal impl SoundTags
                 return false
             }
 
-            let length = bigEndian(block[at until at + 4])
+            let length = Math.readBigEndian!{u32}(block, at)
             at += 4
             if length > block.count - at
             {
@@ -570,7 +570,7 @@ internal impl SoundTags
         }
 
         at += 16
-        let length = bigEndian(block[at until at + 4])
+        let length = Math.readBigEndian!{u32}(block, at)
         at += 4
         if length > block.count - at
         {
@@ -614,7 +614,7 @@ internal impl SoundTags
             return false
         }
 
-        let vendor = littleEndian(block[offset until offset + 4])
+        let vendor = Math.readLittleEndian!{u32}(block, offset)
         offset += 4
         if vendor > block.count - offset
         {
@@ -628,7 +628,7 @@ internal impl SoundTags
             return false
         }
 
-        let count = littleEndian(block[offset until offset + 4])
+        let count = Math.readLittleEndian!{u32}(block, offset)
         offset += 4
 
         for count
@@ -638,7 +638,7 @@ internal impl SoundTags
                 return false
             }
 
-            let length = littleEndian(block[offset until offset + 4])
+            let length = Math.readLittleEndian!{u32}(block, offset)
             offset += 4
             if length > block.count - offset
             {
@@ -944,11 +944,3 @@ private func syncSafe(bytes: [..] const u8)->u64 => (cast(u64, bytes[0]) << 21) 
                                                     (cast(u64, bytes[1]) << 14) |
                                                     (cast(u64, bytes[2]) << 7) |
                                                     cast(u64, bytes[3])
-private func bigEndian(bytes: [..] const u8)->u64 => (cast(u64, bytes[0]) << 24) |
-                                                     (cast(u64, bytes[1]) << 16) |
-                                                     (cast(u64, bytes[2]) << 8) |
-                                                     cast(u64, bytes[3])
-private func littleEndian(bytes: [..] const u8)->u64 => (cast(u64, bytes[3]) << 24) |
-                                                        (cast(u64, bytes[2]) << 16) |
-                                                        (cast(u64, bytes[1]) << 8) |
-                                                        cast(u64, bytes[0])

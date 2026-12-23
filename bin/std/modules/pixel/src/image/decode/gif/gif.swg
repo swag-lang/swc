@@ -47,6 +47,7 @@ public struct Decoder
         loopCount: u16            // Loop count from the animation extension, zero for endless.
         gce:       Gce            // Graphic control extension attached to the next frame.
         gct:       Palette        // Global color table of the stream.
+        hasImage:  bool           // At least one image descriptor was read.
         bgIndex:   u8             // Background color index of the logical screen.
         frame:     Array!{u8}     // Palette indices of the frame in encoded row order.
 
@@ -190,16 +191,32 @@ enum LzwMode
 
 struct IndexedFrame
 {
-    data:       maybe [*] const u8
-    palette:    Palette
-    control:    Gce
-    x:          u16
-    y:          u16
-    width:      u16
-    height:     u16
-    minKeySize: u8
-    interlaced: bool
-    lzwMode:    LzwMode
+    data:         maybe [*] const u8
+    palette:      Palette
+    control:      Gce
+    x:            u16
+    y:            u16
+    width:        u16
+    height:       u16
+    minKeySize:   u8
+    interlaced:   bool
+    lzwMode:      LzwMode
+    storedWidth:  u16     // Size of the encoded rectangle, before the canvas clips it.
+    storedHeight: u16
+}
+
+impl IndexedFrame
+{
+    mtd const isClipped()->bool => .width != .storedWidth or .height != .storedHeight
+
+    // The indices of a clipped frame are decoded at the stored size.
+    mtd const check(options: DecodeOptions) fail
+    {
+        if .isClipped()
+        {
+            try options.checkImage(.storedWidth, .storedHeight, .RGBA8)
+        }
+    }
 }
 
 struct SetDecoder
@@ -240,9 +257,14 @@ impl IImageDecoder for SetDecoder
     {
         let background = try .openCanvas(buffer, options)
         var first: IndexedFrame
-        if not (try .decoder.getFrame(ref first))
+        while not first.width
         {
-            fail InvalidFormatError{"image container has no representative image"}
+            if not (try .decoder.getFrame(ref first))
+            {
+                fail InvalidFormatError{"image container has no representative image"}
+            }
+
+            try first.check(options)
         }
 
         // Later frame descriptors still participate in container validation and limits.
@@ -251,7 +273,8 @@ impl IImageDecoder for SetDecoder
         var skipped: IndexedFrame
         while try .decoder.getFrame(ref skipped)
         {
-            count += 1
+            try skipped.check(options)
+            count += skipped.width ? 1 : 0
             try options.checkFrameCount(count)
         }
 
@@ -300,9 +323,21 @@ impl IImageSetDecoder for SetDecoder
         var indexed: IndexedFrame
         while try .decoder.getFrame(ref indexed)
         {
+            let control = indexed.control
+            if not indexed.width
+            {
+                // A frame outside the canvas shows nothing, but its delay still runs.
+                if result.frames.count
+                {
+                    result.frames[result.frames.count - 1].durationSeconds += cast(f64, control.delay) / 100
+                }
+
+                continue
+            }
+
+            try indexed.check(options)
             try options.checkFrameCount(.frames.count + 1)
             .frames.add(indexed)
-            let control = indexed.control
             var disposal: ImageDisposal
             if control.disposal == 3
             {
@@ -510,7 +545,7 @@ impl Decoder
         for y in height
         {
             let source = indices + cast(u64, y) * cast(u64, width)
-            let row    = indexed.interlaced ? Decoder.interlacedLineIndex(height, y) : y
+            let row    = indexed.interlaced and not indexed.isClipped() ? Decoder.interlacedLineIndex(height, y) : y
             let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
             if hasAlpha
             {
@@ -565,7 +600,7 @@ impl Decoder
         for y in height
         {
             let source = indices + cast(u64, y) * cast(u64, width)
-            let row    = indexed.interlaced ? Decoder.interlacedLineIndex(height, y) : y
+            let row    = indexed.interlaced and not indexed.isClipped() ? Decoder.interlacedLineIndex(height, y) : y
             let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
             let start  = hasAlpha ? PackedPixel.writeSmallPaletteRow!{true}(source, target, width, tableData, ref combinedVectors) :
                          PackedPixel.writeSmallPaletteRow!{false}(source, target, width, tableData, ref combinedVectors)
@@ -606,7 +641,7 @@ impl Decoder
         for y in height
         {
             let source = indices + cast(u64, y) * cast(u64, width)
-            let row    = indexed.interlaced ? Decoder.interlacedLineIndex(height, y) : y
+            let row    = indexed.interlaced and not indexed.isClipped() ? Decoder.interlacedLineIndex(height, y) : y
             let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
             var x      = 0
             while width - x >= 16
@@ -803,7 +838,7 @@ impl Decoder
         for y in height
         {
             let source = indices + cast(u64, y) * cast(u64, width)
-            let row    = indexed.interlaced ? Decoder.interlacedLineIndex(height, y) : y
+            let row    = indexed.interlaced and not indexed.isClipped() ? Decoder.interlacedLineIndex(height, y) : y
             let target = cast([*] u32, pixels + cast(u64, (height - row - 1)) * cast(u64, stride))
             var x      = 0
             while width >= 64 and width - x >= 16
@@ -885,7 +920,7 @@ impl Decoder
         for y in height
         {
             let source = indices + cast(u64, y) * cast(u64, width)
-            let row    = indexed.interlaced ? Decoder.interlacedLineIndex(height, y) : y
+            let row    = indexed.interlaced and not indexed.isClipped() ? Decoder.interlacedLineIndex(height, y) : y
             let target = pixels + cast(u64, (height - row - 1)) * cast(u64, stride)
             var x      = 0
             while width - x >= 16

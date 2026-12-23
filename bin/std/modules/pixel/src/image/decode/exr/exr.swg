@@ -904,7 +904,8 @@ struct Part
     chunkCount:       u64
     tableChunkCount:  u64
     tableOffset:      u64
-    deep:             bool     // Pixels hold any number of samples.
+    foundOffsets:     Array!{u64}     // Positions of the chunks when the stored table is incomplete.
+    deep:             bool            // Pixels hold any number of samples.
     tiled:            bool
     tile:             TileDescription
 }
@@ -1160,6 +1161,100 @@ impl Part
     }
 
     #[Swag.Inline]
+    mtd const chunkOffset(buffer: [..] const u8, index: u64)->u64 =>
+        .foundOffsets.count ? .foundOffsets[index] : Math.readLittleEndian!{u64}(buffer.buffer + .tableOffset + index * 8)
+
+    // An interrupted writer leaves zeros in the table, whose offsets come from the chunks instead.
+    mtd prepareFoundOffsets(buffer: [..] const u8)->bool
+    {
+        for index in .tableChunkCount
+        {
+            if not .chunkOffset(buffer, index)
+            {
+                .foundOffsets.resize(.tableChunkCount)
+                for ref found in .foundOffsets
+                {
+                    deref found = Swag.U64.Max
+                }
+
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Records the chunk whose coordinates start at `offset`, and returns the position after it.
+    // Returns 0 when the chunk does not fit in the file.
+    mtd findChunk(buffer: [..] const u8, chunkOffset, offset: u64)->u64
+    {
+        let coordinates = .tiled ? 16_u64 : 4_u64
+        let headerSize  = coordinates + (.deep ? 24_u64 : 4_u64)
+        if offset > buffer.count or headerSize > buffer.count - offset
+        {
+            return 0
+        }
+
+        let header    = buffer.buffer + offset
+        let remaining = buffer.count - offset - headerSize
+        var packed: u64
+        if .deep
+        {
+            let counts  = Math.readLittleEndian!{u64}(header + coordinates)
+            let samples = Math.readLittleEndian!{u64}(header + coordinates + 8)
+            if counts > remaining or samples > remaining - counts
+            {
+                return 0
+            }
+
+            packed = counts + samples
+        }
+        else
+        {
+            packed = Math.readLittleEndian!{u32}(header + coordinates)
+            if packed > remaining
+            {
+                return 0
+            }
+        }
+
+        var slot = Swag.U64.Max
+        if .tiled
+        {
+            let tileX  = cast(u64, Math.readLittleEndian!{u32}(header))
+            let tileY  = cast(u64, Math.readLittleEndian!{u32}(header + 4))
+            let levelX = Math.readLittleEndian!{u32}(header + 8)
+            let levelY = Math.readLittleEndian!{u32}(header + 12)
+            for ref level in .levels
+            {
+                if level.x == levelX and
+                   level.y == levelY and
+                   tileX < level.tilesX and
+                   tileY < level.tilesY
+                {
+                    slot = level.firstChunk + tileY * level.tilesX + tileX
+                    break
+                }
+            }
+        }
+        else
+        {
+            let row = cast(s64, cast #bit(s32, Math.readLittleEndian!{u32}(header))) - .windows.data.yMin
+            if row >= 0
+            {
+                slot = cast(u64, row) / scanlinesPerChunk(.compression)
+            }
+        }
+
+        if slot < .foundOffsets.count
+        {
+            .foundOffsets[slot] = chunkOffset
+        }
+
+        return offset + headerSize + packed
+    }
+
+    #[Swag.Inline]
     func memberOffsets(group: ChannelGroup, width: s32)->[GroupMembers] u64
     {
         var result: #returntype
@@ -1194,7 +1289,7 @@ impl Part
     #[Swag.Inline]
     mtd const readScanlineChunk(buffer: [..] const u8, chunkIndex: u64, index: u32, multipart: bool, linesPerChunk: u64, seenRows: *Array!{bool}, maxDecodedBytes: u64)->ScanlineChunk fail
     {
-        var chunkOffset = Math.readLittleEndian!{u64}(buffer.buffer + .tableOffset + chunkIndex * 8)
+        var chunkOffset = .chunkOffset(buffer, chunkIndex)
         let headerSize  = multipart ? 12_u64 : 8_u64
         if chunkOffset > buffer.count or headerSize > buffer.count - chunkOffset
         {
@@ -1266,7 +1361,7 @@ impl Part
     #[Swag.Inline]
     mtd const readTileChunk(buffer: [..] const u8, level: Level, chunkIndex: u64, index: u32, multipart: bool, seenTiles: *Array!{bool}, maxDecodedBytes: u64)->ScanlineChunk fail
     {
-        var chunkOffset = Math.readLittleEndian!{u64}(buffer.buffer + .tableOffset + (level.firstChunk + chunkIndex) * 8)
+        var chunkOffset = .chunkOffset(buffer, level.firstChunk + chunkIndex)
         let headerSize  = multipart ? 24_u64 : 20_u64
         if chunkOffset < .tableOffset + .tableChunkCount * 8 or
            chunkOffset > buffer.count or
@@ -2001,6 +2096,35 @@ func readParts(buffer: [..] const u8, version: u32, options: DecodeOptions, part
     {
         offset = try part.readChunkTable(buffer.count, offset)
     }
+
+    var isIncomplete = false
+    for ref part in deref parts
+    {
+        isIncomplete = part.prepareFoundOffsets(buffer) or isIncomplete
+    }
+
+    // The chunks of every part follow the last table.
+    while isIncomplete and offset
+    {
+        let start = offset
+        var index = 0_u64
+        if version & MultipartFlag
+        {
+            if buffer.count - offset < 4
+            {
+                break
+            }
+
+            index  = Math.readLittleEndian!{u32}(buffer.buffer + offset)
+            offset += 4
+            if index >= parts.count
+            {
+                break
+            }
+        }
+
+        offset = (deref parts)[index].findChunk(buffer, start, offset)
+    }
 }
 
 impl IImageSetDecoder for Decoder
@@ -2059,7 +2183,15 @@ impl IImageDecoder for Decoder
         try options.checkFrameCount(1)
         var offset = 8_u64
         var part   = try Part.parse(buffer, ref offset, false, (version & TiledFlag) != 0, options)
-        discard try part.readChunkTable(buffer.count, offset)
+        offset = try part.readChunkTable(buffer.count, offset)
+        if part.prepareFoundOffsets(buffer)
+        {
+            while offset
+            {
+                offset = part.findChunk(buffer, offset, offset)
+            }
+        }
+
         return try part.decode(buffer, {}, false, options)
     }
 }

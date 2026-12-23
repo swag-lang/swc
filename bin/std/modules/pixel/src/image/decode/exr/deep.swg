@@ -111,7 +111,7 @@ impl Part
 {
     mtd const readDeepChunk(buffer: [..] const u8, level: Level, chunkIndex: u64, index: u32, multipart: bool, seen: *Array!{bool})->DeepChunk fail
     {
-        var offset     = Math.readLittleEndian!{u64}(buffer.buffer + .tableOffset + (level.firstChunk + chunkIndex) * 8)
+        var offset     = .chunkOffset(buffer, level.firstChunk + chunkIndex)
         let position   = .tiled ? 16_u64 : 4_u64
         let headerSize = position + 24 + (multipart ? 4 : 0)
         if offset > buffer.count or headerSize > buffer.count - offset

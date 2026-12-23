@@ -444,8 +444,8 @@ private func fracMul16(a, b: s32)->s32 => (16384 + a * b) >> 15
 
 private func bitexactLog2Tan(isin, icos: s32)->s32
 {
-    let lc = cast(s32, ilog(cast(u32, icos)))
-    let ls = cast(s32, ilog(cast(u32, isin)))
+    let lc = cast(s32, Math.bitWidth(cast(u32, icos)))
+    let ls = cast(s32, Math.bitWidth(cast(u32, isin)))
     let c  = icos << cast(u32, (15 - lc))
     let s  = isin << cast(u32, (15 - ls))
     return (ls - lc) * (1 << 11) + fracMul16(s, fracMul16(s, -2597) + 7932) - fracMul16(c, fracMul16(c, -2597) + 7932)

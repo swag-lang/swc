@@ -100,14 +100,14 @@ impl AccessorData
         switch .componentType
         {
         case ComponentFloat:
-            return cast #bit(f32, readU32(.bytes, offset))
+            return cast #bit(f32, readLittleEndian!{u32}(.bytes, offset))
 
         case ComponentUnsignedByte:
             let value = cast(f32, .bytes[offset])
             return .normalized ? value / 255 : value
 
         case ComponentUnsignedShort:
-            let value = cast(f32, readU16(.bytes, offset))
+            let value = cast(f32, readLittleEndian!{u16}(.bytes, offset))
             return .normalized ? value / 65535 : value
 
         case ComponentByte:
@@ -115,11 +115,11 @@ impl AccessorData
             return .normalized ? Math.max(value / 127, -1) : value
 
         case ComponentShort:
-            let value = cast(f32, cast #bit(s16, readU16(.bytes, offset)))
+            let value = cast(f32, cast #bit(s16, readLittleEndian!{u16}(.bytes, offset)))
             return .normalized ? Math.max(value / 32767, -1) : value
 
         default:
-            return cast(f32, readU32(.bytes, offset))
+            return cast(f32, readLittleEndian!{u32}(.bytes, offset))
         }
     }
 
@@ -267,7 +267,7 @@ impl AccessorData
         for index in written until components
         {
             let offset = index / .components * .stride + index % .components * componentSize(.componentType)
-            destination[index] = .componentType == ComponentUnsignedByte ? cast(u16, .bytes[offset]) : readU16(.bytes, offset)
+            destination[index] = .componentType == ComponentUnsignedByte ? cast(u16, .bytes[offset]) : readLittleEndian!{u16}(.bytes, offset)
         }
     }
 
@@ -331,8 +331,8 @@ impl AccessorData
         switch .componentType
         {
         case ComponentUnsignedByte:  return .bytes[offset]
-        case ComponentUnsignedShort: return readU16(.bytes, offset)
-        default: return readU32(.bytes, offset)
+        case ComponentUnsignedShort: return readLittleEndian!{u16}(.bytes, offset)
+        default: return readLittleEndian!{u32}(.bytes, offset)
         }
     }
 }

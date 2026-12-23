@@ -1023,3 +1023,52 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
     Swag.require((unwrap panel.grid).sheet!.pictures[1].chart.omittedKinds == Xlsx.ChartKindArea)
     Swag.require(Format.toString(Xlsx.texts().ui_ChartGroupsOmitted, Xlsx.texts().ui_ChartKindArea) == "Not drawn: area groups")
 }
+
+// The look of a label, a trendline or an extension never replaces the look of its series, and the parts that are
+// left out are kept to be named.
+#test
+{
+    let source = """
+        <c:chartSpace><c:chart><c:plotArea>
+          <c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>
+            <c:ser><c:idx val="0"/>
+              <c:spPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="195A82"/></a:gs><a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill></c:spPr>
+              <c:dLbls>
+                <c:dLbl><c:idx val="1"/><c:delete val="1"/></c:dLbl>
+                <c:spPr><a:pattFill prst="pct50"><a:fgClr><a:srgbClr val="000000"/></a:fgClr><a:bgClr><a:srgbClr val="FFFFFF"/></a:bgClr></a:pattFill><a:ln><a:noFill/></a:ln></c:spPr>
+                <c:txPr><a:p><a:pPr><a:defRPr><a:solidFill><a:srgbClr val="C02030"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr>
+                <c:showVal val="1"/>
+                <c:extLst><c:ext><c15:spPr><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></c15:spPr></c:ext></c:extLst>
+              </c:dLbls>
+              <c:trendline><c:spPr><a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr><c:trendlineType val="linear"/></c:trendline>
+              <c:errBars><c:spPr><a:noFill/></c:spPr></c:errBars>
+              <c:val><c:numLit><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>6</c:v></c:pt></c:numLit></c:val>
+            </c:ser>
+          </c:barChart>
+          <c:spPr><a:noFill/></c:spPr>
+        </c:plotArea></c:chart>
+        <c:spPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="100000"><a:srgbClr val="808080"/></a:gs></a:gsLst>
+          <a:path path="circle"><a:fillToRect l="50000" t="-80000" r="50000" b="180000"/></a:path></a:gradFill></c:spPr>
+        </c:chartSpace>
+        """
+    let theme  = Package.OfficeTheme.defaults()
+    let chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    let series = ref chart.series[0]
+    Swag.require(series.color == 0xFF195A82 and series.gradient.stops.count == 2 and series.labels)
+    Swag.require(series.hiddenLabels.count == 1 and series.hiddenLabels[0] == 1)
+    Swag.require(series.labelLook.ink == 0xFFC02030 and not series.labelLook.line)
+    let shade = Color.fromArgb(series.labelLook.fill)
+    Swag.require(shade.r > 120 and shade.r < 135 and shade.r == shade.g and shade.g == shade.b)
+    Swag.require(chart.omittedKinds == Xlsx.ChartPartTrendline | Xlsx.ChartPartErrorBars)
+    Swag.require(chart.backgroundGradient.stops.count == 2 and chart.backgroundGradient.round)
+    Swag.require(Math.abs(chart.backgroundGradient.center.y + 0.8) < 0.001 and chart.backgroundGradient.center.x == 0.5)
+}
+
+// The points of a line sit between the ticks or on them, as the value axis states.
+#test
+{
+    const Pattern = "<c:chartSpace><c:chart><c:plotArea><c:lineChart><c:ser><c:val><c:numLit><c:pt idx='0'><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser></c:lineChart><c:valAx><c:crossBetween val='%'/></c:valAx></c:plotArea></c:chart></c:chartSpace>"
+    let theme = Package.OfficeTheme.defaults()
+    Swag.require(Xlsx.WorksheetChart.parse(Format.toString(Pattern, "between"), [], 0, ref theme).shiftedCategories)
+    Swag.require(not Xlsx.WorksheetChart.parse(Format.toString(Pattern, "midCat"), [], 0, ref theme).shiftedCategories)
+}

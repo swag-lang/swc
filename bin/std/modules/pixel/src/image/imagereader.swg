@@ -84,6 +84,7 @@ public struct ImageSetInfo
         loopCount:           u32   = 1                  // Total animation plays; zero means unlimited.
         background:          Color = {a: 0}             // Color used when clearing an animation canvas; transparent by default.
         representativeIndex: u32                        // Image selected by a still-image view of the container.
+        isAnimationDropped:  bool                       // Whether damaged animation data was ignored, which leaves the still picture.
     }
 }
 

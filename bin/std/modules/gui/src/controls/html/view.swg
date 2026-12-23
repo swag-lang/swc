@@ -2077,22 +2077,7 @@ internal impl HtmlView
     }
 
     // Puts the selected text on the clipboard, and reports whether there was one.
-    public mtd copySelection()->bool
-    {
-        if not .hasSelection()
-        {
-            return false
-        }
-
-        let text = .selectedText()
-        if text.isEmpty()
-        {
-            return false
-        }
-
-        Clipboard.setString(text.toString())
-        return true
-    }
+    public mtd copySelection()->bool => Clipboard.copyText(.selectedText().toString())
 
     const CtxCopy      = "Html.CtxCopy"
     const CtxSelectAll = "Html.CtxSelectAll"

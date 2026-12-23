@@ -389,3 +389,22 @@ func expectedByteSwap16(value: u16)->u16
     Swag.require(Math.byteSwap(Math.byteSwap(-1234567_s32)) == -1234567_s32)
     Swag.require(Math.byteSwap(Math.byteSwap(-5_000_000_000_s64)) == -5_000_000_000_s64)
 }
+
+// The width counts the highest set bit, and zero needs none.
+#test
+{
+    #assert(Math.bitWidth(5_u32) == 3)
+    Swag.require(Math.bitWidth(0_u32) == 0)
+    Swag.require(Math.bitWidth(0_u64) == 0)
+    for position in 64_u64
+    {
+        let lowest  = 1_u64 << cast(u32, position)
+        let highest = lowest | (lowest - 1)
+        Swag.require(Math.bitWidth(lowest) == position + 1)
+        Swag.require(Math.bitWidth(highest) == position + 1)
+        if position < 32
+        {
+            Swag.require(Math.bitWidth(cast(u32, highest)) == position + 1)
+        }
+    }
+}

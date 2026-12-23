@@ -1127,6 +1127,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(img.pixels.buffer[5] == 60_u8)
 }
 
+// The end code of an LZW strip can be missing once every row is present, but not before.
 #test
 {
     var writer: TestTiffLzwWriter
@@ -1137,8 +1138,11 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     writer.write(65, 9)
     writer.finish()
 
-    let buf = buildTiff(true, 1, 1, 1, 1, 5, 1, 8, nnBytes(writer.bytes.toSlice()), null, false)
-    requireError(try decodeTiff(nnBytes(buf.toSlice())))
+    let complete = buildTiff(true, 1, 1, 1, 1, 5, 1, 8, nnBytes(writer.bytes.toSlice()), null, false)
+    let image    = expect decodeTiff(nnBytes(complete.toSlice()))
+    Swag.require(image.pixels[0] == 65)
+    let short = buildTiff(true, 2, 1, 1, 1, 5, 1, 8, nnBytes(writer.bytes.toSlice()), null, false)
+    requireError(try decodeTiff(nnBytes(short.toSlice())), Errors.InvalidFormatError)
 }
 
 #test
@@ -1362,7 +1366,10 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
         Swag.require(destination[index] == sample)
     }
 
-    requireError(try Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size - 1, ref dictionary))
+    // Without its last byte the stream only loses the end code, and without three it loses samples.
+    expect Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size - 1, ref dictionary)
+    Swag.require(Memory.compare(destination, expected.storage(), expected.count) == 0)
+    requireError(try Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size - 3, ref dictionary))
 }
 
 // Exercise independent literal streams across every TIFF LZW code-width edge.

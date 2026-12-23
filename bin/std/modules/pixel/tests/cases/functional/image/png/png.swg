@@ -1392,7 +1392,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     const grayBg:       [2] u8 = [0, 12]
     const trueColorBg:  [6] u8 = [0, 10, 0, 20, 0, 30]
     const indexedBg:    [1] u8 = [0]
-    const badGrayBg:    [1] u8 = [0]
+    const wideGrayBg:   [1] u8 = [0]
     const badColorBg:   [2] u8 = [0, 1]
     const invalidIndex: [1] u8 = [1]
 
@@ -1444,7 +1444,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     var wrongGraySize: ConcatBuffer
     addPngSignature(ref wrongGraySize)
     addPngHeader(ref wrongGraySize, 1, 1, 8, 0)
-    addPngChunk(ref wrongGraySize, "bKGD", badGrayBg)
+    addPngChunk(ref wrongGraySize, "bKGD", wideGrayBg)
     addPngImageData(ref wrongGraySize, grayRow)
     addPngChunk(ref wrongGraySize, "IEND", "")
     assertPngDecodeFails("bad-gray-bkgd-size.png", ref wrongGraySize)
@@ -2061,28 +2061,32 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     }
 }
 
-// Sub-16-bit grayscale and true-color tRNS keys must fit the source sample range.
+// Only the low bits of a tRNS key count when samples have fewer than 16 bits.
 #test
 {
     const GrayRaw: [2] u8 = [0, 10]
     const GrayKey: [2] u8 = [1, 10]
-    var badGray: ConcatBuffer
-    addPngSignature(ref badGray)
-    addPngHeader(ref badGray, 1, 1, 8, 0)
-    addPngChunk(ref badGray, "tRNS", GrayKey)
-    addPngImageData(ref badGray, GrayRaw)
-    addPngChunk(ref badGray, "IEND", "")
-    assertPngDecodeFails("bad-gray-key.png", ref badGray)
+    var wideGray: ConcatBuffer
+    addPngSignature(ref wideGray)
+    addPngHeader(ref wideGray, 1, 1, 8, 0)
+    addPngChunk(ref wideGray, "tRNS", GrayKey)
+    addPngImageData(ref wideGray, GrayRaw)
+    addPngChunk(ref wideGray, "IEND", "")
+    let maskedGray = expect Image.decode("wide-gray-key.png", nnBytes(wideGray.toSlice()))
+    let gray       = maskedGray.pixelColor(0, 0)
+    Swag.require(gray.r == 10 and gray.a == 0)
 
     const RgbRaw: [4] u8 = [0, 10, 0, 0]
     const RgbKey: [6] u8 = [1, 10, 0, 0, 0, 0]
-    var badRgb: ConcatBuffer
-    addPngSignature(ref badRgb)
-    addPngHeader(ref badRgb, 1, 1, 8, 2)
-    addPngChunk(ref badRgb, "tRNS", RgbKey)
-    addPngImageData(ref badRgb, RgbRaw)
-    addPngChunk(ref badRgb, "IEND", "")
-    assertPngDecodeFails("bad-rgb-key.png", ref badRgb)
+    var wideRgb: ConcatBuffer
+    addPngSignature(ref wideRgb)
+    addPngHeader(ref wideRgb, 1, 1, 8, 2)
+    addPngChunk(ref wideRgb, "tRNS", RgbKey)
+    addPngImageData(ref wideRgb, RgbRaw)
+    addPngChunk(ref wideRgb, "IEND", "")
+    let maskedRgb = expect Image.decode("wide-rgb-key.png", nnBytes(wideRgb.toSlice()))
+    let color     = maskedRgb.pixelColor(0, 0)
+    Swag.require(color.r == 10 and color.b == 0 and color.a == 0)
 
     const ValidRaw: [2] u8 = [0, 255]
     const ValidKey: [2] u8 = [0, 255]

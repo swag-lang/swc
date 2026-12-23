@@ -386,9 +386,10 @@ are also available.
   Frozen panes, the autofilter and its picker, bar, line, area, pie, scatter, stacked, 3D and
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
-  supported. Shapes keep their preset or custom outline, connectors and nested groups keep their
-  place, flips and rotation, and the sheet's details count the drawings that are not shown or name them
-  as simplified. Print preview and PDF output use one saved rectangular print area and repeat up to
+  supported. Shapes keep their preset or custom outline, dashes, line heads, picture and pattern
+  fills; pictures keep their crop, frame and opacity. Connectors and nested groups keep their place,
+  flips and rotation. The sheet's details count the drawings that are not shown and state when some are
+  simplified, and a chart names the trendlines and error bars it leaves out. Print preview and PDF output use one saved rectangular print area and repeat up to
   39 saved title rows. Supported paper sizes, orientations and four page margins apply to the print
   grid, which uses uniform cells. Disjoint areas use the whole visible sheet. Formulas
   are not calculated, and formula search is not reproduced.

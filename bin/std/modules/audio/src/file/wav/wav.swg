@@ -129,20 +129,6 @@ private struct Format
     extra:         Array!{u8}     // Format-specific bytes after the subformat, or after `cbSize` in a classic chunk.
 }
 
-private func readU16(bytes: [..] const u8, offset: u64)->u32
-{
-    let low  = bytes[offset]
-    let high = bytes[offset + 1]
-    return Math.make16(high, low)
-}
-
-private func readU32(bytes: [..] const u8, offset: u64)->u32
-{
-    let low  = cast(u16, readU16(bytes, offset))
-    let high = cast(u16, readU16(bytes, offset + 2))
-    return Math.make32(high, low)
-}
-
 // Reads the FourCC in its native byte representation and the RIFF size as little-endian.
 internal func decodeChunkHeader(bytes: [..] const u8)->ChunkHeader fail
 {
@@ -153,7 +139,7 @@ internal func decodeChunkHeader(bytes: [..] const u8)->ChunkHeader fail
 
     var result: #returntype
     Memory.copy(ref result.chunkID, bytes.buffer, 4)
-    result.chunkSize = readU32(bytes, 4)
+    result.chunkSize = Math.readLittleEndian!{u32}(bytes, 4)
     return result
 }
 
@@ -178,7 +164,7 @@ internal func decodeFactFrameCount(bytes: [..] const u8)->u32 fail
         fail InvalidFormatError{"truncated WAVE fact sample count"}
     }
 
-    return readU32(bytes, 0)
+    return Math.readLittleEndian!{u32}(bytes, 0)
 }
 
 private func encodingOf(tag, bitsPerSample: u32)->SoundFileEncoding fail
@@ -233,7 +219,7 @@ private func encodingOf(tag, bitsPerSample: u32)->SoundFileEncoding fail
 }
 
 // Returns the classic format tag an extensible subformat stands for.
-private func subformatTag(subformat: [..] const u8)->u32 fail
+private func subformatTag(subformat: [..] const u8)->u16 fail
 {
     if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatPcm)
     {
@@ -278,10 +264,10 @@ private func parseFormat(bytes: [..] const u8)->Format fail
     }
 
     var result: #returntype
-    let tag = readU16(bytes, 0)
-    result.channels   = readU16(bytes, 2)
-    result.sampleRate = readU32(bytes, 4)
-    result.blockAlign = readU16(bytes, 12)
+    let tag = Math.readLittleEndian!{u16}(bytes, 0)
+    result.channels   = Math.readLittleEndian!{u16}(bytes, 2)
+    result.sampleRate = Math.readLittleEndian!{u32}(bytes, 4)
+    result.blockAlign = Math.readLittleEndian!{u16}(bytes, 12)
     if not result.channels
     {
         fail InvalidFormatError{"WAV channel count must be greater than zero"}
@@ -296,13 +282,13 @@ private func parseFormat(bytes: [..] const u8)->Format fail
     // Players ignore that rate otherwise, and some writers state a wrong one.
     if size >= FormatBitsSize
     {
-        result.bitsPerSample = readU16(bytes, 14)
+        result.bitsPerSample = Math.readLittleEndian!{u16}(bytes, 14)
         result.hasBitsField  = true
     }
     else
     {
         let frameByteRate = cast(u64, result.channels) * cast(u64, result.sampleRate)
-        let inferredBits  = cast(u64, readU32(bytes, 8)) * 8 / frameByteRate
+        let inferredBits  = cast(u64, Math.readLittleEndian!{u32}(bytes, 8)) * 8 / frameByteRate
         if inferredBits > Swag.U32.Max
         {
             fail InvalidFormatError{"WAV inferred sample width exceeds the supported range"}
@@ -315,7 +301,7 @@ private func parseFormat(bytes: [..] const u8)->Format fail
     var extraEnd   = FormatExtraSize
     if size >= FormatExtraSize
     {
-        let extraSize = readU16(bytes, 16)
+        let extraSize = Math.readLittleEndian!{u16}(bytes, 16)
         if extraSize > size - FormatExtraSize
         {
             fail InvalidFormatError{"invalid wav"}
@@ -332,8 +318,8 @@ private func parseFormat(bytes: [..] const u8)->Format fail
             fail InvalidFormatError{"invalid wav"}
         }
 
-        result.validBits     = cast(u16, readU16(bytes, 18))
-        result.speakerMask   = readU32(bytes, 20)
+        result.validBits     = Math.readLittleEndian!{u16}(bytes, 18)
+        result.speakerMask   = Math.readLittleEndian!{u32}(bytes, 20)
         result.hasExtensible = true
         classicTag           = try subformatTag(bytes[24 until 40])
         extraStart           = FormatExtensibleSize
@@ -607,8 +593,8 @@ func readBroadcastMetadata(stream: *File.FileStream)->BroadcastMetadata fail
         originatorReference: readText(bytes[288 until 320]),
         originationDate: readText(bytes[320 until 330]),
         originationTime: readText(bytes[330 until 338]),
-        timeReference: Math.make64(readU32(bytes, 342), readU32(bytes, 338)),
-        version: cast(u16, readU16(bytes, 346))}
+        timeReference: Math.readLittleEndian!{u64}(bytes, 338),
+        version: Math.readLittleEndian!{u16}(bytes, 346)}
 }
 
 // Indexes the blocks of an ADPCM `data` chunk as a streamed packet sound.

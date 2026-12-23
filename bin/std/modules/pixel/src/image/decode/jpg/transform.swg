@@ -1,5 +1,5 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Sequential, progressive and lossless grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Supported: Sequential, progressive and lossless grayscale, YCbCr, RGB, and CMYK or YCCK images.
 //! Not supported: Arithmetic-coded lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns inverse DCT and sample reconstruction.
 //

@@ -274,6 +274,10 @@ private impl VectorLowering
                 op.isSigned = .plans[i - .first].isSigned
                 op.level    = sizeLog2(op.type) - .base
 
+            case .Pick:
+                op.level         = sizeLog2(op.type) - .base
+                op.isInterleaved = .isInterleaved
+
             case .Index:
 
                 // Each step adds the number of iterations, known later. Nothing shares this constant.
@@ -285,6 +289,7 @@ private impl VectorLowering
             }
 
             if op.shape != .Load and
+               op.shape != .Pick and
                op.shape != .Index and
                op.shape != .Accumulator and
                not .setLevel(ref op)

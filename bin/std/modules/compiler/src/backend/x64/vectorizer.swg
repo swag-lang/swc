@@ -19,6 +19,7 @@ enum VectorShape: u8
     Index           // The number of the iteration, that constant `b` makes grow
     Accumulator     // Partial results that `Accumulate` and `Keep` change; starts with `scalar`
     Load            // Reads `from` lanes at address `address`, extended to `type`
+    Pick            // Reads one of `imm` elements of type `from`, extended to `type` without a sign
     Store           // Writes `a` at address `address`, the low `from` of each lane; `b` is the mask of these bits
     Unary           // `code` on `a`
     Binary          // `code` on `a` and `b`
@@ -903,6 +904,9 @@ private impl Vectorizer
         case .Narrow:
             return Math.min(a, most)
 
+        case .Pick:
+            return zeroExtend(op.from, Swag.U64.Max)
+
         case .Blend:
             return Math.max(a, b)
 
@@ -1139,7 +1143,7 @@ private impl Vectorizer
                 return true
             }
 
-            return .setVector(inst.dst, .loadOp(inst.c, inst.type, at))
+            return .setVector(inst.dst, .wideLoadOp(inst.c, inst.type, at))
 
         default:
             break
@@ -1337,14 +1341,20 @@ private impl Vectorizer
         let isStore = op.shape == .Store
         let size    = 1_u32 << sizeLog2(op.from)
         let step    = .addressStep(index, at)
+        var added   = op
         if step != size * .fields
         {
-            if .fields == 1 and step > size and step <= size * MaxFields and not (step & (size - 1))
+            if .fields > 1 or step <= size or step > size * MaxFields or (step & (size - 1))
             {
-                .stride = cast(u32, step) >> sizeLog2(op.from)
+                return NoValue
             }
 
-            return NoValue
+            .stride = cast(u32, step) >> sizeLog2(op.from)
+            added   = pickOf(op, .stride)
+            if added.shape != .Pick
+            {
+                return NoValue
+            }
         }
 
         let address = .body().addresses[index]
@@ -1380,15 +1390,32 @@ private impl Vectorizer
             }
         }
 
-        let result = .addOp(op)
+        let result = .addOp(added)
         .accesses.add(Access{result, group, disp, isStore})
         .accesses.backPtr().at[.field] = at
         return result
     }
 
-    mtd loadOp(address: u32, type: IrType, at: u32)->u32
+    mtd loadOp(address: u32, type: IrType, at: u32)->u32 => .resize(.wideLoadOp(address, type, at), type)
+
+    // Does the same, but elements apart from each other can come in larger lanes.
+    mtd wideLoadOp(address: u32, type: IrType, at: u32)->u32
     {
         return .accessOp(VectorOp{shape: .Load, type: type, from: type}, address, at)
+    }
+
+    // Returns the operation that loads one of `stride` elements, or `op` when shuffles do not do it.
+    func pickOf(op: VectorOp, stride: u32)->VectorOp
+    {
+        // The elements of half a register come from 16 bytes.
+        let isPair = stride == 2
+        if op.shape != .Load or sizeLog2(op.from) > (isPair ? 1_u8 : 0)
+        {
+            return op
+        }
+
+        let type = isPair and op.from == .I8 ? IrType.I16 : .I32
+        return VectorOp{shape: .Pick, type: type, from: op.from, imm: stride}
     }
 
     mtd classifyStore(inst: *const Inst, at: u32)->bool
@@ -1701,7 +1728,7 @@ private impl Vectorizer
         let isSigned = inst.op == .ExtendS
         if inst.flags & .MemA
         {
-            let index = .loadOp(inst.c, from, at)
+            let index = .wideLoadOp(inst.c, from, at)
             if index == NoValue
             {
                 return false
@@ -1709,7 +1736,7 @@ private impl Vectorizer
 
             if .fields == 1
             {
-                return .setVector(inst.dst, .widen(index, inst.type, isSigned))
+                return .setVector(inst.dst, .extendLow(index, from, inst.type, isSigned))
             }
 
             .body().vectorOps[index].type     = inst.type
@@ -1871,6 +1898,14 @@ private impl Vectorizer
         {
         case .Constant:
             return .constantOp(type, op.imm)
+
+        case .Pick:
+
+            // Packing what was picked is cheap.
+            let next = integerOf(sizeLog2(op.type) - 1)
+            let half = VectorOp{shape: .Narrow, type: next, a: index}
+            let twin = .findTwin(half)
+            return .computeLow(twin != NoValue ? twin : .addOp(half), type, steps)
 
         case .Widen:
             if sizeLog2(.body().vectorOps[op.a].type) < sizeLog2(type)
@@ -3008,7 +3043,7 @@ private impl Vectorizer
                     return false
                 }
 
-            case .MulHigh, .Index, .Keep:
+            case .Pick, .MulHigh, .Index, .Keep:
                 return false
 
             default:
@@ -4088,16 +4123,31 @@ private impl Vectorizer
         let bound    = .valueOrConstant(elements)
         let index    = .body().addTemporary(.I64)
         .emit(Inst{op: .Const, type: .I64, dst: index, a: NoValue, b: NoValue, c: NoValue})
+
+        // An address cannot multiply its index by three.
+        var triple = NoValue
+        for access in .accesses where triple == NoValue and .groups[access.group].step / .fields == 3
+        {
+            triple = .body().addTemporary(.I64)
+            .emit(Inst{op: .Const, type: .I64, dst: triple, a: NoValue, b: NoValue, c: NoValue})
+        }
+
         .addPart(.Setup, NoValue, setup)
 
         let step = .body().arguments.count
         .body().arguments.add(index)
+        if triple != NoValue
+        {
+            .body().arguments.add(triple)
+        }
+
         for ref access in .accesses
         {
-            let group = ref .groups[access.group]
-            var place = group.start
-            place.index = index
-            place.scale = cast(u8, Math.trailingZeros(group.step / .fields))
+            let group    = ref .groups[access.group]
+            var place    = group.start
+            let isTriple = group.step / .fields == 3
+            place.index = isTriple ? triple : index
+            place.scale = isTriple ? 0_u8 : cast(u8, Math.trailingZeros(group.step / .fields))
             place.disp  += access.disp
             .body().vectorOps[access.op].address = .body().addAddress(place)
             if place.kind == .Value
@@ -4125,6 +4175,11 @@ private impl Vectorizer
 
         .beginBlock(.depth)
         .addPart(.Step, NoValue, step, copies)
+        if triple != NoValue
+        {
+            .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: triple, a: triple, b: NoValue, c: NoValue, imm: width * 3})
+        }
+
         .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: index, a: index, b: NoValue, c: NoValue, imm: width * .fields})
         discard .compare(.LtU, .I64, Known{value: index}, bound, ref isTrue)
         .branch(loop, cast(u32, .blocks.count) | IsNew)

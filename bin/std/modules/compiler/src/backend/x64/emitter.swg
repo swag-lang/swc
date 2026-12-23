@@ -909,6 +909,27 @@ private impl Emitter
         return Mem{fix: .Pool, disp: cast(s32, (.pool.count - 1) * 8)}
     }
 
+    // Returns the place of 32 bytes that go together.
+    mtd poolVector(parts: [4] u64)->Mem
+    {
+        var i = .pool.count
+        while i >= 8 and i + 64 > .pool.count
+        {
+            i -= 1
+            if i + 4 <= .pool.count and
+               .pool[i] == parts[0] and
+               .pool[i + 1] == parts[1] and
+               .pool[i + 2] == parts[2] and
+               .pool[i + 3] == parts[3]
+            {
+                return Mem{fix: .Pool, disp: cast(s32, i * 8)}
+            }
+        }
+
+        .pool.add(parts)
+        return Mem{fix: .Pool, disp: cast(s32, (.pool.count - 4) * 8)}
+    }
+
     // Moves an operand to a register, over the width of `type`.
     mtd loadOperand(dst: Reg, operand: Operand, type: IrType)
     {
@@ -3377,7 +3398,7 @@ private impl Emitter
         let asm = ref .asm
         let ops = .body.vectorOps.storage()
         var mem: Mem
-        if op.shape == .Load or op.shape == .Store
+        if op.shape == .Load or op.shape == .Pick or op.shape == .Store
         {
             mem = .addressOf(op.address)
         }
@@ -3422,6 +3443,9 @@ private impl Emitter
             case .Load:
                 .emitVectorLoad(op, dst, mem)
                 mem.disp += cast(s32, VectorBytes >> (sizeLog2(op.type) - sizeLog2(op.from)))
+
+            case .Pick:
+                .emitPick(op, c, op.registers(copies), mem)
 
             case .Store:
                 asm.vex(not .isHalfStep, .None, .Op0F, 0x11, a, NoReg, memOperand(mem))
@@ -3542,6 +3566,45 @@ private impl Emitter
             into.disp += cast(s32, (VectorBytes * (isWide ? 2_u32 : 1)) >> (sizeLog2(op.type) - sizeLog2(op.from)))
             c         += 2
         }
+    }
+
+    // Reads register `c` of `registers`. Each half takes its elements from 16 bytes.
+    mtd emitPick(op: *const VectorOp, c, registers: u32, mem: Mem)
+    {
+        let asm    = ref .asm
+        let dst    = op.regs[c]
+        let size   = 1_u32 << sizeLog2(op.from)
+        let stride = cast(u32, op.imm) * size
+        let count  = 16_u32 >> sizeLog2(op.type)     // Elements in half a register
+
+        // Find which halves the register holds. Packing joins the low halves of two registers.
+        let group     = op.isInterleaved ? 1_u32 << op.level : 1
+        let first     = (c & ~(group - 1)) * 2 + (c & (group - 1))
+        let last      = first + group == registers * 2 - 1
+        var low, high = mem
+        low.disp  += cast(s32, first * count * stride)
+        high.disp += cast(s32, (first + group) * count * stride)
+        if last
+        {
+            // End with the last element, since the memory can end there too.
+            high.disp -= cast(s32, 16 - size - (count - 1) * stride)
+        }
+
+        // Each lane takes the bytes of one element, then zeros, whose number has its high bit set.
+        var shuffle: [4] u64
+        for i in 32_u32
+        {
+            let lane   = (i & 15) >> sizeLog2(op.type)
+            let byte   = i & ((1_u32 << sizeLog2(op.type)) - 1)
+            let start  = last and i >= 16 ? 16 - size - (count - 1 - lane) * stride : lane * stride
+            let number = byte < size ? start + byte : 0x80
+            shuffle[i / 8] |= cast(u64, number) << ((i & 7) * 8)
+        }
+
+        asm.vex(false, .None, .Op0F, 0x10, dst, NoReg, memOperand(low))
+        asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high))
+        asm.byte(1)
+        asm.vex(true, .P66, .Op0F38, 0x00, dst, dst, memOperand(.poolVector(shuffle)))
     }
 
     // Extends one register to two, `c` and the next one.

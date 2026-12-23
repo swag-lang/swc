@@ -359,6 +359,15 @@ private impl IrTotalWriter
         for type, k in types
         {
             .values.add(b.op(.Load, type, .place(slots[k], type)))
+            if .dice.chance(25) and sizeOf(type) <= 2
+            {
+                // One field of a structure, or two.
+                let stride = 2 + .dice.below(sizeOf(type) == 1 ? 3 : 2)
+                let from   = b.op(.Add, .I64, b.op(.SlotAddress, .I64, slots[k]), b.op(.Mul, .I64, .counter, b.integer(.I64, stride * sizeOf(type))))
+                .values.add(b.op(.Load, type, from))
+                .values.add(b.op(.Load, type, from, imm: sizeOf(type)))
+            }
+
             if .dice.chance(30)
             {
                 let offset = b.op(.Mul, .I64, next, b.integer(.I64, sizeOf(type)))

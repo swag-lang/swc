@@ -271,3 +271,52 @@ private func buildShape(module: *IrModule, shape: Shape)
         }
     }
 }
+
+// One field of small structures works on vectors, from two to four fields.
+#test
+{
+    const Count = 70
+
+    for stride in [2_u64, 3, 4, 5]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
+        let index = b.value(.I64)
+        b.copy(index, b.integer(.I64, 0))
+        let loop = b.addBlock()
+        let done = b.addBlock()
+        b.jump(loop)
+        b.begin(loop)
+        let place = b.op(.Mul, .I64, index, b.integer(.I64, cast(s64, stride)))
+        let field = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, place)))
+        let value = b.op(.ShrU, .I32, b.op(.Mul, .I32, field, b.integer(.I32, 77)), b.integer(.I32, 3))
+        b.store(.I8, b.op(.Add, .I64, 1, index), b.op(.Truncate, .I8, value))
+        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, index, 2), loop, done)
+        b.begin(done)
+        b.ret(index)
+
+        var body: X64.Body
+        body.build(ref module, 0)
+        Swag.require((body.vectorLoops.count == 1) == (stride <= 4))
+
+        var values: [Count * 5] u8
+        for i in values.count
+        {
+            values[i] = cast(u8, (i * 91 + 7) & 255)
+        }
+
+        let program = expect JitProgram.compile(ref module)
+        for count in 1_u64 until Count + 1
+        {
+            var into: [Count + 1] u8
+            Swag.require(cast(Loop, program.address(0))(ref values, ref into, count) == count)
+            for i in count
+            {
+                Swag.require(into[i] == cast(u8, ((cast(u32, values[i * stride]) * 77) >> 3) & 255))
+            }
+
+            Swag.require(into[count] == 0)
+        }
+    }
+}

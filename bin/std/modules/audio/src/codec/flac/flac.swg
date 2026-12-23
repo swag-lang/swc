@@ -402,6 +402,14 @@ internal struct StreamInfo
     totalSamples:  u64
 }
 
+// Reads the stream information of a decoder configuration.
+internal func streamInfo(config: [..] const u8)->StreamInfo fail
+{
+    var codec: Codec
+    try codec.readStreamInfo(config)
+    return codec.info
+}
+
 // Everything one frame header says about the block that follows it.
 private struct FrameHeader
 {

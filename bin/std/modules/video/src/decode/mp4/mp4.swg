@@ -1,5 +1,5 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, ProRes, DNxHD, or VC-1 video, AAC-LC, HE-AAC, AC-3, E-AC-3, DTS, ALAC, FLAC, Opus, Vorbis, or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, ProRes, DNxHD, or VC-1 video, AAC-LC, HE-AAC, AC-3, E-AC-3, DTS, ALAC, FLAC, Opus, Vorbis, or MPEG Layer II or III audio, and `tx3g`, `wvtt`, `stpp` or `c608` timed text, closed captions of the pictures, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
 //! Not supported: Classic tracks with more than 1,048,576 samples, picture edits at another rate than the movie, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes/DNxHD/VC-1, and audio codecs other than AAC-LC, HE-AAC, AC-3, E-AC-3, DTS, ALAC, FLAC, Opus, Vorbis, or MPEG Layers II and III.
 //! Role: This file reads the pictures and the text of the tracks, whose boxes and sound std/audio reads, and owns track selection, timestamps, and top-level decoding.
 //
@@ -23,6 +23,13 @@ const Vc1CodecId   = fourCc('v'_u32, 'c'_u32, '-'_u32, '1'_u32)
 const Vc1ConfigId  = fourCc('d'_u32, 'v'_u32, 'c'_u32, '1'_u32)
 const VpConfigId   = fourCc('v'_u32, 'p'_u32, 'c'_u32, 'C'_u32)
 const Av1ConfigId  = fourCc('a'_u32, 'v'_u32, '1'_u32, 'C'_u32)
+
+// What a sample entry states about the light of its pictures.
+const MasteringDisplayId     = fourCc('m'_u32, 'd'_u32, 'c'_u32, 'v'_u32)
+const ContentLightId         = fourCc('c'_u32, 'l'_u32, 'l'_u32, 'i'_u32)
+const WebmMasteringDisplayId = fourCc('S'_u32, 'm'_u32, 'D'_u32, 'm'_u32)
+const WebmContentLightId     = fourCc('C'_u32, 'o'_u32, 'L'_u32, 'L'_u32)
+const LightBoxIds            = [MasteringDisplayId, ContentLightId, WebmMasteringDisplayId, WebmContentLightId]
 
 const JpegCodecIds: [3] u32 = [
     fourCc('j'_u32, 'p'_u32, 'e'_u32, 'g'_u32),
@@ -119,6 +126,8 @@ struct Track
     pixelAspectHeight: u32
     displayRotationQuarterTurns: u32
     colorDescription:  IsoBmffColorDescription
+    mastering:         MasteringDisplay
+    contentLight:      ContentLight
     isJpeg:            bool
     isAvc:             bool
     isHevc:            bool
@@ -765,6 +774,26 @@ impl Track
         {
             .colorDescription = try readColorDescription(source, child.end)
         }
+        else if Slice.contains(LightBoxIds, child.kind)
+        {
+            // The boxes of WebM writers start with a version and flags.
+            const MaximumSize = 28_u64
+            let size = child.end - child.data
+            if size > MaximumSize
+            {
+                return
+            }
+
+            var bytes: [MaximumSize] u8
+            try source.readExact(bytes[until size])
+            switch child.kind
+            {
+            case MasteringDisplayId:                    .mastering = readMasteringDisplay(bytes[until size])
+            case ContentLightId:                        .contentLight = readContentLight(bytes[until size])
+            case WebmMasteringDisplayId where size > 4: .mastering = readFixedMasteringDisplay(bytes[4 until size])
+            case WebmContentLightId where size > 4:     .contentLight = readContentLight(bytes[4 until size])
+            }
+        }
     }
 
     // Locates and keeps the decoder configuration record of a coded visual sample entry.
@@ -1043,6 +1072,7 @@ struct Decoder
         video:                 PictureStream
         soundTracks:           Array!{SoundFile}
         subtitleTracks:        Array!{Subtitle.Track}
+        pictureCaptions:       Array!{Subtitle.Track}     // Captions of the pictures, until the other text is read.
         pictureSubtitles:      Array!{Subtitle.PictureTrack}
         container:             ContainerInfo
         skipsText:             bool     // The reader exposes no subtitle track, so none is read.
@@ -1127,20 +1157,26 @@ impl IDecoder for Decoder
         }
 
         .info.isoBmffFileType = layout.fileType
-        var frames: Array!{FrameEntry}
-        var times:  Array!{s64}
+        var frames:     Array!{FrameEntry}
+        var times:      Array!{s64}
         var presentationEndTime = Swag.S64.Min
         var videoOrigin         = 0_s64
+        var structures: Array!{u8}     // Which field each sample of an H.265 track holds.
         if layout.hasVideo
         {
             .info.isoBmffColor = layout.track.colorDescription
-            frames = try layout.track.buildFrames(source.size())
+            .info.color        = try declaredColor(ref layout.track)
+            frames             = try layout.track.buildFrames(source.size())
             try layout.track.selectDescriptions(frames.toSlice())
             times = try layout.track.sampleTimes()
             presentationEndTime = try layout.track.samplePresentationEnd(times.toSlice())
             if layout.track.isAvc
             {
                 try layout.track.joinFields(source, ref frames, ref times)
+            }
+            else if layout.track.isHevc
+            {
+                structures = try layout.track.readFieldStructures(source, frames.toSlice())
             }
 
             .presentationTimescale = layout.track.timescale
@@ -1160,7 +1196,13 @@ impl IDecoder for Decoder
                     order.insertAt(position, cast(u32, index))
                 }
 
-                for sample in order
+                let pairs = Hevc.pairFields(order.toSlice(), structures.toSlice())
+                for pair in pairs
+                {
+                    .presentationTimes.add(times[order[pair.rank]])
+                }
+
+                for sample in order where pairs.isEmpty()
                 {
                     .presentationTimes.add(times[sample])
                 }
@@ -1317,6 +1359,12 @@ impl IDecoder for Decoder
 
                 .isCoded = true
                 try openPictures(ref .video, ref layout.track, samples.toSlice())
+                if not structures.isEmpty()
+                {
+                    .video.hevc.setStructures(structures.toSlice())
+                    .info.frameRate = try Hevc.frameRateOfFields(.info.frameRate)
+                }
+
                 .info.width  = .video.width()
                 .info.height = .video.height()
                 if layout.track.isMpeg2
@@ -1326,6 +1374,12 @@ impl IDecoder for Decoder
                 else if layout.track.isDnxhd
                 {
                     .info.codecName = .video.dnxhd.codecName()
+                }
+
+                if not .skipsText
+                {
+                    // A damaged sample is reported when its picture is decoded.
+                    catch .readPictureCaptions(source, ref layout.track, samples.toSlice()) {}
                 }
 
                 if layout.track.isAvc
@@ -1454,6 +1508,19 @@ impl IPlanarDecoder for Decoder
         }
 
         try .video.decodeNextPlanes(source, target)
+    }
+}
+
+impl IDeepDecoder for Decoder
+{
+    mtd impl decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail
+    {
+        if not .isCoded
+        {
+            fail UnsupportedFormatError{"MP4 track does not decode to planar pictures"}
+        }
+
+        try .video.decodeNextDeep(source, target)
     }
 }
 

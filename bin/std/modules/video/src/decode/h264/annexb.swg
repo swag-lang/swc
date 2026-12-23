@@ -627,6 +627,11 @@ impl IPlanarDecoder for AnnexBReader
     mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .stream.IPictureDecoder.decodeNextPlanes(source, target)
 }
 
+impl IDeepDecoder for AnnexBReader
+{
+    mtd impl decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail => try .stream.IPictureDecoder.decodeNextDeep(source, target)
+}
+
 impl ISubtitleDecoder for AnnexBReader
 {
     mtd const impl subtitleTrackCount()->u32 => cast(u32, .captions.count)

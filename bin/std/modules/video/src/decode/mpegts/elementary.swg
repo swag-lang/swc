@@ -34,6 +34,7 @@ private struct TrackMove
 struct ElementaryLayout
 {
     pid:         u32
+    extension:   u8     // See `PayloadReader.extension`.
     framing:     Framing
     storedSize:  u64
     count:       u64     // Elementary stream bytes delivered so far.
@@ -129,7 +130,7 @@ impl IByteLayout for ElementaryLayout
         var packets = PacketReader{framing: .framing, storedSize: .storedSize, position: first.packet}
         packets.chunkBytes = Math.clamp(limit - Math.min(first.packet, limit), MinChunkBytes, MaxChunkBytes)
 
-        var payload: PayloadReader
+        var payload = PayloadReader{extension: .extension}
         payload.resume(first.remaining)
 
         var pid  = .pid
@@ -154,7 +155,7 @@ impl IByteLayout for ElementaryLayout
             while move < .moves.count and .moves[move].packet <= packet.position
             {
                 pid     = .moves[move].pid
-                payload = {}
+                payload = {extension: .extension}
                 move    += 1
             }
 

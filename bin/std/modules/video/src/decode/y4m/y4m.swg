@@ -706,6 +706,7 @@ impl IPlanarDecoder for Decoder
         target.resize(.header.info.width, .header.info.height, chromaShift: mode == .Yuv444 ? 0 : 1, fullHeightChroma: mode == .Yuv422)
         target.matrix      = .Bt601
         target.studioRange = .header.colorRange == .Limited
+        target.color       = {range: target.studioRange ? .Limited : .Full}
         try source.readExact(target.luma.toSlice())
         if mode == .Mono
         {

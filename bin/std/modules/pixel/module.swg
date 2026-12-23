@@ -53,8 +53,8 @@ layout, shared with Prism: each lives under `src/device/<api>/`, and the raw nat
 API sit in an `api/` folder under its backend, so only that folder knows the native names.
 
 Call [[Pixel.Ogl.glInitExtensions]] only after making a rendering context current.
-OpenGL 1.1 entry points come from the platform library; later core and extension
-entry points are resolved from that current context. Raw `gl*` names, `GL_*`
+OpenGL 1.1 entry points come from the platform library, which Linux loads with the first
+context; later core and extension entry points are resolved from that current context. Raw `gl*` names, `GL_*`
 constants, scalar widths, and pointer shapes follow the pinned Khronos registry.
 
 On Windows, `Pixel.Ogl.Platform.Win32.createContext` owns a WGL context and its acquired
@@ -62,7 +62,8 @@ window device context, and borrows a [[Core.Env.Window]] that must outlive it. O
 Linux, `Pixel.Ogl.Platform.Xcb.createContext` provides an owned EGL OpenGL 3.3
 compatibility context for an X11 window with an initial surface that borrows a
 [[Core.Env.Window]]; destroy that surface before its window. The Linux adapter needs
-libGL.so.1, libEGL.so.1 and EGL_EXT_platform_xcb. Linux renderers can use `Context.takeSurface` and
+libGL.so.1, libEGL.so.1 and EGL_EXT_platform_xcb; without those libraries a program still
+starts, and creating a context fails. Linux renderers can use `Context.takeSurface` and
 `Context.createSurface` to own several window surfaces independently while sharing one context.
 Each surface must be destroyed before its window and before the context. A drawable borrowed
 on the UI thread can be passed to `createContextForDrawable` on the rendering thread.

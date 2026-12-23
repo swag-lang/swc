@@ -523,6 +523,12 @@ impl Body
 
         if .isAggregate(target.type)
         {
+            if holdsIdentity(ref .program.types, target.type)
+            {
+                storeWithIdentity(me, target, value)
+                return
+            }
+
             let source = .placeOf(value)
             .builder.copyMemory(target.first, target.bits, source.first, source.bits, .sizeOf(target.type))
             return

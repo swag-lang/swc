@@ -773,7 +773,7 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
                  result.bits == target.bits
     if not isSame
     {
-        body.store(target, result)
+        body.store(keepIdentity(body, target), result)
     }
 }
 

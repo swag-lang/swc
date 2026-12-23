@@ -179,7 +179,7 @@
         """func g!{T}(a: T)->s32 { discard a; return 1; }
            func g(a: rune)->s32 { discard a; return 2; }
            #main { Swag.print(g('a')) }"""
-    expectOutput(source, "2")
+    expectOutput(source, "1")
 }
 
 #test

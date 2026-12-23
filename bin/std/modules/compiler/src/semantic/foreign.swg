@@ -126,7 +126,12 @@ private func visit(program: *const Program, type: TypeId, offset: u64, result: *
         let layout = types.structOf(type)
         if layout.isDynamic
         {
-            result.parts[(offset + layout.identity) / 8] = .I64
+            var places: Array!{u64}
+            addIdentities(types, type, offset, ref places)
+            for place in places
+            {
+                result.parts[place / 8] = .I64
+            }
         }
 
         for i in layout.fieldCount

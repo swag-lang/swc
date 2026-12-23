@@ -93,6 +93,7 @@ struct Program
     withheld:        HashTable!{u64, DiagnosticId}      // Errors not reported since then, by the place of each
     errors:          u32                                // Number of errors reported by the analysis
     equalities:      HashTable!{u32, u32}               // Function that compares two values of each type that needs one
+    identities:      HashTable!{TypeId, u64}            // Records of each struct whose values tell the whole they are in
     views:           HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
     interfaces:      InterfaceTable                     // Implementations of the interfaces
     infos:           TypeInfoTable                      // Descriptions of the types that the program can look at
@@ -177,6 +178,7 @@ impl Program
         .lookup.clear()
         .relocated.clear()
         .equalities.clear()
+        .identities.clear()
         .views.clear()
         .infos.clear()
         .interfaces.clear()

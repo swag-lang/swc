@@ -619,7 +619,8 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
             let isBothStructs = pointed.kind == .Struct and program.types.kindOf(result.element) == .Struct
             if isBothStructs
             {
-                return refuse(.SemaErrCastUnrelatedStructs)
+                var offset = 0_u64
+                return refuse(findBase(program, result.element, source.element, ref offset) ? .SemaErrDowncastDynamic : .SemaErrCastUnrelatedStructs)
             }
         }
 
@@ -972,6 +973,11 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
         source = Format.toString("const %", source)
     }
 
+    if problem == .SemaErrDowncastDynamic
+    {
+        source = program.typeName(program.types.get(value.type).element)
+    }
+
     let name   = program.names.get(context.name)
     let callee = program.names.get(context.callee)
     if problem == .SemaErrBitCastSize
@@ -1144,7 +1150,7 @@ private func convertConstantInteger(body: *Body, value: Operand, target: TypeId,
 }
 
 // Returns whether the values of a kind are addresses, which any 64 bits can stand for.
-private func isAddressKind(kind: TypeKind)->bool => kind == .Pointer or kind == .BlockPointer
+func isAddressKind(kind: TypeKind)->bool => kind == .Pointer or kind == .BlockPointer
 
 private func isMember(program: *Program, type: TypeId, bits: u64)->bool
 {

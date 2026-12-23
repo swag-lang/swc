@@ -1051,9 +1051,9 @@ func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
         }
 
         // A generic function takes a literal with the type it has when nothing asks for another. The types
-        // of floating point numbers are not told apart.
+        // of floating point numbers are not told apart. For a character, it wins over a plain `rune` too.
         let given = body.kindOf(argument.value.type)
-        if TypeTable.isLiteral(given) and given != .FloatLiteral and leftParam.type != rightParam.type
+        if TypeTable.isLiteral(given) and given != .FloatLiteral and (given == .CharacterLiteral or leftParam.type != rightParam.type)
         {
             let usual   = settle(body, argument.value, argument.node).type
             let isLeft  = program.function(left).bindings != 0 and leftParam.type == usual

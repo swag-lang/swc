@@ -97,6 +97,7 @@ private impl AggregateWriter
                 release(body, value)
             }
 
+            stampWhole(body, .place)
             return own(body, .place)
         }
 
@@ -116,6 +117,11 @@ private impl AggregateWriter
             }
 
             body.storeData(offset + .offsets[i], .values[i])
+        }
+
+        if record.kind == .Struct or record.kind == .Record
+        {
+            writeIdentities(body.program, offset, .type)
         }
 
         return Operand.data(.type, offset)

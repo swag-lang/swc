@@ -550,7 +550,7 @@ private func resetSource(body: *Body, source: Operand, node: NodeId)->bool
         return false
     }
 
-    initialize(body, source)
+    initialize(body, keepIdentity(body, source))
     return true
 }
 
@@ -933,6 +933,11 @@ func leaveWith(body: *Body, place, value: Operand, index: u32)->u64
 //
 // The new value is complete before the old one ends, which can hold what it comes from.
 func replace(body: *Body, target, value: Operand, node: NodeId, isDropped: bool)->bool
+{
+    return replaceKept(body, keepIdentity(body, target), value, node, isDropped)
+}
+
+private func replaceKept(body: *Body, target, value: Operand, node: NodeId, isDropped: bool)->bool
 {
     let builder = ref body.builder
     let flags   = lifetimeOf(body.program, target.type)

@@ -1272,7 +1272,7 @@ private func lookAtCode(body: *Body, node: NodeId)->Operand
 // Returns the value a contextual argument has by itself, or `Nothing`.
 //
 // It is only looked at: the parameter gives its elements their type later.
-private func lookAt(body: *Body, node: NodeId)->Operand
+func lookAt(body: *Body, node: NodeId)->Operand
 {
     // Only a literal can tell what is wrong in it: a name can also depend on the parameter.
     let kind   = body.tree().kindOf(node)

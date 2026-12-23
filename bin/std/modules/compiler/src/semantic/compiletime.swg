@@ -27,7 +27,23 @@ private struct Image
     size:     u64             // Bytes of its data, with the result
     dataSize: u64             // Bytes of the module data that belong to the program
     isPlain:  bool            // The result holds no address of a function
-    stopped:  Array!{u32}     // Functions only the data refers to, which need one that is being written
+    stopped:  Array!{bool}     // Tells the functions only the data refers to, which need one that is being written
+}
+
+private impl Image
+{
+    // Notes that a function cannot run yet.
+    mtd stop(place: u64)
+    {
+        while .stopped.count <= place
+        {
+            .stopped.add(false)
+        }
+
+        .stopped[place] = true
+    }
+
+    mtd const isStopped(place: u32)->bool => place < .stopped.count and .stopped[place]
 }
 
 // Reads the result of an evaluation from the memory of the interpreter.
@@ -332,7 +348,7 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
             if i >= needed and inst.op == .GlobalAddress and usesTableInProgress(program, inst.imm)
             {
                 disable(ref image.module.functions[i])
-                image.stopped.add(cast(u32, i))
+                image.stop(i)
                 break
             }
 
@@ -349,7 +365,7 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
                 if i >= needed and not isIncludable(program, inst.a)
                 {
                     disable(ref image.module.functions[i])
-                    image.stopped.add(cast(u32, i))
+                    image.stop(i)
                     break
                 }
 
@@ -439,27 +455,33 @@ private func usesTableInProgress(program: *Program, offset: u64)->bool
 // Stops the functions that call one that is stopped, unless the evaluation itself needs them.
 private func stopCallers(image: *Image)
 {
-    var i = 0_u64
-    while i < image.stopped.count
+    if image.stopped.isEmpty()
     {
-        let target = image.stopped[i]
-        for ref function, place in image.module.functions where place != 0 and not image.stopped.contains(cast(u32, place))
+        return
+    }
+
+    // A function comes after the first one that calls it, so most of them are found in one round.
+    var isChanged = true
+    while isChanged
+    {
+        isChanged = false
+        for i in reversed(image.module.functions.count) where i != 0 and not image.isStopped(cast(u32, i))
         {
-            for ref inst in function.code where inst.op == .Call and inst.a == target
+            let function = ref image.module.functions[i]
+            for ref inst in function.code where inst.op == .Call and image.isStopped(inst.a)
             {
                 disable(function)
-                image.stopped.add(cast(u32, place))
+                image.stop(i)
+                isChanged = true
                 break
             }
         }
-
-        i += 1
     }
 
     // Their address is not known yet either.
     for ref function in image.module.functions
     {
-        for ref inst in function.code where inst.op == .FuncAddress and image.stopped.contains(inst.a)
+        for ref inst in function.code where inst.op == .FuncAddress and image.isStopped(inst.a)
         {
             deref inst = {op: .Const, type: inst.type, dst: inst.dst, a: NoValue, b: NoValue, position: inst.position}
         }
@@ -592,7 +614,7 @@ private func takeModuleData(program: *Program, image: *Image)
         {
             // One that is being written cannot be called yet: its address is not a function.
             let place = image.places.tryFind(cast(u32, copy.target))
-            if place == null or image.stopped.contains(place.value)
+            if place == null or image.isStopped(place.value)
             {
                 continue
             }

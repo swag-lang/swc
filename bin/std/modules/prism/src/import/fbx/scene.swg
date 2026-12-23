@@ -292,8 +292,8 @@ impl SceneBuilder
             case .Geometry:
                 switch graph.classOf(link.object)
                 {
-                case "Mesh", "Line": try .placeMesh(index, link.object, slots, geometric)
-                case "NurbsCurve":   .scene.skippedPrimitives += 1
+                case "Mesh", "NurbsSurface", "Line": try .placeMesh(index, link.object, slots, geometric)
+                case "NurbsCurve": .scene.skippedPrimitives += 1
                 default: break
                 }
 
@@ -810,7 +810,9 @@ private impl MeshShape
         }
 
         .parts = try .source.build(cast(u32, .materials.count), ref .slots, budget)
-        if .parts.isEmpty()
+
+        // Skins and shapes move the control points of a surface, not those of its polygons.
+        if .parts.isEmpty() or graph.classOf(object) == "NurbsSurface"
         {
             return
         }

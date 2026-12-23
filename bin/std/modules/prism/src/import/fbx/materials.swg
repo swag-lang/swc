@@ -438,9 +438,6 @@ impl MaterialLibrary
     // factor it feeds, not the weight beside it.
     private func setPhysical(entry: *const MaterialEntry, reader: PropertyReader, names: *const ShaderNames, material: *Material, textured: bool)
     {
-        // Share of the light a dielectric reflects at normal incidence, which the scene scales by a color.
-        const DielectricReflectance = 0.04_f32
-
         func isMapped(entry: *const MaterialEntry, slot: TextureSlot, textured: bool)->bool => textured and entry.textured.texture(slot).isPresent()
         let white: Vector3 = {1, 1, 1}
         let base = (isMapped(entry, .BaseColor, textured) ? white : reader.color(names.baseColor, white)) * reader.amount(names.baseWeight, 1)

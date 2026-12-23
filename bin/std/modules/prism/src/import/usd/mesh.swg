@@ -496,11 +496,127 @@ private struct FaceGroup
     faces: Array!{u32}
 }
 
+// Builds the faces that a tetrahedral mesh shows: the ones it lists, else those that only one
+// tetrahedron has, turned away from the point it has across.
+private func readSurfaceFaces(prim: *const Prim, path: string, code: f64)->Topology fail
+{
+    // The corners of the face across each corner of a tetrahedron.
+    const Across: [4, 3] u8 = [[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]]
+
+    // Returns the point indices of the attribute `name`, `width` in each element.
+    func indicesOf(prim: *const Prim, name: string, width: u64, pointCount: u64, path: string, code: f64)->Array!{u32} fail
+    {
+        var result: #returntype
+        let value = prim.property(name)?.valueAt(code)
+        if value == null or elementLayout(value.type).count != width
+        {
+            return result
+        }
+
+        for index in value.count() * width
+        {
+            let number = value.number(index)
+            if number < 0 or number >= cast(f64, pointCount)
+            {
+                fail invalidError("USD mesh % has a vertex index % at corner % beyond its % points", path, number, index, pointCount)
+            }
+
+            result.add(cast(u32, number))
+        }
+
+        return result
+    }
+
+    var result: #returntype
+    result.points       = try pointsOf(prim, path, code)
+    result.isLeftHanded = prim.tokenAt("orientation", code, "rightHanded") == "leftHanded"
+    if result.points.isEmpty()
+    {
+        return result
+    }
+
+    result.corners = try indicesOf(prim, "surfaceFaceVertexIndices", 3, result.points.count, path, code)
+    if result.corners.isEmpty()
+    {
+        let tets = try indicesOf(prim, "tetVertexIndices", 4, result.points.count, path, code)
+
+        // Two tetrahedra side by side have the three points of a face in common, in any order: list the
+        // faces with their points sorted, to find those alone.
+        struct SolidFace
+        {
+            points: [3] u32
+            side:   u32     // Corner across the face, among those of every tetrahedron.
+        }
+
+        func compare(a, b: SolidFace)->s32
+        {
+            for axis in 3 where a.points[axis] != b.points[axis]
+            {
+                return a.points[axis] < b.points[axis] ? -1 : 1
+            }
+
+            return 0
+        }
+
+        var faces: Array!{SolidFace}
+        faces.reserve(tets.count)
+        for index in tets.count
+        {
+            let tet  = tets[index / 4 * 4 until index / 4 * 4 + 4]
+            let a    = tet[Across[index % 4, 0]]
+            let b    = tet[Across[index % 4, 1]]
+            let c    = tet[Across[index % 4, 2]]
+            let low  = Math.min(a, Math.min(b, c))
+            let high = Math.max(a, Math.max(b, c))
+            faces.add({[low, a ^ b ^ c ^ low ^ high, high], cast(u32, index)})
+        }
+
+        faces.sort(func(a, b: SolidFace)->s32 => compare(a, b))
+        var shown: Array!{u32}
+        for ref face, index in faces
+        {
+            if (index == 0 or compare(faces[index - 1], deref face) != 0) and
+               (index + 1 == faces.count or compare(faces[index + 1], deref face) != 0)
+            {
+                shown.add(face.side)
+            }
+        }
+
+        // Keep the order of the file.
+        Slice.sort(shown.toSlice())
+        for side in shown
+        {
+            let first  = side / 4 * 4
+            let a      = tets[first + Across[side % 4, 0]]
+            let b      = tets[first + Across[side % 4, 1]]
+            let c      = tets[first + Across[side % 4, 2]]
+            let origin = result.points[a]
+            let normal = (result.points[b] - origin).cross(result.points[c] - origin)
+            let isOut  = normal.dot(origin - result.points[tets[side]]) >= 0
+            let isKept = isOut != result.isLeftHanded
+            result.corners.add([a, isKept ? b : c, isKept ? c : b])
+        }
+    }
+
+    for corner in result.corners.count / 3 + 1
+    {
+        result.faceStarts.add(cast(u32, corner * 3))
+    }
+
+    result.isHole.resize(result.corners.count / 3)
+    return result
+}
+
 private func readTopology(prim: *const Prim, path: string, code: f64)->Topology fail
 {
     var result: #returntype
     result.points       = try pointsOf(prim, path, code)
     result.isLeftHanded = prim.tokenAt("orientation", code, "rightHanded") == "leftHanded"
+    if result.points.isEmpty()
+    {
+        return result
+    }
+
     let countValue = prim.property("faceVertexCounts")?.valueAt(code)
     let indexValue = prim.property("faceVertexIndices")?.valueAt(code)
     if countValue == null or indexValue == null
@@ -559,12 +675,21 @@ private func readTopology(prim: *const Prim, path: string, code: f64)->Topology 
     return result
 }
 
+// Reports whether `prim` has `points` of a type its schema does not allow, which draw nothing.
+private func hasMistypedPoints(prim: *const Prim, code: f64)->bool
+{
+    let value = prim.property("points")?.valueAt(code)
+    return value != null and value.isValid() and not isPointArray(value)
+}
+
+private func isPointArray(value: *const Value)->bool => value.isArray and elementLayout(value.type).count == 3
+
 // Returns the `points` of a point-based prim, empty when it has none.
 func pointsOf(prim: *const Prim, path: string, code: f64)->Array!{Vector3} fail
 {
     var result: #returntype
     let value = prim.property("points")?.valueAt(code)
-    if value == null or elementLayout(value.type).count != 3
+    if value == null or not isPointArray(value)
     {
         return result
     }
@@ -595,10 +720,17 @@ impl SceneReader
         let element = ref builder.stage.prims[prim]
         var drawing: MeshDrawing
         let path    = builder.stage.pathOf(prim)
-        drawing.control = try readTopology(element, path, builder.timeStart)
+        let isSolid = element.typeName == "TetMesh"
+        drawing.control = isSolid ? try readSurfaceFaces(element, path, builder.timeStart) :
+                          try readTopology(element, path, builder.timeStart)
         let control = ref drawing.control
         if control.corners.isEmpty()
         {
+            if hasMistypedPoints(element, builder.timeStart)
+            {
+                builder.ignore("UsdGeomPointBased.points that are not an array of 3D vectors")
+            }
+
             return result
         }
 
@@ -611,7 +743,7 @@ impl SceneReader
             frames = try readFrames(builder, prim, control.points.toSlice())
         }
 
-        let scheme     = element.tokenAt("subdivisionScheme", builder.timeStart, "catmullClark")
+        let scheme     = isSolid ? "none" : element.tokenAt("subdivisionScheme", builder.timeStart, "catmullClark")
         let levelCount = .levelCount(control, scheme, shapes.count + frames.codes.count)
         if levelCount
         {

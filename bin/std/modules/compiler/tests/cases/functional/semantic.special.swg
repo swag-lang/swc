@@ -1080,9 +1080,8 @@
                Swag.print(b.x, "\\n")
            }"""
     let expected =
-        """8:13 sema_err_function_where_failed: cannot use function 'opBinary' because its 'where' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint
-           8:13 sema_note_generic_instantiated_with: generic arguments: op = 1
-           3:53 sema_note_generic_where_declared_here: the constraint 'where op == .Add' is declared here"""
+        """8:15 sema_err_binary_operand_type: binary operator '-' cannot be applied to types 'V' and 'V'
+           8:13 sema_note_operand_has_type: operand has type 'V'"""
     expectMessages(source, expected)
 }
 
@@ -1159,7 +1158,7 @@
                discard a
            }"""
     let expected =
-        """3:18 sema_err_unknown_symbol: unknown name 'zz'"""
+        """3:18 sema_err_literal_suffix_needs_type: literal suffix 'zz' needs a target type; [help] declare the type that handles this suffix"""
     expectMessages(source, expected)
 }
 

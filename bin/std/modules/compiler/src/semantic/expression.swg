@@ -48,7 +48,8 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     case .ParenExpr, .CompilerExpression:
         if tree.node(node).modifiers != 0
         {
-            return body.unsupported(node, "this modifier")
+            let word = wordOfModifier(tree.node(node).modifiers)
+            return body.reject(.SemaErrModifierUnsupported, node, {"what", word}, {"tok", "("})
         }
 
         return evaluate(body, tree.slot(node, 0), expected)
@@ -121,6 +122,9 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 
     case .CompilerRunExpr, .CompilerRunBlock:
         return evaluateRun(body, node, expected)
+
+    case .CompilerCodeBlock, .CompilerCodeExpr:
+        return body.reject(.SemaErrCodeTypeRestricted, node, {"type", "#code"})
 
     case .CompilerCall:
         return evaluateStringOf(body, node)
@@ -265,11 +269,34 @@ private func evaluateString(body: *Body, node: NodeId)->Operand
     return program.stringOperand(value.toString())
 }
 
+// Returns whether something is declared under a name that code here can use.
+private func isKnownName(body: *Body, name: NameId)->bool
+{
+    return body.findLocal(name) != 0 or findEverywhere(body, name).symbol != 0
+}
+
 // Evaluates a literal with a suffix, preceded by a minus sign when `isNegative` is set.
 func evaluateSuffix(body: *Body, node: NodeId, isNegative: bool)->Operand
 {
-    let type  = resolveType(body, body.tree().child(node, Slot.SuffixLiteral.Suffix))
-    var value = evaluate(body, body.tree().child(node, Slot.SuffixLiteral.Literal), type)
+    let suffix = body.tree().child(node, Slot.SuffixLiteral.Suffix)
+    let named  = body.tree().kindOf(suffix) == .NamedType ? body.tree().slot(suffix, 0) : suffix
+    if body.tree().kindOf(named) == .Identifier and not isKnownName(body, body.nameOf(named))
+    {
+        return body.reject(.SemaErrLiteralSuffixNeedsType, suffix, {"value", body.program.names.get(body.nameOf(named))})
+    }
+
+    let literal = body.tree().child(node, Slot.SuffixLiteral.Literal)
+    let type    = resolveType(body, suffix)
+    var bits    = 0_u64
+    let text    = body.program.tokenText(body.unit, body.tree().node(literal).token)
+    if body.tree().kindOf(literal) == .IntegerLiteral and
+       TypeTable.isInteger(body.kindOf(type)) and
+       not parseInteger(text, ref bits)
+    {
+        return body.reject(.SemaErrLiteralOverflow, node, {"value", text}, {"requested-type", body.program.typeName(type)})
+    }
+
+    var value = evaluate(body, literal, type)
     if value.isError() or type == Native.Invalid
     {
         return Operand.error()
@@ -284,7 +311,8 @@ func evaluateSuffix(body: *Body, node: NodeId, isNegative: bool)->Operand
     {
         if TypeTable.isInteger(body.kindOf(type)) and not TypeTable.isSigned(body.kindOf(type))
         {
-            return body.reject(.SemaErrNegateUnsigned, node, {"type", body.program.typeName(type)})
+            let text = Format.toString("-%", body.program.constantText(value))
+            return body.reject(.SemaErrSignedUnsigned, node, {"value", text}, {"requested-type", body.program.typeName(type)})
         }
 
         value = literalOf(body.program.wideOf(value).negated())
@@ -423,7 +451,7 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
         }
     }
 
-    return body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
+    return rejectUnknown(body, node, name)
 }
 
 // Evaluates a field of the receiver named alone.
@@ -518,11 +546,39 @@ func findVisible(program: *const Program, unit: u32, parent: SymbolId, name: Nam
     return result
 }
 
+// Returns whether the code can use a declaration, or reports that the running program does not have it.
+private func isInProgram(body: *Body, symbol: Symbol, node: NodeId)->bool
+{
+    if not body.isFunction or body.isLooking or not (symbol.attributes.flags & .Compiler) or symbol.next != 0
+    {
+        return true
+    }
+
+    let program = body.program
+    let user    = deref program.function(body.function)
+    if user.kind == .Run or user.kind == .Compute or user.attributes.flags & .Compiler
+    {
+        return true
+    }
+
+    let what   = user.symbol != 0 ? program.names.get(program.symbols[user.symbol].name) : "#main"
+    let name   = program.names.get(symbol.name)
+    let family = symbol.kind == .Global ? "variable" : "function"
+    body.report(.SemaErrRuntimeUsesCompilerOnlySymbol, node, {"what", what}, {"sym-fam", family}, {"sym", name})
+    program.reportToken(symbol.unit, .SemaNoteCompilerOnlySymbol, symbol.token, {"sym-fam", family}, {"sym", name})
+    return false
+}
+
 // Returns the operand of a declaration, which is resolved first.
 func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
 {
     resolveSymbol(body.program, id)
     let symbol = deref ref body.program.symbols[id]
+    if not isInProgram(body, symbol, node)
+    {
+        return Operand.error()
+    }
+
     switch symbol.kind
     {
     case .Namespace:
@@ -843,7 +899,10 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         }
 
         let owner = program.fullName(left.first)
-        return body.reject(.SemaErrUnknownSymbol, node, {"what", "namespace"}, {"type", owner}, {"sym", text})
+        let near  = nearestMember(body, left.first, Native.Invalid, name)
+        return near.count == 0
+               ? body.reject(.SemaErrUnknownSymbol, node, {"what", "namespace"}, {"type", owner}, {"sym", text})
+               : body.reject(.SemaErrUnknownSymbol, node, {"what", "namespace"}, {"type", owner}, {"sym", text}, {"value", near})
 
     case .Type:
         return left.first != 0 ? memberOfInfo(body, left.type, node, access) : typeMember(body, left.type, node)
@@ -865,6 +924,19 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         if kind == .Array or kind == .CString or TypeTable.isPair(kind) and not TypeTable.isDynamic(kind)
         {
             return countOf(body, left, node)
+        }
+
+        let isCounted = specialOwner(program, left) != Native.Invalid or kind == .Interface or TypeTable.isAddress(kind)
+        if kind == .Enum
+        {
+            return countOf(body, left, node)
+        }
+
+        let hasFields = kind == .Struct or kind == .Record
+        if not isCounted and not hasFields and kind != .Any and kind != .Null and kind != .Invalid
+        {
+            let isAccess = access != 0 and body.tree().kindOf(access) == .MemberAccessExpr
+            return countOfNumber(body, left, isAccess ? body.tree().child(access, Slot.MemberAccessExpr.Left) : node)
         }
     }
 
@@ -931,7 +1003,22 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         return rejectMember(body, what, subject.type, name, node)
     }
 
+    let record = deref body.typeOf(left.type)
+    if TypeTable.isAddress(record.kind) and TypeTable.isAddress(body.kindOf(record.element))
+    {
+        return body.reject(.SemaErrMemberNeedsDeref, node, {"sym", text}, {"type", program.typeName(left.type)})
+    }
+
     return body.reject(.SemaErrUnknownSymbol, node, {"what", "type"}, {"type", program.typeName(left.type)}, {"sym", text})
+}
+
+// Returns whether a node is an integer literal that no integer type holds.
+func isTooLarge(body: *Body, node: NodeId)->bool
+{
+    var value = 0_u64
+    let tree  = body.tree()
+    return tree.kindOf(node) == .IntegerLiteral and
+           not parseInteger(body.program.tokenText(body.unit, tree.node(node).token), ref value)
 }
 
 // Returns what a pointer to a struct points at, and any other value as it is.
@@ -1003,6 +1090,9 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
 
             var part = readLate(body, placeOfField(body, subject, ref field), 0)
             part = subject.path == 0 ? part : withPath(body, part, findPath(body, subject.path, field.name))
+
+            // As in `swc`, what is borrowed through a pointer that can be null asks for no proof.
+            part.flags |= .Checked
             let inner = followPointer(body, part, node)
             if inner.isError()
             {
@@ -1265,14 +1355,15 @@ private func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Op
         let subject = body.subjects[i]
         if hasMember(body, subject, id)
         {
-            return dotted(memberOf(body, subject, name))
+            return requireInnermost(body, i + 1, subject.type, name) ? dotted(memberOf(body, subject, name)) : Operand.error()
         }
     }
 
     let self = body.findReceiver()
-    if self != 0 and (body.kindOf(expected) != .Enum or hasMember(body, body.locals[self - 1].value, id))
+    if self != 0 and hasMember(body, body.locals[self - 1].value, id)
     {
-        return dotted(memberOf(body, useLocal(body, self), name))
+        let subject = useLocal(body, self)
+        return requireInnermost(body, 0, subject.type, name) ? dotted(memberOf(body, subject, name)) : Operand.error()
     }
 
     let text = program.names.get(id)
@@ -1281,12 +1372,67 @@ private func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Op
         return body.reject(.SemaErrAutoScopeMissingEnumValue, name, {"requested-type", program.typeName(expected)}, {"value", text})
     }
 
-    if body.kindOf(expected) == .Struct
+    // Then the enum of a `switch` around it.
+    for item in body.openEnums.toSlice().reversed()
     {
-        return typeMember(body, expected, name)
+        let value = enumValue(program, item, id)
+        if value.kind != .Nothing
+        {
+            return value
+        }
+    }
+
+    // One subject alone tells what the member was looked for in.
+    let isAlone = body.subjects.count + (self != 0 ? 1_u64 : 0_u64) == 1
+    if isAlone
+    {
+        let subject = self != 0 ? useLocal(body, self) : body.subjects[0]
+        let owner   = scopeOfType(program, targetOfSubject(body, subject.type))
+        if owner != 0 and program.find(owner, id) != 0
+        {
+            // Something keeps it from being used here.
+            return dotted(memberOf(body, subject, name))
+        }
+
+        let kind = body.kindOf(targetOfSubject(body, subject.type))
+        if kind == .Struct or kind == .Record
+        {
+            return rejectAutoMember(body, targetOfSubject(body, subject.type), name)
+        }
     }
 
     return body.reject(.SemaErrCannotComputeAutoScope, name, {"value", text})
+}
+
+// Returns the type that the members of a subject belong to.
+private func targetOfSubject(body: *Body, type: TypeId)->TypeId
+{
+    return TypeTable.isAddress(body.kindOf(type)) ? body.typeOf(type).element : type
+}
+
+// Reports a member that a dot does not find in the only subject around.
+private func rejectAutoMember(body: *Body, type: TypeId, name: NodeId)->Operand
+{
+    let text = body.program.names.get(body.nameOf(name))
+    return body.reject(.SemaErrAutoScopeMissingStructMember, name, {"requested-type", body.program.typeName(type)}, {"value", text})
+}
+
+// Checks that the subject which has a member is the innermost one, since a dot that goes on to the one around
+// would hide a mistake. `depth` is the place of the subject from the outermost one, and zero for `me`.
+//
+// The code of a macro also sees the subjects of its caller, which nothing there tells apart.
+func requireInnermost(body: *Body, depth: u64, type: TypeId, name: NodeId)->bool
+{
+    if depth == body.subjects.count or body.expansion != 0 or body.subjects.back().kind == .Scope
+    {
+        return true
+    }
+
+    let program = body.program
+    let inner   = program.typeName(targetOfSubject(body, body.subjects.back().type))
+    body.report(.SemaErrAutoScopeNotInnermost, name, {"type", inner}, {"value", program.names.get(body.nameOf(name))})
+    body.report(.SemaNoteAutoScopeHint, name, {"type", program.typeName(targetOfSubject(body, type))})
+    return false
 }
 
 // Returns whether a struct has a field, its own or one that it lends with `using`.
@@ -1366,7 +1512,7 @@ func countOf(body: *Body, value: Operand, node: NodeId)->Operand
         return countOf(body, viewCString(body, value, node), node)
     }
 
-    if value.kind == .Type
+    if value.kind == .Type or kind == .Enum
     {
         if kind == .Enum
         {
@@ -1411,6 +1557,23 @@ func countOf(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     return body.reject(.SemaErrInvalidCountofType, node, {"type", body.program.typeName(value.type)})
+}
+
+// Returns the `count` of a number, which is the number itself.
+private func countOfNumber(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let kind = body.kindOf(value.type)
+    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    {
+        return body.reject(.SemaErrInvalidCountofType, node, {"type", body.program.typeName(value.type)})
+    }
+
+    if value.kind == .Constant and body.program.isNegative(value)
+    {
+        return body.reject(.SemaErrCountNegative, node, {"value", body.program.constantText(value)})
+    }
+
+    return settle(body, body.detach(value), node, true)
 }
 
 // Returns the number of elements of an array over all the dimensions written together.
@@ -1575,7 +1738,18 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     let program = body.program
     let value   = openCString(body, whole, node)
     let record  = deref body.typeOf(value.type)
-    let index   = evaluateValue(body, indexNode, record.kind == .Array ? record.index : 0)
+    if isTooLarge(body, indexNode)
+    {
+        return body.reject(.SemaErrIndexTooLarge, indexNode)
+    }
+
+    let isDotted = body.tree().kindOf(indexNode) == .AutoMemberAccessExpr
+    if isDotted and record.index == 0 and body.subjects.count == 0 and body.findReceiver() == 0
+    {
+        return body.reject(.SemaErrNotValueExpr, indexNode)
+    }
+
+    let index = evaluateValue(body, indexNode, record.kind == .Array ? record.index : 0)
     if index.isError()
     {
         return index
@@ -1583,6 +1757,9 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
 
     switch record.kind
     {
+    case .BlockPointer where record.element == Native.Void:
+        return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
+
     case .Array, .Slice, .String, .BlockPointer, .CString, .Variadic:
         break
 
@@ -1755,6 +1932,11 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let types   = ref program.types
     let tree    = body.tree()
     let record  = deref types.get(value.type)
+    if record.kind == .BlockPointer and record.element == Native.Void
+    {
+        return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
+    }
+
     let isValid = record.kind == .Array or TypeTable.isPair(record.kind) and not TypeTable.isDynamic(record.kind) and record.kind != .Variadic or record.kind == .BlockPointer or record.kind == .CString
     if not isValid
     {
@@ -1918,9 +2100,10 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
 {
     let tree      = body.tree()
     let modifiers = tree.node(node).modifiers
-    if targetInfo(body, tree.child(node, Slot.CastExpr.Type)).isValue()
+    let goal      = targetInfo(body, tree.child(node, Slot.CastExpr.Type))
+    if goal.isValue()
     {
-        return body.unsupported(node, "a cast to a type known at run time")
+        return castToInfo(body, goal, tree.child(node, Slot.CastExpr.Value), node)
     }
 
     let type    = resolveType(body, tree.child(node, Slot.CastExpr.Type))
@@ -1952,6 +2135,11 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
         body.failures += 1
     }
 
+    if modifiers & (NodeModifier.Bit | NodeModifier.Wrap | NodeModifier.UnConst) != 0 and body.kindOf(value.type) == .Any and body.kindOf(type) != .Any
+    {
+        return body.reject(.SemaErrDynamicCastModifier, node)
+    }
+
     if modifiers == 0 and (isDynamic or isPresence)
     {
         return castDynamic(body, value, type, node)
@@ -1977,19 +2165,31 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
     let operator = body.operatorOf(node)
     if operator != .SymBang and operator != .KwdUnwrap
     {
-        // As in `swc`, what the operand proves is not known after it.
-        let facts  = saveFacts(body)
-        let result = evaluateGuarded(body, node, expected)
-        forgetProofs(body, ref facts)
+        // As in `swc`, what the operand proves is not known after it when nothing uses its value.
+        let facts       = saveFacts(body)
+        let isDiscarded = body.isDiscarding
+        let result      = evaluateGuarded(body, node, expected)
+        if isDiscarded
+        {
+            forgetProofs(body, ref facts)
+        }
+
         return result
     }
 
     let operand = tree.child(node, Slot.ErrorManagementExpr.Value)
     let outer   = body.asserted
     body.asserted = {node: memberName(tree, operand)}
-    let value = evaluateValue(body, operand, expected)
+    var value = evaluate(body, operand, expected)
     let given = body.asserted
     body.asserted = outer
+    if value.kind == .Functions
+    {
+        let word = body.program.tokenText(body.unit, tree.node(node).token)
+        return body.reject(.SemaErrNotnullOperandFunction, operand, {"tok", word}, {"value", body.program.names.get(body.nameOf(operand))})
+    }
+
+    value = value.isValue() or value.isError() ? value : rejectNonValue(body, value, operand)
     if value.isError() or given.state == .Tested
     {
         return value
@@ -2092,7 +2292,7 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
         body.defers.resize(ends)
         let isWrong = convert(body, other, types.withFlags(value.type, .Maybe), right).isError()
         var result  = value
-        result.type = types.withoutFlags(value.type, .Maybe)
+        result.type = namedByFallback(types, types.withoutFlags(value.type, .Maybe), other.type)
         return isWrong ? Operand.error() : result
     }
 
@@ -2103,6 +2303,11 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
         let isMissing = other.type == Native.Null or
                         types.allowsNull(other.type) and
                         not (other.flags & .Checked)
+        if not isMissing and namedByFallback(types, type, other.type) == other.type
+        {
+            return other
+        }
+
         return convert(body, other, isMissing ? value.type : type, right)
     }
 
@@ -2139,13 +2344,28 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
         type = types.withFlags(type, .Const)
     }
 
-    body.store(result, convert(body, other, type, right))
+    let named = namedByFallback(types, type, other.type)
+    var given = other
+    given.type = named == other.type ? type : other.type
+    body.store(result, convert(body, given, type, right))
     var none: Array!{Deferred}
     var built = takeTemporaries(body, mark)
     joinTemporaries(body, ref none, ref built, isKept, after)
     var output = result
-    output.type = type
+    output.type = named
     return output
+}
+
+// Returns the type of `value orelse other`, where `type` is the one of the value that is there.
+//
+// `maybe P` no longer names the strict alias `P`, which the other side still gives to the result.
+private func namedByFallback(types: *const TypeTable, type, other: TypeId)->TypeId
+{
+    let isNamed = types.get(other).strict != 0 and
+                  types.get(type).strict == 0 and
+                  not types.allowsNull(other) and
+                  types.plainOf(other) == type
+    return isNamed ? other : type
 }
 
 // Makes a value of its own registers, to be written on several paths.
@@ -2440,10 +2660,11 @@ private func beginSkipped(builder: *FunctionBuilder, block, after: u32)
     builder.begin(after)
 }
 
-// Returns how the arms of `?:` become a common array type, whose elements only get wider.
+// Returns how the arms of `?:` become a common array type, whose elements only get wider, or a strict alias
+// that one of them has.
 private func joinRole(body: *Body, type: TypeId)->CastContext
 {
-    return {role: body.kindOf(type) == .Array ? .Explicit : .Other}
+    return {role: body.kindOf(type) == .Array or body.typeOf(type).strict != 0 ? .Explicit : .Other}
 }
 
 private func rejectArms(body: *Body, left, right: Operand, node: NodeId)->Operand
@@ -2456,6 +2677,21 @@ private func rejectArms(body: *Body, left, right: Operand, node: NodeId)->Operan
     let first  = body.program.typeName(left.type)
     let second = body.program.typeName(right.type)
     return body.reject(.SemaErrConditionalBranchTypes, node, {"left", first}, {"right", second})
+}
+
+// Returns the strict alias of `maybe T` that one arm of `?:` has when the other one is a `T`, or `Invalid`.
+private func strictOfArms(types: *TypeTable, left, right: TypeId)->TypeId
+{
+    for type, i in [left, right] where types.get(type).strict != 0 and types.allowsNull(type)
+    {
+        let other = i == 0 ? right : left
+        if types.get(other).strict == 0 and types.withFlags(other, .Maybe) == types.plainOf(type)
+        {
+            return type
+        }
+    }
+
+    return Native.Invalid
 }
 
 // Returns the type both arms of `?:` convert to, or `Invalid`.
@@ -2520,6 +2756,12 @@ private func commonType(body: *Body, left, right: *Operand, leftNode, rightNode:
         return left.type
     }
 
+    let named = strictOfArms(ref program.types, left.type, right.type)
+    if named != Native.Invalid
+    {
+        return named
+    }
+
     if accepts(program, deref right, left.type, {})
     {
         return left.type
@@ -2530,15 +2772,15 @@ private func commonType(body: *Body, left, right: *Operand, leftNode, rightNode:
         return right.type
     }
 
-    // `null` beside a value makes a `maybe` of it.
+    // `null` beside a value makes a `maybe` of it, which is no longer the strict alias that it has.
     if body.kindOf(left.type) == .Null and TypeTable.acceptsMaybe(body.kindOf(right.type))
     {
-        return program.types.withFlags(right.type, .Maybe)
+        return program.types.withFlags(program.types.plainOf(right.type), .Maybe)
     }
 
     if body.kindOf(right.type) == .Null and TypeTable.acceptsMaybe(body.kindOf(left.type))
     {
-        return program.types.withFlags(left.type, .Maybe)
+        return program.types.withFlags(program.types.plainOf(left.type), .Maybe)
     }
 
     return Native.Invalid
@@ -2643,6 +2885,11 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
         return fullNameOf(body, argument)
     }
 
+    if word == .CompilerTypeOf and namesCode(body, argument)
+    {
+        return Operand.typeName(useLocal(body, body.findLocal(body.nameOf(argument))).type)
+    }
+
     // The operand is only looked at: the code it needs is dropped.
     let mark        = body.builder.mark()
     let ends        = body.defers.count
@@ -2737,7 +2984,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
         let id = word == .CompilerSizeOf
                  ? DiagnosticId.SemaErrInvalidSizeof
                  : DiagnosticId.SemaErrInvalidAlignof
-        return word == .CompilerTypeOf ? rejectNonValue(body, value, argument) : body.reject(id, argument)
+        return word == .CompilerTypeOf or word == .CompilerDeclType ? rejectNonValue(body, value, argument) : body.reject(id, argument)
     }
 
     completeType(program, value.type)
@@ -2949,10 +3196,19 @@ private func lentOffset(body: *Body, type: TypeId, name: NameId)->u64
 
 private func offsetOf(body: *Body, node: NodeId)->Operand
 {
-    let tree = body.tree()
+    let tree  = body.tree()
+    let local = tree.kindOf(node) == .Identifier ? body.findLocal(body.nameOf(node)) : 0_u32
+    if local != 0
+    {
+        body.locals[local - 1].isUsed = true
+        return body.locals[local - 1].isParam
+               ? body.unsupported(node, "'#offsetof' for a parameter")
+               : Operand.constant(Native.U64, body.locals[local - 1].offset)
+    }
+
     if tree.kindOf(node) != .MemberAccessExpr
     {
-        return body.unsupported(node, "'#offsetof' for this expression")
+        return body.reject(.SemaErrInvalidOffsetof, node)
     }
 
     let mark  = body.builder.mark()
@@ -2990,12 +3246,18 @@ private func offsetOf(body: *Body, node: NodeId)->Operand
 private func runesOf(body: *Body, node: NodeId)->Operand
 {
     let program = body.program
-    let value   = evaluateConstant(body, node, Native.String, 0)
-    if value.isError()
+    let given   = evaluateConstant(body, node, Native.Invalid, 0)
+    if given.isError()
     {
-        return value
+        return given
     }
 
+    if body.kindOf(given.type) != .String
+    {
+        return body.reject(.SemaErrInvalidType, node, {"type", program.typeName(given.type)}, {"requested-type", "string"})
+    }
+
+    let value = convert(body, given, Native.String, node)
     let text  = program.dataText(value)
     let bytes = cast([..] const u8, text)
     var runes: Array!{rune}

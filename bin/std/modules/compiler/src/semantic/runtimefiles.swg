@@ -204,6 +204,11 @@ func isRuntimeName(program: *Program, name: string)->bool
         {
             noteNames(names, source)
         }
+
+        for source in RuntimeTestSources where program.hasTests
+        {
+            noteNames(names, source)
+        }
     }
 
     return names.contains(name)
@@ -249,7 +254,7 @@ private func noteName(names: *HashSet!{string}, line: string)
         return
     }
 
-    for word in ["struct ", "enum ", "interface ", "func ", "alias ", "const ", "namespace "]
+    for word in ["struct ", "enum ", "interface ", "func ", "alias ", "const ", "var ", "namespace "]
     {
         if not Utf8.startsWith(line, word)
         {

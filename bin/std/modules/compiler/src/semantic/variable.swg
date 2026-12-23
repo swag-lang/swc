@@ -61,7 +61,7 @@ func lowerVariables(body: *Body, node: NodeId)
     }
 
     body.openNode = init != 0 ? typeNode : 0
-    let type = typeNode == 0 ? Native.Invalid : resolveType(body, typeNode)
+    let type = typeNode == 0 ? Native.Invalid : resolveStorage(body, typeNode)
     completeType(body.program, type)
     if typeNode != 0 and type == Native.Invalid
     {
@@ -122,6 +122,11 @@ func lowerVariables(body: *Body, node: NodeId)
     {
         declareErrors(body, tokens)
         return
+    }
+
+    for token in tokens where typeNode != 0
+    {
+        followContract(body, token, type, init)
     }
 
     if tokens.count == 1
@@ -246,11 +251,18 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
 
     if flags & (NodeFlag.VarLet | NodeFlag.VarConst) != 0 and not hasDefault
     {
+        // A name that is already taken is the only problem to report.
+        let hadErrors = body.program.errors
+        declareErrors(body, [token])
+        if body.program.errors != hadErrors
+        {
+            return
+        }
+
         let id = flags & NodeFlag.VarLet != 0
                  ? DiagnosticId.SemaErrLetMissingInit
                  : DiagnosticId.SemaErrConstMissingInit
         body.program.reportToken(body.unit, id, token, {"sym", body.program.names.get(name)})
-        declareErrors(body, [token])
         return
     }
 
@@ -402,7 +414,13 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
 
     held.flags = isLet ? .Let : held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
     held.local = 0
-    body.declareLocal(name, token, held).known = known
+    let source = isLet and body.kindOf(type) == .Slice and node != 0 and body.tree().kindOf(node) == .Identifier
+                 ? body.findLocal(body.nameOf(node))
+                 : 0
+    let isOfConstant = source != 0 and body.locals[source - 1].known.isKnown()
+    let local        = body.declareLocal(name, token, held)
+    local.known      = known
+    local.isConstant = isOfConstant
     ownLocal(body)
     if body.program.types.allowsNull(type) and isPresent(body, value)
     {
@@ -511,6 +529,12 @@ private func unpack(body: *Body, pattern: NodeId, given: Operand, flags: u8)
         if isNamed
         {
             let name = program.nameOf(body.unit, names[i])
+            for j in i where program.nameOf(body.unit, names[j]) == name
+            {
+                program.reportToken(body.unit, .SemaErrDecompositionDuplicateField, names[i], {"value", program.names.get(name)})
+                break
+            }
+
             piece = readLate(body, fieldOf(body, value, name, child), child)
             if piece.kind == .Nothing
             {
@@ -614,9 +638,14 @@ func lowerAssignment(body: *Body, node: NodeId)
     let modifiers = tree.node(node).modifiers
     let isPlain   = operator == .SymEqual
     let isDropped = modifiers & (NodeModifier.NoDrop | NodeModifier.Relocate) == 0
-
+    writeContract(body, left, isPlain ? right : 0)
     if tree.kindOf(left) == .AssignList
     {
+        for child in tree.childList(left, Slot.AssignList.Children)
+        {
+            writeContract(body, child, 0)
+        }
+
         if isPlain and tree.node(left).flags & NodeFlag.PatternDestructuring != 0
         {
             // A tuple of variables is read before any of them is written. One with a lifetime is copied once.

@@ -165,6 +165,7 @@ private struct ResultReader
     run:     *Interpreter          // Ran the evaluation
     image:   *const Image          // What it ran
     start:   u64                   // Address of the module data
+    keeps:   bool                  // The variables of what ran still hold their values
     room:    u64 = ResultLimit     // Bytes that can still be added
 }
 
@@ -294,7 +295,19 @@ func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
     body.readsGlobals = true
     if outer.tree().kindOf(node) == .CompilerRunExpr
     {
-        let value  = settle(ref body, evaluateValue(ref body, inner, expected), inner)
+        var given = evaluate(ref body, inner, expected)
+        if given.kind == .Nothing
+        {
+            closeConstant(outer, ref body)
+            return outer.reject(.SemaErrRunExprVoid, inner)
+        }
+
+        if not given.isValue() and not given.isError()
+        {
+            given = rejectNonValue(ref body, given, inner)
+        }
+
+        let value  = settle(ref body, given, inner)
         let result = requireKnown(ref body, value, inner)
         closeConstant(outer, ref body)
         return result
@@ -319,10 +332,11 @@ func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
     let value = emitCall(ref body, .Call, targetOf(program, index), [], type, {}, node)
     if type == Native.Void
     {
-        return body.reject(.SemaErrNotValueExpr, node)
+        return body.reject(.SemaErrRunExprVoid, node)
     }
 
     // The program itself never runs the block.
+    body.runsBlock = true
     let result  = requireKnown(ref body, value, node)
     let builder = ref body.builder
     builder.start("#run", .Void)
@@ -510,7 +524,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, node) : reportStop(body, result, node)
     }
 
-    var reader = ResultReader{program, ref interpreter, ref image, cast(u64, interpreter.dataAddress())}
+    var reader = ResultReader{program, ref interpreter, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock}
     let offset = program.addData(record.size, record.align)
     interpreter.touch(moved, record.size)
     if not reader.read(value.type, reader.start + moved, offset)
@@ -1109,9 +1123,14 @@ func trapMessage(trap: IrTrap)->DiagnosticId
 // Reports a trap at the token where the evaluation stopped, or at the expression that asked for it.
 private func reportTrap(body: *Body, trap: IrTrap, position: u32, node: NodeId)->Operand
 {
-    let id    = trapMessage(trap)
-    let place = stopPlace(body.program, position)
-    if place.token != NoToken
+    let place   = stopPlace(body.program, position)
+    let isCheck = trap == .Assert and place.token != NoToken and body.program.tokenText(place.unit, place.token) == "check"
+    let id: DiagnosticId = isCheck ? .SemaErrCheckFailed : trapMessage(trap)
+    if isCheck
+    {
+        body.program.reportToken(place.unit, id, place.token)
+    }
+    else if place.token != NoToken
     {
         body.program.reportToken(place.unit, id, place.token, {"because", trapText(trap)})
     }
@@ -1278,6 +1297,12 @@ impl ResultReader
             return true
         }
 
+        // Tells whether what the evaluation reached can be copied. The memory of a function that returned cannot.
+        mtd canRead(address, size: u64)->bool
+        {
+            return .keeps ? .run.readable(address, size) != null : .run.isAllowed(address, size)
+        }
+
         // Copies a string or a slice with its elements.
         mtd readView(element: TypeId, source, target: u64, isText: bool)->bool
         {
@@ -1302,7 +1327,7 @@ impl ResultReader
                 // The memory that the evaluation allocated goes away with it: what it holds is copied too.
                 let limit = .image.size
                 let isOwn = offset <= limit and count * size <= limit - offset
-                if not isOwn and not .run.isAllowed(address, count * size)
+                if not isOwn and not .canRead(address, count * size)
                 {
                     return false
                 }

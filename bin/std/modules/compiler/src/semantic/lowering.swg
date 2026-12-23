@@ -184,6 +184,10 @@ namespace Swag
 }
 """
 
+// `runHook` reads these fields of a description without the declarations of the runtime.
+#assert(#offsetof(Swag.TypeInfo.kind) == 44 and Swag.TypeInfoKind.Struct == cast(Swag.TypeInfoKind, 14))
+#assert(#offsetof(Swag.TypeInfoStruct.opDrop) == 72 and #offsetof(Swag.TypeInfoStruct.opPostCopy) == 80)
+
 // What stands behind the errors in flight, and what the code of a program calls whatever it does.
 const FailureText = """
 namespace Swag
@@ -193,7 +197,7 @@ namespace Swag
         kind: u64
         origin: u64
         #[Swag.Align(16)]
-        content: [240] u8
+        content: [496] u8
         texts: u64
         text: [760] u8
     }
@@ -207,11 +211,20 @@ namespace Swag
             let words = [cast(u64, ref .content[0]), .kind]
             return deref cast(*const maybe any, ref words)
         }
-        mtd reset() { .kind = 0 }
+        mtd opDrop() { dropError(me) }
+        mtd opPostCopy()
+        {
+            settleError(me)
+            if .kind != 0 { runHook(.kind, 1, ref .content[0]) }
+        }
+        mtd reset() { dropError(me) }
         mtd capture(error: maybe any)
         {
-            if error == null { .kind = 0 }
-            else { keepError(me, error) }
+            var made: [160] u64
+            let other = cast(*Error, ref made)
+            other.kind = 0
+            if error != null { keepError(other, error) }
+            replaceError(me, other)
         }
         mtd const raise() fail { if .kind != 0 { fail unwrap .value() } }
     }
@@ -239,14 +252,14 @@ namespace Swag
         let words  = cast([*] const u64, ref error)
         let source = cast([*] const u8, words[0])
         let size   = cast([*] const u32, words[1])[8]
-        Swag.assert(size <= 240)
+        Swag.assert(size <= 496)
         for i in size { target.content[i] = source[i] }
         target.kind = words[1]
         target.origin = cast(u64, target)
         target.texts = textsOf(words[1])
         let fields = cast([*] u64, ref target.content[0])
         var used = 0_u64
-        for i in 30
+        for i in 62
         {
             let count = (target.texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
             if count == 0 { continue }
@@ -256,14 +269,42 @@ namespace Swag
             fields[i] = cast(u64, ref target.text[used])
             used += count
         }
+        runHook(words[1], 1, ref target.content[0])
     }
     func textsOf(kind: u64)->u64 => kind & 0
+    func runHook(kind, which: u64, address: *void)
+    {
+        const InfoKind = 44, InfoHooks = 9, StructKind = 14
+        if cast([*] const u8, kind)[InfoKind] != StructKind { return; }
+        let hook = ref cast([*] const u64, kind)[InfoHooks + which]
+        if deref hook != 0 { (deref cast(*const func(*void), hook))(address) }
+    }
+    func dropError(target: *Error)
+    {
+        let kind = target.kind
+        if kind == 0 { return; }
+        settleError(target)
+        target.kind = 0
+        runHook(kind, 0, ref target.content[0])
+    }
+    func replaceError(target, other: *Error)
+    {
+        let left  = cast([*] u64, target)
+        let right = cast([*] u64, other)
+        for i in 160
+        {
+            let word = left[i]
+            left[i]  = right[i]
+            right[i] = word
+        }
+        dropError(other)
+    }
     func settleError(target: *Error)
     {
         let address = cast(u64, target)
         if target.origin == 0 or target.origin == address { return; }
         let fields = cast([*] u64, ref target.content[0])
-        for i in 30
+        for i in 62
         {
             if (target.texts >> cast(u32, i)) & 1 != 0 and fields[i + 1] != 0
             {

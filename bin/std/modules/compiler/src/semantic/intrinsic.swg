@@ -339,7 +339,17 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
         builder.trap(.Assert)
     }
 
-    beginAfter(builder, passed)
+    // As in `swc`, the code that follows is never said to be out of reach.
+    let isStopped = not builder.isReached(passed)
+    if isStopped and list.count != 0
+    {
+        builder.beginFree(passed)
+    }
+    else
+    {
+        beginAfter(builder, passed)
+    }
+
     if list.count != 0
     {
         applyFacts(body, list[0], true)
@@ -921,7 +931,7 @@ private func lowerView(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     let record = deref types.get(values[0].type)
     if not TypeTable.isAddress(record.kind) or record.kind == .Function
     {
-        return rejectArgument(body, values[0], node)
+        return body.reject(.SemaErrExpectedTypeFam, list[0], {"type", body.program.typeName(values[0].type)}, {"a-requested-type-fam", "a pointer"})
     }
 
     if kind == .MakeString and record.element != Native.U8

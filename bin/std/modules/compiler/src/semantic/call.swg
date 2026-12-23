@@ -284,7 +284,7 @@ func hasCallee(body: *Body, type: TypeId, name: NameId, depth = 0_u32)->bool
 {
     let record = body.typeOf(type)
     let target = TypeTable.isAddress(record.kind) ? record.element : type
-    let owner  = ownerOf(body.program, target)
+    let owner  = scopeOfType(body.program, target)
     if owner == 0 or findOwned(body, owner, name) != 0
     {
         return owner != 0
@@ -312,7 +312,7 @@ func hasCallee(body: *Body, type: TypeId, name: NameId, depth = 0_u32)->bool
 }
 
 // Returns the scope that holds the functions of a type, or zero.
-private func ownerOf(program: *const Program, type: TypeId)->SymbolId
+func scopeOfType(program: *const Program, type: TypeId)->SymbolId
 {
     switch program.types.kindOf(type)
     {
@@ -356,7 +356,7 @@ private func findMethod(body: *Body, site: *CallSite, subject: Operand, node: No
     // The type itself, then the fields it lends with `using`.
     for depth in 8
     {
-        let owner = ownerOf(program, target.type)
+        let owner = scopeOfType(program, target.type)
         let found = owner == 0 ? 0 : findOwned(body, owner, name)
         if found != 0
         {
@@ -2352,6 +2352,12 @@ private func noteParameter(body: *Body, param: Parameter, symbol: Symbol)
 // Returns what a call gives to a parameter it leaves out.
 private func missingArgument(body: *Body, info: FunctionInfo, param: Parameter, node: NodeId)->Operand
 {
+    if body.kindOf(param.type) == .Code
+    {
+        // The macro takes it from its own declaration.
+        return Operand.nothing()
+    }
+
     return isCallerLocation(body.program, info.unit, param.init) and param.type == locationType(body.program)
            ? expressionLocation(body, node)
            : defaultArgument(body.program, info, param)
@@ -2378,7 +2384,7 @@ func checkDefaults(program: *Program, info: FunctionInfo)
     for i in info.paramCount
     {
         var param = deref ref program.params[info.firstParam + i]
-        if param.init != 0 and param.type != Native.Invalid
+        if param.init != 0 and param.type != Native.Invalid and program.types.kindOf(param.type) != .Code
         {
             param.name = 0
             discard defaultArgument(program, info, param)
@@ -2785,6 +2791,12 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
     if program.function(found).attributes.flags & .Native and not hasPlainSignature(program, found)
     {
         return body.unsupported(node, "the address of a C function that takes or returns a structure")
+    }
+
+    // Calls by name do not depend on the convention.
+    if program.function(found).attributes.flags & .Windows
+    {
+        return body.unsupported(node, "the address of a function with the convention of Windows in a program for another system")
     }
 
     return {kind: .Function, type: type, first: targetOf(program, found)}

@@ -462,13 +462,18 @@ impl Program
             return value.bits != 0 ? "true" : "false"
 
         case .F32:
-            return Format.toString("%", cast(f32, value.toFloat()))
+            return floatText(value.toFloat(), true)
 
         case .F64, .FloatLiteral:
-            return Format.toString("%", value.toFloat())
+            return floatText(value.toFloat(), false)
 
         case .Null:
             return "null"
+
+        case .Rune, .CharacterLiteral:
+            var text: String
+            text.append(cast(rune, cast(u32, value.bits)))
+            return text
 
         case .S8, .S16, .S32, .S64, .IntegerLiteral:
             let wide = WideInteger.fromBits(value.bits, kind != .IntegerLiteral or .isNegative(value))

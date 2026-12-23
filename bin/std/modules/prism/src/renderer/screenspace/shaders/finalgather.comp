@@ -459,9 +459,12 @@ void main()
         prior = fetchTexel(passParams.x, base + ivec2(0, 3), 0);
         // The first packet still observes all eight sectors. Save the extra
         // samples only on a matched receiver with long, settled history.
-        // Keep the full budget through motion, edits and disocclusions.
-        bool settled = prior.z >= 0.75 && state.x >= 48.0 && abs(state.z) < 0.2 && state.w < 0.05;
-        packets = moving || state.w > 0.25 ? 3u : (settled ? 1u : 2u);
+        // Keep the full budget through edits and disocclusions. A camera move carries the history of
+        // a surface that stays in view: it needs fewer new samples than one that just appeared.
+        bool matched = prior.z >= 0.75 && abs(state.z) < 0.2;
+        bool settled = matched && state.x >= 48.0 && state.w < 0.05;
+        bool carried = matched && state.x >= 32.0;
+        packets = moving || state.w > 0.25 ? (carried ? 2u : 3u) : (settled ? 1u : 2u);
         vec4 lower = vec4(0.0);
         vec4 upper = vec4(0.0);
         if (prior.w > 0.0 && packet != 0u && packet < packets)

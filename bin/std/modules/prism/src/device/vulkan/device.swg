@@ -177,6 +177,8 @@ struct VulkanDevice
     imageRetirements:  Array!{maybe *VulkanImageRetirement}
     pipelineLanes:     [VulkanPipelineLane.MaxCount] VulkanPipelineLane
     pipelineLaneLimit: u32            // Lanes that may build at once.
+    pipelineBuildNs:   u64            // Time the lanes spent on pipelines the saved cache lacks.
+    pipelineSave:      Swag.Work      // Saves the pipeline cache once the lanes have nothing left to build.
     pipelineLock:      Swag.Mutex     // Guards the lanes, the waiting cooks, and which prepared jobs started.
     pipelineProfile:   maybe *ProfileSnapshot
     cookJobs:          Array!{*VulkanCookJob}

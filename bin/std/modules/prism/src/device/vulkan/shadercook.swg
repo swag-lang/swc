@@ -959,6 +959,8 @@ impl VulkanDevice
         {
             lane.executor.close()
         }
+
+        .pipelineSave.wait()
     }
 
     // Destroys the objects of `owned` once the GPU no longer uses them.

@@ -35,6 +35,9 @@ impl VulkanPipelineLane
     // Free physical memory each further lane asks for before it starts a pipeline.
     const HeadroomBytes = 1024 * 1024 * 1024_u64
 
+    // Building time after which the pipeline cache is worth a save before the device closes.
+    const UnsavedNs = 2_000_000_000_u64
+
     // Returns how many pipelines a device builds at once: a third of the processor, so that
     // frames and streaming keep the rest. A compile-time run has no threads.
     func defaultCount()->u32 => Swag.jit() ? 0 : Math.clamp(Hardware.processorCount() / 3, MinCount, MaxCount)
@@ -93,8 +96,9 @@ impl VulkanDevice
             let work = lane.cook ? ref lane.cook.work : ref (unwrap lane.prepared).work
             work.submit(func|device = me, lane|()
             {
+                let start = snapshotNow()
                 lane.run()
-                device.releaseLane(lane)
+                device.releaseLane(lane, snapshotNow() - start)
             },
                         .Background,
                         ref lane.executor)
@@ -122,13 +126,41 @@ impl VulkanDevice
         return .waitingCooks.contains(job)
     }
 
-    private mtd releaseLane(lane: *VulkanPipelineLane)
+    // Frees `lane`, which spent `elapsed` nanoseconds on its job, and gives the lanes the next ones.
+    private mtd releaseLane(lane: *VulkanPipelineLane, elapsed: u64)
     {
         .pipelineLock.lock()
-        lane.cook     = null
-        lane.prepared = null
+        lane.cook        = null
+        lane.prepared    = null
+        .pipelineBuildNs += elapsed
+        .saveBuiltPipelines()
         .pipelineLock.unlock()
         .startPipelines()
+    }
+
+    // Saves the pipeline cache off the lanes once they built everything asked of them, called under
+    // the lock: a program that does not close its device would otherwise build it all again.
+    private mtd saveBuiltPipelines()
+    {
+        if .pipelineBuildNs < VulkanPipelineLane.UnsavedNs or
+           .waitingCooks.count or
+           .pipelineSave.isPending()
+        {
+            return
+        }
+
+        for ref lane in .pipelineLanes where lane.isBusy()
+        {
+            return
+        }
+
+        for job in .preparedJobs where not job.started
+        {
+            return
+        }
+
+        .pipelineBuildNs = 0
+        .pipelineSave.submit(func|device = me|() { device.savePipelineCache(); }, .Background)
     }
 
     // Returns a lane that may start a pipeline now, called under the lock.

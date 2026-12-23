@@ -172,6 +172,7 @@ struct VulkanDevice
     shaderCache:       ShaderCache
     shaderFeatures:    String     // Device features in every shader key.
     pipelineCache:     VkPipelineCache
+    pipelineCacheLock: Swag.RWLock     // Shared by the driver compilations, exclusive to a save of the cache meanwhile.
     imageExecutor:     Swag.Executor
     imagePreparations: Array!{maybe *VulkanImagePreparation}
     imageRetirements:  Array!{maybe *VulkanImageRetirement}

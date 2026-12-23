@@ -160,7 +160,32 @@ impl VulkanDevice
         }
 
         .pipelineBuildNs = 0
-        .pipelineSave.submit(func|device = me|() { device.savePipelineCache(); }, .Background)
+        .pipelineSave.submit(func|device = me|() { device.saveIdlePipelineCache(); }, .Background)
+    }
+
+    // Saves the pipeline cache, or leaves it to the end of the driver compilations under way.
+    //
+    // The device thread also compiles, outside the lanes. Intel's driver crashes when the cache is
+    // read while another thread compiles into it, although Vulkan synchronizes both calls.
+    private mtd saveIdlePipelineCache()
+    {
+        if not .pipelineCacheLock.tryLock()
+        {
+            Sync.scopedLock(ref .pipelineLock)
+            .pipelineBuildNs = Math.max(.pipelineBuildNs, VulkanPipelineLane.UnsavedNs)
+            return
+        }
+
+        defer .pipelineCacheLock.unlock()
+        .savePipelineCache()
+    }
+
+    // Ends a driver compilation started under the shared cache lock, and starts the save it held back.
+    mtd endDriverBuild()
+    {
+        .pipelineCacheLock.unlockShared()
+        Sync.scopedLock(ref .pipelineLock)
+        .saveBuiltPipelines()
     }
 
     // Returns a lane that may start a pipeline now, called under the lock.

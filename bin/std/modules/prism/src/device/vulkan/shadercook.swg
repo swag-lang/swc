@@ -485,6 +485,8 @@ impl VulkanDevice
         {
             let driver = .beginPipelineWork("Vulkan create compute pipeline")
             defer driver.finish(asset: name)
+            .pipelineCacheLock.lockShared()
+            defer .endDriverBuild()
             try check(.vkd.vkCreateComputePipelines(.device, .pipelineCache, 1, ref info, null, ref result.pipeline), "vkCreateComputePipelines")
         }
 

@@ -199,4 +199,7 @@ enum Ins: u32
 
     // `[op, d]`: whether the lane is a helper, see helper.swg.
     IsHelper
+
+    // `[op, d, image, coord, coordWords, sample, type]`: a pointer to a texel, see texelpointer.swg.
+    TexelPtr
 }

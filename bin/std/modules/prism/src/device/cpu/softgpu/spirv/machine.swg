@@ -357,6 +357,13 @@ impl Machine
                 return cast(*u32, cast(*void, base + w1))
             }
 
+        case SpaceImage:
+            if w1 < TexelUnbound
+            {
+                var size = 0_u64
+                return cast(*u32, cast(*void, unwrap .bytesOf(w0, ref size) + w1))
+            }
+
         default:
             break
         }
@@ -3047,6 +3054,16 @@ impl Machine
                 }
 
                 pc += ImgLen
+
+            case Ins.TexelPtr:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    me.texelPointer(mod, bindings, lanes + (first + ln), code + pc)
+                    ln += 1
+                }
+
+                pc += 7
 
             case Ins.Check:
                 var ln = 0_u32

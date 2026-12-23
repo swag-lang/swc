@@ -302,6 +302,11 @@ impl Machine
             }
         }
 
+        else if (w0 & 15) == SpaceImage
+        {
+            old = .checkTexelAtomic(mod, lane, w1, operand)
+        }
+
         if d != NoValue
         {
             fillUnset(unset + d, words, old)
@@ -755,6 +760,10 @@ impl Machine
 
         case Ins.IsHelper:
             unset[d] = 0
+
+        case Ins.TexelPtr:
+            let used = anyUnset(unset, a, 2) | anyUnset(unset, b, rec[4]) | unset[rec[5]]
+            fillUnset(unset + d, 2, spread(used))
 
         default:
             if ins >= Ins.IAdd and ins <= Ins.SMulExt

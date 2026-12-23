@@ -216,6 +216,7 @@ const SpaceShared = 1_u32     // Words of the workgroup memory.
 const SpaceBuffer = 2_u32     // Bytes of a resolved buffer, `index` selects the buffer slot.
 const SpacePush   = 3_u32     // Bytes of the push constants.
 const SpaceDesc   = 4_u32     // A descriptor: `index` selects the resource variable, the offset the array element.
+const SpaceImage  = 5_u32     // Bytes of a mip level of a storage image, see texelpointer.swg.
 
 // Returns whether a storage class uses the explicit byte layout.
 // Returns whether a storage class is memory of the invocation alone.
@@ -683,6 +684,10 @@ impl Decoder
             info.imageMs      = .word(at, 6)
             info.imageSampled = .word(at, 7)
             info.imageFormat  = .word(at, 8)
+            if .isWide(info.sampledType)
+            {
+                fail reject("unsupported image of 64-bit integers")
+            }
 
         case SpvOp.TypeSampler:
             info.kind  = .Sampler
@@ -1200,6 +1205,11 @@ func producesValue(opcode: u32)->bool
     }
 
     if opcode == 227 or (opcode >= 229 and opcode <= 242)
+    {
+        return true
+    }
+
+    if (opcode >= 305 and opcode <= 316) or opcode == 320
     {
         return true
     }
@@ -1986,6 +1996,11 @@ impl Decoder
         {
             let mask = .word(at, operand)
             rec[ImgMask] = mask
+            if (mask & 0x20) != 0 and opcode != SpvOp.ImageGather and opcode != SpvOp.ImageDrefGather
+            {
+                fail reject("the image operand ConstOffsets belongs to a gather")
+            }
+
             var next = operand + 1
             if (mask & 0x1) != 0
             {
@@ -2022,7 +2037,9 @@ impl Decoder
 
             if (mask & 0x20) != 0
             {
-                fail reject("unsupported image operand ConstOffsets")
+                rec[ImgConstOffset] = .slotOf(.word(at, next))
+                rec[ImgOffsetWords] = .wordsOfValue(.word(at, next))
+                next += 1
             }
 
             if (mask & 0x40) != 0
@@ -3140,6 +3157,18 @@ impl Decoder
             }
 
             try .emitImage(at, len, opcode)
+
+        case SpvOp.ImageTexelPointer:
+            try .emitTexelPointer(at)
+
+        case SpvOp.ImageSparseSampleImplicitLod, SpvOp.ImageSparseSampleExplicitLod,
+             SpvOp.ImageSparseSampleDrefImplicitLod, SpvOp.ImageSparseSampleDrefExplicitLod,
+             SpvOp.ImageSparseFetch, SpvOp.ImageSparseGather,
+             SpvOp.ImageSparseDrefGather, SpvOp.ImageSparseRead:
+            try .emitSparse(at, len, opcode)
+
+        case SpvOp.ImageSparseTexelsResident:
+            .emitTexelsResident(at)
 
         case SpvOp.FunctionCall:
             let callee = .ids[.word(at, 3)].index

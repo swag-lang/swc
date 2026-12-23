@@ -261,7 +261,13 @@ enum SpvOp: u32
     NoLine                             = 317
     ExecutionModeId                    = 331
     ImageSparseSampleImplicitLod       = 305
+    ImageSparseSampleExplicitLod       = 306
+    ImageSparseSampleDrefImplicitLod   = 307
+    ImageSparseSampleDrefExplicitLod   = 308
     ImageSparseFetch                   = 313
+    ImageSparseGather                  = 314
+    ImageSparseDrefGather              = 315
+    ImageSparseTexelsResident          = 316
     ImageSparseRead                    = 320
     SizeOf                             = 321
     ModuleProcessed                    = 330

@@ -25,6 +25,14 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -V --target-env vulkan1.3 -S comp  spec-constant.comp -o spec-constant.spv
     glslangValidator -V --target-env vulkan1.3 -S frag  interpolate.frag -o interpolate.spv
     glslangValidator -V --target-env vulkan1.3 -S frag  helper.frag      -o helper.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  image-atomic.comp -o image-atomic.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  image-atomic-fault.comp -o image-atomic-fault.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  image-int64.comp -o image-int64.spv
+    glslangValidator -V --target-env vulkan1.3 -S frag  image-cube-array.frag -o image-cube-array.spv
+    glslangValidator -V --target-env vulkan1.3 -S frag  image-line.frag   -o image-line.spv
+    glslangValidator -V --target-env vulkan1.3 -S frag  image-clamp.frag  -o image-clamp.spv
+    glslangValidator -V --target-env vulkan1.3 -S frag  image-sparse.frag -o image-sparse.spv
+    glslangValidator -G --target-env opengl    -S frag  image-rect.frag   -o image-rect.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
     glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
 
@@ -35,7 +43,10 @@ GLSL cannot write some instructions. Those fixtures are assembled from a `.spvas
     spirv-as --target-env vulkan1.3 workgroup-pointer.spvasm   -o workgroup-pointer.spv
 
 The `image-*` fixtures exercise image instructions with small integer texels so the expected values
-are exact. [Image instruction tests](../../cases/functional/softgpu/spirv.image.swg)
+are exact. [Image instruction tests](../../cases/functional/softgpu/spirv.image.swg),
+[other dimensions and operands](../../cases/functional/softgpu/spirv.imagekinds.swg) and
+[atomic operations](../../cases/functional/softgpu/spirv.imageatomic.swg). Vulkan has no rectangle image, so
+`image-rect` is compiled for OpenGL.
 
 The opcode family fixtures (`farith`, `fmath`, `fcmp`, `iarith`, `uarith`, `bits`, `conv`, `vec`,
 `mat`, `inv`, `composite`, `controlflow`, `trans`, `nofma`) and their SPIR-V binaries are versioned
@@ -62,5 +73,6 @@ specialization. [Specialization constant tests](../../cases/functional/softgpu/s
 `fragment-id` writes the primitive, layer and viewport that the rasterizer gives a fragment. `geometry` is only there
 to be refused. [Fragment identifier tests](../../cases/functional/softgpu/spirv.fragmentid.swg)
 
-Known rejections: ray query compute shaders (capability RayQueryKHR), mesh/task stages and geometry stages. The
+Known rejections: ray query compute shaders (capability RayQueryKHR), mesh/task stages, geometry stages and
+images of 64-bit integers. The
 capability Geometry itself is accepted, because a fragment shader that reads `gl_PrimitiveID` declares it.

@@ -545,3 +545,26 @@ propose language declarations where they can express facts that the compiler can
   an explicit fallback still compile, and serialization rejects invalid values under the same
   closed-enum rules as before.
 - Related: language.design.015, language.design.054, compiler.command.doc.004.
+
+### language.design.076 — Give digit separators and literal suffixes distinct marks
+
+- Evidence: `_` separates digits in `1_000` and starts a suffix in `10_u32`, so a lexer must look past
+  it to know which one it reads. `skipDigits` in `src/Compiler/Lexer/Lexer.cpp` and in
+  `bin/std/modules/compiler/src/syntax/lexer.swg` compares the next characters with `f32` and `f64`,
+  because both are also hexadecimal digits: `0x1_f32` has a suffix, while `0x1_f320` and `0x1_F32` are
+  one number. User suffixes have no such exception. `10_deg` is an angle, but `0x10_deg` reports that
+  `g` is not a hexadecimal digit, and a suffix made of the letters `a` to `f` would silently become
+  part of the value.
+- Proposed contract: `'` separates digits, as in C++ (`1'000'000`, `0xFF'FF`, `1'000_u64`), and `_`
+  after a literal always starts a suffix. The digits then end at the first character that is not one,
+  in every base and without looking further. No character literal can directly follow a digit, so `'`
+  is free there. The rule for characters and strings, such as `'a'_u8`, does not change.
+- Alternatives: `'` for the suffix (`10'u32`, as in Nim) keeps the usual `1_000`, but gives `'a''u8` for
+  characters. In `.swg` and `.swgs` files, about 48400 literals have a suffix and 8300 numbers have a
+  separator, so it also changes six times more code. Refusing a suffix after a hexadecimal number would
+  need no new mark, but about 5200 numbers use one, mostly with integer types. Refusing only `f32` and
+  `f64` there affects one test, and leaves the trap of the user suffixes.
+- Next: decide between these forms. For the first one, accept both separators in the two lexers, let
+  `swc format` rewrite `_` to `'`, then report `_` between digits with a message that names the new form.
+- Done when: neither lexer looks past a `_` or names a type to end a number, `0x10_deg` has the suffix
+  `deg`, and the reference, the formatter and the editor grammars state the chosen form.

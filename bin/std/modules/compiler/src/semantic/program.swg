@@ -84,6 +84,7 @@ struct Program
     views:         HashTable!{u32, u32}        // Function that finds a value of each type a program looks for in an `any`
     lifetimes:     HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
     hooks:         HashTable!{u64, u32}        // Function that runs a part of the lifetime of the values of a type
+    implementers:  HashTable!{u64, bool}       // Sources that implement each type
     needed:        Array!{u32}                 // Functions that are only written because something calls them
     generics:      Array!{GenericDecl}         // Generic declarations
     genericParams: Array!{GenericParam}        // Parameters of every generic declaration
@@ -140,6 +141,7 @@ impl Program
         .views.clear()
         .lifetimes.clear()
         .hooks.clear()
+        .implementers.clear()
         .needed.clear()
         .generics.clear()
         .genericParams.clear()

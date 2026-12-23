@@ -437,13 +437,7 @@ func lowerAssignment(body: *Body, node: NodeId)
 
     if tree.kindOf(left) == .AssignList
     {
-        if not isPlain
-        {
-            discard body.unsupported(node, "this assignment")
-            return
-        }
-
-        if tree.node(left).flags & NodeFlag.PatternDestructuring != 0
+        if isPlain and tree.node(left).flags & NodeFlag.PatternDestructuring != 0
         {
             // A tuple of variables is read before any of them is written.
             var value = settle(body, evaluateWith(body, right, Native.Invalid, modifiers), right)
@@ -456,24 +450,33 @@ func lowerAssignment(body: *Body, node: NodeId)
             return
         }
 
-        // A literal takes its type from the first place it is written in.
-        let first = tree.childList(left, Slot.AssignList.Children)[0]
-        var hint  = Native.Invalid
-        if tree.kindOf(first) != .AssignIgnore
+        // Every place is known before the value, which is computed once.
+        let children = tree.childList(left, Slot.AssignList.Children)
+        var targets: Array!{Operand}
+        for child in children
         {
-            let mark = body.builder.mark()
-            let ends = body.defers.count
-            let peer = evaluateTarget(body, first)
-            body.builder.rewind(mark)
-            body.defers.resize(ends)
-            hint = peer.isValue() ? peer.type : hint
+            let isIgnored = tree.kindOf(child) == .AssignIgnore
+            targets.add(isIgnored ? Operand.nothing() : targetOf(body, child, isPlain))
         }
 
-        var value = body.detach(settleMove(body, evaluateWith(body, right, hint, modifiers), right))
+        // A literal takes its type from the first place it is written in.
+        let hint  = targets[0].isValue() ? targets[0].type : Native.Invalid
+        let given = isPlain ? evaluateWith(body, right, hint, modifiers) : evaluateValue(body, right, hint)
+        var value = body.detach(settleMove(body, given, right))
         value.flags &= ~(OperandFlags.Owned | .Temporary)
-        for child in tree.childList(left, Slot.AssignList.Children) where tree.kindOf(child) != .AssignIgnore
+        body.locate(node)
+        for child, i in children where targets[i].isValue()
         {
-            assign(body, child, value, right)
+            let target = targets[i]
+            if isPlain
+            {
+                write(body, target, value, child, right)
+                proveTarget(body, child, target, value)
+            }
+            else
+            {
+                lowerCompound(body, plainOperator(operator), modifiers, target, value, node, child, right)
+            }
         }
 
         return
@@ -634,6 +637,14 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
         }
 
         return target
+    }
+
+    if target.flags & .Guarded and tree.kindOf(node) == .MemberAccessExpr
+    {
+        let owner = settle(body, evaluateQuietly(body, tree.slot(node, 0)), node)
+        let field = program.names.get(body.nameOf(tree.slot(node, 1)))
+        let type  = owner.isValue() ? followPointer(body, owner, node).type : target.type
+        return body.reject(.SemaErrFieldReadonly, node, {"sym", field}, {"type", program.typeName(type)})
     }
 
     // The declaration at the start of the expression tells why.

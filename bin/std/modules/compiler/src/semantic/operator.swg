@@ -190,7 +190,7 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     case .SymTilde:
         let isFlags = body.kindOf(type) == .Enum and program.types.enumOf(type).isFlags
-        if not isFlags and not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+        if not isFlags and not TypeTable.isInteger(kind) and kind != .IntegerLiteral and kind != .Rune
         {
             return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
         }

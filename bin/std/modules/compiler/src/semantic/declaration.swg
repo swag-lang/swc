@@ -645,6 +645,7 @@ private func collectImpl(program: *Program, item: Postponed)
     }
 
     let owner = kind == .Struct ? program.types.structOf(type).symbol : program.types.enumOf(type).symbol
+    addImplementation(program, owner, item.unit)
     collectAll(program, item.unit, owner, tree.childList(item.node, Slot.Impl.Children), item.before, item.traits)
 }
 

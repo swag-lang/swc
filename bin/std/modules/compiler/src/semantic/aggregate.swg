@@ -315,7 +315,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
             continue
         }
 
-        if (field.isPrivate or field.isReadOnly) and body.receiver != type
+        if (field.isPrivate or field.isReadOnly) and not reachesHidden(body, type)
         {
             body.report(.SemaErrStructCastFieldAccess, child, {"requested-type", typeName}, {"value", fieldName})
         }

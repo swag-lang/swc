@@ -416,7 +416,7 @@ private func planToSlice(program: *const Program, value: Operand, target: TypeId
             return refuse()
         }
 
-        if isWritable and (source.flags & .Const or not value.hasWritableElements())
+        if isWritable and (source.flags & .Const or not value.hasWritableElements() and not (value.flags & .Lent))
         {
             return refuse(.SemaErrCannotCastConst)
         }
@@ -478,7 +478,7 @@ private func planToPointer(program: *const Program, value: Operand, target: Type
             return refuse()
         }
 
-        let isReadOnly = source.flags & .Const or not value.hasWritableElements()
+        let isReadOnly = source.flags & .Const or not value.hasWritableElements() and not (value.flags & .Lent)
         return isReadOnly and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ArrayToPointer)
     }
 
@@ -950,6 +950,11 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
 
         return Operand.value(target, body.irType(value.type) == type ? bits : builder.compute(.BitCast, type, bits))
 
+    case .ArrayToSlice, .ArrayToPointer where value.flags & .Lent and not (body.typeOf(target).flags & .Const):
+        let copy = body.addStorage(value.type)
+        body.store(copy, value)
+        return convertValue(body, copy, target, step, context)
+
     case .ArrayToSlice:
         let size  = Math.max(body.sizeOf(body.typeOf(target).kind == .String ? Native.U8 : body.typeOf(target).element), 1)
         let count = body.sizeOf(value.type) / size
@@ -1084,7 +1089,7 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
     {
         let field = deref ref program.types.fields[layout.firstField + i]
         let other = deref ref program.types.fields[findField(ref program.types, source, field.name)]
-        if (field.isPrivate or field.isReadOnly) and body.receiver != target
+        if (field.isPrivate or field.isReadOnly) and not reachesHidden(body, target)
         {
             return body.reject(.SemaErrStructCastFieldAccess, node, {"requested-type", program.typeName(target)}, {"value", program.names.get(field.name)})
         }

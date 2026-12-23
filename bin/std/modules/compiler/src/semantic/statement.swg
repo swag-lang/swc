@@ -147,6 +147,8 @@ private func lowerExpression(body: *Body, node: NodeId)
     let value = evaluate(body, node)
     if value.isError()
     {
+        // What was wrong is known, and could also have failed.
+        body.failures += 1
         return
     }
 

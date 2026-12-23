@@ -36,6 +36,8 @@ enum OperandFlags: u16
     Moved     = 0x200    // Named by `#move`: what uses it takes its content
     Relocated = 0x400    // Named by `#relocate`, whose place is then forgotten
     Loose     = 0x800    // Destination that a call which fails can leave unfinished
+    Guarded   = 0x2000   // Field that only the code of its type can write
+    Lent      = 0x1000   // `let` array given to a call, which can write to a copy of its elements
 }
 
 // Holds the result of an expression.

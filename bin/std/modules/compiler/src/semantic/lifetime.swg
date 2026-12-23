@@ -147,7 +147,7 @@ func checkLifetimeFunction(program: *Program, index: u32)
     let info   = deref program.function(index)
     let symbol = deref ref program.symbols[info.symbol]
     let name   = program.names.get(symbol.name)
-    if info.receiver == Native.Invalid or not isLifetimeName(name)
+    if info.receiver == Native.Invalid or not isLifetimeName(name) or info.isInferred and info.returnType == Native.Invalid
     {
         return
     }

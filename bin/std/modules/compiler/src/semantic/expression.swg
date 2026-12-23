@@ -538,7 +538,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             continue
         }
 
-        let isOwner = body.receiver == subject.type
+        let isOwner = not field.isPrivate and not field.isReadOnly or reachesHidden(body, subject.type)
         if field.isPrivate and not isOwner
         {
             return body.reject(.SemaErrFieldPrivate, node, {"sym", text}, {"type", program.typeName(subject.type)})
@@ -548,6 +548,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
         if field.isReadOnly and not isOwner
         {
             result.flags &= ~OperandFlags.Mutable
+            result.flags |= .Guarded
         }
 
         return result
@@ -582,7 +583,7 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
         return partOf(subject, body.loadData(field.type, subject.bits + field.offset))
     }
 
-    let flags = subject.flags & ~(OperandFlags.Checked | .Owned | .Moved)
+    let flags = subject.flags & ~(OperandFlags.Checked | .Owned | .Moved | .Guarded)
     return Operand.place(field.type, subject.first, subject.bits + field.offset, flags)
 }
 
@@ -639,6 +640,27 @@ func enumValue(program: *const Program, type: TypeId, name: NameId)->Operand
     }
 
     return Operand.nothing()
+}
+
+// Returns whether `.name` is a member of a value around it, which needs no expected type.
+func isAroundMember(body: *Body, node: NodeId)->bool
+{
+    let id = body.nameOf(body.tree().child(node, Slot.AutoMemberAccessExpr.Name))
+    if body.owner != Native.Invalid and enumValue(body.program, body.owner, id).kind != .Nothing
+    {
+        return true
+    }
+
+    for subject in body.subjects
+    {
+        if hasMember(body, subject, id)
+        {
+            return true
+        }
+    }
+
+    let self = body.findLocal(body.program.names.intern("me"))
+    return self != 0 and hasMember(body, body.locals[self - 1].value, id)
 }
 
 private func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Operand

@@ -19,7 +19,7 @@
         """func f(x: s32)->s32 { return 1 }
            func f(x: f32)->s32 { return 2 }
            func f(x: string)->s32 { return 3 }
-           #main { Swag.print(f(1), f(1.5), f("a")) }"""
+           #main { Swag.print(f(1_s32), f(1.5_f32), f("a")) }"""
     let expected =
         """1:8 sema_err_unused_parameter: unused parameter 'x'; [help] name it '_', or keep the name with 'discard x'
            2:8 sema_err_unused_parameter: unused parameter 'x'; [help] name it '_', or keep the name with 'discard x'

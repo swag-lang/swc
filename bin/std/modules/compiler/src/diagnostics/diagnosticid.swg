@@ -321,6 +321,7 @@ enum DiagnosticId: u16
     SemaNoteExpectedSignature
     SemaErrMoveRefTypeContext
     SemaErrSpecOpOutsideImpl
+    SemaErrFieldReadonly
 }
 
 // Holds the English text of one message.
@@ -732,4 +733,5 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteExpectedSignature, "sema_note_expected_signature", .Note, "expected signature: '{value}'"},
     {.SemaErrMoveRefTypeContext, "sema_err_move_ref_type_context", .Error, "move type '{type}' is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
     {.SemaErrMoveRefTypeContext, "sema_err_move_ref_type_context", .Error, "a '#move' type is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
-    {.SemaErrSpecOpOutsideImpl, "sema_err_spec_op_outside_impl", .Error, "operator overload '{tok}' is outside a struct implementation block; [help] declare it inside the struct's 'impl' block"}]
+    {.SemaErrSpecOpOutsideImpl, "sema_err_spec_op_outside_impl", .Error, "operator overload '{tok}' is outside a struct implementation block; [help] declare it inside the struct's 'impl' block"},
+    {.SemaErrFieldReadonly, "sema_err_field_readonly", .Error, "field '{sym}' of '{type}' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl {type}' or through a public method"}]

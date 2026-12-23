@@ -607,7 +607,7 @@ private func lowerView(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
 {
     let types  = ref body.program.types
     let record = deref types.get(values[0].type)
-    if not TypeTable.isAddress(record.kind) or record.kind == .Function or record.flags & .Maybe and not (values[0].flags & .Checked)
+    if not TypeTable.isAddress(record.kind) or record.kind == .Function
     {
         return rejectArgument(body, values[0], node)
     }

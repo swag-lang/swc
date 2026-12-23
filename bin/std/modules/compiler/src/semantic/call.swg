@@ -335,11 +335,13 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
     var candidates: Array!{u32}
     var fitting:    Array!{u32}
     var order:      Array!{u32}
-    var symbol = first
+    let place   = program.symbols[program.symbols[first].parent].kind
+    let isOwned = place == .Struct or place == .Enum
+    var symbol  = first
     while symbol != 0
     {
         let item = deref ref program.symbols[symbol]
-        if item.kind == .Function and (not item.isPrivate or item.unit == body.unit)
+        if item.kind == .Function and (not item.isPrivate or item.unit == body.unit or isOwned and isInsideType(body, item.parent))
         {
             // Arguments between braces are for a generic function.
             if site.explicit == null or program.function(item.index).generic != 0
@@ -456,21 +458,13 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
             continue
         }
 
-        var isBetter = isCloser(body, site, index, best)
-        var isWorse  = isCloser(body, site, best, index)
-        if isBetter == isWorse
-        {
-            // A function that is not generic is preferred.
-            isBetter = program.function(index).bindings == 0
-            isWorse  = program.function(best).bindings == 0
-        }
-
-        if isBetter and not isWorse
+        let order = compareFunctions(body, site, index, best)
+        if order > 0
         {
             best        = index
             isAmbiguous = false
         }
-        else if isBetter == isWorse
+        else if order == 0
         {
             isAmbiguous = true
         }
@@ -485,7 +479,7 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
 
     if isAmbiguous
     {
-        return body.reject(.SemaErrAmbiguousSymbol, site.calleeNode, {"what", "call to"}, {"sym", program.names.get(program.symbols[first].name)})
+        return body.reject(.SemaErrAmbiguousSymbol, site.calleeNode, {"what", "function name"}, {"sym", program.names.get(program.symbols[first].name)})
     }
 
     return callFunction(body, best, site)
@@ -573,11 +567,14 @@ private func evaluateArguments(body: *Body, site: *CallSite)->bool
 
         switch body.tree().kindOf(argument.node)
         {
-        case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr:
+        case .AutoMemberAccessExpr where not isAroundMember(body, argument.node):
+            break
+
+        case .StructLiteral, .ArrayLiteral, .FunctionExpr:
             break
 
         default:
-            argument.value       = body.detach(evaluateGiven(body, argument.node))
+            argument.value       = body.detach(evaluateArgument(body, argument.node))
             argument.isEvaluated = true
             isRight              = isRight and not argument.value.isError()
         }
@@ -621,6 +618,21 @@ private func takesReceiver(program: *Program, function: u32, site: *const CallSi
     return known.receiver == Native.Invalid or known.paramCount != 0 and program.params[known.firstParam].isMe
 }
 
+// Evaluates an argument, which a `let` array gives as a value of its own.
+private func evaluateArgument(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
+{
+    var value = evaluateGiven(body, node, expected)
+    if value.flags & .Let and
+       body.kindOf(value.type) == .Array and
+       body.tree().kindOf(node) == .Identifier and
+       lifetimeOf(body.program, value.type) == .Zero
+    {
+        value.flags |= .Lent
+    }
+
+    return value
+}
+
 private func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
 {
     var order: Array!{u32}
@@ -628,13 +640,13 @@ private func acceptsArguments(body: *Body, site: *const CallSite, function: u32)
     let params = body.program.paramsOf(function)
     for i in params.count
     {
-        var last = order[i]
-        if params[i].isVariadic and last != NoValue
+        if order[i] == NoValue
         {
-            last = cast(u32, site.arguments.count - 1)
+            continue
         }
 
-        for j in order[i] == NoValue ? 1_u32 : order[i] to last where last != NoValue
+        let last = params[i].isVariadic ? cast(u32, site.arguments.count - 1) : order[i]
+        for j in order[i] to last
         {
             let type = params[i].isVariadic ? body.typeOf(params[i].type).element : params[i].type
             if not acceptsArgument(body, site, j, type)
@@ -675,27 +687,74 @@ private func switchContextual(body: *Body, node: NodeId, kind: TypeKind)->bool
     }
 }
 
-// Returns whether every argument converts to `left` at least as directly as to `right`, and one more so.
-private func isCloser(body: *Body, site: *const CallSite, left, right: u32)->bool
+// Tells which of two functions fits a call better: above zero for `left`, below for `right`.
+//
+// The first argument that converts more directly decides, then the parameters that keep their
+// default value, then being generic, and the receiver last.
+private func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
 {
-    var isAhead = false
+    let program = body.program
+    let start   = site.hasReceiver ? 1_u64 : 0_u64
     var leftOrder, rightOrder: Array!{u32}
     discard matchArguments(body, site, left, ref leftOrder)
     discard matchArguments(body, site, right, ref rightOrder)
-    for i in site.arguments.count
+    for i in start until site.arguments.count
     {
-        let argument = ref site.arguments[i]
-        let first    = fitOf(body, argument, paramFor(body, left, ref leftOrder, i))
-        let second   = fitOf(body, argument, paramFor(body, right, ref rightOrder, i))
-        if second > first
+        let argument    = ref site.arguments[i]
+        let leftParam   = paramFor(body, left, ref leftOrder, i)
+        let rightParam  = paramFor(body, right, ref rightOrder, i)
+        let first       = fitOf(body, argument, leftParam)
+        let second      = fitOf(body, argument, rightParam)
+        if first != second
         {
-            return false
+            return first > second ? 1 : -1
         }
 
-        isAhead = isAhead or first > second
+        // A generic function takes a literal with the type it has when nothing asks for another.
+        if TypeTable.isLiteral(body.kindOf(argument.value.type)) and leftParam.type != rightParam.type
+        {
+            let usual   = settle(body, argument.value, argument.node).type
+            let isLeft  = program.function(left).bindings != 0 and leftParam.type == usual
+            let isRight = program.function(right).bindings != 0 and rightParam.type == usual
+            if isLeft != isRight
+            {
+                return isLeft ? 1 : -1
+            }
+        }
     }
 
-    return isAhead
+    let leftDefaults  = usesDefaults(program, left, ref leftOrder)
+    let rightDefaults = usesDefaults(program, right, ref rightOrder)
+    if leftDefaults != rightDefaults
+    {
+        return rightDefaults ? 1 : -1
+    }
+
+    let isLeftPlain  = program.function(left).bindings == 0
+    let isRightPlain = program.function(right).bindings == 0
+    if isLeftPlain != isRightPlain
+    {
+        return isLeftPlain ? 1 : -1
+    }
+
+    if not site.hasReceiver
+    {
+        return 0
+    }
+
+    let first  = fitOf(body, ref site.arguments[0], paramFor(body, left, ref leftOrder, 0))
+    let second = fitOf(body, ref site.arguments[0], paramFor(body, right, ref rightOrder, 0))
+    return first == second ? 0 : first > second ? 1 : -1
+}
+
+private func usesDefaults(program: *const Program, function: u32, order: *const Array!{u32})->bool
+{
+    for param, i in program.paramsOf(function) where order[i] == NoValue and not param.isVariadic
+    {
+        return true
+    }
+
+    return false
 }
 
 private func paramFor(body: *Body, function: u32, order: *const Array!{u32}, argument: u64)->Parameter
@@ -719,12 +778,8 @@ private func fitOf(body: *Body, argument: *const CallArgument, param: Parameter)
     let isBare  = not argument.isEvaluated or isFresh(value)
     let isTaken = value.flags & .Moved or param.isForward and isBare
     let isAsked = param.isMove == isTaken
-    if not argument.isEvaluated
-    {
-        return isAsked ? 1 : 0
-    }
-
-    return not isExact(body, value, param.type) ? 0 : isAsked ? 2 : 1
+    let isSame  = argument.isEvaluated and isExact(body, value, param.type)
+    return isAsked ? isSame ? 3 : 2 : isSame ? 1 : 0
 }
 
 private func isExact(body: *Body, value: Operand, type: TypeId)->bool
@@ -732,22 +787,6 @@ private func isExact(body: *Body, value: Operand, type: TypeId)->bool
     if value.type == type
     {
         return true
-    }
-
-    switch body.kindOf(value.type)
-    {
-    case .IntegerLiteral:
-        let kind = body.program.wideOf(value).defaultKind()
-        return body.kindOf(type) == kind
-
-    case .CharacterLiteral:
-        return type == Native.Rune
-
-    case .FloatLiteral:
-        return false
-
-    default:
-        break
     }
 
     // The address of the receiver is taken without converting it.
@@ -999,7 +1038,7 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             param.type = body.typeOf(param.type).element
         }
 
-        var value = argument.isEvaluated ? argument.value : evaluateGiven(body, argument.node, param.type)
+        var value = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
         if i == 0 and site.hasReceiver
         {
             value = convertReceiver(body, value, param.type, site.calleeNode, symbol.name)

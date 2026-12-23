@@ -233,6 +233,7 @@ private func collectInto(program: *Program, owner: SymbolId, item: Postponed)
 {
     var traits = item.traits
     traits.isLazy = true
+    addImplementation(program, owner, item.unit)
     collectAll(program, item.unit, owner, program.treeOf(item.unit).childList(item.node, Slot.Impl.Children), item.before, traits)
 }
 

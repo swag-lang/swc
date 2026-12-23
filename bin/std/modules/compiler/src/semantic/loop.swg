@@ -140,12 +140,7 @@ func lowerFor(body: *Body, node: NodeId)
     let kind = body.kindOf(value.type)
     if kind == .Array or kind == .Slice or kind == .String
     {
-        if body.typeOf(value.type).flags & .Maybe and not (value.flags & .Checked)
-        {
-            body.report(.SemaErrNullableIndex, what, {"type", body.program.typeName(value.type)})
-            return
-        }
-
+        // A value that is null has no element.
         lowerElements(body, node, names, value)
         return
     }

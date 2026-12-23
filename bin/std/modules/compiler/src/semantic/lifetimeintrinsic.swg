@@ -120,12 +120,20 @@ func lowerHookCall(body: *Body, hook: LifetimeFlags, node: NodeId)
     }
 
     let type = range.first.type
-    if body.kindOf(type) == .Struct and body.program.types.structOf(type).state == .Running
+    if body.kindOf(type) == .Struct
     {
-        // Which fields need it is not known yet.
-        let owner = body.program.types.structOf(type).symbol
-        body.report(.SemaErrCyclicDependency, node, {"sym", body.program.names.get(body.program.symbols[owner].name)})
-        return
+        // Computing its default value cannot depend on what a value of the type does.
+        let layout = deref body.program.types.structOf(type)
+        if layout.state == .Running or layout.isUnset
+        {
+            let owner = deref ref body.program.symbols[layout.symbol]
+            body.program.reportToken(
+                owner.unit,
+                .SemaErrCyclicDependency,
+                owner.token,
+                {"sym", body.program.names.get(owner.name)})
+            return
+        }
     }
 
     if not (lifetimeOf(body.program, type) & hook) or range.first.kind != .Place

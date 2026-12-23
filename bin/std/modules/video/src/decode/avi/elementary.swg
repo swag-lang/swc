@@ -148,16 +148,7 @@ impl ElementaryTrack
 
             index.addTime({0, cast(s64, slot)})
             .layout.append({offset: entry.offset, size: size})
-            try source.seek(entry.offset)
-            var left = size
-            while left
-            {
-                let bytes = try source.peek(1)
-                let count = Math.min(left, bytes.count)
-                try index.accept(bytes[until count])
-                try source.skip(count)
-                left -= count
-            }
+            try index.acceptStored(source, entry.offset, size)
         }
 
         try index.interrupt(false)

@@ -45,6 +45,12 @@ The `.pcm` file is the matching FFmpeg 9.1 decode to interleaved little-endian P
 - `aac-lc-stereo-44100-intensity.pcm` SHA-256: `9b0f40f4edc4db74b2f07fba3fb2ae2ebe6ae621e1170590a9ab9e1c215a9227`
 - License: same as this repository.
 
+`aac-lc-stereo-48000-noise.aac` has bands that hold noise in place of coded lines. FFmpeg 6.1.1 encoded it
+(`-c:a aac -aac_coder twoloop -b:a 64k -aac_pns 1 -bitexact`) from half a second of seeded white noise with a tone of 400 Hz
+on the left and 600 Hz on the right.
+
+- `aac-lc-stereo-48000-noise.aac` (4,224 bytes) SHA-256: `a0eb07e992222040a65a97322a0f9ece078eba158780e84255916f45eee438cb`; same license as this repository.
+
 `ffmpeg-latm-stereo-32000.latm` is one second of two synthetic sweeps in LATM elements, whose
 configuration comes once every eight. FFmpeg 6.1.1 generated it with
 `-f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+4000*t)*t)|0.3*sin(2*PI*(3000-900*t)*t)':s=32000:d=1"
@@ -751,3 +757,33 @@ place: the size of each in two bytes, then the packet.
 - `aac-7.1-48000.aac` SHA-256: `e3447e706acc6e0c79d161af92784f0ebb9dc7a3578d684e910fcdaa1b231227`
 - `opus-4.0-48000.caf` SHA-256: `1cfcf27c6037ecc08dd6589ce0240b88ccff4642c04c70178b8644701478ee6c`
 - License: same as this repository.
+
+## Sound indexed by chunk
+
+FFmpeg 6.1.1 wrote these files (`-bitexact`) from computed samples at 8,000 Hz; same license as this repository. Those of
+six channels hold `(channel + 1) * 4000 + 5 * frame` in 600 sample frames, and the test changes the layout that they state.
+The stereo PCM ones hold a rising and a falling line in 300 sample frames, and the ADPCM ones a tone of 300 Hz and one of
+500 Hz in 5,000. The `faststart` one is mono, with 10,000 bytes that count from 0 to 250. Names that start with `quicktime` are of the `mov` muxer, and the fragments have 20 ms
+(`-movflags frag_keyframe+empty_moov+default_base_moof -frag_duration 20000`).
+
+| File | SHA-256 |
+| --- | --- |
+| `pcm-f32le-5.1-fragments.m4a` | `ef5e76dea803632fabb1b8e882e81fcd2c64068eeaafc1cd293bc2992c7a7ee1` |
+| `pcm-s16le-5.1.m4a` | `d91498eb5d384b7382e9bd98052f8702fd7b12e9c8632491576328bec6791277` |
+| `quicktime-adpcm-ima-qt.m4a` | `a0713978d98616a7cf2702273936b75339bdcd9173059be656b508727989cc32` |
+| `quicktime-adpcm-ima-wav.m4a` | `ed72d8e672d2dbf5d119d0e53370298679c7077aac5b7f57028e77a6731152b7` |
+| `quicktime-adpcm-ms.m4a` | `85eef9218cd26a8a6c8973dfe628238cac86249804ad8a972291173e0c94a8d1` |
+| `quicktime-pcm-alaw.m4a` | `e02fcfe472f5f39feadfbea5d6e127af610a4555e9c26ea27072d6d69bc70521` |
+| `quicktime-pcm-f32be.m4a` | `61e7e155a18ebcffe36caf2fe960c951b635b0d3382e74e7d241329f430f0415` |
+| `quicktime-pcm-f64le.m4a` | `8b7b89b774837a599b43c1f70014a45443ca4e0c5bee0c8b5332083a0d2d7da3` |
+| `quicktime-pcm-mulaw.m4a` | `7c73c80cc056ab642c3b5473f02e754943b2c4011584bb85683acbf8ab0e402b` |
+| `quicktime-pcm-s16be.m4a` | `bb6b89901e4491341439515501ee5402420c3f8d1d8e95048d734b9208d6234c` |
+| `quicktime-pcm-s16le.m4a` | `bd696921073f2f991a803225270d2a6fc39bf6bb6d5adf6961170424ec5be0a7` |
+| `quicktime-pcm-s24be-5.1.m4a` | `df065b09612d66f833a8bed1a693e42b20d20ecdb38a5929211548f2bed206f4` |
+| `quicktime-pcm-s24be.m4a` | `cbfc65402135b5ee7489b56a41a0db84b33f3c1b640e19957f98146695820575` |
+| `quicktime-pcm-s24le.m4a` | `b70683781c0cd886af0532764e8c0ca476c08a4d67ab3cdecd762382c1ad3756` |
+| `quicktime-pcm-s32be.m4a` | `6fcaff6ba765f915d8c262d43b2fc4d49417f74d74f8ac77e5e64d88da659018` |
+| `quicktime-pcm-s8.m4a` | `495bf385831b2a635fd1077162c516b60dca0ebdc1c30b37cc05644758b6d1e2` |
+| `quicktime-pcm-u8-faststart.m4a` | `3bb019f81d573414b860426e1c4037c2f68c5fd9a2bbba3f41347b6d0aa02948` |
+| `quicktime-pcm-u8.m4a` | `37c03ae1c85b5e365b09c9be007d2a411effbbb6d44ded6274c818bde922789c` |
+| `caf/pcm-s16be-5.1.caf` | `24ed6e334cf52abc79c7ddfe682626ba83a3fbeaf3be8bc7d2582d0cfa06ba6b` |

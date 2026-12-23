@@ -1,6 +1,6 @@
 //! Format: Sound tracks of ISO Base Media files, MP4 and QuickTime.
-//! Supported: AAC-LC, HE-AAC, ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS core, and MPEG Layers II and III, in the sample entries of MP4 and QuickTime, with edit lists and the gaps between fragments.
-//! Not supported: PCM, G.711, and ADPCM samples, encrypted sound, and MPEG frames that a QuickTime table cuts into samples of one frame each.
+//! Supported: PCM, G.711, ADPCM, AAC-LC, HE-AAC, ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS core, and MPEG Layers II and III, in the sample entries of MP4 and QuickTime, with edit lists, the priming that iTunes states, and the gaps between fragments.
+//! Not supported: Encrypted sound, and MPEG frames that a QuickTime table cuts into samples of one frame each.
 //! Role: This file maps a track to a sound, and turns its samples into a packet index.
 //
 #global namespace Mp4
@@ -171,7 +171,7 @@ impl Track
 
         // Other sound is left out, and the tracks beside it stay readable.
         let encoding = .namedEncoding()
-        if .codec != Mpeg4AudioId and encoding == .Unknown
+        if .codec != Mpeg4AudioId and encoding == .Unknown and not .isNamedChunked()
         {
             return
         }
@@ -183,7 +183,9 @@ impl Track
             break
 
         case 1:
-            childStart += 16
+
+            // A later edition of MP4 reuses this number, and adds no field.
+            childStart += .isIsoPcm() ? 0_u64 : 16_u64
 
         case 2:
 
@@ -215,6 +217,12 @@ impl Track
         if childStart > entry.end
         {
             fail InvalidFormatError{"MP4 audio sample entry is truncated"}
+        }
+
+        if .isNamedChunked()
+        {
+            try .parseChunkedDescription(source, version, entry.data + AudioSampleEntrySize, childStart, entry.end)
+            return
         }
 
         switch encoding
@@ -369,6 +377,11 @@ impl Track
     // sound in others.
     mtd describeSound(source: *ByteSource)->SoundPackets fail
     {
+        if .packetBytes
+        {
+            return try .buildChunkedPackets(source)
+        }
+
         let coded = catch aacFormat(.soundConfig.toSlice(), source, []) orelse {}
         if .encoding != .AacLc or not coded.coreSampleRate
         {
@@ -463,7 +476,7 @@ impl Track
         return result
     }
 
-    private mtd addPacket(result: *SoundPackets, packet: SoundPacket)
+    mtd addPacket(result: *SoundPackets, packet: SoundPacket)
     {
         result.packets.add(packet)
         result.frameCount      += packet.sampleFrameCount
@@ -493,7 +506,7 @@ impl Track
     }
 
     // Adds silence for what the fragments leave out before sample `index`, since they state the time of each one.
-    private mtd fillGap(result: *SoundPackets, index: u64, frameSamples: u32) fail
+    mtd fillGap(result: *SoundPackets, index: u64, frameSamples: u32) fail
     {
         let elapsed = cast(f64, .fragments[index].decodeTime - .fragments[result.firstSample].decodeTime) * .sampleRate / .timescale
         let missing = elapsed - cast(f64, result.frameCount)
@@ -642,7 +655,9 @@ impl Track
     // Opens the sound of this track, which starts `movieOrigin` seconds after the timeline of the reader.
     //
     // Returns false when all of the sound comes before that timeline. `result` is then unchanged.
-    mtd tryOpenSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, result: *SoundFile)->bool fail
+    //
+    // `gapless` is the priming that a tag states. It applies to a track without an edit list.
+    mtd tryOpenSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, result: *SoundFile, gapless: GaplessTag = {})->bool fail
     {
         var packets = try .describeSound(source)
         if not .sampleRate
@@ -650,13 +665,28 @@ impl Track
             fail InvalidFormatError{"MP4 audio track needs a sample rate"}
         }
 
-        var options = PacketStreamOptions{speakerMask: .speakerMask}
+        var options = PacketStreamOptions{speakerMask: .speakerMask,
+                                          channelOrder: .channelOrder.toSlice(),
+                                          hasUnmappedLayout: .isUnmapped}
         if not try .placeSound(source, movieTimescale, movieOrigin, ref packets, ref options)
         {
             return false
         }
 
-        deref result      = try SoundFile.openPacketStream(source.path(), .encoding, .sampleRate, .channelCount, packets.frameCount, packets.packets.toSlice(), .soundConfig.toSlice(), options)
+        if not .editList.kind
+        {
+            gapless.trim(ref packets, ref options)
+        }
+
+        if .packetBytes and pcmSampleBits(.encoding)
+        {
+            deref result = try .openChunkedPcm(source.path(), ref packets, ref options)
+        }
+        else
+        {
+            deref result = try SoundFile.openPacketStream(source.path(), .encoding, .sampleRate, .channelCount, packets.frameCount, packets.packets.toSlice(), .soundConfig.toSlice(), options)
+        }
+
         result.incomplete = .isCut
         return true
     }
@@ -685,7 +715,8 @@ private func findSoundBox(source: *ByteSource, start, end: u64, kind: u32)->Box 
 }
 
 // Reads the content of a configuration box, which is empty when the entry has none.
-private func readSoundConfig(source: *ByteSource, start, end: u64, kind: u32)->Array!{u8} fail
+#[Swag.NoDoc]
+func readSoundConfig(source: *ByteSource, start, end: u64, kind: u32)->Array!{u8} fail
 {
     var result: #returntype
     let box = try findSoundBox(source, start, end, kind)

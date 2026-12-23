@@ -1,12 +1,14 @@
 //! Format: MP4 sound files, `.m4a` and `.m4b`.
-//! Supported: The first enabled sound track that this module decodes, in classic and fragmented files, with edit lists, and files cut short.
-//! Not supported: Choosing another track, chapters, tags, protected sound, and writing. The video module reads every track of a file.
+//! Supported: The first enabled sound track that this module decodes, in classic and fragmented files, with edit lists or the priming of an `iTunSMPB` tag, and files cut short.
+//! Not supported: Choosing another track, chapters, other tags, protected sound, and writing. The video module reads every track of a file.
 //! Role: This file indexes the packets of one sound track for [[Audio.SoundFile.load]].
 //
 #global namespace Mp4
 #global internal
 
 using Core, Core.Errors
+
+private const UserDataId = fourCc('u'_u32, 'd'_u32, 't'_u32, 'a'_u32)
 
 // The brands that sound files start with. Any other can belong to a film.
 private const SoundBrands: [2] string = ["M4A ", "M4B "]
@@ -24,6 +26,7 @@ private struct SoundMovie
 {
     using base:  Movie
     tracks:      Array!{Track}
+    gapless:     GaplessTag
     unsupported: u32     // Name of the first sound that this module does not decode.
 }
 
@@ -39,7 +42,7 @@ impl IMovieTracks for SoundMovie
                 var track: Track
                 track.hasSignedOffsets = .isQuickTime
                 try readTrackBoxes(source, TrackId, box.end, ref track)
-                track.foldNegativeOffsets()
+                try track.completeTables(source.size())
                 .trackIds.add(track.id)
                 if track.handler == AudioHandlerId and track.hasDescription
                 {
@@ -56,6 +59,10 @@ impl IMovieTracks for SoundMovie
                         .tracks.add(#move track)
                     }
                 }
+            }
+            else if box.kind == UserDataId
+            {
+                .gapless = catch readGaplessTag(source, box.end) orelse {}
             }
             else
             {
@@ -140,7 +147,7 @@ func openFile(path: string)->SoundFile fail
     // Alone, a sound starts with its first sample wherever the edit list places it.
     let track = try movie.selectTrack()
     var result: #returntype
-    if not try track.tryOpenSound(ref source, movie.movieTimescale, 0, ref result)
+    if not try track.tryOpenSound(ref source, movie.movieTimescale, 0, ref result, movie.gapless)
     {
         fail InvalidFormatError{"MP4 edit list leaves out every sample of the sound"}
     }

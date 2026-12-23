@@ -1,7 +1,7 @@
 //! Format: H.264/AVC fields stored as container samples of their own.
 //! Supported: Length-prefixed samples that each hold a frame, a pair of fields, or one field, with parameter sets that change in band.
 //! Not supported: The fields of an elementary byte stream, which its own index joins.
-//! Role: This file tells a container index which two samples code one frame.
+//! Role: This file tells a container index which two samples code one frame, and in what order samples are shown.
 //
 #global namespace H264
 #global internal
@@ -19,6 +19,13 @@ enum SampleContent
     SecondField     // The field that completes the frame of the sample before it.
 }
 
+// Where the picture of a sample is shown among the others of its group.
+struct SampleOrder
+{
+    value:       s64
+    startsGroup: bool     // The order of this picture and the next ones starts over.
+}
+
 // Reads the slice headers of samples in decoding order and recognizes the two fields of a frame.
 //
 // A muxer that copies access units stores each field of a frame coded as two fields in a sample of
@@ -32,8 +39,9 @@ struct FieldPairing
         probe:       Decoder
         first:       SliceHeader     // First slice of the field that waits for the other one.
         awaitsField: bool
-        fieldResets: bool           // That field restarts the picture order and the frame numbers.
-        scratch:     Array!{u8}     // A read that starts inside the stripped prefix.
+        fieldResets: bool            // That field restarts the picture order and the frame numbers.
+        order:       SampleOrder     // Of the last sample.
+        scratch:     Array!{u8}      // A read that starts inside the stripped prefix.
     }
 }
 
@@ -61,6 +69,19 @@ impl FieldPairing
         return false
     }
 
+    // Whether a sequence of the track can show its pictures in another order than it stores them.
+    mtd const canReorder()->bool
+    {
+        const BaselineProfile = 66_u8
+        const StoredOrder     = 2_u32
+        for ref sps in .probe.spsSet where sps.valid and sps.profile != BaselineProfile and sps.pocType != StoredOrder
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Forgets the last sample: the next one does not follow it.
     mtd restart() { .awaitsField = false }
 
@@ -74,8 +95,35 @@ impl FieldPairing
         return content
     }
 
+    // Reads where the picture of the next sample in decoding order is shown.
+    //
+    // A damaged sample is shown right after the one before it.
+    mtd readOrder(source: *ByteSource, entry: SampleEntry)->SampleOrder
+    {
+        .order.startsGroup = false
+        discard .readSample(source, entry)
+        return .order
+    }
+
+    // Takes the picture that `slice` starts, clause 8.2.1.
+    private mtd placePicture(slice: *Slice, isIdr, isReference: bool)
+    {
+        let resets = .probe.resetsOrder()
+        .probe.isRefPicture = isReference
+        .order = {0, isIdr or resets}
+        if resets
+        {
+            .probe.resetOrderAfterMarking(slice.header.deltaPocBottom)
+        }
+        else
+        {
+            .order.value = .probe.computePoc(ref slice.header)
+        }
+    }
+
     private mtd examine(sample: StoredSample)->SampleContent fail
     {
+        var isPlaced: bool
         let total    = sample.entry.size + sample.prefix.count
         var position = 0_u64
         var hasField: bool
@@ -109,6 +157,12 @@ impl FieldPairing
                 if not try slice.parseHeader(ref .probe, cast(u32, header) >> 5, kind == 5)
                 {
                     break
+                }
+
+                if not isPlaced
+                {
+                    .placePicture(ref slice, kind == 5, header & 0x60 != 0)
+                    isPlaced = true
                 }
 
                 if hasField

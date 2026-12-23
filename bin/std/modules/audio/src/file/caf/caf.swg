@@ -55,7 +55,8 @@ private struct Chunks
     description: Description
     table:       PacketTable
     cookie:      Array!{u8}
-    speakerMask: u32
+    layout:      ChannelLayout
+    layoutChunk: Array!{u8}
     dataOffset:  u64
     dataSize:    u64
     isCut:       bool     // The file ends before its sound does.
@@ -89,67 +90,6 @@ private func readDescription(bytes: [..] const u8)->Description fail
     }
 
     return result
-}
-
-// Returns the WAVE mask of a `chan` chunk, or zero when WAVE has no such layout in this order.
-private func readSpeakerMask(bytes: [..] const u8)->u32
-{
-    switch Math.readBigEndian!{u32}(bytes, 0)
-    {
-    case 0x0064_0001:
-        return 0x0004     // Mono.
-
-    case 0x0065_0002:
-        return 0x0003     // Stereo.
-
-    case 0x006C_0004:
-        return 0x0033     // Quadraphonic.
-
-    case 0x0071_0003:
-        return 0x0007     // MPEG 3.0 A: left, right, center.
-
-    case 0x0075_0005:
-        return 0x0037     // MPEG 5.0 A: the same, then the surround pair.
-
-    case 0x0079_0006:
-        return 0x003F     // MPEG 5.1 A.
-
-    case 0x007D_0007:
-        return 0x013F     // MPEG 6.1 A.
-
-    case 0x007E_0008:
-        return 0x00FF     // MPEG 7.1 A.
-
-    case 0x0001_0000:
-        let mask = Math.readBigEndian!{u32}(bytes, 4)
-        return mask & ~0x0003_FFFF_u32 ? 0 : mask
-
-    case 0:
-
-        // One label for each channel. The first eighteen are the WAVE positions.
-        var mask  = 0_u32
-        let count = cast(u64, Math.readBigEndian!{u32}(bytes, 8))
-        if count > (bytes.count - 12) / 20
-        {
-            return 0
-        }
-
-        for index in count
-        {
-            let label = Math.readBigEndian!{u32}(bytes, 12 + index * 20)
-            if not label or label > 18 or mask >> (label - 1)
-            {
-                return 0
-            }
-
-            mask |= 1_u32 << (label - 1)
-        }
-
-        return mask
-
-    default:
-        return 0
-    }
 }
 
 private func readChunks(source: *ByteSource)->Chunks fail
@@ -199,10 +139,8 @@ private func readChunks(source: *ByteSource)->Chunks fail
                 break
             }
 
-            var bytes: Array!{u8}
-            bytes.resize(size)
-            try source.readExact(bytes.toSlice())
-            result.speakerMask = readSpeakerMask(bytes.toSlice())
+            result.layoutChunk.resize(size)
+            try source.readExact(result.layoutChunk.toSlice())
 
         case "kuki":
             if size > MaxCookieSize
@@ -257,11 +195,7 @@ private func readChunks(source: *ByteSource)->Chunks fail
         fail InvalidFormatError{"Core Audio file has no sound"}
     }
 
-    if Swag.countOnes(result.speakerMask) != result.description.channels
-    {
-        result.speakerMask = 0
-    }
-
+    result.layout = coreAudioLayout(result.layoutChunk.toSlice(), result.description.channels)
     return result
 }
 
@@ -306,6 +240,32 @@ private func pcmEncoding(description: *const Description)->SoundFileEncoding fai
     }
 }
 
+// Opens samples whose channels are not in WAVE order, as a stream of packets that puts them in it.
+private func openReorderedPcm(path: string, chunks: *const Chunks, encoding: SoundFileEncoding, frames: u64, bytesPerFrame: u32)->SoundFile fail
+{
+    const PacketFrames = 16 * 1024_u32
+    let description = ref chunks.description
+    var packets: Array!{SoundPacket}
+    var first       = 0_u64
+    packets.reserve(frames / PacketFrames + 1)
+    while first < frames
+    {
+        let count = cast(u32, Math.min(frames - first, cast(u64, PacketFrames)))
+        packets.add({chunks.dataOffset + first * bytesPerFrame, count * bytesPerFrame, count})
+        first += count
+    }
+
+    let options = PacketStreamOptions{speakerMask: chunks.layout.speakerMask, channelOrder: chunks.layout.order.toSlice()}
+    var result  = try SoundFile.openPcmPacketStream(path, encoding, description.sampleRate, description.channels, packets.toSlice(), options)
+    result.incomplete = chunks.isCut
+    if cast(string, description.format[to]) == "lpcm"
+    {
+        result.validBitsPerSample = cast(u16, description.bits)
+    }
+
+    return result
+}
+
 private func openPcm(source: *ByteSource, path: string, chunks: *const Chunks, encoding: SoundFileEncoding, preloadData: bool)->SoundFile fail
 {
     let description   = ref chunks.description
@@ -317,13 +277,18 @@ private func openPcm(source: *ByteSource, path: string, chunks: *const Chunks, e
     }
 
     let frames = chunks.dataSize / bytesPerFrame
+    if frames and not chunks.layout.order.isEmpty()
+    {
+        return try openReorderedPcm(path, chunks, encoding, frames, cast(u32, bytesPerFrame))
+    }
 
     var result: #returntype
     result.path               = path
     result.encoding           = encoding
     result.sampleRate         = description.sampleRate
     result.channelCount       = description.channels
-    result.waveSpeakerMask    = chunks.speakerMask
+    result.waveSpeakerMask    = chunks.layout.speakerMask
+    result.unmappedLayout     = chunks.layout.isUnmapped
     result.bitsPerSample      = sampleBits
     result.validBitsPerSample = cast(string, description.format[to]) == "lpcm" ? cast(u16, description.bits) : cast(u16, sampleBits)
     result.frameCount         = frames
@@ -339,7 +304,7 @@ private func openPcm(source: *ByteSource, path: string, chunks: *const Chunks, e
                                 .FrameCount |
                                 .Data |
                                 .Duration
-    if chunks.speakerMask
+    if chunks.layout.speakerMask
     {
         result.availableFields |= .SpeakerMask
     }
@@ -568,7 +533,14 @@ private func openPackets(source: *ByteSource, path: string, chunks: *const Chunk
         frameCount += packet.sampleFrameCount
     }
 
-    var options = PacketStreamOptions{speakerMask: chunks.speakerMask}
+    var options = PacketStreamOptions{speakerMask: chunks.layout.decodedMask()}
+    if encoding == .AdpcmImaQt
+    {
+        options.speakerMask       = chunks.layout.speakerMask
+        options.channelOrder      = chunks.layout.order.toSlice()
+        options.hasUnmappedLayout = chunks.layout.isUnmapped
+    }
+
     if chunks.hasTable
     {
         options.leadingTrimFrames = chunks.table.priming

@@ -515,19 +515,37 @@ func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: 
     }
 }
 
-func decodePixels!{Big: bool}(layout: *const Layout, bytes: [..] const u8, image: *Image)
+func decodeStoredRow(layout: *const Layout, source: [*] const u8, target: [*] u8)
+{
+    if layout.bigEndian
+    {
+        decodeRow!{true}(layout, source, target)
+    }
+    else
+    {
+        decodeRow!{false}(layout, source, target)
+    }
+}
+
+// Decodes each stored row, and puts its pixels where the orientation of the file says.
+//
+// Orientation bits: 1 mirrors the image, 2 stores its rows from the bottom, 4 stores columns
+// instead of rows.
+internal func decodePixels!{L}(image: *Image, layout: *const L, source: [*] const u8, decodeRow: func(*const L, [*] const u8, [*] u8))
 {
     let target        = image.pixels.storage()
     let stride        = cast(u64, image.rowStride)
     let bytesPerPixel = cast(u64, image.bytesPerPixel)
-    let input         = bytes.buffer + layout.byteOffset
-    if not (layout.orientation & 5)
+    let isMirrored    = (layout.orientation & 1) != 0
+    let isBottomUp    = (layout.orientation & 2) != 0
+    let isTransposed  = (layout.orientation & 4) != 0
+    if not isMirrored and not isTransposed
     {
-        // Pixel stores bottom-up rows. The DPX orientation determines the traversal.
+        // Pixel stores bottom-up rows too.
         for y in layout.rows
         {
-            let destY = layout.orientation & 2 ? y : layout.rows - 1 - y
-            decodeRow!{Big}(layout, input + y * layout.pitch, target + destY * stride)
+            let targetY = isBottomUp ? y : layout.rows - 1 - y
+            decodeRow(layout, source + y * layout.pitch, target + targetY * stride)
         }
 
         return
@@ -535,21 +553,19 @@ func decodePixels!{Big: bool}(layout: *const Layout, bytes: [..] const u8, image
 
     let width  = cast(u64, layout.width)
     let height = cast(u64, layout.height)
-    var buffered: Array!{u8}
-    buffered.resize(layout.columns * bytesPerPixel)
-    let row = buffered.storage()
+    var scratch: Array!{u8}
+    scratch.resize(layout.columns * bytesPerPixel)
+    let row = scratch.storage()
     for y in layout.rows
     {
-        decodeRow!{Big}(layout, input + y * layout.pitch, row)
+        decodeRow(layout, source + y * layout.pitch, row)
         for x in layout.columns
         {
-            let axisX = layout.orientation & 4 ? y : x
-            let axisY = layout.orientation & 4 ? x : y
-            let destX = layout.orientation & 1 ? width - 1 - axisX : axisX
-            let destY = layout.orientation & 2 ? axisY : height - 1 - axisY
-            let dest  = target + destY * stride + destX * bytesPerPixel
-            let pixel = row + x * bytesPerPixel
-            Memory.copy(dest, pixel, bytesPerPixel)
+            let axisX   = isTransposed ? y : x
+            let axisY   = isTransposed ? x : y
+            let targetX = isMirrored ? width - 1 - axisX : axisX
+            let targetY = isBottomUp ? axisY : height - 1 - axisY
+            Memory.copy(target + targetY * stride + targetX * bytesPerPixel, row + x * bytesPerPixel, bytesPerPixel)
         }
     }
 }
@@ -567,15 +583,7 @@ internal impl IImageDecoder for Decoder
         }
 
         var image = Image.create(layout.width, layout.height, layout.format)
-        if layout.bigEndian
-        {
-            decodePixels!{true}(ref layout, buffer, ref image)
-        }
-        else
-        {
-            decodePixels!{false}(ref layout, buffer, ref image)
-        }
-
+        decodePixels(ref image, ref layout, buffer.buffer + layout.byteOffset, ref decodeStoredRow)
         return #move image
     }
 }

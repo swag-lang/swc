@@ -145,32 +145,57 @@ namespace
         return CastElementHelpers::foldConstant(*args.sema, *args.castRequest, elemCtx, srcElemType, dstElemType, valueRef, outRef);
     }
 
-    ConstantRef makeArrayConstantFromValues(const CastAggregateArgs& args, const std::vector<ConstantRef>& values)
+    // Builds the constant array of the cast from consecutive values, each one a leaf of the array or
+    // a whole sub-array, as 'elementTypeRef' tells.
+    Result makeArrayConstantFromValues(const CastAggregateArgs& args, TypeRef elementTypeRef, const std::vector<ConstantRef>& values)
     {
-        TaskContext&   ctx       = args.sema->ctx();
-        const uint64_t arraySize = args.dstType->sizeOf(ctx);
+        TaskContext&    ctx         = args.sema->ctx();
+        const TypeInfo& elementType = args.sema->typeMgr().get(elementTypeRef);
+        const uint64_t  elementSize = elementType.sizeOf(ctx);
 
         if (ConstantHelpers::typeHasUnionStorage(ctx, *args.dstType))
         {
-            const TypeRef  elementType = args.dstType->payloadArrayElemTypeRef();
-            const uint64_t elementSize = args.sema->typeMgr().get(elementType).sizeOf(ctx);
-
             SmallVector<ConstantHelpers::ConstantPayloadWrite> writes;
 
             for (size_t i = 0; i < values.size(); ++i)
-                writes.push_back({.offset = i * elementSize, .typeRef = elementType, .valueRef = values[i]});
+                writes.push_back({.offset = i * elementSize, .typeRef = elementTypeRef, .valueRef = values[i]});
 
-            return ConstantHelpers::materializeAggregateConstructionConstant(*args.sema, args.dstTypeRef, writes.span());
+            args.castRequest->outConstRef = ConstantHelpers::materializeAggregateConstructionConstant(*args.sema, args.dstTypeRef, writes.span());
+            return Result::Continue;
         }
 
-        ByteArray buffer(arraySize);
-        SWC_INTERNAL_CHECK(SymbolStruct::lowerTypeImplicitDefaultBytes(*args.sema, buffer.span(), args.dstTypeRef) == Result::Continue);
-        SWC_INTERNAL_CHECK(ConstantLower::lowerAggregateArrayToBytes(*args.sema, buffer.span(), *args.dstType, values) == Result::Continue);
+        ByteArray buffer(args.dstType->sizeOf(ctx));
+        SWC_RESULT(SymbolStruct::lowerTypeImplicitDefaultBytes(*args.sema, buffer.span(), args.dstTypeRef));
+        for (size_t i = 0; i < values.size(); ++i)
+            SWC_RESULT(ConstantLower::lowerToBytes(*args.sema, buffer.span().subspan(i * elementSize, elementSize), values[i], elementType));
 
-        const ConstantRef result = ConstantHelpers::materializeStaticPayloadConstant(*args.sema, args.dstTypeRef, buffer.span());
-        SWC_ASSERT(result.isValid());
+        args.castRequest->outConstRef = ConstantHelpers::materializeStaticPayloadConstant(*args.sema, args.dstTypeRef, buffer.span());
+        SWC_ASSERT(args.castRequest->outConstRef.isValid());
+        return Result::Continue;
+    }
 
-        return result;
+    // Converts each constant element, then builds the array. One element without a constant result
+    // leaves the whole cast to run time.
+    Result foldElements(const CastAggregateArgs& args, std::span<const TypeRef> srcTypes, TypeRef dstElemTypeRef, const std::vector<ConstantRef>& values)
+    {
+        std::vector<ConstantRef> newValues;
+        newValues.reserve(values.size());
+
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            const ArrayElemLocation location = arrayElemLocation(args, i);
+            ConstantRef             castedRef;
+            SWC_RESULT(foldElemCast(args, srcTypes[i], dstElemTypeRef, location, values[i], castedRef));
+            if (castedRef.isInvalid())
+            {
+                args.castRequest->outConstRef = ConstantRef::invalid();
+                return Result::Continue;
+            }
+
+            newValues.push_back(castedRef);
+        }
+
+        return makeArrayConstantFromValues(args, dstElemTypeRef, newValues);
     }
 
     Result getAggregateConstantValues(const CastAggregateArgs& args, const std::vector<ConstantRef>*& outValues)
@@ -216,27 +241,9 @@ namespace
         if (!cst.isAggregateArray())
             return failArrayConst(args, DiagnosticId::sema_err_array_cast_expected_aggregate_constant);
 
-        const auto&              values = cst.getAggregateArray();
-        std::vector<ConstantRef> newValues;
-        newValues.reserve(values.size());
-
-        for (size_t i = 0; i < values.size(); ++i)
-        {
-            const ArrayElemLocation location = arrayElemLocation(args, i);
-            ConstantRef             castedRef;
-            SWC_RESULT(foldElemCast(args, srcElemTypeRef, dstElemTypeRef, location, values[i], castedRef));
-            if (castedRef.isInvalid())
-            {
-                args.castRequest->outConstRef = ConstantRef::invalid();
-                return Result::Continue;
-            }
-
-            newValues.push_back(castedRef);
-        }
-
-        args.castRequest->outConstRef = makeArrayConstantFromValues(args, newValues);
-
-        return Result::Continue;
+        const auto&                values = cst.getAggregateArray();
+        const std::vector<TypeRef> srcTypes(values.size(), srcElemTypeRef);
+        return foldElements(args, srcTypes, dstElemTypeRef, values);
     }
 
     Result castAggregateToArray(const CastAggregateArgs& args)
@@ -245,121 +252,37 @@ namespace
         SWC_RESULT(SymbolStruct::waitTypeImplicitDefaultReady(*args.sema, args.dstTypeRef, waitNodeRef));
         SWC_RESULT(SemaSpecOp::addDefaultInitCallDependencies(*args.sema, args.dstTypeRef));
 
-        const auto&                     dstDims        = args.dstType->payloadArrayDims();
-        const TypeRef                   dstElemTypeRef = args.dstType->payloadArrayElemTypeRef();
-        const auto&                     srcTypes       = args.srcType->payloadAggregate().types;
-        const std::vector<ConstantRef>* srcValues      = nullptr;
+        const auto&                     dstDims   = args.dstType->payloadArrayDims();
+        const auto&                     srcTypes  = args.srcType->payloadAggregate().types;
+        const std::vector<ConstantRef>* srcValues = nullptr;
         SWC_RESULT(getAggregateConstantValues(args, srcValues));
 
-        const bool hasNestedSource = dstDims.size() > 1 && aggregateArraySourceHasNestedArrays(args);
-        if (hasNestedSource)
-        {
-            const uint64_t dstTopDim = dstDims[0];
-            if (srcTypes.size() > dstTopDim)
-                return failArrayCount(args, DiagnosticId::sema_err_array_cast_too_many_values, srcTypes.size(), dstTopDim);
-
-            TypeManager&  typeMgr         = args.sema->typeMgr();
-            const TypeRef dstSubArrayType = typeMgr.addArrayTypeAfterFirstDimension(*args.dstType);
-            if (srcTypes.size() < dstTopDim && SymbolStruct::typeRequiresExplicitInitialization(*args.sema, dstSubArrayType))
-                return failArrayMissingRequiredValues(args);
-
-            for (size_t i = 0; i < srcTypes.size(); ++i)
-            {
-                const ArrayElemLocation location = arrayElemLocation(args, i);
-                const ConstantRef       valueRef = srcValues ? (*srcValues)[i] : ConstantRef::invalid();
-                SWC_RESULT(checkElemCast(args, srcTypes[i], dstSubArrayType, location, valueRef));
-            }
-
-            if (!args.castRequest->materializeConstantResult())
-                return Result::Continue;
-
-            if (srcTypes.size() < dstTopDim && SymbolStruct::typeHasRuntimeImplicitDefault(*args.sema, dstSubArrayType))
-            {
-                args.castRequest->outConstRef = ConstantRef::invalid();
-                return Result::Continue;
-            }
-
-            TaskContext&               ctx       = args.sema->ctx();
-            const uint64_t             arraySize = args.dstType->sizeOf(ctx);
-            ByteArray                  buffer(arraySize);
-            const std::span<std::byte> bytes = buffer.span();
-
-            const TypeInfo& subArrayType = typeMgr.get(dstSubArrayType);
-            const uint64_t  subArraySize = subArrayType.sizeOf(ctx);
-
-            const bool hasUnionStorage = ConstantHelpers::typeHasUnionStorage(ctx, *args.dstType);
-
-            SmallVector<ConstantHelpers::ConstantPayloadWrite> writes;
-
-            SWC_RESULT(SymbolStruct::lowerTypeImplicitDefaultBytes(*args.sema, bytes, args.dstTypeRef));
-
-            for (size_t i = 0; i < srcValues->size(); ++i)
-            {
-                const ArrayElemLocation location = arrayElemLocation(args, i);
-                ConstantRef             castedRef;
-                SWC_RESULT(foldElemCast(args, srcTypes[i], dstSubArrayType, location, (*srcValues)[i], castedRef));
-                if (castedRef.isInvalid())
-                {
-                    args.castRequest->outConstRef = ConstantRef::invalid();
-                    return Result::Continue;
-                }
-
-                const std::span dstChunk{bytes.data() + (i * subArraySize), subArraySize};
-                SWC_RESULT(ConstantLower::lowerToBytes(*args.sema, dstChunk, castedRef, subArrayType));
-
-                if (hasUnionStorage)
-                    writes.push_back({.offset = i * subArraySize, .typeRef = dstSubArrayType, .valueRef = castedRef});
-            }
-
-            args.castRequest->outConstRef = hasUnionStorage ? ConstantHelpers::materializeAggregateConstructionConstant(*args.sema, args.dstTypeRef, writes.span())
-                                                            : ConstantHelpers::materializeStaticPayloadConstant(*args.sema, args.dstTypeRef, buffer.span());
-            SWC_ASSERT(args.castRequest->outConstRef.isValid());
-
-            return Result::Continue;
-        }
-
-        uint64_t totalCount = args.dstType->arrayTotalElementCount();
-        if (srcTypes.size() > totalCount)
-            return failArrayCount(args, DiagnosticId::sema_err_array_cast_too_many_values, srcTypes.size(), totalCount);
-        if (srcTypes.size() < totalCount && SymbolStruct::typeRequiresExplicitInitialization(*args.sema, dstElemTypeRef))
+        // Each value fills one leaf, or one whole sub-array when the source nests arrays.
+        const bool     hasNestedSource = dstDims.size() > 1 && aggregateArraySourceHasNestedArrays(args);
+        const TypeRef  elementTypeRef  = hasNestedSource ? args.sema->typeMgr().addArrayTypeAfterFirstDimension(*args.dstType) : args.dstType->payloadArrayElemTypeRef();
+        const uint64_t elementCount    = hasNestedSource ? dstDims[0] : args.dstType->arrayTotalElementCount();
+        if (srcTypes.size() > elementCount)
+            return failArrayCount(args, DiagnosticId::sema_err_array_cast_too_many_values, srcTypes.size(), elementCount);
+        if (srcTypes.size() < elementCount && SymbolStruct::typeRequiresExplicitInitialization(*args.sema, elementTypeRef))
             return failArrayMissingRequiredValues(args);
 
         for (size_t i = 0; i < srcTypes.size(); ++i)
         {
             const ArrayElemLocation location = arrayElemLocation(args, i);
             const ConstantRef       valueRef = srcValues ? (*srcValues)[i] : ConstantRef::invalid();
-            SWC_RESULT(checkElemCast(args, srcTypes[i], dstElemTypeRef, location, valueRef));
+            SWC_RESULT(checkElemCast(args, srcTypes[i], elementTypeRef, location, valueRef));
         }
 
         if (!args.castRequest->materializeConstantResult())
             return Result::Continue;
 
-        if (srcTypes.size() < totalCount && SymbolStruct::typeHasRuntimeImplicitDefault(*args.sema, dstElemTypeRef))
+        if (srcTypes.size() < elementCount && SymbolStruct::typeHasRuntimeImplicitDefault(*args.sema, elementTypeRef))
         {
             args.castRequest->outConstRef = ConstantRef::invalid();
             return Result::Continue;
         }
 
-        std::vector<ConstantRef> newValues;
-        newValues.reserve(srcValues->size());
-
-        for (size_t i = 0; i < srcValues->size(); ++i)
-        {
-            const ArrayElemLocation location = arrayElemLocation(args, i);
-            ConstantRef             castedRef;
-            SWC_RESULT(foldElemCast(args, srcTypes[i], dstElemTypeRef, location, (*srcValues)[i], castedRef));
-            if (castedRef.isInvalid())
-            {
-                args.castRequest->outConstRef = ConstantRef::invalid();
-                return Result::Continue;
-            }
-
-            newValues.push_back(castedRef);
-        }
-
-        args.castRequest->outConstRef = makeArrayConstantFromValues(args, newValues);
-
-        return Result::Continue;
+        return foldElements(args, srcTypes, elementTypeRef, *srcValues);
     }
 
     // Convert the scalar to the leaf type before filling the entire array.
@@ -394,10 +317,7 @@ namespace
         }
 
         const std::vector values(totalCount, elemRef);
-
-        args.castRequest->outConstRef = makeArrayConstantFromValues(args, values);
-
-        return Result::Continue;
+        return makeArrayConstantFromValues(args, leafTypeRef, values);
     }
 }
 

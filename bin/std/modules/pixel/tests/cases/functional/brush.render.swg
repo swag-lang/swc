@@ -2,16 +2,6 @@
 
 using Swag, Core
 
-func renderBrushCpu(width, height: s32, painter: *Painter)->Image
-{
-    var renderer: RenderCpu
-    renderer.begin(width, height)
-    let render: IRenderer = ref renderer
-    expect render.draw(painter)
-    render.end()
-    return renderer.surfaceImage()
-}
-
 // A stop-free tinted gradient samples white and remains visible under normal alpha blending.
 #test
 {
@@ -27,6 +17,6 @@ func renderBrushCpu(width, height: s32, painter: *Painter)->Image
     painter.fillRect({0, 0, 4, 4}, brush)
     painter.end()
 
-    let image = renderBrushCpu(4, 4, ref painter)
+    let image = renderCpu(4, 4, ref painter)
     Swag.require(image.pixelColor(1, 1) == Argb.Red)
 }

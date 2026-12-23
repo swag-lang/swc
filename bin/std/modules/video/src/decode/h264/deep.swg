@@ -165,41 +165,6 @@ func addDeepDc(destination: [*] u16, stride: u64, width, height: u64, dc, maximu
     }
 }
 
-// The eight-point inverse transform of section 8.5.13.1 across the caller's vectors `r0` to `r7`.
-#[Swag.Mixin]
-private func idctDeep8()
-{
-    scope
-    {
-        let a0 = r0 + r4
-        let a2 = r0 - r4
-        let a4 = (r2 >> 1) - r6
-        let a6 = (r6 >> 1) + r2
-        let b0 = a0 + a6
-        let b2 = a2 + a4
-        let b4 = a2 - a4
-        let b6 = a0 - a6
-
-        let a1 = r5 - r3 - r7 - (r7 >> 1)
-        let a3 = r1 + r7 - r3 - (r3 >> 1)
-        let a5 = r7 - r1 + r5 + (r5 >> 1)
-        let a7 = r3 + r5 + r1 + (r1 >> 1)
-        let b1 = (a7 >> 2) + a1
-        let b3 = a3 + (a5 >> 2)
-        let b5 = (a3 >> 2) - a5
-        let b7 = a7 - (a1 >> 2)
-
-        r0 = b0 + b7
-        r7 = b0 - b7
-        r1 = b2 + b5
-        r6 = b2 - b5
-        r2 = b4 + b3
-        r5 = b4 - b3
-        r3 = b6 + b1
-        r4 = b6 - b1
-    }
-}
-
 // Adds an inverse 8x8 transform, section 8.5.13.
 func addDeepIdct8x8(destination: [*] u16, stride: u64, block: [*] const s32, maximum: s32)
 {
@@ -217,7 +182,7 @@ func addDeepIdct8x8(destination: [*] u16, stride: u64, block: [*] const s32, max
         var r5     = Simd.load(source + 40)
         var r6     = Simd.load(source + 48)
         var r7     = Simd.load(source + 56)
-        idctDeep8()
+        idct8Lanes()
         let rows = work.buffer + half * 32
         storeDeepTransposed(rows, r0, r1, r2, r3)
         storeDeepTransposed(rows + 4, r4, r5, r6, r7)
@@ -234,7 +199,7 @@ func addDeepIdct8x8(destination: [*] u16, stride: u64, block: [*] const s32, max
         var r5     = Simd.load(source + 40)
         var r6     = Simd.load(source + 48)
         var r7     = Simd.load(source + 56)
-        idctDeep8()
+        idct8Lanes()
         let output = destination + half * 4
         addDeepRow4(output, r0, maximum)
         addDeepRow4(output + stride, r1, maximum)

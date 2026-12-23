@@ -142,17 +142,28 @@ struct AllocatorHeader
     magic:      u32
 }
 
+impl AllocatorHeader
+{
+    mtd region()->AllocatorRegion => {cast(u64, .allocAddr), .allocSize, .commitSize}
+}
+
+// One reservation of the header path, of which a leading part is committed.
+struct AllocatorRegion
+{
+    address:   u64     // Zero when there is no region.
+    reserved:  u64
+    committed: u64
+}
+
 // One entry of the cache of freed header-path blocks.
 //
 // 'stamp' orders the entries by age, and 'freedAt' is the monotonic tick of the free, which the idle purge
 // compares with its delay.
 struct AllocatorCachedBlock
 {
-    address:   u64
-    reserved:  u64
-    committed: u64
-    stamp:     u64
-    freedAt:   u64
+    using region: AllocatorRegion
+    stamp:        u64
+    freedAt:      u64
 }
 
 struct AllocatorFooter
@@ -743,6 +754,11 @@ impl Allocator
         atomicAddU64(ref g_AllocatorOsDecommitCount, 1)
     }
 
+    mtd osFree(region: AllocatorRegion)
+    {
+        .osFree(cast(*void, region.address), region.reserved, region.committed)
+    }
+
     // ###################################################################################
     // Thread heaps
     // ###################################################################################
@@ -1185,7 +1201,7 @@ impl Allocator
                 }
 
                 .removeCachedBlock(i)
-                .osFree(cast(*void, entry.address), entry.reserved, entry.committed)
+                .osFree(entry.region)
             }
 
             .mutex.unlock()
@@ -1571,7 +1587,7 @@ impl Allocator
                 Swag.assert(.quarantineBytes >= oldest.allocSize)
                 .quarantineBytes -= oldest.allocSize
                 .quarantineCount -= 1
-                .osFree(oldest.allocAddr, oldest.allocSize, oldest.commitSize)
+                .osFree(oldest.region())
             }
         }
     }
@@ -1598,36 +1614,27 @@ impl Allocator
         return (size + step - 1) & ~(step - 1)
     }
 
-    // Returns the cached block that fits 'size' best, or null when none fits.
-    //
-    // Also returns the reserved and committed sizes of the selected block.
-    mtd popCachedBlock(size: u64, blockSize: *u64, commitSize: *u64)->maybe [*] u8
+    // Takes the cached block that fits 'size' best, or returns no region when none fits.
+    mtd popCachedBlock(size: u64)->AllocatorRegion
     {
         if atomicGet(ref .cachedBlockCount) == 0
         {
-            return null
+            return {}
         }
 
         .mutex.lock()
         defer .mutex.unlock()
 
         let count = atomicGet(ref .cachedBlockCount)
-        if count == 0
-        {
-            return null
-        }
-
-        let best = bestCachedBlock(Swag.makeSlice(ref .cachedBlocks[0], count), size)
+        let best  = bestCachedBlock(Swag.makeSlice(ref .cachedBlocks[0], count), size)
         if best == count
         {
-            return null
+            return {}
         }
 
-        let entry = .cachedBlocks[best]
+        let region = .cachedBlocks[best].region
         .removeCachedBlock(best)
-        deref blockSize  = entry.reserved
-        deref commitSize = entry.committed
-        return cast([*] u8, entry.address)
+        return region
     }
 
     // Removes entry 'index' by moving the last entry into its place. The caller holds the mutex.
@@ -1653,12 +1660,14 @@ impl Allocator
     //
     // Beyond the budget the oldest cached blocks go back to the operating system first, so the resident cost
     // of the cache stays bounded whatever the churn. The budget counts committed bytes.
-    mtd cacheFreedBlock(address: maybe [*] void, size: u64, committed: u64)
+    mtd cacheFreedBlock(region: AllocatorRegion)
     {
-        if not address
+        if region.address == 0
         {
             return
         }
+
+        let committed = region.committed
 
         // Front-sized blocks always fit the minimum cache budget. Keep their local frees
         // independent of the live-byte counter shared by all allocating threads.
@@ -1667,12 +1676,7 @@ impl Allocator
             let heap = .ownThreadHeap()
             if heap and heap.frontCount < AllocatorBlockFrontCount
             {
-                let entry = ref heap.front[heap.frontCount]
-                entry.address   = cast(u64, address)
-                entry.reserved  = size
-                entry.committed = committed
-                entry.stamp     = 0
-                entry.freedAt   = __hostMonotonicTicks()
+                heap.front[heap.frontCount] = {region, stamp: 0, freedAt: __hostMonotonicTicks()}
                 heap.frontCount += 1
                 return
             }
@@ -1684,7 +1688,7 @@ impl Allocator
         let budget = .blockCacheBudget()
         if committed > budget and (committed > AllocatorBlockCacheMaxBytes or atomicGet(ref .cachedBlockCount) != 0)
         {
-            .osFree(cast(*void, address), size, committed)
+            .osFree(region)
             return
         }
 
@@ -1706,38 +1710,30 @@ impl Allocator
 
             let evicted = .cachedBlocks[oldest]
             .removeCachedBlock(oldest)
-            .osFree(cast(*void, evicted.address), evicted.reserved, evicted.committed)
+            .osFree(evicted.region)
             count = atomicGet(ref .cachedBlockCount)
         }
 
         .cachedBlockStamp += 1
-        let appendIndex = atomicGet(ref .cachedBlockCount)
-        let entry       = ref .cachedBlocks[appendIndex]
-        entry.address     = cast(u64, address)
-        entry.reserved    = size
-        entry.committed   = committed
-        entry.stamp       = .cachedBlockStamp
-        entry.freedAt     = now
+        .cachedBlocks[atomicGet(ref .cachedBlockCount)] = {region, .cachedBlockStamp, now}
         .cachedBlockBytes += committed
         atomicAddU64(ref .cachedBlockCount, 1)
         .mutex.unlock()
     }
 
-    // Serves the block of the thread's front that fits 'size' best, or null.
-    mtd popFrontBlock(heap: *AllocatorThreadHeap, size: u64, blockSize: *u64, commitSize: *u64)->maybe [*] u8
+    // Takes the block of the thread's front that fits 'size' best, or returns no region when none fits.
+    mtd popFrontBlock(heap: *AllocatorThreadHeap, size: u64)->AllocatorRegion
     {
         let best = bestCachedBlock(Swag.makeSlice(ref heap.front[0], heap.frontCount), size)
         if best == heap.frontCount
         {
-            return null
+            return {}
         }
 
-        let entry = heap.front[best]
+        let region = heap.front[best].region
         heap.frontCount  -= 1
         heap.front[best] = heap.front[heap.frontCount]
-        deref blockSize  = entry.reserved
-        deref commitSize = entry.committed
-        return cast([*] u8, entry.address)
+        return region
     }
 
     // Returns old front-cache blocks to the operating system.
@@ -1757,7 +1753,7 @@ impl Allocator
 
             heap.frontCount -= 1
             heap.front[i]   = heap.front[heap.frontCount]
-            .osFree(cast(*void, entry.address), entry.reserved, entry.committed)
+            .osFree(entry.region)
         }
     }
 
@@ -1767,11 +1763,82 @@ impl Allocator
         let count = atomicGet(ref .cachedBlockCount)
         for i in count
         {
-            .osFree(cast(*void, .cachedBlocks[i].address), .cachedBlocks[i].reserved, .cachedBlocks[i].committed)
+            .osFree(.cachedBlocks[i].region)
         }
 
         .cachedBlockBytes = 0
         Swag.atomicStore(ref .cachedBlockCount, 0)
+    }
+
+    // Takes a region with 'needed' committed bytes for the header path, or returns no region when
+    // the system refuses one.
+    mtd acquireRegion(needed: u64)->AllocatorRegion
+    {
+        if AllocatorHasDiagnostics and .electricMode
+        {
+            return {cast(u64, .osAllocGuarded(needed)), needed + AllocatorCommitGranularity, needed}
+        }
+
+        if .diagnosticMode()
+        {
+            return {cast(u64, .osAlloc(needed)), needed, needed}
+        }
+
+        // The reservation is rounded so blocks of neighbouring sizes can share it, but only the
+        // pages the request reaches are committed; a cached block that committed fewer gets the
+        // missing pages committed here.
+        let size   = largeBlockSize(needed)
+        let heap   = .ownThreadHeap()
+        var region = heap ? .popFrontBlock(heap, size) : AllocatorRegion{}
+        if region.address == 0
+        {
+            region = .popCachedBlock(size)
+        }
+
+        if region.address != 0
+        {
+            if region.committed >= needed
+            {
+                return region
+            }
+
+            if allocatorOsCommit(region.address + region.committed, needed - region.committed)
+            {
+                region.committed = needed
+                return region
+            }
+
+            .cacheFreedBlock(region)
+        }
+
+        return {cast(u64, .osAllocPartial(size, needed)), size, needed}
+    }
+
+    // Fills the tracking record of a new block, when a diagnostic mode keeps one. Never inlined: the
+    // captured stack skips its frame.
+    #[Swag.NoInline]
+    mtd recordTracking(header: *AllocatorHeader, request: *AllocatorRequest)
+    {
+        #static if AllocatorHasDiagnostics
+        {
+            let tracking = header.tracking
+            if not tracking
+            {
+                return
+            }
+
+            tracking.loc        = request.callerLoc
+            tracking.hint       = request.hint
+            tracking.stackCount = .captureAllocStack ? __captureStack(3, Swag.makeSlice(ref tracking.stack[0], tracking.stack.count)) : 0
+            tracking.allocId    = Swag.atomicAdd(ref .nextId, 1_u32) + 1_u32
+            #[Swag.Safety(.Assert, true)]
+            {
+                if tracking.allocId == .breakOnAllocId
+                {
+                    Swag.assert(false)
+                }
+            }
+        }
     }
 
     mtd allocateHeaderBlock(request: *AllocatorRequest, classIndex: u32)
@@ -1792,91 +1859,31 @@ impl Allocator
             return
         }
 
-        var allocSize   = memAlign(overhead + payloadSize, cast(u32, AllocatorCommitGranularity))
-        var reserveSize = allocSize
-        if allocSize == 0
+        let needed = memAlign(overhead + payloadSize, cast(u32, AllocatorCommitGranularity))
+        if needed == 0
         {
             request.address = null
             return
         }
 
-        var base:       maybe [*] u8
-        var userAddr:   u64
-        var commitSize: u64 = allocSize
-
-        if AllocatorHasDiagnostics and .electricMode
-        {
-            // Round the payload address down to preserve alignment without entering the guard.
-            base = .osAllocGuarded(allocSize)
-            if base
-            {
-                reserveSize = allocSize + AllocatorCommitGranularity
-                userAddr    = (cast(u64, base) + allocSize - request.size) & ~(cast(u64, alignment) - 1_u64)
-            }
-        }
-        else
-        {
-            // The reservation is rounded so blocks of neighbouring sizes can share it, but only
-            // the pages the request reaches are committed; a cached block that committed fewer
-            // gets the missing pages committed here.
-            if not .diagnosticMode()
-            {
-                let needed = allocSize
-                allocSize = largeBlockSize(needed)
-                let heap = .ownThreadHeap()
-                if heap
-                {
-                    base = .popFrontBlock(heap, allocSize, ref allocSize, ref commitSize)
-                }
-
-                if not base
-                {
-                    base = .popCachedBlock(allocSize, ref allocSize, ref commitSize)
-                }
-
-                if base and commitSize < needed
-                {
-                    if allocatorOsCommit(cast(u64, base) + commitSize, needed - commitSize)
-                    {
-                        commitSize = needed
-                    }
-                    else
-                    {
-                        .cacheFreedBlock(cast([*] void, base), allocSize, commitSize)
-                        base = null
-                    }
-                }
-
-                if not base
-                {
-                    allocSize  = largeBlockSize(needed)
-                    commitSize = needed
-                    base       = .osAllocPartial(allocSize, commitSize)
-                }
-            }
-            else
-            {
-                base = .osAlloc(allocSize)
-            }
-
-            if base
-            {
-                userAddr = memAlign(cast(u64, base) + prefix, alignment)
-            }
-
-            reserveSize = allocSize
-        }
-
-        if not base
+        let region = .acquireRegion(needed)
+        if region.address == 0
         {
             request.address = null
             return
         }
 
-        let header = (AllocatorHasDiagnostics and .electricMode) ? cast(*AllocatorHeader, (cast(u64, base) + trackingSize)) : adjacentHeaderOf(userAddr)
+        // An electric payload ends at the guard page: rounding its address down keeps the alignment
+        // without entering the guard.
+        let base     = region.address
+        let userAddr = (AllocatorHasDiagnostics and .electricMode) ?
+                       (base + needed - request.size) & ~(cast(u64, alignment) - 1_u64) :
+                       memAlign(base + prefix, alignment)
+
+        let header = (AllocatorHasDiagnostics and .electricMode) ? cast(*AllocatorHeader, (base + trackingSize)) : adjacentHeaderOf(userAddr)
         header.allocAddr  = cast([*] void, base)
-        header.allocSize  = reserveSize
-        header.commitSize = commitSize
+        header.allocSize  = region.reserved
+        header.commitSize = region.committed
         header.userAddr   = userAddr
         header.userSize   = request.size
         header.blockSize  = blockSize
@@ -1901,7 +1908,7 @@ impl Allocator
         if AllocatorHasDiagnostics and .electricMode
         {
             let slackStart = userAddr + request.size
-            Swag.memset(cast(*void, slackStart), SlackByte, cast(u64, base) + allocSize - slackStart)
+            Swag.memset(cast(*void, slackStart), SlackByte, base + needed - slackStart)
             .hasElectricBlocks = true
         }
 
@@ -1910,30 +1917,13 @@ impl Allocator
             Swag.memset(cast(*void, userAddr), AllocByte, request.size)
         }
 
-        #static if AllocatorHasDiagnostics
-        {
-            let tracking = header.tracking
-            if tracking
-            {
-                tracking.loc        = request.callerLoc
-                tracking.hint       = request.hint
-                tracking.stackCount = .captureAllocStack ? __captureStack(2, Swag.makeSlice(ref tracking.stack[0], tracking.stack.count)) : 0
-                tracking.allocId    = Swag.atomicAdd(ref .nextId, 1_u32) + 1_u32
-                #[Swag.Safety(.Assert, true)]
-                {
-                    if tracking.allocId == .breakOnAllocId
-                    {
-                        Swag.assert(false)
-                    }
-                }
-            }
-        }
+        .recordTracking(header, request)
 
         // Outside the diagnostic modes the whole committed block past the header is usable, so
         // a later reallocation that still fits only moves the footer.
         if not .diagnosticMode()
         {
-            header.blockSize = cast(u64, base) + commitSize - AllocatorFooterSize - userAddr
+            header.blockSize = base + region.committed - AllocatorFooterSize - userAddr
         }
 
         atomicAddU64(ref .headerBytes, header.blockSize)
@@ -2035,7 +2025,7 @@ impl Allocator
         }
         else
         {
-            .cacheFreedBlock(header.allocAddr, header.allocSize, header.commitSize)
+            .cacheFreedBlock(header.region())
             .maybePurge()
         }
     }
@@ -2756,7 +2746,7 @@ impl Allocator
             {
                 let header = .firstQuarantine
                 .firstQuarantine = header.next
-                .osFree(header.allocAddr, header.allocSize, header.commitSize)
+                .osFree(header.region())
             }
 
             .lastQuarantine  = null
@@ -2767,7 +2757,7 @@ impl Allocator
             {
                 let header = .firstAlloc
                 .unlinkAllocated(header)
-                .osFree(header.allocAddr, header.allocSize, header.commitSize)
+                .osFree(header.region())
             }
         }
 
@@ -2777,7 +2767,7 @@ impl Allocator
             {
                 let header = shard.first
                 .unlinkAllocated(header)
-                .osFree(header.allocAddr, header.allocSize, header.commitSize)
+                .osFree(header.region())
             }
         }
 
@@ -2851,7 +2841,6 @@ impl Allocator
                 .checkAllocated(scan)
                 let tracking = unwrap scan.tracking
 
-                Swag.print("\x1b[91m")
                 Swag.print("allocation #", tracking.allocId, ": size ")
                 printDisplaySize(scan.userSize)
                 if tracking.hint
@@ -2859,9 +2848,7 @@ impl Allocator
                     Swag.print(", hint ", tracking.hint)
                 }
 
-                Swag.print("\n")
-                Swag.print("\x1b[36m")
-                Swag.print("source: ")
+                Swag.print("\nsource: ")
                 Swag.print(tracking.loc.fileName, ":", tracking.loc.lineStart, "\n")
                 if tracking.stackCount
                 {
@@ -2874,9 +2861,7 @@ impl Allocator
                 cpt  += 1
                 if .showMaxLeaks and cpt >= .showMaxLeaks
                 {
-                    Swag.print("\x1b[91m")
                     Swag.print("remaining allocation details omitted\n")
-                    Swag.print("\x1b[97m")
                     break
                 }
             }

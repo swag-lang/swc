@@ -15,8 +15,7 @@ func collectStreamPackets(samples: [..] const s16, chunk: u64)->Array!{u8} fail
         cursor += consumed
         if packet.count
         {
-            result.add(cast(u8, packet.count & 255))
-            result.add(cast(u8, packet.count >> 8))
+            result.addLittleEndian(cast(u16, packet.count))
             result.add(packet.toSlice())
         }
     }
@@ -24,8 +23,7 @@ func collectStreamPackets(samples: [..] const s16, chunk: u64)->Array!{u8} fail
     var tail: Array!{u8}
     while try encoder.finish(ref tail)
     {
-        result.add(cast(u8, tail.count & 255))
-        result.add(cast(u8, tail.count >> 8))
+        result.addLittleEndian(cast(u16, tail.count))
         result.add(tail.toSlice())
     }
 

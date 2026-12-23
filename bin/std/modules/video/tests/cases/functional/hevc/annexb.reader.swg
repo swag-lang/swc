@@ -151,7 +151,7 @@ func requireReferenceDigest(picture: *const PlanarFrame, digests: [..] const u8,
         let decoder: IDecoder       = ref reader
         let planar:  IPlanarDecoder = ref reader
         discard expect decoder.open(ref source)
-        Swag.require(reader.stream.laneCount == Math.clamp(Swag.workerCount(), 1_u32, 2_u32))
+        Swag.require(reader.stream.lanes.count == Math.clamp(Swag.workerCount(), 1_u32, 2_u32))
         expect decoder.seekFrame(ref source, start)
         Swag.require(reader.stream.nextDecode == reader.stream.sampleAtRank[start])
 

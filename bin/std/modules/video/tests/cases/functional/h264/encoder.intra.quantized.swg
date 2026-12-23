@@ -4,31 +4,14 @@ using Swag, Core, Pixel
 
 private func intraKeyFixture(width, height: s32)->Nv12Frame fail
 {
-    var rgb: Array!{u8}
-    rgb.resize(cast(u64, width) * cast(u64, height) * 3)
-    for y in cast(u64, height)
+    let colorAt = func(x, y: u64)->Color
     {
-        for x in cast(u64, width)
-        {
-            let at = (y * cast(u64, width) + x) * 3
-            rgb[at]     = cast(u8, (x * 7 + y * 3 + x * y) & 255)
-            rgb[at + 1] = cast(u8, (x * 13 + y * 17) & 255)
-            rgb[at + 2] = cast(u8, (x * 23 + y * 11) & 255)
-        }
+        return Color.fromRgb(cast(u8, (x * 7 + y * 3 + x * y) & 255),
+                             cast(u8, (x * 13 + y * 17) & 255),
+                             cast(u8, (x * 23 + y * 11) & 255))
     }
 
-    let image = Image.create(width, height, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
-}
-
-private func requireSameIntraPicture(a, b: *const PlanarFrame)
-{
-    Swag.require(a.width == b.width and a.height == b.height)
-    Swag.require(Memory.compare(a.luma.storage(), b.luma.storage(), a.luma.count) == 0)
-    Swag.require(Memory.compare(a.chromaB.storage(), b.chromaB.storage(), a.chromaB.count) == 0)
-    Swag.require(Memory.compare(a.chromaR.storage(), b.chromaR.storage(), a.chromaR.count) == 0)
+    return try h264TestFrame(width, height, colorAt)
 }
 
 private impl Nv12Frame
@@ -38,20 +21,6 @@ private impl Nv12Frame
         for index in cast(u64, .width) * cast(u64, .height)
         {
             .bytes[index] = cast(u8, (cast(u32, .bytes[index]) + 31) & 255)
-        }
-    }
-
-    mtd setIntraDecoded(frame: *const PlanarFrame)
-    {
-        .width  = frame.width
-        .height = frame.height
-        let lumaSize = cast(u64, .width) * cast(u64, .height)
-        .bytes.resize(lumaSize + lumaSize / 2)
-        Memory.copy(.bytes.storage(), frame.luma.storage(), lumaSize)
-        for pixel in lumaSize / 4
-        {
-            .bytes[lumaSize + pixel * 2]     = frame.chromaB[pixel]
-            .bytes[lumaSize + pixel * 2 + 1] = frame.chromaR[pixel]
         }
     }
 }
@@ -73,7 +42,7 @@ private impl Nv12Frame
         var prefix = expect Reader.open(path)
         var picture: PlanarFrame
         expect prefix.decodeFramePlanesInto(ref picture, 0)
-        decodedSource.setIntraDecoded(ref picture)
+        decodedSource.setDecoded(ref picture)
         Swag.require(Memory.compare(decodedSource.bytes.storage(), source.bytes.storage(), source.bytes.count) != 0)
     }
 
@@ -86,7 +55,7 @@ private impl Nv12Frame
     var keyFrame, heldFrame, changedFrame: PlanarFrame
     expect reader.decodeFramePlanesInto(ref keyFrame, 0)
     expect reader.decodeFramePlanesInto(ref heldFrame, 1)
-    requireSameIntraPicture(ref keyFrame, ref heldFrame)
+    Swag.require(isSamePlanarPicture(ref keyFrame, ref heldFrame))
     expect reader.decodeFramePlanesInto(ref changedFrame, 2)
     Swag.require(changedFrame.width == 64 and changedFrame.height == 64)
 }
@@ -128,7 +97,7 @@ private impl Nv12Frame
     for index in 1_u64 until 4
     {
         expect reader.decodeFramePlanesInto(ref heldFrame, index)
-        requireSameIntraPicture(ref keyFrame, ref heldFrame)
+        Swag.require(isSamePlanarPicture(ref keyFrame, ref heldFrame))
     }
 }
 
@@ -147,7 +116,7 @@ private impl Nv12Frame
     var first, held: PlanarFrame
     expect reader.decodeFramePlanesInto(ref first, 0)
     expect reader.decodeFramePlanesInto(ref held, 1)
-    requireSameIntraPicture(ref first, ref held)
+    Swag.require(isSamePlanarPicture(ref first, ref held))
 }
 
 // Each slice starts its own prediction and CAVLC contexts, including at a new IDR
@@ -177,9 +146,9 @@ private impl Nv12Frame
         var beforeKey, heldFrame, afterKey, afterHeld: PlanarFrame
         expect reader.decodeFramePlanesInto(ref beforeKey, 1)
         expect reader.decodeFramePlanesInto(ref heldFrame, 2)
-        requireSameIntraPicture(ref beforeKey, ref heldFrame)
+        Swag.require(isSamePlanarPicture(ref beforeKey, ref heldFrame))
         expect reader.decodeFramePlanesInto(ref afterKey, 3)
         expect reader.decodeFramePlanesInto(ref afterHeld, 4)
-        requireSameIntraPicture(ref afterKey, ref afterHeld)
+        Swag.require(isSamePlanarPicture(ref afterKey, ref afterHeld))
     }
 }

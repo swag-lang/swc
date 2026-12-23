@@ -221,6 +221,10 @@ private:
     std::pair<MicroInstrRef, MicroInstr&> addInstructionWithRef(MicroInstrOpcode op, uint8_t numOperands);
     MicroInstr&                           addInstruction(MicroInstrOpcode op, uint8_t numOperands);
 
+    // Appends an instruction, each operand stored through the field its type names.
+    template<typename... OPERANDS>
+    MicroInstrRef emit(MicroInstrOpcode op, const OPERANDS&... operands);
+
     TaskContext*                 ctx_ = nullptr;
     MicroStorage                 instructions_;
     MicroOperandStorage          operands_;

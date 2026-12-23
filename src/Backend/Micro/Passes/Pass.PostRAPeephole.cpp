@@ -4,6 +4,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
@@ -93,7 +94,7 @@ namespace
                 continue;
             const auto& predecessors = cfg.predecessors(index + 6);
             if (predecessors.size() != 2 || predecessors[0] != index + 2 || predecessors[1] != index + 5 ||
-                std::ranges::find(cfg.addressTakenLabelIndices(), index + 6) != cfg.addressTakenLabelIndices().end())
+                cfg.isAddressTaken(index + 6))
                 continue;
 
             std::array<MicroInstrOperand, 8> rightLoad{};
@@ -236,29 +237,17 @@ namespace
                 cfg.indexOfLabel(branched[2].valueU64) != join)
                 continue;
             const auto* store = storage.ptr(refs[join - 1])->ops(operands);
-            if (store[0].reg != loaded[1].reg || store[1].reg != loaded[2].reg || !store[2].reg.isInt() ||
-                store[3].opBits != MicroOpBits::B64 || store[4].opBits != MicroOpBits::B64 ||
-                store[5].valueU64 != loaded[5].valueU64 || store[6].valueU64 != loaded[6].valueU64)
+            if (!store[2].reg.isInt() || MicroMatch::storedCell(store) != MicroMatch::loadedCell(loaded))
                 continue;
             const auto& predecessors = cfg.predecessors(join);
             if (predecessors.size() != 2 || predecessors[0] != index + 2 || predecessors[1] != join - 1 ||
-                std::ranges::find(cfg.addressTakenLabelIndices(), join) != cfg.addressTakenLabelIndices().end())
+                cfg.isAddressTaken(join))
                 continue;
             const auto* reload = storage.ptr(refs[join + 1]);
             if (reload->op != MicroInstrOpcode::LoadAmcRegMem)
                 continue;
             const auto* reloaded = reload->ops(operands);
-            bool        same     = true;
-            for (uint32_t operand = 0; operand < 7; ++operand)
-            {
-                if (operand < 3)
-                    same &= loaded[operand].reg == reloaded[operand].reg;
-                else if (operand < 5)
-                    same &= loaded[operand].opBits == reloaded[operand].opBits;
-                else
-                    same &= loaded[operand].valueU64 == reloaded[operand].valueU64;
-            }
-            if (!same)
+            if (reloaded[0].reg != carrier || MicroMatch::loadedCell(reloaded) != MicroMatch::loadedCell(loaded))
                 continue;
             const auto copy = MicroOperands::regReg(carrier, store[2].reg, MicroOpBits::B64);
             storage.insertDerivedBefore(operands, refs[join], MicroInstrOpcode::LoadRegReg, copy);
@@ -314,16 +303,14 @@ namespace
                        load[2].reg != a[0].reg && load[2].reg != b[0].reg;
             };
             const auto matchesStore = [&](const MicroInstrOperand* store, const MicroInstrOperand* load, MicroReg value) {
-                return store[0].reg == load[1].reg && store[1].reg == load[2].reg && store[2].reg == value &&
-                       store[3].opBits == MicroOpBits::B64 && store[4].opBits == MicroOpBits::B64 &&
-                       store[5].valueU64 == load[5].valueU64 && store[6].valueU64 == load[6].valueU64;
+                return store[2].reg == value && MicroMatch::storedCell(store) == MicroMatch::loadedCell(load);
             };
             if (!stableAddress(a) || !stableAddress(b) ||
                 !matchesStore(firstStore, b, a[0].reg) || !matchesStore(secondStore, a, b[0].reg))
                 continue;
             const auto& predecessors = cfg.predecessors(index + 6);
             if (predecessors.size() != 2 || predecessors[0] != index + 3 || predecessors[1] != index + 5 ||
-                std::ranges::find(cfg.addressTakenLabelIndices(), index + 6) != cfg.addressTakenLabelIndices().end())
+                cfg.isAddressTaken(index + 6))
                 continue;
             for (uint32_t gap = 0; gap < 2 && index + 7 + gap < refs.size(); ++gap)
             {
@@ -332,9 +319,7 @@ namespace
                     break;
                 const auto* loaded      = reload->ops(operands);
                 const auto  matchesLoad = [&](const MicroInstrOperand* old) {
-                    return loaded[0].reg == old[0].reg && loaded[1].reg == old[1].reg && loaded[2].reg == old[2].reg &&
-                           loaded[3].opBits == old[3].opBits && loaded[4].opBits == old[4].opBits &&
-                           loaded[5].valueU64 == old[5].valueU64 && loaded[6].valueU64 == old[6].valueU64;
+                    return loaded[0].reg == old[0].reg && MicroMatch::loadedCell(loaded) == MicroMatch::loadedCell(old);
                 };
                 const bool retainsA = matchesLoad(a);
                 const bool retainsB = matchesLoad(b);
@@ -402,7 +387,7 @@ namespace
                 {
                     const auto& predecessors = cfg.predecessors(at);
                     if (predecessors.size() != 1 || predecessors[0] != previous ||
-                        std::ranges::find(cfg.addressTakenLabelIndices(), at) != cfg.addressTakenLabelIndices().end())
+                        cfg.isAddressTaken(at))
                         break;
                     const auto* target = storage.ptr(refs[at]);
                     if (target->op == MicroInstrOpcode::Label)
@@ -471,7 +456,7 @@ namespace
             if (!label || label->op != MicroInstrOpcode::Label || !at ||
                 !at[0].reg.isInt() || at[1].reg != conv.stackPointer || at[0].reg == at[1].reg ||
                 at[2].opBits != MicroOpBits::B64 ||
-                std::ranges::find(cfg.addressTakenLabelIndices(), labelIndex) != cfg.addressTakenLabelIndices().end())
+                cfg.isAddressTaken(labelIndex))
                 continue;
 
             // CFG construction adds predecessors while scanning source instructions in order.
@@ -545,7 +530,7 @@ namespace
                     if (delayedSeen.size() > K_MAX_BACKTRACK)
                         return false;
                     const MicroInstr* inst = storage.ptr(refs[index]);
-                    if (!inst || (partitionEdges && std::ranges::find(cfg.addressTakenLabelIndices(), index) != cfg.addressTakenLabelIndices().end()))
+                    if (!inst || (partitionEdges && cfg.isAddressTaken(index)))
                         return false;
                     const auto* ops = inst->ops(operands);
                     if (index != loadIndex && ops && inst->op == MicroInstrOpcode::LoadMemReg &&
@@ -1351,7 +1336,7 @@ namespace
                 continue;
             const MicroInstr* load = storage.ptr(refs[loadIndex]);
             const auto*       ops  = load ? load->ops(operands) : nullptr;
-            if (!load || load->op != MicroInstrOpcode::LoadRegMem || !ops ||
+            if (!MicroMatch::isInstruction(load, ops, MicroInstrOpcode::LoadRegMem) ||
                 ops[1].reg != MicroReg::instructionPointer())
                 continue;
 
@@ -1383,7 +1368,7 @@ namespace
                     const MicroInstr* nextInst   = storage.ptr(refs[target + 1]);
                     if (!targetInst || targetInst->op != MicroInstrOpcode::Label ||
                         !nextInst || nextInst->op == MicroInstrOpcode::Label ||
-                        std::ranges::find(cfg.addressTakenLabelIndices(), target) != cfg.addressTakenLabelIndices().end())
+                        cfg.isAddressTaken(target))
                         break;
 
                     if (!livenessReady)
@@ -1570,8 +1555,7 @@ namespace
         r.add(MicroInstrOpcode::LoadRegReg, tryCommuteBinaryResultCopy);
         r.add(MicroInstrOpcode::LoadRegReg, tryRetargetFloatConversionBeforeCompare);
         r.add(MicroInstrOpcode::LoadRegReg, tryNarrowShiftCountCopy);
-        r.add(MicroInstrOpcode::LoadRegReg, tryFoldSignedCeilAverage);
-        r.add(MicroInstrOpcode::LoadRegReg, tryFoldSignedFloorAverage);
+        r.add(MicroInstrOpcode::LoadRegReg, tryFoldSignedAverage);
         r.add(MicroInstrOpcode::LoadRegReg, tryNarrowCopyOf32BitResult);
         r.add(MicroInstrOpcode::LoadRegReg, tryFoldAddMultiplyResultCopy);
         r.add(MicroInstrOpcode::LoadRegReg, tryRetargetLoadedValueBeforeOffset);
@@ -1676,23 +1660,8 @@ namespace
             if (!inst)
                 return false;
             const MicroInstrOperand* ops  = inst->ops(operands);
-            const MicroInstrDef&     info = MicroInstr::info(inst->op);
             uint64_t                 defs = 0;
-            if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) || (context.encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef)))
-            {
-                const MicroInstrUseDef useDef = inst->collectUseDef(operands, context.encoder);
-                for (const MicroReg reg : useDef.defs)
-                    defs |= MicroPassHelpers::MicroPhysLiveness::maskOf(reg);
-            }
-            else if (ops)
-            {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t operand = 0; operand < modes.size(); ++operand)
-                {
-                    if (modes[operand] == MicroInstrRegMode::Def || modes[operand] == MicroInstrRegMode::UseDef)
-                        defs |= MicroPassHelpers::MicroPhysLiveness::maskOf(ops[operand].reg);
-                }
-            }
+            MicroPassHelpers::visitRegDefs(*inst, operands, context.encoder, [&](const MicroReg reg) { defs |= MicroPassHelpers::MicroPhysLiveness::maskOf(reg); });
             kills[index] = defs & clearedTwice;
             gens[index]  = clearsWholeRegister(*inst, ops) ? MicroPassHelpers::MicroPhysLiveness::maskOf(ops[0].reg) & clearedTwice : 0;
         }
@@ -1814,7 +1783,7 @@ namespace
             // The entry edge is the fallthrough into the header, so a clear
             // placed right before the header runs on it and on nothing else.
             const uint32_t header = loop.header;
-            if (!header || loop.inBody[header - 1] || std::ranges::find(cfg.addressTakenLabelIndices(), header) != cfg.addressTakenLabelIndices().end())
+            if (!header || loop.inBody[header - 1] || cfg.isAddressTaken(header))
                 continue;
             if (!MicroPassHelpers::entersOnlyFromAbove(cfg, loop))
                 continue;

@@ -153,7 +153,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
     let voice = expect Voice.create(ref sound)
     defer voice.destroy()
     discard expect voice.play(.Loop)
-    discard expect voice.updateNoSound()
+    discard expect voice.updateNative()
     Swag.require(voice.playbackSampleFrame() > 0 and voice.playbackSampleFrame() < sound.sampleFrameCount())
 }
 

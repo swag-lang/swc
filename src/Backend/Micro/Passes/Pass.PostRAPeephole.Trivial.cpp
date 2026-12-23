@@ -3,6 +3,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -629,8 +630,7 @@ namespace PostRaPeephole
         if (!ctx.claimAll({ref}))
             return false;
 
-        MicroInstrOperand branch[3] = {ops[0], ops[1], ops[2]};
-        branch[2].valueU64          = nextOps[2].valueU64;
+        const auto branch = MicroOperands::with<3>(ops, 2, nextOps[2].valueU64);
         ctx.emitRewrite(ref, MicroInstrOpcode::JumpCond, branch);
         return true;
     }
@@ -658,10 +658,7 @@ namespace PostRaPeephole
         if (!labelOps || labelOps[0].valueU64 != ops[2].valueU64 || !ctx.claimAll({ref, skipRef}))
             return false;
 
-        MicroInstrOperand branch[3] = {ops[0], ops[1], ops[2]};
-        branch[0].cpuCond           = inverted;
-        branch[1].opBits            = MicroOpBits::B32;
-        branch[2].valueU64          = skipOps[2].valueU64;
+        const auto branch = MicroOperands::with<3>(ops, 0, inverted, 1, MicroOpBits::B32, 2, skipOps[2].valueU64);
         ctx.emitRewrite(ref, MicroInstrOpcode::JumpCond, branch);
         ctx.emitErase(skipRef);
         return true;
@@ -750,7 +747,7 @@ namespace PostRaPeephole
         const MicroInstrRef      collisionRef = ctx.nextRef(firstTail[firstCount - 1]);
         const MicroInstr*        collision    = ctx.instruction(collisionRef);
         const MicroInstrOperand* collisionOps = collision ? collision->ops(*ctx.operands) : nullptr;
-        if (!collision || collision->op != MicroInstrOpcode::Label || !collisionOps ||
+        if (!MicroMatch::isInstruction(collision, collisionOps, MicroInstrOpcode::Label) ||
             collisionOps[0].valueU64 != branchOps[2].valueU64)
             return false;
 
@@ -766,7 +763,7 @@ namespace PostRaPeephole
         }
         const MicroInstr*        exitLabel = ctx.instruction(exitRef);
         const MicroInstrOperand* exitOps   = exitLabel ? exitLabel->ops(*ctx.operands) : nullptr;
-        if (!exitLabel || exitLabel->op != MicroInstrOpcode::Label || !exitOps)
+        if (!MicroMatch::isInstruction(exitLabel, exitOps, MicroInstrOpcode::Label))
             return false;
 
         std::array<MicroInstrRef, K_MAX_RETURN_TAIL> secondTail;
@@ -785,9 +782,7 @@ namespace PostRaPeephole
         if (!ctx.claimAll(std::span{claims.data(), firstCount + 1}))
             return false;
 
-        MicroInstrOperand rewritten[3] = {branchOps[0], branchOps[1], branchOps[2]};
-        rewritten[0].cpuCond           = inverted;
-        rewritten[2].valueU64          = exitOps[0].valueU64;
+        const auto rewritten = MicroOperands::with<3>(branchOps, 0, inverted, 2, exitOps[0].valueU64);
         ctx.emitRewrite(branchRef, MicroInstrOpcode::JumpCond, rewritten);
         for (uint32_t i = 0; i < firstCount; ++i)
             ctx.emitErase(firstTail[i]);
@@ -946,9 +941,7 @@ namespace PostRaPeephole
             !ctx.claimAll({ref, subRef, extRef}))
             return false;
 
-        MicroInstrOperand widened[7] = {load[0], load[1], load[2], load[3], load[4], load[5], load[6]};
-        widened[3].opBits            = MicroOpBits::B64;
-        widened[4].opBits            = MicroOpBits::B8;
+        const auto widened = MicroOperands::with<7>(load, 3, MicroOpBits::B64, 4, MicroOpBits::B8);
         ctx.emitRewrite(ref, MicroInstrOpcode::LoadZeroExtAmcRegMem, widened);
         ctx.emitErase(extRef);
         return true;
@@ -1001,8 +994,7 @@ namespace PostRaPeephole
         if (!deadAfterCompare || !ctx.claimAll({ref, cmpRef}))
             return false;
 
-        MicroInstrOperand narrowed[3] = {cmpOps[0], cmpOps[1], cmpOps[2]};
-        narrowed[0].reg               = extend[1].reg;
+        const auto narrowed = MicroOperands::with<3>(cmpOps, 0, extend[1].reg);
         ctx.emitErase(ref);
         ctx.emitRewrite(cmpRef, cmp->op, narrowed);
         return true;

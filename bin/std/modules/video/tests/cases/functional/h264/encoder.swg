@@ -4,157 +4,59 @@ using Swag, Core, Core.Errors, Pixel
 
 func encoderFrame(width, height: s32, changeX = -1_s32, changeY = -1_s32)->Nv12Frame fail
 {
-    var rgb: Array!{u8}
-    rgb.resize(cast(u64, width) * cast(u64, height) * 3)
-    for y in cast(u64, height)
+    let colorAt = func|changeX, changeY|(x, y: u64)->Color
     {
-        for x in cast(u64, width)
+        if changeX >= 0 and
+           changeY >= 0 and
+           x >= cast(u64, changeX) and
+           x < cast(u64, changeX + 4) and
+           y >= cast(u64, changeY) and
+           y < cast(u64, changeY + 4)
         {
-            let offset = (y * cast(u64, width) + x) * 3
-            rgb[offset]     = cast(u8, (x * 7 + y * 3) & 255)
-            rgb[offset + 1] = cast(u8, (x * 5 + y * 11) & 255)
-            rgb[offset + 2] = cast(u8, (x * 13 + y * 2) & 255)
-            if changeX >= 0 and
-               changeY >= 0 and
-               x >= cast(u64, changeX) and
-               x < cast(u64, changeX + 4) and
-               y >= cast(u64, changeY) and
-               y < cast(u64, changeY + 4)
-            {
-                rgb[offset]     = 255
-                rgb[offset + 1] = 255
-                rgb[offset + 2] = 255
-            }
+            return Color.fromRgb(255, 255, 255)
         }
+
+        return Color.fromRgb(cast(u8, (x * 7 + y * 3) & 255),
+                             cast(u8, (x * 5 + y * 11) & 255),
+                             cast(u8, (x * 13 + y * 2) & 255))
     }
 
-    let image = Image.create(width, height, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
-}
-
-func encoderScrolledFrame(width, height, shiftX, shiftY: s32)->Nv12Frame fail
-{
-    var rgb: Array!{u8}
-    rgb.resize(cast(u64, width) * cast(u64, height) * 3)
-    for y in cast(u64, height)
-    {
-        for x in cast(u64, width)
-        {
-            let sampleX = (x + cast(u64, shiftX)) % cast(u64, width)
-            let sampleY = (y + cast(u64, shiftY)) % cast(u64, height)
-            let offset  = (y * cast(u64, width) + x) * 3
-            rgb[offset]     = cast(u8, (sampleX * 7 + sampleY * 3) & 255)
-            rgb[offset + 1] = cast(u8, (sampleX * 5 + sampleY * 11) & 255)
-            rgb[offset + 2] = cast(u8, (sampleX * 13 + sampleY * 2) & 255)
-        }
-    }
-
-    let image = Image.create(width, height, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
+    return try h264TestFrame(width, height, colorAt)
 }
 
 func encoderSolidFrame(width, height: s32, red, green, blue: u8)->Nv12Frame fail
 {
-    var rgb: Array!{u8}
-    rgb.resize(cast(u64, width) * cast(u64, height) * 3)
-    for pixel in cast(u64, width) * cast(u64, height)
-    {
-        rgb[pixel * 3]     = red
-        rgb[pixel * 3 + 1] = green
-        rgb[pixel * 3 + 2] = blue
-    }
-
-    let image = Image.create(width, height, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
-}
-
-func encoderBrightnessTiles(width, height, bright: s32)->Nv12Frame fail
-{
-    var rgb: Array!{u8}
-    rgb.resize(cast(u64, width) * cast(u64, height) * 3)
-    for y in cast(u64, height)
-    {
-        for x in cast(u64, width)
-        {
-            let value = cast(u8,
-                             30 + ((x / 4 * 17 + y / 4 * 31) % 160) +
-                             cast(u64, bright))
-            let offset = (y * cast(u64, width) + x) * 3
-            rgb[offset]     = value
-            rgb[offset + 1] = value
-            rgb[offset + 2] = value
-        }
-    }
-
-    let image = Image.create(width, height, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
+    let color = Color.fromRgb(red, green, blue)
+    return try h264TestFrame(width, height, func|color|(_, _)->Color => color)
 }
 
 func encoderGrayPixel(x, y: s32)->Nv12Frame fail
 {
-    var rgb: Array!{u8}
-    rgb.resize(16 * 16 * 3)
-    for row in 16_u64
+    let colorAt = func|x = cast(u64, x), y = cast(u64, 15 - y)|(column, row: u64)->Color
     {
-        for column in 16_u64
-        {
-            let value  = row == cast(u64, (15 - y)) and column == cast(u64, x) ? 102_u8 : 100_u8
-            let offset = (row * 16 + column) * 3
-            rgb[offset]     = value
-            rgb[offset + 1] = value
-            rgb[offset + 2] = value
-        }
+        let value = row == y and column == x ? 102_u8 : 100_u8
+        return Color.fromRgb(value, value, value)
     }
 
-    let image = Image.create(16, 16, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
+    return try h264TestFrame(16, 16, colorAt)
 }
 
 func encoderGrayNoise(seed: u64)->Nv12Frame fail
 {
-    var rgb: Array!{u8}
-    rgb.resize(32 * 32 * 3)
-    for y in 32_u64
+    let colorAt = func|seed|(x, y: u64)->Color
     {
-        for x in 32_u64
-        {
-            let value  = cast(u8, 30 + ((x * 73 + y * 47 + seed * 19 + x * y * 3) % 160))
-            let offset = (y * 32 + x) * 3
-            rgb[offset]     = value
-            rgb[offset + 1] = value
-            rgb[offset + 2] = value
-        }
+        let value = cast(u8, 30 + ((x * 73 + y * 47 + seed * 19 + x * y * 3) % 160))
+        return Color.fromRgb(value, value, value)
     }
 
-    let image = Image.create(32, 32, .RGB8, rgb.toSlice())
-    var frame: Nv12Frame
-    try frame.convertFrom(ref image)
-    return frame
+    return try h264TestFrame(32, 32, colorAt)
 }
 
 func requireEncodedNv12(original: *const Nv12Frame, decoded: *const PlanarFrame)
 {
-    Swag.require(decoded.width == original.width and decoded.height == original.height)
     Swag.require(decoded.chromaShift == 1)
     Swag.require(decoded.matrix == .Bt709 and decoded.studioRange)
-    Swag.require(decoded.luma.count == original.luma().count)
-    Swag.require(Memory.compare(decoded.luma.storage(), original.luma().buffer, decoded.luma.count) == 0)
-    let uv = original.chroma()
-    for index in decoded.chromaB.count
-    {
-        Swag.require(decoded.chromaB[index] == uv[index * 2])
-        Swag.require(decoded.chromaR[index] == uv[index * 2 + 1])
-    }
+    requireEncodedSamples(original, decoded)
 }
 
 private impl Nv12Frame
@@ -190,17 +92,6 @@ private impl Nv12Frame
                 let shift  = (row + column + row / 4 + column / 4) & 1 ? -delta : delta
                 .bytes[offset] = cast(u8, cast(s32, .bytes[offset]) + shift)
             }
-        }
-    }
-
-    mtd encoderTint(deltaU, deltaV: s32)
-    {
-        let start = cast(u64, .width) * cast(u64, .height)
-        for index in (.bytes.count - start) / 2
-        {
-            let offset = start + index * 2
-            .bytes[offset]     = cast(u8, cast(s32, .bytes[offset]) + deltaU)
-            .bytes[offset + 1] = cast(u8, cast(s32, .bytes[offset + 1]) + deltaV)
         }
     }
 
@@ -257,8 +148,8 @@ private impl Nv12Frame
     let base     = expect encoderFrame(32, 32)
     var tint     = expect encoderFrame(32, 32)
     var reversed = expect encoderFrame(32, 32)
-    tint.encoderTint(1, -1)
-    reversed.encoderTint(-1, 1)
+    tint.tintChroma(1, -1)
+    reversed.tintChroma(-1, 1)
     var encoder = expect H264.Encoder.create(32, 32)
     var writer  = expect Mp4.FragmentedWriter.create(path, 32, 32, 90_000, encoder.decoderConfig())
     let key     = expect encoder.encode(ref base, 0, 3_000)
@@ -286,10 +177,10 @@ private impl Nv12Frame
 {
     let path = videoTempPath("h264-encoder-chroma-mixed", "mp4")
     defer discard catch File.delete(path)
-    let base       = expect encoderBrightnessTiles(32, 32, 0)
-    var mixed      = expect encoderBrightnessTiles(32, 32, 1)
-    var nonuniform = expect encoderBrightnessTiles(32, 32, 1)
-    mixed.encoderTint(2, -2)
+    let base       = expect h264TiledFrame(32, 32, 0)
+    var mixed      = expect h264TiledFrame(32, 32, 1)
+    var nonuniform = expect h264TiledFrame(32, 32, 1)
+    mixed.tintChroma(2, -2)
     nonuniform.encoderChangeFirstChroma()
     var encoder = expect H264.Encoder.create(32, 32)
     var writer  = expect Mp4.FragmentedWriter.create(path, 32, 32, 90_000, encoder.decoderConfig())
@@ -642,10 +533,10 @@ private impl Nv12Frame
 {
     let path = videoTempPath("h264-encoder-scroll", "mp4")
     defer discard catch File.delete(path)
-    let first       = expect encoderScrolledFrame(128, 128, 0, 0)
-    let vertical    = expect encoderScrolledFrame(128, 128, 0, 16)
-    let diagonal    = expect encoderScrolledFrame(128, 128, 16, 16)
-    let smallScroll = expect encoderScrolledFrame(128, 128, 16, 18)
+    let first       = expect h264ScrolledFrame(128, 128, 0, 0)
+    let vertical    = expect h264ScrolledFrame(128, 128, 0, 16)
+    let diagonal    = expect h264ScrolledFrame(128, 128, 16, 16)
+    let smallScroll = expect h264ScrolledFrame(128, 128, 16, 18)
     var encoder     = expect H264.Encoder.create(128, 128, keyInterval: 10)
     var writer      = expect Mp4.FragmentedWriter.create(path, 128, 128, 90_000, encoder.decoderConfig())
     let key         = expect encoder.encode(ref first, 0, 3_000)
@@ -684,8 +575,8 @@ private impl Nv12Frame
 {
     let path = videoTempPath("h264-encoder-unmatched", "mp4")
     defer discard catch File.delete(path)
-    let first   = expect encoderScrolledFrame(64, 64, 0, 0)
-    let changed = expect encoderScrolledFrame(64, 64, 1, 1)
+    let first   = expect h264ScrolledFrame(64, 64, 0, 0)
+    let changed = expect h264ScrolledFrame(64, 64, 1, 1)
     var encoder = expect H264.Encoder.create(64, 64)
     var writer  = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
     let key     = expect encoder.encode(ref first, 0, 3_000)
@@ -736,10 +627,10 @@ private impl Nv12Frame
 {
     let path = videoTempPath("h264-encoder-dc-residual", "mp4")
     defer discard catch File.delete(path)
-    let base      = expect encoderBrightnessTiles(128, 128, 0)
-    let brighter  = expect encoderBrightnessTiles(128, 128, 1)
-    let brightest = expect encoderBrightnessTiles(128, 128, 2)
-    let highlight = expect encoderBrightnessTiles(128, 128, 20)
+    let base      = expect h264TiledFrame(128, 128, 0)
+    let brighter  = expect h264TiledFrame(128, 128, 1)
+    let brightest = expect h264TiledFrame(128, 128, 2)
+    let highlight = expect h264TiledFrame(128, 128, 20)
     var encoder   = expect H264.Encoder.create(128, 128, keyInterval: 5)
     var writer    = expect Mp4.FragmentedWriter.create(path, 128, 128, 90_000, encoder.decoderConfig())
     let key       = expect encoder.encode(ref base, 0, 3_000)

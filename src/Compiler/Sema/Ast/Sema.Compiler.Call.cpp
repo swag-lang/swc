@@ -330,10 +330,7 @@ namespace
             }
         }
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
         {
             if (injectCloneDependsOnContext(sema, childRef, bindings, replacements))
                 return true;
@@ -744,14 +741,8 @@ namespace
     {
         const AstNode& node = sema.node(nodeRef);
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
-        {
-            if (childRef.isValid())
-                SWC_RESULT(tryFoldCompilerTagConstExpr(sema, childRef));
-        }
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
+            SWC_RESULT(tryFoldCompilerTagConstExpr(sema, childRef));
 
         if (!node.is(AstNodeId::CallExpr) &&
             !node.is(AstNodeId::IntrinsicCallExpr))
@@ -786,12 +777,9 @@ namespace
             }
         }
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
         {
-            if (childRef.isValid() && hasNonConstExprCall(sema, childRef, outBadRef))
+            if (hasNonConstExprCall(sema, childRef, outBadRef))
                 return true;
         }
 

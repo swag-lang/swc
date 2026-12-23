@@ -474,16 +474,6 @@ func astcVoidExtent(red, green, blue, alpha: u32)->AstcBlock
     requireTexels(cramped.decode(), errors)
 }
 
-func nextRandom(state: *u64)->u64
-{
-    var x = deref state
-    x ^= x << 13
-    x ^= x >> 7
-    x ^= x << 17
-    deref state = x
-    return x
-}
-
 // Random blocks never fail to decode: ASTC returns texels or the error color, and ETC2 is opaque.
 #test
 {

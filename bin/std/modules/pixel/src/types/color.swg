@@ -374,6 +374,10 @@ impl Color
         return result
     }
 
+    // Converts a normalized sRGB channel to linear light.
+    #[ConstExpr, Inline]
+    internal func srgbToLinear(value: f32)->f32 => value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+
     // Converts the color to a linear-light [[Core.Math.Vector4]].
     //
     // Components are normalized to [0, 1], with gamma-correct sRGB → linear conversion applied.
@@ -382,17 +386,6 @@ impl Color
     #[ConstExpr]
     mtd const toLinear()->Math.Vector4
     {
-        // Convert a normalized sRGB channel [0,1] to linear light.
-        func srgbToLinear(c: f32)->f32
-        {
-            if c <= 0.04045
-            {
-                return c / 12.92
-            }
-
-            return Math.pow((c + 0.055) / 1.055, 2.4)
-        }
-
         var result: #returntype
         result.w = .a / 255.0     // alpha channel
         result.x = srgbToLinear(.r / 255.0)     // red channel

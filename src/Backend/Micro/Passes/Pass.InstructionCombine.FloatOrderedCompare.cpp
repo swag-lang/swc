@@ -64,14 +64,9 @@ namespace InstructionCombine
                     return scanInst;
                 }
 
-                const MicroInstrOperand* scanOps = scanInst->ops(operands);
-                if (!scanOps)
-                    continue;
-                const auto modes = MicroInstr::info(scanInst->op).resolvedRegModes(scanOps);
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : scanInst->regOperands(operands))
                 {
-                    if (modes[i] != MicroInstrRegMode::None &&
-                        (scanOps[i].reg == valueReg || scanOps[i].reg == guardReg))
+                    if (operand.reg == valueReg || operand.reg == guardReg)
                     {
                         outRef = scanRef;
                         return scanInst;

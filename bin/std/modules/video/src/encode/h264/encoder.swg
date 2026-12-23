@@ -1734,12 +1734,10 @@ private impl Encoder
         .config.add(52_u8)
         .config.add(0xFF_u8)
         .config.add(0xE1_u8)
-        .config.add(cast(u8, sequenceNal.count >> 8))
-        .config.add(cast(u8, sequenceNal.count))
+        .config.addBigEndian(cast(u16, sequenceNal.count))
         .config.add(sequenceNal)
         .config.add(1_u8)
-        .config.add(cast(u8, pictureNal.count >> 8))
-        .config.add(cast(u8, pictureNal.count))
+        .config.addBigEndian(cast(u16, pictureNal.count))
         .config.add(pictureNal)
     }
 

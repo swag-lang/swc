@@ -181,19 +181,24 @@ impl Stream
         let fullPlanes = surface.planeCount == 3 and not surface.shiftX
         return declaredMatrix(code, .width, .height, fullPlanes)
     }
+}
 
-    mtd decodeNext(source: *ByteSource, target: *Image) fail
+internal impl IPictureDecoder for Stream
+{
+    mtd const impl geometry()->PictureGeometry => {.width, .height}
+
+    mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    {
+        let surface = try .decodePicture(source)
+        surface.copyTo(target)
+        target.matrix = .matrix(surface)
+    }
+
+    mtd impl decodeNext(source: *ByteSource, target: *Image) fail
     {
         let surface = try .decodePicture(source)
         var view    = surface.view(ref .converted)
         view.matrix = .matrix(surface)
         view.convertToRgb(target)
-    }
-
-    mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
-    {
-        let surface = try .decodePicture(source)
-        surface.copyTo(target)
-        target.matrix = .matrix(surface)
     }
 }

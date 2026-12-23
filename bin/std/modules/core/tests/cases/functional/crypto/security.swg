@@ -2,30 +2,6 @@
 
 using Swag
 
-func pbkdf2HexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
-func pbkdf2HexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, ((pbkdf2HexDigit(text[index]) << 4) | pbkdf2HexDigit(text[index + 1]))))
-        index += 2
-    }
-
-    return result
-}
-
 #test
 {
     let key  = cast([..] const u8, "key")
@@ -151,9 +127,9 @@ func pbkdf2HexBytes(text: string)->Array!{u8}
 {
     let password    = cast([..] const u8, "password")
     let salt        = cast([..] const u8, "salt")
-    let expected224 = pbkdf2HexBytes("93200ffa96c5776d38fa10abdf8f5bfc0054b9718513df472d2331d2d1e66a3f97b510224f700ce72581ffb10a1c99ec99a8cc1b951851a71f30d9265fccf912")
-    let expected384 = pbkdf2HexBytes("54f775c6d790f21930459162fc535dbf04a939185127016a04176a0730c6f1f4fb48832ad1261baadd2cedd50814b1c806ad1bbf43ebdc9d047904bf7ceafe1e")
-    let expected512 = pbkdf2HexBytes("e1d9c16aa681708a45f5c7c4e215ceb66e011a2e9f0040713f18aefdb866d53cf76cab2868a39b9f7840edce4fef5a82be67335c77a6068e04112754f27ccf4e")
+    let expected224 = hexBytes("93200ffa96c5776d38fa10abdf8f5bfc0054b9718513df472d2331d2d1e66a3f97b510224f700ce72581ffb10a1c99ec99a8cc1b951851a71f30d9265fccf912")
+    let expected384 = hexBytes("54f775c6d790f21930459162fc535dbf04a939185127016a04176a0730c6f1f4fb48832ad1261baadd2cedd50814b1c806ad1bbf43ebdc9d047904bf7ceafe1e")
+    let expected512 = hexBytes("e1d9c16aa681708a45f5c7c4e215ceb66e011a2e9f0040713f18aefdb866d53cf76cab2868a39b9f7840edce4fef5a82be67335c77a6068e04112754f27ccf4e")
 
     var output224: [64] u8
     var output384: [64] u8

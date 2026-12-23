@@ -45,11 +45,7 @@ internal struct Encoder {}
 
 impl Encoder
 {
-    func writeU16(result: *ConcatBuffer, value: u16)
-    {
-        result.addNative(cast(u8, (value & 0xFF)))
-        result.addNative(cast(u8, (value >> 8)))
-    }
+    func writeU16(result: *ConcatBuffer, value: u16) => result.addLittleEndian(value)
 }
 
 internal impl IImageEncoder for Encoder

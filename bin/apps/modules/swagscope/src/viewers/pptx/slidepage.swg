@@ -24,6 +24,7 @@ struct SlidePage
     private hasBackground:       bool
     private backgroundRefIndex:  u64
     private backgroundRef:       String
+    private backgroundFill:      String     // The `bgPr` element of a background that the part states directly.
 }
 
 // The pictures that the relationships of a slide, layout, master or drawing part name.
@@ -58,7 +59,7 @@ impl SlidePage
         var shapeName: String
         var groupName: String
         var groupDepth                = 0_u32
-        var inBackground              = false
+        var backgroundStart           = Swag.U64.Max
         var backgroundRefStart        = Swag.U64.Max
         var inBodyStyle               = false
         var inBodyParagraphProperties = false
@@ -218,7 +219,10 @@ impl SlidePage
                 if token.isElement("bgPr")
                 {
                     result.hasBackground = true
-                    inBackground         = not token.empty
+                    if not token.empty
+                    {
+                        backgroundStart = at
+                    }
                 }
                 else if token.isElement("bgRef")
                 {
@@ -229,7 +233,7 @@ impl SlidePage
                         backgroundRefStart = at
                     }
                 }
-                else if inBackground and (token.isElement("srgbClr") or token.isElement("schemeClr"))
+                else if backgroundStart != Swag.U64.Max and (token.isElement("srgbClr") or token.isElement("schemeClr"))
                 {
                     let value = token.attribute("val") orelse ""
                     let color = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
@@ -240,9 +244,10 @@ impl SlidePage
                 }
             }
 
-            if token.kind == .End and token.isElement("bgPr")
+            if token.kind == .End and token.isElement("bgPr") and backgroundStart != Swag.U64.Max
             {
-                inBackground = false
+                result.backgroundFill = source[backgroundStart until scan.offset]
+                backgroundStart       = Swag.U64.Max
             }
             else if token.kind == .End and token.isElement("bgRef") and backgroundRefStart != Swag.U64.Max
             {
@@ -366,7 +371,7 @@ impl SlidePage
     }
 
     // Resolves inherited placeholder bounds without copying a layout's sample text into the slide.
-    func load(parts: *const Package.PartReader, path: string, pageWidth: f32, backgroundCache: maybe *ThemeBackgroundCache = null)->SlidePage fail
+    func load(parts: *const Package.PartReader, path: string, pageWidth: f32, backgroundCache: maybe *ThemeBackgroundCache = null, pageHeight = 540.0_f32)->SlidePage fail
     {
         let relations  = try parts.relationships(path)
         let layoutPath = Package.relationshipPath(relations.toSlice(), "/slideLayout")
@@ -427,19 +432,32 @@ impl SlidePage
             result.notesHtml = try readSpeakerNotes(try parts.text(notesPath), ref theme)
         }
 
+        var backgroundPath: string = path
         if not result.hasBackground
         {
             let inherited = layout.hasBackground ? ref layout : ref master
+            backgroundPath            = layout.hasBackground ? layoutPath.toString() : masterPath.toString()
             result.background         = inherited.background
             result.backgroundRefIndex = inherited.backgroundRefIndex
             result.backgroundRef      = inherited.backgroundRef
+            result.backgroundFill     = inherited.backgroundFill
         }
 
         var backgroundOmitted = false
-        if result.backgroundRefIndex and result.backgroundRefIndex != 1000
+        var localCache: ThemeBackgroundCache
+        let cache = backgroundCache orelse ref localCache
+        if not result.backgroundFill.isEmpty()
         {
-            var localCache: ThemeBackgroundCache
-            let cache = backgroundCache orelse ref localCache
+            let fill = cache.resolveDirect(parts, backgroundPath, result.backgroundFill, {pageWidth, pageHeight}, ref theme)
+            backgroundOmitted = fill.simplified
+            if not fill.simplified or fill.picture.toSlice().count
+            {
+                result.background = fill.color
+                result.themeBackgroundHtml = fill.picture
+            }
+        }
+        else if result.backgroundRefIndex and result.backgroundRefIndex != 1000
+        {
             let input = theme.transformedColor(result.backgroundRef, linearTintShade: true)
             let fill  = cache.resolve(parts, themePath, themeSource, result.backgroundRefIndex, input, ref theme)
             result.background = fill.color

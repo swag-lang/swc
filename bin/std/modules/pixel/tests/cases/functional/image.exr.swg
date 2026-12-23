@@ -2,19 +2,9 @@
 
 using Swag, Core
 
-func exrAddU32(result: *ConcatBuffer, value: u32)
-{
-    result.addNative(cast(u8, (value & 0xFF)))
-    result.addNative(cast(u8, ((value >> 8) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 16) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 24) & 0xFF)))
-}
+func exrAddU32(result: *ConcatBuffer, value: u32) => result.addLittleEndian(value)
 
-func exrAddU64(result: *ConcatBuffer, value: u64)
-{
-    exrAddU32(result, cast(u32, (value & 0xFFFF_FFFF)))
-    exrAddU32(result, cast(u32, (value >> 32)))
-}
+func exrAddU64(result: *ConcatBuffer, value: u64) => result.addLittleEndian(value)
 
 func exrAddText(result: *ConcatBuffer, value: string)
 {

@@ -29,15 +29,12 @@ impl Stream
     mtd open(config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8, declaredMatrix: u16) fail
     {
         discard try .setup.read(frameContent(config))
-        .declaredMatrix = declaredMatrix
-        .width          = cast(s32, .setup.width)
-        .height         = cast(s32, .setup.height)
+        .declaredMatrix      = declaredMatrix
+        .width               = cast(s32, .setup.width)
+        .height              = cast(s32, .setup.height)
+        .packets.isIntraOnly = true
         try .packets.open(frames, prefix, [])
     }
-
-    // Returns the first display rank at or after `rank` that decodes alone, whatever the container
-    // marked.
-    mtd const syncRankAt(rank: u64)->u64 => Math.min(rank, .packets.displayed.count)
 
     private mtd decodePicture(source: *ByteSource, wantsAlpha: bool)->*const Frame fail
     {
@@ -59,9 +56,14 @@ impl Stream
         .packets.advance()
         return ref .decoder.frame
     }
+}
+
+internal impl IPictureDecoder for Stream
+{
+    mtd const impl geometry()->PictureGeometry => {.width, .height}
 
     // Decodes the picture with the current display rank and hands over its planes, without alpha.
-    mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let frame = try .decodePicture(source, wantsAlpha: false)
         frame.writePlanar(target)
@@ -69,7 +71,7 @@ impl Stream
 
     // Decodes the picture with the current display rank and converts it to packed colour, with the
     // alpha the frame codes.
-    mtd decodeNext(source: *ByteSource, target: *Image) fail
+    mtd impl decodeNext(source: *ByteSource, target: *Image) fail
     {
         let frame = try .decodePicture(source, wantsAlpha: true)
         frame.writeImage(target, ref .planes, ref .colour)

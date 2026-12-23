@@ -17,6 +17,30 @@ private const ShiftBytes12  = cast(Math.Simd.U8x16, [0x80_u8, 0x80, 0x80, 0x80, 
 private const CarryBytes6   = cast(Math.Simd.U8x16, [0_u8, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3])
 private const CarryBytes3   = cast(Math.Simd.U8x16, [12_u8, 13, 14, 12, 13, 14, 12, 13, 14, 12, 13, 14, 12, 13, 14, 12])
 
+func writeBgr(target: [*] u8, b, g, r: u8)
+{
+    target[0] = b
+    target[1] = g
+    target[2] = r
+}
+
+func writeBgra(target: [*] u8, b, g, r, a: u8)
+{
+    writeBgr(target, b, g, r)
+    target[3] = a
+}
+
+// Reads palette index `x` of a row holding 1, 4 or 8 bits per index, most significant bits first.
+func indexAt(row: [*] const u8, bitCount: u16, x: s32)->u32
+{
+    switch bitCount
+    {
+    case 1:  return (cast(u32, row[x / 8]) >> cast(u32, 7 - (x & 7))) & 1
+    case 4:  return x & 1 ? row[x / 2] & 0x0F : row[x / 2] >> 4
+    default: return row[x]
+    }
+}
+
 func countSame24(pixel, source: [*] const u8, pixelCount: u64)->u64
 {
     using Math.Simd

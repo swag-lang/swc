@@ -1,4 +1,4 @@
-using Core
+using Core, Core.Errors
 
 #static if #command == Swag.CompilerCommand.Test
 {
@@ -21,9 +21,21 @@ enum UpdateCommand
 
 struct Driver
 {
-    using native: DriverNative
-
+    kind:      DriverKind     // The backend in use, or `.Default` when there is none.
+    backend:   maybe IBackend = null
+    noSound:   NoSoundBackend
     isCreated: bool
+
+    #static if #os == Swag.TargetOs.Windows
+    {
+        xAudio2: XAudio2Backend
+    }
+
+    #static if #os == Swag.TargetOs.Linux
+    {
+        fAudio: FAudioBackend
+    }
+
     late allocationAllocator: IAllocator
 
     updateTh:            Threading.Thread
@@ -145,6 +157,51 @@ internal func updateThreadProc(th: *const Threading.Thread)
 
 impl Driver
 {
+    private mtd createBackend(kind: DriverKind) fail
+    {
+        let resolved = kind == .Default ? defaultDriverKind() : kind
+        var backend: maybe IBackend = null
+        switch resolved
+        {
+        case .NoSound:
+            backend = ref .noSound
+
+        case .XAudio2:
+            #static if #os == Swag.TargetOs.Windows
+            {
+                backend = ref .xAudio2
+            }
+
+        case .FAudio:
+            #static if #os == Swag.TargetOs.Linux
+            {
+                backend = ref .fAudio
+            }
+
+        case .Default:
+            unreachable
+        }
+
+        if not backend
+        {
+            fail UnsupportedFormatError{"audio driver is not available on this system"}
+        }
+
+        // The driver names its backend only once it has one, so a backend that gives up half way
+        // does not leave a driver that claims to use it.
+        try backend.create()
+        .backend = backend
+        .kind    = resolved
+    }
+
+    private mtd destroyBackend()
+    {
+        if .backend
+        {
+            .backend.destroy()
+        }
+    }
+
     mtd create(kind: DriverKind = .Default) fail
     {
         Swag.assert(not .isCreated)
@@ -160,7 +217,7 @@ impl Driver
         .buses.allocator                = .allocationAllocator
 
         defer #fail .rollbackCreate()
-        try .createNative(kind)
+        try .createBackend(kind)
 
         .wakeupUpdate.init()
 
@@ -203,7 +260,7 @@ impl Driver
             .wakeupUpdate.release()
         }
 
-        .destroyNative()
+        .destroyBackend()
         Swag.drop(me, 1)
         Swag.init(me, 1)
     }
@@ -220,7 +277,7 @@ impl Driver
         // Halt the backend's audio processing thread first: from here on no mixer
         // pass reads submitted buffers and no voice callback can fire, so the
         // voices below can be destroyed and freed safely.
-        .stopEngineNative()
+        .backend!.stopEngine()
 
         // Force update thread to end
         .updateTh.safeForceEnd()
@@ -279,8 +336,7 @@ impl Driver
 
         .buses.clear()
 
-        // Then destroy native driver
-        .destroyNative()
+        .destroyBackend()
 
         Swag.drop(me, 1)
         Swag.init(me, 1)
@@ -289,7 +345,7 @@ impl Driver
     mtd updateVoice(voice: *Voice, cmd: UpdateCommand)
     {
         // The no-sound driver has no real-time buffer feeding: its playback is advanced
-        // deterministically by explicit updateNoSound() calls (used by tests). Letting the
+        // deterministically by explicit updateNative() calls (used by tests). Letting the
         // background thread feed its buffers would consume the whole stream instantly and
         // race those checks (e.g. flip isPlaying to false right after play()). Registration
         // and destruction still go through the thread.
@@ -338,8 +394,4 @@ impl Driver
 
         return back
     }
-
-    mtd setOutputVolume(volume: f32) fail => try .native.setOutputVolumeNative(volume)
-
-    mtd outputVolume()->f32 => .native.outputVolumeNative()
 }

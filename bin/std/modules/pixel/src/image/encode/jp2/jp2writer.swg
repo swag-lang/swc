@@ -128,10 +128,10 @@ private func makeWritePlan(image: *const Image, options: EncodeOptions)->WritePl
 }
 
 #[Swag.Inline]
-private func word(output: *ConcatBuffer, value: u16) => output.addNative(Math.nativeToBigEndian(value))
+private func word(output: *ConcatBuffer, value: u16) => output.addBigEndian(value)
 
 #[Swag.Inline]
-private func long(output: *ConcatBuffer, value: u32) => output.addNative(Math.nativeToBigEndian(value))
+private func long(output: *ConcatBuffer, value: u32) => output.addBigEndian(value)
 
 private func writeJp2Header(output: *ConcatBuffer, plan: *const WritePlan)
 {

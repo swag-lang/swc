@@ -1226,10 +1226,7 @@ func assertEncodedWebpRoundtrip(source: Image)
     var state    = 0xABA42E2D_u32
     for i in Width * Height
     {
-        state ^= state << 13
-        state ^= state >> 17
-        state ^= state << 5
-        let green = state & 0xFF
+        let green = nextRandom(ref state) & 0xFF
         let blue  = (state >> 16) & 0xFF
         pixels[i] = 0xFF000000_u32 | (blue << 16) | (green << 8) | green
     }

@@ -338,17 +338,17 @@ private impl Track
     mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isAv1 or .isMpeg2 or .isMpeg4 or .isProRes
 
     // Which coded picture format the track names, once it is known to carry one.
-    internal mtd const pictureKind()->u32
+    internal mtd const pictureKind()->PictureKind
     {
         switch
         {
-        case .isVp9:    return PictureVp9
-        case .isAv1:    return PictureAv1
-        case .isHevc:   return PictureHevc
-        case .isMpeg2:  return PictureMpeg2
-        case .isMpeg4:  return PictureMpeg4
-        case .isProRes: return PictureProRes
-        default:        return PictureAvc
+        case .isVp9:    return PictureKind.Vp9
+        case .isAv1:    return PictureKind.Av1
+        case .isHevc:   return PictureKind.Hevc
+        case .isMpeg2:  return PictureKind.Mpeg2
+        case .isMpeg4:  return PictureKind.Mpeg4
+        case .isProRes: return PictureKind.ProRes
+        default:        return PictureKind.Avc
         }
     }
 }
@@ -2742,7 +2742,7 @@ struct Decoder
         payload:               Array!{u8}
         nextIndex:             u64
         isCoded:               bool
-        video:                 CodedPictures
+        video:                 PictureStream
         soundTracks:           Array!{SoundFile}
         subtitleTracks:        Array!{Subtitle.Track}
         container:             ContainerInfo
@@ -2992,7 +2992,7 @@ impl IDecoder for Decoder
                 }
 
                 .isCoded = true
-                try .video.open(ref layout.track, #move samples)
+                try openPictures(ref .video, ref layout.track, samples.toSlice())
                 .info.width  = .video.width()
                 .info.height = .video.height()
                 if layout.track.isMpeg2

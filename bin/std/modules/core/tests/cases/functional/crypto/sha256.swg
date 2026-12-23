@@ -44,30 +44,6 @@ func fillSha256Pattern(buffer: [..] u8)
     }
 }
 
-func sha224HexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
-func sha224HexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, ((sha224HexDigit(text[index]) << 4) | sha224HexDigit(text[index + 1]))))
-        index += 2
-    }
-
-    return result
-}
-
 func sha224DigestBytes(digest: Hash.Sha224.Digest)->[28] u8
 {
     var result: #returntype
@@ -120,8 +96,8 @@ func sha224DigestBytes(digest: Hash.Sha224.Digest)->[28] u8
 {
     let emptyDigest = sha224DigestBytes(Hash.Sha224.compute(""))
     let abcDigest   = sha224DigestBytes(Hash.Sha224.compute("abc"))
-    Swag.require(Crypto.constantTimeEqual(emptyDigest, sha224HexBytes("d14a028c2a3a2bc9476102bb288234c415a2b01f828ea62ac5b3e42f").toSlice()))
-    Swag.require(Crypto.constantTimeEqual(abcDigest, sha224HexBytes("23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7").toSlice()))
+    Swag.require(Crypto.constantTimeEqual(emptyDigest, hexBytes("d14a028c2a3a2bc9476102bb288234c415a2b01f828ea62ac5b3e42f").toSlice()))
+    Swag.require(Crypto.constantTimeEqual(abcDigest, hexBytes("23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7").toSlice()))
 
     var input: [128] u8
     for index in input.count

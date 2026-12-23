@@ -43,9 +43,9 @@ impl NativeSource
         return result
     }
 
-    mtd grabInto(target: *Image, preserveOnTimeout: bool = false)->bool fail
+    // Reads the captured area into `target`.
+    mtd grabInto(target: *Image) fail
     {
-        discard preserveOnTimeout
         let imageMetrics = try .capture.imageInto(target,
                                                   .options.includeCursor,
                                                   .options.x,
@@ -59,7 +59,6 @@ impl NativeSource
         .metrics.composeMicroseconds += imageMetrics.composeMicroseconds
         .metrics.copiedPixels        += imageMetrics.copiedPixels
         .metrics.acquiredFrames      += 1
-        return true
     }
 
     mtd reopen() fail
@@ -67,5 +66,37 @@ impl NativeSource
         let capture = try X11Capture.create()
         try validateCaptureRect(.options, capture.desktopWidth(), capture.desktopHeight())
         .capture = #move capture
+    }
+}
+
+impl Source
+{
+    // Captures the desktop area and copies it to `target` when it differs from the last frame, or
+    // when `copyUnchanged` asks for it. X11 reports no damage, so the pixels tell a change.
+    private mtd grabDesktop(target: *Image, copyUnchanged: bool)->bool fail
+    {
+        let native = .sources[0]
+        try native.grabInto(ref .composed)
+
+        let detectionStart = Time.monotonicMicroseconds()
+        let fresh = not hasCaptureLayout(ref .last, .options.width, .options.height) or
+                    Memory.compare(.last.pixels.storage(), .composed.pixels.storage(), .composed.byteCount) != 0
+        native.metrics.changeDetectionMicroseconds += Time.monotonicMicroseconds() - detectionStart
+        if fresh
+        {
+            Core.swap(ref .last, ref .composed)
+        }
+        else
+        {
+            native.metrics.unchangedFrames += 1
+        }
+
+        discard .output.update(target, .last.pixels.storage(), .options.width, .options.height, fresh or copyUnchanged)
+        if fresh
+        {
+            .lastFrameCaptureTime = Time.monotonicMicroseconds()
+        }
+
+        return fresh
     }
 }

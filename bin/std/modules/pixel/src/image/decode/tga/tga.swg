@@ -48,15 +48,6 @@ struct Palette
 // Decodes mapped, grayscale, and true-color TGA images with optional RLE.
 internal struct Decoder {}
 
-#[Swag.Inline]
-func checkBuffer(ptr, last: [*] const u8, size: u64) fail
-{
-    if ptr + size > last
-    {
-        fail InvalidFormatError{"invalid source buffer"}
-    }
-}
-
 func isMappedType(imageType: u8)->bool => imageType == TYPE_MAP or imageType == TYPE_RLE_MAP
 
 func isRgbType(imageType: u8)->bool => imageType == TYPE_RGB or imageType == TYPE_RLE_RGB
@@ -155,21 +146,6 @@ func pixelFormat(header: Header, palette: Palette)->PixelFormat fail
 
 func expand5(value: u32)->u8 => cast(u8, ((value * 255 + 15) / 31))
 
-func writeBgrPixel(dst: [*] u8, b, g, r: u8)
-{
-    dst[0] = b
-    dst[1] = g
-    dst[2] = r
-}
-
-func writeBgraPixel(dst: [*] u8, b, g, r, a: u8)
-{
-    dst[0] = b
-    dst[1] = g
-    dst[2] = r
-    dst[3] = a
-}
-
 func writeTga16Pixel(dst: [*] u8, value: u16, writeAlpha, alphaFromBit: bool)
 {
     let pixel = cast(u32, value)
@@ -178,11 +154,11 @@ func writeTga16Pixel(dst: [*] u8, value: u16, writeAlpha, alphaFromBit: bool)
     let r     = expand5((pixel >> 10) & 0x1F)
     if writeAlpha
     {
-        writeBgraPixel(dst, b, g, r, alphaFromBit ? (value & 0x8000 ? 255_u8 : 0_u8) : 255_u8)
+        PackedPixel.writeBgra(dst, b, g, r, alphaFromBit ? (value & 0x8000 ? 255_u8 : 0_u8) : 255_u8)
     }
     else
     {
-        writeBgrPixel(dst, b, g, r)
+        PackedPixel.writeBgr(dst, b, g, r)
     }
 }
 
@@ -229,8 +205,8 @@ func writePalettePixel(dst: [*] u8, palette: Palette, index: u32, alphaFromBit: 
     {
     case 15: writeTga16Pixel(dst, deref cast(*const u16, entry), false, false)
     case 16: writeTga16Pixel(dst, deref cast(*const u16, entry), true, alphaFromBit)
-    case 24: writeBgrPixel(dst, entry[0], entry[1], entry[2])
-    case 32: writeBgraPixel(dst, entry[0], entry[1], entry[2], entry[3])
+    case 24: PackedPixel.writeBgr(dst, entry[0], entry[1], entry[2])
+    case 32: PackedPixel.writeBgra(dst, entry[0], entry[1], entry[2], entry[3])
     }
 }
 
@@ -247,11 +223,11 @@ func writeSourcePixel(dst: [*] u8, header: Header, palette: Palette, src: [*] co
         let gray = src[0]
         if header.bitsPerPixel == 16
         {
-            writeBgraPixel(dst, gray, gray, gray, src[1])
+            PackedPixel.writeBgra(dst, gray, gray, gray, src[1])
         }
         else
         {
-            writeBgrPixel(dst, gray, gray, gray)
+            PackedPixel.writeBgr(dst, gray, gray, gray)
         }
 
         return
@@ -261,8 +237,8 @@ func writeSourcePixel(dst: [*] u8, header: Header, palette: Palette, src: [*] co
     {
     case 15: writeTga16Pixel(dst, deref cast(*const u16, src), false, false)
     case 16: writeTga16Pixel(dst, deref cast(*const u16, src), true, (header.descriptorByte & DESC_ALPHA_MASK) != 0)
-    case 24: writeBgrPixel(dst, src[0], src[1], src[2])
-    case 32: writeBgraPixel(dst, src[0], src[1], src[2], hasAttributeBits(header) ? src[3] : 255_u8)
+    case 24: PackedPixel.writeBgr(dst, src[0], src[1], src[2])
+    case 32: PackedPixel.writeBgra(dst, src[0], src[1], src[2], hasAttributeBits(header) ? src[3] : 255_u8)
     }
 }
 
@@ -373,11 +349,11 @@ private func writeGraySpan!{HAS_ALPHA: bool}(destination: [*] u8, source: [*] co
         let luma   = pixel[0]
         #static if HAS_ALPHA
         {
-            writeBgraPixel(target, luma, luma, luma, pixel[1])
+            PackedPixel.writeBgra(target, luma, luma, luma, pixel[1])
         }
         else
         {
-            writeBgrPixel(target, luma, luma, luma)
+            PackedPixel.writeBgr(target, luma, luma, luma)
         }
     }
 }
@@ -553,7 +529,7 @@ func decodeRle(result: *Image, header: Header, palette: Palette, src, last: [*] 
                 {
                     if segmentCount == 1
                     {
-                        writeBgrPixel(dst, color[0], color[1], color[2])
+                        PackedPixel.writeBgr(dst, color[0], color[1], color[2])
                     }
                     else
                     {

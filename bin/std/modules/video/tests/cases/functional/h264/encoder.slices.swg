@@ -4,46 +4,13 @@ using Swag, Core, Core.Errors, Pixel
 
 func sliceTestFrame(width, height: s32, mode: u32)->Nv12Frame fail
 {
-    var rgb: Array!{u8}
-    rgb.resize(cast(u64, width) * cast(u64, height) * 3)
-    for y in cast(u64, height)
+    let colorAt = func|mode|(x, y: u64)->Color
     {
-        for x in cast(u64, width)
-        {
-            let at    = (y * cast(u64, width) + x) * 3
-            let value = mode != 0 ? cast(u8, 30 + (x / 4 * 17 + y / 4 * 31) % 160 + mode - 1) : 72_u8
-            rgb[at]     = value
-            rgb[at + 1] = value
-            rgb[at + 2] = value
-        }
+        let value = mode != 0 ? cast(u8, 30 + (x / 4 * 17 + y / 4 * 31) % 160 + mode - 1) : 72_u8
+        return Color.fromRgb(value, value, value)
     }
 
-    let image = Image.create(width, height, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
-}
-
-func sliceTestScrolledFrame(shift: u64)->Nv12Frame fail
-{
-    var rgb: Array!{u8}
-    rgb.resize(64 * 64 * 3)
-    for y in 64_u64
-    {
-        for x in 64_u64
-        {
-            let sampleX = (x + shift) % 64
-            let at      = (y * 64 + x) * 3
-            rgb[at]     = cast(u8, (sampleX * 7 + y * 3) & 255)
-            rgb[at + 1] = cast(u8, (sampleX * 5 + y * 11) & 255)
-            rgb[at + 2] = cast(u8, (sampleX * 13 + y * 2) & 255)
-        }
-    }
-
-    let image = Image.create(64, 64, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
+    return try h264TestFrame(width, height, colorAt)
 }
 
 func sliceTestFirstMb(nal: [..] const u8)->u32
@@ -97,27 +64,6 @@ func sliceTestPacket(packet: [..] const u8, count, mbWidth, mbHeight: u32, key: 
     Swag.require(offset == packet.count)
 }
 
-func sliceTestExact(original: *const Nv12Frame, decoded: *const PlanarFrame)
-{
-    Swag.require(decoded.width == original.width and decoded.height == original.height)
-    Swag.require(decoded.luma.count == original.luma().count)
-    Swag.require(Memory.compare(decoded.luma.storage(), original.luma().buffer, decoded.luma.count) == 0)
-    let uv = original.chroma()
-    for index in decoded.chromaB.count
-    {
-        Swag.require(decoded.chromaB[index] == uv[index * 2])
-        Swag.require(decoded.chromaR[index] == uv[index * 2 + 1])
-    }
-}
-
-func sliceTestSameDecoded(left, right: *const PlanarFrame)
-{
-    Swag.require(left.width == right.width and left.height == right.height)
-    Swag.require(Memory.compare(left.luma.storage(), right.luma.storage(), left.luma.count) == 0)
-    Swag.require(Memory.compare(left.chromaB.storage(), right.chromaB.storage(), left.chromaB.count) == 0)
-    Swag.require(Memory.compare(left.chromaR.storage(), right.chromaR.storage(), left.chromaR.count) == 0)
-}
-
 // Separate slices preserve exact pixels across flat boundaries, P-skip runs and a new IDR.
 #test
 {
@@ -160,7 +106,7 @@ func sliceTestSameDecoded(left, right: *const PlanarFrame)
         for index in 5_u64
         {
             expect reader.decodeFramePlanesInto(ref decoded, index)
-            sliceTestExact(frames[index], ref decoded)
+            requireEncodedSamples(frames[index], ref decoded)
         }
     }
 }
@@ -172,8 +118,8 @@ func sliceTestSameDecoded(left, right: *const PlanarFrame)
     {
         let path = videoTempPath("h264-encoder-slices-qp", "mp4")
         defer discard catch File.delete(path)
-        let first     = expect sliceTestScrolledFrame(0)
-        let changed   = expect sliceTestScrolledFrame(1)
+        let first     = expect h264ScrolledFrame(64, 64, 0)
+        let changed   = expect h264ScrolledFrame(64, 64, 1)
         var encoder   = expect H264.Encoder.create(64, 64, quantizationQp: 28, sliceCount: count)
         var duplicate = expect H264.Encoder.create(64, 64, quantizationQp: 28, sliceCount: count)
         var writer    = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
@@ -197,7 +143,7 @@ func sliceTestSameDecoded(left, right: *const PlanarFrame)
         expect reader.decodeFramePlanesInto(ref decoded, 1)
         var reference: PlanarFrame = decoded
         expect reader.decodeFramePlanesInto(ref decoded, 2)
-        sliceTestSameDecoded(ref reference, ref decoded)
+        Swag.require(isSamePlanarPicture(ref reference, ref decoded))
     }
 }
 
@@ -248,7 +194,7 @@ func sliceTestSameDecoded(left, right: *const PlanarFrame)
         defer lane.releaseFrame(frame)
         var decoded: PlanarFrame
         frame.copyPlanes(ref decoded)
-        sliceTestExact(ref source, ref decoded)
+        requireEncodedSamples(ref source, ref decoded)
     }
 
     // Slice 2 starts on a later row, but slice 0 stops before that row begins.

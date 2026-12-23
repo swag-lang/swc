@@ -43,7 +43,7 @@ func circularHeadlessChanged(_: *Circular)
     circ.setAngleRange(Math.Angle.fromDegrees(90), Math.Angle.fromDegrees(270))
     circ.updateGeometry()
 
-    let start = circ.positionAtAngle(circ.valueToAngle(0))
+    let start = circ.pointAt(circ.valueToAngle(0), circ.radius)
     Swag.require(start.x > circ.centerX)
     Swag.require(Math.abs(start.y - circ.centerY) < 0.01)
 }
@@ -78,4 +78,23 @@ func circularHeadlessChanged(_: *Circular)
     Swag.require(circ.lowerValue() >= circ.minimum() and circ.lowerValue() <= circ.maximum())
     circ.setValue(0.8)
     Swag.require(circ.lowerValue() >= circ.minimum() and circ.lowerValue() <= circ.maximum())
+}
+
+// The theme fill covers the inside of the dial, in the color of the enabled or disabled state.
+#test
+{
+    const Fill         = Color.fromArgb(0xFF204060)
+    const DisabledFill = Color.fromArgb(0xFF604020)
+
+    var host: Testing.HeadlessHost
+    host.setup(160, 160)
+    host.theme.colors.circular_Bk         = Fill
+    host.theme.colors.circular_DisabledBk = DisabledFill
+
+    let circ = Circular.create(ref host.root, {20, 20, 120, 120})
+    Swag.require(host.render().pixelColor(80, 80) == Fill)
+    Swag.require(host.render().pixelColor(21, 21) != Fill)
+
+    circ.disable()
+    Swag.require(host.renderSettled().pixelColor(80, 80) == DisabledFill)
 }

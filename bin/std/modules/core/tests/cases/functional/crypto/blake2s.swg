@@ -1,32 +1,8 @@
 #global private
 
-func blake2sHexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
-func blake2sHexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, ((blake2sHexDigit(text[index]) << 4) | blake2sHexDigit(text[index + 1]))))
-        index += 2
-    }
-
-    return result
-}
-
 func assertBlake2s(data: [..] const u8, expected: string)
 {
-    let reference = blake2sHexBytes(expected)
+    let reference = hexBytes(expected)
     var oneShot: Array!{u8}
     oneShot.resize(reference.count)
     expect Hash.Blake2s.compute(data, oneShot.toSlice())
@@ -70,7 +46,7 @@ func assertBlake2s(data: [..] const u8, expected: string)
 
     var actual: [32] u8
     expect Hash.Blake2s.computeKeyed(key, input, actual)
-    let expected = blake2sHexBytes("8975b0577fd35566d750b362b0897a26c399136df07bababbde6203ff2954ed4")
+    let expected = hexBytes("8975b0577fd35566d750b362b0897a26c399136df07bababbde6203ff2954ed4")
     Swag.require(Crypto.constantTimeEqual(actual, expected.toSlice()))
 
     for digestSize in [1_u64, 16, 32]

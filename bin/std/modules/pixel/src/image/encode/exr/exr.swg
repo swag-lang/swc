@@ -11,13 +11,7 @@ using Core, Core.Errors, Core.Math
 internal struct Encoder {}
 
 #[Swag.Inline]
-func writeU32(result: *ConcatBuffer, value: u32)
-{
-    result.addNative(cast(u8, (value & 0xFF)))
-    result.addNative(cast(u8, ((value >> 8) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 16) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 24) & 0xFF)))
-}
+func writeU32(result: *ConcatBuffer, value: u32) => result.addLittleEndian(value)
 
 func writeText(result: *ConcatBuffer, value: string)
 {
@@ -630,7 +624,7 @@ private func writeCompressedBlocks(result: *ConcatBuffer, stored: [..] const u8,
     for ref block in blocks
     {
         try block.error.raise()
-        result.addNative(Math.nativeToLittleEndian(offset))
+        result.addLittleEndian(offset)
         offset += 8 + block.bytes.count
     }
 

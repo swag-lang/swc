@@ -21,8 +21,7 @@ func encodeStereoChunks(samples: [..] const s16, chunkFrames: u64)->Array!{u8} f
         {
             Swag.require(encoder.lastPacketStartSample() == packetIndex * 1_024 and
                          encoder.lastPacketValidFrames() == 1_024)
-            output.add(cast(u8, packet.count & 255))
-            output.add(cast(u8, packet.count >> 8))
+            output.addLittleEndian(cast(u16, packet.count))
             output.add(packet.toSlice())
             packetIndex += 1
         }
@@ -34,8 +33,7 @@ func encodeStereoChunks(samples: [..] const s16, chunkFrames: u64)->Array!{u8} f
                             cast(u32, frames - packetIndex * 1_024) : 0_u32
         Swag.require(encoder.lastPacketStartSample() == packetIndex * 1_024 and
                      encoder.lastPacketValidFrames() == expectedValid)
-        output.add(cast(u8, packet.count & 255))
-        output.add(cast(u8, packet.count >> 8))
+        output.addLittleEndian(cast(u16, packet.count))
         output.add(packet.toSlice())
         packetIndex += 1
     }

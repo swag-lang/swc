@@ -2,15 +2,6 @@
 
 using Swag, Core
 
-func writeKdcNumber(bytes: [..] u8, offset, size: u64, value: u32, littleEndian: bool)
-{
-    for index in size
-    {
-        let shift = (littleEndian ? index : size - 1 - index) * 8
-        bytes[offset + index] = cast(u8, (value >> shift) & 255)
-    }
-}
-
 const SmallKdcPixels: [6] u8 = [255, 0, 0, 0, 255, 0]
 
 func makeKdcPreview(jpeg: [..] const u8)->Array!{u8}
@@ -36,22 +27,14 @@ func makeKdcPreview(jpeg: [..] const u8)->Array!{u8}
     var result: #returntype
     result.resize(PreviewData + length)
     let bytes = result.toSlice()
-    writeKdcNumber(bytes, 0, 2, little ? 0x4949_u32 : 0x4D4D_u32, little)
-    writeKdcNumber(bytes, 2, 2, 42, little)
-    writeKdcNumber(bytes, 4, 4, Ifd, little)
-    writeKdcNumber(bytes, Ifd, 2, Count, little)
-    for field, index in fields
-    {
-        let at = Ifd + 2 + index * 12
-        writeKdcNumber(bytes, at, 2, field[0], little)
-        writeKdcNumber(bytes, at + 2, 2, field[1], little)
-        writeKdcNumber(bytes, at + 4, 4, field[2], little)
-        writeKdcNumber(bytes, at + 8, field[1] == 3 and field[2] == 1 ? 2 : 4, field[3], little)
-    }
+    putTiffNumber(bytes, 0, 2, little ? 0x4949_u32 : 0x4D4D_u32, little)
+    putTiffNumber(bytes, 2, 2, 42, little)
+    putTiffNumber(bytes, 4, 4, Ifd, little)
+    putTiffDirectory(bytes, Ifd, fields, 0, little)
 
     for channel in 3
     {
-        writeKdcNumber(bytes, ChannelBits + channel * 2, 2, 8, little)
+        putTiffNumber(bytes, ChannelBits + channel * 2, 2, 8, little)
     }
 
     Memory.copy(result.storage() + MakeOffset, Make.buffer, Make.count)

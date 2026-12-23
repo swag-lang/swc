@@ -166,7 +166,7 @@ func audioStartNoSoundEngine()
         Swag.require(voice.isPlaying() and handle.isPlaying)
     }
 
-    let shouldKeepUpdating = expect voice.updateNoSound()
+    let shouldKeepUpdating = expect voice.updateNative()
     Swag.require(shouldKeepUpdating)
     Swag.require(handle.isPlaying)
 
@@ -176,6 +176,14 @@ func audioStartNoSoundEngine()
     Swag.require(voice.streamCurSeek == 0)
 
     voice.destroy()
+}
+
+// A voice that no engine created refuses to play instead of claiming that it does.
+#test
+{
+    var voice: Voice
+    requireError(try voice.play(), Errors.BadParameterError)
+    Swag.require(not voice.isPlaying() and not voice.hasState(.Playing))
 }
 
 // A pan failure after backend routing leaves the replacement route installed.
@@ -382,7 +390,7 @@ func audioStartNoSoundEngine()
     var file  = expect SoundFile.load(audioGetTestFixturePath("pcm16-stereo.wav"), preloadData: false)
     let voice = expect Voice.create(ref file)
     discard expect voice.play()
-    discard expect voice.updateNoSound()
+    discard expect voice.updateNative()
     Swag.require(voice.stream.isOpen())
 
     discard expect voice.stop()
@@ -401,7 +409,7 @@ func audioStartNoSoundEngine()
     let handle = cast(*NoSoundVoice, unwrap voice.handle)
 
     discard expect voice.play()
-    let shouldKeepUpdating = expect voice.updateNoSound()
+    let shouldKeepUpdating = expect voice.updateNative()
     Swag.require(not shouldKeepUpdating)
     Swag.require(not handle.isPlaying)
     Swag.require(voice.streamCurSeek == file.dataSize)

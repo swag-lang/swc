@@ -43,9 +43,9 @@ private struct AnnexIndex
 {
     frames:      Array!{SampleEntry}
     probe:       Decoder
-    sets:        Array!{AvcAnnexPictureSet}     // Every definition of a parameter set, in stream order.
-    sequence:    AvcAnnexPictureSet             // The sets the first picture uses.
-    pictureSet:  AvcAnnexPictureSet
+    sets:        Array!{AnnexPictureSet}     // Every definition of a parameter set, in stream order.
+    sequence:    AnnexPictureSet             // The sets the first picture uses.
+    pictureSet:  AnnexPictureSet
     frameRate:   FrameRate
     firstHeader: SliceHeader
     start:       u64
@@ -196,8 +196,8 @@ impl AnnexIndex
 
         if not .frames.count and not .hasPicture
         {
-            .sequence   = .definition(SequenceSetKey + slice.pps!.spsId)
-            .pictureSet = .definition(PictureSetKey + slice.header.ppsId)
+            .sequence   = AnnexPictureSet.definition(.sets.toSlice(), SequenceSetKey + slice.pps!.spsId)
+            .pictureSet = AnnexPictureSet.definition(.sets.toSlice(), PictureSetKey + slice.header.ppsId)
             .frameRate  = .probe.sps!.frameRate
         }
 
@@ -233,22 +233,6 @@ impl AnnexIndex
         .awaitsField = slice.header.structure != StructureFrame and not isSecondField
         .fieldResets = resetsOrder
         .leadStart   = 0
-    }
-
-    // Returns the latest definition of one set.
-    private mtd const definition(key: u32)->AvcAnnexPictureSet
-    {
-        var index = .sets.count
-        while index
-        {
-            index -= 1
-            if .sets[index].key == key
-            {
-                break
-            }
-        }
-
-        return .sets[index]
     }
 
     private mtd finishPicture(end: u64) fail
@@ -329,15 +313,15 @@ impl IDecoder for AnnexBReader
             fail BadParameterError{"H.264 Annex B frame index exceeds the frame count"}
         }
 
-        .stream.seekTo(index)
+        .stream.IPictureTrack.seekTo(index)
     }
 
-    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .stream.decodeNext(source, target)
-    mtd impl syncFrameAt(index: u64)->u64 => .stream.syncRankAt(index)
+    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .stream.IPictureDecoder.decodeNext(source, target)
+    mtd impl syncFrameAt(index: u64)->u64 => .stream.IPictureTrack.syncRankAt(index)
 }
 
 impl IPlanarDecoder for AnnexBReader
 {
     mtd impl hasPlanarFrames()->bool => true
-    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .stream.decodeNextPlanes(source, target)
+    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .stream.IPictureDecoder.decodeNextPlanes(source, target)
 }

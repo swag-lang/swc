@@ -52,11 +52,7 @@ struct Circular
         sigEndChange:   SigArray!{func||(*Wnd)}     // Emitted when a user-style change transaction ends.
     }
 
-    lowerRatio: f32         // Lower value normalized to the closed range 0 through 1.
-    upperRatio: f32 = 1     // Upper value normalized to the closed range 0 through 1.
-    min:        f32         // Inclusive value-space minimum.
-    max:        f32 = 1     // Inclusive value-space maximum.
-    steps:      f32         // Configured step normalized to the value range.
+    using range: ValueRange     // Values, bounds and step.
 
     // Drag and hover state of the two markers. The mouse events maintain all of it.
     isMoving:       bool     // Whether a drag gesture is in progress.
@@ -64,8 +60,6 @@ struct Circular
     isUpperPressed: bool     // Whether the second marker is held down.
     isLowerHot:     bool     // Whether the mouse is over the first marker.
     isUpperHot:     bool     // Whether the mouse is over the second marker.
-    hasLowerValue:  bool     // Whether the first value was established.
-    hasUpperValue:  bool     // Whether the second value was established.
 
     // Track geometry, computed by `updateGeometry`.
     radius:  f32     // Radius of the main circular track.
@@ -103,58 +97,33 @@ impl IWnd for Circular
             colorBk     = colors.circular_Bk
             colorCircle = colors.circular_Circle
             colorStep   = colors.circular_Step
-
-            if .isLowerPressed
-            {
-                colorMark1 = colors.circular_PressedMark
-            }
-            else if .isLowerHot
-            {
-                colorMark1 = colors.circular_HotMark
-            }
-            else
-            {
-                colorMark1 = colors.circular_Mark
-            }
-
-            if .isUpperPressed
-            {
-                colorMark2 = colors.circular_PressedMark
-            }
-            else if .isUpperHot
-            {
-                colorMark2 = colors.circular_HotMark
-            }
-            else
-            {
-                colorMark2 = colors.circular_Mark
-            }
+            colorMark1  = .markerColor(.isLowerPressed, .isLowerHot)
+            colorMark2  = .markerColor(.isUpperPressed, .isUpperHot)
         }
 
         .updateGeometry()
 
         bc.painter.setAntialiased(true)
+        if colorBk.a
+        {
+            bc.painter.fillCircle(.centerX, .centerY, .radius, Brush.createSolid(colorBk))
+        }
 
-        // Draw range arc if enabled
         if .flags.has(.Range)
         {
             .drawRangeArc(bc.painter)
         }
 
-        // Draw circular track
         .drawCircularTrack(bc.painter, colorCircle)
 
-        // Draw steps if enabled
         if .stepForm != .None and .tickCount > 0
         {
             .drawSteps(bc.painter, colorStep)
         }
 
-        // Draw value1 marker
         .lowerMarkerAnimation.apply(me, colorMark1)
         .drawValueMarker(bc.painter, .lowerMarkerAnimation.cur(), .lowerRatio)
 
-        // Draw value2 marker if range mode
         if .flags.has(.Range)
         {
             .upperMarkerAnimation.apply(me, colorMark2)
@@ -184,16 +153,14 @@ impl IWnd for Circular
                 break
             }
 
-            let angle = .angleAt(pos)
-            let normalizedValue = .angleToValue(angle)
-
+            let ratio = .angleToValue(.angleAt(pos))
             if .isLowerPressed
             {
-                .setLowerRatio(normalizedValue)
+                .setLowerRatio(ratio)
             }
             else if .isUpperPressed
             {
-                .setUpperRatio(normalizedValue)
+                .setUpperRatio(ratio)
             }
 
             .invalidate()
@@ -201,43 +168,7 @@ impl IWnd for Circular
         case .Pressed:
             if evt.button == .Left
             {
-                .isMoving = true
-                .startChange()
-
-                let angle = .angleAt(pos)
-                let normalizedValue = .angleToValue(angle)
-
-                if .isLowerHot
-                {
-                    .isLowerPressed = true
-                }
-                else if .isUpperHot
-                {
-                    .isUpperPressed = true
-                }
-                else if not .flags.has(.Range)
-                {
-                    .isLowerPressed = true
-                    .setLowerRatio(normalizedValue)
-                }
-                else
-                {
-                    // Determine which marker is closest
-                    let m = (.lowerRatio + .upperRatio) * 0.5
-                    if normalizedValue <= m
-                    {
-                        .isLowerPressed = true
-                        .setLowerRatio(normalizedValue)
-                    }
-                    else
-                    {
-                        .isUpperPressed = true
-                        .setUpperRatio(normalizedValue)
-                    }
-                }
-
-                .captureMouse()
-                .invalidate()
+                .press(pos)
             }
 
         case .Released:
@@ -258,6 +189,50 @@ impl IWnd for Circular
 
 private impl Circular
 {
+    // Returns the color of a marker in its current interaction state.
+    mtd markerColor(pressed, hot: bool)->Color
+    {
+        let colors = .themeColors()
+        if pressed
+        {
+            return colors.circular_PressedMark
+        }
+
+        return hot ? colors.circular_HotMark : colors.circular_Mark
+    }
+
+    // Starts a drag: holds the marker under the pointer, or jumps the nearest one to it.
+    mtd press(pos: Math.Point)
+    {
+        .isMoving = true
+        .startChange()
+        if .isLowerHot
+        {
+            .isLowerPressed = true
+        }
+        else if .isUpperHot
+        {
+            .isUpperPressed = true
+        }
+        else
+        {
+            let ratio = .angleToValue(.angleAt(pos))
+            if .flags.has(.Range) and ratio > (.lowerRatio + .upperRatio) * 0.5
+            {
+                .isUpperPressed = true
+                .setUpperRatio(ratio)
+            }
+            else
+            {
+                .isLowerPressed = true
+                .setLowerRatio(ratio)
+            }
+        }
+
+        .captureMouse()
+        .invalidate()
+    }
+
     internal mtd updateGeometry()
     {
         let clientRect = .clientRect()
@@ -273,34 +248,17 @@ private impl Circular
 
     mtd angleToValue(angle: f32)->f32
     {
-        let totalAngle      = .endAngle - .startAngle
-        var normalizedAngle = angle
+        let totalAngle = .endAngle - .startAngle
 
-        // For partial arcs, we need to find the closest valid angle
-        if normalizedAngle > totalAngle
+        // An angle outside a partial arc belongs to the closest end of the arc.
+        if angle > totalAngle
         {
-            // Determine which boundary is closer
-            let distanceToEnd   = normalizedAngle - totalAngle
-            let distanceToStart = (Math.ConstF32.TwoPi - normalizedAngle)
-
-            // If we're closer to the start (going around the circle), snap to 0
-            // Otherwise snap to the end
-            if distanceToStart < distanceToEnd
-            {
-                normalizedAngle = 0
-            }
-            else
-            {
-                normalizedAngle = totalAngle
-            }
+            let distanceToEnd   = angle - totalAngle
+            let distanceToStart = Math.ConstF32.TwoPi - angle
+            return distanceToStart < distanceToEnd ? 0 : 1
         }
 
-        if normalizedAngle < 0
-        {
-            normalizedAngle = 0
-        }
-
-        return normalizedAngle / totalAngle
+        return Math.max(angle, 0) / totalAngle
     }
 
     internal mtd const valueToAngle(val: f32)->f32
@@ -314,14 +272,8 @@ private impl Circular
         let dx = pos.x - .centerX
         let dy = pos.y - .centerY
 
-        // Use atan2(dx, -dy) to have 0° pointing up and 90° pointing right
-        // -dy because Y axis is inverted (down = positive)
-        var angle = Math.atan2(dx, -dy)
-
-        // Normalize the angle according to our coordinate system
-        angle = angle - .startAngle
-
-        // Normalize to range [0, 2π]
+        // The Y axis points down: atan2(dx, -dy) is 0 at the top and grows clockwise.
+        var angle = Math.atan2(dx, -dy) - .startAngle
         while angle < 0
         {
             angle += Math.ConstF32.TwoPi
@@ -335,17 +287,12 @@ private impl Circular
         return angle
     }
 
-    internal mtd positionAtAngle(angle: f32)->Math.Vector2
+    // Returns the point at `angle`, clockwise from the top, and `radius` from the track center.
+    internal mtd const pointAt(angle, radius: f32)->Math.Vector2
     {
-        var result: #returntype
-
-        // For 0° pointing up: x = sin(angle), y = -cos(angle)
-        result.x = .centerX + Math.sin(angle) * .radius
-        result.y = .centerY - Math.cos(angle) * .radius
-        return result
+        return {.centerX + Math.sin(angle) * radius, .centerY - Math.cos(angle) * radius}
     }
 
-    // Range arc drawing
     mtd drawRangeArc(painter: *Painter)
     {
         let color    = .rangeColor.a ? .rangeColor : .themeColors().circular_RangeArc
@@ -356,7 +303,6 @@ private impl Circular
         painter.drawArc(.centerX, .centerY, .radius, startArc, endArc, pen)
     }
 
-    // Main marker drawing dispatcher
     mtd drawValueMarker(painter: *Painter, color: Color, value: f32)
     {
         switch #complete .markerForm
@@ -367,45 +313,31 @@ private impl Circular
         }
     }
 
-    // Circle marker
     mtd drawCircleMarker(painter: *Painter, color: Color, value: f32)
     {
-        let angle        = .valueToAngle(value)
-        let pos          = .positionAtAngle(angle)
+        let pos = .pointAt(.valueToAngle(value), .radius)
         let markerRadius = .themeMetrics().circular_MarkerSize
 
         let brush = Brush.createSolid(color)
         let pen   = Pen.createSolid(color, 1.5)
-
-        // Draw filled circle with border
         painter.fillCircle(pos.x, pos.y, markerRadius, brush)
         painter.drawCircle(pos.x, pos.y, markerRadius, pen)
     }
 
-    // Needle marker (line from center to current position)
+    // Draws a line from the track center to the current position, with a pivot and a tip.
     mtd drawNeedleMarker(painter: *Painter, color: Color, value: f32)
     {
-        let angle     = .valueToAngle(value)
-        let trackPos  = .positionAtAngle(angle)
-        let centerPos = Math.Vector2{.centerX, .centerY}
+        const PivotRadius = 3.0
+        const TipRadius   = 2.0
 
-        // Create gradient pen for nice visual effect
-        let pen = Pen.createSolid(color, 2.5)
-
-        // Draw needle line from center to track
-        painter.drawLine(centerPos, trackPos, pen)
-
-        // Draw small circle at center as pivot point
-        let pivotRadius = 3.0
-        let brush       = Brush.createSolid(color)
-        painter.fillCircle(.centerX, .centerY, pivotRadius, brush)
-
-        // Draw small circle at track position as tip
-        let tipRadius = 2.0
-        painter.fillCircle(trackPos.x, trackPos.y, tipRadius, brush)
+        let center = Math.Vector2{.centerX, .centerY}
+        let tip    = .pointAt(.valueToAngle(value), .radius)
+        let brush  = Brush.createSolid(color)
+        painter.drawLine(center, tip, Pen.createSolid(color, 2.5))
+        painter.fillCircle(center.x, center.y, PivotRadius, brush)
+        painter.fillCircle(tip.x, tip.y, TipRadius, brush)
     }
 
-    // Main step drawing dispatcher
     mtd drawSteps(painter: *Painter, color: Color)
     {
         switch #complete .stepForm
@@ -416,7 +348,6 @@ private impl Circular
         }
     }
 
-    // Dots implementation
     mtd drawStepDots(painter: *Painter, color: Color)
     {
         if .tickCount <= 1
@@ -432,14 +363,11 @@ private impl Circular
 
         for i in .tickCount
         {
-            let angle = .startAngle + stepAngle * cast(f32, i)
-
-            let pos = Math.Vector2{.centerX + Math.sin(angle) * dotDistance, .centerY - Math.cos(angle) * dotDistance}
+            let pos = .pointAt(.startAngle + stepAngle * cast(f32, i), dotDistance)
             painter.fillCircle(pos.x, pos.y, dotRadius, brush)
         }
     }
 
-    // Tick marks implementation
     mtd drawStepTicks(painter: *Painter, color: Color)
     {
         if .tickCount <= 1
@@ -457,10 +385,7 @@ private impl Circular
         for i in .tickCount
         {
             let angle = .startAngle + stepAngle * cast(f32, i)
-
-            let innerPos = Math.Vector2{.centerX + Math.sin(angle) * innerRadius, .centerY - Math.cos(angle) * innerRadius}
-            let outerPos = Math.Vector2{.centerX + Math.sin(angle) * outerRadius, .centerY - Math.cos(angle) * outerRadius}
-            painter.drawLine(innerPos, outerPos, pen)
+            painter.drawLine(.pointAt(angle, innerRadius), .pointAt(angle, outerRadius), pen)
         }
     }
 
@@ -474,60 +399,22 @@ private impl Circular
         }
     }
 
-    mtd clamp(f: f32)->f32
-    {
-        let normalized = Math.clamp(f, 0, 1)
-        if .steps > 0
-        {
-            let r = cast(s32, ((normalized / .steps) + 0.5))
-            return Math.clamp(r * .steps, 0, 1)
-        }
-
-        if .flags.has(.Integer)
-        {
-            let val = Math.round((.min + (.max - .min) * normalized))
-            return Math.clamp((val - .min) / (.max - .min), 0, 1)
-        }
-
-        return normalized
-    }
-
     mtd setLowerRatio(f: f32)
     {
-        var fc = .clamp(f)
-        if .flags.has(.Range)
+        if .storeLower(f, .flags.has(.Range), .flags.has(.Integer))
         {
-            fc = Math.min(fc, .upperRatio)
+            .sigChanged.call(me)
+            .invalidate()
         }
-
-        if fc == .lowerRatio and .hasLowerValue
-        {
-            return
-        }
-
-        .hasLowerValue = true
-        .lowerRatio    = fc
-        .sigChanged.call(me)
-        .invalidate()
     }
 
     mtd setUpperRatio(f: f32)
     {
-        var fc = .clamp(f)
-        if .flags.has(.Range)
+        if .storeUpper(f, .flags.has(.Range), .flags.has(.Integer))
         {
-            fc = Math.max(fc, .lowerRatio)
+            .sigChanged.call(me)
+            .invalidate()
         }
-
-        if fc == .upperRatio and .hasUpperValue
-        {
-            return
-        }
-
-        .hasUpperValue = true
-        .upperRatio    = fc
-        .sigChanged.call(me)
-        .invalidate()
     }
 
     mtd hitTest(surfacePos: Math.Point)
@@ -566,14 +453,8 @@ private impl Circular
     {
         .updateGeometry()
 
-        let angle = .valueToAngle(val)
-        let pos   = .positionAtAngle(angle)
-        var result: #returntype
-        result.x      = pos.x - size
-        result.y      = pos.y - size
-        result.width  = size * 2
-        result.height = size * 2
-        return result
+        let center = .pointAt(.valueToAngle(val), .radius)
+        return {center.x - size, center.y - size, size * 2, size * 2}
     }
 
     mtd firstThumbRect()->Math.Rectangle => .thumbRectAt(.lowerRatio, .themeMetrics().circular_MarkerSize)
@@ -597,10 +478,10 @@ impl Circular
     mtd const value()->f32 => .lowerValue()
 
     // Returns the lower value in configured value-space units.
-    mtd const lowerValue()->f32 => .min + (.max - .min) * .lowerRatio
+    mtd const lowerValue()->f32 => .valueAt(.lowerRatio)
 
     // Returns the upper value in configured value-space units.
-    mtd const upperValue()->f32 => .min + (.max - .min) * .upperRatio
+    mtd const upperValue()->f32 => .valueAt(.upperRatio)
 
     // Returns the inclusive minimum accepted by the control.
     mtd const minimum()->f32 => .min
@@ -622,7 +503,7 @@ impl Circular
     // [[Gui.Circular.sigChanged]] is still emitted when the effective value changes.
     mtd setValueWithoutGesture(f: f32)
     {
-        .setLowerRatio((f - .min) / (.max - .min))
+        .setLowerRatio(.ratioOf(f))
     }
 
     // Sets the lower value and emits one start/change/end transaction.
@@ -637,28 +518,15 @@ impl Circular
     mtd setUpperValue(f: f32)
     {
         .startChange()
-        .setUpperRatio((f - .min) / (.max - .min))
+        .setUpperRatio(.ratioOf(f))
         .endChange()
     }
 
     // Sets both range endpoints and emits at most one change notification.
     mtd setRange(lower, upper: f32)
     {
-        Swag.assert(lower <= upper)
         Swag.assert(.flags.has(.Range))
-        let diff     = .max - .min
-        let newLower = .clamp((lower - .min) / diff)
-        let newUpper = .clamp((upper - .min) / diff)
-        Swag.assert(newLower <= newUpper)
-
-        let changed = not .hasLowerValue or
-                      not .hasUpperValue or
-                      newLower != .lowerRatio or
-                      newUpper != .upperRatio
-        .hasLowerValue, .hasUpperValue = true
-        .lowerRatio = newLower
-        .upperRatio = newUpper
-        if changed
+        if .storeBoth(lower, upper, .flags.has(.Integer))
         {
             .startChange()
             .sigChanged.call(me)
@@ -674,19 +542,7 @@ impl Circular
     // setting values.
     mtd setBounds(min, max: f32, steps: f32 = 0)
     {
-        Swag.assert(min < max)
-        Swag.assert(steps >= 0 and steps <= (max - min))
-        .min = min
-        .max = max
-        if steps > 0
-        {
-            .steps = steps / (max - min)
-        }     // Convert to normalized step size
-        else
-        {
-            .steps = 0
-        }
-
+        .storeBounds(min, max, steps)
         .invalidate()
     }
 

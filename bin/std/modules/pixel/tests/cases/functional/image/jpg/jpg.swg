@@ -93,43 +93,6 @@ func addAdobeRgbMarker(encoded: [..] const u8)->Array!{u8}
     return result.toArray()
 }
 
-func fillSolidImage(img: *Image, b, g, r, a: u8)
-{
-    var pix = img.pixels.storage()
-    for img.width * img.height
-    {
-        switch img.pixelFormat
-        {
-        case .BGR8:
-            pix[0] = b
-            pix[1] = g
-            pix[2] = r
-
-        case .RGB8:
-            pix[0] = r
-            pix[1] = g
-            pix[2] = b
-
-        case .BGRA8:
-            pix[0] = b
-            pix[1] = g
-            pix[2] = r
-            pix[3] = a
-
-        case .RGBA8:
-            pix[0] = r
-            pix[1] = g
-            pix[2] = b
-            pix[3] = a
-
-        default:
-            break
-        }
-
-        pix += img.bytesPerPixel
-    }
-}
-
 func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, tolerance: u8, quality: u8 = 100_u8)
 {
     var opt: Jpg.EncodeOptions
@@ -163,7 +126,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
         let blue  = Colors[index, 0]
         let green = Colors[index, 1]
         let red   = Colors[index, 2]
-        fillSolidImage(ref source, blue, green, red, 255)
+        source.fill(Color.fromRgb(red, green, blue))
         assertEncodedJpgRoundtrip(source, blue, green, red, 1)
     }
 }
@@ -199,7 +162,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var source = Image.create(9, 7, .RGB8)
-    fillSolidImage(ref source, 24, 96, 180, 255)
+    source.fill(Color.fromRgb(180, 96, 24))
     for extension in ["jpe", "jfif", "pjp", "pjpeg"]
     {
         let name  = Format.toString("photo.%", extension).toString()
@@ -423,7 +386,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     for size in sizes
     {
         var source = Image.create(size.width, size.height, .BGR8)
-        fillSolidImage(ref source, 24, 96, 180, 255)
+        source.fill(Color.fromRgb(180, 96, 24))
         let encoded = expect source.encode("large.jpg")
         let bytes   = encoded.toArray()
         let image   = expect Image.decode("large.jpg", bytes.toSlice())
@@ -849,7 +812,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(8, 8, .BGR8)
-    fillSolidImage(ref src, 40_u8, 90_u8, 210_u8, 255_u8)
+    src.fill(Color.fromRgb(210, 90, 40))
     assertEncodedJpgRoundtrip(src, 40_u8, 90_u8, 210_u8, 6_u8)
 }
 
@@ -857,7 +820,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(8, 8, .BGRA8)
-    fillSolidImage(ref src, 15_u8, 170_u8, 80_u8, 33_u8)
+    src.fill(Color.fromArgb(33, 80, 170, 15))
     assertEncodedJpgRoundtrip(src, 15_u8, 170_u8, 80_u8, 6_u8)
 }
 
@@ -865,7 +828,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(8, 8, .RGB8)
-    fillSolidImage(ref src, 25_u8, 60_u8, 230_u8, 255_u8)
+    src.fill(Color.fromRgb(230, 60, 25))
     assertEncodedJpgRoundtrip(src, 25_u8, 60_u8, 230_u8, 6_u8)
 }
 
@@ -873,7 +836,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(8, 8, .RGBA8)
-    fillSolidImage(ref src, 190_u8, 40_u8, 70_u8, 11_u8)
+    src.fill(Color.fromArgb(11, 70, 40, 190))
     assertEncodedJpgRoundtrip(src, 190_u8, 40_u8, 70_u8, 6_u8)
 }
 
@@ -881,7 +844,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(5, 7, .BGR8)
-    fillSolidImage(ref src, 120_u8, 30_u8, 200_u8, 255_u8)
+    src.fill(Color.fromRgb(200, 30, 120))
     assertEncodedJpgRoundtrip(src, 120_u8, 30_u8, 200_u8, 8_u8, 95_u8)
 }
 
@@ -991,7 +954,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var source = Image.create(9, 17, .BGRA8)
-    fillSolidImage(ref source, 120, 35, 211, 99)
+    source.fill(Color.fromArgb(99, 211, 35, 120))
     let defaults = expect source.encodeToBytes("memory.jpg")
     let legacy   = expect source.encodeToBytes("memory.jpg", Jpg.EncodeOptions{95_u8})
     let explicit = expect source.encodeToBytes("memory.jpg", Jpg.EncodeOptions{95_u8, .Yuv444})
@@ -1003,7 +966,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 #test
 {
     var src = Image.create(8, 8, .RGB8)
-    fillSolidImage(ref src, 0, 0, 255, 255)
+    src.fill(Color.fromRgb(255, 0, 0))
 
     var options: Jpg.EncodeOptions
     options.quality = 100

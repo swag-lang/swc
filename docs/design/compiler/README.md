@@ -392,6 +392,8 @@ The semantic layer differs on purpose in these cases:
 
 - A variable declared `public` can be used by the modules that need its own, as the reference says. `swc`
   leaves it out of the published interface.
+- A type that is internal to a module stays so when a public declaration names it. `swc` writes it in the
+  published interface, which gives it to the other modules.
 - A name that a module takes from another with `using` is not one of its own names. `swc` finds
   `Beta.Depth` when the published interface of `beta` holds `using Delta`.
 - The checks and the optimization of a program are those of its own module, also in the code of the modules it

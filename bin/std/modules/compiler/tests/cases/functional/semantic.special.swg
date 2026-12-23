@@ -64,6 +64,61 @@
     expectOutput(source, "ppprp13 4 5\npp9\nr9\n")
 }
 
+// The index is computed once, also for the address of what is only read.
+#test
+{
+    let source =
+        """struct V { items: [4] s32 }
+           impl V {
+               mtd opIndexPtr(i: u64)->*s32 => ref .items[i]
+               mtd const opIndexPtr(i: u64)->*const s32 => ref .items[i]
+           }
+           var turns: u64
+           func next()->u64 { turns += 1; return turns; }
+           func see(v: *const V) {
+               let item = ref v[next()]
+               Swag.print(deref item, " ", turns, "\\n")
+           }
+           #main {
+               var v: V
+               v.items = [10, 20, 30, 40]
+               see(ref v)
+               see(ref v)
+           }"""
+    expectOutput(source, "20 1\n30 2\n")
+}
+
+// A loop over the result of a call rather reads it, and one over a part of that result can write there.
+#test
+{
+    let source =
+        """struct V { items: [2] s32 }
+           struct W { part: V }
+           impl V {
+               #[Swag.Macro]
+               mtd opVisit!{ptr: bool}(stmt: #code(item)) {
+                   Swag.print("w")
+                   #inject(stmt, item = .items[0])
+               }
+               #[Swag.Macro]
+               mtd const opVisit!{ptr: bool}(stmt: #code(item)) {
+                   Swag.print("r")
+                   #inject(stmt, item = .items[1])
+               }
+           }
+           func make()->V => V{[1, 2]}
+           func whole()->W => W{V{[3, 4]}}
+           #main {
+               var v = make()
+               let l = make()
+               for x in v { Swag.print(x, " ") }
+               for x in l { Swag.print(x, " ") }
+               for x in make() { Swag.print(x, " ") }
+               for x in whole().part { Swag.print(x, " ") }
+           }"""
+    expectOutput(source, "w1 r2 r2 w3 ")
+}
+
 #test
 {
     let source =

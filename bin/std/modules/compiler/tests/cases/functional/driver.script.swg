@@ -32,6 +32,25 @@ const Library = """
     work.require("--nothing a.swgs", "error[cmd_err_invalid_arg]: unknown command-line argument '--nothing'\nhelp: run 'help <command>' to list the options for the command\n")
 }
 
+// A `using` waits for the names of a source whose conditions are read later.
+#test
+{
+    var work: DriverWorkspace
+    work.add("modules/lib/module.swg", "#run {}\n")
+    work.add("modules/lib/src/lib.swg", """
+        #global export
+        #global if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
+        #global namespace Part
+        func five()->s32 => 5
+        """)
+    work.add("a.swgs", """
+        #import("lib", location: "modules")
+        using Lib.Part
+        #main { Swag.print(five(), "\\n") }
+        """)
+    work.require("a.swgs", "5\nexit 0\n")
+}
+
 // A script imports modules as a `module.swg` does. Their global variables end without `opDrop`, as those of the
 // script.
 #test

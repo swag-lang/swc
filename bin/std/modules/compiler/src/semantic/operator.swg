@@ -149,7 +149,7 @@ private func partByName(body: *Body, node: NodeId, isWhole: bool, isComputed = f
         return field == NoValue ? Native.Invalid : types.fields[field].type
 
     case .IndexExpr:
-        let index    = evaluate(body, tree.child(node, Slot.IndexExpr.Index))
+        let index    = lookQuietly(body, tree.child(node, Slot.IndexExpr.Index))     // Its code is already written
         let isLooked = isComputed or not index.isKnown()
         let left     = partByName(body, tree.child(node, Slot.IndexExpr.Value), false, isLooked)
         return body.kindOf(left) == .Array ? body.typeOf(left).element : Native.Invalid

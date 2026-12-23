@@ -461,6 +461,18 @@ private func applyUsing(program: *Program, item: WaitingUsing, isLast: bool)->bo
             return false
         }
 
+        // What is after a dot can be in a source whose conditions are not known yet.
+        if first != child and not isLast
+        {
+            let tried  = beginAttempt(program)
+            let isMade = not evaluate(ref body, child).isError()
+            endAttempt(program, tried)
+            if not isMade
+            {
+                return false
+            }
+        }
+
         let target = evaluate(ref body, child)
         var from   = 0_u32
         if target.kind == .Scope

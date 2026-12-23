@@ -1319,12 +1319,14 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
     let tree  = body.tree()
     let byRef = tree.node(node).flags & NodeFlag.LoopByAddress != 0
 
-    // A value without a name is visited as one that cannot be written.
-    let isAlone = isFresh(value) or value.flags & .Temporary
-    var given   = value
-    if isAlone
+    var given = value
+    if isFresh(value) or value.flags & .Temporary
     {
+        // As in `swc`, a part of a value without a name can be written, and the whole value is only read.
+        let form   = tree.kindOf(insideParens(tree, tree.slot(node, 1)))
+        let isPart = form == .MemberAccessExpr or form == .IndexExpr
         given.flags &= ~OperandFlags.Mutable
+        given.flags |= isPart ? .Mutable : .Dotted
     }
 
     var site = openSpecial(given, node, Operand.boolean(byRef))
@@ -1339,16 +1341,6 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
     let type = body.program.types.codeOf(Native.Void)
     let code = Operand{kind: .Code, type: type, first: cast(u32, body.codes.count - 1)}
     site.arguments.add(CallArgument{node: node, value: code, isEvaluated: true, isCode: true})
-    let choice = chooseSpecial(body, ref site, "opVisit")
-    if choice.function == NoValue and not choice.isWrong and isAlone
-    {
-        // A visit that is not `const` can have it: the loop is the only one that does.
-        site.arguments[0].value = value
-        site.arguments[0].value.flags |= .Mutable
-        discard callSpecial(body, ref site, "opVisit", chooseSpecial(body, ref site, "opVisit"))
-        return true
-    }
-
-    discard callSpecial(body, ref site, "opVisit", choice)
+    discard callSpecial(body, ref site, "opVisit", chooseSpecial(body, ref site, "opVisit"))
     return true
 }

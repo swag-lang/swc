@@ -157,7 +157,7 @@ func accumulatedScreenShare(gpu: IDevice, graph: *const RenderGraph, name: strin
 
 // Keep the lighting and output accumulation across render-scale changes at a fixed camera and
 // output size, including a return to the native render size and the next scale down.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice({shaderFallbacks: false})

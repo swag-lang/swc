@@ -236,12 +236,15 @@ def main(arguments=None):
         files = test_files(root / 'bin' / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag)
         if not files:
             continue
-        # The executable holds every test, whatever the filter: one file is enough to build it.
+        # The executable holds every test, whatever the filter: one file is enough to build it. An
+        # integration would not run without its tag, so a headless file builds for them.
+        folder = root / 'bin' / workspace / 'modules' / module
+        built = build_file(folder, test_files(folder, windows=sys.platform == 'win32') or files if args.vulkan else files)
         log = logs / f'build-{module}.log'
         with log.open('wb') as stream:
             status = subprocess.call([sys.executable, str(root / 'tools/tool.py'), workspace, *(['dm'] if devmode else []),
                                       'test', module, '-bc', args.build_cfg, '--test-file',
-                                      f'modules/{module}/{build_file(root / "bin" / workspace / "modules" / module, files)}'], stdout=stream, stderr=subprocess.STDOUT)
+                                      f'modules/{module}/{built}'], stdout=stream, stderr=subprocess.STDOUT)
         if status and 'event=start' not in log.read_text(encoding='utf-8', errors='replace'):
             broken += 1
             print(f'fail build {workspace}/{module} exit={status & 0xffffffff:#x} log={log}', flush=True)

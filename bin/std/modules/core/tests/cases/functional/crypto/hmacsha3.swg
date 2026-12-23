@@ -84,10 +84,7 @@ using Swag
     }
 
     var message: [152] u8
-    for index in message.count
-    {
-        message[index] = cast(u8, (index * 37 + 11) & 0xFF)
-    }
+    fillBytePattern(message)
 
     var mac = expect Crypto.HmacSha3.create("previous key", 64)
     for length, index in KeyLengths

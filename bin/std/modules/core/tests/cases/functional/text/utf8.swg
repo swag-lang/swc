@@ -2,15 +2,6 @@
 
 using Swag
 
-func assertUtf8String(value: String, expected: string)->bool
-{
-    let text = value.toString()
-    return value == expected and
-           value.count == expected.count and
-           text.count == expected.count and
-           Memory.compare(text.buffer, expected.buffer, expected.count) == 0
-}
-
 func firstNonAsciiRune(text: string)->rune
 {
     Utf8.visitRunes(text) #code(c, _, _)
@@ -118,12 +109,12 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
     var count = Utf8.fromUnicode(dest, runes)
     Swag.require(count == expected.count)
     Swag.require(Memory.compare(dest.buffer, expected.buffer, count) == 0)
-    Swag.require(assertUtf8String(Utf8.fromUnicode(runes), expected))
+    Swag.require(isExactString(Utf8.fromUnicode(runes), expected))
 
     count = Utf8.fromUtf16(dest, utf16)
     Swag.require(count == expected.count)
     Swag.require(Memory.compare(dest.buffer, expected.buffer, count) == 0)
-    Swag.require(assertUtf8String(Utf8.fromUtf16(utf16), expected))
+    Swag.require(isExactString(Utf8.fromUtf16(utf16), expected))
 
     let invalidUtf16: [1] u16 = [0xD800]
     count = Utf8.fromUtf16(dest, invalidUtf16)
@@ -736,7 +727,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
     Swag.require(Utf8.startsWith("kX", "\u212A", .UnicodeNoCase))
     Swag.require(Utf8.endsWith("xk", "\u212A", .UnicodeNoCase))
 
-    Swag.require(assertUtf8String(Utf8.beautifyName("httpServerURL"), "Http Server URL"))
+    Swag.require(isExactString(Utf8.beautifyName("httpServerURL"), "Http Server URL"))
 }
 
 #test

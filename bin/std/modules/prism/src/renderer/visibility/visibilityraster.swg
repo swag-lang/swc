@@ -640,7 +640,7 @@ func tailBytesOf(capacity: u64, buckets: u32, meshWords: u64)->u64 => (meshTailB
 // Returns the groups of a dispatch of `groups` groups, in rows of [[VisibilityRaster.RowGroups]].
 private func dispatchGroups(groups: u32)->{x: u32, y: u32}
 {
-    let x = Math.max(Math.min(groups, VisibilityRaster.RowGroups), 1)
+    let x = Math.clamp(groups, 1, VisibilityRaster.RowGroups)
     return {x, (groups + x - 1) / x}
 }
 

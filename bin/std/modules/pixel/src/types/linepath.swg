@@ -580,8 +580,8 @@ public impl LinePath
     {
         let r  = l + w
         let b  = t + h
-        let rX = Math.max(Math.min(radiusX, w * 0.5), 0.0)
-        let rY = Math.max(Math.min(radiusY, h * 0.5), 0.0)
+        let rX = Math.clamp(radiusX, 0.0, w * 0.5)
+        let rY = Math.clamp(radiusY, 0.0, h * 0.5)
 
         .start(l, t + rY)
         if not .elements.capacity and

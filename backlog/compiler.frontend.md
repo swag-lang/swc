@@ -195,3 +195,18 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: refuse a method reached through a value and not called as a variadic argument, and decide whether
   an untyped `let` may drop the receiver without a message.
 - Done when: the program above gets a diagnostic that suggests the call, with a sema test.
+
+### compiler.frontend.031 — A returned conditional leaks the fields of its aggregate arm
+
+- Evidence: with `struct H { p: maybe *u32 }` counting its owners in `opPostCopy` and `opDrop`, and
+  `struct W { h: H }`, a function `=> e ? {} : {H.make(c)}` answers a value counted twice, and one
+  owner is never dropped. `return e ? W{} : W{H.make(c)}` and `e ? {} : {h}` with a local `h` do the
+  same. The count is right when the arm is a call, moves its field (`{#move h}`), when the
+  conditional initializes a local first, or when an `if` returns each value.
+- Lead: the arm is built in a temporary, copied into the return storage, and the temporary is left
+  without its drop.
+- Impact: silent leaks, and a shared owner that never looks unique again. `slidetheme.swg:99` of Swag
+  Scope has the shape.
+- Next: compare the lowering of the returned conditional with that of the initialized local, which is
+  correct.
+- Done when: a native test counts the owners of every form above, in both configurations.

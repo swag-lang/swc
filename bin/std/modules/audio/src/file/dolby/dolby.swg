@@ -70,6 +70,7 @@ internal func openElementaryStream(path: string, encoding: SoundFileEncoding)->S
     var sampleRate   = 0_u32
     var channelCount = 0_u32
     var speakerMask  = 0_u32
+    var incomplete   = false
 
     for
     {
@@ -86,7 +87,8 @@ internal func openElementaryStream(path: string, encoding: SoundFileEncoding)->S
         let remainingBytes = fileBytes - byteOffset
         if remainingBytes < HeaderBytes
         {
-            fail InvalidFormatError{"Dolby elementary stream ends with a partial sync header"}
+            incomplete = true
+            break
         }
 
         if byteOffset - windowStart + HeaderBytes > window.count
@@ -106,7 +108,8 @@ internal func openElementaryStream(path: string, encoding: SoundFileEncoding)->S
 
         if info.frameBytes > remainingBytes
         {
-            fail InvalidFormatError{"Dolby elementary stream ends inside a sync frame"}
+            incomplete = true
+            break
         }
 
         if not packets.count
@@ -145,12 +148,14 @@ internal func openElementaryStream(path: string, encoding: SoundFileEncoding)->S
 
     source.close()
     var config: Array!{u8}
-    return try SoundFile.openPacketStream(path,
-                                          encoding,
-                                          sampleRate,
-                                          channelCount,
-                                          totalFrames,
-                                          packets.toSlice(),
-                                          config.toSlice(),
-                                          {speakerMask: speakerMask})
+    var result = try SoundFile.openPacketStream(path,
+                                                encoding,
+                                                sampleRate,
+                                                channelCount,
+                                                totalFrames,
+                                                packets.toSlice(),
+                                                config.toSlice(),
+                                                {speakerMask: speakerMask})
+    result.incomplete = incomplete
+    return result
 }

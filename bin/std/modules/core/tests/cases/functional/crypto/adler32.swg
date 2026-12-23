@@ -34,16 +34,6 @@ func assertAdler32(buffer: [..] const u8)
     Swag.require(adler.value() == expected)
 }
 
-func fillAdlerPattern(buffer: [..] u8)
-{
-    var i = 0_u64
-    while i < buffer.count
-    {
-        buffer[i] = cast(u8, ((i * 37 + 11) & 0xFF))
-        i         += 1
-    }
-}
-
 #test
 {
     Swag.require(Hash.Adler32.compute("") == 1_u32)
@@ -63,7 +53,7 @@ func fillAdlerPattern(buffer: [..] u8)
     Swag.require(adler.value() == 1_u32)
 
     var data: [11121] u8
-    fillAdlerPattern(data)
+    fillBytePattern(data)
 
     for length in 130
     {

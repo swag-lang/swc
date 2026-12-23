@@ -128,16 +128,6 @@ func assertMurmur3Pair(a, b: u64)
     Swag.require(Hash.murmur3(a, b) == murmur3Reference(a, b))
 }
 
-func fillMurmur3Pattern(buffer: [..] u8)
-{
-    var i = 0_u64
-    while i < buffer.count
-    {
-        buffer[i] = cast(u8, ((i * 151 + 7) & 0xFF))
-        i         += 1
-    }
-}
-
 #test
 {
     Swag.require(Hash.murmur3(0x12345678_u32, 0_u32) != Hash.murmur3(0x12345678_u32, 1_u32))
@@ -166,7 +156,7 @@ func fillMurmur3Pattern(buffer: [..] u8)
     let base   = cast(u64, cast([*] const u8, backing.buffer))
     let offset = (1 + 8 - (base & 7)) & 7
     var view   = backing[offset to offset + 33]
-    fillMurmur3Pattern(view)
+    fillBytePattern(view, 151, 7)
     Swag.require((cast(u64, cast([*] const u8, view.buffer)) & 7) == 1)
 
     var copiedBacking: [40] u8

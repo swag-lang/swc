@@ -139,6 +139,7 @@ struct Program
     private
     {
         tokenNames:  Array!{Array!{NameId}}        // For each source, the name that each token spells once it was asked for, or zero
+        nameScopes:  Array!{u64}                   // For each name, one bit for the scopes that declare it, by the end of their number
         lookup:      HashTable!{u64, SymbolId}     // First declaration of a scope and a name
         relocated:   HashTable!{u64, u32}          // Relocation of each patched data offset, plus one
         literals:    NameTable                     // Texts of the string constants
@@ -178,6 +179,7 @@ impl Program
         .usings.clear()
         .waitingUsings.clear()
         .tokenNames.clear()
+        .nameScopes.clear()
         .lookup.clear()
         .relocated.clear()
         .equalities.clear()
@@ -568,7 +570,13 @@ impl Program
         let entry = .lookup.tryFind(key)
         if entry == null
         {
-            .symbols[id].last = id
+            if .nameScopes.count <= symbol.name
+            {
+                .nameScopes.resize(cast(u64, symbol.name) + 1)
+            }
+
+            .nameScopes[symbol.name] |= 1_u64 << (symbol.parent & 63)
+            .symbols[id].last        = id
             .lookup.add(key, id)
             return id
         }
@@ -582,6 +590,12 @@ impl Program
     // Returns the first declaration of `name` in `parent`, or zero.
     mtd const find(parent: SymbolId, name: NameId)->SymbolId
     {
+        // Most scopes around the code do not have the name.
+        if name >= .nameScopes.count or (.nameScopes[name] >> (parent & 63)) & 1 == 0
+        {
+            return 0
+        }
+
         let entry = .lookup.tryFind((cast(u64, parent) << 32) | name)
         return entry == null ? 0 : entry.value
     }

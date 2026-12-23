@@ -1172,16 +1172,19 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.193 — Finish FBX import
 
-- Evidence: `Prism.Fbx.Importer` leaves out NURBS surfaces, patches, area and volume lights,
+- Evidence: `Prism.Fbx.Importer` leaves out patches, area and volume lights,
   shininess and reflection maps, and the 6.x texture layers after the first. A texture turned by
   other than quarter turns and scaled unevenly loses its turn.
+- Evidence: NURBS surfaces become polygons (`src/import/nurbssurface.swg`). Their trims, and the skins and
+  blend shapes that move their control points, are left out.
 - Evidence: the curves of visibility, materials, lights and cameras animate the converted values
   (`tests/cases/functional/fbx.animation.swg`), checked on built documents only. The offset of the film
   (`FilmOffsetX`, `FilmOffsetY`, see std.prism.025) and animated texture placements are not read.
 - Evidence: 6.x reading was checked on version 6100 samples only, and file tangents on built data only.
-- Next: tessellate NURBS surfaces. Render one textured and one animated character, and confirm the light
+- Decision: which size an area light gets, since no FBX file states one.
+- Next: render one textured and one animated character, and confirm the light
   intensity scale and the Stingray property names on real files.
-- Done when: NURBS surfaces import, and those characters look as in an independent viewer.
+- Done when: those characters look as in an independent viewer.
 - Related: std.prism.025, app.scope.model.007
 
 ### std.prism.194 — Import the USD features a scene still loses

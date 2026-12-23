@@ -1,5 +1,5 @@
 //! Format: MPEG-2 transport stream reader, ISO/IEC 13818-1.
-//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, VC-1, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC and HE-AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, DVB and Blu-ray subtitle pictures, clock breaks, and lost packets.
+//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, VC-1, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC and HE-AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, DVB and Blu-ray subtitle pictures, closed captions, teletext subtitles, clock breaks, and lost packets.
 //! Not supported: Scrambled programs, MPEG Layer I sound, teletext, and programs whose pictures change their codec.
 //! Role: This file indexes one program in a single pass over the file, or over its beginning, and drives the picture and sound decoders.
 //
@@ -24,7 +24,24 @@ private const TailSearchBytes = 4 * 1024 * 1024_u64
 // How often the pass over a file looks whether it is still wanted.
 private const CancelCheckPackets = 4096_u32
 
-// One program, indexed by a single pass over a file or over its beginning.
+// How many pictures lie between two marks of an index.
+private const MarkInterval = 64_u64
+
+// The clock of the stream at one indexed picture.
+struct ClockMark
+{
+    offset: u64     // Where the picture starts in the elementary stream.
+    time:   s64     // On the timeline of the index.
+    shift:  s64     // Distance from the clock of the stream to that timeline.
+}
+
+impl ClockMark
+{
+    // Returns the 33-bit counter that the stream stated for the picture.
+    mtd const raw()->u64 => cast(u64, (.time - .shift) & (ClockModulo - 1))
+}
+
+// One program, indexed by a single pass over a file, over its beginning or over another part of it.
 #[Swag.NoCopy]
 struct StreamIndex
 {
@@ -32,6 +49,9 @@ struct StreamIndex
     table:    ProgramTable
     options:  IndexOptions
     isPrefix: bool     // More of the file follows, which is not indexed.
+    begin:    u64      // Where the index starts. It starts and ends in the middle of the file when `limit` is set.
+    limit:    u64
+    number:   u32     // Number of the program.
     cancel:   maybe *u32
     shift:    s64     // Distance from the first clock of the program to the timeline.
 
@@ -39,9 +59,11 @@ struct StreamIndex
     pictures:   ByteSource
     video:      PictureStream
     duration:   s64     // End of the last picture on the timeline.
+    marks:      Array!{ClockMark}      // In decoding order: every one of a part, some of them otherwise.
     sounds:     Array!{SoundIndex}     // Sound files borrow the layouts: not resized once they are open.
     soundFiles: Array!{SoundFile}
-    subtitles:  Array!{SubtitleIndex}     // Not resized either once their tracks are open.
+    subtitles:  Array!{SubtitleIndex}      // Not resized either once their tracks are open.
+    texts:      Array!{Subtitle.Track}     // Closed captions of the pictures, then pages of teletext.
     info:       StreamInfo
 }
 
@@ -55,7 +77,8 @@ impl StreamIndex
         try .findPackets(source)
         try .readTables(source)
         let program = try .selectProgram()
-        let track   = program.pictureTrack()
+        .number = program.number
+        let track = program.pictureTrack()
         if not track
         {
             if .options.pictureOnly
@@ -98,22 +121,26 @@ impl StreamIndex
     private mtd findPackets(source: *ByteSource) fail
     {
         var head: Array!{u8}
-        head.resize(Math.min(source.size(), FramingSearchBytes))
-        try source.readStored(0, head.toSlice())
+        head.resize(Math.min(.endOf(source) - .begin, FramingSearchBytes))
+        try source.readStored(.begin, head.toSlice())
         .framing = findFraming(head.toSlice(), searches: true)
         if not .framing.stride
         {
             fail InvalidFormatError{"MPEG transport stream has no synchronized packets"}
         }
+
+        .framing.start += .begin
     }
 
+    private mtd const endOf(source: *ByteSource)->u64 => .limit ? .limit : source.size()
+
     private mtd const packetReader(source: *ByteSource)->PacketReader =>
-    {framing: .framing, storedSize: source.size(), position: .framing.start}
+    {framing: .framing, storedSize: .endOf(source), position: .framing.start}
 
     private mtd readTables(source: *ByteSource) fail
     {
         var packets = .packetReader(source)
-        packets.storedSize = Math.min(packets.storedSize, MaxTableSearchBytes)
+        packets.storedSize = Math.min(packets.storedSize, .begin + MaxTableSearchBytes)
         var packet: Packet
         while not .table.isComplete() and try packets.next(source, ref packet)
         {
@@ -178,7 +205,7 @@ impl StreamIndex
             .sounds.add(#move sound)
         }
 
-        for ref track in program.tracks where track.codec == .Subtitle and not slots[track.pid]
+        for ref track in program.tracks where (track.codec == .Subtitle or track.codec == .Teletext) and not slots[track.pid]
         {
             if .options.pictureOnly or .subtitles.count == MaxSubtitleStreams
             {
@@ -355,18 +382,30 @@ impl StreamIndex
 
     private mtd indexPictures(source: *ByteSource, program: *const Program, pid: u32, parser: IPictureParser) fail
     {
-        var clock: ProgramClock
-        var index: PictureIndex
+        var clock:    ProgramClock
+        var captions: Subtitle.CaptionData
+        var index:    PictureIndex
         index.parser = parser
+
+        // A part around one time is only there to show a picture.
+        if not .options.pictureOnly and not .limit
+        {
+            index.captions = ref captions
+        }
+
         try .scan(source, program, pid, ref index, ref clock)
-        if index.finish() and .isPrefix and not index.keepWholeGroups()
+        if .limit
+        {
+            index.leaveOutLast()
+        }
+        else if index.finish() and .isPrefix and not index.keepWholeGroups()
         {
             fail InvalidFormatError{"MPEG transport stream prefix holds no whole group of pictures"}
         }
 
         try index.settleTimes(ref clock)
         clock.close()
-        index.resolveTimes(ref clock)
+        index.resolveTimes(ref clock, ref .marks, .limit ? 1 : MarkInterval)
 
         var shownCount = 0_u64
         var first      = Swag.S64.Max
@@ -387,6 +426,8 @@ impl StreamIndex
         .shift    = clock.epochs[0].shift
         .duration = last + cast(s64, Math.round(cast(f64, ClockRate) / rate.framesPerSecond()))
         .pictures = try source.openLayout(ref .layout, .ReadWrite | .Delete)
+        captions.keepPictures(index.frames.count)
+        .texts = captions.decode(index.displaySeconds().toSlice(), .endInSeconds())
         try index.openStream(ref .video)
 
         let width   = .video.width()
@@ -402,6 +443,7 @@ impl StreamIndex
         for ref subtitle in .subtitles
         {
             subtitle.placeCues(ref clock)
+            subtitle.takePages(ref clock, .endInSeconds(), ref .texts)
         }
     }
 
@@ -428,6 +470,7 @@ impl StreamIndex
         for ref subtitle in .subtitles
         {
             subtitle.placeCues(ref clock)
+            subtitle.takePages(ref clock, .endInSeconds(), ref .texts)
         }
     }
 
@@ -461,7 +504,7 @@ impl StreamIndex
         packets.position += (source.size() - .framing.start - tail) / .framing.stride * .framing.stride
         while try packets.next(source, ref packet)
         {
-            if packet.pid != .layout.pid or not payload.accept(ref packet, packets.resyncs, ref span)
+            if packet.pid != .layout.lastPid() or not payload.accept(ref packet, packets.resyncs, ref span)
             {
                 continue
             }
@@ -475,6 +518,88 @@ impl StreamIndex
         }
 
         return last < 0 ? 0 : cast(f64, last) / cast(f64, ClockRate) + 1 / .info.frameRate.framesPerSecond()
+    }
+
+    // Returns the mark of the picture shown at `time`, in an index that has one for every picture.
+    mtd const markAt(time: s64)->ClockMark
+    {
+        for mark in .marks where mark.time == time
+        {
+            return mark
+        }
+
+        return .marks[0]
+    }
+
+    // Finds the picture stored shortly after packet `position` that states the 33-bit time `raw`, and
+    // reports whether this index has it.
+    mtd const findPicture(position, raw: u64)->{ rank: u64, isFound: bool }
+    {
+        if .marks.isEmpty() or position >= .layout.storedSize
+        {
+            return {0, false}
+        }
+
+        let offset = .layout.offsetBefore(position)
+        var low    = 0_u64
+        var high   = .marks.count
+        while low < high
+        {
+            let middle = low + (high - low) / 2
+            if .marks[middle].offset <= offset
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        // The place is not exact, and the clock can break between it and the picture. The other clocks can
+        // give a picture the same time: the right one is stored near the place.
+        let nearest = 0.4 * cast(f64, ClockRate) / .info.frameRate.framesPerSecond()
+        var result: #returntype
+        var away    = Swag.U64.Max
+        for index in low - Math.min(low, 1) until Math.min(low + 1, .marks.count)
+        {
+            let mark = ref .marks[index]
+            let time = mark.time + ProgramClock.distance(mark.raw(), raw)
+            let rank = .frameAtTime((cast(f64, time) + nearest) / cast(f64, ClockRate))
+            if rank < .info.frameCount and Math.abs(cast(f64, .video.presentationTimeAtRank(rank) - time)) <= nearest
+            {
+                let start    = .markBefore(time).offset
+                let distance = start > offset ? start - offset : offset - start
+                if distance < away
+                {
+                    result = {rank, true}
+                    away   = distance
+                }
+            }
+        }
+
+        return result
+    }
+
+    // Returns the last mark at `time` or before it.
+    private mtd const markBefore(time: s64)->ClockMark
+    {
+        var low  = 0_u64
+        var high = .marks.count
+        while low + 1 < high
+        {
+            let middle = low + (high - low) / 2
+            if .marks[middle].time <= time
+            {
+                low = middle
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return .marks[low]
     }
 
     // Returns the subtitle track at `index` in the order of the streams, or `null` past the end.
@@ -585,8 +710,31 @@ private func frameRateOf(count: u64, span: s64, declared: FrameRate)->FrameRate 
 #[Swag.NoCopy, Swag.ReflectPublic]
 struct Decoder
 {
-    options: IndexOptions
-    index:   ProgressiveIndex!{StreamIndex}
+    options:  IndexOptions
+    index:    ProgressiveIndex!{StreamIndex}
+    nearby:   NearbyIndex
+    inNearby: bool     // The next picture comes from the part around a time, not from the index.
+}
+
+impl Decoder
+{
+    // Returns the index that decodes the next picture.
+    private mtd decoding()->*StreamIndex => .inNearby ? unwrap .nearby.part : .index.decoding()
+
+    // Finds the picture at `seconds` past what is indexed. Returns false when the index has it.
+    private mtd findNearby(source: *ByteSource, seconds: f64, picture: *NearbyPicture)->bool fail
+    {
+        let window = .index.latest()
+        if .index.frameCount() or seconds < window.endInSeconds() or not window.info.frameCount
+        {
+            return false
+        }
+
+        let duration = .index.durationInSeconds()
+        let wanted   = cast(s64, Math.min(seconds, duration) * cast(f64, ClockRate))
+        deref picture = try .nearby.find(source, window, wanted, cast(s64, duration * cast(f64, ClockRate)), ref .index.cancel)
+        return true
+    }
 }
 
 impl IDecoder for Decoder
@@ -601,13 +749,14 @@ impl IDecoder for Decoder
 
     mtd impl seekFrame(_: *ByteSource, index: u64) fail
     {
+        .inNearby = false
         let stream = try .index.select(index)
         stream.video.seekTo(index)
     }
 
     mtd impl decodeFrame(_: *ByteSource, target: *Image) fail
     {
-        let stream = .index.decoding()
+        let stream = .decoding()
         try stream.video.decodeNext(ref stream.pictures, target)
     }
 
@@ -633,7 +782,7 @@ impl IPlanarDecoder for Decoder
 
     mtd impl decodeFramePlanes(_: *ByteSource, target: *PlanarFrame) fail
     {
-        let stream = .index.decoding()
+        let stream = .decoding()
         try stream.video.decodeNextPlanes(ref stream.pictures, target)
     }
 }
@@ -655,6 +804,17 @@ impl IPictureSubtitleDecoder for Decoder
     mtd const impl pictureSubtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack => .index.latest().subtitleTrack(index)
 }
 
+impl ISubtitleDecoder for Decoder
+{
+    mtd const impl subtitleTrackCount()->u32 => cast(u32, .index.latest().texts.count)
+
+    mtd const impl subtitleTrack(index: u32)->maybe *const Subtitle.Track
+    {
+        let stream = .index.latest()
+        return index < stream.texts.count ? ref stream.texts[index] : null
+    }
+}
+
 impl IPictureOnlyDecoder for Decoder
 {
     mtd impl skipOtherTracks() { .options.pictureOnly = true }
@@ -664,6 +824,69 @@ impl ITimedDecoder for Decoder
 {
     mtd impl frameTimestamp(index: u64)->f64 => .index.frameTimestamp(index)
     mtd impl frameAtTime(seconds: f64)->u64  => .index.frameAtTime(seconds)
+}
+
+impl ITimeSeekDecoder for Decoder
+{
+    mtd impl seekTime(source: *ByteSource, seconds: f64, position: *FramePosition)->bool fail
+    {
+        var picture: NearbyPicture
+        if not try .findNearby(source, seconds, ref picture)
+        {
+            return false
+        }
+
+        picture.part!.video.seekTo(picture.rank)
+        .inNearby = true
+        let time = cast(f64, picture.time) / cast(f64, ClockRate)
+        deref position = {.index.frameAtTime(time), time, true, picture.position, picture.raw}
+        return true
+    }
+
+    mtd const impl resolvePosition(position: FramePosition)->FramePosition fail
+    {
+        var window = .index.latest()
+        var found  = window.findPicture(position.storedAt, position.clock)
+        if not found.isFound
+        {
+            if not try .index.checkComplete()
+            {
+                return position
+            }
+
+            // The last index can have come since.
+            window = .index.latest()
+            found  = window.findPicture(position.storedAt, position.clock)
+        }
+
+        // The picture can be missing from the index of the whole file. The one at its time stands for it.
+        let rank = found.isFound ? found.rank : Math.min(window.frameAtTime(position.seconds), window.info.frameCount - 1)
+        return {rank, window.frameTimestamp(rank), false}
+    }
+}
+
+impl IKeyPictureDecoder for Decoder
+{
+    mtd impl seekKeyPicture(source: *ByteSource, seconds: f64)->bool fail
+    {
+        var picture: NearbyPicture
+        if not try .findNearby(source, seconds, ref picture)
+        {
+            return false
+        }
+
+        // A part that starts with a gradual refresh has no such point.
+        let part = unwrap picture.part
+        var rank = picture.rank
+        while rank and part.syncRankAt(rank) != rank
+        {
+            rank -= 1
+        }
+
+        part.video.seekTo(part.syncRankAt(rank) == rank ? rank : picture.rank)
+        .inNearby = true
+        return true
+    }
 }
 
 impl IProgramDecoder for Decoder

@@ -77,8 +77,8 @@ impl IntegerSynthesis
                 var even, odd: s64
                 for phase in SynthesisHistory / 2
                 {
-                    let first  = (.next - 2 * phase) & Mask
-                    let second = (.next - 2 * phase - 1) & Mask
+                    let first  = (.next - #wrap 2 * phase) & Mask
+                    let second = (.next - #wrap 2 * phase - #wrap 1) & Mask
                     let row    = filter + 2 * Bands * phase + index
                     even += cast(s64, row[0]) * (cast(s64, .history[first, index]) - .history[first, mirror])
                     odd  += cast(s64, row[Bands]) * (-cast(s64, .history[second, index]) - .history[second, mirror])

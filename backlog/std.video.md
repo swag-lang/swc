@@ -59,12 +59,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.009 — Decode the H.265 formats left outside the common range extensions
 
 - Evidence: every JCT-VC conformance stream up to twelve bits that FFmpeg decodes gives the same
-  pictures here. Refused: luma and chroma of different depths (`TSUNEQBD_A`), separate colour
-  planes, extended precision and sixteen-bit samples, field pictures, and the screen content
-  extension.
-- Next: unequal depths need a second depth through prediction, both filters and the planar export;
-  a field needs its own display pairing, as H.264 fields have. Settle the output contract of
-  std.video.046 before adding sixteen-bit planes.
+  pictures here, unequal luma and chroma depths included. Refused: extended precision and sixteen-bit
+  samples, the screen content extension, and separate colour planes, which neither HM nor FFmpeg decodes
+  and no known stream uses. The fields of an Annex B file are shown as whole pictures; those of a transport
+  stream, MP4 or Matroska file are still shown one by one.
+- Next: pair the fields of the containers from their picture timing messages, as `hevc/stream.swg` does
+  for Annex B files. Settle the output contract of std.video.046 before adding sixteen-bit planes.
 - Done when: redistributable fixtures match reference planes for each format added.
 - Related: std.video.005, std.video.046
 
@@ -294,17 +294,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.048 — Complete MPEG transport stream tracks and seeks in long captures
 
-- Evidence: a long capture shows its first picture from its first 8 MiB, and a background pass indexes
-  the rest. A seek past the part already read waits for that pass, which on a network share costs
-  the reading time of everything before the target. TrueHD tracks that interleave AC-3, and AAC that
-  FFmpeg stores as private data in `.m2ts`, are not offered. The second MPEG audio track of
-  `xdcam8mp2-1s_small.ts` and of the program stream `t.mpg` is missing too. A recording whose program
-  number or picture codec changes is refused.
-- Decision: a picture near the end of a capture has no known rank before everything ahead of it is
-  indexed. `Reader` names pictures by rank, so a fast seek needs a call by time whose picture has a
-  provisional rank, or none.
-- Next: decode a picture near a wanted time from the clock references around it.
-- Done when: a capture of several gigabytes shows a picture near its end without a full read.
+- Evidence: TrueHD tracks that interleave AC-3, and AAC that FFmpeg stores as private data in `.m2ts`,
+  are not offered. The second MPEG audio track of `xdcam8mp2-1s_small.ts` and of the program stream
+  `t.mpg` is missing too. A recording whose program number or picture codec changes is refused.
+  `Reader.decodeFrameNear` reaches a time past the indexed part from the clocks around it, but a
+  capture of more than 26.5 hours wraps its clock, and one part of it cannot tell which turn it is on.
+- Next: list the tracks of these files that are not offered, and read each of them in `mpegts/audio.swg`.
+- Done when: each of these files plays with every one of its tracks.
 - Related: std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
@@ -331,19 +327,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
 - Related: std.video.046, std.video.047
 
-### std.video.051 — Play the ordered editions of Matroska files
+### std.video.051 — Find Matroska chapters stored behind the media without a seek table
 
-- Evidence: `ChapterInfo.isOrdered` marks the chapters of an ordered edition, which a reader lists and
-  does not play. A chapter that names another segment is left out, and nothing says so. Chapters
-  stored behind the media without a seek table are not found in a file with neither sound nor text,
-  since nothing walks it in the background.
+- Evidence: a chapter list stored behind the media, which the seek table does not mention, is found by the
+  background pass that indexes sound and text. A file with neither is not walked, so it lists no
+  chapters, and an ordered edition of that kind plays in stored order.
   [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Decision: whether `Reader` maps such an edition onto one timeline of its own, or a player jumps from
-  chapter to chapter.
-- Next: play the chapters of one file in their stated order.
-- Done when: an ordered edition plays in its stated order, and a chapter stored in another file is
-  reported.
-- Related: std.video.047, app.scope.video.004
+- Next: walk the top-level elements behind the media in such a file too, on the background thread.
+- Done when: a file with pictures alone and an unmentioned chapter list at its end lists its chapters.
+- Related: std.video.047
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
 
@@ -362,15 +354,16 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.053 — Read the remaining embedded subtitles
 
-- Evidence: Matroska exposes SRT, ASS/SSA-family and WebVTT text, and PGS, VobSub and DVB pictures;
-  MP4 exposes `tx3g`, `wvtt` and VobSub (`mp4s`); transport streams expose DVB and Blu-ray PGS
-  pictures. MP4 `stpp`, the subpictures of DVD program streams, whose palette lies in another file of
-  the disc, closed captions and teletext are left out. MP4 subtitles are read sample by sample at
-  open, which costs one round trip per cue across a network share.
+- Evidence: the ruby placement and the images of TTML documents are left out, and so are Arabic and Hebrew
+  teletext pages. Closed
+  captions are read from the pictures of bare, program and transport streams, and not from those of MP4
+  (`c608` tracks included) and Matroska. The subpictures of a DVD program stream have
+  the neutral palette of VobSub units, because their own lies in another file of the disc. MP4 subtitles
+  are read sample by sample at open, which costs one round trip per cue across a network share.
   [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: read the text and the times of `stpp` documents, then the CEA-608 captions of H.264 pictures.
+- Next: give the captions of the other containers to `subtitle/captions.swg` while their pictures are indexed.
 - Done when: each kind above gives cues, or is described as a track without a decoder.
-- Related: std.video.051, std.video.052, app.scope.video.008
+- Related: std.video.052, app.scope.video.008
 
 ### std.video.054 — Open video from caller-owned byte streams
 

@@ -167,6 +167,14 @@ impl IPictureParser for Mpeg2Parser
         }
     }
 
+    mtd impl readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+    {
+        if unit.head.count > 1 and unit.head[0] == Mpeg2.CodeUserData
+        {
+            captions.addUserData(unit.head[1 until unit.head.count])
+        }
+    }
+
     mtd impl acceptPicture() { .isAccepted = true }
 
     mtd impl restart()

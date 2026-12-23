@@ -3,7 +3,7 @@ Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AV
 Matroska, FLV, ASF, MXF, and MPEG program and transport stream readers also expose streamed sound tracks through
 [[Audio.SoundFile]], and Matroska and ISO-BMFF readers expose timed text through [[Video.Subtitle.Track]].
 Standalone subtitle documents use the same track and cue model. Subtitles stored as pictures come
-from Matroska and transport stream readers through [[Video.Subtitle.PictureTrack]].
+from Matroska, ISO-BMFF, program stream and transport stream readers through [[Video.Subtitle.PictureTrack]].
 
 Reading and writing are streamed: [[Video.Reader]] opens a stream by reading its
 metadata and decodes one frame at a time, and [[Video.Writer]] encodes one frame
@@ -93,7 +93,7 @@ The built-in formats cover these streams.
   write and rebuild that index using temporary disk storage. [[Video.Reader]] reads samples
   by scanning fragment headers and
   recovers complete fragments after an
-  interrupted final write. 3GPP timed text (`tx3g`) and WebVTT (`wvtt`) tracks with classic
+  interrupted final write. 3GPP timed text (`tx3g`), WebVTT (`wvtt`) and TTML (`stpp`) tracks with classic
   sample tables are read at open into subtitle tracks on the picture timeline, following their
   edit lists, with the default track first. A text track whose tables are malformed or whose
   edits change its speed is left out of the list, and a damaged text sample counts as a
@@ -127,7 +127,9 @@ The built-in formats cover these streams.
 - ISO-BMFF and Matroska readers describe every declared track ([[Video.TrackInfo]]) and chapter
   ([[Video.ChapterInfo]]). Matroska also lists attached files ([[Video.AttachmentInfo]]), read on
   demand through [[Video.Reader.readAttachment]]. A malformed chapter or attachment list is left
-  out whole, and the media plays without it. Ordered Matroska editions are listed and not played.
+  out whole, and the media plays without it. An ordered Matroska edition
+  plays as one timeline, in the order its chapters state, unless [[Video.Reader.open]] is asked for the
+  stored order. A chapter that plays another file is listed and not played.
 - An AVI, MP4 or Matroska file that a stopped copy or recording cut short plays as far as it goes. An MP4
   file needs its movie box in front of its media data for that.
 - A bare MPEG-4 Part 2 stream (`.m4e`, or any other extension when its content tells) is timed by the
@@ -193,7 +195,9 @@ The built-in formats cover these streams.
   than 32 MiB; the media stays in the file. Pictures keep the times the program states, and otherwise follow from the frame rate and the
   repeated fields, so film stored in a broadcast rate plays at its own. Programs joined end to end
   continue on one timeline. MPEG Layer I and II sound and the linear PCM of DVD video have no
-  decoder and are left out of the track list.
+  decoder and are left out of the track list. Closed captions are exposed as text, and the
+  subpictures of a DVD as pictures. Their palette lies in another file of the disc, so they show in
+  white, gray and black.
 
 - MPEG-1 and MPEG-2 video decodes 8-bit 4:2:0 and 4:2:2 pictures, progressive or interlaced, coded
   as frames or as pairs of fields. Both fields of an interlaced picture share one frame, on
@@ -214,12 +218,14 @@ The built-in formats cover these streams.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
   VC-1, MPEG-1, or MPEG-2 pictures and expose its ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
-  DVB subtitles, one track for each service, and Blu-ray PGS subtitles are exposed as pictures.
+  DVB subtitles, one track for each service, and Blu-ray PGS subtitles are exposed as pictures. The
+  CEA-608 and CEA-708 captions stored in the pictures, and the subtitle pages of teletext, are exposed as text.
   Packets of 188, 192, and 204 bytes are recognized from their content.
   [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
   [[Video.Reader.open]] takes the number of the one to read. Reading the file once
   builds a compact index of pictures and sound packets, and a file longer than 32 MiB opens from its
-  beginning while a background thread indexes the rest. Random access
+  beginning while a background thread indexes the rest. [[Video.Reader.decodeFrameNear]] shows a
+  picture past the part indexed so far without waiting for what precedes it. Random access
   starts at IDR, BLA, and CRA pictures and at H.264 recovery points. The 33-bit clock may wrap,
   and a stream that restarts its clock, such as joined recordings, continues on one timeline.
   Pictures damaged by lost packets are left out up to the next random access picture, and lost
@@ -241,8 +247,8 @@ The built-in formats cover these streams.
   The index holds up to 1,048,576 pictures with access units of at most 64 MiB. The nominal VUI rate, or
   25 frames per second when that timing is absent, gives the display timeline.
 
-- H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or
-  memory. It indexes up to 1,048,576 pictures at open, with access units
+- H.265 Annex B (`.hevc` and `.h265`) reads H.265 streams in a file or
+  memory. The two fields of a frame are shown together. It indexes up to 1,048,576 pictures at open, with access units
   up to 64 MiB. The stream begins with an IDR, BLA or CRA. Parameter sets may be sent again and
   may change anywhere the standard permits, picture dimensions and depth included, and seeking
   directly to a picture decodes it with the sets in force there.
@@ -261,11 +267,12 @@ The built-in formats cover these streams.
   display timeline.
 
 H.265 readers for MP4, Matroska, and Annex B support progressive YCbCr pictures
-with 4:2:0, 4:2:2, or 4:4:4 sampling, and monochrome pictures, at 8, 9, 10, or 12 bits with
-matching luma and chroma depths. This covers the Main, Main 10 and format range extension
+with 4:2:0, 4:2:2, or 4:4:4 sampling, and monochrome pictures, at 8, 9, 10, or 12 bits, which can
+differ between luma and chroma. This covers the Main, Main 10 and format range extension
 profiles up to 12 bits, with PCM and lossless units, transform skip at every size, residual DPCM,
-cross-component prediction, chroma quantizer offsets and high-precision weighting. Field
-pictures, extended precision, and the screen content and scalable extensions are not decoded.
+cross-component prediction, chroma quantizer offsets and high-precision weighting. The fields
+of MP4, Matroska and transport streams are shown one by one. Extended precision, separate color planes, and
+the screen content and scalable extensions are not decoded.
 [[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
 The planar output of a monochrome picture retains the decoded luma and supplies neutral 4:2:0

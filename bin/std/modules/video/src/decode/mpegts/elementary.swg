@@ -46,6 +46,33 @@ impl ElementaryLayout
     // Goes on with the packets of `pid` from offset `packet` of the stored bytes.
     mtd moveTo(pid: u32, packet: u64) { .moves.add({packet, pid}); }
 
+    // Returns the identifier of the packets the stream ends in.
+    mtd const lastPid()->u32 => .moves.isEmpty() ? .pid : .moves.back().pid
+
+    // Returns a packet at or shortly before the one that holds the byte at `offset`.
+    mtd const packetBefore(offset: u64)->u64 => .checkpoints[.checkpointsUntil(offset) - 1].packet
+
+    // Returns the offset of a byte stored at or shortly before packet `position`.
+    mtd const offsetBefore(position: u64)->u64
+    {
+        var low  = 0_u64
+        var high = .checkpoints.count
+        while low < high
+        {
+            let middle = low + (high - low) / 2
+            if .checkpoints[middle].packet <= position
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low ? .checkpoints[low - 1].offset : 0
+    }
+
     // Records bytes delivered by the first walk.
     mtd append(span: PayloadSpan)
     {

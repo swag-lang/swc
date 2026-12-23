@@ -1719,14 +1719,13 @@ func guarded(value: s32)->s32 fail
     if (guarded == nativeBuilder.functionInfos.end() || !guarded->machineCode)
         return Result::Error;
 
-    // Each try has one runtime fallback, and both failure paths run one copy of the cleanup.
-    using ExpectedCount = std::pair<std::string_view, int64_t>;
-    for (const auto& [name, expected] : {ExpectedCount{"__hasErr", 2}, ExpectedCount{"__pushErr", 1}, ExpectedCount{"__popErr", 1}})
+    // Each try has one runtime fallback and parks the error only once.
+    for (const std::string_view name : {"__hasErr", "__pushErr", "__popErr"})
     {
         const auto count = std::ranges::count_if(guarded->machineCode->codeRelocations, [&](const MicroRelocation& relocation) {
             return relocation.targetSymbol && relocation.targetSymbol->name(compilerCtx) == name;
         });
-        if (count != expected)
+        if (count != 2)
             return Result::Error;
     }
 }

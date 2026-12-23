@@ -233,11 +233,13 @@ in the `compiler.*` files.
 
 - Evidence: decision of the owner: `master` moves to `swcs` as soon as every application of `bin/apps` works when
   `swcs` compiles it, tried on Linux first. Debug information, `new`, `fix`, `info`, `smoke`, the sanity analysis
-  and the wording of the errors can follow the switch. The three applications start, draw their first window
-  and end properly under Xvfb, and `swagscope` shows images, code, Markdown, PDF, fonts, sound, archives and a scene.
-- Next: use them further, with captures and mounted vaults, run their tests and those of `std`, build them for Windows, then point `tools/tool.py`
-  at `swcs`. Decide where the first `swcs` comes from once `src/` is gone, since the repository holds no
-  executable: a release of the repository can hold one for each system.
+  and the wording of the errors can follow the switch. The three applications were driven on a
+  Linux display, compiled by `swcs` in release: `swagvault` creates and mounts a vault that returns the files written
+  in it, `swagcapture` captures the screen and draws on it, and `swagscope` shows images, code, Markdown, PDF, fonts,
+  sound, archives and a scene. They end with exit code 0. The programs for Windows were not run.
+- Next: finish the functional tests of the applications and of `std`, build the applications for Windows, then point
+  `tools/tool.py` at `swcs`. Decide where the first `swcs` comes from once `src/` is gone, since the repository holds
+  no executable: a release of the repository can hold one for each system.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and
   a clean checkout builds `swcs` and every workspace.
 - Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019

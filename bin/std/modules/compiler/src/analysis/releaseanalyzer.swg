@@ -862,7 +862,10 @@ private impl ReleaseAnalyzer
     }
 
     // Judges the release of a block, then keeps it in mind. `isEnd` tells that a value releases it at its end.
-    mtd release(value: NamedValue, isEnd: bool, isOwned = false)
+    //
+    // With `isApart`, a function took the block from a variable of the module: its caller gives nothing, and cannot
+    // tell that this path is meant to run.
+    mtd release(value: NamedValue, isEnd: bool, isOwned = false, isApart = false)
     {
         if value.name == UnknownName or value.name == NumberName or value.isLoose
         {
@@ -885,7 +888,7 @@ private impl ReleaseAnalyzer
             .report(.SanityErrFreeGlobal, NoValue)
             return
         }
-        else if known != null and known.state == .Released
+        else if known != null and known.state == .Released and not isApart
         {
             .report(.SanityErrDoubleFree, known.position)
         }
@@ -1159,7 +1162,7 @@ private impl ReleaseAnalyzer
 
         for value, i in released
         {
-            .release(value, isEnd, known.releases[i].isOwned)
+            .release(value, isEnd, known.releases[i].isOwned, known.releases[i].param == NoValue)
         }
 
         if known.hasPath and inst.type == .I64

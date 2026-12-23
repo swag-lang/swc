@@ -583,6 +583,20 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
                     #main { let p = take(); end(p); deref p = 1 }     //!""", [.SanityErrUseAfterFree])
 }
 
+// A function that releases what a variable of the module holds is not judged by its callers.
+#test
+{
+    expectReleases("""var held: maybe *s32
+                    #[Swag.NoInline]
+                    func reset() { give(unwrap held); held = null }
+                    func resetOn(isTwice: bool)
+                    {
+                        give(unwrap held)
+                        if isTwice { reset() }
+                    }
+                    #main { held = take(); resetOn(false) }     //!""", [])
+}
+
 // Each turn of a loop releases another block.
 #test
 {

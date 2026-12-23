@@ -222,7 +222,6 @@ impl SourceProgram
             safety: .safety(isTest),
             hasTests: isTest,
             needsStart: .options.command == .Test,
-            isFile: isBuild,
             modules: .modules.toSlice(),
             isDevmode: .options.configuration != .Release,
             isRuntime: .isRuntime,

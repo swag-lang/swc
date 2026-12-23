@@ -208,7 +208,7 @@ impl SourceProgram
         .printed.arguments.clear()
         .printed.arguments.append(.sources.isEmpty() ? "" : .sources[0].file.path.toString())
         .printed.arguments.append(0_u8)
-        .lowered = lowerSources(.sources.toSlice(), {safety: .safety(.options.command == .Test), hasTests: .options.command == .Test, needsStart: .options.command == .Test, modules: .modules.toSlice(), isDevmode: .options.configuration != .Release, isRuntime: .isRuntime, context: cast(u64, ref .printed)})
+        .lowered = lowerSources(.sources.toSlice(), {safety: .safety(.options.command == .Test), hasTests: .options.command == .Test, needsStart: .options.command == .Test, modules: .modules.toSlice(), isDevmode: .options.configuration != .Release, configuration: configurationName(.options.configuration), isRuntime: .isRuntime, context: cast(u64, ref .printed)})
     }
 
     // Writes the diagnostics that are new and that no source expects.

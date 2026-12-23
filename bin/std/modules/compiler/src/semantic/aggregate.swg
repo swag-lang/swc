@@ -553,7 +553,8 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
                    : body.reject(.SemaErrRecordNeedsFieldName, child)
         }
 
-        let value = settle(body, body.detach(evaluateGivenItem(body, valueNode)), valueNode)
+        // A value known not to be null gives a field that never is.
+        let value = proven(body, settle(body, body.detach(evaluateGivenItem(body, valueNode)), valueNode))
         if value.isError()
         {
             return value
@@ -688,8 +689,7 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
         return result
     }
 
-    // The view refers to the constants of the module, or to storage of the current function.
-    result.flags |= result.kind == .Place ? .Mutable : .Zero
+    // The view refers to the constants of the module, or to storage of the current function, which nothing names.
     return convert(body, result, expected, node)
 }
 

@@ -40,6 +40,7 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
         else if mode == cast(u32, cast(u8, GlobalMode.Namespace))
         {
             parent = openNamespaces(program, unit, parent, tree.childList(child, Slot.CompilerGlobal.Name))
+            program.units[unit].place = parent
         }
         else if mode == cast(u32, cast(u8, GlobalMode.Attributes))
         {
@@ -1273,12 +1274,7 @@ private func resolveVariable(program: *Program, id: SymbolId)
     }
     else if typeNode == 0 or type != Native.Invalid
     {
-        value = evaluateInitial(ref body, init, type, symbol.name)
-        if not isConst
-        {
-            value = settle(ref body, value, init)
-        }
-
+        value = settle(ref body, evaluateInitial(ref body, init, type, symbol.name), init)
         value = requireKnown(ref body, value, init)
         if type == Native.Invalid
         {
@@ -1596,6 +1592,16 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
                 collectFields(body, [branch], fields, model)
             }
 
+        case .CompilerSwitch:
+            let branch = chooseSection(body, child)
+            if branch != 0
+            {
+                collectFields(body, [branch], fields, model)
+            }
+
+        case .CompilerDiagnostic:
+            checkCompilerDiagnostic(body, child)
+
         case .TopLevelBlock, .AggregateBody:
             collectFields(body, tree.listOf(child, 0), fields, model)
 
@@ -1717,7 +1723,8 @@ func defaultOf(body: *Body, type: TypeId)->u32
     var isZero = true
     for i in layout.fieldCount
     {
-        isZero = isZero and not holdsDefaults(body, program.types.fields[layout.firstField + i].type)
+        let field = ref program.types.fields[layout.firstField + i]
+        isZero = isZero and field.start == NoValue and not holdsDefaults(body, field.type)
     }
 
     if isZero
@@ -1730,6 +1737,12 @@ func defaultOf(body: *Body, type: TypeId)->u32
     for i in layout.fieldCount
     {
         let field = deref ref program.types.fields[layout.firstField + i]
+        if field.start != NoValue
+        {
+            program.copyData(offset + field.offset, field.start, program.types.sizeOf(field.type))
+            continue
+        }
+
         writeDefault(body, field.type, offset + field.offset, NoToken)
     }
 
@@ -1866,8 +1879,53 @@ private func resolveEnum(program: *Program, index: u32)
     }
 
     program.types.enums[index].firstMember = cast(u32, program.types.members.count)
-    for child in children
+    var waiting: Array!{NodeId}
+
+    func open(waiting: *Array!{NodeId}, list: [..] const u32)
     {
+        for item in reversed(list)
+        {
+            waiting.add(item)
+        }
+    }
+
+    open(ref waiting, children)
+    while waiting.count != 0
+    {
+        let child = waiting.popBack()
+        switch tree.kindOf(child)
+        {
+        case .CompilerDiagnostic:
+            checkCompilerDiagnostic(ref body, child)
+            continue
+
+        case .CompilerIf:
+            let isMet  = evaluateStaticCondition(ref body, tree.child(child, Slot.CompilerIf.Condition))
+            let branch = tree.child(child, isMet ? Slot.CompilerIf.Then : Slot.CompilerIf.Else)
+            if branch != 0
+            {
+                waiting.add(branch)
+            }
+
+            continue
+
+        case .CompilerSwitch:
+            let branch = chooseSection(ref body, child)
+            if branch != 0
+            {
+                waiting.add(branch)
+            }
+
+            continue
+
+        case .TopLevelBlock, .AggregateBody, .EnumBody:
+            open(ref waiting, tree.listOf(child, 0))
+            continue
+
+        default:
+            break
+        }
+
         var item  = child
         var given = Attributes{checks: body.checks, warnings: body.warnings}
         while tree.kindOf(item) == .AttributeList

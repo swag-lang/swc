@@ -46,10 +46,39 @@ func findName(body: *Body, name: NameId)->Found
             return result
         }
 
-        parent = program.symbols[parent].parent
+        parent = scopeAround(program, body.unit, parent)
     }
 
     return result
+}
+
+// Returns the scope around another one for the code of a source, or zero.
+//
+// The functions of a type are inside the namespace of their source, even when the type is in another one.
+private func scopeAround(program: *const Program, unit: u32, inner: SymbolId)->SymbolId
+{
+    let outer = program.symbols[inner].parent
+    let own   = program.units[unit].place
+    if program.symbols[inner].kind == .Namespace or
+       outer == 0 or
+       program.symbols[outer].kind != .Namespace or
+       own == RootSymbol
+    {
+        return outer
+    }
+
+    var item = outer
+    while item != 0
+    {
+        if item == own
+        {
+            return outer
+        }
+
+        item = program.symbols[item].parent
+    }
+
+    return own
 }
 
 // Returns the functions of a name that come after those starting at `known`, in the same scope or
@@ -87,7 +116,7 @@ func findNextFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
             isPassed = item == known
         }
 
-        parent = program.symbols[parent].parent
+        parent = scopeAround(program, body.unit, parent)
     }
 
     return 0
@@ -119,7 +148,15 @@ func findRuntimeFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
 }
 
 // Finds a name among those lent to a scope.
+//
+// What the source itself asks for comes before what the others share with it.
 func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Found
+{
+    let own = findLentBy(program, unit, place, name, true)
+    return own.symbol != 0 or own.owner != Native.Invalid ? own : findLentBy(program, unit, place, name, false)
+}
+
+private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: NameId, isOwn: bool)->Found
 {
     var result = Found{name: name}
     if not program.symbols[place].hasUsing
@@ -127,11 +164,19 @@ func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Foun
         return result
     }
 
-    for i in program.usings.count
+    // The other sources of the module lend to the same scope.
+    let count = isOwn ? program.usings.count : program.sharedUsings.count
+    var next  = isOwn ? program.units[unit].usings : 0_u32
+    for i in count
     {
-        // The other sources of the module lend to the same scope.
-        let item = program.usings[i]
-        if item.place != place or not isLentTo(program, item, unit)
+        if isOwn and next == 0
+        {
+            break
+        }
+
+        let item = program.usings[isOwn ? next - 1 : program.sharedUsings[i]]
+        next = item.next
+        if item.place != place or item.unit == unit and not isOwn or not isLentTo(program, item, unit)
         {
             continue
         }
@@ -336,14 +381,39 @@ private func isLentTo(program: *const Program, item: Using, unit: u32)->bool
 
 private func addUsing(program: *Program, item: Using)
 {
-    for ref known in program.usings where known.place == item.place and
-                                          known.from == item.from and
-                                          isLentTo(program, known, item.unit) and
-                                          (known.unit == item.unit or not known.isPrivate)
+    var next = program.units[item.unit].usings
+    while next != 0
+    {
+        let known = program.usings[next - 1]
+        if known.place == item.place and
+           known.from == item.from and
+           (item.isPrivate or not known.isPrivate)
+        {
+            return
+        }
+
+        next = known.next
+    }
+
+    let index = cast(u32, program.usings.count)
+    var added = item
+    added.next = program.units[item.unit].usings
+    program.symbols[item.place].hasUsing = true
+    program.usings.add(added)
+    program.units[item.unit].usings = index + 1
+    if item.isPrivate
     {
         return
     }
 
-    program.symbols[item.place].hasUsing = true
-    program.usings.add(item)
+    for known in program.sharedUsings
+    {
+        let other = program.usings[known]
+        if other.place == item.place and other.from == item.from and isLentTo(program, other, item.unit)
+        {
+            return
+        }
+    }
+
+    program.sharedUsings.add(index)
 }

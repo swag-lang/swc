@@ -764,3 +764,53 @@
             Swag.print(c.go(ref b), "\\n") }"""
     expectOutput(source, "11\n")
 }
+
+#test
+{
+    let source =
+        """func c(slot: *maybe *s32)->bool { deref slot = null
+            return false }
+           func f(p: maybe *s32)->s32 {
+            if var b = p { let x = deref b
+             b = null
+             return b == null ? x : 0 } else { return b == null ? -1 : 9 } }
+           func g(p: maybe *s32)->s32 {
+            switch { case var q = p: let k = deref q
+              q = null
+              return q == null ? k : 0
+            default: return 5 } }
+           func h(p: maybe *s32)->s32 { if var b = p where c(ref b) { return 1 } else { return b == null ? 2 : 3 } }
+           #main { var n = 42
+            Swag.print(f(ref n), " ", f(null), " ", g(ref n), " ", g(null), " ", h(ref n)) }"""
+    expectOutput(source, "42 -1 42 5 2")
+}
+
+#test
+{
+    let source =
+        """func c(slot: *maybe *s32)->bool { deref slot = null
+            return true }
+           #main { var n = 42
+            if var b: maybe *s32 = ref n where c(ref b) {
+             let v: *s32 = b
+             discard v }
+            switch { case var d: maybe *s32 = ref n where c(ref d):
+             let w: *s32 = d
+             discard w } }"""
+    let expected =
+        """5:17 sema_err_cannot_cast: 'v' needs '*s32', but its initial value has type 'maybe *s32'
+           8:17 sema_err_cannot_cast: 'w' needs '*s32', but its initial value has type 'maybe *s32'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func r(i: *s32)->s32 => deref i
+           func f(p: maybe *s32)->s32 { if not p { return 1 }
+            var s = {k: 1, image: p}
+            return r(s.image) + s.k }
+           #main { var n = 5
+            Swag.print(f(null), f(ref n)) }"""
+    expectOutput(source, "16")
+}

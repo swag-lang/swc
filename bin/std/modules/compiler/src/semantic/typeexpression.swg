@@ -338,13 +338,13 @@ private func resolveRecord(body: *Body, node: NodeId)->TypeId
 {
     let tree = body.tree()
     let list = tree.child(node, Slot.AnonymousStructDecl.Body)
-    var fields: Array!{u32}
-    if not collectMembers(body, tree.childList(list, Slot.AggregateBody.Children), ref fields)
+    var fields, starts: Array!{u32}
+    if not collectMembers(body, tree.childList(list, Slot.AggregateBody.Children), ref fields, ref starts)
     {
         return Native.Invalid
     }
 
-    return body.program.types.recordOf(fields.toSlice())
+    return body.program.types.recordOf(fields.toSlice(), starts: starts.toSlice())
 }
 
 private func resolveUnion(body: *Body, node: NodeId)->TypeId
@@ -357,7 +357,7 @@ private func resolveUnion(body: *Body, node: NodeId)->TypeId
     }
 
     var fields: Array!{u32}
-    if not collectMembers(body, tree.childList(list, Slot.AggregateBody.Children), ref fields)
+    if not collectMembers(body, tree.childList(list, Slot.AggregateBody.Children), ref fields, null)
     {
         return Native.Invalid
     }
@@ -378,15 +378,18 @@ private func resolveUnion(body: *Body, node: NodeId)->TypeId
 }
 
 // Adds the name and the type of each member of an unnamed struct. Returns false after an error.
-private func collectMembers(body: *Body, children: [..] const u32, fields: *Array!{u32})->bool
+//
+// `starts` receives where the module data holds the default value of each one, and stays empty when none has any.
+private func collectMembers(body: *Body, children: [..] const u32, fields: *Array!{u32}, starts: maybe *Array!{u32})->bool
 {
-    let tree = body.tree()
+    let tree    = body.tree()
+    let program = body.program
     for child in children
     {
         let kind = tree.kindOf(child)
         if kind == .VarDeclList
         {
-            if not collectMembers(body, tree.listOf(child, 0), fields)
+            if not collectMembers(body, tree.listOf(child, 0), fields, starts)
             {
                 return false
             }
@@ -394,7 +397,8 @@ private func collectMembers(body: *Body, children: [..] const u32, fields: *Arra
             continue
         }
 
-        if (kind != .SingleVarDecl and kind != .MultiVarDecl) or tree.slot(child, 2) != 0
+        let init = kind == .SingleVarDecl or kind == .MultiVarDecl ? tree.slot(child, 2) : 0_u32
+        if (kind != .SingleVarDecl and kind != .MultiVarDecl) or init != 0 and starts == null
         {
             discard body.unsupported(child, "this member of an unnamed struct")
             return false
@@ -406,18 +410,49 @@ private func collectMembers(body: *Body, children: [..] const u32, fields: *Arra
             return false
         }
 
-        completeType(body.program, type)
+        completeType(program, type)
+        let known = fields.count / 2
         if kind == .SingleVarDecl
         {
-            fields.add(body.program.nameOf(body.unit, tree.slot(child, 0)))
+            fields.add(program.nameOf(body.unit, tree.slot(child, 0)))
             fields.add(type)
+        }
+        else
+        {
+            for token in tree.listOf(child, 0)
+            {
+                fields.add(program.nameOf(body.unit, token))
+                fields.add(type)
+            }
+        }
+
+        if starts == null
+        {
             continue
         }
 
-        for token in tree.listOf(child, 0)
+        var start = NoValue
+        if init != 0
         {
-            fields.add(body.program.nameOf(body.unit, token))
-            fields.add(type)
+            let value = evaluateConstant(body, init, type, 0)
+            if value.isError()
+            {
+                return false
+            }
+
+            let record = deref program.types.get(type)
+            let offset = program.addData(record.size, record.align)
+            body.storeData(offset, value)
+            start = cast(u32, offset)
+            while starts.count < known
+            {
+                starts.add(NoValue)
+            }
+        }
+
+        while (init != 0 or starts.count != 0) and starts.count < fields.count / 2
+        {
+            starts.add(start)
         }
     }
 
@@ -561,6 +596,6 @@ func checkCompilerDiagnostic(body: *Body, node: NodeId)
     let result = convert(body, value, Native.Bool, list[0], {role: .Explicit})
     if not result.isError() and result.bits == 0
     {
-        body.report(.SemaErrCompilerAssert, list[0])
+        body.report(.SemaErrCompilerAssert, node)
     }
 }

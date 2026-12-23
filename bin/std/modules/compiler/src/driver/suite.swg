@@ -285,7 +285,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
             sources.add(LoweringSource{ref files[i], ref units[i]})
         }
 
-        lowered = lowerSources(sources.toSlice(), {safety: safetyOf(options.configuration, true), needsStart: true, context: cast(u64, ref printed)})
+        lowered = lowerSources(sources.toSlice(), {safety: safetyOf(options.configuration, true), configuration: configurationName(options.configuration), needsStart: true, context: cast(u64, ref printed)})
     }
 
     // What is not supported hides or causes the other errors, so it is looked for first.
@@ -519,7 +519,7 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 private func runFile(options: *const Options, sources: [..] const LoweringSource, isTest: bool, stop: string, index: u64, starting: *Swag.Mutex)->String
 {
     let choices = ProgramOptions{
-        lowering: {safety: safetyOf(options.configuration, isTest)},
+        lowering: {safety: safetyOf(options.configuration, isTest), configuration: configurationName(options.configuration)},
         level: levelOf(options.configuration),
         isTest: isTest,
         native: {output: .Executable, contractFloats: contractsFloats(options.configuration)}}

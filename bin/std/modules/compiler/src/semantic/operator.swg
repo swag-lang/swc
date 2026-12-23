@@ -480,7 +480,7 @@ private func reachesChoice(body: *const Body, node: NodeId)->bool
 }
 
 // Returns whether an expression chooses between literals, which have no type of their own.
-private func isLooseChoice(body: *const Body, node: NodeId)->bool
+func isLooseChoice(body: *const Body, node: NodeId)->bool
 {
     let tree = body.tree()
 
@@ -581,6 +581,25 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
     {
         if left.type != right.type or not isBitwise
         {
+            // The flags of one enum mix with numbers as the number that they are.
+            if (leftKind == .Enum) != (rightKind == .Enum)
+            {
+                let mixed = leftKind == .Enum ? left.type : right.type
+                if not program.types.enumOf(mixed).isFlags and isBitwise
+                {
+                    return body.reject(.SemaErrInvalidOpEnum, node, {"tok", operator.spelling()}, {"type", program.typeName(mixed)})
+                }
+
+                if program.types.enumOf(mixed).isFlags
+                {
+                    var a = left
+                    var b = right
+                    a.type = leftKind == .Enum ? body.typeOf(mixed).element : a.type
+                    b.type = rightKind == .Enum ? body.typeOf(mixed).element : b.type
+                    return applyBinary(body, operator, modifiers, a, b, node, leftNode, rightNode)
+                }
+            }
+
             return rejectOperands(body, left, right, node, leftNode, rightNode)
         }
 
@@ -640,8 +659,10 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
         return shift(body, operator == .SymLowerLower, modifiers, left, right, node, leftNode, rightNode)
     }
 
-    var a = settleBeside(body, left, right, leftNode)
-    var b = settleBeside(body, right, a.isError() ? right : a, rightNode)
+    // A character that a number only known at run time moves is one too, and no longer a literal that adapts.
+    let isMoved = leftKind == .CharacterLiteral and right.kind != .Constant and TypeTable.isInteger(rightKind)
+    var a       = isMoved ? settle(body, left, leftNode) : settleBeside(body, left, right, leftNode)
+    var b       = settleBeside(body, right, a.isError() ? right : a, rightNode)
     if a.isError() or b.isError()
     {
         return Operand.error()

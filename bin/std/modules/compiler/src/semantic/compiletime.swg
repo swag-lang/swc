@@ -146,9 +146,11 @@ func closeConstant(outer, body: *Body)
 // Evaluates an expression of a function that must be known at compile time.
 func evaluateConstant(outer: *Body, node: NodeId, type: TypeId, name: NameId)->Operand
 {
-    var body   = openConstant(outer)
-    let value  = evaluateInitial(ref body, node, type, name)
-    let result = requireKnown(ref body, value, node)
+    var body  = openConstant(outer)
+    let value = evaluateInitial(ref body, node, type, name)
+
+    // A name gives a literal the type that a variable would have.
+    let result = requireKnown(ref body, name != 0 ? settle(ref body, value, node) : value, node)
     closeConstant(outer, ref body)
     return result
 }

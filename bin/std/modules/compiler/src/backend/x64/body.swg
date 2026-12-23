@@ -109,6 +109,7 @@ enum InstForm: u8
     MulAdd        // `a * c + b`, rounded once; with flag `MemB`, `c` is an address
     MulSub        // `a * c - b`
     NegMulAdd     // `b - a * c`
+    SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
 }
 
 // Holds one instruction being compiled.
@@ -278,6 +279,7 @@ impl Body
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()
+        .shareFlags()
         .findDirty()
     }
 
@@ -1971,6 +1973,227 @@ private impl Body
                 inst.flags   |= .Fused
             }
         }
+    }
+
+    // Makes the conditions that test the same truth value use the flags of one comparison.
+    mtd shareFlags()
+    {
+        for block in .blocks
+        {
+            for i in block.first until block.end
+            {
+                let inst = ref .insts[i]
+                if inst.op == .Branch or inst.op == .Select
+                {
+                    if (inst.flags & .Fused) and inst.form == .None
+                    {
+                        .foldFirstLoad(inst.c, i, block.first)
+                    }
+                }
+                else if (traits(inst.op) & .Compare) and not (inst.flags & .Fused)
+                {
+                    .shareCompare(i, block.end)
+                }
+            }
+        }
+    }
+
+    // Finds what tests the result of the comparison at `at`, before `end`.
+    //
+    // When nothing else reads the result, the comparison moves to the first test. It is written
+    // again for a test that comes once other instructions changed the flags, unless it reads memory.
+    mtd shareCompare(at, end: u32)
+    {
+        const MaxDistance = 32_u32
+
+        let compare = ref .insts[at]
+        let value   = compare.dst
+        let info    = ref .values[value]
+        if info.defs != 1
+        {
+            return
+        }
+
+        // See whether the result has to be a value, first.
+        let limit    = Math.min(end, at + MaxDistance)
+        let isMemory = (compare.flags & (.MemA | .MemB)) != .Zero
+        var tests    = 0_u32
+        for isCommit in [false, true]
+        {
+            let isValue  = isCommit and tests != info.uses
+            var hasFlags = isValue and (compare.op != .EqF and compare.op != .NeF)
+            var isStable = not isValue
+            var isMoved  = false
+            for i in at + 1 until limit
+            {
+                let inst   = ref .insts[i]
+                let isTest = inst.op == .Branch or inst.op == .Select
+                if isTest and not (inst.flags & .Fused) and inst.c == value
+                {
+                    if not hasFlags and (not isStable or (isMemory and isMoved))
+                    {
+                        break
+                    }
+
+                    if not isCommit
+                    {
+                        tests += 1
+                    }
+                    else if hasFlags
+                    {
+                        inst.form = .SameFlags
+                        inst.c    = NoValue
+                        info.uses -= 1
+                    }
+                    else
+                    {
+                        inst.flags |= .Fused
+                        inst.c     = at
+                    }
+
+                    hasFlags = true
+                    isMoved  = true
+                }
+                else if not .keepsFlags(inst)
+                {
+                    hasFlags = false
+                }
+
+                isStable = isStable and not .changesOperand(inst, compare)
+                if not hasFlags and not isStable
+                {
+                    break
+                }
+            }
+
+            if isCommit and not isValue
+            {
+                .countCopies(at, limit)
+            }
+
+            if not tests
+            {
+                return
+            }
+        }
+    }
+
+    // Counts what the comparison at `at` reads once for each of the tests that hold it.
+    mtd countCopies(at, end: u32)
+    {
+        let compare = ref .insts[at]
+        var uses: UseList
+        .collectUses(compare, ref uses)
+        var copies = 0_u32
+        for i in at + 1 until end
+        {
+            let inst   = ref .insts[i]
+            let isTest = inst.op == .Branch or inst.op == .Select
+            if isTest and (inst.flags & .Fused) and inst.c == at
+            {
+                copies += 1
+            }
+        }
+
+        for i in uses.count
+        {
+            .values[uses.items[i]].uses += copies - 1
+        }
+
+        .values[compare.dst].uses = 0
+        compare.flags |= .Fused
+    }
+
+    // Returns whether the code of `inst` leaves the flags of the machine alone.
+    mtd const keepsFlags(inst: *const Inst)->bool
+    {
+        switch inst.op
+        {
+        case .Select, .Branch:
+            return inst.form == .SameFlags
+
+        case .Copy, .ExtendU, .ExtendS, .Truncate:
+            return true
+
+        case .Load, .Store:
+            return fits32(.addresses[inst.c].disp)
+
+        case .Nop:
+            return not (inst.flags & .Vector)
+
+        default:
+            return (inst.flags & .Fused) == .Fused
+        }
+    }
+
+    // Returns whether `inst` changes what `compare` reads.
+    mtd const changesOperand(inst, compare: *const Inst)->bool
+    {
+        if (traits(inst.op) & .Writes) and (compare.flags & (.MemA | .MemB))
+        {
+            return true
+        }
+
+        if inst.dst == NoValue
+        {
+            return false
+        }
+
+        var uses: UseList
+        .collectUses(compare, ref uses)
+        for i in uses.count
+        {
+            if uses.items[i] == inst.dst
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Reads the first operand of a comparison of integers from memory.
+    //
+    // The instruction at `user` holds the comparison `index`, in the block that starts at `first`.
+    mtd foldFirstLoad(index, user, first: u32)
+    {
+        const MaxDistance = 32_u32
+
+        let compare = ref .insts[index]
+        if compare.flags & (.ImmB | .MemA | .MemB) or
+           (traits(compare.op) & .Float) or
+           compare.a == compare.b or
+           .values[compare.a].uses != 1
+        {
+            return
+        }
+
+        let load = .onlyDef(compare.a)
+        let at   = .values[compare.a].lastDef - 1
+        if not load or
+           load.op != .Load or
+           load.type != compare.type or
+           at < first or
+           at > user or
+           user - at > MaxDistance
+        {
+            return
+        }
+
+        for i in at + 1 until user
+        {
+            if (traits(.insts[i].op) & .Writes) or .changesOperand(ref .insts[i], load)
+            {
+                return
+            }
+        }
+
+        .values[compare.a].uses = 0
+        .values[compare.a].defs = 0
+        compare.a     = NoValue
+        compare.c     = load.c
+        compare.flags |= .MemA
+        deref load    = Inst{op: .Nop, dst: NoValue}
     }
 
     mtd removeUnused()

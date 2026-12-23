@@ -525,7 +525,7 @@ private impl Allocator
 
         case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not,
              .AddF, .SubF, .MulF, .DivF, .NegF, .Select:
-            .intervals[inst.dst].hintValue = inst.form == .None ? inst.a : inst.b
+            .intervals[inst.dst].hintValue = inst.form == .None or inst.op == .Select ? inst.a : inst.b
 
         case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:
             if inst.dst != NoValue

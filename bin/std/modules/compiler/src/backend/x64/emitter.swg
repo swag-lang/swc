@@ -127,6 +127,7 @@ struct Emitter
         saveBase:  s32     // Offset of the saved vector registers
         spillBase: s32
         incoming:  s32     // Offset of the first stack argument of the function
+        flags:     FlagTest     // What the last comparison written left in the flags
     }
 }
 
@@ -1950,7 +1951,7 @@ private impl Emitter
         }
 
         let size = sizeLog2(inst.type)
-        var swap = (inst.flags & .Swapped) == .Swapped
+        let swap = (inst.flags & .Swapped) == .Swapped
         var left = (inst.flags & .MemA) ? memOperand(.addressOf(inst.c)) : .source(inst.a, R10)
         if inst.flags & .ImmB
         {
@@ -1964,13 +1965,17 @@ private impl Emitter
                 .asm.compareImm(size, left, imm)
             }
         }
+        else if inst.flags & .MemA
+        {
+            // The address needs r11 at most, once it is known.
+            .asm.compareStore(size, left.mem, .registerOf(inst.b, R10))
+        }
         else
         {
             let right = .second(inst)
             if left.reg == NoReg and right.reg != NoReg
             {
-                .asm.compare(size, right.reg, left)
-                swap = not swap
+                .asm.compareStore(size, left.mem, right.reg)
             }
             else
             {
@@ -2048,9 +2053,14 @@ private impl Emitter
     mtd emitCondition(inst: *const Inst)->FlagTest
     {
         var test = FlagTest{.NotEqual, .Ignored}
-        if inst.flags & .Fused
+        if inst.form == .SameFlags
         {
-            test = .emitCompare(ref .body.insts[inst.c])
+            test = .flags
+        }
+        else if inst.flags & .Fused
+        {
+            test   = .emitCompare(ref .body.insts[inst.c])
+            .flags = test
         }
         else
         {
@@ -2075,12 +2085,14 @@ private impl Emitter
         if dst != NoReg and not .readsPlace(inst, dst) and not (traits(inst.op) & .Float)
         {
             .asm.movImm(dst, 0)
-            .asm.setcc(.emitCompare(inst).cond, dst)
+            .flags = .emitCompare(inst)
+            .asm.setcc(.flags.cond, dst)
             return
         }
 
         let test   = .emitCompare(inst)
         let target = .intTarget(inst.dst)
+        .flags = test
         .asm.setcc(test.cond, target)
         if test.parity != .Ignored
         {

@@ -461,6 +461,13 @@ impl Assembler
         .op(sizeLog2 == 1 ? 0x66 : 0, sizeLog2 ? 0x3B : 0x3A, rex, a, b)
     }
 
+    // Compares an integer of memory with `b`.
+    mtd compareStore(sizeLog2: u8, a: Mem, b: Reg)
+    {
+        let rex: u8 = sizeLog2 == 3 ? 0x48 : not sizeLog2 and b >= 4 ? 0x40 : 0
+        .rm(sizeLog2 == 1 ? 0x66 : 0, sizeLog2 ? 0x39 : 0x38, rex, b, a)
+    }
+
     mtd compareImm(sizeLog2: u8, a: Operand, imm: s32)
     {
         let prefix: u8 = sizeLog2 == 1 ? 0x66 : 0

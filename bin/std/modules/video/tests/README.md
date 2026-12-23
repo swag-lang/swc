@@ -3965,6 +3965,9 @@ ffmpeg -i eac3-7.1-48000.eac3 -c copy -bitexact -f mpegts ffmpeg-ts-eac3-7.1.ts
   `09a7873e3fced4548e7f79e8483c9af8c980eaea74e4ae0e6d3b19aa6a07e4c5`.
 - `audio-only-alac.mov`: 14,827 bytes, SHA-256
   `c0ea199608bb510daa960344a848c08d26c9c177ecffb35926201d01e46ff011`.
+- `audio-only-alac-v2.mov`: the `.mov` file with its sound description rewritten in version 2 and its configuration alone in the
+  `wave` box, as Apple encoders write them, 14,847 bytes, SHA-256
+  `08c84110c358b7d40d5d005f56e84d903926274684ed845f37c21996e2b63647`.
 - `audio-only-alac.pcm`: 36,000 bytes, SHA-256
   `e8bd1fd0243f4c60e04233bb253f44bce1d297ba7ebbdcad7895b9f9c46814c5`.
 - `ffmpeg-ts-eac3-7.1.ts`: 7,896 bytes, SHA-256

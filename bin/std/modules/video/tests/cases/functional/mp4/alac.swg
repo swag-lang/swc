@@ -1,12 +1,13 @@
 using Swag, Core, Audio
 
-// Apple Lossless sound comes out exactly, from an ISO file and from the `wave` box of a QuickTime one. The last
+// Apple Lossless sound comes out exactly, from an ISO file and from the `wave` box of a QuickTime one
+// whose description has the first or the second version. The last
 // packet states that it is shorter than the others.
 #test
 {
     const Frames = 9_000_u64
     let reference = expect File.readAllBytes(videoFixturePath("audio-only-alac.pcm"))
-    for name in ["audio-only-alac.m4a", "audio-only-alac.mov"]
+    for name in ["audio-only-alac.m4a", "audio-only-alac.mov", "audio-only-alac-v2.mov"]
     {
         var reader = expect Reader.open(videoFixturePath(name))
         Swag.require(reader.frameCount() == 0 and reader.audioTrackCount() == 1)

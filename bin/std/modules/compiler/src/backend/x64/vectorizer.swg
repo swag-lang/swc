@@ -376,6 +376,9 @@ private struct Search
 // Stands, as the target of a jump, for the scalar loop that finishes the work.
 private const ScalarLoop = 0x7FFF_FFFF_u32
 
+// Stands for the source of a block that several others go to.
+private const ManySources = 0x7FFF_FFFF_u32
+
 // Marks the target of a jump as an index of the new blocks.
 private const IsNew = 0x8000_0000_u32
 
@@ -418,6 +421,7 @@ struct Vectorizer
         moved:     Array!{u32}       // New position of each instruction
         spares:    [4] Reg           // Registers for the end of a search
         fresh:     Array!{u32}       // New blocks written here
+        sources:   Array!{u32}       // The other block that goes to each block, once one is needed
         block:     u32               // Loop being converted
         first:     u32               // Its instructions
         end:       u32
@@ -452,6 +456,7 @@ impl Vectorizer
     {
         .target         = body
         .firstTemporary = cast(u32, body.values.count)
+        .sources.clear()
         var isStarted = false
         for k in body.blocks.count
         {
@@ -3496,6 +3501,29 @@ private impl Vectorizer
         return Known{value: value}
     }
 
+    // Finds the only block that goes to each block, itself aside.
+    mtd findSources()
+    {
+        .sources.resize(.body().blocks.count)
+        .sources.fill(NoValue)
+        for block, k in .body().blocks
+        {
+            let last = ref .body().insts[block.end - 1]
+            if last.op != .Jump and last.op != .Branch
+            {
+                continue
+            }
+
+            for target in [last.a, last.op == .Branch and last.b != last.a ? last.b : NoValue]
+            {
+                if target != NoValue and target != k
+                {
+                    .sources[target] = .sources[target] == NoValue ? cast(u32, k) : ManySources
+                }
+            }
+        }
+    }
+
     // Returns the first value of `value`, which the loop makes grow.
     mtd firstValue(value: u32)->Known
     {
@@ -3505,22 +3533,16 @@ private impl Vectorizer
             return Known{value: value}
         }
 
-        // Walk back from the entry of the loop, as long as there is a single way.
-        var from = NoValue
-        for block, k in .body().blocks
+        if .sources.isEmpty()
         {
-            let last    = ref .body().insts[block.end - 1]
-            let isEntry = (last.op == .Jump or last.op == .Branch) and
-                          (last.a == .block or (last.op == .Branch and last.b == .block))
-            if isEntry and k != .block
-            {
-                if from != NoValue
-                {
-                    return Known{value: value}
-                }
+            .findSources()
+        }
 
-                from = cast(u32, k)
-            }
+        // Walk back from the entry of the loop, as long as there is a single way.
+        var from = .sources[.block]
+        if from == ManySources
+        {
+            return Known{value: value}
         }
 
         for 8

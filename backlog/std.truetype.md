@@ -161,7 +161,7 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   recursion and resource limits.
 - Done when: an OpenType SVG glyph renders through Pixel with the expected bounds and colors,
   while external resources, recursive references, and oversized data are bounded or rejected.
-- Related: std.pixel.image.008
+- Related: std.pixel.001
 
 ### std.truetype.021 — TrueType bytecode hinting
 

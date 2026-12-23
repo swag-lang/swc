@@ -74,6 +74,7 @@ public struct Tessellate
         afTail:    maybe *Node        // Node holding 'tail'.
         polyStart: u64                // Index the current polygon starts at in 'points'.
 
+        edgeSteps:   u32      // Steps taken to insert the current constrained edge.
         failedSweep: bool     // A constrained edge could not be inserted safely.
     }
 }
@@ -1321,9 +1322,20 @@ impl Tessellate
         }
     }
 
+    // Counts a step of the insertion of an edge. The orientation tolerance can turn the flips of
+    // nearly aligned points into a cycle, and each step nests in the one before it.
+    private mtd takeEdgeStep()->bool
+    {
+        const EdgeStepLimit = 2048
+
+        .edgeSteps   += 1
+        .failedSweep = .failedSweep or .edgeSteps > EdgeStepLimit
+        return not .failedSweep
+    }
+
     mtd addEdgeEvent(ep, eq: *Point, triangle: maybe *Triangle, point: *Point)
     {
-        if .failedSweep
+        if not .takeEdgeStep()
         {
             return
         }
@@ -1383,6 +1395,11 @@ impl Tessellate
 
     mtd flipEdgeEvent(ep, eq: *Point, tri: *Triangle, p: *Point)
     {
+        if not .takeEdgeStep()
+        {
+            return
+        }
+
         var t  = tri
         let ot = t.neighborAcross(p)
         if not ot
@@ -1419,7 +1436,7 @@ impl Tessellate
         }
         else
         {
-            let newP = nextFlipPoint(ep, eq, ot, op)
+            let newP = .nextFlipPoint(ep, eq, ot, op)
             .flipScanEdgeEvent(ep, eq, t, ot, newP)
             .addEdgeEvent(ep, eq, t, p)
         }
@@ -1443,7 +1460,7 @@ impl Tessellate
         return ot
     }
 
-    func nextFlipPoint(ep, eq: *Point, ot: *Triangle, op: *Point)->*Point
+    mtd nextFlipPoint(ep, eq: *Point, ot: *Triangle, op: *Point)->*Point
     {
         let o2d = orient2d(eq, op, ep)
         if o2d == .CW
@@ -1451,12 +1468,18 @@ impl Tessellate
             return ot.pointCCW(op)
         }
 
-        Swag.assert(o2d == .CCW, "[Unsupported] Opposing point on constrained edge")
+        // A point on the edge leaves no side to flip towards.
+        .failedSweep = .failedSweep or o2d == .Collinear
         return ot.pointCW(op)
     }
 
     mtd flipScanEdgeEvent(ep, eq: *Point, flipTriangle: *Triangle, t: *Triangle, p: *Point)
     {
+        if not .takeEdgeStep()
+        {
+            return
+        }
+
         let ot = t.neighborAcross(p)
         if not ot
         {
@@ -1473,7 +1496,7 @@ impl Tessellate
         }
         else
         {
-            let newP = nextFlipPoint(ep, eq, ot, op)
+            let newP = .nextFlipPoint(ep, eq, ot, op)
             .flipScanEdgeEvent(ep, eq, flipTriangle, ot, newP)
         }
     }

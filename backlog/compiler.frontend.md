@@ -196,3 +196,18 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: compare the lowering of the returned conditional with that of the initialized local, which is
   correct.
 - Done when: a native test counts the owners of every form above, in both configurations.
+
+### compiler.frontend.032 — Assigning a moved String copies its bytes
+
+- Evidence: `target = #move source` between two `String` values keeps the buffer of `source` when it
+  declares `target`, but calls `String.opSet(value: maybe string)` through the implicit `opCast` when
+  `target` already exists, for locals and fields alike. The bytes are copied and `source` keeps its text.
+  A `String` field of an aggregate literal copies too. `Array`, which no `opSet` accepts, moves.
+  The ODT reader copied its whole projection twice for each note that way, and spent most of the load
+  of a long text there. It now exchanges the strings with `Core.swap`.
+- Next: resolve an assignment marked `#move` whose value has the exact type of its target as a move, as the
+  storage modifiers `#nodrop` and `#relocate` already do (`bin/unittests/native/operators/lifecycle_move.swg`).
+  Then search `bin/` for `= #move` on strings.
+- Done when: the four forms (local or field on each side) and the aggregate literal keep the buffer and empty the
+  source, in JIT and native execution.
+- Related: language.design.057, language.design.058.

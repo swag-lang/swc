@@ -165,11 +165,30 @@ func closeConstant(outer, body: *Body)
 // Evaluates an expression of a function that must be known at compile time.
 func evaluateConstant(outer: *Body, node: NodeId, type: TypeId, name: NameId)->Operand
 {
+    if type == Native.Invalid and isLiteral(outer.tree().kindOf(node))
+    {
+        // It needs neither code nor names.
+        return evaluate(outer, node)
+    }
+
     var body   = openConstant(outer)
     let value  = evaluateInitial(ref body, node, type, name)
     let result = requireKnown(ref body, value, node)
     closeConstant(outer, ref body)
     return result
+}
+
+// Returns whether a node is a value written as it is, without a suffix.
+private func isLiteral(kind: AstKind)->bool
+{
+    switch kind
+    {
+    case .BoolLiteral, .IntegerLiteral, .HexaLiteral, .BinaryLiteral,
+         .FloatLiteral, .CharacterLiteral, .StringLiteral:
+        return true
+
+    default: return false
+    }
 }
 
 // Evaluates `#run value` or `#run { ... }`.

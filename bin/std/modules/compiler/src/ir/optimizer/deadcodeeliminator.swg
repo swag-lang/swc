@@ -10,27 +10,31 @@ struct DeadCodeEliminator
 {
     private
     {
-        firstDefinition: Array!{u32}     // Definitions of each value, as linked lists
-        nextDefinition:  Array!{u32}
-        isLive:          Array!{bool}
-        isRead:          Array!{bool}     // A live instruction reads the value
-        work:            Array!{u32}
-        newValue:        Array!{u32}
-        newSlot:         Array!{u32}
-        values:          Array!{IrType}
-        slots:           Array!{IrSlot}
-        arguments:       Array!{IrValue}
+        useless:        Array!{u32}     // Definitions of each value that nothing needs so far, as linked lists, or `Needed`
+        nextUseless:    Array!{u32}
+        isLive:         Array!{bool}
+        definitions:    Array!{u32}     // Number of definitions of each value, for the divisions
+        lastDefinition: Array!{u32}
+        work:           Array!{u32}
+        newValue:       Array!{u32}
+        newSlot:        Array!{u32}
+        values:         Array!{IrType}
+        slots:          Array!{IrSlot}
+        arguments:      Array!{IrValue}
     }
 }
+
+private const Needed = Swag.U32.Max - 1
 
 impl DeadCodeEliminator
 {
     // Removes the useless instructions of `function`. The blocks and their number do not change.
     mtd run(function: *IrFunction)
     {
-        .findDefinitions(function)
-        .markLive(function)
-        .removeDead(function)
+        if .markLive(function)
+        {
+            .removeDead(function)
+        }
     }
 
     // Removes the values, the stack variables and the call arguments that no instruction mentions.
@@ -95,85 +99,124 @@ private impl DeadCodeEliminator
         return .newValue[value]
     }
 
-    mtd findDefinitions(function: *IrFunction)
+    // Finds what is live, and tells whether there is something to remove.
+    //
+    // Going backward meets most reads before what they need. The definitions that come later, in a
+    // loop, are found from the lists of the useless ones.
+    mtd markLive(function: *IrFunction)->bool
     {
-        // Every entry of the last two arrays is written before it is read.
-        let count = function.code.count
-        reset(ref .firstDefinition, function.values.count, NoValue)
-        reset(ref .isRead, function.values.count, false)
-        discard emplace(ref .nextDefinition, count)
-        discard emplace(ref .isLive, count)
-        for ref inst, i in function.code
-        {
-            if writesValue(inst)
-            {
-                .nextDefinition[i]         = .firstDefinition[inst.dst]
-                .firstDefinition[inst.dst] = cast(u32, i)
-            }
-        }
-    }
-
-    // Going backward meets most reads before what they need.
-    mtd markLive(function: *IrFunction)
-    {
+        reset(ref .useless, function.values.count, NoValue)
+        let useless     = .useless.storage()
+        let nextUseless = emplace(ref .nextUseless, function.code.count)
+        let isLive      = emplace(ref .isLive, function.code.count)
+        let code        = function.code.storage()
+        var hasDivisors = false
+        var hasSelfCopy = false
+        var kept        = 0_u64
         .work.clear()
         var at = cast(u32, function.code.count)
         while at != 0
         {
             at -= 1
-            let inst   = ref function.code[at]
+            var inst   = code + at
             let traits = traitsOf(inst.op)
-            let isLive = traits & .Effect or
-                         traits & .Writes and
-                         inst.dst != NoValue and
-                         .isRead[inst.dst] or
-                         traits & .Divides and
-                         .canTrap(function, inst)
-            .isLive[at] = isLive
-            if isLive
+            if not (traits & .Effect)
             {
-                .markReads(function, inst, at)
-                while .work.count != 0
+                let writes = traits & .Writes and inst.dst != NoValue
+                var needed = writes and useless[inst.dst] == Needed
+                if not needed and traits & .Divides
                 {
-                    let later = .work.popBack()
-                    .markReads(function, ref function.code[later], at)
-                }
-            }
-        }
-    }
-
-    // Marks what `inst` reads. The definitions from `at` on were already met, and become live here.
-    #[Swag.Inline]
-    mtd markReads(function: *IrFunction, inst: *IrInst, at: u32)
-    {
-        visitReads(function, inst)
-        {
-            let value = deref operand
-            if not .isRead[value]
-            {
-                .isRead[value] = true
-                var definition = .firstDefinition[value]
-                while definition != NoValue and definition >= at
-                {
-                    if not .isLive[definition]
+                    if not hasDivisors
                     {
-                        .isLive[definition] = true
-                        .work.add(definition)
+                        .findDivisors(function)
+                        hasDivisors = true
                     }
 
-                    definition = .nextDefinition[definition]
+                    needed = .canTrap(function, inst)
+                }
+
+                if not needed
+                {
+                    isLive[at] = false
+                    if writes
+                    {
+                        nextUseless[at]   = useless[inst.dst]
+                        useless[inst.dst] = at
+                    }
+
+                    continue
                 }
             }
+
+            isLive[at] = true
+            for
+            {
+                kept += 1
+                if inst.op == .Copy and inst.dst == inst.a
+                {
+                    hasSelfCopy = true
+                }
+
+                visitReads(function, inst)
+                {
+                    var definition = useless[deref operand]
+                    if definition != Needed
+                    {
+                        useless[deref operand] = Needed
+                        while definition != NoValue
+                        {
+                            isLive[definition] = true
+                            .work.add(definition)
+                            definition = nextUseless[definition]
+                        }
+                    }
+                }
+
+                if .work.count == 0
+                {
+                    break
+                }
+
+                inst = code + .work.popBack()
+            }
+        }
+
+        return kept != function.code.count or hasSelfCopy or not isPacked(function)
+    }
+
+    // Tells whether each block starts where the previous one ends, and no code is left after them.
+    func isPacked(function: *IrFunction)->bool
+    {
+        var next = 0_u32
+        for block in function.blocks
+        {
+            if block.first != next
+            {
+                return false
+            }
+
+            next += block.count
+        }
+
+        return next == function.code.count
+    }
+
+    mtd findDivisors(function: *IrFunction)
+    {
+        reset(ref .definitions, function.values.count, 0)
+        discard emplace(ref .lastDefinition, function.values.count)
+        for ref inst, i in function.code where writesValue(inst)
+        {
+            .definitions[inst.dst]    += 1
+            .lastDefinition[inst.dst] = cast(u32, i)
         }
     }
 
     mtd canTrap(function: *IrFunction, inst: *const IrInst)->bool
     {
-        let definition = .firstDefinition[inst.b]
-        return definition == NoValue or
-               .nextDefinition[definition] != NoValue or
+        return .definitions[inst.b] != 1 or
                inst.b < function.paramCount or
-               trapsWithDivisor(inst, ref function.code[definition])
+               trapsWithDivisor(inst, ref function.code[.lastDefinition[inst.b]])
     }
 
     mtd removeDead(function: *IrFunction)

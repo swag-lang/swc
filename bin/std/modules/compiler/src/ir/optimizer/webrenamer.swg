@@ -66,7 +66,7 @@ impl WebRenamer
         .joinInputs()
         if .rename(function, base)
         {
-            .definitions.build(function, graph)
+            .definitions.update(function, graph, ref .touching, ref .touched)
         }
     }
 }

@@ -17,7 +17,11 @@ struct Definitions
     block:      Array!{u32}      // Block of that definition, meaningless for a value that is not in the code
     isConstant: Array!{bool}     // There is a definition, and each one writes the same constant
 
-    private early: Array!{u32}     // Values read before any definition was seen
+    private
+    {
+        early:  Array!{u32}      // Values read before any definition was seen
+        isOpen: Array!{bool}     // The values that `update` classes again
+    }
 }
 
 impl Definitions
@@ -65,6 +69,70 @@ impl Definitions
             }
         }
 
+        .closeEarly()
+    }
+
+    // Classes again the variables of `function` that `build` found, once their uses are split between
+    // them and new values.
+    //
+    // `touching` lists the instructions that mention one of them, the ones of a block from its place
+    // in `touched` on. They are at the same place as for `build`.
+    mtd update(function: *IrFunction, graph: *const FlowGraph, touching, touched: *const Array!{u32})
+    {
+        let known = .writes.count
+        let added = function.values.count - known
+        assign(ref .isOpen, ref .isVariable)
+        for added
+        {
+            .isOpen.add(true)
+            .isVariable.add(false)
+            .writes.add(0)
+            .at.add(NoValue)
+            .block.add(NoValue)
+            .isConstant.add(false)
+        }
+
+        for value in known where .isOpen[value]
+        {
+            let isParameter = value < function.paramCount
+            .isVariable[value] = false
+            .writes[value]     = isParameter ? 1 : 0
+            .at[value]         = NoValue
+            .block[value]      = isParameter ? 0 : NoValue
+            .isConstant[value] = false
+        }
+
+        .hasVariables = false
+        .early.clear()
+        for index in graph.order
+        {
+            for i in touched[index] until touched[index + 1]
+            {
+                let at   = touching[i]
+                let inst = ref function.code[at]
+                visitReads(function, inst)
+                {
+                    let home = .block[deref operand]
+                    if home != index and
+                       .isOpen[deref operand] and
+                       (home == NoValue or not graph.dominates(home, index))
+                    {
+                        .readFar(deref operand, home)
+                    }
+                }
+
+                if writesValue(inst) and .isOpen[inst.dst]
+                {
+                    .define(function, inst, index, at)
+                }
+            }
+        }
+
+        .closeEarly()
+    }
+
+    private mtd closeEarly()
+    {
         // What nothing writes holds anything everywhere.
         for value in .early
         {

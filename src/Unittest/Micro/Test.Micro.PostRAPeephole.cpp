@@ -11787,6 +11787,124 @@ SWC_TEST_BEGIN(PostRAPeephole_WidenedCarryArithmetic_AddsTheCarry)
 }
 SWC_TEST_END()
 
+// Whether an addition or a subtraction wrapped is the carry it left. The comparison
+// goes when each reader has a condition on those flags, past a store and a reload of
+// the operand; a condition the carry does not answer keeps it, and so does a store
+// that may change the memory it reads again.
+SWC_TEST_BEGIN(PostRAPeephole_CompareAfterWrap_ReadsTheCarry)
+{
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg rcx = MicroReg::intReg(1);
+    constexpr MicroReg rdx = MicroReg::intReg(2);
+    constexpr MicroReg r8  = MicroReg::intReg(8);
+    constexpr auto     B64 = MicroOpBits::B64;
+    struct Shape
+    {
+        MicroOp   op;
+        MicroReg  left;
+        MicroReg  right;
+        MicroCond cond;
+        MicroCond expected;
+        bool      erased;
+    };
+    const Shape shapes[] = {
+        {MicroOp::Add, rax, rdx, MicroCond::Below, MicroCond::Below, true},
+        {MicroOp::Add, rax, rcx, MicroCond::AboveOrEqual, MicroCond::AboveOrEqual, true},
+        {MicroOp::Add, rdx, rax, MicroCond::Above, MicroCond::Below, true},
+        {MicroOp::Add, rcx, rax, MicroCond::BelowOrEqual, MicroCond::AboveOrEqual, true},
+        {MicroOp::Add, rax, rdx, MicroCond::Above, MicroCond::Above, false},
+        {MicroOp::Add, rcx, rdx, MicroCond::Below, MicroCond::Below, false},
+        {MicroOp::Subtract, rcx, rdx, MicroCond::Less, MicroCond::Less, true},
+        {MicroOp::Subtract, rdx, rcx, MicroCond::Less, MicroCond::Greater, true},
+        {MicroOp::Subtract, rax, rcx, MicroCond::Above, MicroCond::Below, true},
+        {MicroOp::Subtract, rax, rdx, MicroCond::Below, MicroCond::Below, false},
+    };
+    for (const Shape& shape : shapes)
+    {
+        MicroBuilder builder(ctx);
+        // The store in between keeps the copy and the addition from becoming one LEA.
+        builder.emitLoadRegReg(rax, rcx, B64);
+        builder.emitLoadMemReg(r8, 16, rdx, B64);
+        builder.emitOpBinaryRegReg(rax, rdx, shape.op, B64);
+        builder.emitLoadMemReg(r8, 0, rax, B64);
+        builder.emitCmpRegReg(shape.left, shape.right, B64);
+        builder.emitSetCondReg(rcx, shape.cond);
+        builder.emitLoadMemReg(r8, 8, rcx, MicroOpBits::B8);
+        builder.emitRet();
+        X64Encoder encoder(ctx);
+        SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegReg) != (shape.erased ? 0u : 1u))
+            return Result::Error;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            if (inst.op == MicroInstrOpcode::SetCondReg && inst.ops(builder.operands())[1].cpuCond != shape.expected)
+                return Result::Error;
+        }
+    }
+
+    for (const bool stored : {false, true})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitOpBinaryRegMem(rax, rdx, 0, MicroOp::Add, B64);
+        if (stored)
+            builder.emitLoadMemReg(r8, 0, rax, B64);
+        builder.emitCmpMemReg(rdx, 0, rax, B64);
+        builder.emitSetCondReg(rcx, MicroCond::Above);
+        builder.emitLoadMemReg(r8, 8, rcx, MicroOpBits::B8);
+        builder.emitRet();
+        X64Encoder encoder(ctx);
+        SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpMemReg) != (stored ? 1u : 0u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A borrow chain subtracts twice before it compares: the first SETcc moves up to the
+// subtraction it asks about, and the second byte is added as a carry.
+SWC_TEST_BEGIN(PostRAPeephole_BorrowChain_SetsNextToTheSubtraction)
+{
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg rcx = MicroReg::intReg(1);
+    constexpr MicroReg rdx = MicroReg::intReg(2);
+    constexpr MicroReg r8  = MicroReg::intReg(8);
+    constexpr MicroReg r9  = MicroReg::intReg(9);
+    constexpr MicroReg r10 = MicroReg::intReg(10);
+    constexpr MicroReg r11 = MicroReg::intReg(11);
+    constexpr auto     B64 = MicroOpBits::B64;
+    MicroBuilder       builder(ctx);
+    builder.emitLoadRegReg(r10, r9, B64);
+    builder.emitOpBinaryRegReg(r10, rdx, MicroOp::Subtract, B64);
+    builder.emitLoadRegReg(r11, r10, B64);
+    builder.emitOpBinaryRegReg(r11, rcx, MicroOp::Subtract, B64);
+    builder.emitCmpRegReg(r9, rdx, B64);
+    builder.emitSetCondReg(r9, MicroCond::Below);
+    builder.emitCmpRegReg(r10, rcx, B64);
+    builder.emitSetCondReg(r10, MicroCond::Below);
+    builder.emitLoadZeroExtendRegReg(rax, r9, MicroOpBits::B32, MicroOpBits::B8);
+    builder.emitLoadZeroExtendRegReg(r9, r10, MicroOpBits::B32, MicroOpBits::B8);
+    builder.emitOpBinaryRegReg(rax, r9, MicroOp::Add, B64);
+    builder.emitLoadMemReg(r8, 0, r11, B64);
+    builder.emitRet();
+    X64Encoder encoder(ctx);
+    for (uint32_t sweep = 0; sweep < 3; ++sweep)
+        SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegReg) != 0 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::SetCondReg) != 1 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::AddCarryRegImm) != 1)
+        return Result::Error;
+    MicroInstrOpcode previous = MicroInstrOpcode::Nop;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        if (inst.op == MicroInstrOpcode::SetCondReg && previous != MicroInstrOpcode::OpBinaryRegReg)
+            return Result::Error;
+        previous = inst.op;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // `x = a > b ? x - 1 : x` selected from `lea t, [x - 1]` steps x by the carry
 // of the swapped comparison, whichever of the step and the comparison comes
 // first. A step of two is not a carry and keeps the select.

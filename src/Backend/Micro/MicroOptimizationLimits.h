@@ -105,6 +105,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound the flag-producer search when folding a floating-point select to min/max.
         inline constexpr uint32_t K_MAX_FLAG_WINDOW = 4;
 
+        // [analysis-budget] Bound the search for the definitions of the values a floating-point clamp compares.
+        inline constexpr uint32_t K_MAX_CLAMP_LOOKBACK = 16;
+
         // [profitability-policy] Limit work speculated from an untaken diamond arm during if-conversion.
         inline constexpr uint32_t K_MAX_IF_CONVERT_ARM_INSTR = 6;
 
@@ -412,7 +415,7 @@ namespace MicroOptimizationLimits
         inline constexpr uint32_t K_MAX_NEST_TOTAL_INSTR = 2 * K_MAX_ORDINARY_TOTAL_INSTR;
 
         // [analysis-budget] Bound preheader searches for a loop counter initializer.
-        inline constexpr uint32_t K_MAX_INIT_LOOKBACK = 8;
+        inline constexpr uint32_t K_MAX_INIT_LOOKBACK = 32;
 
         // [analysis-budget] Bound preheader searches for an accumulator initializer before summation folding.
         inline constexpr uint32_t K_MAX_SUM_INIT_LOOKBACK = 16;
@@ -568,6 +571,10 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound the search for a prior comparison with still-available flags.
         inline constexpr uint32_t K_REPEATED_COMPARE_WINDOW = 4;
+
+        // [analysis-budget] Bound the search for the addition or subtraction a comparison repeats, for
+        // the copy that kept its left operand, and for the setcc whose carry a later sum adds.
+        inline constexpr uint32_t K_CARRY_PRODUCER_WINDOW = 8;
 
         // [analysis-budget] Bound the search for the setcc a boolean test reads again.
         inline constexpr uint32_t K_BOOLEAN_TEST_WINDOW = 12;

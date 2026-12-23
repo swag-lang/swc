@@ -234,7 +234,8 @@ enum class MicroOp : uint8_t
 
     // Saturating narrowing packs and lane interleaves (OpBinaryRegRegReg).
     // Pack lane widths name the SOURCE lanes; VecPermB is the dynamic byte
-    // table lookup (pshufb).
+    // table lookup (pshufb), and VecPermute32 names its eight dword indices in
+    // the first source, across both halves of a 256-bit register (vpermd).
     VecPackSS16,
     VecPackSS32,
     VecPackUS16,
@@ -248,6 +249,7 @@ enum class MicroOp : uint8_t
     VecUnpackHi32,
     VecUnpackHi64,
     VecPermB,
+    VecPermute32,
 
     // Byte blend through the sign bit of every mask byte (vpblendvb): an
     // OpTernaryRegRegReg whose first register is both the destination and the
@@ -288,7 +290,7 @@ enum class MicroOp : uint8_t
     VecSha1Rounds4Phase3,
 
     // Packed unary forms, non-destructive (VecUnaryRegReg). The widen forms
-    // extend the low eight/four/two lanes to double width; the movemask forms
+    // extend the low lanes to double width, the To32 ones to four times it; the movemask forms
     // write the lane sign bits into an integer register.
     VecAbsS8,
     VecAbsS16,
@@ -299,6 +301,8 @@ enum class MicroOp : uint8_t
     VecWidenLoU8,
     VecWidenLoU16,
     VecWidenLoU32,
+    VecWidenLoS8To32,
+    VecWidenLoU8To32,
     VecSqrtF32,
     VecSqrtF64,
     VecTruncF32ToS32,
@@ -443,6 +447,27 @@ inline bool isVecMicroOp(const MicroOp op)
 inline bool isShaMicroOp(const MicroOp op)
 {
     return op >= MicroOp::VecSha1NextE && op <= MicroOp::VecSha1Rounds4Phase3;
+}
+
+// How many times wider than its source lanes a packed extension makes them, or zero for any
+// other operation. An extension reads that fraction of its register's bytes from memory.
+inline uint32_t vecWidenFactor(const MicroOp op)
+{
+    switch (op)
+    {
+        case MicroOp::VecWidenLoS8:
+        case MicroOp::VecWidenLoS16:
+        case MicroOp::VecWidenLoS32:
+        case MicroOp::VecWidenLoU8:
+        case MicroOp::VecWidenLoU16:
+        case MicroOp::VecWidenLoU32:
+            return 2;
+        case MicroOp::VecWidenLoS8To32:
+        case MicroOp::VecWidenLoU8To32:
+            return 4;
+        default:
+            return 0;
+    }
 }
 
 inline bool isPackedFloatBinaryMicroOp(const MicroOp op)

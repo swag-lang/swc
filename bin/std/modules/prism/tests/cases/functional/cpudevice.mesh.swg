@@ -217,7 +217,7 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
     {
         for x in 16_u32
         {
-            requireColor(image, x, y, x * columns / 16 + 1, y * rows / 16 + 1, draw + 1)
+            requireColor(image, x, y, (2 * x + 1) * columns / 32 + 1, (2 * y + 1) * rows / 32 + 1, draw + 1)
         }
     }
 }
@@ -278,6 +278,10 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
     let push = MeshPush{count: 4}
     let grid = expect drawMeshes(gpu, target, bands, push, func||(commands: *CommandList) { commands.drawMeshTasks(2) })
     requireCells(ref grid, 4, 2, 0)
+
+    // More vertices than the device hands to the rasterizer at once, in cells smaller than a pixel.
+    let dense = expect drawMeshes(gpu, target, bands, {count: 112}, func||(commands: *CommandList) { commands.drawMeshTasks(176) })
+    requireCells(ref dense, 112, 176, 0)
 
     // A task stage that launches nothing, and an empty grid, draw nothing.
     let none = expect drawMeshes(gpu, target, bands, {}, func||(commands: *CommandList) { commands.drawMeshTasks(2) })

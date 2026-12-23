@@ -113,13 +113,16 @@ math operations use `Core.Math`. The module design lives in
   for lists, strips, instances and clipped triangles.
 - Related: std.softgpu.002
 
-### std.softgpu.014 — Execute mesh and task shaders
+### std.softgpu.014 — Compare the visibility and shadow passes of the mesh path
 
-- Evidence: 14 mesh and 15 task shaders of the same 740 are refused, so no CPU test checks what
-  they emit. Only `spirv-val` and the Vulkan tests cover them.
-- Next: run a task workgroup with its payload and `OpEmitMeshTasksEXT`, then a mesh workgroup
-  with its output arrays and `OpSetMeshOutputsEXT`, and hand the result to the rasterizer.
-- Done when: the meshlet shaders of the renderer run, and their picture is the one of the vertex
+- Evidence: `cpudevice.meshclusters.swg` draws the meshlets of the renderer through its task and
+  mesh shaders on the CPU device, and finds the picture of the indexed draws for the depth, forward
+  and G-buffer passes, with clusters that the CPU or the GPU cuts. The visibility pass is not in it:
+  its fragment shaders read `gl_PrimitiveID`, whose `Geometry` capability the parser refuses. No
+  test runs the clusters of the shadow passes through the mesh stages either.
+- Next: once std.softgpu.013 is done, add the visibility buffer to the paths of that test, alone and
+  with the G-buffer. Then add a scene whose shadow pages draw clusters.
+- Done when: the visibility and shadow passes draw through the mesh stages the picture of the vertex
   path for the same geometry.
 - Related: std.softgpu.013
 

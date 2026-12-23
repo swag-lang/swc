@@ -23,6 +23,20 @@ Floating-point results follow `Core.Math` and the selected compiler configuratio
 operations belong to Core. SoftGpu tests exercise math only through its image, interpreter and
 raster contracts.
 
+## Task and mesh shaders
+
+`Module.runTask` and `Module.runMesh` run one workgroup of SPV_EXT_mesh_shader each, beside
+`runVertex` and `runCompute`. The payload of a task shader and the output arrays of a mesh shader
+belong to the workgroup, so the decoder places them in the workgroup memory, and the invocations
+advance together to `OpEmitMeshTasksEXT` and `OpSetMeshOutputsEXT` as they do to a barrier. Both
+are in `softgpu/spirv/mesh.swg`.
+
+The CPU device collects the primitives of the mesh workgroups in their order and rasterizes them as
+one draw. What a primitive gives once travels as a flat varying of a first vertex of its own. The
+mesh pipelines are an option, `CpuDeviceOptions.meshShaders`, off by default: a renderer may take
+another path on a device that reports them. The device ignores the layer and the viewport of a
+primitive, as it does for a vertex shader.
+
 ## Undefined operations
 
 A GPU may give any result for an operation that SPIR-V leaves undefined, so a CPU picture that rests
@@ -37,7 +51,11 @@ gives the same results as an unchecked one:
   `discard` ended does not reach it, a helper lane does;
 - a branch, an address, a write or an output that depends on a variable never set. The machine keeps
   one mask for each word of its memory, whose bits have no value, and carries it through every
-  instruction. Copying such a word, or computing with it, is not a fault.
+  instruction. Copying such a word, or computing with it, is not a fault;
+- a task or mesh workgroup that declares more than its maximum, or declares it twice or in some of
+  its invocations only, that writes past the counts it declared or before it declares them, or that
+  leaves a vertex index, a position or another output of a drawn primitive without a value. A culled
+  primitive, and a vertex that no primitive names, may hold anything.
 
 A fault names the instruction, the invocation, and the source line when the module has debug
 information. The decoder adds the checks as instructions of their own, so an unchecked program is

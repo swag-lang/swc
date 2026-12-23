@@ -210,6 +210,9 @@ can select reduced uncompressed RGB thumbnails for smaller preview requests.
 COOLPIX P7100 NRW also opens its JPEGs with camera-specific trailing data.
 Fujifilm XF10 RAF can develop a calibrated half-resolution Bayer preview when its
 embedded JPEG is unavailable. A reduced preview can read only the required samples.
+Fujifilm X-Trans RAF can develop a calibrated preview at one third of the sensor resolution.
+[[Pixel.Raw.loadFujifilmSensor]] reads the original X-Trans samples of packed 12- and 14-bit files
+and of losslessly compressed ones, with their 6x6 color pattern, black levels and white balance.
 Legacy Olympus ORF develops a calibrated half-resolution preview when the camera shares
 only a small thumbnail and the reader asks for a larger picture.
 [[Pixel.Raw.loadNikonSensor]] reads the original Bayer samples of supported

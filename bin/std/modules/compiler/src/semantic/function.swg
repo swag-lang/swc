@@ -17,7 +17,7 @@ func lowerProgram(program: *Program)
 
     // A body can declare other functions, which are added at the end.
     var i, next = 0_u64
-    while i < program.functions.count
+    while i < program.functions.count or completeWaiting(program)
     {
         if program.functions[i].target != NoValue and program.functions[i].kind != .View
         {
@@ -122,6 +122,12 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
+    if info.kind == .Preset
+    {
+        lowerPreset(program, index)
+        return
+    }
+
     program.depth += DeclarationWeight
     defer program.depth -= DeclarationWeight
     if program.depth > DepthLimit
@@ -180,7 +186,9 @@ func lowerFunction(program: *Program, index: u32)
         }
         else
         {
-            let value = settle(ref body, evaluate(ref body, node), node)
+            var value = settle(ref body, evaluate(ref body, node), node)
+            value = valueOfType(ref body, value)
+
             body.returnType = value.isValue() or value.kind == .Nothing ? value.type : Native.Invalid
             if not value.isError() and not value.isValue() and value.kind != .Nothing
             {
@@ -194,9 +202,9 @@ func lowerFunction(program: *Program, index: u32)
         body.defers.clear()
     }
 
-    openFunction(ref body, info, node)
     if isNeverCalled(program, info)
     {
+        openFunction(ref body, info, node)
         body.dropLocals(0)
         body.locals.clear()
         body.builder.trap(.Unreachable)
@@ -206,17 +214,19 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
-    if program.errors != hadErrors and info.isInferred
+    let start = body
+    lowerCode(ref body, info, node, isShort, program.errors != hadErrors)
+    if not body.boxed.isEmpty() and program.errors == hadErrors
     {
-        body.locals.clear()
-    }
-    else if isShort
-    {
-        lowerReturn(ref body, node, node)
-    }
-    else
-    {
-        lowerStatement(ref body, node)
+        // An `any` refers to variables that were in registers.
+        let names = body.boxed
+        body = start
+        for name in names
+        {
+            body.addressed.add(name)
+        }
+
+        lowerCode(ref body, info, node, isShort, false)
     }
 
     closeFunction(ref body, info)
@@ -231,6 +241,24 @@ func lowerFunction(program: *Program, index: u32)
 
     program.module.functions[target]  = #move body.builder.target
     program.function(index).bodyState = program.errors == hadErrors ? .Done : .Failed
+}
+
+// Writes the code of a function, which can be done again with other variables in memory.
+private func lowerCode(body: *Body, info: FunctionInfo, node: NodeId, isShort, isWrong: bool)
+{
+    openFunction(body, info, node)
+    if isWrong and info.isInferred
+    {
+        body.locals.clear()
+    }
+    else if isShort
+    {
+        lowerReturn(body, node, node)
+    }
+    else
+    {
+        lowerStatement(body, node)
+    }
 }
 
 // Returns whether a function is the form of another one that copies what cannot be copied, which

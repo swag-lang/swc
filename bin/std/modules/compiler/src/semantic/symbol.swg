@@ -52,9 +52,10 @@ enum FunctionKind: u8
     Drop        // `#drop`
     Compute     // `#run { ... }` as a value, which only the compiler runs
     View        // Written by the compiler: finds a value of the type `receiver` in an `any`
+    Preset      // Written by the compiler: gives a value of the type `receiver` its default value
     Equal       // Written by the compiler: tells whether two values of the type `receiver` are equal
-    Hook       // Written by the compiler: runs the part `hook` of the lifetime of a value of the type `receiver`
-    Globals    // Written by the compiler: ends the variables of the program, after `#drop`
+    Hook        // Written by the compiler: runs the part `hook` of the lifetime of a value of the type `receiver`
+    Globals     // Written by the compiler: ends the variables of the program, after `#drop`
 }
 
 // Holds one parameter.
@@ -75,27 +76,28 @@ struct Parameter
 // Holds one function, with a body or provided by the host.
 struct FunctionInfo
 {
-    kind:           FunctionKind     // Role
-    signatureState: ResolveState     // Whether the parameters are known
-    bodyState:      ResolveState     // Whether the body was lowered
-    isMethod:       bool             // Has a receiver
-    isInferred:     bool             // Its return type is the type of its body
-    isFallible:     bool             // Declared with `fail`
-    isLazy:         bool             // Written only when something calls it
-    hasConstraints: bool             // Has a `where`
-    verdict:        ResolveState     // Whether its constraints were checked, and accept it
-    symbol:         SymbolId         // Name, or zero
-    container:      SymbolId         // Scope its body looks names up in
-    unit:           u32              // Source that holds it
-    node:           NodeId           // Declaration
-    before:         NodeId           // Node that precedes all of its own
-    receiver:       TypeId           // Type whose `impl` holds it, or `Invalid`
-    hook:           LifetimeFlags    // Part of a lifetime it runs
-    firstParam:     u32              // First parameter in [[Compiler.Semantic.Program.params]]
-    paramCount:     u32              // Number of parameters
-    returnType:     TypeId           // Type of its result
-    target:         u32              // Index in the functions of the module, or in its hosts
-    generic:        u32              // Generic declaration plus one, or zero for a function that can be called
-    bindings:       u32              // Generic instance plus one, or zero
-    attributes:     Attributes       // What its attributes change
+    kind:           FunctionKind      // Role
+    signatureState: ResolveState      // Whether the parameters are known
+    bodyState:      ResolveState      // Whether the body was lowered
+    isMethod:       bool              // Has a receiver
+    isInferred:     bool              // Its return type is the type of its body
+    isFallible:     bool              // Declared with `fail`
+    isWritable:     bool              // The value it finds in an `any` can be written
+    isLazy:         bool              // Written only when something calls it
+    hasConstraints: bool              // Has a `where`
+    verdict:        ResolveState      // Whether its constraints were checked, and accept it
+    symbol:         SymbolId          // Name, or zero
+    container:      SymbolId          // Scope its body looks names up in
+    unit:           u32               // Source that holds it
+    node:           NodeId            // Declaration
+    before:         NodeId            // Node that precedes all of its own
+    receiver:       TypeId            // Type whose `impl` holds it, or `Invalid`
+    hook:           LifetimeFlags     // Part of a lifetime it runs
+    firstParam:     u32               // First parameter in [[Compiler.Semantic.Program.params]]
+    paramCount:     u32               // Number of parameters
+    returnType:     TypeId            // Type of its result
+    target:         u32               // Index in the functions of the module, or in its hosts
+    generic:        u32               // Generic declaration plus one, or zero for a function that can be called
+    bindings:       u32               // Generic instance plus one, or zero
+    attributes:     Attributes        // What its attributes change
 }

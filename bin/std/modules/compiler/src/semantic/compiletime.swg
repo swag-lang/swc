@@ -294,6 +294,18 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
         }
     }
 
+    // What looks for a type in others was written before all of them were met.
+    for target, i in image.sources where target != NoValue
+    {
+        let index  = program.owners[target]
+        let isView = program.function(index).kind == .View
+        if isView or program.texts == index + 1
+        {
+            writeFunction(program, index)
+            image.module.functions[i] = #copy program.module.functions[target]
+        }
+    }
+
     return true
 }
 
@@ -400,7 +412,8 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->O
         case .DivideByZero: reason = "it divides an integer by zero"
         case .Overflow:     reason = "an integer operation overflows"
         case .NullAddress:  reason = "it uses a null address"
-        case .InvalidCast:  reason = "a cast loses information"
+        case .InvalidCast:  reason = "a dynamic cast does not match the concrete type"
+        case .Domain:       reason = "an argument is outside the domain of a mathematical function"
         }
 
     case .OutOfBudget:
@@ -492,7 +505,7 @@ impl ResultReader
             return .readView(record.element, source, target, false)
 
         case .Any:
-            return .word(source) == 0
+            return .readDynamic(source, target)
 
         case .Function, .Pointer, .BlockPointer:
             return .readAddress(.word(source), target)
@@ -513,6 +526,37 @@ impl ResultReader
     private
     {
         mtd const word(address: u64)->u64 => deref cast(*const u64, address)
+
+        // Copies a dynamic value with the value it refers to.
+        mtd readDynamic(source, target: u64)->bool
+        {
+            let address = .word(source)
+            let known   = .program.infos.types.tryFind(.word(source + 8) - #wrap .start)
+            if address == 0 or known == null
+            {
+                return address == 0
+            }
+
+            let types = ref .program.types
+            let type  = cast #wrap (u32, known.value)
+            let info  = known.key
+            let size  = types.sizeOf(type)
+            if size > .room
+            {
+                return false
+            }
+
+            .room -= size
+            let place = .program.addData(Math.max(size, 1), Math.max(cast(u64, types.get(type).align), 1))
+            if not .read(type, address, place)
+            {
+                return false
+            }
+
+            .program.relocate(target, place)
+            .program.relocate(target + 8, info)
+            return true
+        }
 
         // Copies an address, which keeps its meaning only in the data of the program.
         mtd readAddress(address, target: u64)->bool

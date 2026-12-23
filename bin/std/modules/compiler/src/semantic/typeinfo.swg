@@ -1,0 +1,1111 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Holds the descriptions of the types that the program can look at while it runs.
+//
+// Each one is a record of the module data, laid out as the runtime declares it: its offsets come from the
+// declarations this compiler is built with. An `any` holds the address of one beside the address of its value.
+struct TypeInfoTable
+{
+    offsets: HashTable!{u64, u64}        // Place of the description of each type, whose key [[keyOf]] gives
+    types:   HashTable!{u64, u64}        // Key of the type of each description
+    hashes:  HashTable!{u32, TypeId}     // Type that has each hash
+    order:   Array!{u64}                 // Keys of the described types, in the order they were met
+    roots:   HashTable!{u32, TypeId}     // Type that stands for each generic struct
+    waiting: Array!{u64}                 // Those whose size or fields were not known yet
+    count:   u64                         // Number of types of `order` whose description was completed
+    isBusy:  bool                        // A description is being completed
+}
+
+impl TypeInfoTable
+{
+    // Forgets every description.
+    mtd clear()
+    {
+        .offsets.clear()
+        .types.clear()
+        .hashes.clear()
+        .roots.clear()
+        .order.clear()
+        .waiting.clear()
+        .count  = 0
+        .isBusy = false
+    }
+}
+
+// Marks the description that an `any` has when nothing can write the value it refers to.
+const ReadOnlyKey = 1_u64 << 32
+
+// What the program calls to look at types, once it uses them.
+const InfoText = """
+namespace Swag
+{
+    func infoOf(value: maybe const any)->maybe typeinfo
+    {
+        if value == null { return null }
+        let words = cast([*] const u64, ref value)
+        let slot  = deref cast(*const (*const DynamicStructInfo), words[1] + #offsetof(TypeInfo.unqualified) + 8)
+        return slot.runtimeType
+    }
+    func completeOf(object: maybe *const void, place: u64)->maybe const any
+    {
+        if object == null { return null }
+        let slot = deref cast(*const (maybe *const DynamicStructInfo), cast(u64, object) + place)
+        if slot == null { return null }
+        let words = [cast(u64, object) + place - slot.offset, cast(u64, slot.type)]
+        return deref cast(*const maybe const any, ref words)
+    }
+    func plainOf(type: typeinfo)->typeinfo
+    {
+        if type.kind != .Alias or type.flags & .Strict != .Zero { return type }
+        return plainOf(cast(*const TypeInfoAlias, cast(*const void, type)).rawType)
+    }
+    func compareTypes(typeA, typeB: maybe typeinfo, how: TypeCmpFlags)->bool
+    {
+        if typeA == null or typeB == null { return typeA == null and typeB == null }
+        let type1 = plainOf(typeA)
+        let type2 = plainOf(typeB)
+        if type1.kind != type2.kind or type1.sizeof != type2.sizeof { return false }
+        let ignored = TypeInfoFlags.Nullable | TypeInfoFlags.RequiresExplicitInit | TypeInfoFlags.ReadOnlyStorage
+        if type1.flags & ~ignored != type2.flags & ~ignored { return false }
+        if type1.kind == .Native
+        {
+            let native1 = cast(*const TypeInfoNative, cast(*const void, type1))
+            let native2 = cast(*const TypeInfoNative, cast(*const void, type2))
+            if native1.nativeKind != native2.nativeKind { return false }
+            if native1.nativeKind == .String or native1.nativeKind == .Any { return true }
+        }
+        if type1.flags & (TypeInfoFlags.Tuple | TypeInfoFlags.Record) != .Zero
+        {
+            let fields1 = cast(*const TypeInfoStruct, cast(*const void, type1)).fields
+            let fields2 = cast(*const TypeInfoStruct, cast(*const void, type2)).fields
+            if fields1 == null or fields2 == null { return fields1 == null and fields2 == null }
+            if fields1.count != fields2.count { return false }
+            for i in fields1.count
+            {
+                if fields1[i].name() != fields2[i].name() { return false }
+                if not compareTypes(fields1[i].pointedType(), fields2[i].pointedType(), how) { return false }
+            }
+            return true
+        }
+        return how & .Unscoped != .Strict ? type1.name == type2.name : type1.fullname == type2.fullname
+    }
+    func printAll(items: ...)
+    {
+        for item in items { printAny(item) }
+    }
+
+    func printAny(value: const any)
+    {
+        let type = infoOf(value)
+        let data = cast(u64, value.buffer)
+        if type == null { return; }
+        if type.flags & .PointerTypeInfo != .Zero
+        {
+            Swag.print((deref cast(*const typeinfo, data)).name orelse "?")
+            return
+        }
+        if type.kind == .Pointer { Swag.print(deref cast(*const u64, data)); return; }
+        if type.kind != .Native { Swag.print("?"); return; }
+        switch cast(*const TypeInfoNative, cast(*const void, type)).nativeKind
+        {
+        case .S8:     Swag.print(deref cast(*const s8, data))
+        case .S16:    Swag.print(deref cast(*const s16, data))
+        case .S32:    Swag.print(deref cast(*const s32, data))
+        case .S64:    Swag.print(deref cast(*const s64, data))
+        case .U8:     Swag.print(deref cast(*const u8, data))
+        case .U16:    Swag.print(deref cast(*const u16, data))
+        case .U32:    Swag.print(deref cast(*const u32, data))
+        case .U64:    Swag.print(deref cast(*const u64, data))
+        case .F32:    Swag.print(deref cast(*const f32, data))
+        case .F64:    Swag.print(deref cast(*const f64, data))
+        case .Bool:   Swag.print(deref cast(*const bool, data))
+        case .Rune:   Swag.print(deref cast(*const rune, data))
+        case .String: Swag.print(deref cast(*const string, data))
+        default:      Swag.print("?")
+        }
+    }
+}
+"""
+
+// Returns whether a type is described by the runtime with a record of a kind.
+private struct InfoShape
+{
+    kind:   Swag.TypeInfoKind     // Kind the record states
+    size:   u64        // Size of the record
+    record: string     // Struct of the runtime
+}
+
+private func shapeOf(types: *const TypeTable, type: TypeId)->InfoShape
+{
+    let record = types.get(type)
+    if record.strict != 0
+    {
+        return {.Alias, #sizeof(Swag.TypeInfoAlias), "TypeInfoAlias"}
+    }
+
+    switch record.kind
+    {
+    case .Pointer, .BlockPointer:
+        return {.Pointer, #sizeof(Swag.TypeInfoPointer), "TypeInfoPointer"}
+
+    case .Slice:
+        return {.Slice, #sizeof(Swag.TypeInfoSlice), "TypeInfoSlice"}
+
+    case .Array:
+        return {.Array, #sizeof(Swag.TypeInfoArray), "TypeInfoArray"}
+
+    case .Struct, .Record:
+        return {.Struct, #sizeof(Swag.TypeInfoStruct), "TypeInfoStruct"}
+
+    case .Variadic:
+        let kind = record.flags & .Open ? Swag.TypeInfoKind.Variadic : .TypedVariadic
+        return {kind, #sizeof(Swag.TypeInfoVariadic), "TypeInfoVariadic"}
+
+    case .Enum:
+        return {.Enum, #sizeof(Swag.TypeInfoEnum), "TypeInfoEnum"}
+
+    case .Function:
+        return {.Func, #sizeof(Swag.TypeInfoFunc), "TypeInfoFunc"}
+
+    default:
+        return {.Native, #sizeof(Swag.TypeInfoNative), "TypeInfoNative"}
+    }
+}
+
+private func nativeKindOf(kind: TypeKind)->Swag.TypeInfoNativeKind
+{
+    switch kind
+    {
+    case .Bool:   return .Bool
+    case .Rune:   return .Rune
+    case .S8:     return .S8
+    case .S16:    return .S16
+    case .S32:    return .S32
+    case .S64:    return .S64
+    case .U8:     return .U8
+    case .U16:    return .U16
+    case .U32:    return .U32
+    case .U64:    return .U64
+    case .F32:    return .F32
+    case .F64:    return .F64
+    case .String: return .String
+    case .Any:    return .Any
+    default:      return .Void
+    }
+}
+
+// Returns the type that is described for `type`: a literal has the one it would be stored with.
+private func describedType(types: *TypeTable, type: TypeId)->TypeId
+{
+    switch types.kindOf(type)
+    {
+    case .CharacterLiteral: return Native.Rune
+    case .IntegerLiteral:   return Native.S32
+    case .FloatLiteral:     return Native.F32
+    case .Array:            return types.withoutFlags(type, .Unnamed)
+    default:                return type
+    }
+}
+
+// Returns whether the size or the fields of a type are being computed.
+private func isOpen(program: *const Program, type: TypeId)->bool
+{
+    var record = program.types.get(type)
+    while record.kind == .Array
+    {
+        record = program.types.get(record.element)
+    }
+
+    switch record.kind
+    {
+    case .Struct:
+        let layout = program.types.structs[record.index]
+        return layout.state == .Running or layout.isUnset
+
+    case .Enum:
+        return program.types.enums[record.index].state == .Running
+
+    default:
+        return false
+    }
+}
+
+// Returns the place of the description of a type in the module data.
+//
+// Only its size and its hash are written until the program names what the runtime declares: before that,
+// nothing can read the rest. An `any` has a description of its own for what nothing can write.
+func describe(program: *Program, type: TypeId, isReadOnly = false)->u64
+{
+    let table = ref program.infos
+    let goal  = describedType(ref program.types, type)
+    let key   = isReadOnly ? goal | ReadOnlyKey : cast(u64, goal)
+    let known = table.offsets.tryFind(key)
+    if known != null
+    {
+        return known.value
+    }
+
+    if not isOpen(program, goal)
+    {
+        completeType(program, goal)
+        let made = table.offsets.tryFind(key)
+        if made != null
+        {
+            return made.value
+        }
+    }
+
+    if isReadOnly
+    {
+        // It is a copy of the other one, which must be written first.
+        discard describe(program, goal)
+        let made = table.offsets.tryFind(key)
+        if made != null
+        {
+            return made.value
+        }
+    }
+
+    let offset = program.addData(shapeOf(ref program.types, goal).size, 8)
+    table.offsets.add(key, offset)
+    table.types.add(offset, key)
+    table.order.add(key)
+    program.writeData(offset + #offsetof(Swag.TypeInfo.sizeof), 4, program.types.sizeOf(goal))
+    program.writeData(offset + #offsetof(Swag.TypeInfo.crc), 4, hashOf(program, goal))
+    if isOpen(program, goal)
+    {
+        table.waiting.add(key)
+    }
+
+    completeInfos(program)
+    return offset
+}
+
+// Returns a number that no other type of the program has. Being nullable does not change it, so that comparing
+// two of them is comparing the types.
+private func hashOf(program: *Program, type: TypeId)->u32
+{
+    let table = ref program.infos
+    let plain = program.types.unnamed(program.types.withoutFlags(type, .Maybe))
+    var hash  = checksumOf(fullTypeName(program, plain).toString())
+    while true
+    {
+        let known = table.hashes.tryFind(hash)
+        if known == null
+        {
+            table.hashes.add(hash, plain)
+            return hash
+        }
+
+        if known.value == plain
+        {
+            return hash
+        }
+
+        hash += #wrap 1
+    }
+}
+
+// Returns the CRC-32 of a text, which the runtime gives to names.
+private func checksumOf(text: string)->u32
+{
+    var result = Swag.U32.Max
+    for byte in text
+    {
+        result ^= byte
+        for 8
+        {
+            result = (result >> 1) ^ (result & 1 != 0 ? 0xEDB8_8320_u32 : 0)
+        }
+    }
+
+    return ~result
+}
+
+// Completes the descriptions met so far, unless the program cannot read them.
+func completeInfos(program: *Program)
+{
+    let table = ref program.infos
+    if program.library.infoType == Native.Invalid or table.isBusy
+    {
+        return
+    }
+
+    table.isBusy = true
+    while table.count < table.order.count
+    {
+        table.count += 1
+        let key = table.order[table.count - 1]
+        if isOpen(program, cast #wrap (u32, key))
+        {
+            table.waiting.add(key)
+        }
+        else
+        {
+            completeInfo(program, key)
+        }
+    }
+
+    table.isBusy = false
+}
+
+// Completes the descriptions that waited for the fields of their type, once every type is known. Returns
+// whether this added functions to the program.
+func completeWaiting(program: *Program)->bool
+{
+    let table = ref program.infos
+    let count = program.functions.count
+    var i     = 0_u64
+    while i < table.waiting.count
+    {
+        let key    = table.waiting[i]
+        let type   = cast #wrap (u32, key)
+        let offset = table.offsets.find(key).value
+        i += 1
+        program.writeData(offset + #offsetof(Swag.TypeInfo.sizeof), 4, program.types.sizeOf(type))
+        if program.library.infoType != Native.Invalid
+        {
+            completeInfo(program, key)
+        }
+    }
+
+    table.waiting.clear()
+    completeInfos(program)
+    return program.functions.count != count
+}
+
+// Writes the description of a type. Those it refers to are only reserved.
+private func completeInfo(program: *Program, key: u64)
+{
+    let types = ref program.types
+    let type  = cast #wrap (u32, key)
+    if key >= ReadOnlyKey
+    {
+        // It is the one of the type, with one more flag. Both lead to the same identity.
+        const Flags = cast(u64, #offsetof(Swag.TypeInfo.flags))
+        let plain = describe(program, type)
+        let copy  = program.infos.offsets.find(key).value
+        program.copyData(copy, plain, shapeOf(types, type).size)
+        program.writeData(copy + Flags, 4, program.readData(plain + Flags, 4) | cast(u32, Swag.TypeInfoFlags.ReadOnlyStorage))
+        return
+    }
+
+    completeType(program, type)
+    let record    = deref types.get(type)
+    var body      = Body.forConstants(program, 0, RootSymbol)
+    let shape     = shapeOf(types, type)
+    let offset    = describe(program, type)
+    let name      = program.typeName(type)
+    let full      = fullTypeName(program, type)
+    let plain     = types.withoutFlags(type, .Const | .Maybe)
+    let isInfo    = isInfoPointer(program, type)
+    var flags     = Swag.TypeInfoFlags.CanCopy
+    let isPointer = record.kind == .Pointer or record.kind == .BlockPointer
+    let isStrict  = record.strict != 0
+    flags |= record.flags & .Generic ? .Generic : .Zero
+    flags |= record.flags & .Const and not isInfo ? .Const : .Zero
+    flags |= record.flags & .Maybe ? .Nullable : .Zero
+    flags |= isStrict ? .Strict : .Zero
+    flags |= record.kind == .Record ? record.flags & .Tuple ? .Tuple : .Record : .Zero
+    flags |= isInfo ? .PointerTypeInfo : .Zero
+    flags |= needsValue(ref body, type) ? .RequiresExplicitInit : .Zero
+    let lifetime = lifetimeOf(program, type)
+    flags |= lifetime & .Drop ? .HasDrop : .Zero
+    flags |= lifetime & .PostCopy ? .HasPostCopy : .Zero
+    flags |= lifetime & .PostMove ? .HasPostMove : .Zero
+    flags &= lifetime & .Unique ? ~.CanCopy : ~.Zero
+    if type == Native.Void or type == Native.Null
+    {
+        flags &= ~.CanCopy
+    }
+
+    if shape.kind == .Native
+    {
+        flags |= TypeTable.isInteger(record.kind) ? .Integer : .Zero
+        flags |= TypeTable.isInteger(record.kind) and not TypeTable.isSigned(record.kind) ? .Unsigned : .Zero
+        flags |= TypeTable.isFloat(record.kind) ? .Float : .Zero
+        program.writeData(offset + #offsetof(Swag.TypeInfoNative.nativeKind), 1, cast(u8, nativeKindOf(record.kind)))
+    }
+
+    writeText(program, offset + #offsetof(Swag.TypeInfo.fullname), full.toString())
+    writeText(program, offset + #offsetof(Swag.TypeInfo.name), name.toString())
+    program.writeData(offset + #offsetof(Swag.TypeInfo.sizeof), 4, types.sizeOf(type))
+    program.writeData(offset + #offsetof(Swag.TypeInfo.flags), 4, cast(u32, flags))
+    program.writeData(offset + #offsetof(Swag.TypeInfo.kind), 1, cast(u8, shape.kind))
+    program.relocate(offset + #offsetof(Swag.TypeInfo.unqualified), isInfo and not (record.flags & .Maybe) ? offset : describe(program, plain))
+    writeIdentity(program, offset, shape.record)
+    if isStrict
+    {
+        program.relocate(offset + #offsetof(Swag.TypeInfoAlias.rawType), describe(program, types.plainOf(type)))
+        return
+    }
+
+    if isPointer
+    {
+        program.relocate(offset + #offsetof(Swag.TypeInfoPointer.pointedType), describe(program, record.element))
+        return
+    }
+
+    switch record.kind
+    {
+    case .Slice:
+        program.relocate(offset + #offsetof(Swag.TypeInfoSlice.pointedType), describe(program, record.element))
+
+    case .Variadic:
+        program.relocate(offset + #offsetof(Swag.TypeInfoVariadic.rawType), describe(program, record.element))
+
+    case .Array:
+        let last = types.leafOf(type)
+        program.relocate(offset + #offsetof(Swag.TypeInfoArray.pointedType), describe(program, record.element))
+        program.relocate(offset + #offsetof(Swag.TypeInfoArray.finalType), describe(program, last))
+        program.writeData(offset + #offsetof(Swag.TypeInfoArray.count), 8, record.count)
+        program.writeData(offset + #offsetof(Swag.TypeInfoArray.totalCount), 8, record.size / Math.max(types.sizeOf(last), 1))
+
+    case .Struct, .Record:
+        writeStruct(program, offset, type, name.toString())
+
+    case .Enum:
+        writeEnum(program, offset, type)
+
+    case .Function:
+        writeFunctionType(program, offset, type)
+
+    default:
+        break
+    }
+}
+
+// Writes a text at `offset`, as an address and a count.
+private func writeText(program: *Program, offset: u64, text: string)
+{
+    if text.count != 0
+    {
+        program.relocate(offset, program.addText(text))
+        program.writeData(offset + 8, 8, text.count)
+    }
+}
+
+// Reserves `count` records of `size` bytes and writes their slice at `offset`.
+private func reserveList(program: *Program, offset, count, size: u64)->u64
+{
+    if count == 0
+    {
+        return 0
+    }
+
+    let result = program.addData(count * size, 8)
+    program.relocate(offset, result)
+    program.writeData(offset + 8, 8, count)
+    return result
+}
+
+// Tells at the end of a description which record of the runtime it is, and that the compiler made it.
+private func writeIdentity(program: *Program, offset: u64, record: string)
+{
+    let identity = program.addData(#sizeof(Swag.DynamicStructInfo), 8)
+    let place    = #sizeof(Swag.TypeInfo) - #sizeof(*void)
+    program.relocate(identity + #offsetof(Swag.DynamicStructInfo.type), describe(program, runtimeType(program, record)))
+    program.writeData(identity + #offsetof(Swag.DynamicStructInfo.offset), 8, place)
+    program.relocate(identity + #offsetof(Swag.DynamicStructInfo.runtimeType), offset)
+    program.relocate(offset + place, identity)
+}
+
+// Writes in a field the distance from its end to `target`, which stays right wherever the data is.
+private func writeDistance(program: *Program, offset, target: u64)
+{
+    program.writeData(offset, 4, target - #wrap (offset + 4))
+    program.module.distances.add(offset)
+}
+
+// Returns whether a value of a type must always be given.
+private func needsDefault(program: *Program, type: TypeId)->bool
+{
+    var body = Body.forConstants(program, 0, RootSymbol)
+    return needsValue(ref body, type)
+}
+
+// Returns whether a value can be copied as a whole in one register.
+private func fitsRegister(body: *Body, type: TypeId)->bool
+{
+    return body.sizeOf(type) <= 8 and lifetimeOf(body.program, type) == .Zero
+}
+
+private func writeStruct(program: *Program, offset: u64, type: TypeId, name: string)
+{
+    const Size = cast(u64, #sizeof(Swag.TypeField))
+    let types  = ref program.types
+    let layout = deref types.structOf(type)
+    writeText(program, offset + #offsetof(Swag.TypeInfoStruct.structName), name)
+    let flags    = layout.symbol != 0 ? program.symbols[layout.symbol].attributes.flags : AttributeFlags.Zero
+    let instance = layout.symbol != 0 and program.symbols[layout.symbol].kind == .Struct ? program.symbols[layout.symbol].index : 0_u32
+    if instance != 0
+    {
+        writeArguments(program, offset, instance)
+    }
+
+    if flags & .Methods
+    {
+        writeMethods(program, offset, layout.symbol)
+    }
+
+    if layout.symbol != 0 and not (types.get(type).flags & .Generic) and not needsDefault(program, type)
+    {
+        // It takes the address of the value to set.
+        let index = addFunction(program, {kind: .Preset, signatureState: .Done, container: RootSymbol, receiver: type})
+        program.relocate(offset + #offsetof(Swag.TypeInfoStruct.opInit), program.function(index).target, true)
+    }
+
+    const Hooks: [?] LifetimeFlags = [.Drop, .PostCopy, .PostMove]
+    let lifetime = lifetimeOf(program, type)
+    for hook, i in Hooks where lifetime & hook
+    {
+        const Places = [#offsetof(Swag.TypeInfoStruct.opDrop), #offsetof(Swag.TypeInfoStruct.opPostCopy), #offsetof(Swag.TypeInfoStruct.opPostMove)]
+        program.relocate(offset + Places[i], hookTarget(program, type, hook), true)
+    }
+
+    let isPublic  = flags & .Reflect != .Zero
+    var lent, all = 0_u64
+    for i in layout.fieldCount
+    {
+        let field = ref types.fields[layout.firstField + i]
+        let isIn  = not isPublic or field.isPublic
+        lent += field.isUsing and isIn ? 1 : 0
+        all  += isIn ? 1 : 0
+    }
+
+    let fields = reserveList(program, offset + #offsetof(Swag.TypeInfoStruct.fields), all, Size)
+    let usings = reserveList(program, offset + #offsetof(Swag.TypeInfoStruct.usingFields), lent, Size)
+    lent = 0
+    all  = 0
+    for i in layout.fieldCount
+    {
+        let field = deref ref types.fields[layout.firstField + i]
+        if isPublic and not field.isPublic
+        {
+            continue
+        }
+
+        all += 1
+        writeField(program, fields + (all - 1) * Size, ref field, false, types.kindOf(type) == .Record)
+        if field.isUsing
+        {
+            writeField(program, usings + lent * Size, ref field, true)
+            lent += 1
+        }
+    }
+}
+
+// Places of the first fields of `Swag.TypeField`, which are private.
+private const NameReference = 0_u64
+private const TypeReference = 4_u64
+private const NameLength    = 8_u64
+#assert(#offsetof(Swag.TypeField.offset) == NameLength + 4)
+
+private func writeField(program: *Program, offset: u64, field: *const Field, isBrief: bool, isOpenField = false)
+{
+    let name = program.names.get(field.name)
+    if name.count != 0
+    {
+        writeDistance(program, offset + NameReference, program.addText(name))
+        program.writeData(offset + NameLength, 4, name.count)
+        program.writeData(offset + #offsetof(Swag.TypeField.crc), 4, checksumOf(name))
+    }
+
+    var flags = field.isUsing ? Swag.TypeValueFlags.HasUsing : .Zero
+    if not isBrief
+    {
+        flags |= field.isPrivate ? .Private : not field.isPublic and not isOpenField ? .Internal : .Zero
+        flags |= field.isReadOnly ? .ReadOnly : .Zero
+    }
+
+    writeDistance(program, offset + TypeReference, describe(program, field.type))
+    program.writeData(offset + #offsetof(Swag.TypeField.offset), 4, field.offset)
+    program.writeData(offset + #offsetof(Swag.TypeField.flags), #sizeof(Swag.TypeValueFlags), cast(u64, cast(u32, flags)))
+}
+
+// Writes the declaration that an instance comes from, and its arguments.
+private func writeArguments(program: *Program, offset: u64, number: u32)
+{
+    const Size = cast(u64, #sizeof(Swag.TypeValue))
+    let types    = ref program.types
+    let instance = program.instances[number - 1]
+    let index    = instance.generic
+    let count    = program.generics[index].paramCount
+    let known    = program.infos.roots.tryFind(index)
+    var root     = known != null ? known.value : 0_u32
+    if known == null
+    {
+        let name = program.generics[index].name
+        root = types.addStruct(name, program.generics[index].symbol)
+        root = types.withFlags(root, .Generic)
+        program.infos.roots.add(index, root)
+        types.structs[types.get(root).index].state = .Done
+    }
+
+    program.relocate(offset + #offsetof(Swag.TypeInfoStruct.fromGeneric), describe(program, root))
+    let list = reserveList(program, offset + #offsetof(Swag.TypeInfoStruct.generics), count, Size)
+    var body = Body.forConstants(program, 0, RootSymbol)
+    for i in count
+    {
+        let value = program.genericArgs[instance.firstArg + i]
+        let name  = program.names.get(program.genericParams[program.generics[index].firstParam + i].name)
+        let place = list + i * Size
+        writeText(program, place + #offsetof(Swag.TypeValue.name), name)
+        program.writeData(place + #offsetof(Swag.TypeValue.crc), 4, checksumOf(name))
+        program.relocate(place + #offsetof(Swag.TypeValue.pointedType), describe(program, value.type))
+        if value.kind != .Type
+        {
+            let record = deref types.get(value.type)
+            let stored = program.addData(Math.max(record.size, 1), Math.max(record.align, 1))
+            body.storeData(stored, value)
+            program.relocate(place + #offsetof(Swag.TypeValue.value), stored)
+        }
+    }
+}
+
+// Writes the functions that the implementation blocks of a struct declare.
+private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
+{
+    const Size = cast(u64, #sizeof(Swag.TypeValue))
+    var found: Array!{u32}
+    var i = symbol + 1
+    while i < program.symbols.count
+    {
+        let item = ref program.symbols[i]
+        if item.parent == symbol and item.kind == .Function
+        {
+            found.add(i)
+        }
+
+        i += 1
+    }
+
+    var types: Array!{TypeId}
+    var body = Body.forConstants(program, program.symbols[symbol].unit, symbol)
+    var kept:  Array!{u32}
+    for item in found
+    {
+        // One that cannot be described was reported where it is declared.
+        let type = typeOfFunction(ref body, program.symbols[item], program.symbols[item].node)
+        if type != Native.Invalid
+        {
+            kept.add(item)
+            types.add(type)
+        }
+    }
+
+    let list = reserveList(program, offset + #offsetof(Swag.TypeInfoStruct.methods), kept.count, Size)
+    for item, j in kept
+    {
+        let index = program.symbols[item].index
+        let name  = program.names.get(program.symbols[item].name)
+        let place = list + j * Size
+        writeText(program, place + #offsetof(Swag.TypeValue.name), name)
+        program.writeData(place + #offsetof(Swag.TypeValue.crc), 4, checksumOf(name))
+        program.relocate(place + #offsetof(Swag.TypeValue.pointedType), describe(program, types[j]))
+        program.relocate(place + #offsetof(Swag.TypeValue.value), targetOf(program, index), true)
+    }
+}
+
+private func writeEnum(program: *Program, offset: u64, type: TypeId)
+{
+    const Size = cast(u64, #sizeof(Swag.TypeEnumValue))
+    let types  = ref program.types
+    let layout = deref types.enumOf(type)
+    let size   = types.sizeOf(layout.underlying)
+    var body   = Body.forConstants(program, 0, RootSymbol)
+    let list   = reserveList(program, offset + #offsetof(Swag.TypeInfoEnum.values), layout.memberCount, Size)
+    if layout.underlying == Native.Invalid
+    {
+        return
+    }
+
+    program.relocate(offset + #offsetof(Swag.TypeInfoEnum.rawType), describe(program, layout.underlying))
+    for i in layout.memberCount
+    {
+        let member = deref ref types.members[layout.firstMember + i]
+        let name   = program.names.get(member.name)
+        let value  = program.addData(size, types.get(layout.underlying).align)
+        let place  = list + i * Size
+        body.storeData(value, Operand.constant(layout.underlying, member.bits))
+        writeText(program, place + #offsetof(Swag.TypeEnumValue.name), name)
+        program.relocate(place + #offsetof(Swag.TypeEnumValue.value), value)
+        program.writeData(place + #offsetof(Swag.TypeEnumValue.crc), 4, checksumOf(name))
+    }
+}
+
+private func writeFunctionType(program: *Program, offset: u64, type: TypeId)
+{
+    const Size = cast(u64, #sizeof(Swag.TypeParameter))
+    let record = deref program.types.get(type)
+    let list   = reserveList(program, offset + #offsetof(Swag.TypeInfoFunc.parameters), record.count, Size)
+    for i in record.count
+    {
+        if record.flags & .Named
+        {
+            let name = program.types.lists[record.index + record.count + i]
+            writeText(program, list + i * Size + #offsetof(Swag.TypeParameter.name), program.names.get(name))
+        }
+
+        program.relocate(list + i * Size + #offsetof(Swag.TypeParameter.pointedType), describe(program, program.types.paramOf(type, i)))
+    }
+
+    if record.element != Native.Void
+    {
+        program.relocate(offset + #offsetof(Swag.TypeInfoFunc.returnType), describe(program, record.element))
+    }
+}
+
+// Writes the function that gives a struct its default value.
+func lowerPreset(program: *Program, index: u32)
+{
+    let info = deref program.function(index)
+    var body = Body.forConstants(program, 0, RootSymbol)
+    let name = Format.toString("%.opInit", program.typeName(info.receiver).toString())
+    body.builder.start(name.toString(), .Void)
+    let target = body.builder.newValue(.I64)
+    body.builder.target.paramCount = 1
+    initialize(ref body, Operand.place(info.receiver, target))
+    body.builder.leave(NoValue)
+    body.builder.finish()
+    program.module.functions[info.target] = #move body.builder.target
+    program.function(index).bodyState     = .Done
+}
+
+// ------------------------------------------------------------------------------------------------
+// Values
+
+// Returns the name of a declaration with those of the scopes that hold it.
+func scopedName(program: *const Program, symbol: SymbolId)->String
+{
+    var parent = program.symbols[symbol].parent
+    while parent != 0 and program.symbols[parent].name == 0
+    {
+        parent = program.symbols[parent].parent
+    }
+
+    var name: String = program.names.get(program.symbols[symbol].name)
+    if program.symbols[symbol].kind == .Struct and program.symbols[symbol].index != 0
+    {
+        // An instance is named by its arguments.
+        let instance = program.instances[program.symbols[symbol].index - 1]
+        let decl     = program.generics[instance.generic]
+        name = program.names.get(decl.name)
+        name.append("!{")
+        for i in decl.paramCount
+        {
+            name.append(i != 0 ? ", " : "")
+            name.append(argumentText(program, program.genericArgs[instance.firstArg + i], true).toString())
+        }
+
+        name.append("}")
+    }
+
+    return parent == 0 ? name : Format.toString("%.%", scopedName(program, parent).toString(), name.toString())
+}
+
+// Returns the name of a type with the scopes that hold what it is made of.
+// Returns the type that a known pointer describes, or zero.
+func typeOfInfo(program: *const Program, value: Operand)->TypeId
+{
+    if value.kind != .Data or not isInfoPointer(program, value.type)
+    {
+        return Native.Invalid
+    }
+
+    let known = program.infos.types.tryFind(value.bits)
+    return known == null ? Native.Invalid : cast #wrap (u32, known.value)
+}
+
+// Returns whether a value is the known description of a type without parts.
+func describesNative(program: *const Program, value: Operand)->bool
+{
+    let type = typeOfInfo(program, value)
+    return type != Native.Invalid and shapeOf(ref program.types, type).kind == .Native
+}
+
+func fullTypeName(program: *const Program, type: TypeId)->String
+{
+    var result: String
+    program.types.appendName(ref result, type, ref program.names, program)
+    return result
+}
+
+// Returns the type `typeinfo`.
+func infoPointer(program: *Program)->TypeId
+{
+    return program.types.pointerTo(runtimeType(program, "TypeInfo"), .Const)
+}
+
+// Returns whether a type is a pointer to one of the records that describe types.
+func isInfoPointer(program: *const Program, type: TypeId)->bool
+{
+    let record = program.types.get(type)
+    if program.library.infoType == Native.Invalid or record.kind != .Pointer
+    {
+        return false
+    }
+
+    var offset = 0_u64
+    return record.element == program.library.infoType or findBase(program, record.element, program.library.infoType, ref offset)
+}
+
+// Returns whether a type can take one that is written as a value.
+func takesInfo(program: *const Program, type: TypeId)->bool
+{
+    return program.types.kindOf(type) == .Any or isInfoPointer(program, type)
+}
+
+// Returns whether a type can take one, once what describes types is known.
+func acceptsInfo(program: *Program, type: TypeId)->bool
+{
+    let record = deref program.types.get(type)
+    if record.kind == .Pointer and
+       record.flags & .Const and
+       program.types.kindOf(record.element) == .Struct
+    {
+        completeType(program, record.element)
+    }
+
+    return takesInfo(program, type)
+}
+
+// Returns the description of a type as a constant, a pointer to the record its kind has.
+func infoOf(program: *Program, type: TypeId)->Operand
+{
+    let goal   = describedType(ref program.types, type)
+    let record = runtimeType(program, shapeOf(ref program.types, goal).record)
+    return Operand.data(program.types.pointerTo(record, .Const), describe(program, goal))
+}
+
+// Returns the value of an operand that names a type, and any other operand as it is.
+func valueOfType(body: *Body, value: Operand)->Operand
+{
+    return value.kind == .Type and value.type != Native.Invalid ? infoOf(body.program, value.type) : value
+}
+
+// Checks an expression whose value is needed, where a type stands for its description.
+func evaluateItem(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
+{
+    let value = valueOfType(body, evaluate(body, node, expected))
+    return value.isValue() or value.isError() ? value : rejectNonValue(body, value, node)
+}
+
+// Checks an expression whose value is given away, where a type stands for its description.
+func evaluateGivenItem(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
+{
+    return isTransfer(body, node) ? evaluateGiven(body, node, expected) : evaluateItem(body, node, expected)
+}
+
+// Returns a member of the description of a type, as `#typeof(value).name` asks.
+func memberOfInfo(body: *Body, type: TypeId, name, node: NodeId)->Operand
+{
+    let program = body.program
+    let isKind  = program.names.get(body.nameOf(name)) == "kind"
+    if not isKind and isOpen(program, type) and body.isConstant
+    {
+        return body.reject(.SemaErrCyclicDependency, node, {"sym", program.typeName(type)})
+    }
+
+    // The attributes of a declaration are not in its description.
+    if program.names.get(body.nameOf(name)) == "attributes"
+    {
+        return body.unsupported(name, "the attributes of a type")
+    }
+
+    // The kind is known before the type is complete.
+    if isKind
+    {
+        discard loadReflection(program)
+        return Operand.constant(runtimeType(program, "TypeInfoKind"), cast(u64, shapeOf(ref program.types, describedType(ref program.types, type)).kind))
+    }
+
+    let info = infoOf(program, type)
+    let text = program.names.get(body.nameOf(name))
+    if text == "count" and program.types.kindOf(type) != .Array
+    {
+        let owner = Format.toString("typeinfo(%)", program.typeName(type).toString())
+        return body.reject(.SemaErrInvalidCountofType, node != 0 ? node : name, {"type", owner})
+    }
+
+    return memberOf(body, info, name, node)
+}
+
+// Compares two descriptions, which can be null.
+func compareInfos(body: *Body, left, right: Operand)->Operand
+{
+    const Place = cast(u64, #offsetof(Swag.TypeInfo.crc))
+    if left.kind == .Data and right.kind == .Data
+    {
+        return Operand.boolean(body.program.readData(left.bits + Place, 4) == body.program.readData(right.bits + Place, 4))
+    }
+
+    // The same address is enough, and says it all when one of them is null.
+    let builder  = ref body.builder
+    let types    = ref body.program.types
+    let first    = body.scalar(left)
+    let second   = body.scalar(right)
+    let result   = builder.compare(.Eq, .I64, first, second)
+    let after    = builder.addBlock()
+    let compared = builder.addBlock()
+    var next     = builder.addBlock()
+    builder.branch(result, after, next)
+    for i in 2
+    {
+        let item = i == 0 ? left : right
+        if item.kind != .Data and types.allowsNull(item.type)
+        {
+            let present = builder.addBlock()
+            builder.begin(next)
+            builder.branch(builder.compare(.Eq, .I64, i == 0 ? first : second, builder.constant(.I64, 0)), after, present)
+            next = present
+        }
+    }
+
+    builder.begin(next)
+    builder.jump(compared)
+    builder.begin(compared)
+    builder.copyTo(result, builder.compare(.Eq, .I32, builder.load(.I32, first, Place), builder.load(.I32, second, Place)))
+    builder.jump(after)
+    builder.begin(after)
+    return Operand.value(Native.Bool, result)
+}
+
+// ------------------------------------------------------------------------------------------------
+// Dynamic values
+
+// Makes an `any` from a value: it refers to the place of a variable, and to a copy of any other value.
+//
+// With `isArgument`, it is one of the arguments of a `...`: the function can write in what it receives,
+// which is a copy when the value fits in a register.
+func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgument = false)->Operand
+{
+    let program = body.program
+    var held    = settle(body, value, node)
+    if held.isError()
+    {
+        return held
+    }
+
+    let described = typeOfInfo(program, held)
+    if described != Native.Invalid
+    {
+        // The record of its kind is known.
+        held.type = infoOf(program, described).type
+    }
+
+    let isConst    = body.typeOf(target).flags & .Const != .Zero
+    let isCopied   = isArgument and (held.isKnown() and not body.isConstant or fitsRegister(body, held.type))
+    let isVariable = held.flags & (OperandFlags.Mutable | .Parameter) != .Zero and
+                     held.flags & .Temporary == .Zero and
+                     not isCopied
+    let info = describe(program, held.type, not isConst and not isArgument and not (isVariable and not held.isKnown()))
+    if held.isKnown() and not isCopied
+    {
+        let record = deref body.typeOf(held.type)
+        let place  = program.addData(Math.max(record.size, 1), Math.max(record.align, 1))
+        body.storeData(place, held)
+        return Operand.data(target, place, info)
+    }
+
+    var source = held
+    if held.kind != .Place or isCopied
+    {
+        if isVariable and held.local != 0
+        {
+            // The function is written again with this name in memory.
+            let name = body.locals[held.local - 1].name
+            if not body.boxed.contains(name)
+            {
+                body.boxed.add(name)
+            }
+        }
+
+        source = body.addStorage(held.type)
+        body.store(source, held)
+    }
+
+    var result = Operand.value(target, body.addressOf(source), body.builder.compute(.GlobalAddress, .I64, imm: info))
+    result.flags = program.types.allowsNull(target) ? .Checked : .Zero
+    return result
+}
+
+// Returns the type of what a dynamic value known at compile time holds.
+func boxedType(program: *const Program, value: Operand)->TypeId
+{
+    let known = program.infos.types.tryFind(value.count)
+    return known == null ? Native.Invalid : cast #wrap (u32, known.value)
+}
+
+// Returns whether a type is a pointer to a struct whose values tell the type of the whole they are in.
+func isDynamicPointer(program: *const Program, type: TypeId)->bool
+{
+    let record = program.types.get(type)
+    return record.kind == .Pointer and
+           program.types.kindOf(record.element) == .Struct and
+           program.types.structOf(record.element).isDynamic
+}
+
+// Makes an `any` of the whole that a pointer to one of its parts belongs to.
+func boxWhole(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let program = body.program
+    let record  = deref body.typeOf(value.type)
+    let place   = Operand.constant(Native.U64, program.types.structOf(record.element).identity)
+    discard loadReflection(program)
+    var result = callLibrary(body, "completeOf", [value, place], node)
+    result.type = program.types.withFlags(Native.Any, record.flags & .Const | .Maybe)
+    return result
+}
+
+// Evaluates `Swag.kindOf(value)`.
+func lowerKindOf(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let program = body.program
+    if value.isError()
+    {
+        return value
+    }
+
+    if body.kindOf(value.type) != .Any
+    {
+        return body.reject(.SemaErrExpectedTypeFam, node, {"type", program.typeName(value.type)}, {"a-requested-type-fam", "an any"})
+    }
+
+    let type = infoPointer(program)
+    if value.kind == .Data
+    {
+        return Operand.data(type, describe(program, boxedType(program, value)))
+    }
+
+    var result     = callLibrary(body, "infoOf", [value], node)
+    let isNullable = program.types.allowsNull(value.type) and value.flags & .Checked == .Zero
+    result.type = isNullable ? program.types.withFlags(type, .Maybe) : type
+    return result
+}
+
+// Evaluates `Swag.makeAny(address, type)`.
+func lowerMakeAny(body: *Body, value, type: Operand, node, typeNode: NodeId)->Operand
+{
+    let program = body.program
+    let info    = convert(body, type, infoPointer(program), typeNode)
+    if value.isError() or info.isError()
+    {
+        return Operand.error()
+    }
+
+    let record    = deref body.typeOf(value.type)
+    let isPointer = record.kind == .Pointer or record.kind == .BlockPointer
+    if not isPointer
+    {
+        return body.reject(.SemaErrExpectedTypeFam, node, {"type", program.typeName(value.type)}, {"a-requested-type-fam", "a pointer"})
+    }
+
+    let result = program.types.withFlags(Native.Any, record.flags & (TypeFlags.Const | .Maybe))
+    return value.kind == .Data and info.kind == .Data
+           ? Operand.data(result, value.bits, info.bits)
+           : Operand.value(result, body.scalar(value), body.scalar(info))
+}

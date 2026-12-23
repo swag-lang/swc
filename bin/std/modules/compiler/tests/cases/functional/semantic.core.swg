@@ -299,10 +299,9 @@
             let r = ~m
             let s: string = #typeof(r).name
             Swag.assert(s == "rune")
-            Swag.assert(cast(u32, r) == 0xFFFF_FF80) }"""
-    let expected =
-        """3:29 sema_err_unknown_symbol: type 'rune' has no member 'name'"""
-    expectMessages(source, expected)
+            Swag.assert(cast(u32, r) == 0xFFFF_FF80)
+            Swag.print(s) }"""
+    expectOutput(source, "rune")
 }
 
 #test
@@ -760,10 +759,9 @@
             let r = ~m
             let s: string = #typeof(r).name
             Swag.assert(s == "rune")
-            Swag.assert(cast(u32, r) == 0xFFFF_FF80) }"""
-    let expected =
-        """3:29 sema_err_unknown_symbol: type 'rune' has no member 'name'"""
-    expectMessages(source, expected)
+            Swag.assert(cast(u32, r) == 0xFFFF_FF80)
+            Swag.print(s) }"""
+    expectOutput(source, "rune")
 }
 
 #test

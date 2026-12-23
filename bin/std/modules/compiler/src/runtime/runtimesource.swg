@@ -232,7 +232,8 @@ namespace Stop
         case 3:  return "division by zero"
         case 4:  return "integer overflow"
         case 5:  return "value is null"
-        case 6:  return "cast does not keep the value"
+        case 6:  return "dynamic cast does not match the concrete type"
+        case 7:  return "argument is outside the accepted domain"
         default: return "runtime error"
         }
     }

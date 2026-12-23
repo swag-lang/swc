@@ -30,10 +30,11 @@ func moveZeros(module: *IrModule)
     }
 
     // Close the gaps.
+    var targets = readDistances(module)
     var data:   Array!{u8}
     var shifts: Array!{u64}     // What the bytes after each variable move back by
-    var next  = 0_u64
-    var shift = 0_u64
+    var next    = 0_u64
+    var shift   = 0_u64
     for ref it, i in module.variables
     {
         if isMoved[i]
@@ -68,6 +69,13 @@ func moveZeros(module: *IrModule)
         }
     }
 
+    for i in targets.count
+    {
+        let offset = module.distances[i]
+        module.distances[i] = placeOf(module, offset, shifts.toSlice(), places.toSlice())
+        targets[i] = placeOf(module, targets[i], shifts.toSlice(), places.toSlice())
+    }
+
     for ref function in module.functions
     {
         for ref inst in function.code where inst.op == .GlobalAddress
@@ -97,6 +105,38 @@ func moveZeros(module: *IrModule)
 
     module.variables = #move variables
     module.data      = #move data
+    writeDistances(module, targets.toSlice())
+}
+
+// Returns the offsets that the distances of the module data lead to.
+private func readDistances(module: *const IrModule)->Array!{u64}
+{
+    var result: Array!{u64}
+    for offset in module.distances
+    {
+        var distance = 0_u32
+        for i in 4
+        {
+            distance |= cast(u32, module.data[offset + i]) << cast(u32, i * 8)
+        }
+
+        result.add(offset + 4 + #wrap cast #wrap (u64, cast #bit (s32, distance)))
+    }
+
+    return result
+}
+
+// Writes the distances again, once their own places and what they lead to have moved.
+private func writeDistances(module: *IrModule, targets: [..] const u64)
+{
+    for offset, i in module.distances
+    {
+        let distance = targets[i] - #wrap (offset + 4)
+        for k in 4
+        {
+            module.data[offset + k] = cast(u8, distance >> cast(u32, k * 8) & 0xFF)
+        }
+    }
 }
 
 private func isZero(module: *const IrModule, variable: IrVariable)->bool

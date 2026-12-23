@@ -94,6 +94,7 @@ enum IrTrap: u8
     Overflow         // Integer arithmetic overflowed
     NullAddress      // A null address was used
     InvalidCast      // A cast lost information
+    Domain           // A mathematical function does not accept its argument
 }
 
 // Refers to a value of a function, a register that can be written several times.
@@ -221,5 +222,6 @@ struct IrModule
     public hosts:       Array!{IrHostFunction}     // Functions provided by the host
     public data:        Array!{u8}                 // Constants and global variables, 16-byte aligned
     public relocations: Array!{IrRelocation}       // Addresses to write in `data`
+    public distances:   Array!{u64}                // Offsets in `data` of the 4-byte distances from their own end to other data
     public variables:   Array!{IrVariable}         // The ones that can move in `data`, in the order of their offsets
 }

@@ -149,6 +149,14 @@ func foundOperand(body: *Body, found: Found, node: NodeId)->Operand
 // that there is nothing left to wait for.
 func applyUsings(program: *Program, isLast: bool)
 {
+    // Reading the runtime for one of them comes back here, and the list is already being emptied.
+    if program.isApplying
+    {
+        return
+    }
+
+    program.isApplying = true
+    defer program.isApplying = false
     var i = 0_u64
     while i < program.waitingUsings.count
     {

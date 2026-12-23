@@ -88,6 +88,8 @@ struct Body
     jumps:          Array!{JumpScope}       // Statements that can be left
     defers:         Array!{Deferred}        // Statements to run when their block is left
     addressed:      Array!{NameId}          // Names whose address is taken
+    onAbsent:       u32                     // Block to go to when the value before `?.` is null
+    boxed:          Array!{NameId}          // Names in registers that an `any` refers to, which need an address
     subjects:       Array!{Operand}         // Values that a leading dot refers to, the innermost one last
     paths:          Array!{AccessPath}      // Places about which something was proven
     checked:        Array!{u32}             // Paths that are proven not to be null here
@@ -143,7 +145,7 @@ impl Body
             item = tree.slot(item, 0)
         }
 
-        return tree.kindOf(item) == .TypedVariadicType
+        return tree.kindOf(item) == .TypedVariadicType or tree.kindOf(item) == .VariadicType
     }
 
     // Returns the kind of the token of a node.
@@ -337,8 +339,9 @@ impl Body
             return {first: zero, second: zero}
 
         case .Data:
-            let first = .builder.compute(.GlobalAddress, .I64, imm: value.bits)
-            return {first: first, second: .builder.constant(.I64, value.count)}
+            let first     = .builder.compute(.GlobalAddress, .I64, imm: value.bits)
+            let isDynamic = .program.types.storageKind(value.type) == .Any
+            return {first: first, second: .builder.compute(isDynamic ? .GlobalAddress : .Const, .I64, imm: value.count)}
 
         case .Value:
             return {first: value.first, second: value.second}
@@ -475,6 +478,12 @@ impl Body
         if .isPair(value.type)
         {
             .program.relocate(offset, value.bits)
+            if .kindOf(value.type) == .Any
+            {
+                .program.relocate(offset + 8, value.count)
+                return
+            }
+
             .program.writeData(offset + 8, 8, value.count)
             return
         }
@@ -493,7 +502,9 @@ impl Body
         let relocation = .program.relocationAt(offset)
         if .isPair(type)
         {
-            let count = .program.readData(offset + 8, 8)
+            // The second word of an `any` is the address of a description.
+            let info  = .program.relocationAt(offset + 8)
+            let count = info != null ? info.target : .program.readData(offset + 8, 8)
             if relocation == null
             {
                 return count == 0 and .typeOf(type).flags & .Maybe

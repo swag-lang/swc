@@ -18,12 +18,17 @@ private struct SuiteResult
     detail:  String     // Where and why, after the path
     cause:   String     // The reason without its place, to count the equal ones
     tests:   u32        // Number of `#test` functions that ran
+    missing: String     // The unknown name that rejected it
 }
 
-// Compiles and runs each source alone, and writes one line for each, then the most frequent causes.
+// Compiles and runs each source, and writes one line for each, then the most frequent causes.
 //
 // It measures how much of the language the compiler covers. A source is refused at the first construct
 // that is not supported, whatever its other errors.
+//
+// A source is alone in its program, with two exceptions. When it starts with `#global namespace`, the
+// sources of its directory that name the same namespace are compiled with it. When it uses a name that it
+// does not know and that another source declares, that source is added too.
 func runSuite(options: *const Options, paths: [..] const String, writer: *RecordWriter)->s32
 {
     var watch: Time.Stopwatch
@@ -34,7 +39,7 @@ func runSuite(options: *const Options, paths: [..] const String, writer: *Record
     var starting: Swag.Mutex
     forEachIndex(paths.count, options.workers, func|options, paths, ref results, ref starting|(index: u64)
     {
-        results[index] = measureSource(options, paths[index], index, ref starting)
+        results[index] = measureSource(options, paths, index, ref starting)
     })
 
     var counts: [4] u32
@@ -108,9 +113,136 @@ private func writeCauses(writer: *RecordWriter, results: [..] const SuiteResult)
     writer.write(text)
 }
 
-private func measureSource(options: *const Options, path: string, index: u64, starting: *Swag.Mutex)->SuiteResult
+// Returns the first line of a source when it names the namespace of the whole source.
+private func namespaceLine(file: *SourceFile)->string
 {
-    var file = catch SourceFile.fromFile(path)
+    const Start = "#global namespace "
+    let text  = file.text()
+    let count = Math.min(Utf8.indexOf(cast([..] const u8, text), '\n'), text.count)
+    let line  = text[0 until count]
+    return line.count > Start.count and line[0 until Start.count] == Start ? line : ""
+}
+
+// Adds the paths of the other sources that share the namespace of `file`.
+private func findCompanions(paths: [..] const String, index: u64, file: *SourceFile, result: *Array!{u64})
+{
+    let line = namespaceLine(file)
+    if line.count == 0
+    {
+        return
+    }
+
+    let directory = Path.directoryName(paths[index].toString())
+    for ref path, i in paths where i != index and Path.directoryName(path.toString()) == directory
+    {
+        var other = catch SourceFile.fromFile(path.toString())
+        {
+            continue
+        }
+
+        if namespaceLine(ref other) == line and not result.contains(i)
+        {
+            result.add(i)
+        }
+    }
+}
+
+// Returns whether a line starts the declaration of `name` outside of any other one.
+private func declares(text: [..] const u8, name: string)->bool
+{
+    var start = 0_u64
+    while start < text.count
+    {
+        let end  = start + Math.min(Utf8.indexOf(text[start until text.count], '\n'), text.count - start)
+        let line = cast(string, text[start until end])
+        for word in ["namespace ", "struct ", "enum ", "func ", "const ", "alias ", "interface ", "attr ", "union ", "var "]
+        {
+            let at = Utf8.indexOf(cast([..] const u8, line), word)
+            if at >= line.count
+            {
+                continue
+            }
+
+            let from   = at + word.count
+            let before = line[0 until at]
+            let isTop  = before == "" or before == "public " or before == "internal " or before == "#global "
+            if isTop and line.count >= from + name.count and line[from until from + name.count] == name
+            {
+                let last = from + name.count
+                return last == line.count or not Latin1.isWord(line[last])
+            }
+        }
+
+        start = end + 1
+    }
+
+    return false
+}
+
+// Finds the source that declares a name, in the directory of the one that uses it if possible.
+private func findDeclaring(paths: [..] const String, index: u64, name: string, known: [..] const u64)->u64
+{
+    let directory = Path.directoryName(paths[index].toString())
+    var result    = paths.count
+    for ref path, i in paths
+    {
+        let isNear = Path.directoryName(path.toString()) == directory
+        if i == index or Slice.contains(known, i) or (result != paths.count and not isNear)
+        {
+            continue
+        }
+
+        var other = catch SourceFile.fromFile(path.toString())
+        {
+            continue
+        }
+
+        if declares(cast([..] const u8, other.text()), name)
+        {
+            result = i
+            if isNear
+            {
+                break
+            }
+        }
+    }
+
+    return result
+}
+
+private func readFile(path: String, file: *SourceFile)->bool
+{
+    deref file = catch SourceFile.fromFile(path.toString())
+    {
+        return false
+    }
+
+    return true
+}
+
+private func measureSource(options: *const Options, paths: [..] const String, index: u64, starting: *Swag.Mutex)->SuiteResult
+{
+    const MaxCompanions = 8
+    var others: Array!{u64}
+    var result = measureWith(options, paths, index, others.toSlice(), starting)
+    while result.outcome == .Rejected and not result.missing.isEmpty() and others.count < MaxCompanions
+    {
+        let other = findDeclaring(paths, index, result.missing.toString(), others.toSlice())
+        if other == paths.count
+        {
+            break
+        }
+
+        others.add(other)
+        result = measureWith(options, paths, index, others.toSlice(), starting)
+    }
+
+    return result
+}
+
+private func measureWith(options: *const Options, paths: [..] const String, index: u64, known: [..] const u64, starting: *Swag.Mutex)->SuiteResult
+{
+    var file = catch SourceFile.fromFile(paths[index])
     {
         return {.Wrong, ": the file cannot be read", "the file cannot be read", 0}
     }
@@ -123,16 +255,51 @@ private func measureSource(options: *const Options, path: string, index: u64, st
     let isLowered = not unit.diagnostics.hasErrors() and options.stage >= Stage.Sema
     var printed: Printed
     var lowered: LoweredProgram
-    let sources   = [LoweringSource{ref file, ref unit}]
+    var others:  Array!{u64}
+    var files:   Array!{SourceFile}
+    var units:   Array!{SyntaxUnit}
+    var sources: Array!{LoweringSource}
+    sources.add(LoweringSource{ref file, ref unit})
     if isLowered
     {
-        lowered = lowerSources(sources, {safety: safetyOf(options.configuration, true), context: cast(u64, ref printed)})
+        others.add(known)
+        findCompanions(paths, index, ref file, ref others)
+        files.resize(others.count)
+        units.resize(others.count)
+        for i in others.count
+        {
+            if not readFile(paths[others[i]], ref files[i])
+            {
+                return {.Wrong, ": a file that it needs cannot be read", "a file cannot be read", 0}
+            }
+
+            parseUnit(ref units[i], ref files[i], {command: command}, false)
+
+            // One that cannot be read, which other tests want, declares nothing.
+            if units[i].diagnostics.hasErrors()
+            {
+                units[i] = {}
+                continue
+            }
+
+            sources.add(LoweringSource{ref files[i], ref units[i]})
+        }
+
+        lowered = lowerSources(sources.toSlice(), {safety: safetyOf(options.configuration, true), context: cast(u64, ref printed)})
     }
 
     // What is not supported hides or causes the other errors, so it is looked for first.
     for ref item in unit.diagnostics.items where item.id == .SemaErrNotSupported
     {
         return describe(.Refused, ref file, item)
+    }
+
+    for ref other, i in units
+    {
+        for ref item in other.diagnostics.items where item.id == .SemaErrNotSupported
+        {
+            return describe(.Refused, ref files[i], item)
+        }
     }
 
     let list  = ref unit.diagnostics
@@ -152,8 +319,9 @@ private func measureSource(options: *const Options, path: string, index: u64, st
     // The semantic layer leaves out a source whose `#global if` needs the program to be known.
     for ref item in expected.items where not item.isMet and not unit.tokens.skipped
     {
+        // The passes that follow the values of a program are not written yet.
         let cause = Format.toString("expected '%' did not come", item.text)
-        if isMissingId(item.text)
+        if isMissingId(item.text) or Utf8.contains(cast([..] const u8, item.text), "sanity_")
         {
             return {.Refused, placed(ref file, item.start, item.length, cause), "a message that this compiler does not have", 0}
         }
@@ -161,12 +329,39 @@ private func measureSource(options: *const Options, path: string, index: u64, st
         return {.Wrong, placed(ref file, item.start, item.length, cause), cause, 0}
     }
 
-    if unit.diagnostics.hasErrors() or options.stage != .All
+    if unit.diagnostics.hasErrors() or options.stage != .All or isOnlyChecked(paths[index].toString())
     {
         return {}
     }
 
-    return runSource(options, sources, ref lowered, index, starting)
+    // The errors of the other sources are measured with them.
+    for ref other, i in units where other.diagnostics.hasErrors()
+    {
+        for ref item in other.diagnostics.items where item.severity == .Error
+        {
+            return describe(.Rejected, ref files[i], item)
+        }
+    }
+
+    return runSource(options, sources.toSlice(), ref lowered, index, starting)
+}
+
+// Returns whether a source is in a directory whose programs are checked, and never run.
+private func isOnlyChecked(path: string)->bool
+{
+    var rest = Path.directoryName(path)
+    while rest != null and rest.count != 0
+    {
+        let name = Path.fileName(rest)
+        if name != null and (name == "sema" or name == "errors")
+        {
+            return true
+        }
+
+        rest = Path.directoryName(rest)
+    }
+
+    return false
 }
 
 // Returns whether a text is written as the name of a message, and no message has it.
@@ -299,7 +494,15 @@ private func describe(outcome: SuiteOutcome, file: *SourceFile, item: *const Dia
 {
     let message = item.part(0).text
     let cause   = outcome == .Refused ? String.from(message) : Format.toString("%: %", item.id.name(), message)
-    return {outcome, placed(file, item.start, item.length, cause), outcome == .Refused ? cause : String.from(item.id.name()), 0}
+    const Start = "unknown name '"
+    var missing: String
+    if message.count > Start.count and message[0 until Start.count] == Start
+    {
+        let rest = message[Start.count until message.count]
+        missing = rest[0 until Math.min(Utf8.indexOf(cast([..] const u8, rest), '\''), rest.count)]
+    }
+
+    return {outcome, placed(file, item.start, item.length, cause), outcome == .Refused ? cause : String.from(item.id.name()), 0, missing}
 }
 
 private func placed(file: *SourceFile, start, length: u32, message: string)->String

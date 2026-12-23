@@ -138,7 +138,7 @@ func lowerFor(body: *Body, node: NodeId)
     }
 
     let kind = body.kindOf(value.type)
-    if kind == .Array or kind == .Slice or kind == .String
+    if kind == .Array or kind == .Slice or kind == .String or kind == .Variadic
     {
         // A value that is null has no element.
         lowerElements(body, node, names, value)

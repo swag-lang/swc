@@ -72,8 +72,8 @@ struct JitProgram
 }
 
 // Every trap, by number.
-private const TrapCodes: [7] IrTrap = [
-    .Unreachable, .Assert, .Bounds, .DivideByZero, .Overflow, .NullAddress, .InvalidCast]
+private const TrapCodes: [8] IrTrap = [
+    .Unreachable, .Assert, .Bounds, .DivideByZero, .Overflow, .NullAddress, .InvalidCast, .Domain]
 
 // Marks a stop asked by the host, above the numbers of the trap sites.
 private const HostStop = 0x8000_0000_u32

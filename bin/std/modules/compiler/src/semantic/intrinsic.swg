@@ -25,7 +25,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
         var printed: Array!{Operand}
         for child in list
         {
-            printed.add(body.detach(settle(body, evaluateValue(body, child), child)))
+            printed.add(body.detach(settle(body, evaluateItem(body, child), child)))
         }
 
         for child, i in list
@@ -40,12 +40,19 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     var isWrong = false
     for child in list
     {
+        if kind == .TypeCmp and values.count == 2
+        {
+            // Its type gives a meaning to the third one.
+            break
+        }
+
         if tree.kindOf(child) == .NamedArgument
         {
             return body.unsupported(child, "a named argument here")
         }
 
-        values.add(body.detach(evaluateValue(body, child, expected)))
+        let takesType = kind == .MakeAny and values.count == 1 or kind == .TypeCmp
+        values.add(body.detach(takesType ? evaluateItem(body, child) : evaluateValue(body, child, expected)))
         isWrong = isWrong or values.back().isError()
     }
 
@@ -67,9 +74,29 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .MakeSlice, .MakeString:   return lowerView(body, kind, node, list, ref values)
     case .MemCpy, .MemSet, .MemCmp: return lowerMemory(body, kind, node, list, ref values)
     case .Rol, .Ror, .CountOnes, .TrailingZeros, .LeadingZeros, .ByteSwap: return lowerBits(body, kind, node, list, ref values)
+    case .KindOf:                   return lowerKindOf(body, values[0], list[0])
+    case .MakeAny:                  return lowerMakeAny(body, values[0], values[1], list[0], list[1])
+    case .TypeCmp:                  return lowerTypeCmp(body, node, list, ref values)
     case .MulWide:                  return lowerMulWide(body, node, list, ref values)
     default:                        return body.unsupported(node, "this intrinsic")
     }
+}
+
+// Evaluates `Swag.typeCmp(left, right, how)`.
+private func lowerTypeCmp(body: *Body, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+{
+    let program = body.program
+    let type    = program.types.withFlags(infoPointer(program), .Maybe)
+    let left    = convert(body, values[0], type, list[0])
+    let right   = convert(body, values[1], type, list[1])
+    let how     = evaluateValue(body, list[2], runtimeType(program, "TypeCmpFlags"))
+    let flags   = convert(body, how, runtimeType(program, "TypeCmpFlags"), list[2])
+    if left.isError() or right.isError() or flags.isError()
+    {
+        return Operand.error()
+    }
+
+    return callLibrary(body, "compareTypes", [left, right, flags], node)
 }
 
 // Multiplies two 64-bit integers and adds up to two others, and gives the 128 bits of the result.
@@ -180,9 +207,25 @@ private func lowerPrint(body: *Body, node: NodeId, value: Operand)
     }
 
     body.locate(node)
-    if body.program.types.kindOf(value.type) == .Enum
+    let family = body.kindOf(value.type)
+    if family == .Any or isInfoPointer(body.program, value.type)
     {
-        discard body.unsupported(node, "printing the name of an enum value")
+        discard loadReflection(body.program)
+        let type = body.program.types.withFlags(Native.Any, .Const)
+        discard callLibrary(body, "printAny", [convert(body, value, type, node, {role: .Explicit})], node)
+        return
+    }
+
+    if family == .Variadic and body.typeOf(value.type).flags & .Open
+    {
+        discard loadReflection(body.program)
+        discard callLibrary(body, "printAll", [value], node)
+        return
+    }
+
+    if family == .Enum or TypeTable.isAggregate(family) or family == .Slice
+    {
+        lowerPrint(body, node, body.program.stringOperand("?"))
         return
     }
 
@@ -329,11 +372,52 @@ func rejectArgument(body: *Body, value: Operand, node: NodeId)->Operand
 }
 
 // Computes a mathematical function of constants, as the code does at run time.
-func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f64
+// Returns whether a mathematical function has no value for a known argument.
+private func isOutside(kind: IntrinsicKind, values: [..] const Operand)->bool
 {
     let x = values[0].toFloat()
-    let y = values.count > 1 ? values[1].toFloat() : 0.0_f64
-    let z = values.count > 2 ? values[2].toFloat() : 0.0_f64
+    switch kind
+    {
+    case .Sqrt:
+        return x < 0
+
+    case .Log, .Log2, .Log10:
+        return x <= 0
+
+    case .ASin, .ACos:
+        return x < -1 or x > 1
+
+    case .Pow:
+
+        // Only a whole power gives a value to a negative number, and nothing does to what is not a number.
+        let y       = values[1].toFloat()
+        let isWhole = Swag.floor(y) == y
+        return x != x and y != 0 or y != y and x != 1 or x < 0 and x >= -Swag.F64.Max and not isWhole
+
+    default:
+        return false
+    }
+}
+
+// Computes a mathematical function whose arguments are known. One without value gives a `NaN` or an
+// infinity, which the function of this compiler would refuse to compute.
+func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f64
+{
+    let x         = values[0].toFloat()
+    let y         = values.count > 1 ? values[1].toFloat() : 0.0_f64
+    let z         = values.count > 2 ? values[2].toFloat() : 0.0_f64
+    let isUnknown = x != x and
+                    (kind == .Sqrt or
+                     kind == .ASin or
+                     kind == .ACos or
+                     kind == .Log or
+                     kind == .Log2 or
+                     kind == .Log10)
+    if isUnknown
+    {
+        return x
+    }
+
     var result: f64
     switch kind
     {
@@ -412,6 +496,31 @@ func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f
     return isShort ? cast(f64, cast(f32, result)) : result
 }
 
+// Stops the program when the argument of a mathematical function gives no value, which a `NaN` does too.
+private func checkDomain(body: *Body, kind: IntrinsicKind, value: Operand, node: NodeId)
+{
+    let isArc = kind == .ASin or kind == .ACos
+    let isLog = kind == .Log or kind == .Log2 or kind == .Log10
+    if not (body.checks & .Math) or not isArc and not isLog and kind != .Sqrt
+    {
+        return
+    }
+
+    let builder = ref body.builder
+    let machine = body.irType(value.type)
+    let number  = body.scalar(value)
+    let first   = body.scalar(Operand.float(value.type, isArc ? -1 : 0))
+    var isIn    = builder.compare(.LeF, machine, first, number)
+    if isArc
+    {
+        let last = body.scalar(Operand.float(value.type, 1))
+        isIn = builder.compute(.And, .I8, isIn, builder.compare(.LeF, machine, number, last))
+    }
+
+    body.locate(node)
+    builder.trapWhen(builder.compare(.Eq, .I8, isIn, builder.constant(.I8, 0)), .Domain)
+}
+
 private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
 {
     let program = body.program
@@ -449,6 +558,12 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
 
     if isKnown
     {
+        if isOutside(kind, values.toSlice())
+        {
+            let name = Format.toString("Swag.%", program.tokenText(body.unit, body.tree().node(node).token))
+            return body.reject(.SafetyErrInvalidArgument, list[0], {"sym", name})
+        }
+
         return Operand.float(type, foldMath(kind, values.toSlice(), machine == .F32))
     }
 
@@ -460,7 +575,18 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
        kind != .MulAdd and
        kind != .FusedMulAdd
     {
-        return callMath(body, program.tokenText(body.unit, body.tree().node(node).token), type, values.toSlice(), node)
+        checkDomain(body, kind, values[0], node)
+        let result = callMath(body, program.tokenText(body.unit, body.tree().node(node).token), type, values.toSlice(), node)
+        if kind == .Pow and not result.isError() and body.checks & .Math
+        {
+            let number = body.scalar(result)
+            let isKept = builder.compare(.EqF, machine, number, number)
+            body.locate(node)
+            builder.trapWhen(builder.compare(.Eq, .I8, isKept, builder.constant(.I8, 0)), .Domain)
+            return Operand.value(type, number)
+        }
+
+        return result
     }
 
     for ref value in values
@@ -470,6 +596,7 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
 
     if kind == .Sqrt
     {
+        checkDomain(body, kind, Operand.value(type, registers[0]), node)
         return Operand.value(type, builder.compute(.SqrtF, machine, registers[0]))
     }
 

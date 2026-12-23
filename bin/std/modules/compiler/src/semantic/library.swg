@@ -8,15 +8,40 @@ private const MathSources: [3] [..] const u8 = [
     #include("../../../../../runtime/math.swg"), #include("../../../../../runtime/math.single.swg"),
     #include("../../../../../runtime/math.tables.swg")]
 
+private const ReflectionSource: [..] const u8 = #include("../../../../../runtime/reflection.swg")
+
 // Number of sources a program can receive after its own.
-const LibrarySources = 3_u32
+const LibrarySources = 5_u32
 
 // Holds the sources of the runtime a program uses. They are only read when something needs them.
 struct Library
 {
     mathScope: SymbolId           // Scope of the mathematical functions, once they are read
-    files:     [3] SourceFile     // Texts
-    syntaxes:  [3] SyntaxUnit     // Tokens and trees
+    infoUnit:  u32                // Source of the records that describe types, or zero before it is read
+    infoType:  TypeId             // Struct `Swag.TypeInfo`, or `Invalid` before it is known
+    count:     u32                // Number of sources read
+    files:     [5] SourceFile     // Texts
+    syntaxes:  [5] SyntaxUnit     // Tokens and trees
+}
+
+// Adds a source of the compiler to the program, and returns its number.
+private func addLibrary(program: *Program, name, text: string, space: SymbolId)->u32
+{
+    let library = ref program.library
+    let i       = library.count
+    library.count    += 1
+    library.files[i] = SourceFile.fromText(name, text)
+    library.syntaxes[i].parse(ref library.files[i], {allowReserved: true})
+
+    // The place of the array was reserved: what reads a source keeps its address.
+    Swag.assert(program.units.count < program.units.capacity)
+    let last = program.units.back()
+    let base = Math.max(last.base, program.units[0].base)
+    let from = base == last.base ? last.source.count() : program.units[0].source.count()
+    let unit = cast(u32, program.units.count)
+    program.units.add({ref library.files[i], ref library.syntaxes[i], base + cast(u32, from) + 1, false, true})
+    collectUnit(program, unit, space)
+    return unit
 }
 
 // Returns the scope that holds the mathematical functions, which no name of the program reaches.
@@ -30,21 +55,74 @@ private func mathScope(program: *Program)->SymbolId
 
     let space = program.declare({kind: .Namespace, state: .Done, name: program.names.intern("Swag.math"), parent: RootSymbol, token: NoToken})
     library.mathScope = space
-    for i in MathSources.count
+    for text in MathSources
     {
-        library.files[i] = SourceFile.fromText("math", cast(string, MathSources[i]))
-        library.syntaxes[i].parse(ref library.files[i], {allowReserved: true})
-
-        // The place of the array was reserved: what reads a source keeps its address.
-        Swag.assert(program.units.count < program.units.capacity)
-        let last = program.units.back()
-        let base = Math.max(last.base, program.units[0].base)
-        let from = base == last.base ? last.source.count() : program.units[0].source.count()
-        program.units.add({ref library.files[i], ref library.syntaxes[i], base + cast(u32, from) + 1, false, true})
-        collectUnit(program, cast(u32, program.units.count - 1), space)
+        discard addLibrary(program, "math", cast(string, text), space)
     }
 
     return space
+}
+
+// Reads the declarations that describe types, unless they are already known. Returns whether it did.
+//
+// They add names, whose texts must be read again after this.
+func loadReflection(program: *Program)->bool
+{
+    let library = ref program.library
+    if library.infoUnit != 0
+    {
+        return false
+    }
+
+    let outer = enterDeclaration(program, RootSymbol)
+    defer leaveDeclaration(program, outer)
+    let first = program.postponed.count
+    library.infoUnit = addLibrary(program, "reflection", cast(string, ReflectionSource), RootSymbol)
+    discard addLibrary(program, "types", InfoText, RootSymbol)
+    if program.isFlushing
+    {
+        // The statement that is being applied can need the methods of these types.
+        collectBlocks(program, first)
+    }
+
+    flushPostponed(program)
+    let type = libraryType(program, "TypeInfo")
+    library.infoType       = type
+    program.types.infoType = type
+    completeInfos(program)
+    return true
+}
+
+// Reads them when a name that was not found in the `Swag` namespace can be one of theirs.
+func loadMissing(program: *Program, place: SymbolId)->bool
+{
+    let symbol = ref program.symbols[place]
+    return symbol.parent == RootSymbol and
+           program.library.infoUnit == 0 and
+           program.names.get(symbol.name) == "Swag" and
+           loadReflection(program)
+}
+
+// Returns a type of the runtime that describes others.
+// Returns the namespace of the runtime, or zero.
+func runtimeScope(program: *Program)->SymbolId
+{
+    return findVisible(program, 0, RootSymbol, program.names.intern("Swag"))
+}
+
+// Returns whether a type is one of those that describe others.
+func isInfoStruct(program: *const Program, type: TypeId)->bool
+{
+    let symbol = program.types.structOf(type).symbol
+    return symbol != 0 and
+           program.library.infoUnit != 0 and
+           program.symbols[symbol].unit == program.library.infoUnit
+}
+
+func runtimeType(program: *Program, name: string)->TypeId
+{
+    discard loadReflection(program)
+    return libraryType(program, name)
 }
 
 // Calls a mathematical function of the runtime with numbers of type `type`.

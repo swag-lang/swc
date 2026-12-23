@@ -156,7 +156,7 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
             return body.reject(.SemaErrDerefOperandType, node, {"type", name})
         }
 
-        if record.flags & .Maybe and not (value.flags & .Checked)
+        if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
         {
             return body.reject(.SemaErrNullableDeref, operand, {"type", name})
         }
@@ -949,7 +949,32 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
     let isSame     = operator == .SymEqualEqual
     if left.kind == .Type and right.kind == .Type and isEquality
     {
-        return Operand.boolean((left.type == right.type) == isSame)
+        // The description of a type does not depend on whether its values can be null.
+        let isInfo = left.first != 0 or right.first != 0
+        let first  = program.types.unnamed(isInfo ? program.types.withoutFlags(left.type, .Maybe) : left.type)
+        let second = program.types.unnamed(isInfo ? program.types.withoutFlags(right.type, .Maybe) : right.type)
+        return Operand.boolean((first == second) == isSame)
+    }
+
+    let isInfo = isInfoPointer(program, left.type) or isInfoPointer(program, right.type)
+    if isEquality and
+       isInfo and
+       (left.kind == .Type or left.isValue()) and
+       (right.kind == .Type or right.isValue())
+    {
+        let a = valueOfType(body, left)
+        let b = valueOfType(body, right)
+        if isInfoPointer(program, a.type) and isInfoPointer(program, b.type)
+        {
+            body.locate(node)
+            let result = compareInfos(body, a, b)
+            return isSame ? result : invert(body, result)
+        }
+    }
+
+    if left.kind == .Type and right.isValue() or left.isValue() and right.kind == .Type
+    {
+        return rejectOperands(body, left, right, node, leftNode, rightNode, .SemaErrCompareOperandType)
     }
 
     if left.isValue() and
@@ -1050,6 +1075,18 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
         let compare = isEquality ? isSame ? IrOp.Eq : IrOp.Ne : operator == .SymLess or
                                                                 operator == .SymGreater ? IrOp.LtU : IrOp.LeU
         return Operand.value(Native.Bool, body.builder.compare(compare, .I64, swaps ? second : first, swaps ? first : second))
+    }
+
+    if leftKind == .Any and rightKind == .Any
+    {
+        // They are the same when they refer to the same value.
+        body.locate(node)
+        let first  = body.pair(left)
+        let second = body.pair(right)
+        let place  = body.builder.compare(.Eq, .I64, first.first, second.first)
+        let kind   = body.builder.compare(.Eq, .I64, first.second, second.second)
+        let result = Operand.value(Native.Bool, body.builder.compute(.And, .I8, place, kind))
+        return isSame ? result : invert(body, result)
     }
 
     let isAlike = left.type == right.type or canCompareContent(body, left.type, right.type)

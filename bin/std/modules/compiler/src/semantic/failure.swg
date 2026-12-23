@@ -239,7 +239,7 @@ func lowerFail(body: *Body, node: NodeId)
             return
         }
 
-        let word = body.builder.constant(.I64, typeWord(program, value.type))
+        let word = body.builder.compute(.GlobalAddress, .I64, imm: describe(program, value.type))
         if value.isKnown() or textsOf(program, value.type, 0) == 0
         {
             body.store(Operand.place(value.type, state, ErrorContent), value)
@@ -336,9 +336,9 @@ func lowerTexts(program: *Program, index: u32)
     builder.start("Swag.textsOf", .I64)
     let kind = builder.newValue(.I64)
     builder.target.paramCount = 1
-    for i in program.types.records.count
+    for key in program.infos.order where key < ReadOnlyKey
     {
-        let type  = cast(u32, i)
+        let type  = cast(u32, key)
         let texts = program.types.sizeOf(type) <= ErrorCapacity ? textsOf(program, type, 0) : 0_u64
         if texts == 0
         {
@@ -347,7 +347,7 @@ func lowerTexts(program: *Program, index: u32)
 
         let found = builder.addBlock()
         let next  = builder.addBlock()
-        builder.branch(builder.compare(.Eq, .I64, kind, builder.constant(.I64, typeWord(program, type))), found, next)
+        builder.branch(builder.compare(.Eq, .I64, kind, builder.compute(.GlobalAddress, .I64, imm: describe(program, type))), found, next)
         builder.begin(found)
         builder.leave(builder.constant(.I64, texts))
         builder.begin(next)
@@ -363,7 +363,7 @@ func lowerTexts(program: *Program, index: u32)
 private func errorType(program: *Program)->TypeId => libraryType(program, "Error")
 
 // Returns a type the compiler declares in the `Swag` namespace.
-private func libraryType(program: *Program, name: string)->TypeId
+func libraryType(program: *Program, name: string)->TypeId
 {
     let space = program.find(RootSymbol, program.names.intern("Swag"))
     let id    = program.find(space, program.names.intern(name))
@@ -413,6 +413,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     let assumed  = body.isAssuming
     body.acceptsFailure = true
     body.isAssuming     = guard.word == .KwdAssume
+
     // A failure leaves nothing in the place of the result, which the fallback can then fill.
     let isFallback = guard.handler != 0 and tree.kindOf(guard.handler) != .EmbeddedBlock
     let started    = body.defers.count
@@ -744,30 +745,39 @@ private func bindError(body: *Body, token: TokenId, state: IrValue)
 // ------------------------------------------------------------------------------------------------
 // Values whose type is known at run time
 
-// Returns the second word of an `any`: the number of its type, and above it the size of its value.
-func typeWord(program: *const Program, type: TypeId)->u64
-{
-    return program.types.sizeOf(type) << 32 | type
-}
-
-// Finds where a dynamic value holds a value of type `type`: the address is null when it has none.
-private func viewOf(body: *Body, value: Operand, type: TypeId)->IrValue
+// Finds where a dynamic value holds a value of type `type`: the address is null when it has none, or when
+// `isWritable` asks for one that can be written and this one cannot.
+private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = false)->IrValue
 {
     let program = body.program
+    let key     = type * 2 + (isWritable ? 1_u32 : 0_u32)
     var index: u32
-    let known   = program.views.tryFind(type)
+    let known   = program.views.tryFind(key)
     if known != null
     {
         index = known.value
     }
     else
     {
-        index = addFunction(program, {kind: .View, signatureState: .Done, container: RootSymbol, receiver: type})
-        program.views.add(type, index)
+        index = addFunction(program, {
+            kind: .View,
+            signatureState: .Done,
+            isWritable: isWritable,
+            container: RootSymbol,
+            receiver: type})
+        program.views.add(key, index)
     }
 
     let parts = body.pair(value)
     return body.builder.call(.Call, .I64, program.function(index).target, [parts.first, parts.second])
+}
+
+// Finds where a value of type `type` holds one of type `goal`.
+private func findInside(program: *Program, type, goal: TypeId, offset: *u64)->bool
+{
+    completeType(program, type)
+    let types = ref program.types
+    return types.withoutFlags(type, .Maybe) == types.withoutFlags(goal, .Maybe) or findBase(program, type, goal, offset)
 }
 
 // Writes the function that finds a value of a type in a dynamic one, once every type is known.
@@ -775,6 +785,7 @@ func lowerView(program: *Program, index: u32)
 {
     let info    = deref program.function(index)
     let goal    = info.receiver
+    let types   = ref program.types
     var body    = Body.forConstants(program, info.unit, info.container)
     let name    = Format.toString("%.is", program.typeName(goal).toString())
     let builder = ref body.builder
@@ -782,34 +793,44 @@ func lowerView(program: *Program, index: u32)
     let address = builder.newValue(.I64)
     let kind    = builder.newValue(.I64)
     builder.target.paramCount = 2
-    for i in program.types.records.count
+    for i in program.infos.order.count
     {
+        let key        = program.infos.order[i]
+        let type       = cast #wrap (u32, key)
+        let record     = deref types.get(type)
+        let isReadOnly = key >= ReadOnlyKey
+        var offset     = 0_u64
+
         // Pointers stand for what they point at.
-        let type   = cast(u32, i)
-        let record = deref program.types.get(type)
-        let isLink = type != goal and record.kind == .Pointer and record.strict == 0
-        let source = isLink ? record.element : type
-        var offset = 0_u64
-        if source == Native.Invalid or source != goal and not findBase(program, source, goal, ref offset)
+        let isDirect = findInside(program, type, goal, ref offset)
+        let isLink   = not isDirect and
+                       record.kind == .Pointer and
+                       record.strict == 0 and
+                       record.element != Native.Invalid and
+                       findInside(program, record.element, goal, ref offset)
+        if not isDirect and not isLink or info.isWritable and (isDirect and isReadOnly or isLink and record.flags & .Const)
         {
             continue
         }
 
         let found = builder.addBlock()
         let next  = builder.addBlock()
-        builder.branch(builder.compare(.Eq, .I64, kind, builder.constant(.I64, typeWord(program, type))), found, next)
+        let given = unwrap program.infos.offsets.tryFind(key)
+        builder.branch(builder.compare(.Eq, .I64, kind, builder.compute(.GlobalAddress, .I64, imm: given.value)), found, next)
         builder.begin(found)
         var result = address
-        if isLink
+        if isLink or record.flags & .Maybe and not types.allowsNull(goal)
         {
-            result = builder.load(.I64, address)
-            let isNull  = builder.compare(.Eq, .I64, result, builder.constant(.I64, 0))
+            // A null address holds nothing.
+            let first   = builder.load(.I64, address)
+            let isNull  = builder.compare(.Eq, .I64, first, builder.constant(.I64, 0))
             let missing = builder.addBlock()
             let present = builder.addBlock()
             builder.branch(isNull, missing, present)
             builder.begin(missing)
             builder.leave(builder.constant(.I64, 0))
             builder.begin(present)
+            result = isLink ? first : address
         }
 
         builder.leave(builder.addressAt(result, offset))
@@ -831,7 +852,9 @@ func evaluateIs(body: *Body, node: NodeId)->Operand
 
 // Tests the type of a dynamic value, and returns the address of the value it holds, which can be
 // null, or a `bool` when the answer is known.
-func lowerTypeTest(body: *Body, node: NodeId)->Operand
+//
+// `isBound` tells that a name is given to this address, which can write the value unless it is `const`.
+func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
 {
     let program = body.program
     let tree    = body.tree()
@@ -856,14 +879,27 @@ func lowerTypeTest(body: *Body, node: NodeId)->Operand
         return rejectNonValue(body, value, left)
     }
 
-    if body.kindOf(value.type) != .Any
+    body.locate(node)
+    var held = value
+    if isDynamicPointer(program, value.type)
+    {
+        held = boxWhole(body, value, node)
+    }
+    else if body.kindOf(value.type) != .Any
     {
         return body.unsupported(node, "'is' for this value")
     }
 
-    body.locate(node)
-    let result = program.types.pointerTo(type, .Const | .Maybe)
-    return Operand.value(result, viewOf(body, value, type))
+    return testDynamic(body, held, type, isBound)
+}
+
+// Finds whether a dynamic value holds a value of type `type`, and returns the address of this value, which
+// can be null.
+func testDynamic(body: *Body, value: Operand, type: TypeId, isBound: bool)->Operand
+{
+    let isConst = body.typeOf(value.type).flags & .Const
+    let result  = body.program.types.pointerTo(type, .Maybe | isConst)
+    return Operand.value(result, viewOf(body, value, type, isBound and isConst == .Zero))
 }
 
 // Converts a dynamic value to the type it is expected to have.
@@ -877,7 +913,7 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     }
 
     body.locate(node)
-    if body.kindOf(value.type) != .Any
+    if body.kindOf(value.type) != .Any and not (record.kind == .Pointer and isDynamicCast(body.program, value.type, type))
     {
         // Only the presence is not known.
         let held = body.detach(value)
@@ -887,23 +923,75 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
         return convert(body, present, type, node, {role: .Explicit})
     }
 
-    let isView  = record.kind == .Pointer and record.strict == 0
+    let held      = body.kindOf(value.type) == .Any ? value : boxWhole(body, value, node)
+    let source    = deref body.typeOf(held.type)
+    let isView    = record.kind == .Pointer and record.strict == 0
+    let isWritten = isView and not (record.flags & .Const)
+    if isWritten and source.flags & .Const
+    {
+        return body.reject(.SemaErrCannotCastConst, node, {"type", body.program.typeName(value.type)}, {"requested-type", body.program.typeName(type)})
+    }
+
     let goal    = isView ? record.element : type
-    let address = viewOf(body, value, goal)
+    let address = viewOf(body, held, goal, isWritten)
     let zero    = builder.constant(.I64, 0)
     var isFound = builder.compare(.Ne, .I64, address, zero)
     if record.flags & .Maybe
     {
         if not isView
         {
-            return body.unsupported(node, "this dynamic cast")
+            if source.flags & .Maybe
+            {
+                return reportCast(body, .SemaErrCannotCast, value, type, node, {role: .Explicit})
+            }
+
+            failCast(body, isFound, node)
+            return body.detach(Operand.place(type, address))
         }
 
-        isFound = builder.compute(.Or, .I8, isFound, builder.compare(.Eq, .I64, body.pair(value).first, zero))
+        // Nothing at all, or a null address, gives null.
+        let first = body.pair(held).first
+        isFound = builder.compute(.Or, .I8, isFound, holdsNull(body, held, type, first))
     }
 
     failCast(body, isFound, node)
     return isView ? Operand.value(type, address) : body.detach(Operand.place(type, address))
+}
+
+// Returns whether a pointer to a part of a struct can only become another one by looking at the whole.
+func isDynamicCast(program: *Program, source, target: TypeId)->bool
+{
+    var offset = 0_u64
+    let from   = deref program.types.get(source)
+    let result = deref program.types.get(target)
+    if not isDynamicPointer(program, source) or result.kind != .Pointer
+    {
+        return false
+    }
+
+    completeType(program, result.element)
+    return from.element != result.element and
+           not findBase(program, from.element, result.element, ref offset) and
+           findBase(program, result.element, from.element, ref offset)
+}
+
+// Tells whether a dynamic value has no value, or holds a null pointer of type `type`.
+private func holdsNull(body: *Body, value: Operand, type: TypeId, first: IrValue)->IrValue
+{
+    let builder = ref body.builder
+    let result  = builder.compare(.Eq, .I64, first, builder.constant(.I64, 0))
+    let present = builder.addBlock()
+    let found   = builder.addBlock()
+    let after   = builder.addBlock()
+    let place   = viewOf(body, value, body.program.types.withFlags(type, .Maybe))
+    builder.branch(result, after, present)
+    builder.begin(present)
+    builder.branch(builder.compare(.Ne, .I64, place, builder.constant(.I64, 0)), found, after)
+    builder.begin(found)
+    builder.copyTo(result, builder.compare(.Eq, .I8, builder.compare(.Eq, .I64, builder.load(.I64, place), builder.constant(.I64, 0)), builder.constant(.I8, 1)))
+    builder.jump(after)
+    builder.begin(after)
+    return result
 }
 
 // Fails, or stops the program under `assume`, when a dynamic cast found nothing.

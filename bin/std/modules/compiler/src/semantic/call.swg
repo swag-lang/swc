@@ -121,12 +121,13 @@ private func findCallee(body: *Body, site: *CallSite, node: NodeId)->Operand
 {
     let tree = body.tree()
     let name = tree.child(node, Slot.MemberAccessExpr.Name)
-    if tree.node(node).flags & NodeFlag.MemberOptional != 0 or tree.kindOf(name) != .Identifier
+    if tree.kindOf(name) != .Identifier
     {
         return body.unsupported(node, "this call")
     }
 
-    let left = evaluate(body, tree.child(node, Slot.MemberAccessExpr.Left))
+    let isOptional = tree.node(node).flags & NodeFlag.MemberOptional != 0
+    let left       = isOptional ? requirePresent(body, node) : evaluate(body, tree.child(node, Slot.MemberAccessExpr.Left))
     if left.isError() or not left.isValue()
     {
         return left.isError() ? left : memberOf(body, left, name)
@@ -282,6 +283,7 @@ private func matchArguments(body: *Body, site: *const CallSite, function: u32, o
     let isOpen   = params.count != 0 and params[params.count - 1].isVariadic
     var isOk     = isOpen or site.arguments.count <= params.count
     var position = 0_u64
+    var hasNames: bool
     for ref argument, i in site.arguments
     {
         var index = position
@@ -292,9 +294,12 @@ private func matchArguments(body: *Body, site: *const CallSite, function: u32, o
             {
                 index = j
             }
+
+            hasNames = true
         }
         else
         {
+            isOk     = isOk and not hasNames
             position += 1
         }
 
@@ -621,7 +626,7 @@ private func takesReceiver(program: *Program, function: u32, site: *const CallSi
 // Evaluates an argument, which a `let` array gives as a value of its own.
 private func evaluateArgument(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 {
-    var value = evaluateGiven(body, node, expected)
+    var value = expected != 0 ? evaluateGiven(body, node, expected) : evaluateGivenItem(body, node)
     if value.flags & .Let and
        body.kindOf(value.type) == .Array and
        body.tree().kindOf(node) == .Identifier and
@@ -640,7 +645,7 @@ private func acceptsArguments(body: *Body, site: *const CallSite, function: u32)
     let params = body.program.paramsOf(function)
     for i in params.count
     {
-        if order[i] == NoValue
+        if order[i] == NoValue or isForwarded(site, order[i], params[i])
         {
             continue
         }
@@ -649,7 +654,7 @@ private func acceptsArguments(body: *Body, site: *const CallSite, function: u32)
         for j in order[i] to last
         {
             let type = params[i].isVariadic ? body.typeOf(params[i].type).element : params[i].type
-            if not acceptsArgument(body, site, j, type)
+            if not acceptsArgument(body, site, j, type, params[i].isVariadic and body.typeOf(params[i].type).flags & .Open != .Zero)
             {
                 return false
             }
@@ -659,7 +664,17 @@ private func acceptsArguments(body: *Body, site: *const CallSite, function: u32)
     return true
 }
 
-private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, type: TypeId)->bool
+// Returns whether the arguments that a function received are the ones that another one takes, unchanged.
+private func isForwarded(site: *const CallSite, first: u32, param: Parameter)->bool
+{
+    return param.isVariadic and
+           first != NoValue and
+           first + 1 == site.arguments.count and
+           site.arguments[first].isEvaluated and
+           site.arguments[first].value.type == param.type
+}
+
+private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, type: TypeId, isOpen: bool)->bool
 {
     let argument = ref site.arguments[index]
     if not argument.isEvaluated
@@ -673,7 +688,7 @@ private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, typ
         return acceptsReceiver(body, argument.value, type)
     }
 
-    return accepts(body.program, argument.value, type, {role: .Argument})
+    return accepts(body.program, argument.value, type, {role: .Argument, isOpen: isOpen})
 }
 
 private func switchContextual(body: *Body, node: NodeId, kind: TypeKind)->bool
@@ -1032,13 +1047,32 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             place += 1
         }
 
-        var param = deref ref program.params[info.firstParam + place]
-        if param.isVariadic
+        var param    = deref ref program.params[info.firstParam + place]
+        let isPassed = isForwarded(site, cast(u32, i), param)
+        var isOpen: bool
+        if param.isVariadic and not isPassed
         {
-            param.type = body.typeOf(param.type).element
+            let given = deref body.typeOf(param.type)
+            isOpen     = given.flags & .Open != .Zero
+            param.type = given.element
         }
 
-        var value = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
+        // Only a name stands for arguments that a function received.
+        let isAlone = param.isVariadic and not isPassed and order[place] == i and i + 1 == site.arguments.count
+        let isName  = isAlone and body.tree().kindOf(argument.node) == .Identifier
+        var value   = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
+        if isName and body.kindOf(value.type) == .Variadic
+        {
+            argument.value       = value
+            argument.isEvaluated = true
+            let whole = program.params[info.firstParam + place].type
+            if value.type == whole
+            {
+                values[place] = value
+                continue
+            }
+        }
+
         if i == 0 and site.hasReceiver
         {
             value = convertReceiver(body, value, param.type, site.calleeNode, symbol.name)
@@ -1046,7 +1080,7 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         else
         {
             let number    = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
-            let context   = CastContext{role: .Argument, name: param.name, callee: symbol.name, index: number}
+            let context   = CastContext{role: .Argument, isOpen: isOpen, name: param.name, callee: symbol.name, index: number}
             let hadErrors = program.errors
             value = convert(body, value, param.type, argument.node, context)
             if value.isError() and
@@ -1085,7 +1119,7 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
         // The next arguments can change the variable a value was read from.
         isWrong = isWrong or value.isError()
-        if param.isVariadic
+        if param.isVariadic and not isPassed
         {
             rest.add(value.isError() ? value : body.detach(value))
             continue
@@ -1104,7 +1138,7 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     for i in count
     {
         let param = deref ref program.params[info.firstParam + i]
-        if param.isVariadic
+        if param.isVariadic and (order[i] == NoValue or not isForwarded(site, order[i], param))
         {
             values[i] = packArguments(body, param.type, rest.toSlice())
         }
@@ -1283,6 +1317,16 @@ private func reportMismatch(body: *Body, index: u32, site: *const CallSite, orde
         }
     }
 
+    var hasNames: bool
+    for ref argument in site.arguments
+    {
+        hasNames = hasNames or argument.name != 0
+        if hasNames and argument.name == 0
+        {
+            return body.reject(.SemaErrUnnamedParameter, argument.node, {"sym", name})
+        }
+    }
+
     var required = 0_u64
     for ref param in params
     {
@@ -1425,23 +1469,80 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
     return body.isPair(result) ? body.detach(storage) : own(body, storage)
 }
 
+// Returns the type of a declared function, which keeps the names of its parameters.
+func typeOfFunction(body: *Body, first: Symbol, node: NodeId)->TypeId
+{
+    let program = body.program
+    if first.kind != .Function
+    {
+        discard body.unsupported(node, "the type of a generic function")
+        return Native.Invalid
+    }
+
+    resolveSignature(program, first.index)
+    let result = returnTypeOf(body, first.index, node)
+    let info   = deref program.function(first.index)
+    if info.isFallible
+    {
+        discard body.unsupported(node, "the type of a function that can fail")
+        return Native.Invalid
+    }
+
+    var types: Array!{TypeId}
+    var names: Array!{NameId}
+    var flags: TypeFlags
+    for ref param in program.paramsOf(first.index)
+    {
+        types.add(param.type)
+        names.add(param.name)
+        flags |= param.isMe ? .Method : .Zero
+    }
+
+    return program.types.functionOf(types.toSlice(), result, flags, names.toSlice())
+}
+
+// Returns the functions of a name that a value can stand for. Those that a source keeps for itself come
+// before what the others declare.
+func functionsNamed(body: *Body, first: SymbolId)->Array!{SymbolId}
+{
+    var result: Array!{SymbolId}
+    let program = body.program
+    var hasOwn  = false
+    var symbol  = first
+    while symbol != 0
+    {
+        let item = deref ref program.symbols[symbol]
+        if item.kind == .Function and (not item.isPrivate or item.unit == body.unit)
+        {
+            if item.isPrivate and not hasOwn
+            {
+                hasOwn = true
+                result.clear()
+            }
+
+            if item.isPrivate or not hasOwn
+            {
+                result.add(symbol)
+            }
+        }
+
+        symbol = item.next
+    }
+
+    return result
+}
+
 // Returns a function as a value, choosing the overload that has the expected type.
 func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)->Operand
 {
     let program = body.program
-    var symbol  = value.first
     var found   = NoValue
     var type    = Native.Invalid
     var count   = 0
-    while symbol != 0
+    let choices = functionsNamed(body, value.first)
+    for symbol in choices
     {
         let item = deref ref program.symbols[symbol]
-        symbol = item.next
-        if item.kind != .Function
-        {
-            continue
-        }
-
         resolveSignature(program, item.index)
         let result = returnTypeOf(body, item.index, node)
         var params: Array!{TypeId}

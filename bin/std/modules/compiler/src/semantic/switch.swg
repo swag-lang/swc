@@ -73,8 +73,10 @@ func lowerSwitch(body: *Body, node: NodeId)
 
         // The tests of the sections follow each other, and jump over the statements.
         let next = builder.addBlock()
-        lowerLabels(body, ref state, child, state.entries[i], next)
+        let mark = openScope(body)
+        lowerLabels(body, ref state, child, state.entries[i], next, i != 0 and fallsThrough(body, cases[i - 1]))
         lowerSection(body, ref state, cases, i)
+        closeScope(body, mark)
         beginAfter(builder, next)
         restoreFacts(body, ref state.facts)
     }
@@ -111,6 +113,7 @@ private func isSwitchable(body: *Body, type: TypeId)->bool
     return TypeTable.isNumeric(kind) or
            kind == .Enum or
            kind == .String or
+           kind == .Any or
            kind == .Bool or
            TypeTable.isAddress(kind)
 }
@@ -132,13 +135,21 @@ private func mergeSection(body: *Body, state: *SwitchState)
     state.isMerged = true
 }
 
+// Returns whether a section ends with `fallthrough`.
+private func fallsThrough(body: *Body, node: NodeId)->bool
+{
+    let tree     = body.tree()
+    let children = tree.listOf(tree.child(node, Slot.SwitchCaseStmt.Body), 0)
+    return children.count != 0 and tree.kindOf(children[children.count - 1]) == .FallThroughStmt
+}
+
 private func lowerSection(body: *Body, state: *SwitchState, cases: [..] const u32, index: u64)
 {
     let tree     = body.tree()
     let builder  = ref body.builder
     let children = tree.listOf(tree.child(cases[index], Slot.SwitchCaseStmt.Body), 0)
     let isLast   = index + 1 == cases.count
-    let falls    = children.count != 0 and tree.kindOf(children[children.count - 1]) == .FallThroughStmt
+    let falls    = fallsThrough(body, cases[index])
     for child, i in children where tree.kindOf(child) == .FallThroughStmt and i + 1 != children.count
     {
         body.report(.SemaErrFallthroughNotLastStmt, child)
@@ -157,7 +168,9 @@ private func lowerSection(body: *Body, state: *SwitchState, cases: [..] const u3
 }
 
 // Goes to `entry` when a section matches, or to `next`.
-private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, next: u32)
+//
+// `isEntered` tells that the section before this one can go on in it.
+private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, next: u32, isEntered: bool)
 {
     let tree       = body.tree()
     let builder    = ref body.builder
@@ -167,6 +180,13 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
     for label in values
     {
         let other = builder.addBlock()
+        if state.value.isValue() and body.kindOf(state.value.type) == .Any
+        {
+            matchType(body, state, label, matched, other, constraint != 0, values.count == 1 and not isEntered)
+            beginAfter(builder, other)
+            continue
+        }
+
         switch tree.kindOf(label)
         {
         case .SingleVarDecl, .AsCastExpr:
@@ -214,6 +234,51 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
     beginAfter(builder, matched)
     discard lowerCondition(body, constraint, entry, next)
     applyFacts(body, constraint, true)
+}
+
+// Goes to `matched` when a dynamic value holds the type of a label, or to `other`, and declares the name
+// given to the address of this value.
+private func matchType(body: *Body, state: *SwitchState, label: NodeId, matched, other: u32, isGuarded, canBind: bool)
+{
+    let tree     = body.tree()
+    let builder  = ref body.builder
+    let isBound  = tree.kindOf(label) == .AsCastExpr
+    let typeNode = isBound ? tree.child(label, Slot.AsCastExpr.Value) : label
+    let found    = evaluate(body, typeNode)
+    if found.kind != .Type
+    {
+        if not found.isError()
+        {
+            body.report(.SemaErrSwitchDynamicCase, label)
+        }
+
+        builder.jump(other)
+        return
+    }
+
+    completeType(body.program, found.type)
+    if not isGuarded
+    {
+        checkDuplicate(body, state, found, label)
+    }
+
+    body.locate(label)
+    let place   = testDynamic(body, state.value, found.type, isBound)
+    let present = testNonZero(body, place)
+    builder.branch(body.scalar(present), matched, other)
+    if isBound
+    {
+        if not canBind
+        {
+            discard body.unsupported(label, "a name for one of several cases")
+        }
+
+        let name = tree.node(tree.child(label, Slot.AsCastExpr.Type)).token
+        var held = place
+        held.type  = body.program.types.withoutFlags(place.type, .Maybe)
+        held.flags = .Let
+        discard body.declareLocal(body.program.nameOf(body.unit, name), name, held)
+    }
 }
 
 private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuarded: bool)->Operand
@@ -302,11 +367,13 @@ private func checkDuplicate(body: *Body, state: *SwitchState, value: Operand, no
     for ref known, i in state.known
     {
         if known.kind == value.kind and
+           known.type == value.type and
            known.bits == value.bits and
            known.count == value.count and
            known.first == value.first
         {
-            body.report(.SemaErrSwitchCaseDuplicate, node, {"value", body.program.constantText(value)})
+            let text = value.kind == .Type ? body.program.typeName(value.type) : body.program.constantText(value)
+            body.report(.SemaErrSwitchCaseDuplicate, node, {"value", text})
             body.report(.SemaNotePreviousCaseValue, state.places[i])
             return
         }

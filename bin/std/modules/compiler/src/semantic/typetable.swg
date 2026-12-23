@@ -37,6 +37,7 @@ enum TypeKind: u8
     Record               // A tuple or a record without a name
     Enum                 // A declared enum
     Function             // `func(A)->B`
+    Variadic             // `T...`, an address and a count; the elements of `...` are any values
 }
 
 // Numbers of the types that need no other type.
@@ -67,15 +68,18 @@ namespace Native
 
 // States what is particular to a type.
 #[Swag.EnumFlags]
-enum TypeFlags: u8
+enum TypeFlags: u16
 {
     Zero    = 0x00
-    Const   = 0x01     // The pointed values or the elements are read-only
-    Maybe   = 0x02     // Can be `null`
-    Joined  = 0x04     // Array whose elements are arrays indexed in the same brackets
-    Tuple   = 0x08     // Record whose fields have a position rather than a name
-    Method  = 0x10     // Function type declared with `mtd`
-    Unnamed = 0x20     // Array literal whose elements still adapt to their context
+    Const   = 0x01      // The pointed values or the elements are read-only
+    Maybe   = 0x02      // Can be `null`
+    Joined  = 0x04      // Array whose elements are arrays indexed in the same brackets
+    Tuple   = 0x08      // Record whose fields have a position rather than a name
+    Method  = 0x10      // Function type declared with `mtd`
+    Unnamed = 0x20      // Array literal whose elements still adapt to their context
+    Open    = 0x40      // Remaining arguments of any type, written `...`
+    Generic = 0x100     // Struct that waits for its generic arguments, which only has a description
+    Named   = 0x80      // Type of a declared function, with the names of its parameters
 }
 
 // Holds one type.
@@ -103,6 +107,7 @@ struct Field
     isUsing:    bool        // Lends its own fields to the struct
     isPrivate:  bool        // Only its type can use it
     isReadOnly: bool        // Only its type can write it
+    isPublic:   bool        // Declared `public`
     align:      u32         // Least alignment asked for, or zero
     shares:     u32         // Field of the struct whose place it takes plus one, or zero
 }
@@ -129,6 +134,8 @@ struct StructLayout
     defaultValue: u32 = NoValue     // Offset of the default value in the module data, or `NoValue` for zeros
     state:        ResolveState      // Whether the fields are known
     isUnset:      bool              // Its default value is being computed
+    isDynamic:    bool              // Its values tell the type of the whole they are in
+    identity:     u32               // Offset of the word that tells it
 }
 
 // Holds one value of an enum.
@@ -163,6 +170,7 @@ struct TypeTable
     fields:          Array!{Field}            // Fields of every struct
     enums:           Array!{EnumLayout}       // Enums
     members:         Array!{EnumMember}       // Values of every enum
+    infoType:        TypeId                   // Struct `Swag.TypeInfo`, or `Invalid` before it is known
     private buckets: Array!{u32}              // Open-addressed table of types, whose count is a power of two
 }
 
@@ -217,6 +225,7 @@ impl TypeTable
         .fields.clear()
         .enums.clear()
         .members.clear()
+        .infoType = Native.Invalid
         .buckets.resize(InitialBuckets)
         .buckets.fill(0)
         for native in NativeTypes
@@ -255,6 +264,12 @@ impl TypeTable
     mtd sliceOf(element: TypeId, flags: TypeFlags = .Zero)->TypeId
     {
         return .intern({kind: .Slice, flags: flags, element: element, size: 16, align: 8})
+    }
+
+    // Returns the type of the remaining arguments of a function.
+    mtd variadicOf(element: TypeId, flags: TypeFlags = .Zero)->TypeId
+    {
+        return .intern({kind: .Variadic, flags: flags, element: element, size: 16, align: 8})
     }
 
     // Returns the type of `count` values of type `element`, whose size must be known.
@@ -296,12 +311,15 @@ impl TypeTable
     }
 
     // Returns the type of the functions that take `params` and return `result`.
-    mtd functionOf(params: [..] const TypeId, result: TypeId, flags: TypeFlags = .Zero)->TypeId
+    //
+    // `names` are those of the parameters: this type only describes a function, and [[TypeTable.unnamed]]
+    // gives the one of its value.
+    mtd functionOf(params: [..] const TypeId, result: TypeId, flags: TypeFlags = .Zero, names: [..] const NameId = [])->TypeId
     {
         let first  = cast(u32, .lists.count)
         let record = TypeRecord{
             kind: .Function,
-            flags: flags,
+            flags: flags | (names.count != 0 ? .Named : .Zero),
             element: result,
             index: first,
             count: params.count,
@@ -309,7 +327,22 @@ impl TypeTable
             align: 8}
 
         .lists.add(params)
+        .lists.add(names)
         return .internList(record)
+    }
+
+    // Returns the type of the values of a function type, without the names of the parameters.
+    mtd unnamed(type: TypeId)->TypeId
+    {
+        let record = deref .get(type)
+        if not (record.flags & .Named)
+        {
+            return type
+        }
+
+        var params: Array!{TypeId}
+        params.add(.lists.toSlice()[record.index until record.index + record.count])
+        return .functionOf(params.toSlice(), record.element, record.flags & ~.Named)
     }
 
     // Returns the type of a tuple or of a record.
@@ -387,6 +420,28 @@ impl TypeTable
             .fields[i].offset = offset
             size  = Math.max(size, offset + record.size)
             align = Math.max(align, alignment)
+        }
+
+        var hasIdentity: bool
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            // What a struct lends brings the word that tells the whole.
+            let field = ref .fields[i]
+            let isIt  = field.isUsing and .kindOf(field.type) == .Struct
+            if isIt and not hasIdentity and .structOf(field.type).isDynamic
+            {
+                hasIdentity = true
+                .structs[index].isDynamic = true
+                .structs[index].identity  = cast(u32, field.offset) + .structOf(field.type).identity
+            }
+        }
+
+        if layout.isDynamic and not hasIdentity
+        {
+            size  = Memory.align(size, 8)
+            .structs[index].identity = cast(u32, size)
+            size  += 8
+            align = Math.max(align, 8)
         }
 
         with .records[layout.type]
@@ -519,7 +574,7 @@ impl TypeTable
         func isNumeric(kind: TypeKind)->bool => kind >= .Rune and kind <= .FloatLiteral
 
         // Returns whether a kind is stored as an address and a count.
-        func isPair(kind: TypeKind)->bool => kind == .String or kind == .Slice or kind == .Any
+        func isPair(kind: TypeKind)->bool => kind == .String or kind == .Slice or kind == .Any or kind == .Variadic
 
         // Returns whether a kind lives in memory rather than in values.
         func isAggregate(kind: TypeKind)->bool => kind >= .Array and kind <= .Record
@@ -555,7 +610,9 @@ impl TypeTable
     }
 
     // Adds the name of `type`, as the source would write it, to `text`.
-    mtd const appendName(text: *String, type: TypeId, names: *const NameTable)
+    //
+    // With `owner`, a declared type is named with the scopes that hold it.
+    mtd const appendName(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program = null)
     {
         let record = .get(type)
         if record.flags & .Maybe
@@ -565,13 +622,19 @@ impl TypeTable
 
         if record.strict != 0
         {
-            text.append(names.get(record.strictName))
+            appendDeclared(text, record.strictName, record.strict, names, owner)
             return
         }
 
         switch record.kind
         {
         case .Pointer:
+            if record.element == .infoType and .infoType != Native.Invalid and record.flags & .Const
+            {
+                text.append("typeinfo")
+                return
+            }
+
             text.append("*")
 
         case .BlockPointer:
@@ -579,6 +642,15 @@ impl TypeTable
 
         case .Slice:
             text.append("[..] ")
+
+        case .Variadic:
+            if not (record.flags & .Open)
+            {
+                .appendName(text, record.element, names, owner)
+            }
+
+            text.append("...")
+            return
 
         case .Array:
             .appendDimensions(text, type)
@@ -589,23 +661,23 @@ impl TypeTable
             }
 
             text.append(record.flags & .Const ? " const " : " ")
-            .appendName(text, element, names)
+            .appendName(text, element, names, owner)
             return
 
         case .Struct:
-            text.append(names.get(.structs[record.index].name))
+            appendDeclared(text, .structs[record.index].name, .structs[record.index].symbol, names, owner)
             return
 
         case .Enum:
-            text.append(names.get(.enums[record.index].name))
+            appendDeclared(text, .enums[record.index].name, .enums[record.index].symbol, names, owner)
             return
 
         case .Record:
-            .appendRecord(text, type, names)
+            .appendRecord(text, type, names, owner)
             return
 
         case .Function:
-            .appendFunction(text, type, names)
+            .appendFunction(text, type, names, owner)
             return
 
         case .Any:
@@ -622,7 +694,12 @@ impl TypeTable
             text.append("const ")
         }
 
-        .appendName(text, record.element, names)
+        .appendName(text, record.element, names, owner)
+    }
+
+    private func appendDeclared(text: *String, name: NameId, symbol: u32, names: *const NameTable, owner: maybe *const Program)
+    {
+        text.append(owner == null or symbol == 0 ? names.get(name) : scopedName(owner, symbol).toString())
     }
 
     private mtd const nativeIndex(kind: TypeKind)->u64 => cast(u64, cast(u8, kind))
@@ -639,7 +716,7 @@ impl TypeTable
         text.append("]")
     }
 
-    private mtd const appendRecord(text: *String, type: TypeId, names: *const NameTable)
+    private mtd const appendRecord(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program)
     {
         let record  = .get(type)
         let isTuple = record.flags & .Tuple
@@ -658,13 +735,13 @@ impl TypeTable
                 text.append(": ")
             }
 
-            .appendName(text, .lists[record.index + i * 2 + 1], names)
+            .appendName(text, .lists[record.index + i * 2 + 1], names, owner)
         }
 
         text.append(isTuple ? ")" : "}")
     }
 
-    private mtd const appendFunction(text: *String, type: TypeId, names: *const NameTable)
+    private mtd const appendFunction(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program)
     {
         let record = .get(type)
         text.append(record.flags & .Method ? "mtd(" : "func(")
@@ -675,14 +752,20 @@ impl TypeTable
                 text.append(", ")
             }
 
-            .appendName(text, .lists[record.index + i], names)
+            if record.flags & .Named
+            {
+                text.append(names.get(.lists[record.index + record.count + i]))
+                text.append(": ")
+            }
+
+            .appendName(text, .lists[record.index + i], names, owner)
         }
 
         text.append(")")
         if record.element != Native.Void
         {
             text.append("->")
-            .appendName(text, record.element, names)
+            .appendName(text, record.element, names, owner)
         }
     }
 
@@ -753,7 +836,7 @@ impl TypeTable
     private mtd const hashOf(record: *const TypeRecord)->u32
     {
         const Prime = 0x9E37_79B1_u32
-        var hash = cast(u32, cast(u8, record.kind)) * 256 + cast(u8, record.flags)
+        var hash = cast(u32, cast(u8, record.kind)) * 65536 + cast(u16, record.flags)
         hash = (hash * #wrap Prime) ^ cast #wrap (u32, record.count) ^ record.strict
         if record.kind != .Record
         {

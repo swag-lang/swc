@@ -692,14 +692,14 @@ private func appendKey(program: *const Program, key: *String, value: Operand)
 }
 
 // Returns a generic argument as a message shows it.
-private func argumentText(program: *const Program, value: Operand)->String
+func argumentText(program: *const Program, value: Operand, isFull = false)->String
 {
     // The arguments of an instance are often instances: their names would double at each level.
     const Limit = 256_u64
     var text: String
     if value.kind == .Type
     {
-        text = program.typeName(value.type)
+        text = isFull ? fullTypeName(program, value.type) : program.typeName(value.type)
     }
     else if value.kind == .Constant
     {
@@ -1026,6 +1026,15 @@ private func deduceAll(body: *Body, index: u32, binding: *Binding, request: *con
             if param.isVariadic
             {
                 pattern = variadicElement(program.treeOf(info.unit), pattern)
+                let given = deref program.types.get(value.type)
+                if start + 1 == last and
+                   value.isValue() and
+                   given.kind == .Variadic and
+                   not (given.flags & .Open)
+                {
+                    // These arguments are passed on as they are.
+                    value.type = given.element
+                }
             }
 
             if value.kind == .Nothing and mentions(ref deduction, program, pattern)

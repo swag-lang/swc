@@ -136,7 +136,7 @@
                discard z
            }"""
     let expected =
-        """5:13 sema_err_not_supported: this expression is not supported yet by this compiler"""
+        """5:13 sema_err_optional_access_result_type: the '?.' chain produces 's32', which cannot carry the null outcome; [help] provide a fallback with 'orelse', or end the chain in a nullable-capable or void result"""
     expectMessages(source, expected)
 }
 
@@ -786,16 +786,6 @@
            }"""
     let expected =
         """3:13 sema_err_not_supported: a function value is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """func f(x: any) { discard x }
-           #main { f(3) }"""
-    let expected =
-        """2:11 sema_err_cannot_cast: argument 1 for call to 'f' has type 'integer', but parameter 'x' needs 'any'"""
     expectMessages(source, expected)
 }
 

@@ -117,6 +117,9 @@ enum DiagnosticId: u16
     ParserNoteMaybeParens
     SemaErrNotnullAlreadyProven
     SemaErrExprNotConst
+    SemaErrExpectedTypeFam
+    SemaErrOptionalAccessNotNullable
+    SemaErrOptionalAccessResultType
     SemaErrInvalidRangeType
     SemaErrCannotCast
     SemaErrCastUnrelatedStructs
@@ -186,6 +189,7 @@ enum DiagnosticId: u16
     SemaErrCyclicDependency
     SemaErrParameterDefaultValueNotLast
     SemaErrUnnamedParameter
+    SemaErrVariadicNotLast
     SemaErrNamedArgumentUnknown
     SemaErrNamedArgumentDuplicate
     SemaErrPointerArithmeticValuePtr
@@ -216,6 +220,7 @@ enum DiagnosticId: u16
     SemaErrSwitchInvalidType
     SemaErrSwitchCaseNotConst
     SemaErrSwitchCaseDuplicate
+    SemaErrSwitchDynamicCase
     SemaErrSwitchMultipleDefault
     SemaErrSwitchCompleteEnumNotExhaustive
     SemaErrSwitchCompleteHasDefault
@@ -245,6 +250,7 @@ enum DiagnosticId: u16
     SafetyErrIntegerOverflow
     SafetyErrNegativeShift
     SafetyErrLargeShift
+    SafetyErrInvalidArgument
     SemaNoteSignedUnsigned
     SemaNoteCastExplicit
     SemaNoteOtherDefinition
@@ -459,6 +465,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserNoteMaybeParens,                     "parser_note_maybe_parens",                       .Note,    "this parenthesis is no longer needed around a 'maybe' type"},
     {.SemaErrNotnullAlreadyProven,               "sema_err_notnull_already_proven",                .Error,   "'{tok}' asserts a value of type '{type}' that cannot be null here; [help] remove '{tok}'"},
     {.SemaErrExprNotConst,                       "sema_err_expr_not_const",                        .Error,   "expression needs a compile-time value"},
+    {.SemaErrExpectedTypeFam,                    "sema_err_expected_type_fam",                     .Error,   "expression has type '{type}', but this context needs {a-requested-type-fam} type"},
+    {.SemaErrOptionalAccessNotNullable,          "sema_err_optional_access_not_nullable",          .Error,   "'?.' needs a nullable left side, but '{type}' can never be null; [help] use '.' for a plain member access"},
+    {.SemaErrOptionalAccessResultType,           "sema_err_optional_access_result_type",           .Error,   "the '?.' chain produces '{type}', which cannot carry the null outcome; [help] provide a fallback with 'orelse', or end the chain in a nullable-capable or void result"},
     {.SemaErrInvalidRangeType,                   "sema_err_invalid_range_type",                    .Error,   "range bound has type '{type}', but ranges require an integer or float; [help] use integer or float bounds on both sides of the range"},
     {.SemaErrCannotCast,                         "sema_err_cannot_cast",                           .Error,   "argument {index} for call to '{sym}' has type '{type}', but parameter '{param}' needs '{requested-type}'"},
     {.SemaErrCannotCast,                         "sema_err_cannot_cast",                           .Error,   "value for field '{value}' of '{decl-sym}' has type '{type}', but the field needs '{requested-type}'"},
@@ -566,6 +575,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrCyclicDependency,                   "sema_err_cyclic_dependency",                     .Error,   "cyclic dependency detected for symbol '{sym}'"},
     {.SemaErrParameterDefaultValueNotLast,       "sema_err_parameter_default_value_not_last",      .Error,   "parameter '{sym}' without a default value follows parameter '{value}' with a default value; [help] move parameters with defaults to the end, or give later parameters defaults too"},
     {.SemaErrParameterDefaultValueNotLast,       "sema_err_parameter_default_value_not_last",      .Error,   "parameter with default value is followed by a parameter without a default value; [help] move parameters with defaults to the end, or give later parameters defaults too"},
+    {.SemaErrVariadicNotLast,                    "sema_err_variadic_not_last",                     .Error,   "variadic parameter '{sym}' is followed by parameter '{value}'; [help] move '{sym}' to the end of the parameter list"},
     {.SemaErrUnnamedParameter,                   "sema_err_unnamed_parameter",                     .Error,   "positional field follows a named field in {what} for '{requested-type}'; [help] name every following field"},
     {.SemaErrUnnamedParameter,                   "sema_err_unnamed_parameter",                     .Error,   "unnamed argument follows a named argument in call to '{sym}'; [help] name every following argument"},
     {.SemaErrUnnamedParameter,                   "sema_err_unnamed_parameter",                     .Error,   "unnamed parameter follows a named parameter; [help] give every following parameter a name"},
@@ -607,6 +617,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrUnknownScopeName,                   "sema_err_unknown_scope_name",                    .Error,   "cannot find an enclosing 'scope' named '{sym}'; [help] check the name, or add the matching enclosing scope"},
     {.SemaErrSwitchInvalidType,                  "sema_err_switch_invalid_type",                   .Error,   "cannot switch on values of type '{type}'"},
     {.SemaErrSwitchCaseNotConst,                 "sema_err_switch_case_not_const",                 .Error,   "switch case value is not constant; [help] use a compile-time constant case value"},
+    {.SemaErrSwitchDynamicCase,                  "sema_err_switch_dynamic_case",                   .Error,   "dynamic case needs a type, optionally followed by 'as <identifier>'"},
     {.SemaErrSwitchCaseDuplicate,                "sema_err_switch_case_duplicate",                 .Error,   "duplicate constant case value '{value}'; [help] remove the duplicate case, or make one case conditional with 'where'"},
     {.SemaErrSwitchMultipleDefault,              "sema_err_switch_multiple_default",               .Error,   "multiple default cases in the same switch; [help] keep only one unconditional 'default' case"},
     {.SemaErrSwitchCompleteEnumNotExhaustive,    "sema_err_switch_complete_enum_not_exhaustive",   .Error,   "switch on enum '{type}' is not exhaustive; [help] add the missing enum cases and give each its intended behavior"},
@@ -646,6 +657,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SafetyErrIntegerOverflow,                  "safety_err_integer_overflow",                    .Error,   "integer overflow"},
     {.SafetyErrNegativeShift,                    "safety_err_negative_shift",                      .Error,   "shift amount is negative"},
     {.SafetyErrLargeShift,                       "safety_err_large_shift",                         .Error,   "shift amount is not below the bit width of the shifted value"},
+    {.SafetyErrInvalidArgument,                  "safety_err_invalid_argument",                    .Error,   "argument to '{sym}' is outside its accepted domain"},
     {.SemaNoteSignedUnsigned,                    "sema_note_signed_unsigned",                      .Note,    "value is negative, but the target type is unsigned"},
     {.SemaNoteCastExplicit,                      "sema_note_cast_explicit",                        .Note,    "consider an explicit cast if this conversion is intentional"},
     {.SemaNoteOtherDefinition,                   "sema_note_other_definition",                     .Note,    "previous definition of '{tok}' is here"},
@@ -719,19 +731,19 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNotePreviousNamedArgument,             "sema_note_previous_named_argument",              .Note,    "previous argument for '{value}' is here"},
     {.SemaNoteGenericRequestedHere,              "sema_note_generic_requested_here",               .Note,    "this specialization originates here"},
     {.SemaNoteGenericWhereDeclaredHere,          "sema_note_generic_where_declared_here",          .Note,    "the constraint '{value}' is declared here"},
-    {.SemaErrCannotCopyNocopy, "sema_err_cannot_copy_nocopy", .Error, "cannot copy a value of type '{type}', because its member type '{requested-type}' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'"},
-    {.SemaErrCannotCopyNocopy, "sema_err_cannot_copy_nocopy", .Error, "cannot copy a value of non-copyable type '{type}'; [help] transfer ownership with '#move', or remove '#[Swag.NoCopy]' from the type"},
-    {.SemaErrCannotCopyOwning, "sema_err_cannot_copy_owning", .Error, "cannot copy a value of type '{type}', because its member type '{requested-type}' owns what its 'opDrop' releases; [help] transfer ownership with '#move', or define 'opPostCopy' on '{requested-type}' to state what a copy owns"},
-    {.SemaErrCannotCopyOwning, "sema_err_cannot_copy_owning", .Error, "cannot copy a value of type '{type}', because it owns what its 'opDrop' releases; [help] transfer ownership with '#move', or define 'opPostCopy' to state what a copy owns"},
-    {.SemaErrDefiniteInitDrop, "sema_err_definite_init_drop", .Error, "'{sym}' may be dropped before it is definitely initialized; [help] initialize it on every path before this assignment or exit"},
-    {.SemaErrFwdNotCopyable, "sema_err_fwd_not_copyable", .Error, "cannot copy a value of non-copyable type '{type}' into a '#fwd' parameter; [help] pass the value with '#move'"},
-    {.SemaErrMoveArgNotCopyable, "sema_err_move_arg_not_copyable", .Error, "cannot copy a value of non-copyable type '{type}' into a '#move' parameter; [help] pass the value with '#move'"},
-    {.SemaErrMoveArgParamNotMove, "sema_err_move_arg_param_not_move", .Error, "cannot pass a '#move' argument to a pointer parameter; [help] remove '#move' from the argument, or declare the parameter type with '#move'"},
-    {.SemaErrMoveSourceNoDefault, "sema_err_move_source_no_default", .Error, "cannot consume a value of type '{type}' with '#move' because its moved-from source has 'opDrop' and needs explicit initialization; [help] give every required field a valid default, or avoid this ownership transfer"},
-    {.SemaErrRelocateModifierConflict, "sema_err_relocate_modifier_conflict", .Error, "'#relocate' cannot be combined with '#move' or '#nodrop'; [help] '#relocate' already implies an uninitialized target and an abandoned source"},
-    {.SemaErrSpecOpSignature, "sema_err_spec_op_signature", .Error, "signature of operator overload '{tok}' does not match its contract"},
-    {.SemaNoteExpectedSignature, "sema_note_expected_signature", .Note, "expected signature: '{value}'"},
-    {.SemaErrMoveRefTypeContext, "sema_err_move_ref_type_context", .Error, "move type '{type}' is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
-    {.SemaErrMoveRefTypeContext, "sema_err_move_ref_type_context", .Error, "a '#move' type is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
-    {.SemaErrSpecOpOutsideImpl, "sema_err_spec_op_outside_impl", .Error, "operator overload '{tok}' is outside a struct implementation block; [help] declare it inside the struct's 'impl' block"},
+    {.SemaErrCannotCopyNocopy,                   "sema_err_cannot_copy_nocopy",                    .Error,   "cannot copy a value of type '{type}', because its member type '{requested-type}' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'"},
+    {.SemaErrCannotCopyNocopy,                   "sema_err_cannot_copy_nocopy",                    .Error,   "cannot copy a value of non-copyable type '{type}'; [help] transfer ownership with '#move', or remove '#[Swag.NoCopy]' from the type"},
+    {.SemaErrCannotCopyOwning,                   "sema_err_cannot_copy_owning",                    .Error,   "cannot copy a value of type '{type}', because its member type '{requested-type}' owns what its 'opDrop' releases; [help] transfer ownership with '#move', or define 'opPostCopy' on '{requested-type}' to state what a copy owns"},
+    {.SemaErrCannotCopyOwning,                   "sema_err_cannot_copy_owning",                    .Error,   "cannot copy a value of type '{type}', because it owns what its 'opDrop' releases; [help] transfer ownership with '#move', or define 'opPostCopy' to state what a copy owns"},
+    {.SemaErrDefiniteInitDrop,                   "sema_err_definite_init_drop",                    .Error,   "'{sym}' may be dropped before it is definitely initialized; [help] initialize it on every path before this assignment or exit"},
+    {.SemaErrFwdNotCopyable,                     "sema_err_fwd_not_copyable",                      .Error,   "cannot copy a value of non-copyable type '{type}' into a '#fwd' parameter; [help] pass the value with '#move'"},
+    {.SemaErrMoveArgNotCopyable,                 "sema_err_move_arg_not_copyable",                 .Error,   "cannot copy a value of non-copyable type '{type}' into a '#move' parameter; [help] pass the value with '#move'"},
+    {.SemaErrMoveArgParamNotMove,                "sema_err_move_arg_param_not_move",               .Error,   "cannot pass a '#move' argument to a pointer parameter; [help] remove '#move' from the argument, or declare the parameter type with '#move'"},
+    {.SemaErrMoveSourceNoDefault,                "sema_err_move_source_no_default",                .Error,   "cannot consume a value of type '{type}' with '#move' because its moved-from source has 'opDrop' and needs explicit initialization; [help] give every required field a valid default, or avoid this ownership transfer"},
+    {.SemaErrRelocateModifierConflict,           "sema_err_relocate_modifier_conflict",            .Error,   "'#relocate' cannot be combined with '#move' or '#nodrop'; [help] '#relocate' already implies an uninitialized target and an abandoned source"},
+    {.SemaErrSpecOpSignature,                    "sema_err_spec_op_signature",                     .Error,   "signature of operator overload '{tok}' does not match its contract"},
+    {.SemaNoteExpectedSignature,                 "sema_note_expected_signature",                   .Note,    "expected signature: '{value}'"},
+    {.SemaErrMoveRefTypeContext,                 "sema_err_move_ref_type_context",                 .Error,   "move type '{type}' is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
+    {.SemaErrMoveRefTypeContext,                 "sema_err_move_ref_type_context",                 .Error,   "a '#move' type is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
+    {.SemaErrSpecOpOutsideImpl,                  "sema_err_spec_op_outside_impl",                  .Error,   "operator overload '{tok}' is outside a struct implementation block; [help] declare it inside the struct's 'impl' block"},
     {.SemaErrFieldReadonly, "sema_err_field_readonly", .Error, "field '{sym}' of '{type}' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl {type}' or through a public method"}]

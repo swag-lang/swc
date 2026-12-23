@@ -156,3 +156,35 @@ func runVariables(module: *const IrModule)->u64
     moveZeros(ref module)
     Swag.require(module.data.count == 1000)
 }
+
+#test
+{
+    // The distances between two places are still right once what is between them has moved.
+    for isBackward in [false, true]
+    {
+        var module: IrModule
+        module.data.resize(1024)
+        module.variables.add(IrVariable{128, 513})
+        let from = isBackward ? 960_u64 : 32_u64
+        let goal = isBackward ? 40_u64 : 1000_u64
+        module.data[goal] = 77
+        let distance = cast(u32, goal - #wrap (from + 4) & 0xFFFF_FFFF)
+        for i in 4
+        {
+            module.data[from + i] = cast(u8, distance >> cast(u32, i * 8) & 0xFF)
+        }
+
+        module.distances.add(from)
+        moveZeros(ref module)
+        let place = module.distances[0]
+        var bits  = 0_u32
+        for i in 4
+        {
+            bits |= cast(u32, module.data[place + i]) << cast(u32, i * 8)
+        }
+
+        let target = place + 4 + #wrap cast #wrap (u64, cast #bit (s32, bits))
+        Swag.require(module.data[target] == 77)
+        Swag.require(bits != distance)
+    }
+}

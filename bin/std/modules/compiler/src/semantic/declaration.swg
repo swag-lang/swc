@@ -176,6 +176,17 @@ private func isCondition(program: *Program, item: Postponed)->bool
     return kind == .CompilerIf or kind == .File
 }
 
+// Applies the implementation blocks postponed from the place `first`, which only a library adds.
+func collectBlocks(program: *Program, first: u64)
+{
+    while program.postponed.count > first
+    {
+        let item = program.postponed.popBack()
+        Swag.assert(isBlock(program, item))
+        collectImpl(program, item)
+    }
+}
+
 private func isBlock(program: *Program, item: Postponed)->bool
 {
     return program.treeOf(item.unit).kindOf(item.node) == .Impl
@@ -805,7 +816,12 @@ private func aliasedSymbol(body: *Body, node: NodeId)->SymbolId
             return 0
         }
 
-        found = findVisible(program, body.unit, owner, body.nameOf(tree.child(name, Slot.MemberAccessExpr.Name)))
+        let member = body.nameOf(tree.child(name, Slot.MemberAccessExpr.Name))
+        found = findVisible(program, body.unit, owner, member)
+        if found == 0 and loadMissing(program, owner)
+        {
+            found = findVisible(program, body.unit, owner, member)
+        }
     }
 
     switch program.symbols[found].kind
@@ -963,6 +979,7 @@ private func resolveStruct(program: *Program, index: u32)
         .fieldCount = cast(u32, fields.count)
         .align      = symbol.attributes.align
         .pack       = symbol.attributes.pack
+        .isDynamic  = symbol.attributes.flags & .DynCast != .Zero
     }
 
     program.types.fields.add(fields.toSlice())
@@ -1099,6 +1116,7 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             var next = model
             next.isPrivate  = hides
             next.isReadOnly = locks
+            next.isPublic   = access == .KwdPublic or access == .KwdReadOnly and model.isPublic
             collectFields(body, list, fields, next)
 
         case .AttributeList:
@@ -1387,6 +1405,12 @@ func resolveSignature(program: *Program, index: u32)
     if list != 0
     {
         collectParams(ref body, tree.listOf(list, 0), ref params)
+        for ref param, i in params where param.isVariadic and i + 1 != params.count
+        {
+            let name = program.names.get(param.name)
+            program.reportToken(info.unit, .SemaErrVariadicNotLast, param.token, {"sym", name}, {"value", program.names.get(params[i + 1].name)})
+            break
+        }
     }
 
     let resultNode = tree.child(info.node, Slot.FunctionDecl.ReturnType)
@@ -1480,7 +1504,7 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             }
 
             completeType(program, param.type)
-            param.isVariadic = body.isVariadicType(typeNode)
+            param.isVariadic = body.isVariadicType(typeNode) or program.types.kindOf(param.type) == .Variadic
             if param.init != 0
             {
                 hasDefault = true

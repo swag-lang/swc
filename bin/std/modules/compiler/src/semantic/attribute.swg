@@ -44,6 +44,9 @@ enum AttributeFlags: u16
     NoCopy      = 0x80      // `Swag.NoCopy`
     Inline      = 0x100     // `Swag.Inline`
     StrictFloat = 0x200     // `Swag.StrictFloat`, which the declarations inside inherit
+    DynCast     = 0x400     // `Swag.DynCast`
+    Methods     = 0x800     // `Swag.ExportType` with the methods
+    Reflect     = 0x1000    // `Swag.ReflectPublic`
 }
 
 // Holds the attributes of a declaration.
@@ -89,6 +92,7 @@ private enum AttributeEffect: u8
     Pack            // Sets the largest alignment of the fields
     Offset          // Places a field over another one
     Warning         // Changes the level of a warning
+    Export          // Adds to the description of a type
     Convention      // Chooses how the machine code is called
     Unsupported     // Has a meaning that this compiler does not implement
 }
@@ -127,8 +131,8 @@ private const KnownAttributes: [?] KnownAttribute =
         {"Sanity", .All, .None},
         {"NoDoc", .All, .None},
         {"Opaque", .Struct, .None},
-        {"ExportType", .Struct, .None},
-        {"ReflectPublic", .Struct, .None},
+        {"ExportType", .Struct, .Export},
+        {"ReflectPublic", .Struct, .Flag, .Reflect},
         {"Compiler", .Function | .Constant, .None},
         {"Named", .Other, .Unsupported},
         {"Compiler", .Global, .Unsupported},
@@ -282,6 +286,18 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
     case .Warning:
         isRead = readWarning(program, unit, list, result)
 
+    case .Export:
+
+        // What the methods are is the only choice that changes something.
+        for argument in list
+        {
+            for token in tree.node(argument).token to lastToken(program, unit, argument)
+            {
+                let word = program.tokenText(unit, token)
+                result.flags |= word == "Methods" or word == "All" ? .Methods : .Zero
+            }
+        }
+
     case .Convention:
         isRead = list.count == 1 and program.tokenText(unit, lastToken(program, unit, list[0])) == "Swag"
 
@@ -306,7 +322,10 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         }
 
     case .Unsupported:
-        isRead = false
+
+        // The runtime only uses what the compiler takes into account.
+        isRead       = program.units[unit].isOwn
+        result.flags |= isRead and text == "DynCast" ? .DynCast : .Zero
     }
 
     if not isRead

@@ -233,7 +233,8 @@ private func evaluateElement(body: *Body, writer: *AggregateWriter, node: NodeId
        (kind == .StructLiteral or
         kind == .StructInitializerList or
         kind == .ArrayLiteral or
-        kind == .CallExpr and not (lifetimeOf(body.program, type) & .PostMove))
+        kind == .CallExpr and
+        not (lifetimeOf(body.program, type) & .PostMove))
     {
         body.destination = Operand.place(type, writer.place.first, writer.place.bits + offset, .Temporary)
     }
@@ -401,7 +402,7 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
                    : body.reject(.SemaErrRecordNeedsFieldName, child)
         }
 
-        let value = settle(body, body.detach(evaluateGiven(body, valueNode)), valueNode)
+        let value = settle(body, body.detach(evaluateGivenItem(body, valueNode)), valueNode)
         if value.isError()
         {
             return value
@@ -548,7 +549,8 @@ private func commonElement(body: *Body, children: [..] const u32, first: *Operan
     for child, i in children
     {
         let isList = body.tree().kindOf(child) == .ArrayLiteral and body.kindOf(type) == .Array
-        let value  = evaluateValue(body, child, isList ? Native.Invalid : type)
+        let hint   = isList ? Native.Invalid : type
+        let value  = hint == Native.Invalid ? evaluateItem(body, child) : evaluateValue(body, child, hint)
         if value.isError()
         {
             return Native.Invalid
@@ -567,11 +569,24 @@ private func commonElement(body: *Body, children: [..] const u32, first: *Operan
             continue
         }
 
+        // The descriptions of two types are different records with the same beginning.
+        let isInfo = isInfoPointer(body.program, value.type)
+        if isInfo and (type == Native.Invalid ? describesNative(body.program, value) : type != value.type)
+        {
+            type = infoPointer(body.program)
+            continue
+        }
+
         type = type == Native.Invalid ? value.type : joinElements(body, type, value, child)
         if type == Native.Invalid
         {
             return type
         }
+    }
+
+    if body.kindOf(type) == .Any
+    {
+        return type
     }
 
     if not literals.isEmpty() and type != Native.Invalid and not TypeTable.isNumeric(body.kindOf(type))

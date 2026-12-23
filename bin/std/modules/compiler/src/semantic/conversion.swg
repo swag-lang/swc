@@ -20,6 +20,7 @@ struct CastContext
     role:    CastRole     // What the value is for
     wraps:   bool         // `#wrap`: values out of range are cut
     bits:    bool         // `#bit`: the bits are kept as they are
+    isOpen:  bool         // One of the arguments that a `...` takes, read-only or not
     unconst: bool         // `#unconst`: a read-only target can become writable
     name:    NameId       // Declaration the value is for
     callee:  NameId       // Function or struct that holds this declaration
@@ -47,6 +48,7 @@ enum CastStep: u8
     Elements           // Array to an array whose elements have another type
     Fill               // Value of an element to an array that repeats it
     Fields             // Record or struct to another one with the same field names
+    Box                // Value to an `any`
     Single             // Value to a struct that holds it in its only field
 }
 
@@ -87,6 +89,11 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
     let source   = types.get(value.type)
     let result   = types.get(target)
     let explicit = context.role == .Explicit
+    if result.kind == .Any and source.kind != .Any and (source.kind != .Null or context.isOpen)
+    {
+        return planToAny(program, value, target, context)
+    }
+
     if source.strict != 0 or result.strict != 0
     {
         return planStrict(program, value, target, context)
@@ -112,7 +119,7 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
     if isOpened and
        (source.kind == .Pointer or source.kind == .BlockPointer) and
        source.element == target and
-       (not (source.flags & .Maybe) or value.flags & .Checked)
+       (not (source.flags & .Maybe) or value.flags & .Checked or value.kind == .Data)
     {
         return plan(.FromAddress)
     }
@@ -122,6 +129,8 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
     if types.allowsNull(value.type) and
        not types.allowsNull(target) and
        not (value.flags & .Checked) and
+       value.kind != .Data and
+       value.kind != .Function and
        not isBoolTest
     {
         return refuse()
@@ -194,12 +203,27 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
         return source.element == result.element ? plan(.Retype) : isWider ? plan(.Elements) : refuse()
 
     case .Any:
-        let isKept = source.kind == .Any and (result.flags & .Const or not (source.flags & .Const))
-        return isKept ? plan(.Retype) : refuse()
+        let isKept = source.kind == .Any and (result.flags & .Const or context.isOpen or not (source.flags & .Const))
+        return isKept ? plan(.Retype) : refuse(source.kind == .Any ? .SemaErrCannotCastConst : .SemaErrCannotCast)
 
     default:
         return refuse()
     }
+}
+
+// Any value becomes dynamic. One that gives access to read-only elements only fits a `const any`.
+private func planToAny(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    let source = program.types.get(value.type)
+    let result = program.types.get(target)
+    if result.strict != 0 or source.kind == .Invalid or source.kind == .Void
+    {
+        return refuse()
+    }
+
+    let isInfo  = isInfoPointer(program, value.type)
+    let isConst = source.flags & .Const != .Zero and not context.isOpen and not isInfo
+    return isConst and not (result.flags & .Const) ? refuse(.SemaErrCannotCastConst) : plan(.Box)
 }
 
 // A record becomes any struct or record with the same names, and a struct does when it is asked.
@@ -602,6 +626,11 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         return Operand.error()
     }
 
+    if value.kind == .Type and acceptsInfo(body.program, target)
+    {
+        return convert(body, infoOf(body.program, value.type), target, node, context)
+    }
+
     if not value.isValue()
     {
         return rejectNonValue(body, value, node)
@@ -627,10 +656,24 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
                : convert(body, settleMove(body, value, node), target, node, context)
     }
 
-    let decided = planCast(body.program, value, target, context)
+    var decided = planCast(body.program, value, target, context)
+    if decided.step == .Box and
+       body.tree().kindOf(node) == .ArrayLiteral and
+       not context.isOpen and
+       not (body.typeOf(target).flags & .Const)
+    {
+        // The literal itself cannot be written.
+        decided = refuse(.SemaErrCannotCastConst)
+    }
+
     if decided.step == .Fail
     {
         return reportCast(body, decided.problem, value, target, node, context)
+    }
+
+    if decided.step == .Box
+    {
+        return boxValue(body, value, target, node, context.isOpen)
     }
 
     // An enum is converted through the type that stores it.
@@ -698,7 +741,7 @@ func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
     }
 }
 
-private func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
+func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
 {
     let program = body.program
     let source  = program.typeName(value.type)

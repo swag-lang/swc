@@ -139,8 +139,9 @@ namespace Swag
     {
         let words  = cast([*] const u64, ref error)
         let source = cast([*] const u8, words[0])
-        Swag.assert((words[1] >> 32) <= 240)
-        for i in words[1] >> 32 { target.content[i] = source[i] }
+        let size   = cast([*] const u32, words[1])[8]
+        Swag.assert(size <= 240)
+        for i in size { target.content[i] = source[i] }
         target.kind = words[1]
         target.origin = cast(u64, target)
         target.texts = textsOf(words[1])
@@ -267,7 +268,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Main: result.entries.add(LoweredEntry{.Main, info.target})
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{.Init, info.target})
-        case .Normal, .Host, .Drop, .Equal, .View, .Hook, .Globals, .Compute: break
+        case .Normal, .Host, .Drop, .Equal, .Preset, .View, .Hook, .Globals, .Compute: break
         }
     }
 

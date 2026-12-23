@@ -424,7 +424,7 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     let first = body.locals.count
     if tree.kindOf(init) == .IsTypeExpr
     {
-        let found = lowerTypeTest(body, init)
+        let found = lowerTypeTest(body, init, true)
         let token = tree.child(decl, Slot.SingleVarDecl.Name)
         if found.isValue() and found.type == Native.Bool
         {

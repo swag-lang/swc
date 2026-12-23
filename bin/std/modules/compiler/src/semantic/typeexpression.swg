@@ -39,6 +39,11 @@ func resolveType(body: *Body, node: NodeId)->TypeId
 
     case .BuiltinType:
         let word = tree.child(node, Slot.BuiltinType.Kind)
+        if word == cast(u32, cast(u8, TokenKind.TypeTypeInfo))
+        {
+            return infoPointer(body.program)
+        }
+
         for ref known in BuiltinNames
         {
             if cast(u32, cast(u8, known.kind)) == word
@@ -78,7 +83,10 @@ func resolveType(body: *Body, node: NodeId)->TypeId
     case .TypedVariadicType:
         let element = resolveType(body, tree.child(node, Slot.TypedVariadicType.Type))
         completeType(body.program, element)
-        return element == Native.Invalid ? element : types.sliceOf(element, .Const)
+        return element == Native.Invalid ? element : types.variadicOf(element)
+
+    case .VariadicType:
+        return types.variadicOf(Native.Any, .Open)
 
     case .CurrentReturnType:
         if (body.function != NoValue or body.isConstant) and body.returnType != Native.Invalid
@@ -376,7 +384,7 @@ func evaluateInitial(body: *Body, node: NodeId, type: TypeId, name: NameId)->Ope
     let isTaken = isTransfer(body, node)
     if type == Native.Invalid
     {
-        let value = isTaken ? evaluateGiven(body, node) : evaluate(body, node)
+        let value = isTaken ? evaluateGiven(body, node) : valueOfType(body, evaluate(body, node))
         if value.isValue() or value.isError()
         {
             return value

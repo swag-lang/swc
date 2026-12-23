@@ -157,7 +157,8 @@ func trapText(trap: IrTrap)->string
     case .DivideByZero: return "division by zero"
     case .Overflow:     return "integer overflow"
     case .NullAddress:  return "value is null"
-    case .InvalidCast:  return "cast does not keep the value"
+    case .InvalidCast:  return "dynamic cast does not match the concrete type"
+    case .Domain:       return "argument is outside the accepted domain"
     }
 }
 

@@ -445,7 +445,8 @@
            #main { var b: S!{u8, s32}
             discard b }"""
     let expected =
-        """2:23 sema_err_not_value_expr: 's32' is not a value expression; it is a type"""
+        """2:23 sema_err_cannot_cast: cannot cast from '*const TypeInfoNative' to 'u64'
+2:23 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
     expectMessages(source, expected)
 }
 

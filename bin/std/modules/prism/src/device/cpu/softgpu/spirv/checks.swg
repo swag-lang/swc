@@ -376,6 +376,13 @@ impl Machine
         return false
     }
 
+    // Applies the moves of a branch edge to the masks of a lane.
+    mtd moveUnset(mod: *const Module, unset: [*] u32, index: u32)
+    {
+        let memory = cast(u64, cast(*void, unset))
+        .applyMoves(mod, ref memory, 1, index)
+    }
+
     // Checks the decoded instruction `rec`, and writes the masks of its results.
     #[Swag.Safety(.All, false)]
     mtd checkInstruction(mod: *const Module, lane: *Lane, site: u32, rec: [*] u32)
@@ -714,7 +721,7 @@ impl Machine
         case Ins.Br:
             if a != 0
             {
-                .applyMoves(mod, unset, a)
+                .moveUnset(mod, unset, a)
             }
 
         case Ins.BrCond:
@@ -726,7 +733,7 @@ impl Machine
             let moves = rec[mem[d] != 0 ? 3 : 5]
             if moves != 0
             {
-                .applyMoves(mod, unset, moves)
+                .moveUnset(mod, unset, moves)
             }
 
         case Ins.Switch:
@@ -747,7 +754,7 @@ impl Machine
 
             if moves != 0
             {
-                .applyMoves(mod, unset, moves)
+                .moveUnset(mod, unset, moves)
             }
 
         case Ins.Call:

@@ -58,6 +58,12 @@ func asWords(bytes: [*] u8)->[*] u32 => cast([*] u32, cast(*void, bytes))
 #[Swag.Inline]
 func copyWords(dst, src: [*] u32, words: u32)
 {
+    if words == 1
+    {
+        dst[0] = src[0]
+        return
+    }
+
     if words > 8
     {
         Memory.copy(dst, src, cast(u64, words) * 4)
@@ -431,38 +437,48 @@ impl Machine
         return ref .sink
     }
 
-    // Applies the moves of a branch edge: the copies that feed the phis of its target.
-    #[Swag.Inline]
-    mtd applyMoves(mod: *const Module, mem: [*] u32, index: u32)
+    // Applies the moves of a branch edge, the copies that feed the phis of its target, in each of the
+    // memories `mems`.
+    #[Swag.NoInline, Swag.Safety(.All, false)]
+    mtd applyMoves(mod: *const Module, mems: [*] const u64, count, index: u32)
     {
-        let moves = mod.moves.storage()
-        let count = moves[index]
-        if moves[index + 1] == 0
+        let first    = mod.moves.storage() + index
+        let moves    = first[0]
+        let overlaps = first[1] != 0
+        if not overlaps
         {
-            for i in count
+            for i in moves
             {
-                let at = index + 2 + i * 3
-                copyWords(mem + moves[at], mem + moves[at + 1], moves[at + 2])
+                let move = first + 2 + i * 3
+                for lane in count
+                {
+                    let mem = groupPtr(mems[lane])
+                    copyWords(mem + move[0], mem + move[1], move[2])
+                }
             }
+
+            return
         }
-        else
+
+        // The destinations overlap the sources: read everything before writing.
+        let tmp = .tmp.storage()
+        for lane in count
         {
-            // The destinations overlap the sources: read everything before writing.
+            let mem  = groupPtr(mems[lane])
             var used = 0_u32
-            let tmp  = .tmp.storage()
-            for i in count
+            for i in moves
             {
-                let at = index + 2 + i * 3
-                copyWords(tmp + used, mem + moves[at + 1], moves[at + 2])
-                used += moves[at + 2]
+                let move = first + 2 + i * 3
+                copyWords(tmp + used, mem + move[1], move[2])
+                used += move[2]
             }
 
             used = 0
-            for i in count
+            for i in moves
             {
-                let at = index + 2 + i * 3
-                copyWords(mem + moves[at], tmp + used, moves[at + 2])
-                used += moves[at + 2]
+                let move = first + 2 + i * 3
+                copyWords(mem + move[0], tmp + used, move[2])
+                used += move[2]
             }
         }
     }
@@ -2846,13 +2862,14 @@ impl Machine
                 pc += 6
 
             case Ins.ExtInst:
-                var ln = 0_u32
-                while ln < cnt
+                if not execCommonExt(ref me.groupMem[0], cnt, code + pc)
                 {
-                    let lane = lanes + index[ln]
-
-                    execExtInst(mod, me, lane, code + pc)
-                    ln += 1
+                    var ln = 0_u32
+                    while ln < cnt
+                    {
+                        execExtInst(mod, me, lanes + index[ln], code + pc)
+                        ln += 1
+                    }
                 }
 
                 pc += 5 + code[pc + 4] * 2
@@ -2861,12 +2878,7 @@ impl Machine
                 let moves = code[pc + 2]
                 if moves != 0
                 {
-                    var ln = 0_u32
-                    while ln < cnt
-                    {
-                        me.applyMoves(mod, groupPtr(me.groupMem[ln]), moves)
-                        ln += 1
-                    }
+                    me.applyMoves(mod, ref me.groupMem[0], cnt, moves)
                 }
 
                 pc = code[pc + 1]
@@ -2891,12 +2903,7 @@ impl Machine
                     let moves = code[pc + edge + 1]
                     if moves != 0
                     {
-                        var ln = 0_u32
-                        while ln < cnt
-                        {
-                            me.applyMoves(mod, groupPtr(me.groupMem[ln]), moves)
-                            ln += 1
-                        }
+                        me.applyMoves(mod, ref me.groupMem[0], cnt, moves)
                     }
 
                     pc = code[pc + edge]
@@ -2911,7 +2918,7 @@ impl Machine
                         let moves = code[pc + edge + 1]
                         if moves != 0
                         {
-                            me.applyMoves(mod, groupPtr(me.groupMem[ln]), moves)
+                            me.applyMoves(mod, ref me.groupMem[ln], 1, moves)
                         }
 
                         lanes[index[ln]].pc = code[pc + edge]
@@ -2946,7 +2953,7 @@ impl Machine
 
                     if moves != 0
                     {
-                        me.applyMoves(mod, mem, moves)
+                        me.applyMoves(mod, ref me.groupMem[ln], 1, moves)
                     }
 
                     lanes[index[ln]].pc = target

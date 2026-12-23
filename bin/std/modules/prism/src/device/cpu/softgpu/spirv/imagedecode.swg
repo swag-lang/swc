@@ -64,10 +64,10 @@ impl Decoder
             operand = 6
 
         case SpvOp.ImageWrite:
-            image            = 1
-            coord            = 2
-            operand          = 4
-            rec[ImgTexel]    = .operand(at, 3)
+            image         = 1
+            coord         = 2
+            operand       = 4
+            rec[ImgTexel] = .operand(at, 3)
 
         case SpvOp.ImageQueryLod:
             operand = 0

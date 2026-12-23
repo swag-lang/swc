@@ -167,6 +167,13 @@ func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Foun
     return own.symbol != 0 or own.owner != Native.Invalid ? own : findLentBy(program, unit, place, name, false)
 }
 
+// Returns the first `using` that the sources of a module share in a scope, plus one, or zero.
+private func firstShared(program: *Program, place: SymbolId)->u32
+{
+    let shared = program.sharedUsings.tryFind(place)
+    return shared != null ? shared.value.first : 0_u32
+}
+
 private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: NameId, isOwn: bool)->Found
 {
     var result = Found{name: name}
@@ -176,17 +183,11 @@ private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: Nam
     }
 
     // The other sources of the module lend to the same scope.
-    let count = isOwn ? program.usings.count : program.sharedUsings.count
-    var next  = isOwn ? program.units[unit].usings : 0_u32
-    for i in count
+    var next = isOwn ? program.units[unit].usings : firstShared(program, place)
+    while next != 0
     {
-        if isOwn and next == 0
-        {
-            break
-        }
-
-        let item = program.usings[isOwn ? next - 1 : program.sharedUsings[i]]
-        next = item.next
+        let item = program.usings[next - 1]
+        next = isOwn ? item.next : item.nextLent
         if item.place != place or item.unit == unit and not isOwn or not isLentTo(program, item, unit)
         {
             continue
@@ -418,14 +419,25 @@ private func addUsing(program: *Program, item: Using)
         return
     }
 
-    for known in program.sharedUsings
+    next = firstShared(program, item.place)
+    while next != 0
     {
-        let other = program.usings[known]
-        if other.place == item.place and other.from == item.from and isLentTo(program, other, item.unit)
+        let other = program.usings[next - 1]
+        if other.from == item.from and isLentTo(program, other, item.unit)
         {
             return
         }
+
+        next = other.nextLent
     }
 
-    program.sharedUsings.add(index)
+    let shared = program.sharedUsings.tryFind(item.place)
+    if shared == null
+    {
+        program.sharedUsings.add(item.place, {index + 1, index + 1})
+        return
+    }
+
+    program.usings[shared.value.last - 1].nextLent = index + 1
+    shared.value.last = index + 1
 }

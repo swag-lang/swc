@@ -284,9 +284,11 @@ in the `compiler.*` files.
 ### std.compiler.028 — Shorten the first run of a script
 
 - Evidence: on four threads, the first run of a script that imports `core` and prints one line takes 32 ms once
-  the syntax of the modules is in the cache: 4 ms to read it, 20 ms for the semantic pass and 5 ms for the
-  machine code. The semantic pass uses one thread. A script that opens a window takes much longer:
-  `bin/examples/scripts/clock.swgs` 1 s and `chess.swgs` 1.7 s, and 50 ms at the next runs.
-- Next: profile the semantic pass and the optimizer on `chess.swgs`.
+  the syntax of the modules is in the cache. A script that opens a window takes much longer:
+  `bin/examples/scripts/clock.swgs` 0.9 s and `chess.swgs` 1.45 s, and 50 ms at the next runs. For `chess.swgs`,
+  the lowering takes 1 s on one thread and writes 17000 functions, with no part above 5% of its own time. Its
+  4600 compile-time evaluations take a third of it, mostly to copy, check and decode small functions.
+- Next: make the small evaluations cheaper, and start the optimizer and the machine code on the functions that
+  are finished while the lowering goes on.
 - Done when: the first run of `chess.swgs` takes less than 500 ms.
-- Related: std.compiler.022, std.compiler.023
+- Related: std.compiler.022, std.compiler.023, std.compiler.024

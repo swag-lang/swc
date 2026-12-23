@@ -43,6 +43,14 @@ struct Using
     from:      SymbolId     // Namespace, struct or enum that has them
     isPrivate: bool         // Only this source can use them there
     next:      u32          // Next one of the same source plus one, or zero
+    nextLent:  u32          // Next one that the other sources can use in the same scope plus one, or zero
+}
+
+// Links the `using` declarations that the sources of a module share in a scope, in the order they were met.
+struct SharedUsings
+{
+    first: u32     // First one in [[Compiler.Semantic.Program.usings]] plus one
+    last:  u32     // Last one plus one
 }
 
 // Holds a `using` declaration whose targets are not known yet.
@@ -81,96 +89,96 @@ struct NamedFunction
 // Holds what is known about the whole program while it is analyzed and lowered.
 struct Program
 {
-    units:           Array!{SourceUnit}                 // Sources
-    scanned:         u64                                // Number of them that were searched for `catchPanic`
-    catchesPanics:   bool                               // One of them names it
-    types:           TypeTable                          // Types
-    names:           NameTable                          // Names
-    symbols:         Array!{Symbol}                     // Declarations; the first one means none, the second one is the root
-    erased:          HashSet!{SymbolId}                 // What stands for the erased parameters in the code that calls share
-    hasErased:       bool                               // One of the sources has an erased parameter
-    functions:       Array!{FunctionInfo}               // Functions, in the order they were met
-    params:          Array!{Parameter}                  // Parameters of every function
-    pending:         Array!{u32}                        // Functions whose body must be lowered
-    postponed:       Array!{Postponed}                  // Declarations that need the others to be known
-    named:           Array!{NamedFunction}              // Functions, linked by name
-    receivers:       HashTable!{u32, bool}              // Whether each function read for it writes its receiver
-    usings:          Array!{Using}                      // Scopes whose names can be used from another one
-    sharedUsings:    Array!{u32}                        // Those that the other sources of their module can use too, once each
-    waitingUsings:   Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
-    modules:         Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
-    library:         Library                            // Sources of the runtime that something needed
-    isFile:          bool                               // The program does not run inside the compiler
-    hasTests:        bool                               // `#test` functions are checked and written
-    testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
-    configuration:   String                             // Value of `#cfg`
-    hasNoSandbox:    bool                               // Its arguments do not ask to isolate it
-    isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
-    hasRuntime:      bool                               // Its sources include those of the runtime
-    system:          Swag.TargetOs                      // System the program is made for
-    runtimeHosts:    [RuntimeCall] u32                  // Place of each one in the hosts plus one
-    context:         u64                                // First argument of the printing functions
-    checks:          SafetyChecks                       // Checks to generate, unless a source changes them
-    marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
-    foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
-    module:          IrModule                           // Result
-    messages:        Array!{TrapMessage}                // Texts of the assertions
-    included:        Array!{String}                     // Paths of the files that `#include` read
-    dataMap:         DataMap                            // Where the values and the addresses of its data are
-    owners:          Array!{u32}                        // Record of each function of the module
-    steps:           s64                                // Instructions that compile-time evaluations can still run
-    depth:           u32                                // Weight of the expressions and declarations under way
-    isTooDeep:       bool                               // An expression that nests too deeply was reported
-    isPartial:       bool                               // Something unsupported was reported, and left out
-    withheld:        HashTable!{u64, DiagnosticId}      // Errors not reported since then, by the place of each
-    errors:          u32                                // Number of errors reported by the analysis
-    equalities:      HashTable!{u32, u32}               // Function that compares two values of each type that needs one
-    identities:      HashTable!{TypeId, u64}            // Records of each struct whose values tell the whole they are in
-    views:           HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
-    interfaces:      InterfaceTable                     // Implementations of the interfaces
-    infos:           TypeInfoTable                      // Descriptions of the types that the program can look at
-    lifetimes:       HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
-    hooks:           HashTable!{u64, u32}               // Function that runs a part of the lifetime of the values of a type
-    openStructs:     u32                                // Number of structs being laid out, whose instances wait to declare what depends on a condition
-    conditions:      Array!{SymbolId}                   // Scopes of the conditions being evaluated, one inside the other
-    assumed:         u64 = Swag.U64.Max                 // First of them whose outcome was assumed, or the maximum
-    openLifetimes:   u32                                // Number of times the lifetime of a type could not be known yet
-    unions:          HashTable!{u64, u32}               // Last symbol made for each tagged union without a name
-    implementers:    HashTable!{u64, bool}              // Sources that implement each type
-    needed:          Array!{u32}                        // Functions that are only written because something calls them
-    attributeUses:   Array!{AttributeUse}               // Attributes, in the order they were met
-    attributeValues: Array!{AttributeValue}             // Values they give to their parameters
-    checkedUses:     u64                                // Number of attributes already checked
-    origins:         Array!{ForeignOrigin}              // Where the functions without a body come from
-    foreignHosts:    Array!{ForeignHost}                // Places of these functions in the hosts, one for each way they are called
-    generics:        Array!{GenericDecl}                // Generic declarations
-    mixins:          Array!{MixinName}                  // Macros and mixins
-    firstMixins:     HashTable!{NameId, u32}            // Place of the first one of each name
-    captures:        Array!{Capture}                    // Names around the functions declared in others
-    lambdas:         Array!{Lambda}                     // Functions made from the function values
-    closureCaptures: Array!{ClosureCapture}             // Values that the closures capture
-    closureData:     HashTable!{u32, u32}               // Closure made from each function without captures, plus one
-    noClosure:       u64                                // Data of a null closure plus one, or zero
-    lambdaPlaces:    HashTable!{u64, u32}               // Last one made from each node, plus one
-    expansionCalls:  Array!{ExpansionCall}              // Calls replaced by the code of a macro, by number
-    genericParams:   Array!{GenericParam}               // Parameters of every generic declaration
-    genericArgs:     Array!{Operand}                    // Arguments of every instance
-    instances:       Array!{GenericInstance}            // Instances, in the order they were asked for
-    instanceKeys:    HashTable!{String, u32}            // Place of the instance for a declaration and its arguments, plus one
-    instance:        u32                                // Instance being checked plus one, or zero
-    quiet:           u32                                // Number of attempts under way, whose errors only count
-    hushed:          u32                                // Number of errors that were not shown
-    lastHushed:      DiagnosticId                       // The last of them
-    wasReported:     bool                               // The last error was added to the messages
-    isFlushing:      bool                               // The statements that wait for every name are being handled
-    isApplying:      bool                               // The `using` declarations that wait are being applied
-    expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
-    lastExpansion:   u32                                // Number of the last one
-    provided:        Array!{Provision}                  // Whether the compiler provides what each name of the runtime tells
-    compared:        WrittenPlace                       // Storage of the last place compared with another one
-    texts:           u32                                // Function that finds the texts of an error plus one, or zero
-    globalDrop:      u32                                // Function that ends the global variables, once one of them needs it
-    droppedGlobals:  u32                                // Number of variables that it ends
+    units:           Array!{SourceUnit}                     // Sources
+    scanned:         u64                                    // Number of them that were searched for `catchPanic`
+    catchesPanics:   bool                                   // One of them names it
+    types:           TypeTable                              // Types
+    names:           NameTable                              // Names
+    symbols:         Array!{Symbol}                         // Declarations; the first one means none, the second one is the root
+    erased:          HashSet!{SymbolId}                     // What stands for the erased parameters in the code that calls share
+    hasErased:       bool                                   // One of the sources has an erased parameter
+    functions:       Array!{FunctionInfo}                   // Functions, in the order they were met
+    params:          Array!{Parameter}                      // Parameters of every function
+    pending:         Array!{u32}                            // Functions whose body must be lowered
+    postponed:       Array!{Postponed}                      // Declarations that need the others to be known
+    named:           Array!{NamedFunction}                  // Functions, linked by name
+    receivers:       HashTable!{u32, bool}                  // Whether each function read for it writes its receiver
+    usings:          Array!{Using}                          // Scopes whose names can be used from another one
+    sharedUsings:    HashTable!{SymbolId, SharedUsings}     // Those that the other sources can use too, once each, by scope
+    waitingUsings:   Array!{WaitingUsing}                   // `using` declarations whose targets are not known yet
+    modules:         Array!{ModuleInfo}                     // Modules of the sources, or nothing when they have no name
+    library:         Library                                // Sources of the runtime that something needed
+    isFile:          bool                                   // The program does not run inside the compiler
+    hasTests:        bool                                   // `#test` functions are checked and written
+    testTags:        Array!{String}                         // Tags of the tests to keep, or of those to leave out after `!`
+    configuration:   String                                 // Value of `#cfg`
+    hasNoSandbox:    bool                                   // Its arguments do not ask to isolate it
+    isDevmode:       bool                                   // Its configuration is the one that looks for the most mistakes
+    hasRuntime:      bool                                   // Its sources include those of the runtime
+    system:          Swag.TargetOs                          // System the program is made for
+    runtimeHosts:    [RuntimeCall] u32                      // Place of each one in the hosts plus one
+    context:         u64                                    // First argument of the printing functions
+    checks:          SafetyChecks                           // Checks to generate, unless a source changes them
+    marks:           Array!{FunctionMarks}                  // Beside the functions of the module, what the analysis of the values reads
+    foundValues:     HashSet!{u64}                          // Position and message of each mistake that it found
+    module:          IrModule                               // Result
+    messages:        Array!{TrapMessage}                    // Texts of the assertions
+    included:        Array!{String}                         // Paths of the files that `#include` read
+    dataMap:         DataMap                                // Where the values and the addresses of its data are
+    owners:          Array!{u32}                            // Record of each function of the module
+    steps:           s64                                    // Instructions that compile-time evaluations can still run
+    depth:           u32                                    // Weight of the expressions and declarations under way
+    isTooDeep:       bool                                   // An expression that nests too deeply was reported
+    isPartial:       bool                                   // Something unsupported was reported, and left out
+    withheld:        HashTable!{u64, DiagnosticId}          // Errors not reported since then, by the place of each
+    errors:          u32                                    // Number of errors reported by the analysis
+    equalities:      HashTable!{u32, u32}                   // Function that compares two values of each type that needs one
+    identities:      HashTable!{TypeId, u64}                // Records of each struct whose values tell the whole they are in
+    views:           HashTable!{u32, u32}                   // Function that finds a value of each type a program looks for in an `any`
+    interfaces:      InterfaceTable                         // Implementations of the interfaces
+    infos:           TypeInfoTable                          // Descriptions of the types that the program can look at
+    lifetimes:       HashTable!{u32, LifetimeFlags}         // What the lifetime of the values of a type involves
+    hooks:           HashTable!{u64, u32}                   // Function that runs a part of the lifetime of the values of a type
+    openStructs:     u32                                    // Number of structs being laid out, whose instances wait to declare what depends on a condition
+    conditions:      Array!{SymbolId}                       // Scopes of the conditions being evaluated, one inside the other
+    assumed:         u64 = Swag.U64.Max                     // First of them whose outcome was assumed, or the maximum
+    openLifetimes:   u32                                    // Number of times the lifetime of a type could not be known yet
+    unions:          HashTable!{u64, u32}                   // Last symbol made for each tagged union without a name
+    implementers:    HashTable!{u64, bool}                  // Sources that implement each type
+    needed:          Array!{u32}                            // Functions that are only written because something calls them
+    attributeUses:   Array!{AttributeUse}                   // Attributes, in the order they were met
+    attributeValues: Array!{AttributeValue}                 // Values they give to their parameters
+    checkedUses:     u64                                    // Number of attributes already checked
+    origins:         Array!{ForeignOrigin}                  // Where the functions without a body come from
+    foreignHosts:    Array!{ForeignHost}                    // Places of these functions in the hosts, one for each way they are called
+    generics:        Array!{GenericDecl}                    // Generic declarations
+    mixins:          Array!{MixinName}                      // Macros and mixins
+    firstMixins:     HashTable!{NameId, u32}                // Place of the first one of each name
+    captures:        Array!{Capture}                        // Names around the functions declared in others
+    lambdas:         Array!{Lambda}                         // Functions made from the function values
+    closureCaptures: Array!{ClosureCapture}                 // Values that the closures capture
+    closureData:     HashTable!{u32, u32}                   // Closure made from each function without captures, plus one
+    noClosure:       u64                                    // Data of a null closure plus one, or zero
+    lambdaPlaces:    HashTable!{u64, u32}                   // Last one made from each node, plus one
+    expansionCalls:  Array!{ExpansionCall}                  // Calls replaced by the code of a macro, by number
+    genericParams:   Array!{GenericParam}                   // Parameters of every generic declaration
+    genericArgs:     Array!{Operand}                        // Arguments of every instance
+    instances:       Array!{GenericInstance}                // Instances, in the order they were asked for
+    instanceKeys:    HashTable!{String, u32}                // Place of the instance for a declaration and its arguments, plus one
+    instance:        u32                                    // Instance being checked plus one, or zero
+    quiet:           u32                                    // Number of attempts under way, whose errors only count
+    hushed:          u32                                    // Number of errors that were not shown
+    lastHushed:      DiagnosticId                           // The last of them
+    wasReported:     bool                                   // The last error was added to the messages
+    isFlushing:      bool                                   // The statements that wait for every name are being handled
+    isApplying:      bool                                   // The `using` declarations that wait are being applied
+    expansion:       u32                                    // Number of the macro being expanded, for its `#uniq` names
+    lastExpansion:   u32                                    // Number of the last one
+    provided:        Array!{Provision}                      // Whether the compiler provides what each name of the runtime tells
+    compared:        WrittenPlace                           // Storage of the last place compared with another one
+    texts:           u32                                    // Function that finds the texts of an error plus one, or zero
+    globalDrop:      u32                                    // Function that ends the global variables, once one of them needs it
+    droppedGlobals:  u32                                    // Number of variables that it ends
 
     private
     {

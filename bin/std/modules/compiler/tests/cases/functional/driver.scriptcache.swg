@@ -201,3 +201,36 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
         }
     }
 }
+
+// The mistakes that the values prove come in the order of the functions, whatever the threads that look for them.
+#test
+{
+    var work:   DriverWorkspace
+    var source: String
+    for i in 100
+    {
+        let text = i % 25 == 3 ? "func value%()->s32 { let x: s32 = 0; return 5 / x; }\n" : "func value%()->s32 => 1\n"
+        source.append(Format.toString(text, i))
+    }
+
+    source.append("#main { var x = 0; ")
+    for i in 100
+    {
+        source.append(Format.toString("x += value%(); ", 99 - i))
+    }
+
+    source.append("}\n")
+    work.add("a.swgs", source.toString())
+    let expected = work.run("-j 1 a.swgs")
+    for line in [4, 29, 54, 79]
+    {
+        let place = Format.toString("a.swgs:%:", line)
+        Swag.require(Utf8.contains(cast([..] const u8, expected), place.toString()), expected.toString())
+    }
+
+    for 5
+    {
+        let result = work.run("-j 4 a.swgs")
+        Swag.require(result == expected, result.toString())
+    }
+}

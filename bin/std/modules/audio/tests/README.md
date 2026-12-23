@@ -151,6 +151,25 @@ The `.mka` and `.m4a` files of the same names were written with `ffmpeg -f dts -
 - `dts-hd-stereo-192000.mka` SHA-256: `d91be612001e0eb60ca70ac2164a36bb54121f26011fbcac92652a5d7a505b0f`
 - License: same as this repository.
 
+The lossy extensions of DTS-HD have three files of the same kind, of three access units each:
+
+- `dts-hd-hra-7.1-48000.dts` has finer samples for a 5.1 core (XBR), and the back pair (XXCh), which is mixed into
+  the core and has joint bands.
+- `dts-hd-hra-stereo-96000.dts` has the bands above 24 kHz (X96) in the extension substream, with prediction and joint
+  bands.
+- `dts-96-24-stereo-96000.dts` has them in the core frame.
+
+Their `.pcm` files hold what FFmpeg 6.1.1 decodes, in 16 bits. The tests permit two steps of difference, because
+the format does not define the last bits.
+
+- `dts-hd-hra-7.1-48000.dts` SHA-256: `11877c7b1d0a02743de98c8af693de586da6b8f73ca9f220839286e0bce9f91f`
+- `dts-hd-hra-7.1-48000.pcm` SHA-256: `7f67d9e15b009ba8b6acb2050324b960ad7c61f4a04838d9c7b40e344364f0c9`
+- `dts-hd-hra-stereo-96000.dts` SHA-256: `4e0cd118ab2d8a022293b338392a5ada6ccc07528aee21b9f18c677fa08d5e24`
+- `dts-hd-hra-stereo-96000.pcm` SHA-256: `75c8c7eef2a7a9333bd169e7b6bc4304c2113810bc1069eb5f75e17e8f62037e`
+- `dts-96-24-stereo-96000.dts` SHA-256: `4ddbc93661833e76779699290b205593e25ec58b68f11369a21aaf864e06e3f0`
+- `dts-96-24-stereo-96000.pcm` SHA-256: `4bc14029b87473f89046e73f114c7067ef97fdc96fb93cced6f128c7e3946dae`
+- License: same as this repository.
+
 `dts-5.0-24000.dts` is a half-second 24 kHz five-channel DTS Core stream generated for this
 repository with FFmpeg 7.1.5 (`dca` encoder, 768 kbit/s). Its synthetic PCM16 inputs use 311,
 421, 523, 647, and 809 Hz sine waves at amplitudes 9,000, 9,000, 8,500, 8,000, and 7,500, in

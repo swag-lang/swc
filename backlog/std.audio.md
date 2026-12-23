@@ -194,19 +194,18 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: the FATE streams of each added profile decode at the correct output rate and channel
   count, within a declared tolerance of the reference.
 
-### std.audio.024 — Finish the DTS-HD extensions
+### std.audio.024 — Finish the lossless DTS-HD sound
 
 - Evidence: XLL decodes with and without a Core, bit-exact where the Core has no vector band (std.audio.001) and
-  no low frequency channel. Three parts remain:
-  - The lossy extensions XBR, XXCh, X96 and LBR are not decoded. The Core of the first three plays.
-  - Sound above 96 kHz plays the first frequency band at 96 or 88.2 kHz. ETSI TS 102 114 describes the
-    filter that joins the bands, clause 8.1, but does not print its coefficients.
+  no low frequency channel. Two filters are missing from ETSI TS 102 114:
+  - Sound above 96 kHz plays the first frequency band at 96 or 88.2 kHz. Clause 8.1 describes the
+    filter that joins the bands, but the document does not print its coefficients.
   - The low frequency channel is a difference to what the filter of the encoder makes of the Core, which is
-    wider than the ones in clause D.8. The error is below the level of the Core: the channel is right, and not exact.
-- Next: decode the lossy extensions, of which clauses 6 and 9 have the tables.
+    wider than the ones in clause D.8. The channel is right, and not exact.
 - Decision: whether the two filters can come from another source than the document.
+- Next: add the filters to `src/codec/dts/lossless.swg` and `src/codec/dts/extended.swg`.
 - Done when: a supported XLL stream reconstructs reference PCM with its channel order and bit depth intact at every
-  rate, and streams with a lossy extension play all their channels and bands.
+  rate.
 - Related: std.audio.001
 
 ### std.audio.026 — Compare the markers of Core Audio files and write markers

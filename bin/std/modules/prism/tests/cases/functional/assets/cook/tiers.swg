@@ -26,7 +26,7 @@ func bakerKey(seed: u64)->Cook.Key
         let nasPath = directory.file("nas")
         let tiers:    [2] Cook.Tier = [{path: aPath}, {path: nasPath, shared: true}]
         var machineA: Cook.Cache
-        machineA.open({tiers: tiers})
+        machineA.open({tiers: tiers, sharedTimeout: PatientTimeout})
         Swag.require(not machineA.lookup(Baker, key).isHit())
         machineA.publish(Baker, key, pack.toSlice())
         Swag.require(machineA.lookup(Baker, key).tier == 0)
@@ -39,7 +39,7 @@ func bakerKey(seed: u64)->Cook.Key
     let nasPath = directory.file("nas")
     let tiers:    [2] Cook.Tier = [{path: bPath}, {path: nasPath, shared: true}]
     var machineB: Cook.Cache
-    machineB.open({tiers: tiers})
+    machineB.open({tiers: tiers, sharedTimeout: PatientTimeout})
     let found = machineB.lookup(Baker, key)
     Swag.require(found.isHit() and found.tier == 1)
     Swag.require(found.path == Path.combine(directory.file("b"), name))
@@ -53,7 +53,7 @@ func bakerKey(seed: u64)->Cook.Key
     let cPath = directory.file("c")
     let readTiers: [2] Cook.Tier = [{path: cPath}, {path: nasPath, shared: true}]
     var reader:    Cook.Cache
-    reader.open({tiers: readTiers, copyShared: false})
+    reader.open({tiers: readTiers, sharedTimeout: PatientTimeout, copyShared: false})
     let shared = reader.lookup(Baker, key)
     Swag.require(shared.tier == 1 and shared.path == Path.combine(directory.file("nas"), name))
     Swag.require(not reader.lookupUsesLocalFile(ref shared))
@@ -87,7 +87,7 @@ func bakerKey(seed: u64)->Cook.Key
     scope
     {
         var cache: Cook.Cache
-        cache.open({tiers: tiers})
+        cache.open({tiers: tiers, sharedTimeout: PatientTimeout})
         Swag.require(not cache.lookup(Baker, damagedKey).isHit())
         Swag.require(not cache.lookup(Baker, cutKey).isHit())
         Swag.require(not cache.lookup(Baker, foreignKey).isHit())
@@ -106,7 +106,7 @@ func bakerKey(seed: u64)->Cook.Key
     localPack[10] ^= 1
     discard expect File.writeAllBytes(Path.combine(directory.file("local"), Cook.Cache.fileName(Baker, localKey)), localPack.toSlice())
     var cache: Cook.Cache
-    cache.open({tiers: tiers})
+    cache.open({tiers: tiers, sharedTimeout: PatientTimeout})
     Swag.require(not cache.lookup(Baker, localKey).isHit())
     Swag.require(cache.stats().damaged == 1)
 }
@@ -126,7 +126,7 @@ func bakerKey(seed: u64)->Cook.Key
     var caches: [Publishers] Cook.Cache
     for i in Publishers
     {
-        caches[i].open({tiers: tiers})
+        caches[i].open({tiers: tiers, sharedTimeout: PatientTimeout})
     }
 
     var works: [Publishers] Work
@@ -177,7 +177,7 @@ func bakerKey(seed: u64)->Cook.Key
     let nasPath   = directory.file("nas")
     let tiers: [2] Cook.Tier = [{path: localPath}, {path: nasPath, shared: true}]
     var cache: Cook.Cache
-    cache.open({tiers: tiers, localBudget: size * 7 / 2})
+    cache.open({tiers: tiers, sharedTimeout: PatientTimeout, localBudget: size * 7 / 2})
     func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(20))
 
     for i in 3

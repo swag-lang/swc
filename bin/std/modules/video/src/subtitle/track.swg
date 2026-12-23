@@ -13,6 +13,9 @@ enum Format
     MicroDvd            // MicroDVD `.sub` frame ranges.
     MatroskaText        // Text carried by a Matroska subtitle track.
     TimedText           // 3GPP timed text (`tx3g`) carried by an MP4 subtitle track.
+    Ttml                // Timed Text Markup Language documents carried by an MP4 subtitle track.
+    ClosedCaption       // CEA-608 or CEA-708 captions carried inside coded pictures.
+    Teletext            // Subtitle page of the teletext in a transport stream.
 }
 
 // One subtitle cue on the media timeline.
@@ -1050,7 +1053,7 @@ impl Track
         case .MicroDvd:
             try decodeMicroDvd(result, source)
 
-        case .MatroskaText, .TimedText:
+        case .MatroskaText, .TimedText, .Ttml, .ClosedCaption, .Teletext:
             scope {}
         }
 
@@ -1139,6 +1142,27 @@ impl Track
     {
         let noVoices = Array!{String}{}
         .appendCue(startSeconds, endSeconds, text, noVoices.toSlice())
+    }
+
+    // Appends what a screen showed, or extends the last cue when it goes on with the same text.
+    internal mtd addShownCue(startSeconds, endSeconds: f64, text: string)
+    {
+        if not .cues.isEmpty() and
+           .cues.back().endSeconds == startSeconds and
+           .cueContent(.cues.count - 1) == text
+        {
+            .cues.backPtr().endSeconds = endSeconds
+            return
+        }
+
+        .addCue(startSeconds, endSeconds, text)
+    }
+
+    // Names the track and its syntax once it is known to hold something.
+    internal mtd describe(name: string, format: Format)
+    {
+        .name   = name
+        .format = format
     }
 
     private mtd appendCue(startSeconds, endSeconds: f64, text: string, voices: [..] const String, identifier: string = "", timingSettings: string = "", sourceBlock: string = "", sourceLine = 0_u64)

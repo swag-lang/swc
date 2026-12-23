@@ -8,7 +8,8 @@ indexed and streamed.
 
 AIFF supports signed PCM of up to 32 bits. A width that is not a whole number of bytes fills the
 high bits of the next one. AIFF-C adds little-endian PCM, unsigned bytes, Float32, Float64, and G.711.
-A Core Audio file (`.caf`) holds the same samples, or packets of AAC, ALAC, FLAC, IMA ADPCM, Opus, AC-3, E-AC-3 or MPEG layers.
+An MP4 sound file (`.m4a`, `.m4b`) plays its first enabled track of AAC, ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS or MPEG
+layers. A Core Audio file (`.caf`) holds the same samples, or packets of AAC, ALAC, FLAC, IMA ADPCM, Opus, AC-3, E-AC-3 or MPEG layers.
 [[Audio.SoundFile.readPayload]] returns the source byte order. [[Audio.SoundFile.decodePcm16]]
 converts the source samples to interleaved PCM16.
 
@@ -28,8 +29,8 @@ The [[Audio.SoundFile]] must outlive every [[Audio.Voice]] created from it.
 Streaming voices also keep the source path and open the file on demand.
 
 Container modules can create indexed packet streams with
-[[Audio.SoundFile.openPacketStream]]. AAC-LC, AC-3, E-AC-3, and DTS Core support one
-to six channels; Vorbis supports up to eight and Opus one or two. All of them decode to interleaved
+[[Audio.SoundFile.openPacketStream]]. AC-3 supports one
+to six channels; AAC-LC, E-AC-3, DTS and Vorbis support up to eight and Opus one or two. All of them decode to interleaved
 16-bit PCM in the module's native Swag codecs. `leadingTrimFrames` removes codec priming from the public timeline, so frame
 zero and a seek to frame zero begin at the first audible sample.
 

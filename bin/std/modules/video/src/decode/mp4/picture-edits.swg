@@ -3,6 +3,8 @@
 #global namespace Mp4
 #global internal
 
+using Audio, Audio.Mp4
+
 using Swag, Core, Core.Errors
 
 private const MaxFilmPictures = 1_048_576_u64

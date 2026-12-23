@@ -39,7 +39,8 @@ private struct MeshPlacement
     transform:         Affine
     prim:              u32 = NoPrim     // The mesh, when a skeleton or its animation moves it.
     skeleton:          u32 = NoPrim     // That skeleton, if any.
-    skeletonTransform: Affine           // Its place relative to the instance.
+    skeletonTransform: Affine           // Its place relative to the instance, at the first second.
+    mover:             u32 = NoPrim     // Prototype under which an animation moves the skeleton, if any.
 }
 
 // The placements of one mesh by one point instancer.
@@ -213,11 +214,44 @@ impl SceneReader
     }
 
     // Adds under node `parent` the skeleton of `part`, which `finishSkeletons` gives its joints. The
-    // instances of the mesh share its pose.
+    // instances of the mesh share its pose. One that moves keeps the prims around it as nodes.
     private mtd addSkeleton(parent: u32, part: *const MeshPlacement) fail
     {
         let builder = .builder
-        let index   = try .addNode(builder.nameOf(part.skeleton), part.skeleton)
+        if part.mover != NoPrim
+        {
+            var chain: Array!{u32}
+            var current = part.skeleton
+            while current != part.mover
+            {
+                chain.add(current)
+                current = builder.stage.prims[current].parent
+            }
+
+            chain.add(part.mover)
+            var above = parent
+            for prim in chain.reversed()
+            {
+                let element = ref builder.stage.prims[prim]
+                if prim != part.skeleton and not isTransformable(element.typeName)
+                {
+                    continue
+                }
+
+                let node = try .addNode(builder.nameOf(prim), prim == part.skeleton ? prim : NoPrim)
+                if isTransformable(element.typeName)
+                {
+                    discard try .placeNode(node, prim, LocalTransform.read(element))
+                }
+
+                builder.scene.nodes[above].children.add(node)
+                above = node
+            }
+
+            return
+        }
+
+        let index = try .addNode(builder.nameOf(part.skeleton), part.skeleton)
         .placePart(index, part.skeletonTransform)
         builder.scene.nodes[parent].children.add(index)
     }
@@ -266,13 +300,14 @@ impl SceneReader
         let outer = #move builder.primStack
         builder.primStack = #move stack
         defer builder.primStack = #move outer
-        try .collectMeshes(prototype, prototype, Affine.Identity, "default", ref result)
+        try .collectMeshes(prototype, prototype, Affine.Identity, false, "default", ref result)
         return result
     }
 
     // Appends to `result` the visible meshes of `prim` and of its descendants, `around` being the
-    // transform of its parent relative to the instance of `prototype`.
-    private mtd collectMeshes(prim, prototype: u32, around: Affine, inheritedPurpose: string, result: *Array!{MeshPlacement}) fail
+    // transform of its parent relative to the instance of `prototype`, which changes over time when
+    // it `isMoving`: only a skeleton follows it.
+    private mtd collectMeshes(prim, prototype: u32, around: Affine, isMoving: bool, inheritedPurpose: string, result: *Array!{MeshPlacement}) fail
     {
         let builder = .builder
         let element = ref builder.stage.prims[prim]
@@ -288,15 +323,13 @@ impl SceneReader
         defer .leave()
         builder.primStack.add(prim)
         defer builder.primStack.removeBack()
-        var world = around
+        var world  = around
+        var moving = isMoving
         if isTransformable(element.typeName)
         {
             let transform = LocalTransform.read(element)
-            world = transform.matrixAt(builder.timeStart).multiplied(around)
-            if transform.isAnimated()
-            {
-                builder.ignore("UsdGeomPointInstancer animated transforms in prototypes")
-            }
+            world  = transform.matrixAt(builder.timeStart).multiplied(around)
+            moving = moving or transform.isAnimated()
         }
 
         let isDrawn = purpose != "guide" and purpose != "proxy"
@@ -304,6 +337,7 @@ impl SceneReader
         {
             if isDrawn
             {
+                .reportMoving(moving)
                 try .collectInstances(prim, world, result)
             }
 
@@ -315,7 +349,9 @@ impl SceneReader
             let mesh = try .meshOf(prim)
             if mesh != NoMesh
             {
-                result.add(.placementOf(mesh, prim, prototype, world))
+                let part = .placementOf(mesh, prim, prototype, world)
+                .reportMoving(moving and not builder.scene.meshes[mesh].isSkinned())
+                result.add(part)
             }
         }
         else if isDrawn
@@ -332,7 +368,16 @@ impl SceneReader
 
         for child in builder.childrenOf(prim) where builder.stage.prims[child].specifier == .Def
         {
-            try .collectMeshes(child, prototype, world, purpose, result)
+            try .collectMeshes(child, prototype, world, moving, purpose, result)
+        }
+    }
+
+    // Names as ignored the movement of a part of a prototype, when it has one.
+    private mtd reportMoving(isMoving: bool)
+    {
+        if isMoving
+        {
+            .builder.ignore("UsdGeomPointInstancer animated transforms in prototypes")
         }
     }
 
@@ -359,17 +404,21 @@ impl SceneReader
         // Climb from the skeleton to the prototype.
         var current = result.skeleton
         var place   = Affine.Identity
+        var moves   = false
         while current != NoPrim
         {
             let element = ref builder.stage.prims[current]
             if isTransformable(element.typeName)
             {
-                place = place.multiplied(LocalTransform.read(element).matrixAt(builder.timeStart))
+                let transform = LocalTransform.read(element)
+                place = place.multiplied(transform.matrixAt(builder.timeStart))
+                moves = moves or transform.isAnimated()
             }
 
             if current == prototype
             {
                 result.skeletonTransform = place
+                result.mover = moves ? prototype : NoPrim
                 return result
             }
 

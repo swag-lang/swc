@@ -73,6 +73,11 @@ internal func saveCaptureImageFile(img: *Image, source: String, target: String, 
     try File.move(target, temporary)
 }
 
+struct RecentFileOptions
+{
+    path: String
+}
+
 impl IActionUI for ActionFile
 {
     acceptOwnCmdIds()
@@ -150,7 +155,8 @@ impl IActionUI for ActionFile
 
         case .OpenRecent:
             evt.help             = "Open a file from the recent list."
-            evt.argumentHelp     = "The absolute path of a recent file."
+            evt.argumentHelp     = "Use path: with the absolute path of a recent file."
+            evt.argumentType     = #typeof(RecentFileOptions)
             evt.argumentRequired = true
             evt.updatedFields    |= .Name | .Icon | .Disabled
             evt.name             = appStrings().lens_Recent
@@ -260,8 +266,7 @@ impl IActionUI for ActionFile
 
     mtd impl execute(cxt: ActionContext)->bool
     {
-        let main     = mainWndOf(cxt)
-        let argument = cxt.arguments.count == 1 ? cxt.arguments[0] : ""
+        let main = mainWndOf(cxt)
         switch cxt.id
         {
         case .NewImage:
@@ -277,7 +282,9 @@ impl IActionUI for ActionFile
             return true
 
         case .OpenRecent:
-            main.openRecentFile(argument)
+            var options: RecentFileOptions
+            discard catch Commands.parse(ref options, cxt.arguments) { return true; }
+            main.openRecentFile(options.path)
             return true
 
         case .CancelCutExport:

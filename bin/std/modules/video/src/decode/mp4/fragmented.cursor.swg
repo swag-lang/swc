@@ -6,7 +6,7 @@
 #global namespace Mp4
 #global export
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio, Audio.Mp4
 
 private const CursorMovieExtendsId = fourCc('m'_u32, 'v'_u32, 'e'_u32, 'x'_u32)
 
@@ -89,7 +89,8 @@ impl FragmentedPacketCursor
                 }
 
                 try result.source.seek(box.data)
-                try result.layout.parseMovie(ref result.source, box.end)
+                let tracks: IMovieTracks = ref result.layout
+                try tracks.parseMovie(ref result.source, box.end)
                 if not result.layout.hasVideo or
                    not result.layout.track.isAvc or
                    result.layout.audioTracks.count > 4
@@ -183,7 +184,7 @@ impl FragmentedPacketCursor
         }
 
         let track = ref .layout.audioTracks[index]
-        return {track.sampleRate, cast(u16, track.channelCount), track.aacConfig.toSlice()}
+        return {track.sampleRate, cast(u16, track.channelCount), track.soundConfig.toSlice()}
     }
 
     // Advances to the next complete video or AAC sample in file order.
@@ -339,7 +340,7 @@ private impl FragmentedPacketCursor
                 continue
             }
 
-            var fragment = try .layout.parseFragment(ref .source, offset, box.end)
+            var fragment = try .layout.parseFragment(ref .source, offset, box.end, ref .layout)
             if box.end > .source.size() - BoxHeaderSize
             {
                 if .scan.hasVideo

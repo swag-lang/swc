@@ -13,9 +13,12 @@ enum LandmarkSource
 
 struct Landmark
 {
-    seconds: f32
-    label:   String
-    source:  LandmarkSource
+    seconds:    f64
+    label:      String
+    source:     LandmarkSource
+    id:         u32        // Identifier that a sound file gives to its marker.
+    note:       String     // Comment that a sound file keeps beside the label.
+    frameCount: u64        // Length of the region that the marker opens, or zero.
 }
 
 func landmarkSourceText(source: LandmarkSource)->string
@@ -86,7 +89,7 @@ func readCueSidecar(fileName: string)->{markers: Array!{Landmark}, invalid: bool
 
             if cueTime.valid
             {
-                result.markers.add(Landmark{cast(f32, cueTime.seconds), trackLabel, .Sidecar})
+                result.markers.add(Landmark{seconds: cueTime.seconds, label: trackLabel, source: .Sidecar})
             }
             else
             {

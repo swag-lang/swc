@@ -22,6 +22,7 @@ private const ChapterLevels = 16_u32
 struct ChapterMarks
 {
     editions:           Array!{Array!{Video.ChapterInfo}}     // The container's default edition comes first.
+    elsewhere:          Array!{String}     // Chapters that play another file, by title.
     edition:            u64
     hasSkippedChapters: bool     // Some chapters start outside the film.
     hasOverlaps:        bool     // Some chapters end after the following one of their level starts.
@@ -52,6 +53,12 @@ impl ChapterMarks
         var source = NoChapter
         for chapter in chapters where not chapter.isHidden and chapter.isEnabled
         {
+            if chapter.isElsewhere
+            {
+                result.elsewhere.add(chapter.title.isEmpty() ? Format.toString("%", chapter.id) : chapter.title)
+                continue
+            }
+
             if chapter.startSeconds < 0 or duration > 0 and chapter.startSeconds >= duration
             {
                 result.hasSkippedChapters = true
@@ -198,6 +205,7 @@ private struct ChapterOptions
     #[CommandLine.ArgParams(help: "Number of the chapter, from 1.")]
     chapter: u64
 }
+
 private struct EditionOptions
 {
     #[CommandLine.ArgParams(help: "Number of the edition, from 1.")]
@@ -283,7 +291,7 @@ impl Panel
     mtd goToNamedChapter(arguments: [..] const string)
     {
         var options: ChapterOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if options.chapter
         {
             .goToChapter(options.chapter - 1)
@@ -293,7 +301,7 @@ impl Panel
     mtd selectNamedEdition(arguments: [..] const string)
     {
         var options: EditionOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if options.edition
         {
             .selectEdition(options.edition - 1)
@@ -313,7 +321,7 @@ impl Panel
                                    func|view = me|(args) { view.goToNamedChapter(args) },
                                    disabled: not ready,
                                    list: false,
-                                   argumentHelp: "Use --chapter with a one-based chapter number of the selected edition.",
+                                   argumentHelp: "Use chapter: with a one-based chapter number of the selected edition.",
                                    argumentType: ChapterOptions)
         entries.addArgumentCommand(FilmCommands.Edition,
                                    local.ui_OptionEdition,
@@ -321,7 +329,7 @@ impl Panel
                                    func|view = me|(args) { view.selectNamedEdition(args) },
                                    disabled: not ready or editions < 2,
                                    list: false,
-                                   argumentHelp: "Use --edition with a one-based edition number.",
+                                   argumentHelp: "Use edition: with a one-based edition number.",
                                    argumentType: EditionOptions)
 
         // At rest the lens offers the list only for a film that has one.
@@ -372,6 +380,11 @@ impl Panel
             page.addAction(warning, func() {}, disabled: true, icon: .theme().icon(.Warning, icon))
         }
 
+        for title in .chapters.elsewhere
+        {
+            page.addAction(Format.toString(local.ui_ChapterElsewhere, title), func() {}, disabled: true, icon: .theme().icon(.Warning, icon))
+        }
+
         if .chapters.editions.count > 1
         {
             page.addLink(local.ui_OptionEdition,
@@ -382,7 +395,7 @@ impl Panel
                              {
                                  editions.addChoice(ChapterMarks.editionTitle(index),
                                                     index == view.chapters.edition,
-                                                    func|view, index|() { view.sendCommandEvent(FilmCommands.Edition, [Format.toString("--edition=%", index + 1).toString()]) })
+                                                    func|view, index|() { view.sendCommand!{EditionOptions}(FilmCommands.Edition, {edition: index + 1}) })
                              }
                          },
                          .theme().icon(.Rows, icon))
@@ -403,7 +416,7 @@ impl Panel
                            index == current,
                            func|view = me, index|()
                            {
-                               view.sendCommandEvent(FilmCommands.Chapter, [Format.toString("--chapter=%", index + 1).toString()])
+                               view.sendCommand!{ChapterOptions}(FilmCommands.Chapter, {chapter: index + 1})
                            },
                            reading: Viewer.timeText(chapter.startSeconds))
         }
@@ -413,7 +426,7 @@ impl Panel
     mtd describeChapterInformation(sheet: *InfoSheet)
     {
         let warning = .chapters.warning()
-        if .chapters.editions.isEmpty() and not warning.count
+        if .chapters.editions.isEmpty() and .chapters.elsewhere.isEmpty() and not warning.count
         {
             return
         }
@@ -424,6 +437,11 @@ impl Panel
         {
             let name = .chapters.editions.count > 1 ? ChapterMarks.editionTitle(index) : String.from(local.ui_ChapterCount)
             sheet.addReading(name, Format.toString("%", .chapters.editions[index].count))
+        }
+
+        for title in .chapters.elsewhere
+        {
+            sheet.addNote(Format.toString(local.ui_ChapterElsewhere, title))
         }
 
         if warning.count

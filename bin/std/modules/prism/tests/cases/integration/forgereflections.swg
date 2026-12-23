@@ -3,7 +3,7 @@
 using Core, Core.Math
 
 // Enabling traced reflections must not expose the walls to the sky through the roof.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

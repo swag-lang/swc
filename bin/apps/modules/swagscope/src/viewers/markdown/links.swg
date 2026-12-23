@@ -19,13 +19,13 @@ impl ZoomButton
 
         if target.isEmpty()
         {
-            .view.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
+            .view.sendCommand!{LinkOptions}(ViewerCommands.OpenLink, {url: url})
             return
         }
 
         if Directory.exists(target)
         {
-            .view.sendCommandEvent(ViewerCommands.Explore, [Format.toString("--path=%", target).toString()])
+            .view.sendCommand!{PathOptions}(ViewerCommands.Explore, {path: target})
         }
         else if File.exists(target)
         {

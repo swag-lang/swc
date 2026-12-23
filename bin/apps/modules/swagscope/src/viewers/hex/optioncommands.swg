@@ -7,11 +7,11 @@ const ConfigureReading  = "scope.hex.configureReading"
 const ConfigureAnalysis = "scope.hex.configureAnalysis"
 
 private enum NumberFormat { Hex, Unsigned, Signed, Float }
-private const ByteRows    = [0_u32, 8, 16, 32, 64]
-private const ValueWidths = [8_u32, 16, 32, 64]
-private const Formats     = [NumberFormat.Hex, .Unsigned, .Signed, .Float]
+const ByteRows    = [0_u32, 8, 16, 32, 64]
+const ValueWidths = [8_u32, 16, 32, 64]
+const Formats     = [NumberFormat.Hex, .Unsigned, .Signed, .Float]
 
-private struct HexOptions
+struct HexOptions
 {
     #[CommandLine.ArgParams(help: "Bytes on a row.")]
     rowWidth: u32
@@ -26,8 +26,8 @@ private struct HexOptions
     bigEndian: bool
 }
 
-func rowWidthOption(index: u32)->String     => Format.toString("--row-width=%", ByteRows[index])
-func valueWidthOption(index: u32)->String   => Format.toString("--value-width=%", ValueWidths[index])
+func rowWidthOption(index: u32)->String     => Format.toString("rowWidth: %", ByteRows[index])
+func valueWidthOption(index: u32)->String   => Format.toString("valueWidth: %", ValueWidths[index])
 func numberFormatOption(index: u32)->String => Viewer.enumOption("format", Formats[index])
 
 impl Panel
@@ -35,7 +35,7 @@ impl Panel
     mtd setNamedReadingOptions(arguments: [..] const string)
     {
         var options: HexOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         var row    = .rowWidthIndex
         var width  = .valueWidthIndex
         if parsed.isSet(ref options.rowWidth)
@@ -89,7 +89,7 @@ impl Panel
     mtd describeReadingCommands(entries: *Viewer.LensEntries)
     {
         let local = texts()
-        entries.addArgumentCommand(ConfigureReading, appStrings().cmd_Options, .Options, func|view = me|(args) { view.setNamedReadingOptions(args) }, list: false, argumentHelp: "Use --row-width and --value-width with a supported byte count, --format with a number format, or --big-endian=true or false.", argumentType: HexOptions)
+        entries.addArgumentCommand(ConfigureReading, appStrings().cmd_Options, .Options, func|view = me|(args) { view.setNamedReadingOptions(args) }, list: false, argumentHelp: "Use rowWidth: and valueWidth: with a supported byte count, format: with a number format, or bigEndian: true or false.", argumentType: HexOptions)
         entries.addArgumentCommand(ConfigureAnalysis, local.ui_AnalysisTip, .Options, func|view = me|(args) { view.analysisView.setNamedAlgorithms(args) }, list: false, argumentHelp: "Name an algorithm (crc32, crc64, md5, sha1, sha256...) with =true or =false to include it in the analysis or leave it out.")
         if entries.query.isEmpty() and entries.prefix == .None
         {
@@ -117,8 +117,8 @@ impl Panel
             entries.addInvocation(ConfigureReading, [option.toString()], title, .FileCode, checked: .formatIndex == index)
         }
 
-        entries.addInvocation(ConfigureReading, ["--bigEndian=false"], local.ui_EndianLittle, .Sort, checked: not .bigEndian)
-        entries.addInvocation(ConfigureReading, ["--bigEndian=true"], local.ui_EndianBig, .Sort, checked: .bigEndian)
+        entries.addInvocation(ConfigureReading, ["bigEndian: false"], local.ui_EndianLittle, .Sort, checked: not .bigEndian)
+        entries.addInvocation(ConfigureReading, ["bigEndian: true"], local.ui_EndianBig, .Sort, checked: .bigEndian)
         .analysisView.describeAlgorithmCommands(entries)
     }
 }
@@ -128,7 +128,7 @@ impl AnalysisView
     mtd setNamedAlgorithms(arguments: [..] const string)
     {
         var options = .algorithms
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         .algorithms = options
     }
 
@@ -148,7 +148,7 @@ impl AnalysisView
 
 private func addAlgorithmCommand(entries: *Viewer.LensEntries, name, label: string, enabled: bool)
 {
-    let option = Format.toString("--%=%", name, enabled ? "false" : "true")
+    let option = Format.toString("%: %", name, enabled ? "false" : "true")
     let title  = Format.toString("% · %", texts().ui_AnalysisTip, label)
     entries.addInvocation(ConfigureAnalysis, [option.toString()], title, .Options, checked: enabled)
 }

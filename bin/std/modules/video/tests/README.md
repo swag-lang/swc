@@ -39,6 +39,7 @@ The corpus has three origins, and each file states which one it has.
 | `hevc-adjust-ipred-angle-a-rext-mitsubishi-1.bit` | JCT-VC `ADJUST_IPRED_ANGLE_A_RExt_Mitsubishi_1`, unmodified | Intra 4:2:2 chroma angle adjustment, ten bits, 3 pictures | 180 029 | `6063fb81c57d8596af226960f17b8dea06eb0661f97d76509ce331fa99e1ba46` |
 | `hevc-qmatrix-a-rext-sony-1.bit` | JCT-VC `QMATRIX_A_RExt_Sony_1`, unmodified | Scaling lists over 4:4:4 transforms, 32x32 chroma included, 20 pictures | 236 915 | `74847e07f3298923da0e9b68b1f861930d227bd5ad83a834a8280cf042a7e78f` |
 | `hevc-ext-a-ericsson-4.bit` | JCT-VC `EXT_A_ericsson_4`, unmodified | Extension data and flags a decoder has to skip, 3 pictures | 27 554 | `1322c36a7c283f258fed90fc15f6f8dfe40bd621b090716dde9cce5c06f71e05` |
+| `hevc-tsuneqbd-a-main10-technicolor-2.bit` | JCT-VC `TSUNEQBD_A_MAIN10_Technicolor_2`, unmodified | Ten-bit luma beside nine-bit chroma, 8 pictures | 209 282 | `a0b12cc3b180a410614931c94a693852c34aa89587a934aa5af9dbaa10cd7dfc` |
 
 `hevc-rap-b-bossen-1.sha256`, 2,560 bytes, SHA-256 `142d87aa9b5b11dd697446fa74db5cb27cec777e22e89a1fad69d0a3b54b3695`, holds one SHA-256 per
 picture that FFmpeg 6.1 shows of that stream, over its three planes.
@@ -3746,9 +3747,10 @@ padding of a laced block to every packet of it, where the Matroska specification
 ### Subtitles stored as pictures
 
 The `fate-` files hold subtitles of the FFmpeg FATE suite, <https://fate-suite.ffmpeg.org/sub/>. FFmpeg
-6.1.1 copied them (`-c:s copy`) beside `testsrc2=s=32x32` encoded with `-c:v mpeg2video -q:v 20`. A
-script compressed the VobSub packets with zlib and stated it in `ContentEncodings`, as Matroska
-writers do; FFmpeg reads the result.
+6.1.1 copied them (`-c:s copy`) beside `testsrc2=s=32x32` encoded with `-c:v mpeg2video -q:v 20`. A script wrote the DVD units of the
+`generated-vobsub` files as `.idx` and `.sub`, which FFmpeg copied into both containers. It then
+compressed the Matroska packets with zlib, stated it in `ContentEncodings` and cut one unit into two
+packets. The checksums of these units come from the colors the script drew.
 
 A script wrote the display sets of the `generated-` PGS files as a `.sup` stream, which FFmpeg
 copied into both containers. They use a palette change alone, an object in three segments, forced
@@ -3766,11 +3768,95 @@ last in their rows.
 | `fate-pgs.mkv` | `sub/pgs_sub.sup`: one display set of 1920x1080, and a second one that lost its end | 50,256 | `18d3f3ffc5242506dd5ecf34a8045a8edcbd0670eea1f037599877317cbafdf9` |
 | `generated-pgs.mkv` | Six display sets of 320x200 beside `testsrc2` | 7,854 | `e2003cf0de3b49da41ef455f8ad1398bd2ddbd2e27cd0378f5740dc28971f231` |
 | `generated-ts-pgs.m2ts` | The same sets, copied with `-mpegts_m2ts_mode 1 -f mpegts` | 24,576 | `55a15b88af9ca77b5a6d6d3b330e67e970c914c2f49868b4b39f3d20a752e99f` |
-| `fate-vobsub-zlib.mkv` | `sub/vobsub.idx` from 183 s for 7.2 s, its packets compressed | 8,386 | `402c8d7f565c16bd3c3cda5661c6701004a5b8ca64a7418163ba754060f11d53` |
-| `fate-vobsub.mp4` | The same track, copied with its pictures (`-map 0 -c copy -bitexact`) | 17,506 | `91c5cec36356fc3ac02bc92f9e8218861a29b90a45b9a138a3d99c72a4c2c209` |
+| `generated-vobsub-zlib.mkv` | Five DVD units of 720x480 beside `testsrc2=s=32x32:r=1:d=9`, compressed with zlib | 4,709 | `43c173858630072c06fe2e9a0a8e42c78f179d474e9161f15d00d39bb942cccf` |
+| `generated-subpictures.vob` | The five units beside `color=c=0x406080:size=720x480:rate=25:duration=8`, with `-f vob` | 102,400 | `295e44bce20240f86c4631ab521a121eec46b4060aa70a101af55292a032a3b2` |
+| `generated-vobsub.mp4` | The same units, copied by FFmpeg from the same `.idx` and `.sub` files | 12,244 | `f6b81b450496b905c39328629e1246e4fc8eca5f04d2172591207fb20eb5a183` |
 | `fate-dvb-subtitles.mkv` | `sub/dvbsubtest_filter.ts`: its subtitles up to 17.6 s | 6,953 | `71bf64d16a63a6c4852b92c1f2035f5e8e6939f105c25052b52ba2f7f5d83136` |
 | `fate-ts-dvb-subtitles.ts` | The same subtitles in a transport stream | 24,628 | `303f744ce8bdc9ca02a2fbe7e0e227455527e7543a56809c498ca26a3d33c3b6` |
 | `generated-dvb-subtitles.mkv` | Six pages with regions of 2, 4 and 8 bits | 8,630 | `5cfc63c43191bbb8a9438283f2de3448b1eb57a56da9bba2b7d8d40a2d0d28c4` |
+
+### Ordered Matroska edition
+
+FFmpeg 6.1.1 wrote the media: eight seconds of pictures, 8.6 seconds of a sound of rising frequency in FLAC
+and AAC, four SubRip cues, and DVD subpictures that a script drew.
+
+```sh
+A="aevalsrc=0.1*sin(2*PI*(200+90*t)*t):s=8000:d=8.6"
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25:d=8 -f lavfi -i "$A" -i sub.srt -i dvd.idx \
+  -map 0:v -map 1:a -map 1:a -map 2:s -map 3:s -c:v libx264 -preset slow -pix_fmt yuv420p \
+  -x264-params keyint=60:min-keyint=60:scenecut=0:bframes=2 -crf 40 -c:a:0 flac -c:a:1 aac -b:a:1 12k \
+  -c:s:0 srt -c:s:1 copy -flags:v +bitexact -flags:a +bitexact -reserve_index_space 1500 \
+  -cluster_time_limit 1000 base.mkv
+```
+
+A script then wrote two chapter lists into the space reserved for the index. The first one is the default
+and is ordered: parts that repeat, overlap, skip and end past the pictures, a disabled one, one that names
+this file, and one that names another file. It also compressed the frames of the AAC track with zlib.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `ordered-edition.mkv` | 106,020 | `ea4ce33e4222be7e997b2abf2081edf2dca8260d9a1f63b6d0d7d0fd7c4f2526` |
+
+License: same as this repository.
+
+### TTML documents in MP4
+
+FFmpeg 6.1.1 stored three SubRip cues, two of which overlap, as one document:
+
+```sh
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=5:d=5 -i cues.srt -map 0:v -map 1:s -c:v libx264 -preset slow -crf 45 \
+  -pix_fmt yuv420p -c:s ttml -tag:s stpp -metadata:s:s:0 language=fra -fflags +bitexact -flags:v +bitexact \
+  ffmpeg-ttml.mp4
+```
+
+A script made the second file from the first one. It has four documents, the way a segmented stream holds
+them: the first two share a cue, the third one is empty, and a span of the last one has its own times.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `ffmpeg-ttml.mp4` | 4,180 | `fdf3b3496dff3b8d7a29ea2ced7d4e886330fb54f666b760c05956e2e17ec5db` |
+| `generated-ttml.mp4` | 5,877 | `5a313df9f4e4c918d06e491b1c5b0705f3d67fbc1f13bf924561c8f0983e587a` |
+
+License: same as this repository.
+
+### Closed captions
+
+FFmpeg 6.1.1 encoded `testsrc2=size=64x64:rate=30000/1001:duration=3.3` three times, with `-pix_fmt yuv420p`:
+
+- `-c:v libx264 -threads 1 -g 40 -bf 2 -b_strategy 0 -crf 40 -x264-params scenecut=0`
+- `-c:v libx265 -crf 40 -x265-params pools=1:frame-threads=1:keyint=40:bframes=2:b-adapt=0:info=0`
+- `-c:v mpeg2video -threads 1 -g 40 -bf 2 -q:v 20`
+
+A script then gave every picture an ATSC A/53 `cc_data` structure, in an SEI message or in the user data
+of the picture, and wrote the transport streams. The first field holds pop-on captions, the second one a
+roll-up of two rows, and the digital channel two services, whose windows appear, scroll and hide. The
+decode of the first field by FFmpeg has the same text at the same times. The bare streams are FFmpeg copies
+of the pictures of the transport streams, with `-bsf:v filter_units=remove_types=9` and `=35`.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `generated-ts-captions-avc.ts` | 22,560 | `f80bd6a283224f18e3b52f849730a72986d7314499cbee861874bcccff3c76f2` |
+| `generated-ts-captions-hevc.ts` | 20,680 | `5e9d983949ac4981b97edc1e68f81c05838eaf1c9069522f9ac0799166f6e1f3` |
+| `generated-ts-captions-mpeg2.ts` | 33,464 | `ab5afb98bbd48e3923587291f72f8626e09ecf719c5621871890ac6b23e5ea7a` |
+| `generated-captions.h264` | 9,946 | `1c481469965154df2ebd9c7bf45e1528a5c1dadac89a1fe5ca17629b73ff4402` |
+| `generated-captions.hevc` | 7,337 | `5a01adda444bdeb7f7d1e1e3c888d282f527f99dff82fa68e6910809eb8f1777` |
+| `generated-captions.m2v` | 21,082 | `975dbf827b0ec012cd3ad3cbb2a9ba2b40570997199a12c2cc1e6ee6268859b6` |
+
+License: same as this repository.
+
+### Teletext subtitles
+
+A script wrote two subtitle pages beside gray pictures, which FFmpeg 6.1.1 encoded with
+`-f lavfi -i color=gray:s=64x64:r=25:d=7 -c:v mpeg2video -threads 1 -bf 0 -g 200 -q:v 31 -flags +bitexact`.
+The pages use national, Polish and Greek character sets, accents and symbols of enhancement packets, a row
+of double height, mosaics, a page sent twice, one that does not erase the last, a corrected bit and a lost
+line. The libzvbi decoder of FFmpeg reads the same text.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `generated-ts-teletext.ts` | 36,284 | `95b590052e5eca8d143a6b358a291022ef63d4fae640a5d18b2df2fd24cd6f6c` |
+
+License: same as this repository.
 
 ### Tracks without a decoder
 
@@ -3878,6 +3964,29 @@ ffmpeg -f lavfi -i testsrc=s=96x64:r=25 -frames:v 3 -pix_fmt yuv420p -c:v libx26
 - License: same as this repository.
 
 The digests in the test come from FFmpeg with `-autoscale 0`.
+## H.265 fields
+
+FFmpeg 6.1.1 encoded the fields of an interlaced picture one by one:
+
+```sh
+ffmpeg -f lavfi -i "testsrc2=s=64x96:r=50:d=0.44,tinterlace=interleave_top,separatefields" \
+  -c:v libx265 -pix_fmt yuv420p -crf 30 \
+  -x265-params pools=1:frame-threads=1:interlace=tff:keyint=12:bframes=3:info=0 \
+  -f hevc ffmpeg-hevc-fields.hevc
+```
+
+A script made `generated-hevc-fields-bottom.hevc` from it. The picture timing messages say that the bottom
+field comes first and that each field goes with the next or the previous one, and one second field that
+nothing predicts from is gone. Each `.sha256` file holds one digest a frame, of its three planes: the
+fields that FFmpeg decodes, on alternate rows, and both times the same one where the other is gone.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-fields.hevc` | 3,224 | `1123f9434f971d9db03754b42a0744e94c86c3e222c7ce9b5b24a549d680affd` |
+| `generated-hevc-fields-bottom.hevc` | 3,121 | `0778736fb9305d6674d36e97d5614de436db69f9e7745b34c94d02e9d85979ca` |
+
+License: same as this repository.
+
 ## Matroska pictures compressed with zlib
 
 Generated for this repository. FFmpeg 6.1.1 codes six pictures, and a script then writes them in two clusters,
@@ -4079,4 +4188,16 @@ ffmpeg -i eac3-7.1-48000.eac3 -c copy -bitexact -f mpegts ffmpeg-ts-eac3-7.1.ts
   `e8bd1fd0243f4c60e04233bb253f44bce1d297ba7ebbdcad7895b9f9c46814c5`.
 - `ffmpeg-ts-eac3-7.1.ts`: 7,896 bytes, SHA-256
   `dc1347b1192f0a52d7b257fb8445e4f70098c0b8a002d06c5744a896adb87731`.
+- License: same as this repository.
+
+The other transport stream holds `dts-hd-stereo-192000.dts` of std/audio, whose `.pcm` file is a copy of the one there.
+
+```
+ffmpeg -f dts -i dts-hd-stereo-192000.dts -c copy -bitexact ffmpeg-ts-dts-hd-stereo-192000.ts
+```
+
+- `ffmpeg-ts-dts-hd-stereo-192000.ts`: SHA-256
+  `222da8616799356e83f2e1842072c896c3e95c31181ccaa2683224cac7aed233`.
+- `dts-hd-stereo-192000.pcm`: SHA-256
+  `7882cdf9ef7301457a5bcd797d02b4d1fe99ee78f4ce3b42add1e2bc3e62b4bc`.
 - License: same as this repository.

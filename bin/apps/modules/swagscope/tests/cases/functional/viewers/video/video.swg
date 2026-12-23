@@ -780,12 +780,12 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     view.sendEvent(ref previousFrame)
     waitForVideoFrame(view)
     Swag.require(previousFrame.accepted and view.frameIndex == 0 and not view.playing)
-    view.sendCommandEvent(Film.FilmCommands.Volume, ["--percent", "25"])
+    view.sendCommandEvent(Film.FilmCommands.Volume, ["percent:", "25"])
     Swag.require(view.volume == 0.25_f32)
-    view.sendCommandEvent("scope.video.goToFrame", ["--position=3"])
+    view.sendCommandEvent("scope.video.goToFrame", ["position: 3"])
     waitForVideoFrame(view)
     Swag.require(view.frameIndex == 2 and not view.playing)
-    view.sendCommandEvent("scope.video.goToFrame", ["--position", "1"])
+    view.sendCommandEvent("scope.video.goToFrame", ["position:", "1"])
     waitForVideoFrame(view)
     Swag.require(view.frameIndex == 0)
     var previousAtStart = KeyEvent{kind: .Pressed, key: .Left, modifiers: .Control}
@@ -2220,6 +2220,12 @@ func refreshPictureSubtitle(view: *Film.Panel)
             Swag.require(shown.image.pixels.toSlice() == part.image.pixels.toSlice())
         }
     }
+
+    // The selected track keeps its place among the pictures when the number of text tracks before it changes.
+    view.subtitleTrackIndex = 3
+    view.subtitleTextCount  = 3
+    refreshPictureSubtitle(view)
+    Swag.require(view.subtitleTrackIndex == 0 and view.pictureSubtitleTrack() == track)
 
     // What the subtitle changes on screen lies in its place on the film.
     view.dockStyle = .Center

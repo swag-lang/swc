@@ -298,7 +298,7 @@ private impl EmbeddedViewer
             let plugin = ref .owner.index.plugins[choice.pluginIndex]
             let item   = menu.addRadioItem(plugin.displayName(), ChooseEmbeddedViewer, checked: index == .activeIndex)
             item.icon = .owner.pluginIcon(plugin, themeRowIconSize(.themeMetrics()))
-            item.setArguments(["--viewer", choice.key.toString()])
+            item.setArguments(["viewer:", choice.key.toString()])
         }
 
         discard menu.doModal(.viewerMenu, autoDestroy: true)
@@ -569,7 +569,7 @@ private impl IWnd for EmbeddedViewer
 
         let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
         var options: EmbeddedViewerOptions
-        discard catch CommandLine.parse(ref options, arguments.toSlice()) { return; }
+        discard catch Commands.parse(ref options, arguments.toSlice()) { return; }
         for ref choice, index in .choices where choice.key == options.viewer
         {
             discard .activate(cast(u32, index))

@@ -1,18 +1,21 @@
 //! Format: Timed text carried by ISO Base Media File Format (MP4/M4V/MOV) sample tables and movie fragments.
-//! Supported: 3GPP timed text (`tx3g`) in UTF-8 or marked UTF-16, and WebVTT (`wvtt`) with cue identifiers, settings, and cues continued across samples. Subtitle pictures of DVD video (`mp4s`). QuickTime `text` samples are read for chapter titles.
-//! Not supported: Text styles, boxes, karaoke and scrolling, and TTML (`stpp`).
+//! Supported: 3GPP timed text (`tx3g`) in UTF-8 or marked UTF-16, and WebVTT (`wvtt`) with cue identifiers, settings, and cues continued across samples. Subtitle pictures of DVD video (`mp4s`). TTML documents (`stpp`, and `dfxp` whose times start at each sample). QuickTime `text` samples are read for chapter titles.
+//! Not supported: Text styles, boxes, karaoke and scrolling.
 //! Role: This file turns text samples into subtitle tracks on the picture timeline. Text is optional: a track that cannot be read is left out, and a damaged sample is a discarded cue.
 //
 #global namespace Mp4
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio, Audio.Mp4
 
 const SubtitleHandlerId    = fourCc('s'_u32, 'b'_u32, 't'_u32, 'l'_u32)
+const MarkupHandlerId      = fourCc('s'_u32, 'u'_u32, 'b'_u32, 't'_u32)
 const TextHandlerId        = fourCc('t'_u32, 'e'_u32, 'x'_u32, 't'_u32)
 const SubpictureHandlerId  = fourCc('s'_u32, 'u'_u32, 'b'_u32, 'p'_u32)
 private const TimedTextId  = fourCc('t'_u32, 'x'_u32, '3'_u32, 'g'_u32)
 private const WebVttId     = fourCc('w'_u32, 'v'_u32, 't'_u32, 't'_u32)
+private const MarkupId     = fourCc('s'_u32, 't'_u32, 'p'_u32, 'p'_u32)
+private const SmoothId     = fourCc('d'_u32, 'f'_u32, 'x'_u32, 'p'_u32)
 private const SystemsId    = fourCc('m'_u32, 'p'_u32, '4'_u32, 's'_u32)
 private const StreamInfoId = fourCc('e'_u32, 's'_u32, 'd'_u32, 's'_u32)
 private const VttCueId     = fourCc('v'_u32, 't'_u32, 't'_u32, 'c'_u32)
@@ -25,6 +28,7 @@ private const VttPayloadId = fourCc('p'_u32, 'a'_u32, 'y'_u32, 'l'_u32)
 // an edit list can repeat them, so what is read and kept is counted rather than the file size.
 const MaxTextBytes = 16 * 1024 * 1024_u64
 private const MaxTextSampleBytes = 1024 * 1024_u64
+private const MaxDocumentBytes   = 8 * 1024 * 1024_u64
 private const MaxSampleCues      = 64_u64
 private const MaxTextTracks      = 256_u64
 private const MaxTextPlacements  = 1024 * 1024_u64
@@ -38,6 +42,7 @@ enum TimedTextKind
     None
     ThreeGpp       // `tx3g`: a length, the text, and style boxes.
     WebVtt         // `wvtt`: one box per cue.
+    Ttml           // `stpp` and `dfxp`: one document per sample.
     QuickTime      // `text`: laid out as `tx3g`, and read for chapter titles only.
     DvdPicture     // `mp4s` of the DVD object type: subtitle pictures.
 }
@@ -223,6 +228,36 @@ private func readWebVttCues(bytes: [..] const u8, start, end: s64)->Array!{TextC
     return result
 }
 
+// Reads the cues of a TTML sample shown from `start` until `end`.
+//
+// The times of a document are those of the track, or count from its sample in the Smooth Streaming form.
+// A document can list cues that go on in the next sample, which then lists them again.
+private func readMarkupCues(bytes: [..] const u8, start, end: s64, timescale: u32, fromSample: bool)->Array!{TextCue} fail
+{
+    // Rounds a time of the document to the clock of the track, between the ends of the sample.
+    func ticks(seconds: f64, base, start, end: s64, timescale: u32)->s64
+    {
+        let place = seconds * timescale + cast(f64, base)
+        return place >= cast(f64, end) ? end : place <= cast(f64, start) ? start : cast(s64, Math.round(place))
+    }
+
+    var result: #returntype
+    let base = fromSample ? start : 0
+    for ref shown in try Subtitle.readTtml(bytes)
+    {
+        var cue: TextCue
+        cue.start = ticks(shown.start, base, start, end, timescale)
+        cue.end   = ticks(shown.end, base, start, end, timescale)
+        if cue.end > cue.start
+        {
+            cue.payload = #move shown.text
+            result.add(#move cue)
+        }
+    }
+
+    return result
+}
+
 // Takes `count` bytes from what the text of a file may still use.
 private func spendTextBytes(budget: *u64, count: u64) fail
 {
@@ -236,7 +271,10 @@ private func spendTextBytes(budget: *u64, count: u64) fail
 
 impl Track
 {
-    mtd const isTextHandler()->bool => .handler == SubtitleHandlerId or .handler == TextHandlerId or .handler == SubpictureHandlerId
+    mtd const isTextHandler()->bool => .handler == SubtitleHandlerId or
+                                       .handler == MarkupHandlerId or
+                                       .handler == TextHandlerId or
+                                       .handler == SubpictureHandlerId
 
     // Reads the setup of a DVD subtitle track from its sample entry, and tells whether it is one.
     private mtd parseSubpictureEntry(source: *ByteSource, entry: Box)->bool fail
@@ -287,6 +325,9 @@ impl Track
                 case WebVttId:
                     .textKind = .WebVtt
 
+                case MarkupId, SmoothId:
+                    .textKind = .Ttml
+
                 case TextHandlerId:
                     .textKind = .QuickTime
 
@@ -318,8 +359,9 @@ impl Track
             try source.seek(entry.end)
         }
 
-        .textDescriptionCount = count
-        .hasDescription       = true
+        .descriptionCount = count
+        .hasEmptySamples  = true
+        .hasDescription   = true
     }
 
     // Lists the samples with the time each one is shown, in media ticks.
@@ -352,6 +394,17 @@ impl Track
         return result
     }
 
+    // Reads a sample that lists its cues.
+    private mtd const readCueSample(bytes: [..] const u8, start, end: s64)->Array!{TextCue} fail
+    {
+        if .textKind == .Ttml
+        {
+            return try readMarkupCues(bytes, start, end, .timescale, .codec == SmoothId)
+        }
+
+        return try readWebVttCues(bytes, start, end)
+    }
+
     // Reads the text samples into cues on the media timeline of the track.
     private mtd readTextCues(source: *ByteSource, budget: *u64)->TextCues fail
     {
@@ -361,8 +414,9 @@ impl Track
         for entry in try .timedSamples(source.size())
         {
             // Style boxes may follow the text of a 3GPP sample; its prefix bounds the text alone.
-            let isBoxed = .textKind == .WebVtt
-            let limit   = not isBoxed ? LengthPrefix + Swag.U16.Max : MaxTextSampleBytes
+            let isMarkup = .textKind == .Ttml
+            let isBoxed  = .textKind == .WebVtt or isMarkup
+            let limit    = isMarkup ? MaxDocumentBytes : isBoxed ? MaxTextSampleBytes : LengthPrefix + Swag.U16.Max
             if isBoxed and entry.size > limit
             {
                 result.discarded += 1
@@ -395,7 +449,7 @@ impl Track
                 continue
             }
 
-            var found = catch readWebVttCues(bytes.toSlice(), entry.start, entry.end)
+            var found = catch .readCueSample(bytes.toSlice(), entry.start, entry.end)
             {
                 result.discarded += 1
                 continue
@@ -470,7 +524,7 @@ impl Track
     private mtd buildSubtitles(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, budget: *u64)->Subtitle.Track fail
     {
         let placed = try .readPlacedText(source, movieTimescale, movieOrigin, budget)
-        let format = .textKind == .WebVtt ? Subtitle.Format.WebVtt : .TimedText
+        let format = .textKind == .WebVtt ? Subtitle.Format.WebVtt : .textKind == .Ttml ? .Ttml : .TimedText
 
         var result: #returntype = Subtitle.Track.create(.properties.title.toString(), .properties.language.toString(), format)
         for placed.text.discarded

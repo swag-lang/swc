@@ -382,7 +382,7 @@ impl Panel
 
     private mtd describeMixCommands(entries: *Viewer.LensEntries)
     {
-        const TrackHelp = "Use --track (one-based) and optionally --enabled (boolean); without --enabled the state is toggled."
+        const TrackHelp = "Use track: with a one-based number, and optionally enabled: true or false. Without enabled: the state is toggled."
         let ready = .canPlay()
         entries.addArgumentCommand(MuteTrack, texts().cmd_MuteTrack, .VolumeMute, func|view = me|(args) { view.changeMix(args, isSolo: false) }, disabled: not ready, list: false, argumentHelp: TrackHelp, argumentType: TrackOptions)
         entries.addArgumentCommand(SoloTrack, texts().cmd_SoloTrack, .Volume, func|view = me|(args) { view.changeMix(args, isSolo: true) }, disabled: not ready, list: false, argumentHelp: TrackHelp, argumentType: TrackOptions)
@@ -405,7 +405,7 @@ impl Panel
     private mtd changeMix(arguments: [..] const string, isSolo: bool)
     {
         var options: TrackOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if not .canPlay() or not options.track or options.track > .roll.document.tracks.count
         {
             return
@@ -464,9 +464,7 @@ impl Panel
             let track = lane.track
             page.addToggle(.roll.trackName(track), isSolo ? .roll.mix.isSoloed(track) : .roll.mix.isMuted(track), func|view = me, track, isSolo|(isOn)
             {
-                let number  = Format.toString("--track=%", track + 1)
-                let enabled = isOn ? "--enabled=true" : "--enabled=false"
-                view.sendCommandEvent(isSolo ? SoloTrack : MuteTrack, [number.toString(), enabled])
+                view.sendCommand!{TrackOptions}(isSolo ? SoloTrack : MuteTrack, {track: track + 1, enabled: isOn})
             })
         }
     }

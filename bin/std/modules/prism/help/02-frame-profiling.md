@@ -53,7 +53,7 @@ the trace uses the frame submission as its GPU start.
 invocations on devices with [[Prism.DeviceFeatures.pipelineStatistics]]. The profiler adds the
 counts across all recorded parts of a split pass. A pass whose counters were collected sets
 [[Prism.PipelineStatistics.measured]], including when a counter is zero. Use
-`prism.view.pipelineStatistics.set --enabled=true` to capture counters on subsequent view frames
+`prism.view.pipelineStatistics.set enabled: true` to capture counters on subsequent view frames
 and `prism.view.frameStats` to read them. Capture timings with the counters off when comparing
 performance, since the queries can change GPU scheduling.
 

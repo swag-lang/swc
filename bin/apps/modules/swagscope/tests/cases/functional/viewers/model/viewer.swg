@@ -335,33 +335,33 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     defer host.shutdown()
     let view = assume cast(*ModelView, window.currentView)
 
-    window.lens.open(">prism.view.render.set --render.volumetricFog.enabled true --render.globalIllumination.enabled false")
+    window.lens.open(">prism.view.render.set render.volumetricFog.enabled: true render.globalIllumination.enabled: false")
     window.lens.runChosen()
     Swag.require(view.prism.volumetricFog.enabled and not view.prism.globalIllumination.enabled)
     let frame = renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None)
     Swag.require(frame.volumetricFog.enabled and not frame.globalIllumination.enabled)
 
-    window.lens.open(">prism.view.render.set --render.screenSpace.diffuse.finalGather Adaptive")
+    window.lens.open(">prism.view.render.set render.screenSpace.diffuse.finalGather: Adaptive")
     window.lens.runChosen()
     Swag.require(view.prism.screenSpace.diffuse.finalGather == .Adaptive)
 
     // The lens offers the nested settings by their path, with the values they take.
-    window.lens.open(">prism.view.render.set --render.volumetricFog.")
-    Swag.require(Utf8.startsWith(window.lens.chosenEntry()!.title, "--render.volumetricFog."))
+    window.lens.open(">prism.view.render.set render.volumetricFog.")
+    Swag.require(Utf8.startsWith(window.lens.chosenEntry()!.title, "render.volumetricFog."))
     window.lens.close()
 
     let reply = expect window.lens.runMcpCommand(#raw """{"name":"prism.view.render.get"}""")
     Swag.require(Utf8.contains(reply, #raw """"volumetricFog":""") and Utf8.contains(reply, #raw """"quality":"""))
     Swag.require(Utf8.contains(reply, #raw """"finalGather":"""))
-    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.view.render.set","arguments":["--render.screenSpace.diffuse.finalGather","VisibilityError"]}""")
+    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.view.render.set","arguments":{"render.screenSpace.diffuse.finalGather":"VisibilityError"}}""")
     Swag.require(view.prism.screenSpace.diffuse.finalGather == .VisibilityError)
     let density = view.prism.volumetricFog.density
     var failure: Swag.Error
-    discard catch window.lens.runMcpCommand(#raw """{"name":"prism.view.render.set","arguments":["--render.volumetricFog.density","-1"]}""") into failure
+    discard catch window.lens.runMcpCommand(#raw """{"name":"prism.view.render.set","arguments":{"render.volumetricFog.density":-1}}""") into failure
     Swag.require(failure.value() != null and view.prism.volumetricFog.density == density)
 
     // A new preset sets the settings it governs.
-    window.lens.open(">prism.view.render.set --quality Low")
+    window.lens.open(">prism.view.render.set quality: Low")
     window.lens.runChosen()
     Swag.require(view.prism.quality == .Low and view.prism.samples == 1)
 }
@@ -379,18 +379,18 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     Swag.require(Utf8.contains(stats, #raw """"meshes":"""))
     let nodes = expect window.lens.runMcpCommand(#raw """{"name":"prism.scene.node.list"}""")
     Swag.require(Utf8.contains(nodes, #raw """"nodes":"""))
-    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.view.camera.fov.set","arguments":["40"]}""")
+    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.view.camera.fov.set","arguments":{"degrees":40}}""")
     discard expect window.lens.runMcpCommand(#raw """{"name":"prism.view.camera.fit"}""")
 
     let animation = expect window.lens.runMcpCommand(#raw """{"name":"prism.animation.get"}""")
     Swag.require(Utf8.contains(animation, #raw """"clips":"""))
     if not view.clipNames.isEmpty()
     {
-        discard expect window.lens.runMcpCommand(#raw """{"name":"prism.animation.set","arguments":["--paused","true"]}""")
+        discard expect window.lens.runMcpCommand(#raw """{"name":"prism.animation.set","arguments":{"paused":true}}""")
         Swag.require(view.player.paused)
     }
 
     var failure: Swag.Error
-    discard catch window.lens.runMcpCommand(#raw """{"name":"prism.animation.set","arguments":["--player","2","--clip","1"]}""") into failure
+    discard catch window.lens.runMcpCommand(#raw """{"name":"prism.animation.set","arguments":{"player":2,"clip":1}}""") into failure
     Swag.require(failure.value() != null)
 }

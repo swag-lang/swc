@@ -66,6 +66,7 @@ impl Av1StillDecoder
         geometry.subWidthC          = 1_u32 << picture.shiftX
         geometry.subHeightC         = 1_u32 << picture.shiftY
         geometry.bitDepthLuma       = picture.bitDepth
+        geometry.bitDepthChroma     = picture.bitDepth
         geometry.fullRange          = picture.fullRange
         geometry.matrixCoefficients = cast(u8, picture.matrix)
         .frame.prepare(ref geometry, monochrome)

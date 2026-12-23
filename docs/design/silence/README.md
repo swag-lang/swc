@@ -419,20 +419,23 @@ the lens command line and MCP list and run the same commands, the window's and t
 targets' alike, and the lens shows a module command's typed result in a toast. Settings are
 not described one by one: `Commands.addSettings` turns a settings record into a `get` and a `set`
 command, its fields found by reflection, nested ones named through their struct
-(`--render.volumetricFog true`). A command that names its `argumentType` lets the lens complete
-its option names and enum values, and flag an unknown option or an invalid value as it is typed.
+(`render.volumetricFog: true`). A command that names its `argumentType` lets the lens complete
+its argument names and enum values, and flag an unknown argument or an invalid value as it is
+typed. Declare one for every command that takes arguments: MCP describes and types them from it.
 Each field of that struct explains itself with `#[CommandLine.ArgParams(help: "...")]`, in one short
 sentence that the application's property text resolver translates.
 Swag Scope, Swag
 Capture and Swag Vault expose these commands through MCP `list_commands` and `run_command`. The lens command line, typed after
-`>`, is the console: it reads the same names and ordered argument tokens, and `Lens.View.runCommand`
+`>`, is the console: it reads the same names and arguments, and `Lens.View.runCommand`
 runs them by the same route as MCP.
 
 A result that identifies a file, filter or destination supplies the value to the same command.
 Keep paths, names and positions in the invocation, independent of translated labels, search text
-and row positions. Supply arguments as an ordered list of tokens, with typed options parsed by
-`Core.CommandLine.parse`, as in an application's command line. A path containing spaces remains
-one token. The handler validates the parsed arguments against its current target before acting. A compact
+and row positions. Every argument is written `name: value`, everywhere: `track: 3 reveal: true` in
+the console, where only a value with spaces takes quotes, and `{"track": 3, "reveal": true}` in MCP.
+Never give a command argument leading dashes, which belong to the command line of a program. In
+code, `Core.Commands.arguments!{Options}({track: 3, reveal: true})` writes the tokens and refuses a
+name the options lack at compile time, and `Core.Commands.parse` reads them back. The handler validates the parsed arguments against its current target before acting. A compact
 menu posts those tokens with its command identifier through `MenuCtrl`. A dialog can collect
 parameters and send the completed invocation to the same handler a console adapter would use.
 A switch that saves a setting sends its new value to the named command.
@@ -1002,6 +1005,9 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   thread at the right, page and zoom in the reading line.
 - Sound: the cover, the title large, artist, album and year, then the waveform with what is
   played in Arc and the times in mono; transport on a mini-bar; the format in the reading line.
+  A file with markers draws each one as a hairline across the bars, its name under them where there
+  is room. Its loops are thin lines between the bars and the names, the one that repeats in Arc. A
+  name goes to its marker and a line plays its loop. A file without any keeps the bars alone.
 
 ![MIDI](imgs/scope.midi.png) ![Table](imgs/scope.table.paper.png) ![HTML](imgs/scope.html.paper.png)
 

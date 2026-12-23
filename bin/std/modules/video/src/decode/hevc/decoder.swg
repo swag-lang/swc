@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns decoder state, the decoded picture buffer, reference picture sets, and reference lists.
 //
 #global namespace Hevc
@@ -287,6 +287,9 @@ impl Decoder
         .setsRevision  = previous.setsRevision
         .setsUncertain = false
     }
+
+    // Leaves out the pictures decoded so far, which belong to another sequence than the next one.
+    mtd forgetReferences() { .releaseReferenceState(); }
 
     // Releases the frame storage borrowed by this lane's logical decoded-picture buffer.
     private mtd releaseReferenceState()
@@ -985,7 +988,8 @@ impl Decoder
                 {
                     if frame.width != sps.width or
                        frame.height != sps.height or
-                       frame.bitDepth != sps.bitDepthLuma
+                       frame.bitDepth != sps.bitDepthLuma or
+                       (frame.chromaWidth and frame.chromaDepth != sps.bitDepthChroma)
                     {
                         fail InvalidFormatError{"HEVC reference picture has different dimensions"}
                     }

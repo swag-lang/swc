@@ -18,7 +18,7 @@ struct AnimationRequest
     playing: bool
 }
 
-private struct SceneCameraRequest
+struct SceneCameraRequest
 {
     #[CommandLine.ArgParams(help: "Number of the camera, from 1, or 0 to move freely.")]
     camera: u32
@@ -103,13 +103,13 @@ impl ModelView
     {
         return {spec: {name: ModelCommands.SelectCamera, title: texts().cmd_SelectCamera,
                        description: "Use an authored camera and play its animation when it has one.",
-                       argumentHelp: "Use --camera with a one-based camera number, or 0 for free navigation.",
+                       argumentHelp: "Use camera: with a one-based camera number, or 0 for free navigation.",
                        argumentRequired: true, argumentType: SceneCameraRequest},
                 disabled: .paintedFrames == 0 or .summary.cameras.items.isEmpty(),
                 invoke: func|view = me|(_, arguments, receive) fail
                 {
                     var input: SceneCameraRequest
-                    let parsed = try CommandLine.parse(ref input, arguments)
+                    let parsed = try Commands.parse(ref input, arguments)
                     if not parsed.isSet(ref input.camera) or input.camera > view.summary.cameras.items.count
                     {
                         fail BadParameterError{"The camera number must be from 0 to the number of cameras"}
@@ -205,10 +205,10 @@ impl ModelView
     mtd setAnimationCommand(arguments: [..] const string) fail
     {
         var input: AnimationRequest
-        let parsed = try CommandLine.parse(ref input, arguments)
+        let parsed = try Commands.parse(ref input, arguments)
         if not parsed.isSet(ref input.playing)
         {
-            fail BadParameterError{"Animation control needs --playing"}
+            fail BadParameterError{"Animation control needs playing"}
         }
 
         .setAnimationPlaying(input.playing)
@@ -217,7 +217,7 @@ impl ModelView
     mtd setRenderModeCommand(arguments: [..] const string) fail
     {
         var input: RenderModeRequest
-        discard try CommandLine.parse(ref input, arguments)
+        discard try Commands.parse(ref input, arguments)
         for choice in RenderModes where input.mode == choice.name
         {
             try .setRenderMode(choice)
@@ -230,7 +230,7 @@ impl ModelView
     mtd setDiagnosticCommand(arguments: [..] const string) fail
     {
         var input: DiagnosticRequest
-        discard try CommandLine.parse(ref input, arguments)
+        discard try Commands.parse(ref input, arguments)
         let diagnostic = diagnosticNamed(input.view)
         if not diagnostic
         {

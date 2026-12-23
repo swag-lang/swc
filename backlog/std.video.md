@@ -59,12 +59,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.009 — Decode the H.265 formats left outside the common range extensions
 
 - Evidence: every JCT-VC conformance stream up to twelve bits that FFmpeg decodes gives the same
-  pictures here. Refused: luma and chroma of different depths (`TSUNEQBD_A`), separate colour
-  planes, extended precision and sixteen-bit samples, field pictures, and the screen content
-  extension.
-- Next: unequal depths need a second depth through prediction, both filters and the planar export;
-  a field needs its own display pairing, as H.264 fields have. Settle the output contract of
-  std.video.046 before adding sixteen-bit planes.
+  pictures here, unequal luma and chroma depths included. Refused: extended precision and sixteen-bit
+  samples, the screen content extension, and separate colour planes, which neither HM nor FFmpeg decodes
+  and no known stream uses. The fields of an Annex B file are shown as whole pictures; those of a transport
+  stream, MP4 or Matroska file are still shown one by one.
+- Next: pair the fields of the containers from their picture timing messages, as `hevc/stream.swg` does
+  for Annex B files. Settle the output contract of std.video.046 before adding sixteen-bit planes.
 - Done when: redistributable fixtures match reference planes for each format added.
 - Related: std.video.005, std.video.046
 
@@ -152,16 +152,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   widening, register pressure or spills dominate the retained kernel.
 - Done when: remaining prediction, residual, reconstruction and deblocking choices are
   measured, byte-exact, and fit the maintained pixel budget. Close if none is profitable.
-
-### std.video.038 — Index additional Annex B parameter changes across seeks
-
-- Evidence: H.264 streams whose sets change decode and seek, resolution changes included. H.265
-  streams still have to keep their SPS and VPS, and only replace their PPS at an access point.
-- Next: extend the H.265 index the way `h264/annexb.swg` lists every definition of a set with the
-  first picture it applies to, and verify fresh and nonmonotone seeks on both sides, preserving
-  the tested IDR/CRA/BLA, EOS and output-suppression behavior.
-- Done when: new configuration changes preserve stable display numbering and bounded reference
-  fixtures decode and seek exactly.
 
 ### std.video.039 — Reduce MPEG-4 Part 2 decode cost and check Xvid drift
 
@@ -300,22 +290,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   tracks of the program that a transport stream reader selects.
 - Done when: an MP4 with unsupported pictures plays its sound in Swag Scope with the reason, and
   transport streams list their sound and subtitle tracks with codec and language.
-- Related: std.audio.025, app.scope.video.020
+- Related: app.scope.video.020
 
 ### std.video.048 — Complete MPEG transport stream tracks and seeks in long captures
 
-- Evidence: a long capture shows its first picture from its first 8 MiB, and a background pass indexes
-  the rest. A seek past the part already read waits for that pass, which on a network share costs
-  the reading time of everything before the target. TrueHD tracks that interleave AC-3, and AAC that
-  FFmpeg stores as private data in `.m2ts`, are not offered. The second MPEG audio track of
-  `xdcam8mp2-1s_small.ts` and of the program stream `t.mpg` is missing too. A recording whose program
-  number or picture codec changes is refused.
-- Decision: a picture near the end of a capture has no known rank before everything ahead of it is
-  indexed. `Reader` names pictures by rank, so a fast seek needs a call by time whose picture has a
-  provisional rank, or none.
-- Next: decode a picture near a wanted time from the clock references around it.
-- Done when: a capture of several gigabytes shows a picture near its end without a full read.
-- Related: std.video.038, std.video.049, std.video.053
+- Evidence: TrueHD tracks that interleave AC-3, and AAC that FFmpeg stores as private data in `.m2ts`,
+  are not offered. The second MPEG audio track of `xdcam8mp2-1s_small.ts` and of the program stream
+  `t.mpg` is missing too. A recording whose program number or picture codec changes is refused.
+  `Reader.decodeFrameNear` reaches a time past the indexed part from the clocks around it, but a
+  capture of more than 26.5 hours wraps its clock, and one part of it cannot tell which turn it is on.
+- Next: list the tracks of these files that are not offered, and read each of them in `mpegts/audio.swg`.
+- Done when: each of these files plays with every one of its tracks.
+- Related: std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
@@ -341,19 +327,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
 - Related: std.video.046, std.video.047
 
-### std.video.051 — Play the ordered editions of Matroska files
+### std.video.051 — Find Matroska chapters stored behind the media without a seek table
 
-- Evidence: `ChapterInfo.isOrdered` marks the chapters of an ordered edition, which a reader lists and
-  does not play. A chapter that names another segment is left out, and nothing says so. Chapters
-  stored behind the media without a seek table are not found in a file with neither sound nor text,
-  since nothing walks it in the background.
+- Evidence: a chapter list stored behind the media, which the seek table does not mention, is found by the
+  background pass that indexes sound and text. A file with neither is not walked, so it lists no
+  chapters, and an ordered edition of that kind plays in stored order.
   [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Decision: whether `Reader` maps such an edition onto one timeline of its own, or a player jumps from
-  chapter to chapter.
-- Next: play the chapters of one file in their stated order.
-- Done when: an ordered edition plays in its stated order, and a chapter stored in another file is
-  reported.
-- Related: std.video.047, app.scope.video.004
+- Next: walk the top-level elements behind the media in such a file too, on the background thread.
+- Done when: a file with pictures alone and an unmentioned chapter list at its end lists its chapters.
+- Related: std.video.047
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
 
@@ -372,15 +354,16 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.053 — Read the remaining embedded subtitles
 
-- Evidence: Matroska exposes SRT, ASS/SSA-family and WebVTT text, and PGS, VobSub and DVB pictures;
-  MP4 exposes `tx3g`, `wvtt` and VobSub (`mp4s`); transport streams expose DVB and Blu-ray PGS
-  pictures. MP4 `stpp`, the subpictures of DVD program streams, whose palette lies in another file of
-  the disc, closed captions and teletext are left out. MP4 subtitles are read sample by sample at
-  open, which costs one round trip per cue across a network share.
+- Evidence: the ruby placement and the images of TTML documents are left out, and so are Arabic and Hebrew
+  teletext pages. Closed
+  captions are read from the pictures of bare, program and transport streams, and not from those of MP4
+  (`c608` tracks included) and Matroska. The subpictures of a DVD program stream have
+  the neutral palette of VobSub units, because their own lies in another file of the disc. MP4 subtitles
+  are read sample by sample at open, which costs one round trip per cue across a network share.
   [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: read the text and the times of `stpp` documents, then the CEA-608 captions of H.264 pictures.
+- Next: give the captions of the other containers to `subtitle/captions.swg` while their pictures are indexed.
 - Done when: each kind above gives cues, or is described as a track without a decoder.
-- Related: std.video.051, std.video.052, app.scope.video.008
+- Related: std.video.052, app.scope.video.008
 
 ### std.video.054 — Open video from caller-owned byte streams
 
@@ -420,22 +403,20 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 
-- Evidence: `mp4.swg` offers AAC-LC, AC-3, ALAC and MPEG audio only. The audio module also decodes Opus, FLAC,
-  E-AC-3, DTS core, Vorbis, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
-  and `SoundFile.openPcmPacketStream` takes all the fixed-width ones. PCM tables have one entry per
-  sample frame, and the 1,048,576-entry limit refuses them.
-- Next: replace the `isAac`, `isAc3`, `isAlac` and `isMpegAudio` flags of `Track` by one encoding, and move sound
-  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `.mp3`, `ms` tags and
-  esds types 0xA9 and 0xDD. Index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`,
-  `alaw`, `ipcm`, `fpcm`, with `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when
-  the only `stts` duration is one. Split an E-AC-3 sample into its frames. Cut PCM chunks at the edit
-  list, and take the Opus pre-skip from the edit list once. Report `isPlayable` from the decoder
-  configuration, and leave out sound that cannot be indexed when the film has pictures.
+- Evidence: `std/audio` reads the boxes and the sound tracks (`src/file/mp4/`), for its own `.m4a` files too: AAC,
+  ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS Core and MPEG layers. PCM, G.711, WAVE ADPCM and QuickTime IMA
+  ADPCM tracks are refused, although the module decodes these formats and `SoundFile.openPcmPacketStream` takes the
+  fixed-width ones. PCM tables have one entry per sample frame, and the 1,048,576-entry limit refuses them; it also
+  refuses AAC of more than about 6.7 hours at 44.1 kHz, as in long audiobooks. The gapless values of `iTunSMPB` tags
+  are not read. Vorbis named `vorb` or `msVo` in a QuickTime entry has no known configuration.
+- Next: index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`, `alaw`, `ipcm`, `fpcm`, with
+  `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when the only `stts` duration is one. Cut PCM
+  chunks at the edit list. Raise the limit for tables that a chunk index does not need.
 - Decision: a PCM channel layout outside WAVE order needs a channel remap that the PCM stream lacks.
-- Done when: classic and fragmented files of each format match FFmpeg, exactly for PCM and lossless,
-  including tracks of more than 1,048,576 frames, `opus-timescale*.mp4`, and the sound files of the
-  FATE `mov` folder; fixtures and refusals of truncated entries are committed.
-- Related: std.video.047, std.audio.025, app.scope.video.020
+- Done when: classic and fragmented PCM and ADPCM files match FFmpeg exactly, including tracks of more than
+  1,048,576 frames and the sound files of the FATE `mov` folder; fixtures and refusals of truncated entries are
+  committed.
+- Related: std.video.047, app.scope.video.020
 
 ### std.video.064 — Read the VC-1 pictures of ASF files
 
@@ -468,7 +449,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: when a track states no offset at all and a slice header needs reordering, order the pictures of each
   sequence by picture order count and give them the stated times in that order, as `mpegts/avc.swg` does.
 - Done when: the file shows its pictures in the order FFmpeg does, and still seeks.
-- Related: std.video.038
 
 ### std.video.067 — Open long FLV and MXF files without reading every packet header
 
@@ -488,17 +468,3 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   picture descriptor. Expose two mono tracks as one stereo pair if Swag Scope cannot mix them.
 - Done when: FATE `mxf/C0023S01.mxf` and an IMX file play with their picture area and every sound.
 - Related: std.video.047, std.video.059
-
-
-### std.video.069 — Refuse every picture that predicts from a lost key picture
-
-- Evidence: a raw H.265 stream that lost an IDR picture can show pictures made from the wrong
-  references. In `ffmpeg-hevc-annexb-radl.hevc`, 2 of the 14 copies with one picture removed show 8 such
-  pictures, because an older picture has the picture order the lost one had. The same happens in 2 of 16
-  damaged copies of `hevc-nooutprior-a-qualcomm-1.bit`. An MPEG-4 Part 2 picture in AVI whose own header
-  is damaged still takes the good picture before it along.
-- Next: when `hevc/annexb.swg` knows that the start of a sequence is lost, tell `hevc/stream.swg`, whose
-  decoder then forgets its references.
-- Done when: no copy of these streams with one damaged or removed picture shows a picture the original
-  does not have.
-- Related: std.video.038

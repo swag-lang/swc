@@ -13,8 +13,8 @@ line. Perfetto counter tracks use the recorded units and display individual samp
 Hover for the exact value and timestamp. Drag on the time ruler to read the recorded minimum and
 maximum in each expanded counter track. Collapse a track to give it the same height as a slice
 track. `scope.trace.listCounterSeries` lists the tracks and
-`scope.trace.getCounterRange --track INDEX` returns the minimum, maximum and sample count for
-the measured range or visible interval. Pass both `--start-us` and `--end-us` to query an
+`scope.trace.getCounterRange track: INDEX` returns the minimum, maximum and sample count for
+the measured range or visible interval. Pass both `startUs:` and `endUs:` to query an
 explicit range. Both endpoints include samples at that time.
 
 Select an event or flow marker to see its upstream and downstream dependencies. Arrows connect
@@ -24,7 +24,7 @@ the current zoom. The inspector indicates when an endpoint is missing from the c
 Chrome Trace Event links come from scoped `s`, `t` and `f` records or explicit
 `bind_id`, `flow_in` and `flow_out` on timed events. Native Perfetto links use the Trace
 Processor flow table. Run `scope.trace.getDependencies` for the selected event and
-`scope.trace.followDependency --link INDEX` to follow one of its links.
+`scope.trace.followDependency link: INDEX` to follow one of its links.
 
 ## Online movie posters and music covers
 
@@ -124,13 +124,13 @@ are restored automatically after a graphics device reset.
 
 ## Search indexed files
 
-Use the Lens or command interface to run `scope.files.index --root FOLDER`.
+Use the Lens or command interface to run `scope.files.index root: FOLDER`.
 Indexing runs in the background. Read `scope.files.indexStatus` to see the
 current root, progress state and unreadable directory count. Once the index is
-ready, `scope.files.search --text NAME` returns the total number of matching
-names and up to 200 paths. The optional `--limit` accepts up to 1000 paths.
+ready, `scope.files.search text: NAME` returns the total number of matching
+names and up to 200 paths. The optional `limit:` accepts up to 1000 paths.
 
-A query can combine these terms, in the Lens as in `--text`:
+A query can combine these terms, in the Lens as in `text:`:
 
 | Query | Finds |
 |---|---|
@@ -152,7 +152,7 @@ records with parallel metadata queries and hard-link enumeration. If volume
 access fails, it uses the directory scan. Inaccessible entries are omitted
 and their parent folders are counted as unreadable. The completed status
 identifies the method used. Use
-`scope.files.index --root FOLDER --refresh` to force a rebuild. Disk Usage
+`scope.files.index root: FOLDER refresh: true` to force a rebuild. Disk Usage
 shares these snapshots and labels saved results until Refresh Scan verifies
 them. A refresh also replaces the saved snapshot when all directories could
 be read.
@@ -167,7 +167,7 @@ The elevated instance holds its file index in memory.
 In Explorer, use **Analyze Space in This Folder** from the folder's context menu or the lens.
 **Analyze Disk Space…** in the lens opens a volume picker. To analyze one or more paths
 directly, use `swagscope --location-viewer=diskusage FOLDER [FOLDER ...]` or the command
-`scope.location.openDiskusage --paths FOLDER [FOLDER ...]`.
+`scope.location.openDiskusage paths: FOLDER [FOLDER ...]`.
 
 The viewer scans in the background and publishes results as directories finish. Pause, resume,
 stop and refresh act on the scan. The disk reads, aggregation, result sorting and report writes
@@ -423,6 +423,8 @@ are also available.
   actions and external links never execute or fetch resources.
   Read Speaker Notes in the lens opens the slide's text notes separately, retaining emphasis
   in a theme-aware reading flow. Notes-page counters, thumbnails, dates and footers stay out.
+  Shared search covers the whole deck, as in `Presentation`; the series and
+  values of a chart are found in the text mode.
 - `OpenDocument Drawing` opens `.odg` packages and `.fodg` flat XML pages in the fitted canvas.
   Positioned text frames, rectangles, whole and partial ellipses, lines, straight, curved and
   multi-segment connectors, polygons, open and curved paths, custom shapes with a saved path and
@@ -455,7 +457,10 @@ are also available.
   Read Speaker Notes in the lens opens the current slide's text notes
   with emphasis and the normal slide navigation; empty notes are stated explicitly. Notes are
   capped at 1 MiB per slide and share the deck's text budget. Notes-page thumbnails, counters,
-  dates and footers stay out. Animation, unsupported chart families, advanced drawings, embedded
+  dates and footers stay out. Shared search covers the text of every slide, tables and chart
+  labels included, in the current reading mode, so speaker notes are found while they are the text
+  being read. A match opens its slide and is marked there. Words inside a picture and its
+  description are not searched. Animation, unsupported chart families, advanced drawings, embedded
   media and exact font reproduction remain unsupported; actions and external relationships never
   run.
 - `Table` reads CSV, TSV, and tabular `.tab` files into a virtual multi-column list. It detects
@@ -520,11 +525,11 @@ are also available.
   The output-device sample cursor is the master clock: slow picture decoding drops to a clean
   video sync frame without moving or stretching sound.
 - `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), AIFF, FLAC, MP3, MPEG
-  Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, Opus, WavPack, Monkey's Audio, and
-  Matroska sound (`.mka`) files, and plays audio-only MPEG-4 (`.m4a`, `.m4b`) through the video
-  demuxers. A Matroska or WebM file with a decodable sound track and
+  Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, Opus, WavPack, Monkey's Audio,
+  Matroska sound (`.mka`), and MPEG-4 sound (`.m4a`, `.m4b`) files. A Matroska or WebM file with a decodable sound track and
   an unsupported picture track opens in Sound, which names the unavailable picture codec and
-  offers the playable audio tracks. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and
+  offers the playable audio tracks. A loop can be set, the markers and the loops that WAV, AIFF and
+  CAF files hold stand on the waveform and can be played, and ID3, FLAC, Vorbis and Opus tags and
   artwork are shown. Its transport provides the same
   basic time, seek, mute, volume, and keyboard controls as video, and names the recording by the title,
   artist, album, and year of its ID3 or Vorbis tags. Playback does not retain the
@@ -583,7 +588,7 @@ are also available.
   XPS, Visio VSDX, Project MSPDI, and Swag Chunk Containers. A mail message shows its envelope,
   plain text and attachments, never its HTML, remote resources or attachment content; for Outlook
   and TNEF files they come from the MAPI properties and the `.msg` mini stream. Extract Attachments… (the
-  structure menu, or `scope.binary.extractAttachments --folder <path>`) writes the decoded attachments of any
+  structure menu, or `scope.binary.extractAttachments folder: <path>`) writes the decoded attachments of any
   of these messages, up to 256 files and 64 MiB, into a folder: a file already there is kept, and two
   attachments of one name are numbered. Unknown files still receive signature, size, and entropy
   analysis. Shared search indexes every decoded report column and reveals folded matches by
@@ -751,7 +756,7 @@ and counts.
 | XLSX, OpenDocument Spreadsheet | The same workbook surface uses the common page controls to step through visible sheets. | The grid starts with the column headers. The footer identifies the sheet and selection. In text mode the sheet name is already the document heading. The pager only appears when another visible sheet can be reached. |
 | EPUB, Comic book | Both use the shared page steps. EPUB turns chapters and CBZ turns pages. Both accept a direct address from the counter. | The ordinal belongs in the navigation control. The book title identifies an EPUB across chapters. CBZ lets the embedded reader report on the current page. |
 | DOCX, OpenDocument Text, RTF | One formatted reading page owns loading, the HTML view, its lifetime and the footer. Adapters choose document width, authored colors, outline and link handling. | Decoded document facts and notices about simplified content help explain the result. Styles and margins come from the document or its reader. |
-| Markdown, Notebook | Both follow heading offsets through the same outline control. Markdown loads headings from a file and Notebook supplies headings from its generated text. | Markdown reports reading statistics. Notebook reports the number of cells. An authored heading identifies its Markdown cell. Output notices stay with their cells and technical metadata follows the last cell. |
+| Markdown, Notebook | Both follow heading offsets through the same outline control. Markdown loads headings from a file and Notebook supplies headings from its generated text. Shared search covers both, saved outputs and table cells included. | Markdown reports reading statistics. Notebook reports the number of cells. An authored heading identifies its Markdown cell. Output notices stay with their cells and technical metadata follows the last cell. |
 | HTML, Markdown, EPUB, Code, Plain text | The same zoom control and gesture mapping handle Ctrl+wheel, Ctrl+plus/minus and reset. The two streamed editors also share their loading budget, look-ahead and paint guard. | Zoom stays with the adjustment. Code identifies the detected language and plain text reports encoding and reading position. |
 | Image, Font | The shared page controls step through images or glyph ranges. The font reader also offers a character-block chooser in the lens. Image controls adapt separately for still images, image sets and animations. | An independent image reports its own dimensions once. A paused animation can report its frame delay. The font specimen chooses characters the selected face actually covers. |
 | Video, Sound | Both transports use the same clock formatting, time-address parsing and validated Go to Time sheet, including relative jumps. | The transport shows elapsed and total time. The footer adds picture dimensions and frame rate, or sample rate, channels and bit depth. |

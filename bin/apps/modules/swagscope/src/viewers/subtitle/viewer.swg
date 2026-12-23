@@ -144,6 +144,7 @@ struct LoadedTrack
     #[Swag.Owns]
     track:         maybe *Subtitle.Track
     overlapGroups: Array!{CueOverlapGroup}
+    duration:      f64     // When the last cue ends, in seconds.
     estimates:     Array!{CueEstimate}     // One for each cue of a track too long to be measured.
 }
 
@@ -155,6 +156,7 @@ impl LoadedTrack
         let track = try Subtitle.Track.loadOwned(fileName, withWebVttSource: true)
         result.track         = track
         result.overlapGroups = collectCueOverlapGroups(track)
+        result.duration      = track.durationInSeconds()
         result.estimate(advances)
         return #move result
     }
@@ -258,6 +260,9 @@ private func formatText(format: Subtitle.Format)->string
     case .MicroDvd:        return "MicroDVD"
     case .MatroskaText:    return "Matroska text"
     case .TimedText:       return "MP4 timed text"
+    case .Ttml:            return "TTML"
+    case .ClosedCaption:   return "Closed captions"
+    case .Teletext:        return "Teletext"
     }
 }
 
@@ -283,7 +288,8 @@ struct CueSheet
 
     rows:        Array!{CueRow}
     wordEnds:    Array!{u64}     // Where the paragraph being wrapped may be measured.
-    layoutWidth: f32
+    layoutWidth: f32             // Width of the view and top of the first row the rows are placed for.
+    layoutTop:   f32
     wordsOrigin: Math.Point
     advances:    WordAdvances     // Read by the worker while the track loads.
     otherFont:   bool             // Whether the font changed since the advances were read.
@@ -480,6 +486,17 @@ impl CueSheet
     private func rowHeight(row: *const CueRow, lines: u64)->f32 =>
         Math.max(TimesHeight, row.wordsTop + cast(f32, lines) * WordsLeading) + 2 * RowPadding
 
+    private mtd firstRowTop()->f32 => .panel.stripInset() + .themeMetrics().floating_Inset
+
+    // Reports whether every row is placed for the view as it stands. Its height places none.
+    mtd isLaidOut()->bool
+    {
+        return .panel != null and
+               .rows.count == .panel.track!.cueCount() and
+               .layoutWidth == .clientRect().width and
+               .layoutTop == .firstRowTop()
+    }
+
     // Places every row at the width of the view, and tells the scroll window how tall the list is.
     mtd relayout()
     {
@@ -505,7 +522,8 @@ impl CueSheet
                        Math.Point{Math.max(timeRight, Math.min(column.width * 0.34, WordsX)), 0}
         let words = .wordsWidth()
         .layoutWidth = .clientRect().width
-        var y     = .panel.stripInset() + .themeMetrics().floating_Inset
+        .layoutTop   = .firstRowTop()
+        var y     = .layoutTop
         let track = unwrap .panel.track
         .rows.resize(track.cueCount())
         let measured = .rows.count <= MeasuredCues
@@ -684,7 +702,7 @@ impl IWnd for CueSheet
 {
     mtd impl onPaint(evt: *PaintEvent)
     {
-        if .rows.count != .panel.track!.cueCount() or .layoutWidth != .clientRect().width
+        if not .isLaidOut()
         {
             .relayout()
         }
@@ -729,7 +747,11 @@ impl IWnd for CueSheet
 
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
-        .relayout()
+        // Telling the scroll window how tall the list is resizes the list itself.
+        if not .isLaidOut()
+        {
+            .relayout()
+        }
     }
 
     mtd impl onNotifyEvent(evt: *NotifyEvent)
@@ -783,8 +805,8 @@ impl IWnd for CueSheet
         case evt.modifiers == .Control and evt.key == .End:                            panel.sendCommandEvent("scope.subtitle.lastCue")
         case evt.modifiers == .Control and evt.key == .C:                              panel.sendCommandEvent("scope.subtitle.copyCue")
         case evt.modifiers == (.Control | .Shift) and evt.key == .C:                   panel.sendCommandEvent("scope.subtitle.copySelectedCues")
-        case evt.modifiers == .Shift and evt.key == .Up:                               panel.sendCommandEvent("scope.subtitle.previousCue", ["--extend"])
-        case evt.modifiers == .Shift and evt.key == .Down:                             panel.sendCommandEvent("scope.subtitle.nextCue", ["--extend"])
+        case evt.modifiers == .Shift and evt.key == .Up:                               panel.sendCommand!{CueNavigationOptions}("scope.subtitle.previousCue", {extend: true})
+        case evt.modifiers == .Shift and evt.key == .Down:                             panel.sendCommand!{CueNavigationOptions}("scope.subtitle.nextCue", {extend: true})
         case evt.modifiers == .None and evt.key == .Up:                                panel.sendCommandEvent("scope.subtitle.previousCue")
         case evt.modifiers == .None and evt.key == .Down:                              panel.sendCommandEvent("scope.subtitle.nextCue")
         case evt.modifiers == .None and evt.key == .Home:                              panel.sendCommandEvent("scope.subtitle.firstCue")
@@ -1000,7 +1022,7 @@ impl IWnd for Panel
         }
 
         .track    = .loaded.track
-        .duration = .track!.durationInSeconds()
+        .duration = .loaded.duration
         .sheet.relayout()
         .rhythm.invalidate()
         .refreshReadings()
@@ -1653,7 +1675,7 @@ impl Panel
     mtd navigateCueCommand(forward: bool, arguments: [..] const string)
     {
         var options: CueNavigationOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         discard .navigateCue(forward, extend: options.extend)
     }
 
@@ -1818,9 +1840,9 @@ impl Panel
                                    .ChevronLeft,
                                    func|view = me|(args) { view.navigateCueCommand(false, args) },
                                    defaultKey: {modifiers: .Control, key: .PageUp},
-                                   argumentHelp: "Use --extend=true to grow the selection to the previous cue instead of moving it.",
+                                   argumentHelp: "Use extend: true to grow the selection to the previous cue instead of moving it.",
                                    argumentType: CueNavigationOptions)
-        entries.addArgumentCommand("scope.subtitle.nextCue", strings.ui_NextCue, .ChevronRight, func|view = me|(args) { view.navigateCueCommand(true, args) }, defaultKey: {modifiers: .Control, key: .PageDown}, argumentHelp: "Use --extend=true to grow the selection to the next cue instead of moving it.", argumentType: CueNavigationOptions)
+        entries.addArgumentCommand("scope.subtitle.nextCue", strings.ui_NextCue, .ChevronRight, func|view = me|(args) { view.navigateCueCommand(true, args) }, defaultKey: {modifiers: .Control, key: .PageDown}, argumentHelp: "Use extend: true to grow the selection to the next cue instead of moving it.", argumentType: CueNavigationOptions)
         entries.add(strings.ui_FirstCue, .ChevronUp, func|view = me|() { discard view.navigateCueBoundary(false) }, defaultKey: {modifiers: .Control, key: .Home}, bindId: "scope.subtitle.firstCue")
         entries.add(strings.ui_LastCue, .ChevronDown, func|view = me|() { discard view.navigateCueBoundary(true) }, defaultKey: {modifiers: .Control, key: .End}, bindId: "scope.subtitle.lastCue")
     }

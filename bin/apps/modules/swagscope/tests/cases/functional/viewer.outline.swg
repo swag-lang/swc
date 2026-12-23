@@ -53,7 +53,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 
             Swag.require(found)
             window.lens.close()
-            window.sendCommandEvent(OutlineHeadingCommand, ["--target", Format.toString("%", heading.sourceOffset).toString()])
+            window.sendCommandEvent(OutlineHeadingCommand, ["target:", Format.toString("%", heading.sourceOffset).toString()])
             window.sendCommandEvent(ViewerCommands.Outline)
             Swag.require(not book.gallery.isVisible() and book.pdfView.pageIndex == 1)
         }

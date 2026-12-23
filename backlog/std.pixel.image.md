@@ -339,23 +339,6 @@ ships; history lives in Git, not here.
   the remaining vector drawing visible.
 - Related: std.gui.html.009, std.pixel.image.077
 
-### std.pixel.image.079 — Match descendant selectors and selector lists in SVG stylesheets
-
-- Evidence: the Tauri architecture SVG colors its groups with `#container .cluster rect`
-  and its nodes with a list of descendant selectors. Scope renders the original groups
-  black. A diagnostic that assigns the same declarations through simple classes restores
-  the yellow groups and lavender nodes. Adding an unmatched class to the node selector
-  list turns only those nodes black again in Scope. Chromium renders all three versions
-  identically, with the XHTML labels unchanged.
-  [Original Tauri architecture diagram](https://raw.githubusercontent.com/tauri-apps/tauri-docs/710afc1ba7ebe552701c6a5c37320ec0b879436c/src/assets/concept/architecture.svg)
-- Next: split selector lists into independent alternatives and match tag, class, and ID
-  conditions along the SVG ancestor chain. Preserve rule specificity, source order, and
-  inline declarations.
-- Done when: the original group and node geometry has the authored fills and strokes,
-  comma-separated alternatives apply independently, and existing simple-selector styling
-  passes its raster checks.
-- Related: std.pixel.image.078
-
 ### std.pixel.image.080 — Use document-embedded font faces in SVG
 
 - Evidence: OpenTelemetry’s published context propagation diagram embeds Nunito through
@@ -437,3 +420,21 @@ ships; history lives in Git, not here.
   and the SPIDER, MSP, IM, FTEX and WAL files Pillow reads.
 - Decision: which ones to read. Metafiles are the pictures Office documents embed.
 - Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
+
+### std.pixel.image.093 — Apply the style of SVG definitions to their shapes
+
+- Evidence: `Parser.parseContent` starts the children of `defs`, `symbol`, `clipPath` and `marker`
+  from a blank state. The Tauri architecture SVG of std.pixel.image.078 gives its markers a fill of
+  `#333333` through `.marker`, and Pixel draws the arrowheads black. Chromium draws them `#333333`.
+- Next: let the shapes of a marker inherit the paint of the marker and its ancestors, without their
+  transform, clip, filter and visibility. Then settle what a `use` element gives to a definition.
+- Done when: a fixture matches Chromium for inherited paint in each of the four definitions, and
+  one definition used by two differently painted `use` elements takes the paint of each.
+
+### std.pixel.image.094 — Match attribute, sibling and pseudo-class selectors in SVG stylesheets
+
+- Evidence: `StyleSheet` matches tags, classes, identifiers, `*`, descendants and children, and agrees
+  with Chromium on random documents. An alternative with `[attribute]`, `+`, `~`, `:root` or
+  `:first-child` matches nothing, and `!important` and `@media` blocks are not interpreted.
+- Next: read `[attribute]`, `[attribute=value]`, `:root` and `!important`, which need no new state.
+- Done when: each of them matches Chromium on a fixture, including specificity and lists.

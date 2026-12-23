@@ -117,7 +117,7 @@ private func openTarget(page: *Panel)
     let document = ref page.document
     if Env.isWebUrl(document.target)
     {
-        page.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", document.target).toString()])
+        page.sendCommand!{LinkOptions}(ViewerCommands.OpenLink, {url: document.target})
         return
     }
 
@@ -129,7 +129,7 @@ private func openTarget(page: *Panel)
     }
 
     let command = Directory.exists(path) ? ViewerCommands.Explore : ViewerCommands.Open
-    page.sendCommandEvent(command, [Format.toString("--path=%", path).toString()])
+    page.sendCommand!{PathOptions}(command, {path: path})
 }
 
 private func describeLens(page: *Panel, entries: *Viewer.LensEntries)

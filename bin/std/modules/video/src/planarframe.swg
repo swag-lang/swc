@@ -150,6 +150,23 @@ impl PlanarFrame
         }
     }
 
+    // Copies this field into every other row of `target`, from `row` on. The target is twice as high.
+    internal mtd const weaveInto(target: *PlanarFrame, row: u64)
+    {
+        for line in cast(u64, .height)
+        {
+            Memory.copy(target.luma.storage() + (line * 2 + row) * target.strideLuma, .luma.storage() + line * .strideLuma, .strideLuma)
+        }
+
+        for line in cast(u64, .chromaHeight())
+        {
+            let from = line * .strideChroma
+            let into = (line * 2 + row) * target.strideChroma
+            Memory.copy(target.chromaB.storage() + into, .chromaB.storage() + from, .strideChroma)
+            Memory.copy(target.chromaR.storage() + into, .chromaR.storage() + from, .strideChroma)
+        }
+    }
+
     // Replaces this picture with a copy of `view`, dropping the padding of its rows.
     internal mtd copyView(view: *const Pixel.YuvPlanarView)
     {

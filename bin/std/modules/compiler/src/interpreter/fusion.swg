@@ -460,9 +460,13 @@ private impl ByteFuser
 
             if .code[at].op != .Nop
             {
-                .code[place]      = .code[at]
-                .positions[place] = .positions[at]
-                place             += 1
+                if place != at
+                {
+                    .code[place]      = .code[at]
+                    .positions[place] = .positions[at]
+                }
+
+                place += 1
             }
         }
 

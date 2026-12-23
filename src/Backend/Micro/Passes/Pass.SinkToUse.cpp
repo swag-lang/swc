@@ -160,8 +160,6 @@ namespace
     // fast path that keeps `literalLength` for its slow path stops copying it.
     bool sinkCopiesIntoColdTargets(MicroPassContext& context)
     {
-        if (!context.builder)
-            return false;
         // Only a loop's fast path pays for the copy on every trip; a function without labels
         // has none, and must not build the graph for this.
         bool hasLabel = false;
@@ -766,9 +764,6 @@ Result MicroSinkToUsePass::run(MicroPassContext& context)
 {
     SWC_ASSERT(context.instructions != nullptr);
     SWC_ASSERT(context.operands != nullptr);
-    if (!context.builder)
-        return Result::Continue;
-
     // Once, on the converged pre-RA IR. Reordering reduces nothing a fixed
     // point measures, so this pass must not participate in one: later sweeps
     // of the legalize/allocate loop see it as a no-op.
@@ -789,8 +784,7 @@ Result MicroSinkToUsePass::run(MicroPassContext& context)
             break;
         changedAny = true;
     }
-    if (context.optimizerStats)
-        context.optimizerStats->observeBudget("sink-to-use-rounds", rounds, K_MAX_ROUNDS, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+    context.observeBudget("sink-to-use-rounds", rounds, K_MAX_ROUNDS, stopped);
 
     changedAny |= sinkIndexedReturnAddress(context);
     changedAny |= sinkCopiesIntoColdTargets(context);

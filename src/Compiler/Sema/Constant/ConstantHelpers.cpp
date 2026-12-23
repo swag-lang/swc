@@ -677,27 +677,18 @@ bool ConstantHelpers::resolveStaticPayloadRequiredShardIndex(Sema& sema, uint32_
 
     if (typeInfo.isAggregate())
     {
-        uint64_t offset = 0;
+        AggregateLayout layout;
         for (const TypeRef fieldTypeRef : typeInfo.payloadAggregate().types)
         {
             const TypeInfo& fieldType = typeMgr.get(fieldTypeRef);
-            const uint64_t  fieldSize = fieldType.sizeOf(ctx);
-            if (!fieldSize)
+            const auto      field     = layout.place(ctx, fieldType);
+            if (!field.size)
                 continue;
-
-            uint32_t align = fieldType.alignOf(ctx);
-            if (!align)
-                align = 1;
-
-            offset = Math::alignUpU64(offset, align);
-            if (offset + fieldSize > payload.size())
+            if (field.offset + field.size > payload.size())
                 return false;
 
-            const auto fieldBytes = std::span{payload.data() + offset, static_cast<size_t>(fieldSize)};
-            if (!resolveStaticPayloadRequiredShardIndex(sema, outShardIndex, hasRequiredShard, fieldType, fieldBytes))
+            if (!resolveStaticPayloadRequiredShardIndex(sema, outShardIndex, hasRequiredShard, fieldType, payload.subspan(field.offset, field.size)))
                 return false;
-
-            offset += fieldSize;
         }
 
         return true;

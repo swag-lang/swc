@@ -6,6 +6,8 @@
 
 SWC_BEGIN_NAMESPACE();
 
+class ConstantValue;
+class Sema;
 class SymbolFunction;
 class SymbolImpl;
 class TypeInfo;
@@ -109,6 +111,7 @@ struct CastRequest
     ConstantRef constantFoldingResult() const { return outConstRef; }
     void        setConstantFoldingSrc(ConstantRef v);
     void        setConstantFoldingResult(ConstantRef v);
+    void        setConstantFoldingResult(Sema& sema, const ConstantValue& value);
 };
 
 SWC_END_NAMESPACE();

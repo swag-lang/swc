@@ -383,7 +383,7 @@ namespace
 
 Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
 {
-    if (!context.builder || !context.instructions || !context.operands || !context.encoder)
+    if (!context.encoder)
         return Result::Continue;
     if (!context.builder->backendBuildCfg().optimizes())
         return Result::Continue;

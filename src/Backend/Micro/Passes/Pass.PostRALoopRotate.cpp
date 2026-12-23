@@ -1515,8 +1515,6 @@ namespace
         SWC_ASSERT(context.instructions != nullptr);
         SWC_ASSERT(context.operands != nullptr);
 
-        if (!context.builder)
-            return Result::Continue;
         if (!context.builder->hasLabelReferences())
             return Result::Continue;
 
@@ -1923,8 +1921,7 @@ Result MicroPostRaLoopRotatePass::run(MicroPassContext& context)
         changed = true;
     }
     context.passChanged = changed;
-    if (context.optimizerStats)
-        context.optimizerStats->observeBudget("post-ra-rotate-rounds", rounds, limit, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+    context.observeBudget("post-ra-rotate-rounds", rounds, limit, stopped);
     return Result::Continue;
 }
 

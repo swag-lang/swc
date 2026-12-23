@@ -1285,10 +1285,7 @@ namespace
 
 void MicroPassHelpers::computePhysicalLiveness(MicroPhysLiveness& out, const MicroPassContext& context, const MicroPhysLivenessMode mode)
 {
-    out.valid = false;
-    if (!context.builder || !context.instructions || !context.operands)
-        return;
-
+    out.valid                        = false;
     const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
     if (!cfg.hasExactFlow())
         return;
@@ -1850,9 +1847,7 @@ bool MicroPassHelpers::dereferenceBaseOperandIndex(uint8_t& outIndex, MicroInstr
 
 void MicroPassHelpers::collectImmutableStorageBases(FlatKeySet& out, const MicroPassContext& context)
 {
-    out = {};
-    if (!context.builder || !context.instructions || !context.operands)
-        return;
+    out                                        = {};
     const std::unordered_set<MicroReg>& marked = context.builder->immutableStorageBases();
     if (marked.empty())
         return;

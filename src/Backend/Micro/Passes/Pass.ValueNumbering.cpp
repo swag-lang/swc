@@ -103,7 +103,7 @@ namespace
 
         for (uint32_t depth = 0; depth < MicroOptimizationLimits::ValueNumbering::K_MAX_COPY_DEPTH; ++depth)
         {
-            if (reach.isPhi || !reach.inst || reach.inst->op != MicroInstrOpcode::LoadRegReg)
+            if (!reach.isInstruction(MicroInstrOpcode::LoadRegReg))
                 break;
 
             const MicroInstrOperand* copyOps = reach.inst->ops(operands);
@@ -772,8 +772,6 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
     if (storage.count() == 0)
         return Result::Continue;
 
-    if (!context.builder)
-        return Result::Continue;
     const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
     if (!cfg.hasExactFlow())
         return Result::Continue;
@@ -817,7 +815,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
     std::optional<PrivateGlobalFacts>                   privateGlobalFacts;
     bool                                                relocationsReady      = false;
     bool                                                frameDerivedRegsReady = false;
-    bool                                                immutableBasesReady   = !context.builder || context.builder->immutableStorageBases().empty();
+    bool                                                immutableBasesReady   = context.builder->immutableStorageBases().empty();
     uint32_t                                            callCount             = 0;
     uint32_t                                            memoryEpoch           = 0;
     uint32_t                                            lastEpoch             = 0;

@@ -3040,8 +3040,7 @@ Result MicroPostRaLoopHoistPass::run(MicroPassContext& context)
             break;
         context.passChanged = true;
     }
-    if (context.optimizerStats)
-        context.optimizerStats->observeBudget("post-ra-hoist-levels", levels, K_MAX_LEVELS, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+    context.observeBudget("post-ra-hoist-levels", levels, K_MAX_LEVELS, stopped);
 
     // Each of these looks for its instructions first, then for the loop that holds them.
     if (context.builder->mayHaveLoop())

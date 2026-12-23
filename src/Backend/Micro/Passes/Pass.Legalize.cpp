@@ -350,7 +350,7 @@ namespace
         // and it holds an integer register while it does it - in the middle of
         // whatever loop the constant happens to sit in. Only a plain immediate
         // qualifies: the relocated forms already name an address of their own.
-        if (inst.op == MicroInstrOpcode::LoadRegImm && context.builder && context.taskContext && context.taskContext->hasCompiler())
+        if (inst.op == MicroInstrOpcode::LoadRegImm && context.hasCompiler())
         {
             const bool wideImmediate = ops[2].hasWideImmediateValue();
             if (!wideImmediate || ops[2].wideImmediateValue().fit64())
@@ -394,13 +394,10 @@ namespace
         const MicroInstrRef loadImmRef = context.instructions->insertDerivedBefore(*context.operands, instRef, inst.op, loadImmOps);
 
         // The replacement GP load now owns the address materialization.
-        if (context.builder)
+        for (MicroRelocation& relocation : context.builder->codeRelocations())
         {
-            for (MicroRelocation& relocation : context.builder->codeRelocations())
-            {
-                if (relocation.instructionRef == instRef)
-                    relocation.instructionRef = loadImmRef;
-            }
+            if (relocation.instructionRef == instRef)
+                relocation.instructionRef = loadImmRef;
         }
 
         const auto moveOps = MicroOperands::regReg(dstReg, scratchReg, opBits);

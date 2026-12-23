@@ -458,6 +458,19 @@ Result SemaError::raise(Sema& sema, DiagnosticId id, const Symbol& atSymbol)
     return Result::Error;
 }
 
+// Points at the declaration of a symbol the diagnostic involves. A symbol without a place in the
+// sources gets no note, since there would be nothing to point at.
+void SemaError::addSymbolNote(TaskContext& ctx, Diagnostic& diag, DiagnosticId id, const Symbol& symbol)
+{
+    const SourceCodeRange codeRange = symbol.codeRange(ctx);
+    if (!codeRange.srcView)
+        return;
+
+    diag.addNote(id);
+    diag.last().addArgument(Diagnostic::ARG_SYM, symbol.name(ctx));
+    diag.last().addSpan(codeRange);
+}
+
 Result SemaError::raiseRuntimeUsesCompilerOnlySymbol(Sema& sema, AstNodeRef atNodeRef, const Symbol& symbol)
 {
     auto diag = report(sema, DiagnosticId::sema_err_runtime_uses_compiler_only_symbol, atNodeRef);

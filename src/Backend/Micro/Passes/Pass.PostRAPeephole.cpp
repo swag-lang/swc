@@ -62,7 +62,7 @@ namespace
     // retaining a third value register or loading the selected address again.
     bool reuseGuardedAdjacentValue(MicroPassContext& context)
     {
-        if (!context.builder || !context.encoder || !context.encoder->supportsCarryArithmetic())
+        if (!context.encoder || !context.encoder->supportsCarryArithmetic())
             return false;
         auto&       storage  = *context.instructions;
         auto&       operands = *context.operands;
@@ -151,8 +151,6 @@ namespace
     // when the arithmetic overflowed. No successor may observe the old flags.
     bool reuseIndexedResultFlags(MicroPassContext& context)
     {
-        if (!context.builder)
-            return false;
         auto&       storage  = *context.instructions;
         auto&       operands = *context.operands;
         const auto& cfg      = context.builder->controlFlowGraph();
@@ -234,8 +232,6 @@ namespace
     // carrier after the store therefore removes the reload on both paths.
     bool forwardGuardedStore(MicroPassContext& context)
     {
-        if (!context.builder)
-            return false;
         auto&       storage  = *context.instructions;
         auto&       operands = *context.operands;
         const auto& cfg      = context.builder->controlFlowGraph();
@@ -288,8 +284,6 @@ namespace
     // that edge, so the closed join no longer needs to read it from memory.
     bool forwardConditionalSwap(MicroPassContext& context)
     {
-        if (!context.builder)
-            return false;
         auto&       storage  = *context.instructions;
         auto&       operands = *context.operands;
         const auto& cfg      = context.builder->controlFlowGraph();
@@ -376,7 +370,7 @@ namespace
     // settle one per sweep. The erasures wait until every proof is done, since the graph names them.
     bool eraseGuardedReload(MicroPassContext& context)
     {
-        if (!context.builder || !context.builder->hasLabelReferences() || context.instructions->count() < 3)
+        if (!context.builder->hasLabelReferences() || context.instructions->count() < 3)
             return false;
         auto&       storage  = *context.instructions;
         auto&       operands = *context.operands;
@@ -447,7 +441,7 @@ namespace
     // leaves alone: a branch on the joined value typically comes first.
     bool sinkFrameReloadToNeededEdges(MicroPassContext& context)
     {
-        if (!context.builder || !context.builder->hasLabelReferences() || context.instructions->count() < 3)
+        if (!context.builder->hasLabelReferences() || context.instructions->count() < 3)
             return false;
 
         MicroStorage&        storage  = *context.instructions;
@@ -745,7 +739,7 @@ namespace
     // them, and every explicit frame access can be checked at its stack depth.
     bool sinkFrameStoreIntoBranchTarget(MicroPassContext& context)
     {
-        if (!context.builder || !context.builder->hasLabelReferences() || context.instructions->count() < 3 || context.spillAreaLo >= context.spillAreaHi ||
+        if (!context.builder->hasLabelReferences() || context.instructions->count() < 3 || context.spillAreaLo >= context.spillAreaHi ||
             context.spillAreaHi - context.spillAreaLo < sizeof(uint64_t))
             return false;
 
@@ -1131,7 +1125,7 @@ namespace
     // other calls remain possible readers. Every dead store goes in one run.
     bool eraseDeadSpillStore(MicroPassContext& context)
     {
-        if (!context.builder || context.spillAreaLo >= context.spillAreaHi ||
+        if (context.spillAreaLo >= context.spillAreaHi ||
             context.spillAreaHi - context.spillAreaLo < sizeof(uint64_t) ||
             context.spillFrameEntryLo >= context.spillFrameEntryHi)
             return false;
@@ -1333,7 +1327,7 @@ namespace
     // leaves allocation and the successful path's instruction count intact.
     bool sinkRipLoadIntoBranchTarget(MicroPassContext& context)
     {
-        if (!context.builder || !context.builder->hasLabelReferences())
+        if (!context.builder->hasLabelReferences())
             return false;
         auto& relocations = context.builder->codeRelocations();
         if (relocations.empty() || context.instructions->count() < 5)
@@ -1645,9 +1639,6 @@ namespace
     // so it goes only where nothing reads them. Every clear goes in one run.
     bool eraseClearsOfKnownZero(MicroPassContext& context)
     {
-        if (!context.builder)
-            return false;
-
         MicroStorage&        storage  = *context.instructions;
         MicroOperandStorage& operands = *context.operands;
 
@@ -1774,9 +1765,6 @@ namespace
     // entry. An integer clear writes the flags and stays where it is.
     bool hoistLoopFloatZero(MicroPassContext& context)
     {
-        if (!context.builder)
-            return false;
-
         MicroStorage&        storage  = *context.instructions;
         MicroOperandStorage& operands = *context.operands;
 
@@ -1921,8 +1909,7 @@ Result MicroPostRaPeepholePass::run(MicroPassContext& context)
         chainChange = true;
         present.collect(*context.instructions);
     }
-    if (context.optimizerStats)
-        context.optimizerStats->observeBudget("post-ra-peephole-rounds", rounds, maxRounds, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+    context.observeBudget("post-ra-peephole-rounds", rounds, maxRounds, stopped);
     if (chainChange)
         context.passChanged = true;
 

@@ -18,7 +18,7 @@ namespace InstructionCombine
         // optional copy then carry that masked input to the final shift.
         bool tryMaskShiftedValue(Context& ctx, MicroInstrRef ref, MicroReg dst, MicroOpBits bits, uint64_t mask)
         {
-            if (!ctx.ssa || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
+            if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
                 return false;
             MicroReg      shifted = dst;
             auto          def     = ctx.ssa->reachingDef(shifted, ref);
@@ -42,7 +42,7 @@ namespace InstructionCombine
             if (inputBits == MicroOpBits::Zero ||
                 !ctx.areCpuFlagsDeadAfter(def.instRef) ||
                 !ctx.areCpuFlagsDeadAfter(ref) ||
-                !ctx.claimAll({ref, def.instRef, copyRef.isValid() ? copyRef : ref}))
+                !ctx.claimAll({ref, def.instRef, copyRef}))
                 return false;
             const auto extend = MicroOperands::regRegExtend(shifted, shifted, bits, inputBits);
             ctx.emitRewrite(def.instRef, MicroInstrOpcode::LoadZeroExtRegReg, extend);
@@ -53,9 +53,6 @@ namespace InstructionCombine
 
         bool feedsReassociableImmediate(const Context& ctx, MicroInstrRef ref, MicroReg dst, MicroOpBits opBits, MicroOp op, uint64_t imm)
         {
-            if (!ctx.ssa)
-                return false;
-
             uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
             if (!ctx.ssa->defValue(dst, ref, valueId))
                 return false;
@@ -203,7 +200,7 @@ namespace InstructionCombine
         // shift. Shifts of one keep the base form, which encodes shorter.
         bool tryShiftToAddress(Context& ctx, MicroInstrRef ref, MicroReg dst, MicroOpBits opBits, MicroOp op, uint64_t imm)
         {
-            if (op != MicroOp::ShiftLeft || imm < 1 || imm > 3 || !ctx.ssa)
+            if (op != MicroOp::ShiftLeft || imm < 1 || imm > 3)
                 return false;
             if (opBits != MicroOpBits::B32 && opBits != MicroOpBits::B64)
                 return false;
@@ -217,9 +214,8 @@ namespace InstructionCombine
             if (!copy || copy[0].reg != dst || !copy[1].reg.isVirtualInt() || copy[1].reg == dst ||
                 getNumBits(copy[2].opBits) < getNumBits(opBits))
                 return false;
-            const MicroReg source       = copy[1].reg;
-            const auto     sourceAtCopy = ctx.ssa->reachingDef(source, def.instRef);
-            if (!sourceAtCopy.valid() || ctx.ssa->reachingValueId(source, ref) != sourceAtCopy.valueId)
+            const MicroReg source = copy[1].reg;
+            if (!ctx.ssa->sameValueAt(source, def.instRef, ref))
                 return false;
 
             if (!ctx.areCpuFlagsDeadAfter(ref))
@@ -261,7 +257,7 @@ namespace InstructionCombine
             if (!ctx.areCpuFlagsDeadAfter(ref))
                 return false;
 
-            if (!ctx.claimAll({ref, reaching.instRef, copyRef.isValid() ? copyRef : ref}))
+            if (!ctx.claimAll({ref, reaching.instRef, copyRef}))
                 return false;
 
             const auto rewritten = MicroOperands::regOpImm(source, opBits, combinedOp, combinedImm);
@@ -280,14 +276,14 @@ namespace InstructionCombine
             return false;
         const auto* ops     = inst.ops(*ctx.operands);
         const bool  address = inst.op == MicroInstrOpcode::LoadAddrRegMem;
-        if (!ops || ops[3].hasWideImmediateValue() || ops[3].valueU64 != 1 ||
+        if (ops[3].hasWideImmediateValue() || ops[3].valueU64 != 1 ||
             (!address && ops[2].microOp != MicroOp::Add))
             return false;
         const MicroReg    source = ops[address ? 1 : 0].reg;
         const MicroOpBits bits   = ops[address ? 2 : 1].opBits;
         if (!source.isVirtualInt() || !ops[0].reg.isVirtualInt())
             return false;
-        if (!ctx.ssa || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
+        if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
             return false;
         auto          def = ctx.ssa->reachingDef(source, ref);
         MicroInstrRef copyRef;
@@ -296,7 +292,7 @@ namespace InstructionCombine
         if (!isSingleUseUnary(ctx, def, MicroOp::BitwiseNot, bits) ||
             !ctx.areCpuFlagsDeadAfter(def.instRef) ||
             !ctx.areCpuFlagsDeadAfter(ref) ||
-            !ctx.claimAll({ref, def.instRef, copyRef.isValid() ? copyRef : ref}))
+            !ctx.claimAll({ref, def.instRef, copyRef}))
             return false;
         const auto negate = MicroOperands::regOp(def.inst->ops(*ctx.operands)[0].reg, bits, MicroOp::Negate);
         ctx.emitRewrite(def.instRef, MicroInstrOpcode::OpUnaryReg, negate);
@@ -316,10 +312,8 @@ namespace InstructionCombine
     // writes flags NOT preserves.
     bool tryFoldComplementOfDecrement(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[2].microOp != MicroOp::BitwiseNot || !ops[0].reg.isVirtualInt())
+        if (ops[2].microOp != MicroOp::BitwiseNot || !ops[0].reg.isVirtualInt())
             return false;
         const MicroOpBits bits = ops[1].opBits;
         if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
@@ -354,7 +348,7 @@ namespace InstructionCombine
                 return false;
         }
         if (!ctx.areCpuFlagsDeadAfter(ref) ||
-            !ctx.claimAll({ref, def.instRef, copyRef.isValid() ? copyRef : ref}))
+            !ctx.claimAll({ref, def.instRef, copyRef}))
             return false;
 
         if (address)
@@ -372,11 +366,8 @@ namespace InstructionCombine
 
     bool tryOpBinaryRegImm(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt())
+        if (!ops[0].reg.isVirtualInt())
             return false;
 
         const MicroReg    dst    = ops[0].reg;
@@ -388,8 +379,6 @@ namespace InstructionCombine
         // was; at 32 bits it also clears the upper half, which only matters
         // when that half may be set.
         const auto identityKeepsValue = [&] {
-            if (!ctx.ssa)
-                return false;
             if (opBits != MicroOpBits::B32 || !ctx.ssa->isRegUsedAfter(dst, ref))
                 return true;
             const MicroSsaState::ReachingDef input = ctx.ssa->reachingDef(dst, ref);
@@ -481,7 +470,7 @@ namespace InstructionCombine
         // Fold an operation chain before strength-reducing either member. Besides
         // preserving the more general reassociation opportunity, this keeps
         // `x *= 3; x *= 5` as one multiply by 15 instead of two address computations.
-        if (ctx.ssa && tryReassociateWithPrevious(ctx, ref, dst, opBits, op, imm))
+        if (tryReassociateWithPrevious(ctx, ref, dst, opBits, op, imm))
             return true;
 
         if (tryShiftToAddress(ctx, ref, dst, opBits, op, imm))
@@ -498,12 +487,7 @@ namespace InstructionCombine
     // DCE) is pure overhead the shift makes redundant. Anchored on the shift.
     bool tryFoldRedundantMaskBeforeShift(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         const MicroOp op = ops[2].microOp;
         if (op != MicroOp::ShiftLeft && op != MicroOp::ShiftArithmeticLeft)
@@ -607,10 +591,8 @@ namespace InstructionCombine
     // Rebuild only the final result after checking both source snapshots.
     bool tryFoldComplementedSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const auto* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt() || ops[2].microOp != MicroOp::BitwiseNot ||
+        if (!ops[0].reg.isVirtualInt() || ops[2].microOp != MicroOp::BitwiseNot ||
             (ops[1].opBits != MicroOpBits::B32 && ops[1].opBits != MicroOpBits::B64) ||
             !ctx.areCpuFlagsDeadAfter(ref))
             return false;
@@ -676,21 +658,16 @@ namespace InstructionCombine
             const auto* copied = original.inst->ops(*ctx.operands);
             if (!copied || !copied[1].reg.isVirtualInt() || copied[2].opBits != bits)
                 continue;
-            const MicroReg source      = copied[1].reg;
-            const auto     sourceValue = ctx.ssa->reachingDef(source, original.instRef);
-            if (!sourceValue.valid() || ctx.ssa->reachingValueId(source, ref) != sourceValue.valueId)
+            const MicroReg source = copied[1].reg;
+            if (!ctx.ssa->sameValueAt(source, original.instRef, ref))
                 continue;
             if (!constant)
             {
-                const MicroReg other      = inputs[1 - side];
-                const auto     otherValue = ctx.ssa->reachingDef(other, inputRefs[1 - side]);
-                if (!other.isVirtualInt() || other == ops[0].reg || !otherValue.valid() ||
-                    ctx.ssa->reachingValueId(other, ref) != otherValue.valueId)
+                const MicroReg other = inputs[1 - side];
+                if (!other.isVirtualInt() || other == ops[0].reg || !ctx.ssa->sameValueAt(other, inputRefs[1 - side], ref))
                     continue;
             }
-            if (!ctx.claimAll({ref, sum.instRef, complement.instRef, original.instRef,
-                               resultCopy.isValid() ? resultCopy : ref, complementCopy.isValid() ? complementCopy : ref,
-                               sumInputCopy.isValid() ? sumInputCopy : ref}))
+            if (!ctx.claimAll({ref, sum.instRef, complement.instRef, original.instRef, resultCopy, complementCopy, sumInputCopy}))
                 continue;
             const auto copy = MicroOperands::regReg(ops[0].reg, source, bits);
             ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, copy);
@@ -714,7 +691,6 @@ namespace InstructionCombine
         }
         return false;
     }
-
 }
 
 SWC_END_NAMESPACE();

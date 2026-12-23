@@ -369,7 +369,7 @@ namespace
             const auto def = ssa.reachingDef(reg, at);
             if (!def.valid())
                 return false;
-            if (def.isPhi || !def.inst)
+            if (!def.isInstruction())
             {
                 outValue  = def.valueId;
                 outOffset = offset;
@@ -652,7 +652,7 @@ Result MicroValueBorrowFastPathPass::run(MicroPassContext& context)
     SWC_ASSERT(context.instructions != nullptr);
     SWC_ASSERT(context.operands != nullptr);
     // Code built outside a compiler, such as a call thunk, carries no guard.
-    if (!context.builder || context.builder->codeRelocations().empty() || !context.taskContext || !context.taskContext->hasCompiler())
+    if (context.builder->codeRelocations().empty() || !context.hasCompiler())
         return Result::Continue;
 
     const IdentifierRef        writeId = context.taskContext->idMgr().runtimeFunction(IdentifierManager::RuntimeFunctionKind::ValueBorrowWrite);

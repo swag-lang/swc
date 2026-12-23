@@ -1000,6 +1000,17 @@ const Runtime::BuildCfgBackendOptimizer& MicroPassContext::optimizer() const
     return builder ? builder->backendBuildCfg().optimizer : defaults;
 }
 
+bool MicroPassContext::hasCompiler() const
+{
+    return taskContext && taskContext->hasCompiler();
+}
+
+void MicroPassContext::observeBudget(const std::string_view name, const uint64_t work, const uint64_t limit, const bool stopped) const
+{
+    if (optimizerStats)
+        optimizerStats->observeBudget(name, work, limit, stopped, stopped ? std::string_view{builder->printSymbolName()} : std::string_view{});
+}
+
 Result MicroBuilder::runPasses(const MicroPassManager& passes, Encoder* encoder, MicroPassContext& context)
 {
     thread_local MicroSsaValueScratch tlSsaValueScratch;

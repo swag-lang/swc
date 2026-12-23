@@ -5861,11 +5861,8 @@ namespace
 
 Result MicroLoopUnrollPass::run(MicroPassContext& context)
 {
-    const auto limits   = MicroOptimizationLimits::resolveUnroll(context.optimizer().unroll);
-    context.passChanged = false;
-    if (!context.instructions || !context.operands || !context.builder)
-        return Result::Continue;
-
+    const auto limits             = MicroOptimizationLimits::resolveUnroll(context.optimizer().unroll);
+    context.passChanged           = false;
     MicroStorage&        storage  = *context.instructions;
     MicroOperandStorage& operands = *context.operands;
     MicroBuilder&        builder  = *context.builder;
@@ -6172,8 +6169,8 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
             const uint32_t bodyBegin = h + 1;
             const uint32_t bodyEnd   = jccOrdinal - 2;
             const uint32_t bodyCount = bodyEnd - bodyBegin;
-            if (context.optimizerStats && bodyCount)
-                context.optimizerStats->observeBudget("unroll-body-instructions", bodyCount, limits.maxBodyInstructions, bodyCount > limits.maxBodyInstructions);
+            if (bodyCount)
+                context.observeBudget("unroll-body-instructions", bodyCount, limits.maxBodyInstructions, bodyCount > limits.maxBodyInstructions);
             if (!bodyCount || bodyCount > limits.maxBodyInstructions)
                 continue;
 
@@ -6262,11 +6259,8 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                                  bodyCount >= MicroOptimizationLimits::LoopUnroll::K_MIN_PAIRED_BODY_INSTR && bodyCount <= limits.maxOrdinaryBodyInstructions &&
                                  (context.builder->backendBuildCfg().vectorize ? !indexesGroups() : true);
             const uint64_t copies = partial ? 2 : trips;
-            if (context.optimizerStats)
-            {
-                const uint64_t expanded = copies > UINT64_MAX / bodyCount ? UINT64_MAX : copies * bodyCount;
-                context.optimizerStats->observeBudget("unroll-total-instructions", expanded, limits.maxTotalInstructions, copies > limits.maxTotalInstructions / bodyCount);
-            }
+            const uint64_t expanded = copies > UINT64_MAX / bodyCount ? UINT64_MAX : copies * bodyCount;
+            context.observeBudget("unroll-total-instructions", expanded, limits.maxTotalInstructions, copies > limits.maxTotalInstructions / bodyCount);
             if (copies > limits.maxTotalInstructions / bodyCount)
                 continue;
 
@@ -6364,8 +6358,8 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
             // each copy. This can repay the branch duplication within the overall
             // code-size cap; ordinary branched loops keep the smaller budget.
             const bool foldsTableIndices = indexedConstantLoads != 0;
-            if (context.optimizerStats && !foldsTableIndices && !partial)
-                context.optimizerStats->observeBudget("unroll-trips", trips, limits.maxTrips, trips > limits.maxTrips);
+            if (!foldsTableIndices && !partial)
+                context.observeBudget("unroll-trips", trips, limits.maxTrips, trips > limits.maxTrips);
             if (trips > limits.maxTrips && !foldsTableIndices && !partial)
                 continue;
 
@@ -6376,25 +6370,26 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                 const CountedLoop outer{.bodyBegin = bodyBegin, .bodyEnd = bodyEnd, .counter = counter, .initValue = initValue, .step = step, .trips = trips};
                 uint64_t          flattened = 0;
                 const bool        estimated = flattenedNestSize(flattened, context, storage, operands, order, labels, outer);
-                if (context.optimizerStats && estimated)
-                    context.optimizerStats->observeBudget("unroll-nested-total-instructions", flattened, limits.maxNestedTotalInstructions, flattened > limits.maxNestedTotalInstructions);
+                if (estimated)
+                    context.observeBudget("unroll-nested-total-instructions", flattened, limits.maxNestedTotalInstructions, flattened > limits.maxNestedTotalInstructions);
                 flattensNest = estimated && flattened <= limits.maxNestedTotalInstructions;
             }
 
             // One trip copies nothing, so no size limit applies to it.
             const bool growsCode = trips > 1 && !flattensNest;
-            if (context.optimizerStats && growsCode && (!foldsTableIndices || trips > limits.maxWideTableTrips))
+            if (growsCode && (!foldsTableIndices || trips > limits.maxWideTableTrips))
             {
-                context.optimizerStats->observeBudget("unroll-ordinary-body-instructions", bodyCount, limits.maxOrdinaryBodyInstructions, bodyCount > limits.maxOrdinaryBodyInstructions);
-                context.optimizerStats->observeBudget("unroll-ordinary-total-instructions", bodyCount * copies, limits.maxOrdinaryTotalInstructions, bodyCount * copies > limits.maxOrdinaryTotalInstructions);
+                context.observeBudget("unroll-ordinary-body-instructions", bodyCount, limits.maxOrdinaryBodyInstructions, bodyCount > limits.maxOrdinaryBodyInstructions);
+                context.observeBudget("unroll-ordinary-total-instructions", bodyCount * copies, limits.maxOrdinaryTotalInstructions, bodyCount * copies > limits.maxOrdinaryTotalInstructions);
+                if (bodyCount > limits.maxOrdinaryBodyInstructions || bodyCount * copies > limits.maxOrdinaryTotalInstructions)
+                    continue;
             }
-            if (growsCode && (!foldsTableIndices || trips > limits.maxWideTableTrips) &&
-                (bodyCount > limits.maxOrdinaryBodyInstructions || bodyCount * copies > limits.maxOrdinaryTotalInstructions))
-                continue;
-            if (context.optimizerStats && growsCode && !internalLabels.empty() && !foldsTableIndices)
-                context.optimizerStats->observeBudget("unroll-branched-total-instructions", bodyCount * trips, limits.maxBranchedTotalInstructions, bodyCount * trips > limits.maxBranchedTotalInstructions);
-            if (growsCode && !internalLabels.empty() && bodyCount * trips > limits.maxBranchedTotalInstructions && !foldsTableIndices)
-                continue;
+            if (growsCode && !internalLabels.empty() && !foldsTableIndices)
+            {
+                context.observeBudget("unroll-branched-total-instructions", bodyCount * trips, limits.maxBranchedTotalInstructions, bodyCount * trips > limits.maxBranchedTotalInstructions);
+                if (bodyCount * trips > limits.maxBranchedTotalInstructions)
+                    continue;
+            }
 
             // No jump from outside the body may land on an internal label.
             // The layout is ordered, so its first and last incoming jumps

@@ -1621,7 +1621,7 @@ impl Track
             case SampleDescriptionId: .parseSampleDescription(source, box.end)
             case TimeToSampleId:      .parseTimeToSample(source, box.end)
             case SampleToChunkId:     .parseSampleToChunk(source, box.end)
-            case SampleSizeId:        .parseSampleSizes(source, box.end)
+            case SampleSizeId:        .parseSoundOrPictureSizes(source, box.end)
             case ChunkOffsetId:       .parseChunkOffsets(source, box.end, false)
             case ChunkOffset64Id:     .parseChunkOffsets(source, box.end, true)
             case SyncSampleId:        .parseSyncSamples(source, box.end)
@@ -2196,6 +2196,19 @@ impl Track
         }
     }
 
+    // Reads the sizes, and leaves out a table with too many of them. Uncompressed sound has one
+    // sample for each instant, which only matters when the track is played.
+    #[Swag.Propagate]
+    private mtd parseSoundOrPictureSizes(source: *ByteSource, end: u64) fail
+    {
+        var error: Swag.Error
+        catch .parseSampleSizes(source, end) into error
+        if not .hasTooManySamples
+        {
+            error.raise()
+        }
+    }
+
     #[Swag.Propagate]
     mtd parseSampleSizes(source: *ByteSource, end: u64) fail
     {
@@ -2208,11 +2221,10 @@ impl Track
         let fixedSize = source.readBigEndian!{u32}()
         let count     = source.readBigEndian!{u32}()
 
-        // Uncompressed sound has one sample for each instant. It only matters when the track is played.
         if count > MaxClassicSampleCount
         {
             .hasTooManySamples = true
-            return
+            fail UnsupportedFormatError{"MP4 sample count exceeds the supported range"}
         }
 
         if not fixedSize and cast(u64, count) * 4 > end - source.position()

@@ -190,7 +190,7 @@ func afterName(bytes: *const Array!{u8}, name: string, from = 0_u64)->u64
         Swag.require(probe.matchesContainer(accepted))
     }
 
-    for refused in ["\0\0\0\x04mdat\0\0\0\0", "\0\0\0\x07free\0\0\0\0mdat\0\0\0\0", "\0\0\x10\0free\0\0\0\0", "mdatmdatmdat"]
+    for refused in ["\0\0\0\x04mdat\0\0\0\0", "\0\0\0\x07free\0\0\0\0mdat\0\0\0\0", "\0\0\x10\0free\0\0\0\0", "freefreemdat"]
     {
         Swag.require(not probe.matchesContainer(refused))
     }

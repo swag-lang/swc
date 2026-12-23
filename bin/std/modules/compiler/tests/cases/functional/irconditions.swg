@@ -17,6 +17,11 @@ impl TestWriter
     mtd test(value: IrValue)->IrValue
     {
         const Ops: [8] IrOp = [.Eq, .Eq, .Eq, .Ne, .LtU, .LeU, .LtS, .LeS]
+        if .dice.chance(15)
+        {
+            return .b.compare(.dice.pick([IrOp.LtU, IrOp.LeS]), .I64, 2, 3)
+        }
+
         let bits  = (.base + #wrap .dice.below(.spread)) & maskOf(.type)
         let limit = .b.constant(.type, bits)
         let op    = Ops[.dice.below(8)]
@@ -137,6 +142,48 @@ impl TestWriter
             Swag.require(false)
         }
     }
+}
+
+// Returns how many blocks are left of `a < b and c < d ? 1 : 0`, where the second test can do more.
+func countGuardBlocks(hasEffect, isOr: bool)->u64
+{
+    var b: IrBuilder
+    discard b.begin("guards", .I64, [.I64, .I64, .I64, .I64])
+    let inner = b.newBlock()
+    let yes   = b.newBlock()
+    let no    = b.newBlock()
+    let first = b.compare(.LtS, .I64, 0, 1)
+    b.branch(first, isOr ? no : inner, isOr ? inner : no)
+    b.enter(inner)
+    if hasEffect
+    {
+        b.store(.I64, 0, 1)
+    }
+
+    b.branch(b.compare(.LtS, .I64, 2, 3), isOr ? no : yes, isOr ? yes : no)
+    b.enter(yes)
+    b.ret(.I64, b.constant(.I64, 1))
+    b.enter(no)
+    b.ret(.I64, b.constant(.I64, 0))
+    if not hasEffect
+    {
+        let source = b.module
+        optimizeModule(ref b.module, .Full)
+        Swag.require(checkModule(ref b.module, ref source))
+    }
+    else
+    {
+        optimizeModule(ref b.module, .Full)
+    }
+
+    return b.module.functions[0].blocks.count
+}
+
+#test
+{
+    Swag.require(countGuardBlocks(hasEffect: false, isOr: false) == 1)
+    Swag.require(countGuardBlocks(hasEffect: false, isOr: true) == 1)
+    Swag.require(countGuardBlocks(hasEffect: true, isOr: false) > 1)
 }
 
 // Returns how many comparisons and branches are left in the test of `values`, joined by `or`.

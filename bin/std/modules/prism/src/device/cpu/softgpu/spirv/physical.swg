@@ -35,7 +35,7 @@ impl Decoder
         info.kind    = .Pointer
         info.storage = PhysicalStorage
         info.words   = 2
-        discard .addType(.word(at, 1), info)
+        .addType(.word(at, 1), info)
     }
 
     // Gives a forward pointer type its pointee, and returns false for a type that was not declared ahead.

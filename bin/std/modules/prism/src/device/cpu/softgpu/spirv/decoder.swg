@@ -19,7 +19,6 @@ enum IdKind: u8
     Value
     Function
     Label
-    ExtSet
 }
 
 // What the decoder knows about an id.
@@ -90,9 +89,8 @@ struct Deco
     target: u32
     member: u32
     kind:   u32
-    a:      u32
-    b:      u32
-    next:   u32
+    value:  u32     // First operand of the decoration, zero without one.
+    next:   u32     // Next decoration of the same id, or `NoValue`.
 }
 
 // An OpPhi, waiting for the branches that feed it.
@@ -168,7 +166,6 @@ struct Decoder
     ids:           Array!{IdInfo}
     decos:         Array!{Deco}
     decoHead:      Array!{u32}
-    names:         Array!{String}
     glslSet:       u32 = NoValue
     entries:       Array!{EntryDecl}
     functionAt:    Array!{u32}     // Word offset of each OpFunction.
@@ -188,7 +185,6 @@ struct Decoder
     sharedSlots:   Array!{SlotRange}     // Values that a lane reads in the memory of another.
     sharedTop:     u32
     usesDiscard:   bool
-    usesDepth:     bool
     curAt:         u32     // Word position of the instruction being emitted.
     curSite:       u32 = NoValue     // Its site in a checked module, once a check names it.
     curLine:       u32
@@ -226,7 +222,6 @@ const SpacePush   = 3_u32     // Bytes of the push constants.
 const SpaceDesc   = 4_u32     // A descriptor: `index` selects the resource variable, the offset the array element.
 const SpaceImage  = 5_u32     // Bytes of a mip level of a storage image, see texelpointer.swg.
 
-// Returns whether a storage class uses the explicit byte layout.
 // Returns whether a storage class is memory of the invocation alone.
 func isLocalStorage(storage: u32)->bool
 {
@@ -235,6 +230,7 @@ func isLocalStorage(storage: u32)->bool
            storage == cast(u32, SpvStorage.Output)
 }
 
+// Returns whether a storage class uses the explicit byte layout.
 func isExplicit(storage: u32)->bool
 {
     return storage == cast(u32, SpvStorage.Uniform) or
@@ -358,7 +354,7 @@ impl Decoder
             let deco = ref .decos[index]
             if deco.member == WholeId and deco.kind == cast(u32, kind)
             {
-                return deco.a
+                return deco.value
             }
 
             index = deco.next
@@ -394,7 +390,7 @@ impl Decoder
             let deco = ref .decos[index]
             if deco.member == member and deco.kind == cast(u32, kind)
             {
-                return deco.a
+                return deco.value
             }
 
             index = deco.next
@@ -466,7 +462,6 @@ impl Decoder
 
         let bound = .words[3]
         .ids.resize(bound)
-        .names.resize(bound)
         .decoHead.resize(bound)
         for i in bound
         {
@@ -511,7 +506,7 @@ impl Decoder
         }
     }
 
-    // Collects decorations and names, which may follow the declarations that they describe.
+    // Collects the decorations, the sources and the instruction sets, which other declarations name.
     mtd scanDecorations(count: u32)
     {
         var at = 5_u32
@@ -526,8 +521,7 @@ impl Decoder
                 deco.target = .word(at, 1)
                 deco.member = WholeId
                 deco.kind   = .word(at, 2)
-                deco.a      = len > 3 ? .word(at, 3) : 0
-                deco.b      = len > 4 ? .word(at, 4) : 0
+                deco.value  = len > 3 ? .word(at, 3) : 0
                 deco.next   = .decoHead[deco.target]
                 .decoHead[deco.target] = cast(u32, .decos.count)
                 .decos.add(deco)
@@ -537,14 +531,10 @@ impl Decoder
                 deco.target = .word(at, 1)
                 deco.member = .word(at, 2)
                 deco.kind   = .word(at, 3)
-                deco.a      = len > 4 ? .word(at, 4) : 0
-                deco.b      = len > 5 ? .word(at, 5) : 0
+                deco.value  = len > 4 ? .word(at, 4) : 0
                 deco.next   = .decoHead[deco.target]
                 .decoHead[deco.target] = cast(u32, .decos.count)
                 .decos.add(deco)
-
-            case SpvOp.Name:
-                discard .readString(at + 2, at + len, ref .names[.word(at, 1)])
 
             case SpvOp.String:
                 if .mod.checked
@@ -589,14 +579,12 @@ impl Decoder
 
 impl Decoder
 {
-    // Registers a type and returns its index.
-    mtd addType(id: u32, info: TypeInfo)->u32
+    // Registers a type.
+    mtd addType(id: u32, info: TypeInfo)
     {
-        let index = cast(u32, .mod.types.count)
-        .mod.types.add(info)
         .ids[id].kind = .Type
-        .ids[id].type = index
-        return index
+        .ids[id].type = cast(u32, .mod.types.count)
+        .mod.types.add(info)
     }
 
     // Returns whether a value of `type` has the same explicit layout as the register layout when it
@@ -777,7 +765,6 @@ impl Decoder
             }
 
             info.words = offset
-            info.block = .hasDeco(id, .Block) or .hasDeco(id, .BufferBlock)
 
         case SpvOp.TypePointer:
             info.kind        = .Pointer
@@ -798,15 +785,7 @@ impl Decoder
             return
         }
 
-        let index = .addType(id, info)
-        if info.kind == .Struct
-        {
-            .mod.types[index].contiguous = .isContiguous(index, 0, false)
-        }
-        else if info.kind == .Bool or info.kind == .Int or info.kind == .Float or info.kind == .Vector
-        {
-            .mod.types[index].contiguous = info.elemBytes >= 4
-        }
+        .addType(id, info)
     }
 
     // Defines a constant of the module.
@@ -1421,11 +1400,10 @@ impl Decoder
     mtd declareFunction(at: u32) fail
     {
         var fn: FunctionInfo
-        fn.id         = .word(at, 2)
         fn.returnType = .ids[.word(at, 1)].type
-        let index = cast(u32, .mod.functions.count)
-        .ids[fn.id].kind  = .Function
-        .ids[fn.id].index = index
+        let id = .word(at, 2)
+        .ids[id].kind  = .Function
+        .ids[id].index = cast(u32, .mod.functions.count)
 
         var block = 0_u32
         var pos   = at + (.words[at] >> 16)
@@ -1559,7 +1537,7 @@ impl Decoder
         .emit(.edge(target))
     }
 
-    // Emits the operation that clamps nothing and copies words, picking the short form for one word.
+    // Emits a copy of words, in its short form for one word.
     mtd emitCopy(dst, src, words: u32)
     {
         if words == 0
@@ -3445,13 +3423,11 @@ impl Decoder
                 scalar = .typeOf(scalar).elem
             }
 
-            leaf.isFloat = .typeOf(scalar).kind == .Float
-            leaf.kind    = .componentKind(scalar)
-            if .typeOf(scalar).bits == 64
+            leaf.kind = .componentKind(scalar)
+            if .typeOf(scalar).bits == 64 and leaf.kind == .Float
             {
                 // The words of the components, two for each.
-                leaf.isFloat = false
-                leaf.kind    = leaf.kind == .Float ? .Uint : leaf.kind
+                leaf.kind = .Uint
             }
 
             if builtIn == NoValue and info.words > 4
@@ -3641,7 +3617,6 @@ impl Decoder
             entry.depthReplacing     = decl.depthReplacing
             entry.earlyFragmentTests = decl.earlyFragmentTests
             entry.originUpperLeft    = decl.originUpperLeft
-            entry.id                 = decl.function
             entry.function           = .ids[decl.function].index
             entry.discards           = .usesDiscard
             .applyMeshModes(ref entry, decl.mesh)

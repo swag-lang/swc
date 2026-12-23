@@ -14,7 +14,7 @@ impl Decoder
         {
             if deco.member == WholeId and
                deco.kind == cast(u32, SpvDeco.BuiltIn) and
-               deco.a == cast(u32, SpvBuiltIn.HelperInvocation)
+               deco.value == cast(u32, SpvBuiltIn.HelperInvocation)
             {
                 return deco.target
             }

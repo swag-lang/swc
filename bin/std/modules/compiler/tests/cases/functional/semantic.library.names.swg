@@ -1249,7 +1249,7 @@
     let source =
         """struct V { d: [3] u8 }
            impl V { mtd reversed()->ReversedSlice!{u8} => reverseSlice(.d[0 until 3])
-            mtd const reversed()->ConstReversedSlice!{u8} => reverseSlice(.d[0 until 3]) }
+            mtd const reversed()->ConstReversedSlice!{u8} => reverseSlice(me.d[0 until 3]) }
            #main { var v = V{[1, 2, 3]}
             for a in v.reversed() { Swag.print(a) }
             let w = V{[1, 2, 4]}

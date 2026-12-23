@@ -74,7 +74,7 @@ impl ImportedSources
                 appendDirectory(ref paths, ref everything, source, .writer)
             }
 
-            .read[index].load(paths.toSlice(), .options.workers, {command: .Build})
+            .read[index].load(paths.toSlice(), .options.workers, {os: .options.os, command: .Build})
         }
 
         return ref .read[index]

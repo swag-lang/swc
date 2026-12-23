@@ -29,7 +29,11 @@ enum OptimizationLevel: u8
 //
 // At most `workers` threads take part, or one per processor when it is zero. The result does not depend
 // on their number.
-func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32)
+//
+// `isDone` tells the functions that were optimized before and stay as they are, or is empty. What they can
+// call must be among them. When it is not empty, the module keeps its number of functions; without it, a part
+// of a long function can become a new one, after all the others.
+func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32, isDone: [..] const bool = [])
 {
     // Threads take longer to start than a small module to optimize.
     const MinParallelSize = 4000_u64
@@ -39,12 +43,13 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
     }
 
     var size = 0_u64
-    for ref function in module.functions
+    for ref function, i in module.functions where isDone.count == 0 or not isDone[i]
     {
         size += function.code.count
     }
 
     var plan: OptimizationPlan
+    plan.isDone = isDone
     plan.start(module, level)
     let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
     Driver.forEachIndex(count, count, func|ref plan, module, level|(_: u64)
@@ -65,6 +70,7 @@ internal struct OptimizationPlan
     queue:      FunctionQueue
     partOf:     Array!{u32}     // Place in the module of the part that each function can lose, or `NoValue`
     count:      u32             // Functions of the module before these places
+    isDone:     [..] const bool = []     // Functions that stay as they are, or nothing
 }
 
 internal impl OptimizationPlan
@@ -130,7 +136,7 @@ private impl OptimizationPlan
     {
         .count = cast(u32, module.functions.count)
         reset(ref .partOf, .count, NoValue)
-        if level != .Full
+        if level != .Full or .isDone.count != 0
         {
             return
         }
@@ -210,11 +216,12 @@ internal impl Optimizer
         var function = plan.queue.next(NoValue)
         while function != NoValue
         {
-            .optimizeFunction(module, function, level)
-            if level == .Full
+            if plan.isDone.count == 0 or not plan.isDone[function]
             {
+                .optimizeFunction(module, function, level)
                 .splitFunction(module, function)
             }
+
             function = plan.queue.next(function)
         }
     }
@@ -223,6 +230,7 @@ internal impl Optimizer
     mtd optimizeFunction(module: *IrModule, index: u32, level: OptimizationLevel)
     {
         let function = ref module.functions[index]
+        .graph.forgetValues()
         .separateArguments(function)
         .evaluator.startFunction(index)
         if level == .Full
@@ -270,6 +278,7 @@ internal impl Optimizer
             .graph.build(function)
             if .tests.run(function, ref .graph)
             {
+                .graph.forgetValues()
                 discard .cfg.run(function)
             }
         }
@@ -300,13 +309,16 @@ internal impl Optimizer
         {
             .unrollLoops(module, function)
             .moveInvariants(module, function)
-            discard .divisions.run(function)
+            if .divisions.run(function)
+            {
+                .graph.forgetValues()
+            }
         }
 
         .graph.build(function)
         if level == .Full and hasMemZero(function) and .zeros.run(function, ref .graph)
         {
-            .graph.build(function)
+            .graph.forgetValues()
         }
 
         .copies.run(function, ref .graph)
@@ -334,6 +346,7 @@ internal impl Optimizer
             return
         }
 
+        .graph.forgetValues()
         .graph.build(ref module.functions[index])
         if not .splitter.run(module, index, place, ref .graph)
         {
@@ -420,6 +433,7 @@ internal impl Optimizer
                 break
             }
 
+            .graph.forgetValues()
             changed = true
         }
 
@@ -454,6 +468,7 @@ internal impl Optimizer
                 break
             }
 
+            .graph.forgetValues()
             discard .cfg.run(function)
             changed = true
         }
@@ -490,6 +505,7 @@ internal impl Optimizer
         let isClosed = .closer.run(function, ref .graph)
         if isClosed
         {
+            .graph.forgetValues()
             discard .cfg.run(function)
             .graph.build(function)
             .graph.findLoops()
@@ -535,6 +551,11 @@ internal impl Optimizer
         .graph.build(function)
         .graph.findLoops()
         let isSplit = .indices.run(function, ref .graph)
+        if isSplit
+        {
+            .graph.forgetValues()
+        }
+
         if .mover.run(function, ref .graph) or isSplit
         {
             // Computations that met before the same loop can now be the same.
@@ -570,10 +591,12 @@ internal impl Optimizer
 
     mtd numberValues(module: *IrModule, function: *IrFunction)
     {
+        .graph.forgetValues()
         .graph.build(function)
         .webs.run(function, ref .graph)
         .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures)
         .deadCode.run(function)
+        .graph.forgetValues()
     }
 
     // Gives each call arguments of its own, that a pass can rewrite.

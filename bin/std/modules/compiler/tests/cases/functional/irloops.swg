@@ -65,6 +65,7 @@ private func buildTest(module: *IrModule, operand: Operand)
         graph.findLoops()
         var mover: LoopInvariantMover
         discard mover.run(function, ref graph)
+        graph.forgetValues()
         graph.build(function)
         graph.findLoops()
         var isInLoop: bool

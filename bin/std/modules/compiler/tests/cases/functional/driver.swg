@@ -70,6 +70,31 @@ using Core
     Swag.require(Utf8.contains(bytes, "exit 5\n"), missing.toString())
 }
 
+// A tag selects tests, and those of the integration only run when their tag is asked for.
+#test
+{
+    var work: DriverWorkspace
+    work.add("t.swg", "#[Swag.TestTag(\"slow\")]\n#test { }\n#[Swag.TestTag(\"integration.x\")]\n#test { }\n#test { }\n")
+    const Choices: [..] const string = ["", " --test-tag slow", " --test-tag integration.x", " --test-tag slow --test-tag integration.x",
+                                        " --test-tag !slow", " --test-tag slow --test-tag !slow", " --test-tag none"]
+    const Lines: [..] const u32 = [25, 2, 4, 24, 5, 0, 0]     // Digits of the lines of the tests that run
+    for choice, i in Choices
+    {
+        let actual = work.run(Format.toString("test -f t.swg%", choice))
+        let bytes  = cast([..] const u8, actual)
+        for line in [2_u32, 4, 5]
+        {
+            let isRun = Lines[i] % 10 == line or Lines[i] / 10 == line
+            let place = Format.toString("failed=0 name=t.swg:%\n", line)
+            Swag.require(Utf8.contains(bytes, place.toString()) == isRun, actual.toString())
+        }
+
+        let isEmpty = Lines[i] == 0
+        Swag.require(Utf8.contains(bytes, "error[cmd_err_test_filter_no_match]: ") == isEmpty, actual.toString())
+        Swag.require(Utf8.contains(bytes, isEmpty ? "exit 1\n" : "exit 0\n") or isEmpty and Utf8.contains(bytes, "exit 5\n"), actual.toString())
+    }
+}
+
 // The arguments that make no command are refused before any source is read.
 #test
 {

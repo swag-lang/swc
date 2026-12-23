@@ -34,6 +34,7 @@ struct Library
     infoType:    TypeId               // Struct `Swag.TypeInfo`, or `Invalid` before it is known
     processUnit: u32                  // Source of the context and of what a program knows about its process, or zero before it is read
     contextUnit: u32                  // First source of the rest of the runtime, or zero before it is read
+    spaceName:   NameId               // Name `Swag`, once something asks for its scope
     names:       HashSet!{string}     // What the rest of the runtime declares, once something asks
     count:       u32                  // Number of sources read
     isMerging:   bool                 // The source being read also declares types that are already known
@@ -50,7 +51,7 @@ func addLibrary(program: *Program, name, text: string, space: SymbolId, isHost =
     let i       = library.count
     library.count    += 1
     library.files[i] = SourceFile.fromText(name, text)
-    library.syntaxes[i].parse(ref library.files[i], {command: program.hasTests ? Swag.CompilerCommand.Test : .Build, allowReserved: true})
+    library.syntaxes[i].parse(ref library.files[i], {command: program.hasTests ? Swag.CompilerCommand.Test : .Build, os: program.system, allowReserved: true})
 
     // The place of the array was reserved: what reads a source keeps its address.
     Swag.assert(program.units.count < program.units.capacity)
@@ -215,7 +216,13 @@ private func loadCpu(program: *Program)->bool
 // Returns the namespace of the runtime, or zero.
 func runtimeScope(program: *Program)->SymbolId
 {
-    return findVisible(program, 0, RootSymbol, program.names.intern("Swag"))
+    let library = ref program.library
+    if library.spaceName == 0
+    {
+        library.spaceName = program.names.intern("Swag")
+    }
+
+    return findVisible(program, 0, RootSymbol, library.spaceName)
 }
 
 // Returns whether a type is one of those that describe others.

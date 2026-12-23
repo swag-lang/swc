@@ -407,6 +407,8 @@ private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId)->u32
     let program = body.program
     var best    = NoValue
     var symbol  = first
+    var order   = program.takeList()
+    defer program.giveList(#move order)
     while symbol != 0
     {
         let item = deref ref program.symbols[symbol]
@@ -417,7 +419,6 @@ private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId)->u32
         }
 
         resolveSignature(program, item.index)
-        var order: Array!{u32}
         if not matchArguments(body, site, item.index, ref order)
         {
             continue
@@ -747,6 +748,13 @@ func setSpecial(body: *Body, target, value: Operand, operator: TokenKind, node, 
        planCast(body.program, value, target.type, {}).step != .Fail
     {
         return false
+    }
+
+    if choice.function == NoValue and not choice.isWrong and not isPlain
+    {
+        let given = value.kind == .Nothing ? settle(body, evaluate(body, valueNode), valueNode) : value
+        discard given.isError() or rejectOperands(body, target, given, node, node, valueNode).isError()
+        return true
     }
 
     discard callSpecial(body, ref site, name, choice)

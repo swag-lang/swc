@@ -3,6 +3,9 @@
 
 using Core
 
+// Number of constants that a value being built has room for at first.
+private const FirstElements = 4_u64
+
 // Builds the value of a struct or of an array, one element after the other.
 //
 // It stays a constant as long as every element is one. The first element that is not moves
@@ -55,6 +58,13 @@ private impl AggregateWriter
         {
             if value.isKnown() and not isCopied(body, value)
             {
+                if .offsets.isEmpty()
+                {
+                    .offsets.reserve(FirstElements)
+                    .values.reserve(FirstElements)
+                    .nodes.reserve(FirstElements)
+                }
+
                 .offsets.add(offset)
                 .values.add(value)
                 .nodes.add(node)
@@ -307,13 +317,12 @@ private func evaluateElement(body: *Body, writer: *AggregateWriter, node: NodeId
     return result
 }
 
-private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, type: TypeId)->Operand
+private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, type: TypeId, isPayload = false)->Operand
 {
     let program     = body.program
     let tree        = body.tree()
     let destination = body.takeDestination(type)
     let layout      = deref program.types.structOf(type)
-    let typeName    = program.typeName(type)
     let isTuple     = body.typeOf(type).flags & .Tuple
     var writer      = AggregateWriter{type: type}
     var isGiven: Array!{bool}
@@ -335,7 +344,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     {
         let count = Format.toString("%", children.count)
         let limit = Format.toString("%", layout.fieldCount)
-        return body.reject(.SemaErrStructCastFieldCount, node, {"what", "struct literal"}, {"requested-type", typeName}, {"count", count}, {"value", limit})
+        return body.reject(.SemaErrStructCastFieldCount, node, {"what", "struct literal"}, {"requested-type", program.typeName(type)}, {"count", count}, {"value", limit})
     }
 
     // Everything that keeps its default value must be known before the first element is written.
@@ -357,7 +366,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
             if index == layout.fieldCount or isTuple
             {
                 let name = program.names.get(body.nameOf(child))
-                body.report(.SemaErrMissingStructMember, child, {"requested-type", typeName}, {"value", name})
+                body.report(.SemaErrMissingStructMember, child, {"requested-type", program.typeName(type)}, {"value", name})
                 writer.isFailed = true
                 continue
             }
@@ -366,7 +375,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         }
         else if hasName
         {
-            body.report(.SemaErrUnnamedParameter, child, {"what", "struct literal"}, {"requested-type", typeName})
+            body.report(.SemaErrUnnamedParameter, child, {"what", "struct literal"}, {"requested-type", program.typeName(type)})
             writer.isFailed = true
             continue
         }
@@ -380,14 +389,14 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         let fieldName = program.names.get(field.name)
         if isGiven[index]
         {
-            body.report(.SemaErrStructCastDuplicateField, child, {"requested-type", typeName}, {"value", fieldName})
+            body.report(.SemaErrStructCastDuplicateField, child, {"requested-type", program.typeName(type)}, {"value", fieldName})
             writer.isFailed = true
             continue
         }
 
         if (field.isPrivate or field.isReadOnly) and not reachesHidden(body, type) or isForeign(body, ref layout, ref field)
         {
-            body.report(.SemaErrStructCastFieldAccess, child, {"requested-type", typeName}, {"value", fieldName})
+            body.report(.SemaErrStructCastFieldAccess, child, {"requested-type", program.typeName(type)}, {"value", fieldName})
         }
 
         isGiven[index] = true
@@ -396,13 +405,22 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         writer.add(body, field.offset, convert(body, value, field.type, valueNode, context), valueNode, destination)
     }
 
+    // Nothing tells what a field of an unnamed struct means when it is left out.
+    let isRecord = body.kindOf(type) == .Record and not isUnion
+    if isRecord and not isPayload and children.count < layout.fieldCount and not writer.isFailed
+    {
+        let count = Format.toString("%", children.count)
+        let limit = Format.toString("%", layout.fieldCount)
+        return body.reject(.SemaErrStructCastFieldCount, node, {"what", "struct literal"}, {"requested-type", program.typeName(type)}, {"count", count}, {"value", limit})
+    }
+
     for i in layout.fieldCount where not isUnion or children.count == 0
     {
         let field = deref ref program.types.fields[layout.firstField + i]
         if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
         {
             let name = program.names.get(field.name)
-            body.report(.SemaErrStructCastMissingFieldNoDefault, node, {"what", "struct literal"}, {"requested-type", typeName}, {"value", name})
+            body.report(.SemaErrStructCastMissingFieldNoDefault, node, {"what", "struct literal"}, {"requested-type", program.typeName(type)}, {"value", name})
             writer.isFailed = true
         }
     }
@@ -424,7 +442,8 @@ func fitsStruct(body: *Body, node: NodeId, type: TypeId)->bool
     completeType(program, type)
     let layout   = deref program.types.structOf(type)
     let children = tree.childList(node, Slot.StructLiteral.Children)
-    if children.count > layout.fieldCount or layout.tag != Native.Invalid
+    let isOpen   = kind == .Struct or body.typeOf(type).flags & .Union
+    if children.count > layout.fieldCount or layout.tag != Native.Invalid or not isOpen and children.count < layout.fieldCount
     {
         return false
     }
@@ -590,6 +609,18 @@ private func leafOf(program: *Program, type: TypeId)->TypeId
     return result
 }
 
+// Returns the type of an element of an array without size, whose own literals tell the other dimensions.
+private func shapeOf(body: *Body, node: NodeId, leaf: TypeId)->TypeId
+{
+    if body.tree().kindOf(node) != .ArrayLiteral
+    {
+        return leaf
+    }
+
+    let list = body.tree().childList(node, Slot.ArrayLiteral.Children)
+    return list.count == 0 ? leaf : body.program.types.arrayOf(shapeOf(body, list[0], leaf), list.count)
+}
+
 // Returns whether one of the elements of a literal is an array literal.
 private func holdsArrays(body: *Body, children: [..] const u32)->bool
 {
@@ -669,11 +700,16 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
         }
     }
 
+    if isArray and wanted.count == OpenCount and not TypeTable.isAggregate(types.kindOf(element))
+    {
+        element = shapeOf(body, children[0], element)
+    }
+
     completeType(program, element)
     let isWhole = isArray and wanted.count != OpenCount
     let type    = isWhole
                   ? expected
-                  : types.arrayOf(element, count, isSlice ? .Zero : wanted.flags & (TypeFlags.Const | .Joined))
+                  : types.arrayOf(element, count, isSlice ? .Zero : wanted.flags & (TypeFlags.Const | .Joined), isArray ? wanted.index : 0)
     let size   = types.sizeOf(element)
     var writer = AggregateWriter{type: type, isPartial: children.count < count}
     for child, i in children
@@ -693,13 +729,60 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     return convert(body, result, expected, node)
 }
 
-// Returns the array type that holds the elements of two others of the same size, or `Invalid`.
+// Returns the type that holds the values of two others, for numbers and for what is made of them, or `Invalid`.
+private func joinTypes(body: *Body, left, right: TypeId)->TypeId
+{
+    let types    = ref body.program.types
+    let isNumber = TypeTable.isNumeric(types.kindOf(left)) and TypeTable.isNumeric(types.kindOf(right))
+    return left == right ? left : isNumber ? promote(body.program, left, right) : joinArrays(body, left, right)
+}
+
+// Returns the record that holds the fields of two others with the same names in the same order, or `Invalid`.
+private func joinRecords(body: *Body, left, right: TypeId)->TypeId
+{
+    let types  = ref body.program.types
+    let first  = deref types.structOf(left)
+    let second = deref types.structOf(right)
+    let flags  = types.get(left).flags
+    if first.fieldCount != second.fieldCount or flags != types.get(right).flags or flags & .Union
+    {
+        return Native.Invalid
+    }
+
+    var fields: Array!{u32}
+    for i in first.fieldCount
+    {
+        let one  = deref ref types.fields[first.firstField + i]
+        let two  = deref ref types.fields[second.firstField + i]
+        let type = one.name == two.name ? joinTypes(body, one.type, two.type) : Native.Invalid
+        if type == Native.Invalid
+        {
+            return type
+        }
+
+        fields.add(one.name)
+        fields.add(type)
+    }
+
+    return types.recordOf(fields.toSlice(), flags)
+}
+
+// Returns the array type that holds the elements of two others of the same size, or `Invalid`. Two records
+// join by their fields.
 func joinArrays(body: *Body, left, right: TypeId)->TypeId
 {
     let types  = ref body.program.types
     let first  = deref types.get(left)
     let second = deref types.get(right)
-    if first.kind != .Array or second.kind != .Array or first.count != second.count
+    if first.kind == .Record and second.kind == .Record
+    {
+        return joinRecords(body, left, right)
+    }
+
+    if first.kind != .Array or
+       second.kind != .Array or
+       first.count != second.count or
+       first.index != second.index
     {
         return Native.Invalid
     }
@@ -709,12 +792,8 @@ func joinArrays(body: *Body, left, right: TypeId)->TypeId
         return left
     }
 
-    let isNumber = TypeTable.isNumeric(types.kindOf(first.element)) and
-                   TypeTable.isNumeric(types.kindOf(second.element))
-    let element = isNumber
-                  ? promote(body.program, first.element, second.element)
-                  : joinArrays(body, first.element, second.element)
-    return element == Native.Invalid ? element : types.arrayOf(element, first.count, first.flags)
+    let element = joinTypes(body, first.element, second.element)
+    return element == Native.Invalid ? element : types.arrayOf(element, first.count, first.flags, first.index)
 }
 
 // Returns a value of the type that the elements of an array literal have together, or nothing when
@@ -737,6 +816,7 @@ func elementOfLiteral(body: *Body, node: NodeId, least: *Operand)->Operand
     }
 
     let wasLooking = body.isLooking
+    let facts      = saveFacts(body)
     let tried      = beginAttempt(body.program)
     body.isLooking = true
     var first:    Operand
@@ -744,6 +824,7 @@ func elementOfLiteral(body: *Body, node: NodeId, least: *Operand)->Operand
     let type = commonElement(body, list, ref first, ref literals)
     body.isLooking = wasLooking
     endAttempt(body.program, tried)
+    restoreFacts(body, ref facts)
     if type == Native.Invalid
     {
         return Operand.nothing()
@@ -797,7 +878,8 @@ private func commonElement(body: *Body, children: [..] const u32, first: *Operan
     for child, i in children
     {
         let isList = body.tree().kindOf(child) == .ArrayLiteral and body.kindOf(type) == .Array
-        let hint   = isList ? Native.Invalid : type
+        let isAlone = isList or body.kindOf(type) == .Record and standsAlone(body, child)
+        let hint    = isAlone ? Native.Invalid : type
         let value  = hint == Native.Invalid ? evaluateItem(body, child) : evaluateValue(body, child, hint)
         if value.isError()
         {
@@ -854,6 +936,25 @@ private func commonElement(body: *Body, children: [..] const u32, first: *Operan
     }
 
     return type
+}
+
+// Returns whether a literal of a record has a type without the one of its context.
+private func standsAlone(body: *Body, node: NodeId)->bool
+{
+    let kind = body.tree().kindOf(node)
+    if kind != .StructLiteral and kind != .StructInitializerList
+    {
+        return false
+    }
+
+    let mark  = body.builder.mark()
+    let facts = saveFacts(body)
+    let tried = beginAttempt(body.program)
+    let value = evaluateItem(body, node)
+    endAttempt(body.program, tried)
+    restoreFacts(body, ref facts)
+    body.builder.rewind(mark)
+    return value.isValue()
 }
 
 // Returns the type that holds both the elements met so far and `value`, or reports it.
@@ -937,7 +1038,7 @@ private func buildPayload(body: *Body, node: NodeId, children: [..] const u32, w
     {
         return kind == .Array
                ? buildArray(body, node, children, field.type)
-               : buildStruct(body, node, children, field.type)
+               : buildStruct(body, node, children, field.type, isPayload: true)
     }
 
     if children.count != 1

@@ -30,7 +30,29 @@ private struct Image
     dataSize: u64                      // Bytes of the module data that belong to the program
     isPlain:  bool                     // The result holds no address of a function
     hasHosts: bool                     // The functions use those of the host
+    isWhole:  bool                     // It also holds the functions that only the data refers to
+    isPart:   bool                     // It would hold more of them if it was whole
+    isAbsent: bool                     // The code can have read the address of one that it does not hold
     stopped:  Array!{bool}             // Tells the functions only the data refers to, which need one that is being written
+}
+
+// Keeps the functions that long evaluations optimized, for the next ones.
+struct OptimizedFunctions
+{
+    functions: Array!{IrFunction}       // Their code, which names the functions that it calls by their index in the program
+    versions:  Array!{u64}              // Version of each one
+    places:    HashTable!{u32, u32}     // Place of each function of the program
+}
+
+impl OptimizedFunctions
+{
+    // Forgets every function.
+    mtd clear()
+    {
+        .functions.clear()
+        .versions.clear()
+        .places.clear()
+    }
 }
 
 private impl Image
@@ -48,6 +70,11 @@ private impl Image
 
     mtd const isStopped(place: u32)->bool => place < .stopped.count and .stopped[place]
 }
+
+// Stands for the address of a function that an image does not hold, with its index in the program. Nothing is
+// there, so that a program can compare it and copy it, but not call it.
+private const AbsentFunction  = 0x7FF0_0000_0000_0000_u64
+private const AbsentTokenSize = 16_u64
 
 // Stands for the variables around a constant expression, whose code never runs once it uses one of them.
 private struct StandIn
@@ -280,7 +307,6 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     // The result is written after the module data.
-    var image: Image
     let record = deref body.typeOf(value.type)
     let place  = Memory.align(program.module.data.count, 16)
     if record.size > ResultLimit
@@ -299,12 +325,31 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     body.store(Operand.place(value.type, address), value)
     body.builder.leave()
     body.builder.finish()
+    let code = #move body.builder.target
+    body.builder.start("", .Void)
+
+    // Few evaluations call a function that only the data refers to, and that can be the whole program.
+    var needsWhole = false
+    let quick      = runImage(body, value, node, ref code, place, false, ref needsWhole)
+    return needsWhole ? runImage(body, value, node, ref code, place, true, ref needsWhole) : quick
+}
+
+// Runs `code`, which writes `value` at the offset `place` after the module data, and returns the result.
+//
+// Unless `isWhole` is set, the functions that only the data refers to can be missing. `needsWhole` then tells
+// that the evaluation did not end well, perhaps for that reason.
+private func runImage(body: *Body, value: Operand, node: NodeId, code: *const IrFunction, place: u64, isWhole: bool, needsWhole: *bool)->Operand
+{
+    let program = body.program
+    let record  = deref body.typeOf(value.type)
+    var image:    Image
+    image.isWhole  = isWhole
+    deref needsWhole = false
     image.dataSize = program.module.data.count
     image.place    = place
     image.sources.add(NoValue)
     image.versions.add(0)
-    image.module.functions.add(#move body.builder.target)
-    body.builder.start("", .Void)
+    image.module.functions.add(#copy deref code)
     let kind = program.types.storageKind(value.type)
     image.isPlain = TypeTable.isNumeric(kind) or
                     kind == .Bool or
@@ -315,6 +360,16 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     if not gather(body, ref image, node)
     {
         return Operand.error()
+    }
+
+    // A function that always fails is not run: its mistake is reported where it is.
+    var analyzer: ValueAnalyzer
+    for source in image.sources where source != NoValue
+    {
+        if reportFunctionValues(program, program.owners[source], ref analyzer)
+        {
+            return Operand.error()
+        }
     }
 
     // Lowering what the expression calls can have added constants.
@@ -334,14 +389,36 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     // Most evaluations read a few bytes of all that their data refers to.
-    let source = cast(*const Image, ref image)
+    let source = ref image
     let fill:        InterpreterFill = func|program, source|(running, target, offset, size) { fillData(program, source, running, target, offset, size) }
     var interpreter: Interpreter
-    let check  = interpreter.loadWith(ref image.module, image.size, fill, {runsLong: false})
+    var isVerified:  Array!{bool}
+    for source, i in image.sources
+    {
+        isVerified.add(source != NoValue and program.function(program.owners[source]).verified == image.versions[i] + 1)
+    }
+
+    let check = interpreter.loadWith(ref image.module, image.size, fill, {runsLong: false}, isVerified.toSlice())
     if not check.isValid()
     {
+        if image.isPart
+        {
+            deref needsWhole = true
+            return Operand.error()
+        }
+
         // The code that uses a declaration already reported is not complete.
         return program.errors != 0 ? Operand.error() : body.unsupported(node, "this compile-time evaluation")
+    }
+
+    // The optimizer keeps them valid.
+    for source, i in image.sources
+    {
+        isVerified[i] = true
+        if source != NoValue
+        {
+            program.function(program.owners[source]).verified = image.versions[i] + 1
+        }
     }
 
     var memory: CompilerMemory
@@ -356,7 +433,7 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     {
         // A variable can be larger than what most evaluations need.
         options.stackSize = LongStack
-        discard interpreter.loadWith(ref image.module, image.size, fill, {stackSize: LongStack, runsLong: false})
+        discard interpreter.loadWith(ref image.module, image.size, fill, {stackSize: LongStack, runsLong: false}, isVerified.toSlice())
         memory.release()
         interpreter.forbidMemory()
         bindHosts(program, ref image, ref interpreter, ref memory)
@@ -374,8 +451,8 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
             options.wideMultiply = cast(u32, i)
         }
 
-        optimizeModule(ref image.module, .Full)
-        discard interpreter.loadWith(ref image.module, image.size, fill, options)
+        optimizeImage(program, ref image)
+        discard interpreter.loadWith(ref image.module, image.size, fill, options, isVerified.toSlice())
         memory.release()
         interpreter.forbidMemory()
         bindHosts(program, ref image, ref interpreter, ref memory)
@@ -391,6 +468,12 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     program.steps -= used
+    if not result.isFinished() and image.isPart and image.isAbsent
+    {
+        deref needsWhole = true
+        return Operand.error()
+    }
+
     for ref warning in memory.warnings
     {
         reportMessage(body, warning, node)
@@ -410,6 +493,78 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     return body.loadData(value.type, offset)
+}
+
+// Optimizes the functions of an image, except those that another evaluation optimized.
+private func optimizeImage(program: *Program, image: *Image)
+{
+    // What was done to a function that cannot run yet is not the code of the program.
+    if not image.stopped.isEmpty()
+    {
+        optimizeModule(ref image.module, .Full)
+        return
+    }
+
+    let known = ref program.optimized
+    var isDone: Array!{bool}
+    findOptimized(known, image, ref isDone)
+    for i in image.sources.count where isDone[i]
+    {
+        let function = ref image.module.functions[i]
+        deref function = #copy known.functions[known.places.find(image.sources[i]).value]
+        for ref inst in function.code where inst.op == .Call or inst.op == .FuncAddress
+        {
+            inst.a = image.places.find(inst.a).value
+        }
+    }
+
+    optimizeModule(ref image.module, .Full, isDone: isDone.toSlice())
+    for source, i in image.sources where source != NoValue and not isDone[i]
+    {
+        var function = #copy image.module.functions[i]
+        for ref inst in function.code where inst.op == .Call or inst.op == .FuncAddress
+        {
+            inst.a = image.sources[inst.a]
+        }
+
+        if let place = known.places.tryFind(source)
+        {
+            known.functions[place.value] = #move function
+            known.versions[place.value]  = image.versions[i]
+            continue
+        }
+
+        known.places.add(source, cast(u32, known.functions.count))
+        known.functions.add(#move function)
+        known.versions.add(image.versions[i])
+    }
+}
+
+// Tells which functions of an image are already optimized, with all those that they can call: their code can
+// hold a part of these.
+private func findOptimized(known: *const OptimizedFunctions, image: *const Image, isDone: *Array!{bool})
+{
+    for source, i in image.sources
+    {
+        let place = source == NoValue ? null : known.places.tryFind(source)
+        isDone.add(place != null and known.versions[place.value] == image.versions[i])
+    }
+
+    // A function comes after the first one that calls it, so most of them are found in one round.
+    var isChanged = true
+    while isChanged
+    {
+        isChanged = false
+        for i in reversed(image.sources.count) where isDone[i]
+        {
+            for ref inst in image.module.functions[i].code where (inst.op == .Call or inst.op == .FuncAddress) and not isDone[inst.a]
+            {
+                isDone[i] = false
+                isChanged = true
+                break
+            }
+        }
+    }
 }
 
 // Gives the interpreter the functions of the host that compute at compile time.
@@ -503,6 +658,12 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
 
         if i == image.module.functions.count and not isPlain
         {
+            if not image.isWhole and not hasLateFunction(program, image)
+            {
+                image.isPart = true
+                break
+            }
+
             if not updateLate(body, image, node)
             {
                 return false
@@ -531,6 +692,17 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
 
     stopCallers(image)
     return true
+}
+
+// Returns whether an image holds a function that looks for a type in others.
+private func hasLateFunction(program: *Program, image: *const Image)->bool
+{
+    for source in image.sources where source != NoValue and looksForTypes(program, program.owners[source])
+    {
+        return true
+    }
+
+    return false
 }
 
 // Returns whether the data at an address is the table of an interface with a method that is being written.
@@ -703,8 +875,15 @@ private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
     return place
 }
 
+// Returns whether the function has no error so far, and is not being written.
+private func isAvailable(program: *Program, target: u32)->bool
+{
+    let state = program.function(program.owners[target]).bodyState
+    return state != .Running and state != .Failed
+}
+
 // Copies a part of the module data at `target`, with the addresses that it holds for `running`.
-private func fillData(program: *Program, image: *const Image, running: *Interpreter, target: [*] u8, offset, size: u64)
+private func fillData(program: *Program, image: *Image, running: *Interpreter, target: [*] u8, offset, size: u64)
 {
     let count = offset < image.dataSize ? Math.min(size, image.dataSize - offset) : 0_u64
     Memory.copy(target, program.module.data.storage() + offset, count)
@@ -724,6 +903,13 @@ private func fillData(program: *Program, image: *const Image, running: *Interpre
         else if let known = image.places.tryFind(cast(u32, relocation.target)) where not image.isStopped(known.value)
         {
             address = running.functionAddress(known.value)
+        }
+        else if image.isPart and
+                not image.places.contains(cast(u32, relocation.target)) and
+                isAvailable(program, cast(u32, relocation.target))
+        {
+            address        = AbsentFunction + relocation.target * AbsentTokenSize
+            image.isAbsent = true
         }
 
         // The address of a function that is being written is not one yet: it cannot be called.
@@ -785,14 +971,14 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->O
     return Operand.error()
 }
 
-private struct StopPlace
+struct StopPlace
 {
     unit:  u32
     token: TokenId = NoToken
 }
 
 // Finds the token where an evaluation stopped, unless it is in a library of the compiler.
-private func stopPlace(program: *Program, position: u32)->StopPlace
+func stopPlace(program: *Program, position: u32)->StopPlace
 {
     for ref unit, i in program.units where not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
     {
@@ -982,6 +1168,12 @@ impl ResultReader
                 return true
             }
 
+            if .image.isPart and address >= AbsentFunction and (address - AbsentFunction) / AbsentTokenSize < .program.module.functions.count
+            {
+                .program.relocate(target, (address - AbsentFunction) / AbsentTokenSize, true)
+                return true
+            }
+
             let offset = address - #wrap .start
             if offset < .image.dataSize
             {
@@ -989,14 +1181,14 @@ impl ResultReader
                 return true
             }
 
-            // What is not an address of the interpreter is a plain number.
-            if address < 4096
+            // What is not an address of the evaluation is a plain number.
+            if .run.readable(address, 0) != null
             {
-                .program.writeData(target, 8, address)
-                return true
+                return false
             }
 
-            return false
+            .program.writeData(target, 8, address)
+            return true
         }
 
         // Copies a string or a slice with its elements.

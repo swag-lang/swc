@@ -281,6 +281,16 @@ enum DiagnosticId: u16
     SafetyErrLargeShift
     SafetyErrInvalidArgument
     SafetyErrRuntime
+    SanityErrDivisionZero
+    SanityErrOutOfBounds
+    SanityErrIntegerOverflow
+    SanityErrInvalidArgument
+    SanityErrNullDeref
+    SanityErrNullCall
+    SanityErrUseAfterMove
+    SanityErrWriteAfterMove
+    SanityNoteMoveOrigin
+    SemaNoteBorrowTakenHere
     SemaErrAssertFailed
     SemaNoteSignedUnsigned
     SemaNoteCastExplicit
@@ -447,6 +457,13 @@ enum DiagnosticId: u16
     SemaErrDowncastDynamic
     SemaErrDynamicLayout
     SemaErrSwitchBindingHasExpr
+    SemaErrErasedParamBoundNotStruct
+    SemaErrErasedParamForged
+    SemaErrErasedParamInStruct
+    SemaErrErasedParamNotBound
+    SemaErrErasedParamNotStruct
+    SemaErrSwitchCaseEnumValueRequiresDot
+    SemaErrStructCastFieldType
 }
 
 // Holds the English text of one message.
@@ -807,6 +824,16 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SafetyErrLargeShift,                         "safety_err_large_shift",                            .Error,   "shift amount is not below the bit width of the shifted value"},
     {.SafetyErrInvalidArgument,                    "safety_err_invalid_argument",                       .Error,   "argument to '{sym}' is outside its accepted domain"},
     {.SafetyErrRuntime,                            "safety_err_runtime",                                .Error,   "{because}"},
+    {.SanityErrDivisionZero,                       "sanity_err_division_zero",                          .Error,   "the divisor is provably zero on this path; [help] handle the zero case before dividing or taking the remainder"},
+    {.SanityErrOutOfBounds,                        "sanity_err_out_of_bounds",                          .Error,   "memory access starts outside the variable's storage; [help] check the index and offset against the original allocation before accessing it"},
+    {.SanityErrIntegerOverflow,                    "sanity_err_integer_overflow",                       .Error,   "signed division of the minimum value by -1 overflows; [help] handle the minimum value before dividing it or taking its remainder by -1"},
+    {.SanityErrInvalidArgument,                    "sanity_err_invalid_argument",                       .Error,   "argument to 'Swag.{sym}' is outside its domain; [help] pass an argument that satisfies this domain: {what}"},
+    {.SanityErrNullDeref,                          "sanity_err_null_deref",                             .Error,   "cannot dereference a null pointer; [help] handle the null case before dereferencing, or obtain a live address on this path"},
+    {.SanityErrNullCall,                           "sanity_err_null_call",                              .Error,   "cannot call a null function pointer; [help] handle the null case before calling, or assign a function on this path"},
+    {.SanityErrUseAfterMove,                       "sanity_err_use_after_move",                         .Error,   "cannot read a moved-from value; [help] assign the value before reading it"},
+    {.SanityErrWriteAfterMove,                     "sanity_err_write_after_move",                       .Error,   "cannot write through a pointer into moved-from storage; [help] rebind the pointer before writing through it"},
+    {.SanityNoteMoveOrigin,                        "sanity_note_move_origin",                           .Note,    "move of '{sym}' originates here"},
+    {.SemaNoteBorrowTakenHere,                     "sema_note_borrow_taken_here",                       .Note,    "'{sym}' takes its view here"},
     {.SemaErrAssertFailed,                         "sema_err_assert_failed",                            .Error,   "assertion does not hold"},
     {.SemaNoteSignedUnsigned,                      "sema_note_signed_unsigned",                         .Note,    "value is negative, but the target type is unsigned"},
     {.SemaNoteCastExplicit,                        "sema_note_cast_explicit",                           .Note,    "consider an explicit cast if this conversion is intentional"},
@@ -993,4 +1020,12 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrMissingEnumValue,                     "sema_err_missing_enum_value",                       .Error,   "enum value '{tok}' needs an explicit initializer for underlying type '{type}'; [help] assign a value to '{tok}'"},
     {.SemaErrDowncastDynamic,                      "sema_err_downcast_dynamic",                         .Error,   "cannot downcast a pointer to '{type}' because it has no dynamic identity; [help] mark that struct or a by-value 'using' parent with '#[Swag.DynCast]'"},
     {.SemaErrDynamicLayout,                        "sema_err_dynamic_layout",                           .Error,   "cannot overlap storage containing a '#[Swag.DynCast]' struct; [help] keep those fields in separate storage"},
-    {.SemaErrSwitchBindingHasExpr,                 "sema_err_switch_binding_has_expr",                  .Error,   "a case binding needs a switch without an expression; [help] put the value in the case condition"}]
+    {.SemaErrErasedParamBoundNotStruct, "sema_err_erased_param_bound_not_struct", .Error, "the bound of erased generic parameter '{value}' needs a struct, found '{type}'"},
+    {.SemaErrErasedParamForged, "sema_err_erased_param_forged", .Error, "cannot convert '{type}' to '{requested-type}', because an erased parameter can only hold an object its caller passed; [help] use a value the function received with that type, or write an explicit 'cast' if this object is the caller's"},
+    {.SemaErrErasedParamInStruct, "sema_err_erased_param_in_struct", .Error, "erased generic parameter '{value}' can only be declared by a function; [help] declare '{value}' without 'is', or move the erasure to the functions that use the struct"},
+    {.SemaErrErasedParamNotBound, "sema_err_erased_param_not_bound", .Error, "erased generic parameter '{value}' needs a struct that starts with '{requested-type}', found '{type}'; [help] embed '{requested-type}' as the first field of '{type}' with 'using'"},
+    {.SemaErrErasedParamNotStruct, "sema_err_erased_param_not_struct", .Error, "erased generic parameter '{value}' needs a struct that starts with '{requested-type}', found '{type}'"},
+    {.SemaErrSwitchCaseEnumValueRequiresDot, "sema_err_switch_case_enum_value_requires_dot", .Error, "enum value '{sym}' needs a leading '.' in a switch case; [help] write '.{sym}'"},
+    {.SemaErrStructCastFieldType, "sema_err_struct_cast_field_type", .Error, "argument {index} for call to '{sym}' cannot cast from '{type}' to '{requested-type}'; field '{value}' has type '{opt-type}', but '{requested-type}' needs '{field-type}'"},
+    {.SemaErrStructCastFieldType, "sema_err_struct_cast_field_type", .Error, "cannot cast from '{type}' to '{requested-type}'; field '{value}' has type '{opt-type}', but '{requested-type}' needs '{field-type}'"},
+    {.SemaErrSwitchBindingHasExpr, "sema_err_switch_binding_has_expr", .Error, "a case binding needs a switch without an expression; [help] put the value in the case condition"}]

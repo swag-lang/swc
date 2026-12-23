@@ -59,6 +59,6 @@ func lowerCompiler(body: *Body, node: NodeId)->Operand
 {
     let program = body.program
     discard loadBuild(program)
-    let guards = Operand.constant(runtimeType(program, "SafetyWhat"), cast(u64, cast(u16, program.checks)))
+    let guards = Operand.constant(runtimeType(program, "SafetyWhat"), cast(u64, program.checks & .All))
     return callLibrary(body, "__compiler", [guards], node)
 }

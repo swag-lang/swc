@@ -20,6 +20,7 @@ struct GenericParam
     isValue: bool        // Stands for a value, rather than for a type
     type:    NodeId      // Type of the value
     init:    NodeId      // Default, or zero
+    shared:  TypeId      // For `T is Bound`, what `T` is in the code that every call shares, or `Invalid`
 }
 
 // Holds a generic declaration, which only its instances give code or a layout to.
@@ -199,7 +200,12 @@ func addGeneric(program: *Program, item: Symbol, before: NodeId, traits: Traits,
         param.init = tree.slot(child, 1)
         if not param.isValue and param.type != 0
         {
-            program.report(item.unit, .SemaErrNotSupported, child, {"what", "an erased generic parameter"})
+            program.hasErased = true
+            if tree.kindOf(item.node) != .FunctionDecl
+            {
+                program.report(item.unit, .SemaErrErasedParamInStruct, child, {"value", program.names.get(param.name)})
+                param.type = 0
+            }
         }
 
         for i in decl.firstParam until cast(u32, program.genericParams.count)
@@ -368,6 +374,11 @@ func bareStruct(body: *Body, symbol: SymbolId, node: NodeId)->TypeId
 // An argument of the same name is preferred, then the next one of the same nature for a struct.
 private func fillFromContext(program: *const Program, index: u32, binding: *Binding, place: SymbolId, isStruct: bool)
 {
+    if not isMissing(binding, program.generics[index].paramCount)
+    {
+        return
+    }
+
     // The functions come first.
     var functions, structs: Array!{u32}
     var next = instanceOf(program, place)
@@ -402,8 +413,24 @@ private func fillFromContext(program: *const Program, index: u32, binding: *Bind
     }
 }
 
+// Returns whether one of the first `count` arguments is not known.
+private func isMissing(binding: *const Binding, count: u32)->bool
+{
+    for i in count where binding.values[i].kind == .Nothing
+    {
+        return true
+    }
+
+    return false
+}
+
 private func fillFrom(program: *const Program, index: u32, binding: *Binding, item: u32, acceptsAny: bool)
 {
+    if not isMissing(binding, program.generics[index].paramCount)
+    {
+        return
+    }
+
     let instance = program.instances[item]
     let decl     = ref program.generics[index]
     let given    = ref program.generics[instance.generic]
@@ -669,6 +696,11 @@ private func instantiate(body: *Body, index: u32, binding: *Binding, node: NodeI
             return 0
         }
 
+        if not param.isValue and param.type != 0 and not isBound(body, ref inner, ref decl, decl.firstParam + i, value.type, origin)
+        {
+            return 0
+        }
+
         appendKey(program, ref key, value)
         binding.values[i] = value
         discard program.declare({
@@ -721,6 +753,47 @@ private func instantiate(body: *Body, index: u32, binding: *Binding, node: NodeI
     program.symbols[place].index = number
     program.instanceKeys.add(#move key, number)
     return number
+}
+
+// Checks that the argument of `T is Bound` starts with the bound.
+private func isBound(body, inner: *Body, decl: *const GenericDecl, index: u32, type: TypeId, node: NodeId)->bool
+{
+    let program = body.program
+    let param   = program.genericParams[index]
+    let bound   = resolveType(inner, param.type)
+    if bound == Native.Invalid
+    {
+        return false
+    }
+
+    let name = program.names.get(param.name)
+    if program.types.kindOf(bound) != .Struct
+    {
+        program.report(decl.unit, .SemaErrErasedParamBoundNotStruct, param.type, {"value", name}, {"type", program.typeName(bound)})
+        return false
+    }
+
+    completeType(program, bound)
+    completeType(program, type)
+    if program.genericParams[index].shared == Native.Invalid
+    {
+        let outer = program.declare({kind: .Block, state: .Done, parent: decl.parent, unit: decl.unit})
+        let id    = program.declare({kind: .Alias, state: .Done, name: param.name, parent: outer, unit: decl.unit, token: param.token})
+        program.erased.add(id)
+        program.genericParams[index].shared = program.types.strictOf(bound, id, param.name)
+        program.symbols[id].type            = program.genericParams[index].shared
+    }
+
+    var offset = 0_u64
+    let plain  = program.types.plainOf(type)
+    if plain == bound or findBase(program, plain, bound, ref offset) and offset == 0
+    {
+        return true
+    }
+
+    let problem: DiagnosticId = program.types.kindOf(plain) == .Struct ? .SemaErrErasedParamNotBound : .SemaErrErasedParamNotStruct
+    body.report(problem, node, {"value", name}, {"requested-type", program.typeName(bound)}, {"type", program.typeName(type)})
+    return false
 }
 
 // Appends to a key what makes a generic argument different from another one.
@@ -941,6 +1014,7 @@ struct GenericRequest
     order:    Array!{u32}              // Argument of each parameter, or `NoValue`
     hasMe:    bool                     // The first argument is written before the dot
     given:    Operand                  // The only argument when an operator gives it
+    sharedValues: Array!{Operand}      // All of the generic arguments, when they are known
 }
 
 // Returns the function that a call reaches in `index`, which is another one when it is generic.
@@ -962,7 +1036,11 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
         binding.values[0] = request.given
     }
 
-    if not bindExplicit(body, place, ref binding, request.explicit orelse [], request.node) or
+    if not request.sharedValues.isEmpty()
+    {
+        binding.values = request.sharedValues
+    }
+    else if not bindExplicit(body, place, ref binding, request.explicit orelse [], request.node) or
        not deduceAll(body, index, ref binding, request)
     {
         return NoValue
@@ -984,6 +1062,7 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
         added.bodyState      = .Waiting
         added.bindings       = number
         added.isLazy         = true
+        added.shared = sharedInstance(body, index, place, binding, request)
         program.instances[number - 1].function = addFunction(program, added)
     }
 
@@ -1002,6 +1081,71 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
     }
 
     return acceptsConstraints(body, function, request.node) ? function : NoValue
+}
+
+// Checks the code of a function whose generic parameters are all erased, even when nothing calls it.
+func checkErased(program: *Program, index: u32)
+{
+    let info = deref program.function(index)
+    if not program.hasErased or info.generic == 0
+    {
+        return
+    }
+
+    let decl    = deref ref program.generics[info.generic - 1]
+    var body    = Body.forConstants(program, info.unit, info.container)
+    var request = GenericRequest{node: info.node}
+    for i in decl.paramCount
+    {
+        let param = program.genericParams[decl.firstParam + i]
+        if param.isValue or param.type == 0
+        {
+            return
+        }
+    }
+
+    for i in decl.paramCount
+    {
+        let place = decl.firstParam + i
+        let bound = resolveType(ref body, program.genericParams[place].type)
+        if bound == Native.Invalid or not isBound(ref body, ref body, ref decl, place, bound, info.node)
+        {
+            return
+        }
+
+        request.sharedValues.add(Operand.typeName(program.genericParams[place].shared))
+    }
+
+    let function = specialize(ref body, index, ref request)
+    if function != NoValue
+    {
+        discard targetOf(program, function)
+    }
+}
+
+// Returns the instance plus one that has the code of one whose parameters are erased, or zero when it has its own.
+private func sharedInstance(body: *Body, index, place: u32, binding: Binding, request: *const GenericRequest)->u32
+{
+    let program = body.program
+    let first   = program.generics[place].firstParam
+    var values: Array!{Operand}
+    var isOther = false
+    for i in binding.values.count
+    {
+        let shared = program.genericParams[first + i].shared
+        values.add(shared == Native.Invalid ? binding.values[i] : Operand.typeName(shared))
+        isOther = isOther or shared != Native.Invalid and binding.values[i].type != shared
+    }
+
+    if not isOther
+    {
+        return 0
+    }
+
+    var other = deref request
+    other.sharedValues = #move values
+    let function = specialize(body, index, ref other)
+    return function == NoValue ? 0 : function + 1
 }
 
 // Returns whether the constraints of a function accept it.
@@ -1668,6 +1812,12 @@ private func bind(program: *Program, deduction: *Deduction, place: u32, value: O
     if known.kind != .Nothing and binding.sources[place] == 0
     {
         // One that is written between braces is not discussed: the argument is converted.
+        return true
+    }
+
+    if known.kind != .Nothing and program.genericParams[program.generics[deduction.decl].firstParam + place].type != 0 and not isValue
+    {
+        // The argument is converted, which tells what is wrong. The bound itself accepts every argument.
         return true
     }
 

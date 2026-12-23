@@ -123,7 +123,18 @@ func findNextFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
 }
 
 // Returns whether the compiler provides what a name of the runtime tells. A program only reaches it by its full name.
-func isProvided(name: string)->bool => name == "print" or IntrinsicKind.fromName(name) != .None
+func isProvided(program: *Program, name: NameId)->bool
+{
+    program.provided.growResize(name + 1)
+    let known = ref program.provided[name]
+    if deref known == .Unknown
+    {
+        let text = program.names.get(name)
+        deref known = text == "print" or IntrinsicKind.fromName(text) != .None ? .Yes : .No
+    }
+
+    return deref known == .Yes
+}
 
 // Returns the functions of the runtime of a name, which every source sees after those around it, or zero.
 //
@@ -132,7 +143,7 @@ func findRuntimeFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
 {
     let program = body.program
     let text    = program.names.get(name)
-    if isProvided(text)
+    if isProvided(program, name)
     {
         return 0
     }
@@ -165,25 +176,21 @@ private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: Nam
     }
 
     // The other sources of the module lend to the same scope.
-    let count = isOwn ? program.usings.count : program.sharedUsings.count
-    var next  = isOwn ? program.units[unit].usings : 0_u32
-    for i in count
+    let count = program.usings.count
+    var next  = isOwn ? program.units[unit].usings : firstSharedOf(program, place)
+    while next != 0 and next <= count
     {
-        if isOwn and next == 0
-        {
-            break
-        }
-
-        let item = program.usings[isOwn ? next - 1 : program.sharedUsings[i]]
-        next = item.next
+        let item = program.usings[next - 1]
+        next = isOwn ? item.next : item.nextShared
         if item.place != place or item.unit == unit and not isOwn or not isLentTo(program, item, unit)
         {
             continue
         }
 
-        if item.from == runtimeScope(program) and
+        if program.symbols[item.from].parent == RootSymbol and
+           item.from == runtimeScope(program) and
            not program.units[unit].isOwn and
-           isProvided(program.names.get(name))
+           isProvided(program, name)
         {
             continue
         }
@@ -379,6 +386,9 @@ private func isLentTo(program: *const Program, item: Using, unit: u32)->bool
            program.units[item.unit].module == program.units[unit].module
 }
 
+// Returns the first of the usings that a module shares in a scope plus one, or zero.
+private func firstSharedOf(program: *const Program, place: SymbolId)->u32 => place < program.firstShared.count ? program.firstShared[place] : 0_u32
+
 private func addUsing(program: *Program, item: Using)
 {
     var next = program.units[item.unit].usings
@@ -406,14 +416,27 @@ private func addUsing(program: *Program, item: Using)
         return
     }
 
-    for known in program.sharedUsings
+    next = firstSharedOf(program, item.place)
+    while next != 0
     {
-        let other = program.usings[known]
-        if other.place == item.place and other.from == item.from and isLentTo(program, other, item.unit)
+        let other = program.usings[next - 1]
+        next = other.nextShared
+        if other.from == item.from and isLentTo(program, other, item.unit)
         {
             return
         }
     }
 
-    program.sharedUsings.add(index)
+    program.firstShared.growResize(item.place + 1)
+    program.lastShared.growResize(item.place + 1)
+    if program.firstShared[item.place] == 0
+    {
+        program.firstShared[item.place] = index + 1
+    }
+    else
+    {
+        program.usings[program.lastShared[item.place]].nextShared = index + 1
+    }
+
+    program.lastShared[item.place] = index
 }

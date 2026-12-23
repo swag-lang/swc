@@ -317,19 +317,36 @@ func lowerHook(program: *Program, index: u32)
     program.function(index).bodyState = .Done
 }
 
-// Adds a function that ends the variables of the program, when one of them needs it.
-func dropGlobals(program: *Program)
+// Writes the function that ends the variables of the program, when one of them needs it. Returns whether it did.
+//
+// Those of an imported module are only known once a body uses them, and what ends them can use others. The function
+// is then written again.
+func dropGlobals(program: *Program)->bool
 {
+    var count = 0_u32
     for ref symbol in program.symbols where symbol.kind == .Global and lifetimeOf(program, symbol.type) & .Drop
     {
-        discard addFunction(program, {
+        count += 1
+    }
+
+    if count == program.droppedGlobals
+    {
+        return false
+    }
+
+    if program.droppedGlobals == 0
+    {
+        program.globalDrop = addFunction(program, {
             kind: .Globals,
             signatureState: .Done,
             container: RootSymbol,
             returnType: Native.Void})
-        discard targetOf(program, cast(u32, program.functions.count) - 1)
-        return
+        discard targetOf(program, program.globalDrop)
     }
+
+    program.droppedGlobals = count
+    lowerGlobalDrops(program, program.globalDrop)
+    return true
 }
 
 // Writes the function that ends the variables of the program, the last declared first.
@@ -464,6 +481,7 @@ func endTemporary(body: *Body, item: *const Deferred)
     if item.guard == NoValue or body.builder.isDead
     {
         emitHook(body, .Drop, item.place)
+        spoil(body, item.place)
         return
     }
 
@@ -476,6 +494,7 @@ func endTemporary(body: *Body, item: *const Deferred)
     // The instruction that computed the address is on the path that built the value.
     builder.repeatAddress(item.place.first, 0)
     emitHook(body, .Drop, item.place)
+    spoil(body, item.place)
     builder.begin(after)
 }
 
@@ -630,6 +649,7 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
         var source = value
         source.flags &= ~OperandFlags.Moved
         body.store(target, source)
+        leaveMoved(body, target, value, node)
         return true
     }
 
@@ -642,7 +662,13 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
 
         // What `#relocate` names is forgotten, unless its block still ends it.
         let isEnded = value.local != 0 and body.locals[value.local - 1].isOwner
-        return value.flags & .Relocated and not isEnded or consume(body, source, node) or resetSource(body, source, node)
+        if value.flags & .Relocated and not isEnded or not (flags & .Drop)
+        {
+            leaveMoved(body, target, value, node)
+            return true
+        }
+
+        return consume(body, source, node) or resetSource(body, source, node)
     }
 
     if flags & .Unique
@@ -654,6 +680,93 @@ func give(body: *Body, target, value: Operand, node: NodeId)->bool
     body.store(target, value)
     emitHook(body, .PostCopy, target)
     return true
+}
+
+// Replaces the bytes of a value that was moved or dropped, where the program asks for `Lifecycle`, so that
+// reading them shows.
+//
+// The value of a type with an identity keeps its bytes, since the identity is the one of the place.
+func spoil(body: *Body, place: Operand)
+{
+    const Filling = 0xDDDD_DDDD_DDDD_DDDD_u64
+    if not body.has(.Lifecycle) or
+       place.kind != .Place or
+       holdsIdentity(ref body.program.types, place.type)
+    {
+        return
+    }
+
+    let builder = ref body.builder
+    let size    = body.sizeOf(place.type)
+    var done    = 0_u64
+    for step in [8_u64, 4, 2, 1]
+    {
+        // What is shorter than eight bytes is filled in pieces, and the rest from what is already there.
+        if done + step <= Math.min(size, 8)
+        {
+            let type: IrType = step == 8 ? .I64 : step == 4 ? .I32 : step == 2 ? .I16 : .I8
+            builder.store(type, place.first, place.bits + done, builder.constant(type, Filling >> (64 - step * 8)))
+            done += step
+        }
+    }
+
+    while done < size
+    {
+        let count = Math.min(done, size - done)
+        builder.copyMemory(place.first, place.bits + done, place.first, place.bits, count)
+        done += count
+    }
+}
+
+// Ends the life of what `#move` names, once it is copied to `target`: it has no value any more.
+func leaveMoved(body: *Body, target, value: Operand, node: NodeId)
+{
+    if not (value.flags & .Moved) or value.kind != .Place or target.kind != .Place
+    {
+        return
+    }
+
+    if body.has(.Lifecycle)
+    {
+        // Pointers can hide that a value is moved to itself.
+        let builder = ref body.builder
+        let isApart = builder.compare(.Ne, .I64, body.addressOf(value), body.addressOf(target))
+        let apart   = builder.addBlock()
+        let after   = builder.addBlock()
+        builder.branch(isApart, apart, after)
+        builder.begin(apart)
+        spoil(body, value)
+        builder.jump(after)
+        builder.begin(after)
+    }
+
+    // Only a variable that the source names is abandoned: a pointer used to move a value can write another one.
+    // The identity in a part of a variable is still read, to keep it.
+    let program = body.program
+    let known   = value.local != 0 ? body.locals[value.local - 1].value : Operand.nothing()
+    let isWhole = value.type == known.type and value.bits == known.bits
+    if known.kind != .Place or
+       known.first != value.first or
+       not isWhole and
+       holdsIdentity(ref program.types, value.type)
+    {
+        return
+    }
+
+    // The message shows the variable, not the word before it.
+    let tree   = body.tree()
+    var source = node
+    while tree.kindOf(source) == .ParenExpr or
+          tree.kindOf(source) == .InitializerExpr or
+          tree.kindOf(source) == .UnaryExpr and
+          isMoveWord(body, source)
+    {
+        source = tree.slot(source, 0)
+    }
+
+    let name = program.names.get(body.locals[value.local - 1].name)
+    let size = cast(u32, body.sizeOf(value.type))
+    body.builder.markMove(value.first, value.bits, target.first, target.bits, size, positionOf(program, body.unit, source), name)
 }
 
 // Returns whether a known value must still be written by the program, to run what a copy does.
@@ -865,12 +978,6 @@ private func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole =
         return body.unsupported(node, "moving a value that the caller keeps")
     }
 
-    let isOwned = value.flags & (OperandFlags.Mutable | .Let)
-    if not isOwned and lifetimeOf(body.program, value.type) != .Zero
-    {
-        return body.unsupported(node, "moving a value that cannot be changed")
-    }
-
     value.flags &= ~OperandFlags.Mutable
     value.flags |= .Moved
     return value
@@ -940,6 +1047,7 @@ func endLocal(body: *Body, item: Deferred)
     if hasValueAt(body, item.local)
     {
         emitHook(body, .Drop, item.place)
+        spoil(body, item.place)
         return
     }
 
@@ -1116,25 +1224,13 @@ private func replaceKept(body: *Body, target, value: Operand, node: NodeId, isDr
 
     builder.begin(different)
     source.flags |= value.flags & (OperandFlags.Moved | .Relocated)
-    var isDone = true
-    if isKept or flags & .PostMove
+    if not isKept
     {
-        // Moving it twice would show.
-        if not isKept
-        {
-            emitHook(body, .Drop, goal)
-        }
-
-        isDone = give(body, goal, source, node)
-    }
-    else
-    {
-        let held = body.addStorage(target.type)
-        isDone = give(body, held, source, node)
+        // The language ends the previous value first, even when the other one is reached through it.
         emitHook(body, .Drop, goal)
-        body.store(goal, held)
     }
 
+    let isDone = give(body, goal, source, node)
     builder.begin(after)
     return isDone
 }

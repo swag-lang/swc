@@ -506,7 +506,7 @@
            #main { let a = make()
             clear(ref a) }"""
     let expected =
-        """5:8 sema_err_cannot_cast_const: argument 1 for call to 'clear' cannot cast from '[*] const [4] u8' to '*[4] u8', because it would remove the 'const' qualifier"""
+        """5:8 sema_err_cannot_cast_const: argument 1 for call to 'clear' cannot cast from '[*] const ([4] u8)' to '*[4] u8', because it would remove the 'const' qualifier"""
     expectMessages(source, expected)
 }
 
@@ -960,7 +960,7 @@
            #main { let a = make()
             clear(ref a) }"""
     let expected =
-        """5:8 sema_err_cannot_cast_const: argument 1 for call to 'clear' cannot cast from '[*] const [4] u8' to '*[4] u8', because it would remove the 'const' qualifier"""
+        """5:8 sema_err_cannot_cast_const: argument 1 for call to 'clear' cannot cast from '[*] const ([4] u8)' to '*[4] u8', because it would remove the 'const' qualifier"""
     expectMessages(source, expected)
 }
 

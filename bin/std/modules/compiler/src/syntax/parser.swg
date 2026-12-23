@@ -849,8 +849,15 @@ private impl SyntaxParser
 
         defer .nesting -= 1
 
+        // Most expressions have no operator.
+        let first = .parsePrefix()
+        if not isOperator(.kind)
+        {
+            return first
+        }
+
         // The conditional forms read their right side recursively, so they bind to the right.
-        let left = .parseLogical(0)
+        let left = .parseLogicalAfter(.parseComparisonAfter(.parseBinaryAfter(first, 0), 0), 0)
         if .kind == .KwdOrElse
         {
             let token = .consume()
@@ -870,9 +877,12 @@ private impl SyntaxParser
     }
 
     // Reads `and` and `or`.
-    mtd parseLogical(minimum: s32)->NodeId
+    mtd parseLogical(minimum: s32)->NodeId => .parseLogicalAfter(.parseComparison(0), minimum)
+
+    // Reads what follows the first operand of `and` and `or`.
+    mtd parseLogicalAfter(first: NodeId, minimum: s32)->NodeId
     {
-        var left = .parseComparison(0)
+        var left = first
         while left != 0
         {
             let precedence = .kind == .KwdAnd ? 2 : .kind == .KwdOr ? 1 : -1
@@ -900,9 +910,12 @@ private impl SyntaxParser
     }
 
     // Reads the comparisons and the type test `is`.
-    mtd parseComparison(minimum: s32)->NodeId
+    mtd parseComparison(minimum: s32)->NodeId => .parseComparisonAfter(.parseBinary(0), minimum)
+
+    // Reads what follows the first operand of a comparison.
+    mtd parseComparisonAfter(first: NodeId, minimum: s32)->NodeId
     {
-        var left = .parseBinary(0)
+        var left = first
         while left != 0
         {
             let precedence = comparisonPrecedence(.kind)
@@ -947,9 +960,12 @@ private impl SyntaxParser
     }
 
     // Reads the arithmetic and bitwise operators by precedence climbing.
-    mtd parseBinary(minimum: s32)->NodeId
+    mtd parseBinary(minimum: s32)->NodeId => .parseBinaryAfter(.parsePrefix(), minimum)
+
+    // Reads what follows the first operand of an operator.
+    mtd parseBinaryAfter(first: NodeId, minimum: s32)->NodeId
     {
-        var left = .parsePrefix()
+        var left = first
         while left != 0
         {
             let precedence = binaryPrecedence(.kind)
@@ -4891,6 +4907,21 @@ private func binaryPrecedence(kind: TokenKind)->s32
     case .SymCircumflex:                       return 12
     case .SymPipe:                             return 10
     default:                                   return -1
+    }
+}
+
+// Returns whether a token that follows an operand can go on with the expression, or is an error there.
+private func isOperator(kind: TokenKind)->bool
+{
+    switch kind
+    {
+    case .SymAsterisk, .SymSlash, .SymPercent, .SymPlus, .SymMinus, .SymGreaterGreater,
+         .SymLowerLower, .SymAmpersand, .SymCircumflex, .SymPipe, .SymEqualEqual, .SymBangEqual,
+         .SymLess, .SymLessEqual, .SymGreater, .SymGreaterEqual, .SymLessEqualGreater, .KwdIs,
+         .KwdAnd, .KwdOr, .SymAmpersandAmpersand, .SymPipePipe, .KwdOrElse, .SymQuestion:
+        return true
+
+    default: return false
     }
 }
 

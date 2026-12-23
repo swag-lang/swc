@@ -40,9 +40,9 @@ private const MaxSteps  = 64_u32     // Instructions visited after each clearing
 impl ZeroTrimmer
 {
     // Rewrites `function`, and tells whether it changed. `graph` must be built.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
-        .definitions.build(function, graph)
+        graph.describeValues(function, ref .definitions)
         .findPlaces(function)
         .findExposed(function)
         .trims.clear()

@@ -68,6 +68,7 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
 {
     var lowering = options.lowering
     lowering.isFile = true
+    lowering.system = options.native.format == .Pe ? .Windows : .Linux
     var program = lowerSources(sources, lowering)
     return program.errorCount ? {errorCount: program.errorCount} : try finishProgram(ref program, sources, options)
 }
@@ -79,8 +80,9 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
 func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource, options: ProgramOptions = {})->CompiledProgram fail
 {
     var result: CompiledProgram
-    let module  = ref program.module
-    var runtime = addNativeRuntime(module, sources)
+    let module    = ref program.module
+    let isWindows = options.native.format == .Pe
+    var runtime   = addNativeRuntime(module, sources, isWindows ? .Windows : .Linux)
     for i in runtime.imports.count
     {
         for ref it in options.hosts where module.hosts[i].name == it.name
@@ -94,15 +96,18 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     var end = NoValue
     for i in module.hosts.count
     {
-        if end == NoValue and Utf8.startsWith(cast([..] const u8, module.hosts[i].library.toString()), "libc.so")
+        if end == NoValue and isCLibrary(module.hosts[i].library.toString())
         {
             end = cast(u32, i)
         }
     }
 
-    if end != NoValue and options.native.output == .Executable
+    // Windows has no other way to end a process whose other threads still run.
+    if (end != NoValue or isWindows) and options.native.output == .Executable
     {
-        var host = IrHostFunction{name: "exit", library: module.hosts[end].library}
+        var host = end == NoValue
+                   ? IrHostFunction{name: "ExitProcess", library: "kernel32.dll"}
+                   : IrHostFunction{name: "exit", library: module.hosts[end].library}
         host.params.add(.I32)
         end = cast(u32, module.hosts.count)
         module.hosts.add(#move host)
@@ -241,6 +246,17 @@ private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Arr
     }
 
     native.exports = exports.toSlice()
+}
+
+// Tells whether a library is that of the C language, which keeps what the program writes through its streams.
+private func isCLibrary(name: string)->bool
+{
+    for start in ["libc.so", "ucrtbase", "msvcrt"] where Utf8.startsWith(cast([..] const u8, name), start, .Latin1NoCase)
+    {
+        return true
+    }
+
+    return false
 }
 
 // Returns what follows the last dot of a full name.

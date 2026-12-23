@@ -55,12 +55,12 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
     }
 
     let kind = tree.kindOf(node)
-    if namesCode(body, node)
+    if kind == .Identifier and namesCode(body, node)
     {
         return codeChangesPlace(body, body.codes[body.locals[body.findLocal(body.nameOf(node)) - 1].value.first], place, depth + 1)
     }
 
-    if kind == .CompilerInject and not namesCode(body, tree.slot(node, 0)) or nextMixin(body, node, 0) != Swag.U64.Max
+    if kind == .CompilerInject and not namesCode(body, tree.slot(node, 0)) or kind == .CallExpr and nextMixin(body, node, 0) != Swag.U64.Max
     {
         // What it writes is somewhere else.
         return true
@@ -84,8 +84,9 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
         return true
     }
 
-    if (kind == .CallExpr or kind == .IndexExpr or kind == .IndexListExpr) and writesThrough(body, node, place)
+    if place.isLoose and kind == .MemberAccessExpr and matchTarget(body, tree.child(node, Slot.MemberAccessExpr.Left), place) != .None
     {
+        // It can be a method that writes its receiver.
         return true
     }
 
@@ -106,13 +107,13 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
         }
     }
 
-    let layout = kind.layout()
+    let layout = kind.layoutPtr()
     for i in cast(u32, layout.count)
     {
         switch layout.slots[i]
         {
         case .Node:
-            if changesPlace(body, tree.slot(node, i), place, depth + 1)
+            if changesPlace(body, tree.slotAt(node, i), place, depth + 1)
             {
                 return true
             }
@@ -154,7 +155,8 @@ func matchTarget(body: *Body, node: NodeId, place: *const WrittenPlace)->TargetM
     let tree = body.tree()
     if tree.kindOf(node) != .AssignList
     {
-        var names: Array!{NameId}
+        var names = body.program.takeList()
+        defer body.program.giveList(#move names)
         return matchNames(body, node, place, ref names)
     }
 
@@ -232,10 +234,18 @@ private func matchNames(body: *Body, node: NodeId, place: *const WrittenPlace, n
 }
 
 // Compares names read from right to left with those of a place, from `start`.
-private func compareNames(program: *const Program, place: *const WrittenPlace, start: u64, read: [..] const NameId)->TargetMatch
+private func compareNames(program: *Program, place: *const WrittenPlace, start: u64, read: [..] const NameId)->TargetMatch
 {
-    var order: Array!{NameId}
-    var given: WrittenPlace
+    if start >= place.names.count or start == 0 and place.names[0] != read[read.count - 1]
+    {
+        return .None
+    }
+
+    let given = ref program.compared
+    var order = program.takeList()
+    defer program.giveList(#move order)
+    given.names.clear()
+    given.holders.clear()
     for name in reversed(read)
     {
         order.add(name)
@@ -248,7 +258,7 @@ private func compareNames(program: *const Program, place: *const WrittenPlace, s
         order.removeAtOrdered(0)
     }
 
-    discard addFields(program, start == 0 ? place.root : start < place.holders.count ? place.holders[start] : Native.Invalid, order.toSlice(), ref given)
+    discard addFields(program, start == 0 ? place.root : start < place.holders.count ? place.holders[start] : Native.Invalid, order.toSlice(), given)
     let names = given.names.toSlice()
     let count = Swag.min(names.count, place.names.count - start)
     for i in count
@@ -274,6 +284,9 @@ private func compareNames(program: *const Program, place: *const WrittenPlace, s
 
 // ------------------------------------------------------------------------------------------------
 // What is known not to be null
+
+// Number of paths that a function has room for at first.
+private const FirstPaths = 8_u64
 
 // Names a variable, or a field reached from one, about which something is proven.
 //
@@ -309,6 +322,12 @@ func addPath(body: *Body, parent, name: u32)->u32
     if known != 0
     {
         return known
+    }
+
+    if body.paths.isEmpty()
+    {
+        body.paths.reserve(FirstPaths)
+        body.variablePaths.grow(FirstPaths)
     }
 
     let next = parent == 0 ? 0_u32 : body.paths[parent - 1].field
@@ -727,7 +746,7 @@ func hasValueAt(body: *Body, index: u32)->bool
 func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
 {
     let local = body.locals[index - 1]
-    if body.isLooking or hasValueAt(body, index)
+    if body.isLooking or body.isCapturing or hasValueAt(body, index)
     {
         return true
     }
@@ -761,6 +780,13 @@ func forgetChanged(body: *Body, nodes: NodeId...)
             continue
         }
 
+        let record = deref ref body.paths[path - 1]
+        if record.parent == 0 and record.name <= body.locals.count and body.locals[record.name - 1].value.flags & .Let
+        {
+            // Nothing gives another value to a `let`.
+            continue
+        }
+
         let place = placeOf(body, path)
         for node in nodes
         {
@@ -776,7 +802,8 @@ func forgetChanged(body: *Body, nodes: NodeId...)
 // Returns the names of a path.
 func placeOf(body: *const Body, path: u32)->WrittenPlace
 {
-    var names: Array!{NameId}
+    var names = body.program.takeList()
+    defer body.program.giveList(#move names)
     var item = path
     while body.paths[item - 1].parent != 0
     {
@@ -786,6 +813,8 @@ func placeOf(body: *const Body, path: u32)->WrittenPlace
 
     let local  = ref body.locals[body.paths[item - 1].name - 1]
     var result = WrittenPlace{root: local.value.type, isShared: local.isShared}
+    result.names.reserve(names.count + 2)
+    result.holders.reserve(names.count + 2)
     result.names.add(local.name)
     result.holders.add(Native.Invalid)
     result.isCase = not names.isEmpty() and names.back() & CaseMark != 0

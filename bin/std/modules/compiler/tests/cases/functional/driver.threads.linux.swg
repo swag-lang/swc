@@ -254,3 +254,33 @@ private func expectEverywhere(source, expected: string)
         """
     expectEverywhere(Source, "the text of the worker 7\nthe text of the worker\n")
 }
+
+// The runtime does not call the macros and the methods of a program that have the names of its own functions.
+#test
+{
+    const Source = #raw """
+        #[Swag.Mixin] func unlinkReady(a: s32) { }
+
+        struct Mine { shards: s32 }
+        impl Mine
+        {
+            mtd sub(n: s32)   { .shards -= n }
+            mtd store(n: s32) { .shards = n }
+            mtd lock()        { .shards = 0 }
+        }
+
+        #main
+        {
+            var total: Swag.AtomicValue!{u64}
+            var mine:  Mine
+            mine.sub(1)
+            mine.store(2)
+            mine.lock()
+            parallel for|ref total| i in 100 { discard total.add(i) }
+            Swag.print(total.load(), "\n")
+        }
+        """
+    var work: DriverWorkspace
+    work.add("names.swg", Source)
+    work.require("run -f names.swg --silent", "4950\nexit 0\n")
+}

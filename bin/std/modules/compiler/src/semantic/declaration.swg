@@ -105,6 +105,7 @@ func resolveAll(program: *Program)
         if instanceOf(program, program.functions[j].container) == 0 and not program.units[program.functions[j].unit].isLazy
         {
             resolveSignature(program, cast(u32, j))
+            checkErased(program, cast(u32, j))
         }
 
         j += 1
@@ -563,6 +564,11 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         // Nothing here gives a program to a linker, which alone uses the name of an import library.
         break
 
+    case .CompilerImport where Path.hasExtension(program.units[unit].source.path, ".swgs"):
+
+        // The driver has read the imports of a script, as those of a `module.swg`.
+        break
+
     default:
         program.report(unit, .SemaErrNotSupported, node, {"what", "this declaration"})
     }
@@ -750,8 +756,14 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
         program.owners.add(cast(u32, program.functions.count))
     }
 
+    let index = cast(u32, program.functions.count)
+    if added.hasConstraints
+    {
+        program.constrained.add(index)
+    }
+
     program.functions.add(added)
-    return cast(u32, program.functions.count - 1)
+    return index
 }
 
 private func collectFunction(program: *Program, item: Symbol, before: NodeId, traits: Traits)
@@ -789,7 +801,14 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         return
     }
 
-    let owner    = ref program.symbols[item.parent]
+    // A method declared in a function belongs to the type around it.
+    var holder = item.parent
+    while flags & NodeFlag.FuncMethod and program.symbols[holder].kind == .Block and program.symbols[holder].parent != 0
+    {
+        holder = program.symbols[holder].parent
+    }
+
+    let owner    = ref program.symbols[holder]
     let isShape  = owner.kind == .Interface
     let isInType = owner.kind == .Struct or owner.kind == .Enum or isShape or owner.kind == .Implementation
     let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
@@ -882,6 +901,11 @@ private func receiverAround(program: *Program, parent: SymbolId)->TypeId
 func targetOf(program: *Program, index: u32)->u32
 {
     let info = program.function(index)
+    if info.shared != 0
+    {
+        return targetOf(program, info.shared - 1)
+    }
+
     if info.target == NoValue
     {
         info.target = cast(u32, program.module.functions.count)
@@ -1777,7 +1801,7 @@ func writeDefault(body: *Body, type: TypeId, offset: u64, token: TokenId)
     if record.kind == .Array
     {
         let kind = program.types.kindOf(record.element)
-        if kind == .Struct or kind == .Array
+        if kind == .Struct or kind == .Record or kind == .Array
         {
             let size = program.types.sizeOf(record.element)
             for i in record.count
@@ -2054,7 +2078,9 @@ func resolveSignature(program: *Program, index: u32)
     let list = isPlain ? tree.child(info.node, Slot.FunctionDecl.Params) : tree.child(info.node, Slot.AttrDecl.Params)
     if list != 0
     {
-        collectParams(ref body, tree.listOf(list, 0), ref params)
+        let items = tree.listOf(list, 0)
+        params.grow(params.count + items.count)
+        collectParams(ref body, items, ref params)
         for ref param, i in params where param.isVariadic and
                                          i + 1 != params.count and
                                          (isPlain or not (program.types.get(param.type).flags & .Open))

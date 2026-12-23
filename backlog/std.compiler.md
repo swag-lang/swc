@@ -118,10 +118,15 @@ in the `compiler.*` files.
 
 - Evidence: `compileProgram` and `buildNative` write ELF objects, executables, position-independent
   executables and shared libraries, with unwind tables, and no linker. The 365 sources of
-  `bin/unittests` that the semantic pass accepted at that time all ran as executables. Nothing writes
-  COFF. The constants of a compiled source stay writable, because `lowerSources` does not place them
+  `bin/unittests` that the semantic pass accepted at that time all ran as executables. The constants of a compiled source stay writable, because `lowerSources` does not place them
   first in the module data.
-- Next: write COFF objects, executables and libraries with their unwind information, on a Windows host.
+- Evidence: they also write PE executables, libraries and COFF objects, from any host. Under Wine 9, such programs
+  print, read their arguments and stop on a trap, `longjmp` crosses their frames, and MinGW links the objects.
+  Nothing ran on Windows itself. A Windows program has no debug information, no resources and no library to link
+  with (`.lib`).
+- Evidence: `swcs suite -d bin/unittests/native` passes 1209 sources under Wine and 1205 on Linux. The only
+  difference caused by Windows is a call of a foreign function at compile time.
+- Next: run the same suites on a real Windows.
   Let `lowerSources` return the size of its constants.
 - Done when: `bin/unittests/native` passes from executables and shared libraries emitted on Linux and
   Windows.
@@ -188,19 +193,20 @@ in the `compiler.*` files.
 
 ### std.compiler.017 — Validate the x64 JIT on Windows
 
-- Evidence: the module is developed on Linux. The Windows convention differs in its argument
-  registers, its shadow space, its preserved vector registers, and the unwind tables that a hardware
-  exception needs.
-- Next: run the tests of the module on Windows, then add a host call for each argument class and a
-  fault inside JIT code.
+- Evidence: under Wine 9, `swcs.exe` runs programs with the JIT, which call C with structures, extra arguments and
+  callbacks from other threads, and report a trap or a stack overflow. 395 sources of `bin/unittests/jit` pass, and
+  399 on Linux. Its code has no unwind table (`RtlAddFunctionTable`), and an access to a bad address ends the
+  compiler itself, on both systems.
+- Next: turn a fault inside JIT code into a stop of the program, then run the tests of the module on Windows.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, and a trap in JIT
   code returns to the host.
 - Related: std.compiler.010
 
 ### std.compiler.019 — Build the compiler with itself
 
-- Next: write the command-line program over this module, with the options and the output records of
-  `swc`, then build it with itself three times in a row.
+- Evidence: `swcs` builds itself for Linux and, from either system, for Windows, in about 1.6 s. Under Wine, the
+  Windows program builds a second generation, which builds an identical third one.
+- Next: add this check to the repository health campaign, with a real Windows.
 - Done when: the second and the third generation are identical files on each host, and that check is
   part of the repository health campaign.
 - Evidence: the module uses only what `core` and the language offer, so it is its own first large
@@ -218,11 +224,10 @@ in the `compiler.*` files.
 ### std.compiler.022 — Report the errors that need the values of a program
 
 - Evidence: the C++ compiler has 22 `sanity_err_*` messages, for example a collection that changes while a
-  loop visits it. This module has none of them, and 56 of the 64 sources of `bin/unittests/sanity` are
-  refused, 25 of them for that reason and most others for a runtime function that is not supported yet.
-- Next: choose where the analysis runs. The IR before optimization keeps the source positions and the
-  places of the variables, and serves every engine. Then write the messages that need one function, and
-  after them those that need a summary of the called functions.
+  loop visits it. This module has the eight that need the values of one function (null, division, bounds,
+  domains and moved values), and 19 of the 64 sources of `bin/unittests/sanity` pass.
+- Next: write the summaries of the called functions, which the escape, release and invalidation messages
+  need. `docs/design/compiler/README.md` states where the analysis runs.
 - Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
 - Related: std.compiler.004, std.compiler.020
 
@@ -269,3 +274,10 @@ in the `compiler.*` files.
   importer reads in place of the sources.
 - Done when: a program built against the shared library of core, without its sources, runs its tests.
 - Related: std.compiler.021.
+
+### std.compiler.027 — Refuse the result of a function of a namespace as a receiver
+
+- Evidence: for `mtd get()` without `const`, `D.make().get()` is refused, as in swc, because the result of a
+  function cannot be changed. `N.D.make().get()`, with the namespace `N` in front, is accepted.
+- Next: find the type through the whole path of names when the receiver of a call is checked.
+- Done when: both forms give `sema_err_cannot_cast_const` at the same place as swc.

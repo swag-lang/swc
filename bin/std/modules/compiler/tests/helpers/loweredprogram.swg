@@ -49,13 +49,31 @@ func expectCompiledOutput(source, expected: string, caller = #callerlocation)
 }
 
 // Checks that the `#main` of a program stops at a position for a reason, in every mode.
+//
+// The analysis of the values is left out: it refuses most of these programs before they can stop.
 func expectTrap(source: string, trap: IrTrap, line, column: u32, options: LoweringOptions = {}, caller = #callerlocation)
 {
+    var choices = options
+    choices.skipsValues = true
     for mode in RunMode
     {
-        let report  = runProgram(source, mode, options, caller)
+        let report  = runProgram(source, mode, choices, caller)
         let isThere = report.location.line == line and report.location.column == column
         if report.isEnded or report.trap != trap or not isThere
+        {
+            Swag.panic(Format.toString("%: trap % at %:%, printed `%`", mode, report.trap, report.location.line, report.location.column, report.output), caller)
+        }
+    }
+}
+
+// Checks that a program reads or writes at null at a position. Machine code does not test the addresses that it uses.
+func expectNullAccess(source: string, line, column: u32, caller = #callerlocation)
+{
+    for mode in [RunMode.Interpreted, .InterpretedOptimized]
+    {
+        let report  = runProgram(source, mode, {skipsValues: true}, caller)
+        let isThere = report.location.line == line and report.location.column == column
+        if report.isEnded or report.trap != .NullAddress or not isThere
         {
             Swag.panic(Format.toString("%: trap % at %:%, printed `%`", mode, report.trap, report.location.line, report.location.column, report.output), caller)
         }
@@ -67,7 +85,7 @@ func expectCompiledTrap(source: string, trap: IrTrap, caller = #callerlocation)
 {
     for mode in [RunMode.Compiled, .CompiledOptimized]
     {
-        let report = runProgram(source, mode, {}, caller)
+        let report = runProgram(source, mode, {skipsValues: true}, caller)
         Swag.require(not report.isEnded and report.trap == trap, "the machine code did not stop as expected", caller)
     }
 }

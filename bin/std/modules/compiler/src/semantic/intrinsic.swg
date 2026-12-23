@@ -222,29 +222,65 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
     return callLibrary(body, "multiplyWide", arguments.toSlice(), node)
 }
 
+// Returns whether a source of the program names `catchPanic`, which receives the assertions that fail.
+private func catchesPanics(program: *Program)->bool
+{
+    while program.scanned < program.units.count
+    {
+        let unit = ref program.units[program.scanned]
+        program.scanned       += 1
+        program.catchesPanics = program.catchesPanics or not unit.isOwn and Utf8.contains(cast([..] const u8, unit.source.text()), "catchPanic")
+    }
+
+    return program.catchesPanics
+}
+
 // Lowers what follows the condition of an assertion, which only runs when it fails.
 private func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, isKept: bool)
 {
-    let facts = saveFacts(body)
-    let mark  = body.defers.count
+    let program = body.program
+    let facts   = saveFacts(body)
+    let mark    = body.defers.count
+    let isGiven = list.count > 1 and catchesPanics(program)
+    if isGiven
+    {
+        discard loadContext(program)
+    }
+
+    let type    = program.types.withFlags(Native.String, .Maybe)
+    var message = Operand.constant(Native.Null, 0)
     if list.count > 1
     {
-        let message = evaluateValue(body, list[1], Native.String)
-        let text    = convert(body, message, Native.String, list[1])
+        message = evaluateValue(body, list[1], Native.String)
+    }
+
+    if list.count > 1 and not isGiven
+    {
+        let text = convert(body, message, Native.String, list[1])
         body.locate(node)
         if isKept and
            not text.isError() and
            not noteMessage(body, text) and
-           not body.program.units[body.unit].isOwn
+           not program.units[body.unit].isOwn
         {
             panicWith(body, text, node)
         }
     }
+    else
+    {
+        message = convert(body, message, type, list.count > 1 ? list[1] : node)
+    }
 
+    var place = isGiven ? expressionLocation(body, node) : Operand.nothing()
     for i in 2 until list.count
     {
-        // The position is not reported yet, but its value is checked and its names are used.
-        discard evaluateValue(body, list[i])
+        place = evaluateValue(body, list[i])
+    }
+
+    if isGiven and not message.isError() and not place.isError()
+    {
+        body.locate(node)
+        discard callLibrary(body, "__failAssertion", [message, place], node)
     }
 
     // The program stops here: nothing is dropped.
@@ -652,6 +688,13 @@ private func checkDomain(body: *Body, kind: IntrinsicKind, value: Operand, node:
 {
     let isArc = kind == .ASin or kind == .ACos
     let isLog = kind == .Log or kind == .Log2 or kind == .Log10
+    if isArc or isLog or kind == .Sqrt
+    {
+        let name = body.program.tokenText(body.unit, body.tree().node(node).token)
+        body.locate(node)
+        body.builder.markValue(isArc ? .Unit : .NotNegative, body.irType(value.type), body.scalar(value), NoValue, name)
+    }
+
     if not (body.checks & .Math) or not isArc and not isLog and kind != .Sqrt
     {
         return

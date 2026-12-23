@@ -144,23 +144,27 @@ func visitReads(function: *IrFunction, inst: *IrInst, stmt: #code(operand: *u32)
         #inject(stmt, operand = ref inst.b)
     }
 
-    if traits & .ReadsImm
+    // Few operations read anything else.
+    if traits & (.ReadsImm | .ReadsDst | .ReadsList)
     {
-        var condition = cast(u32, inst.imm)
-        #inject(stmt, operand = ref condition)
-        inst.imm = condition
-    }
-
-    if traits & .ReadsDst
-    {
-        #inject(stmt, operand = ref inst.dst)
-    }
-
-    if traits & .ReadsList
-    {
-        for i in inst.imm
+        if traits & .ReadsImm
         {
-            #inject(stmt, operand = ref function.arguments[inst.b + i])
+            var condition = cast(u32, inst.imm)
+            #inject(stmt, operand = ref condition)
+            inst.imm = condition
+        }
+
+        if traits & .ReadsDst
+        {
+            #inject(stmt, operand = ref inst.dst)
+        }
+
+        if traits & .ReadsList
+        {
+            for i in inst.imm
+            {
+                #inject(stmt, operand = ref function.arguments[inst.b + i])
+            }
         }
     }
 }

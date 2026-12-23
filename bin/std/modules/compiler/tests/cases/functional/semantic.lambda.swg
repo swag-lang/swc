@@ -215,8 +215,8 @@
                discard d
            }"""
     let expected =
-        """11:14 sema_err_cannot_cast: argument 1 for call to 'opAssign' has type 'func(*Button)', but parameter 'fn' needs 'func||(*Wnd)'
-           3:45 sema_note_parameter_declared_here: parameter 'fn' of 'opAssign' is declared here
+        """11:11 sema_err_binary_operand_type: binary operator '+=' cannot be applied to types 'Sig' and 'func(*Button)'
+           11:5 sema_note_operand_has_type: operand has type 'Sig'
            12:13 sema_err_cannot_copy_signal: cannot copy signal 'Sig', because its callbacks belong to the object that owns it; [help] connect the callbacks again on the new owner
            13:13 sema_err_cannot_copy_signal: cannot copy a value of type 'Icon', because its signal 'Sig' keeps its callbacks with this object; [help] transfer ownership with '#move', or connect the callbacks again on the new owner"""
     expectMessages(source, expected)

@@ -36,10 +36,12 @@ impl IrVerification
 func verifyModule(module: *const IrModule)->IrVerification => verifyParts(module, module.data.count)
 
 // Checks a module as [[Compiler.verifyModule]] does, when its `dataCount` bytes of data are somewhere else.
-internal func verifyParts(module: *const IrModule, dataCount: u64)->IrVerification
+//
+// `isKnown` tells the functions that need no check, or is empty.
+internal func verifyParts(module: *const IrModule, dataCount: u64, isKnown: [..] const bool = [])->IrVerification
 {
     var result = IrVerification{message: moduleDefect(module, dataCount)}
-    for i in module.functions.count where result.isValid()
+    for i in module.functions.count where result.isValid() and (isKnown.count == 0 or not isKnown[i])
     {
         result = verifyCode(module, cast(u32, i), dataCount)
     }

@@ -17,11 +17,14 @@ private func known(bits: u64, type: IrType)->Folded => {true, bits & maskOf(type
 
 // Computes a binary operation of type `type` on the bits of two constants.
 //
-// Integers wrap as the operation states. Nothing that the program must do itself is folded: a
+// Only the bits of the type count in `left` and `right`: a constant can be written with its sign beyond
+// them. Integers wrap as the operation states. Nothing that the program must do itself is folded: a
 // division that traps, a shift whose count is out of range, a float result that is not a number,
 // since its bits depend on the processor.
-func foldBinary(op: IrOp, type: IrType, a, b: u64)->Folded
+func foldBinary(op: IrOp, type: IrType, left, right: u64)->Folded
 {
+    let a = left & maskOf(type)
+    let b = right & maskOf(type)
     if traitsOf(op) & .Divides
     {
         return foldDivision(op, type, a, b)
@@ -161,8 +164,9 @@ private func foldFloat!{T}(op: IrOp, a, b: T)->Folded
 }
 
 // Computes an operation with one constant operand of type `from`, giving a result of type `type`.
-func foldUnary(op: IrOp, type, from: IrType, a: u64)->Folded
+func foldUnary(op: IrOp, type, from: IrType, operand: u64)->Folded
 {
+    let a = operand & maskOf(from)
     switch op
     {
     case .Copy, .BitCast, .ExtendU, .Truncate:

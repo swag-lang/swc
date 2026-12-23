@@ -3,6 +3,14 @@
 
 using Core
 
+// Holds the constant bounds of the values that a section takes. One that is missing is `Nothing`.
+private struct CaseRange
+{
+    low:         Operand
+    high:        Operand
+    isInclusive: bool
+}
+
 // Holds what a `switch` needs while its sections are lowered.
 private struct SwitchState
 {
@@ -13,6 +21,7 @@ private struct SwitchState
     tests:    Array!{u32}         // Block of the tests of each section, when the type of the value is compared
     known:    Array!{Operand}     // Constants already met, without condition
     places:   Array!{NodeId}      // Where each of them is written
+    ranges:   Array!{CaseRange}   // Ranges already met, without condition
     facts:    Array!{u32}         // What is known before the statement
     isStatic: bool                // The choice is made at compile time
     tagged:   TypeId              // Tagged union whose case is compared, or `Invalid`
@@ -31,6 +40,7 @@ func lowerSwitch(body: *Body, node: NodeId)
     let isGuarded = body.has(.Switch) or not body.isFollowed
     var state     = SwitchState{node: node}
     state.value = Operand.nothing()
+    let known   = saveFacts(body)
     if valueNode != 0
     {
         state.value = body.detach(settle(body, valueOfType(body, evaluate(body, valueNode)), valueNode))
@@ -168,7 +178,10 @@ func lowerSwitch(body: *Body, node: NodeId)
     let ends = body.jumps.back()
     body.jumps.removeBack()
     beginAfter(builder, state.after)
+
+    // What the value proves is only known in the sections.
     restoreFacts(body, ends.isMerged ? ref ends.merged : ref state.facts)
+    forgetProofs(body, ref known)
 }
 
 // Compares the tag of a tagged union, which tells what each section can read.
@@ -319,11 +332,12 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
         builder.jump(next)
         restoreFacts(body, ref facts)
         forgetChanged(body, constraint)
-        applyFacts(body, constraint, true)
         return
     }
 
-    let matched = constraint != 0 ? builder.addBlock() : entry
+    // A condition that is always true is none.
+    let isGuarded = constraint != 0 and not isAlwaysTrue(body, constraint)
+    let matched   = constraint != 0 ? builder.addBlock() : entry
     for label in values
     {
         let other  = builder.addBlock()
@@ -332,7 +346,7 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
                      namesType(body, state, label)
         if state.value.isValue() and (isLink or body.kindOf(state.value.type) == .Any)
         {
-            matchType(body, state, label, matched, other, constraint != 0, values.count == 1 and not isEntered)
+            matchType(body, state, label, matched, other, isGuarded, values.count == 1 and not isEntered)
             beginAfter(builder, other)
             continue
         }
@@ -356,7 +370,7 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
             else
             {
                 let mark = body.defers.count
-                let test = matchLabel(body, state, label, constraint != 0)
+                let test = matchLabel(body, state, label, isGuarded)
                 let held = test.isKnown() ? NoValue : body.scalar(test)
                 finishTemporaries(body, mark)
                 if test.isKnown()
@@ -375,13 +389,8 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
 
     if constraint == 0
     {
-        // A condition proves something in its own section only.
+        // What a section holds is proven again by the code in it.
         builder.jump(next)
-        if state.value.kind == .Nothing and values.count == 1
-        {
-            applyFacts(body, values[0], true)
-        }
-
         proveLabels(body, state)
         return
     }
@@ -390,7 +399,6 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
     beginAfter(builder, matched)
     proveLabels(body, state)
     discard lowerCondition(body, constraint, entry, next)
-    applyFacts(body, constraint, true)
 }
 
 // Remembers the cases that the value of a section can hold.
@@ -413,6 +421,35 @@ private func namesType(body: *Body, state: *const SwitchState, label: NodeId)->b
     }
 
     return kind != .RangeExpr and kind != .SingleVarDecl and lookAt(body, label).kind == .Type
+}
+
+// Returns whether a condition is written as a constant that holds.
+private func isAlwaysTrue(body: *Body, node: NodeId)->bool
+{
+    let tree  = body.tree()
+    let inner = insideParens(tree, node)
+    return tree.kindOf(inner) == .BoolLiteral and lookAt(body, inner).bits != 0
+}
+
+// Returns whether a constant is between the bounds of one of the ranges.
+private func isInRange(body: *Body, state: *const SwitchState, value: Operand)->bool
+{
+    for ref range in state.ranges
+    {
+        let isAbove = not range.low.isValue() or holdsOrder(body, .SymGreaterEqual, value, range.low, state.node)
+        if isAbove and (not range.high.isValue() or holdsOrder(body, range.isInclusive ? .SymLessEqual : .SymLess, value, range.high, state.node))
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+private func holdsOrder(body: *Body, operator: TokenKind, value, bound: Operand, node: NodeId)->bool
+{
+    let test = compareValues(body, operator, value, bound, node, node, node)
+    return test.isKnown() and test.bits != 0
 }
 
 // Goes to `matched` when a dynamic value holds the type of a label, or to `other`, and declares the name
@@ -481,6 +518,14 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
         return Operand.boolean(false)
     }
 
+    if tree.kindOf(label) == .Identifier and
+       body.kindOf(value.type) == .Enum and
+       enumValue(body.program, value.type, body.nameOf(label)).kind != .Nothing
+    {
+        state.isLoose = true
+        return body.reject(.SemaErrSwitchCaseEnumValueRequiresDot, label, {"sym", body.program.names.get(body.nameOf(label))})
+    }
+
     if tree.kindOf(label) != .RangeExpr
     {
         let constant = labelValue(body, value, label)
@@ -518,9 +563,19 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
     {
         let operator: TokenKind = highNode == 0 ? .SymGreaterEqual : isInclusive ? .SymLessEqual : .SymLess
         let bound = highNode == 0 ? low : high
+        if not isGuarded
+        {
+            state.ranges.add({low, high, isInclusive})
+        }
+
         return bound.isValue()
                ? compareValues(body, operator, value, bound, label, state.node, label)
                : body.unsupported(label, "this range")
+    }
+
+    if not isGuarded
+    {
+        state.ranges.add({low, high, isInclusive})
     }
 
     let order = compareValues(body, .SymGreater, low, high, label, lowNode, highNode)
@@ -624,7 +679,7 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
             isFound = isFound or known.bits == member.bits and not isNaN(body, known)
         }
 
-        if isFound
+        if isFound or isInRange(body, state, memberValue(state.value.type, ref member))
         {
             continue
         }
@@ -641,6 +696,12 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
 
     // A cast can name zero when the enum does not.
     for ref known in state.known where known.bits == 0
+    {
+        return true
+    }
+
+    if TypeTable.isInteger(program.types.storageKind(state.value.type)) and
+       isInRange(body, state, Operand.constant(state.value.type, 0))
     {
         return true
     }

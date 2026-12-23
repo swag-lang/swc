@@ -43,6 +43,7 @@ struct Using
     from:      SymbolId     // Namespace, struct or enum that has them
     isPrivate: bool         // Only this source can use them there
     next:      u32          // Next one of the same source plus one, or zero
+    nextShared: u32         // Next one that the module shares in the same scope plus one, or zero
 }
 
 // Holds a `using` declaration whose targets are not known yet.
@@ -63,6 +64,14 @@ struct Traits
     isLazy:     bool           // The functions are only written when something calls them
 }
 
+// Tells whether the compiler provides what a name of the runtime tells, once it was asked.
+enum Provision: u8
+{
+    Unknown
+    No
+    Yes
+}
+
 // A function, and the next one of the same name in any scope.
 struct NamedFunction
 {
@@ -74,9 +83,13 @@ struct NamedFunction
 struct Program
 {
     units:           Array!{SourceUnit}                 // Sources
+    scanned:         u64                                // Number of them that were searched for `catchPanic`
+    catchesPanics:   bool                               // One of them names it
     types:           TypeTable                          // Types
     names:           NameTable                          // Names
     symbols:         Array!{Symbol}                     // Declarations; the first one means none, the second one is the root
+    erased:          HashSet!{SymbolId}                 // What stands for the erased parameters in the code that calls share
+    hasErased:       bool                               // One of the sources has an erased parameter
     functions:       Array!{FunctionInfo}               // Functions, in the order they were met
     params:          Array!{Parameter}                  // Parameters of every function
     pending:         Array!{u32}                        // Functions whose body must be lowered
@@ -84,12 +97,14 @@ struct Program
     named:           Array!{NamedFunction}              // Functions, linked by name
     receivers:       HashTable!{u32, bool}              // Whether each function read for it writes its receiver
     usings:          Array!{Using}                      // Scopes whose names can be used from another one
-    sharedUsings:    Array!{u32}                        // Those that the other sources of their module can use too, once each
+    firstShared:     Array!{u32}                        // For each scope, the first one that the other sources of its module can use too plus one, or zero
+    lastShared:      Array!{u32}                        // For each scope, the last of those
     waitingUsings:   Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
     modules:         Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
     library:         Library                            // Sources of the runtime that something needed
     isFile:          bool                               // The program does not run inside the compiler
     hasTests:        bool                               // `#test` functions are checked and written
+    testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
     configuration:   String                             // Value of `#cfg`
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
     hasRuntime:      bool                               // Its sources include those of the runtime
@@ -97,6 +112,8 @@ struct Program
     runtimeHosts:    [RuntimeCall] u32                  // Place of each one in the hosts plus one
     context:         u64                                // First argument of the printing functions
     checks:          SafetyChecks                       // Checks to generate, unless a source changes them
+    marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
+    foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
     module:          IrModule                           // Result
     messages:        Array!{TrapMessage}                // Texts of the assertions
     dataMap:         DataMap                            // Where the values and the addresses of its data are
@@ -149,17 +166,26 @@ struct Program
     isApplying:      bool                               // The `using` declarations that wait are being applied
     expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
     lastExpansion:   u32                                // Number of the last one
+    provided:        Array!{Provision}                  // Whether the compiler provides what each name of the runtime tells
+    compared:        WrittenPlace                       // Storage of the last place compared with another one
+    constrained:     Array!{u32}                        // Functions that have a `where`
+    optimized:       OptimizedFunctions                 // Functions that the long evaluations already optimized
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
+    globalDrop:      u32                                // Function that ends the global variables, once one of them needs it
+    droppedGlobals:  u32                                // Number of variables that it ends
 
     private
     {
-        tokenNames:  Array!{Array!{NameId}}        // For each source, the name that each token spells once it was asked for, or zero
-        nameScopes:  Array!{u64}                   // For each name, one bit for the scopes that declare it, by the end of their number
-        lookup:      HashTable!{u64, SymbolId}     // First declaration of a scope and a name
-        nameHeads:   HashTable!{NameId, u32}       // Last function of each name, in `named` plus one
-        relocated:   HashTable!{u64, u32}          // Relocation of each patched data offset, plus one
-        literals:    NameTable                     // Texts of the string constants
-        literalData: Array!{u64}                   // Data offset of each text, plus one
+        tokenNames:  Array!{Array!{NameId}}           // For each source, the name that each token spells once it was asked for, or zero
+        nameScopes:  Array!{u64}                      // For each name, one bit for the scopes that declare it, by the end of their number
+        lookup:      HashTable!{u64, SymbolId}        // First declaration of a scope and a name
+        relocated:   Array!{u32}                      // For each 8 bytes of the data, the relocation of the address that starts there plus one, or zero
+        literals:    NameTable                        // Texts of the string constants
+        literalData: Array!{u64}                      // Data offset of each text, plus one
+        lists:       Array!{Array!{u32}}              // Empty lists that nothing uses, which keep their storage for the next ones
+        operands:    Array!{Array!{Operand}}          // The same for operands
+        arguments:   Array!{Array!{CallArgument}}     // The same for the arguments of a call
+        nameHeads:   HashTable!{NameId, u32}          // Last function of each name, in `named` plus one
     }
 }
 
@@ -194,13 +220,17 @@ impl Program
         .pending.clear()
         .postponed.clear()
         .usings.clear()
-        .sharedUsings.clear()
+        .firstShared.clear()
+        .lastShared.clear()
+        .constrained.clear()
         .waitingUsings.clear()
         .tokenNames.clear()
         .nameScopes.clear()
+        .provided.clear()
         .messages.clear()
         .lookup.clear()
         .nameHeads.clear()
+        .optimized.clear()
         .named.clear()
         .receivers.clear()
         .relocated.clear()
@@ -240,6 +270,7 @@ impl Program
         .quiet               = 0
         .hushed              = 0
         .texts               = 0
+        .library.spaceName   = 0
         .library.mathScope   = 0
         .library.memoryScope = 0
         .library.vectorScope = 0
@@ -279,6 +310,63 @@ impl Program
     }
 
     // --------------------------------------------------------------------------------------------
+    // Storage
+
+    // Returns an empty list, with the storage of one that was given back.
+    mtd takeList()->Array!{u32}
+    {
+        if .lists.isEmpty()
+        {
+            return {}
+        }
+
+        return .lists.popBack()
+    }
+
+    // Gives back a list from [[takeList]].
+    mtd giveList(list: #move Array!{u32})
+    {
+        list.clear()
+        .lists.add(#move list)
+    }
+
+    // Returns an empty list of operands, with the storage of one that was given back.
+    mtd takeOperands()->Array!{Operand}
+    {
+        if .operands.isEmpty()
+        {
+            return {}
+        }
+
+        return .operands.popBack()
+    }
+
+    // Gives back a list from [[takeOperands]].
+    mtd giveOperands(list: #move Array!{Operand})
+    {
+        list.clear()
+        .operands.add(#move list)
+    }
+
+    // Returns an empty list of arguments, with the storage of one that was given back.
+    mtd takeArguments()->Array!{CallArgument}
+    {
+        if .arguments.isEmpty()
+        {
+            return {}
+        }
+
+        return .arguments.popBack()
+    }
+
+    // Gives back a list from [[takeArguments]].
+    mtd giveArguments(list: #move Array!{CallArgument})
+    {
+        list.clear()
+        .arguments.add(#move list)
+    }
+
+    // --------------------------------------------------------------------------------------------
     // Sources and messages
 
     // Returns the syntax tree of a source.
@@ -306,23 +394,29 @@ impl Program
     // Returns the name a token spells.
     mtd nameOf(unit: u32, token: TokenId)->NameId
     {
-        if token == NoToken
+        if unit < .tokenNames.count
         {
-            return 0
+            let known = ref .tokenNames[unit]
+            if token < known.count and known[token] != 0
+            {
+                return known[token]
+            }
         }
 
+        return token == NoToken ? 0 : .readName(unit, token)
+    }
+
+    // Finds the name of a token that was not asked for yet, or that changes.
+    #[Swag.NoInline]
+    private mtd readName(unit: u32, token: TokenId)->NameId
+    {
         if .tokenNames.count <= unit
         {
             .tokenNames.resize(.units.count)
         }
 
         let known = ref .tokenNames[unit]
-        if token < known.count and known[token] != 0
-        {
-            return known[token]
-        }
-
-        let text = .tokenText(unit, token)
+        let text  = .tokenText(unit, token)
         if text.count != 0 and text[0] == '#' and .tokenKind(unit, token).isCompilerUniq()
         {
             return .names.intern(Format.toString("%:%", text, .expansion))
@@ -728,15 +822,16 @@ impl Program
     // Asks for the address of `target` to be written at `offset`.
     mtd relocate(offset, target: u64, isFunction = false)
     {
-        let known = .relocated.tryFind(offset)
-        if known != null
+        let known = .relocatedAt(offset)
+        if known != 0
         {
-            .module.relocations[known.value - 1] = {offset, isFunction, target}
+            .module.relocations[known - 1] = {offset, isFunction, target}
             return
         }
 
         .module.relocations.add({offset, isFunction, target})
-        .relocated.add(offset, cast(u32, .module.relocations.count))
+        .relocated.growResize(offset / 8 + 1)
+        .relocated[offset / 8] = cast(u32, .module.relocations.count)
         .dataMap.noteAddress(offset)
     }
 
@@ -747,8 +842,8 @@ impl Program
         var place = offset & ~7_u64
         while place < offset + size
         {
-            let known = .relocated.tryFind(place)
-            if known != null
+            let index = .relocatedAt(place)
+            if index != 0
             {
                 if place < offset or place + 8 > offset + size
                 {
@@ -756,15 +851,14 @@ impl Program
                 }
 
                 // The last one takes its place in the list.
-                let index = known.value
-                let last  = .module.relocations.popBack()
+                let last = .module.relocations.popBack()
                 if last.offset != place
                 {
-                    .module.relocations[index - 1]     = last
-                    .relocated.find(last.offset).value = index
+                    .module.relocations[index - 1] = last
+                    .relocated[last.offset / 8]    = index
                 }
 
-                .relocated.remove(place)
+                .relocated[place / 8] = 0
             }
 
             place += 8
@@ -776,8 +870,16 @@ impl Program
     // Returns the address to write at `offset`, or null when it holds a plain value.
     mtd const relocationAt(offset: u64)->maybe *const IrRelocation
     {
-        let known = .relocated.tryFind(offset)
-        return known == null ? null : ref .module.relocations[known.value - 1]
+        let known = .relocatedAt(offset)
+        return known == 0 ? null : ref .module.relocations[known - 1]
+    }
+
+    // Returns the place in the relocations plus one of the address at `offset`, or zero.
+    private mtd const relocatedAt(offset: u64)->u32
+    {
+        // Two addresses never start in the same 8 bytes.
+        let index = offset / 8 < .relocated.count ? .relocated[offset / 8] : 0_u32
+        return index != 0 and .module.relocations[index - 1].offset == offset ? index : 0_u32
     }
 
     // Returns the characters of a string constant.
@@ -795,16 +897,12 @@ impl Program
     // Tells whether bytes of the module data are all zeros, and hold no address.
     mtd isZeroData(offset, size: u64)->bool
     {
-        // An address is always aligned.
-        for i in size
+        for i in size where .module.data[offset + i] != 0
         {
-            if .module.data[offset + i] != 0 or i % 8 == 0 and .relocated.tryFind(offset + i) != null
-            {
-                return false
-            }
+            return false
         }
 
-        return true
+        return .nextAddress(offset, offset + size) == offset + size
     }
 
     // Copies bytes of the module data with the addresses they hold.
@@ -816,15 +914,12 @@ impl Program
             .module.data[target + i] = byte
         }
 
-        // An address is always aligned.
-        for i in size / 8
+        var place = .nextAddress(source, source + size)
+        while place < source + size
         {
-            let known = .relocated.tryFind(source + i * 8)
-            if known != null
-            {
-                let relocation = deref ref .module.relocations[known.value - 1]
-                .relocate(target + i * 8, relocation.target, relocation.isFunction)
-            }
+            let relocation = deref unwrap .relocationAt(place)
+            .relocate(target + (place - source), relocation.target, relocation.isFunction)
+            place = .nextAddress(place + 1, source + size)
         }
     }
 

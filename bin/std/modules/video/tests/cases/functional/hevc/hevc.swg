@@ -354,7 +354,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
     var decoder:  Mp4.Decoder
     let idecoder: IDecoder = ref decoder
     discard expect idecoder.open(ref source)
-    decoder.video.hevc.laneCount = 1
+    decoder.video.hevc.lanes.count = 1
 
     let offset = decoder.video.hevc.frames[0].offset
     decoder.video.hevc.frames[0].offset = source.size()
@@ -363,6 +363,30 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
 
     decoder.video.hevc.frames[0].offset = offset
     decoder.video.hevc.seekTo(47)
+    expect idecoder.decodeFrame(ref source, ref frame)
+    Swag.require(frame.width == 96 and frame.height == 64)
+}
+
+// A picture that fails on its lane frees that lane too, so a later seek can still decode.
+#test
+{
+    var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-hevc-main.mp4").toString())
+    var decoder:  Mp4.Decoder
+    let idecoder: IDecoder = ref decoder
+    discard expect idecoder.open(ref source)
+    let stream = ref decoder.video.hevc
+    stream.lanes.count = 1
+
+    // The headers of the picture are read when it is queued. The rest of it is zeroed, which only
+    // its lane finds out.
+    let first = stream.frames[0]
+    var bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-main.mp4").toString())
+    Memory.clear(ref bytes[first.offset + first.size - 64], 64)
+    var damaged = ByteSource.openMemory(bytes.toSlice())
+    var frame: Image
+    requireError(try idecoder.decodeFrame(ref damaged, ref frame), Errors.InvalidFormatError)
+
+    stream.seekTo(47)
     expect idecoder.decodeFrame(ref source, ref frame)
     Swag.require(frame.width == 96 and frame.height == 64)
 }

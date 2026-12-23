@@ -199,7 +199,7 @@ func waitForFrameProgress(thread: *const Threading.Thread)
     var decoder:  Mp4.Decoder
     let idecoder: IDecoder = ref decoder
     discard expect idecoder.open(ref source)
-    decoder.video.avc.laneCount = 1
+    decoder.video.avc.lanes.count = 1
 
     let offset = decoder.video.avc.frames[0].offset
     decoder.video.avc.frames[0].offset = source.size()
@@ -268,11 +268,11 @@ func waitForFrameProgress(thread: *const Threading.Thread)
         expect idecoder.decodeFrame(ref source, ref frame)
     }
 
-    decoder.video.avc.stopFrameThreads()
+    decoder.video.avc.lanes.wait()
 
-    let configuredLanes = decoder.video.avc.laneCount
+    let configuredLanes = decoder.video.avc.lanes.count
     Swag.require(configuredLanes >= 1 and configuredLanes <= Math.clamp(Swag.workerCount(), 1_u32, 16_u32))
-    Swag.require(decoder.video.avc.threadedHighWater == configuredLanes)
+    Swag.require(decoder.video.avc.lanes.maxQueued == configuredLanes)
 }
 
 // High profile: CABAC, B frames with pyramid references, direct modes, weighted prediction,

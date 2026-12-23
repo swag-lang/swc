@@ -338,7 +338,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
         requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
     }
 
-    Swag.require(reader.stream.threadedHighWater == reader.stream.laneCount)
+    Swag.require(reader.stream.lanes.maxQueued == reader.stream.lanes.count)
     for rank in [5_u64, 4, 8, 2, 5]
     {
         expect decoder.seekFrame(ref source, rank)

@@ -167,6 +167,8 @@ struct Program
     provided:        Array!{Provision}                  // Whether the compiler provides what each name of the runtime tells
     compared:        WrittenPlace                       // Storage of the last place compared with another one
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
+    globalDrop:      u32                                // Function that ends the global variables, once one of them needs it
+    droppedGlobals:  u32                                // Number of variables that it ends
 
     private
     {

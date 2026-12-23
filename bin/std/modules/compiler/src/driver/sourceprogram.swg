@@ -145,7 +145,7 @@ impl SourceProgram
     private mtd load(paths: [..] const String, isTest, isLexed: bool)
     {
         .isRuntime = isRuntimeSource(paths)
-        .set.load(paths, .options.workers, {command: isTest ? Swag.CompilerCommand.Test : .Build, allowReserved: .isRuntime}, isLexed)
+        .set.load(paths, .options.workers, {os: .options.os, command: isTest ? Swag.CompilerCommand.Test : .Build, allowReserved: .isRuntime}, isLexed)
         .reported.resize(paths.count)
         .expected.resize(paths.count)
         for i in paths.count
@@ -206,7 +206,7 @@ impl SourceProgram
             .needs.add(cast(u32, i))
         }
 
-        if .space.length
+        if .space.length or .imports.count
         {
             .modules.add({space: .space, needs: .needs.toSlice()})
         }
@@ -218,7 +218,7 @@ impl SourceProgram
 
         .printed.write = .writer.output
         .printed.arguments.clear()
-        .printed.arguments.append(.sources.isEmpty() ? "" : .sources[0].file.path.toString())
+        .printed.arguments.append(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
         .printed.arguments.append(0_u8)
         for ref argument in .runArguments(.sandboxArgument().toString())
         {
@@ -229,7 +229,7 @@ impl SourceProgram
         .lowered = lowerSources(.sources.toSlice(), .loweringOptions(cast(u64, ref .printed)))
     }
 
-    // Returns what the program receives after its name: what `swc` gives to the tests, and nothing to `#main`.
+    // Returns what the program receives after its name: what `swc` gives to the tests, or the arguments of a script.
     //
     // They ask the library to keep the tests away from the machine: what these write goes to a directory of their
     // own, or to the workspace that holds their sources.
@@ -238,7 +238,7 @@ impl SourceProgram
         var result: #returntype
         if .options.command != .Test
         {
-            return result
+            return .options.arguments
         }
 
         result.add("swag.test")
@@ -298,6 +298,7 @@ impl SourceProgram
             isDevmode: .options.configuration != .Release,
             configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,
+            system: .options.os,
             tellsAdded: true,
             isFile: isBuild,
             context: isBuild ? 0 : context}
@@ -602,8 +603,10 @@ impl SourceProgram
     // Writes a file, and returns its path.
     private mtd build(artifact: Artifact)->String
     {
-        const Suffixes = ["", ".so", ".o", ".test", ""]
-        let errors = .writer.errorCount
+        const Suffixes        = ["", ".so", ".o", ".test", ""]
+        const WindowsSuffixes = [".exe", ".dll", ".obj", ".test.exe", ".exe"]
+        let isWindows = .options.os == .Windows
+        let errors    = .writer.errorCount
         var watch: Time.Stopwatch
         watch.start()
         if artifact == .Executable and not .hasEntry(.Main)
@@ -624,7 +627,9 @@ impl SourceProgram
             exports.add(FunctionExport{name.toString()})
         }
 
-        var native = NativeOptions{contractFloats: contractsFloats(.options.configuration)}
+        let file   = String.join(.name, (isWindows ? WindowsSuffixes : Suffixes)[cast(u64, artifact)])
+        var native = NativeOptions{format: isWindows ? .Pe : .Elf, contractFloats: contractsFloats(.options.configuration)}
+        native.libraryName = isWindows and artifact == .SharedLibrary ? file.toString() : ""
         switch artifact
         {
         case .Executable, .Test, .Default: native.output = .Executable
@@ -664,7 +669,6 @@ impl SourceProgram
             return {}
         }
 
-        let file = String.join(.name, Suffixes[cast(u64, artifact)])
         let path = Path.combine(outputDirectoryOf(.options), file)
         if not writeProgram(path, program.bytes.toSlice(), artifact != .Object)
         {
@@ -719,6 +723,9 @@ impl SourceProgram
             case .AccessModifier:
                 let isMarked = tokens.items[tree.node(node).token].kind == .KwdPublic
                 .collectExports(result, source, [tree.slot(node, cast(u32, Slot.AccessModifier.What))], prefix, isMarked)
+
+            case .AttributeList:
+                .collectExports(result, source, [tree.slot(node, cast(u32, Slot.AttributeList.Body))], prefix, isPublic)
 
             case .FunctionDecl:
                 if isPublic
@@ -806,6 +813,10 @@ func writeProgram(path: string, bytes: [..] const u8, isProgram: bool)->bool
             name.append(0_u8)
             return chmod(name.storage(), ReadAndRun) == 0
         }
+    }
+    else
+    {
+        discard isProgram     // Its name tells it
     }
 
     return true

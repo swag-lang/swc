@@ -326,3 +326,21 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: compare how the frames that hold the narrowing facts are opened for the body of a function literal and
   of a named function.
 - Done when: the second call is refused in both, and a test covers a function literal and a closure.
+
+### compiler.frontend.040 — Refuse a method that writes a literal whatever the literal holds
+
+- Evidence: read on Linux, 2026-12-23, `swc sema`. A method without `const` is refused on a literal of constants
+  and on the result of a function, and accepted on a literal that holds a run-time value. What it writes is lost
+  in the three cases.
+
+  ```swag
+  struct S { x: s32 }
+  impl S { mtd put()->s32 { .x = 1; return .x } }
+
+  func constant()->s32 { return S{3}.put() }          // Refused: 'put' needs a receiver of type '*S'
+  func given(k: s32)->s32 { return S{k}.put() }       // Accepted
+  ```
+
+- Next: give a literal the same rule in both cases. The proposal is to refuse both, as the compiler written in
+  Swag does: the receiver must then be a variable, which shows that it changes.
+- Done when: both functions get the same answer, and a test covers a literal and the result of a function.

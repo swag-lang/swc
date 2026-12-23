@@ -16,6 +16,15 @@ impl ModuleSet
     mtd load(options: *const Options, writer: *RecordWriter)->bool
     {
         let errors = writer.errorCount
+        if options.script.length
+        {
+            let path = absolutePath(options.directory, options.script)
+            .modules.add(ModuleSetup{name: Path.fileNameWithoutExtension(path), directory: path, isScript: true})
+            var states: Array!{ModuleState}
+            .order.add(0)
+            return .visit(0, ref states, options, writer) and writer.errorCount == errors
+        }
+
         if options.module.length
         {
             let path = absolutePath(options.directory, options.module)
@@ -176,8 +185,16 @@ impl ModuleSet
         }
 
         states[index] = .Open
-        let path = String.from(.modules[index].directory)
-        discard .modules[index].load(path, options, writer)
+        if .modules[index].isScript
+        {
+            discard .modules[index].loadScript(options, writer)
+        }
+        else
+        {
+            let path = String.from(.modules[index].directory)
+            discard .modules[index].load(path, options, writer)
+        }
+
         for i in .modules[index].imports.count
         {
             let other = .find(index, i, options, writer)
@@ -223,7 +240,7 @@ impl ModuleSet
         }
         else if location.length
         {
-            let place = absolutePath(.modules[index].directory, location)
+            let place = absolutePath(.modules[index].place(), location)
             places.add(Path.combine(place, "modules"))
             places.add(place)
             if Path.fileName(place) == ".output"
@@ -233,7 +250,7 @@ impl ModuleSet
         }
         else
         {
-            places.add(Path.directoryName(.modules[index].directory) orelse "")
+            places.add(Path.directoryName(.modules[index].place()) orelse "")
         }
 
         for ref place in places

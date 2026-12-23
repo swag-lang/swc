@@ -64,6 +64,8 @@ struct Options
         fileFilters:     Array!{String}     // Keep the sources of `directories` and of a module whose path holds all these texts
         module:          String             // Directory of a module, or nothing
         workspace:       String             // Directory of a workspace, or nothing
+        script:          String             // Source with its own imports, as `name.swgs`, or nothing
+        arguments:       Array!{String}     // Arguments of the script
         workspaceModule: String             // Module of the workspace, with those that it imports from it; all of them when empty
         directory:       String             // Absolute directory that the other paths start from, also left out of the shown ones
 
@@ -77,7 +79,7 @@ struct Options
         workers:         u32                             // Largest number of threads, or zero for one per processor
         formatStyle:     Formatting.Style = .Swag        // Layout of `format` before the `.swc-format` files change it
         root:            String                          // Absolute directory that holds `runtime` and `std`, or nothing
-        os:              Swag.TargetOs    = #os          // System that `doc` reads the sources for
+        os:              Swag.TargetOs    = #os          // System that the sources are read for, which must be the running one to run a program
         pageDirectory:   String                          // Directory of the documentation, or nothing for `.output/doc`
         styleSheet:      String                          // Path of the style sheet there, or nothing for the choice of each module
         hasPages:        bool             = true         // Write the documentation, and not only check that it can be made
@@ -154,7 +156,7 @@ private const Specs: [24] OptionSpec = [
     {"--engine",           "-e",  .Engine,          "jit, interpreter, native",                 "run, test, suite",        "Execute the program with this engine; repeat the option to use several"},
     {"--test-tag",         "",    .TestTag,         "",                                         "test",                    "Select the tests by tag; repeat the option to include more tags, or write ! before a tag to exclude it"},
     {"--style",            "",    .FormatStyle,     "preserve, swag",                           "format",                  "Set the layout that the .swc-format files change; preserve rewrites nothing"},
-    {"--os",               "",    .TargetOs,        "windows, linux",                           "doc",                     "Set the system that the sources are read for"},
+    {"--os",               "",    .TargetOs,        "windows, linux",                           "doc, sema, build",        "Set the system that the program is made for, or that the documentation describes"},
     {"--doc-output-dir",   "",    .PageDir,         "",                                         "doc",                     "Write the documentation to this directory"},
     {"--css",              "",    .StyleSheet,      "",                                         "doc",                     "Set the path of the style sheet in the directory of the documentation"},
     {"--output-doc",       "",    .PageOutput,      "",                                         "doc",                     "Write the documentation, which is the default"},
@@ -167,10 +169,28 @@ private const Specs: [24] OptionSpec = [
 
 // Reads the arguments of a command line, without the name of the program.
 //
-// The first one is the command, and the options are those of `swc` where both have them. It returns false
-// when it has reported an error, or shown the help that the arguments ask for: there is then nothing to run.
+// The first one is the command, and the options are those of `swc` where both have them. Without a command, the
+// arguments are the options of `run`, then the path of a script and the arguments of this script.
+//
+// It returns false when it has reported an error, or shown the help that the arguments ask for: there is then
+// nothing to run.
 func parseArguments(arguments: [..] const string, options: *Options, writer: *RecordWriter)->bool
 {
+    let script = findScript(arguments)
+    if script != Swag.U64.Max
+    {
+        options.command  = .Run
+        options.script   = arguments[script]
+        options.isSilent = true
+        for argument in arguments[script + 1 until arguments.count]
+        {
+            options.arguments.add(argument)
+        }
+
+        var reader = ArgumentReader{arguments[until script], 0, options, writer, "run"}
+        return reader.readAll()
+    }
+
     let isHelp = arguments.count == 0 or arguments[0] == "help"
     if isHelp and arguments.count < 2
     {
@@ -194,15 +214,42 @@ func parseArguments(arguments: [..] const string, options: *Options, writer: *Re
     }
 
     var reader = ArgumentReader{arguments, 1, options, writer, name}
-    while reader.next < arguments.count
+    if not reader.readAll()
     {
-        if not reader.read()
-        {
-            return false
-        }
+        return false
+    }
+
+    // Other commands can take a script too, with its imports.
+    if options.files.count == 1 and
+       options.directories.isEmpty() and
+       not isReadOnly(options.command) and
+       isScript(options.files[0].toString())
+    {
+        options.script = options.files[0]
     }
 
     return true
+}
+
+private func isScript(path: string)->bool => Path.hasExtension(path, ".swgs")
+
+// Returns the index of the script that a command line without a command names, or `U64.Max`.
+private func findScript(arguments: [..] const string)->u64
+{
+    if arguments.count == 0 or
+       arguments[0] == "help" or
+       Slice.contains(cast([..] const string, CommandNames), arguments[0])
+    {
+        return Swag.U64.Max
+    }
+
+    for argument, i in arguments
+        where not Utf8.startsWith(cast([..] const u8, argument), "-") and isScript(argument)
+    {
+        return i
+    }
+
+    return Swag.U64.Max
 }
 
 private func commandList()->String
@@ -228,6 +275,20 @@ private struct ArgumentReader
 
 private impl ArgumentReader
 {
+    // Reads every option, and returns whether they are right.
+    mtd readAll()->bool
+    {
+        while .next < .arguments.count
+        {
+            if not .read()
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Reads one option with its value.
     mtd read()->bool
     {
@@ -424,7 +485,7 @@ private func writeHelp(writer: *RecordWriter)
     var text: String
     text.append("Compile Swag sources with the compiler written in Swag\n")
     text.append("Output is one plain ASCII record per line, as the output of swc\n")
-    text.append("Usage:\n  <command> [options]\n  help <command>\nCommands:\n")
+    text.append("Usage:\n  <command> [options]\n  [options of run] <script.swgs> [arguments]\n  help <command>\nCommands:\n")
     for name, i in CommandNames
     {
         text.appendFormat("  %: %\n", name, CommandHelps[i])

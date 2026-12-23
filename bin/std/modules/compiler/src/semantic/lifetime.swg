@@ -317,19 +317,36 @@ func lowerHook(program: *Program, index: u32)
     program.function(index).bodyState = .Done
 }
 
-// Adds a function that ends the variables of the program, when one of them needs it.
-func dropGlobals(program: *Program)
+// Writes the function that ends the variables of the program, when one of them needs it. Returns whether it did.
+//
+// Those of an imported module are only known once a body uses them, and what ends them can use others. The function
+// is then written again.
+func dropGlobals(program: *Program)->bool
 {
+    var count = 0_u32
     for ref symbol in program.symbols where symbol.kind == .Global and lifetimeOf(program, symbol.type) & .Drop
     {
-        discard addFunction(program, {
+        count += 1
+    }
+
+    if count == program.droppedGlobals
+    {
+        return false
+    }
+
+    if program.droppedGlobals == 0
+    {
+        program.globalDrop = addFunction(program, {
             kind: .Globals,
             signatureState: .Done,
             container: RootSymbol,
             returnType: Native.Void})
-        discard targetOf(program, cast(u32, program.functions.count) - 1)
-        return
+        discard targetOf(program, program.globalDrop)
     }
+
+    program.droppedGlobals = count
+    lowerGlobalDrops(program, program.globalDrop)
+    return true
 }
 
 // Writes the function that ends the variables of the program, the last declared first.

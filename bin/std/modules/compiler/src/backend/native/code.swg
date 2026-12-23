@@ -40,7 +40,7 @@ struct FrameRow
     at:     u32
     offset: s32
     base:   X64.Reg
-    saved:  X64.Reg     // Register pushed just before this place, at the bottom of the frame, or `NoReg`
+    saved:  X64.Reg     // Register pushed just before this place, at the bottom of the frame, or `NoReg`; a vector register was copied `offset` bytes above `base` instead
 }
 
 // Tells which byte of the sources the code comes from, from a place of the code on.
@@ -173,4 +173,5 @@ struct Program
     hasUnwind:     bool     // Tell how to leave each function
     sources:       [..] const NativeSource     // Where the lines of the debug information are; none for no information
     hasSymbols:    bool     // Name the functions that are not exported too
+    hasWindow:     bool     // The system gives no console to the process
 }

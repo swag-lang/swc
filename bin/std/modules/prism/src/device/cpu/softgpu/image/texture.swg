@@ -4,18 +4,23 @@
 using Core
 
 // Shape of a texture.
+//
+// An image of one dimension is a [[Prism.SoftGpu.Image.Dimension.Texture2D]] of height one, and an array of them an
+// [[Prism.SoftGpu.Image.Dimension.Array2D]] of height one.
 enum Dimension
 {
     Texture2D     // One image per mip level, addressed with two coordinates.
     Cube          // Six square faces per mip level, addressed with a direction.
     Texture3D     // A volume of `depth` slices per mip level, addressed with three coordinates.
     Array2D       // `layers` images per mip level, addressed with two coordinates and a layer.
+    CubeArray     // `layers` cubes per mip level, addressed with a direction and a cube.
 }
 
 // Describes a texture created by [[Prism.SoftGpu.Image.Texture.create]].
 //
 // Level `i` is `width >> i` by `height >> i` texels, and `depth >> i` slices for a 3D texture,
-// never less than one. A cube has six square faces, so `layers` does not apply to it.
+// never less than one. A cube has six square faces, so `layers` does not apply to it, and counts the
+// cubes of a cube array.
 struct TextureDesc
 {
     public
@@ -25,7 +30,7 @@ struct TextureDesc
         width:     u32       = 1              // Width in texels, at least one.
         height:    u32       = 1              // Height in texels, at least one.
         depth:     u32       = 1              // Slices of a 3D texture, and one for any other dimension.
-        layers:    u32       = 1              // Images of a 2D array, and one for any other dimension.
+        layers:    u32       = 1              // Images of a 2D array, cubes of a cube array, and one for any other dimension.
         levels:    u32       = 1              // Mip levels; zero means the full chain down to one texel.
         samples:   u32       = 1              // Samples per texel: 1, 2, 4 or 8.
     }
@@ -61,7 +66,7 @@ struct Texture
         width:     u32           // Width of level zero in texels.
         height:    u32           // Height of level zero in texels.
         depth:     u32           // Slices of level zero of a 3D texture, and one otherwise.
-        layers:    u32           // Images of a 2D array and six for a cube, and one otherwise.
+        layers:    u32           // Images of a 2D array, six for each cube, and one otherwise.
         levels:    u32           // Number of mip levels, at least one.
         samples:   u32           // Samples per texel.
     }
@@ -105,12 +110,13 @@ impl Texture
             fail Errors.BadParameterError{"only a 3D texture has depth"}
         }
 
-        if desc.dimension != .Array2D and desc.layers != 1
+        if desc.dimension != .Array2D and desc.dimension != .CubeArray and desc.layers != 1
         {
-            fail Errors.BadParameterError{"only a 2D array has layers"}
+            fail Errors.BadParameterError{"only an array has layers"}
         }
 
-        if desc.dimension == .Cube and desc.width != desc.height
+        let cube = desc.dimension == .Cube or desc.dimension == .CubeArray
+        if cube and desc.width != desc.height
         {
             fail Errors.BadParameterError{"the faces of a cube are square"}
         }
@@ -129,7 +135,7 @@ impl Texture
         if samples != 1 and
            (format.isCompressed() or
             desc.levels > 1 or
-            desc.dimension == .Cube or
+            cube or
             desc.dimension == .Texture3D)
         {
             fail Errors.BadParameterError{"a multisampled texture is a single-level 2D image of an uncompressed format"}
@@ -149,7 +155,7 @@ impl Texture
             .width     = desc.width
             .height    = desc.height
             .depth     = desc.depth
-            .layers    = desc.dimension == .Cube ? 6 : desc.layers
+            .layers    = cube ? desc.layers * 6 : desc.layers
             .levels    = levels
             .samples   = samples
         }

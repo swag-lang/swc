@@ -1,0 +1,114 @@
+; Moves, selects, compares and subtracts pointers to a storage buffer and to workgroup memory.
+               OpCapability Shader
+               OpCapability VariablePointers
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %in %out %shared %push %id
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %block Block
+               OpMemberDecorate %block 0 Offset 0
+               OpDecorate %array ArrayStride 4
+               OpDecorate %ptrint ArrayStride 4
+               OpDecorate %pushblock Block
+               OpMemberDecorate %pushblock 0 Offset 0
+               OpDecorate %in DescriptorSet 0
+               OpDecorate %in Binding 0
+               OpDecorate %out DescriptorSet 0
+               OpDecorate %out Binding 1
+               OpDecorate %id BuiltIn WorkgroupId
+       %void = OpTypeVoid
+       %proc = OpTypeFunction %void
+       %bool = OpTypeBool
+        %int = OpTypeInt 32 1
+       %uint = OpTypeInt 32 0
+      %uint3 = OpTypeVector %uint 3
+         %c0 = OpConstant %int 0
+         %c1 = OpConstant %int 1
+         %c2 = OpConstant %int 2
+         %c3 = OpConstant %int 3
+         %c4 = OpConstant %int 4
+         %c5 = OpConstant %int 5
+         %c6 = OpConstant %int 6
+         %c8 = OpConstant %int 8
+         %u0 = OpConstant %uint 0
+         %u8 = OpConstant %uint 8
+      %array = OpTypeRuntimeArray %int
+      %block = OpTypeStruct %array
+  %pushblock = OpTypeStruct %int
+     %table  = OpTypeArray %int %u8
+     %ptrblk = OpTypePointer StorageBuffer %block
+     %ptrint = OpTypePointer StorageBuffer %int
+     %ptrtab = OpTypePointer Workgroup %table
+     %ptrwrk = OpTypePointer Workgroup %int
+     %ptrpsh = OpTypePointer PushConstant %pushblock
+     %ptrpin = OpTypePointer PushConstant %int
+      %ptrid = OpTypePointer Input %uint3
+      %ptriu = OpTypePointer Input %uint
+         %in = OpVariable %ptrblk StorageBuffer
+        %out = OpVariable %ptrblk StorageBuffer
+     %shared = OpVariable %ptrtab Workgroup
+       %push = OpVariable %ptrpsh PushConstant
+         %id = OpVariable %ptrid Input
+       %main = OpFunction %void None %proc
+      %entry = OpLabel
+         %kp = OpAccessChain %ptrpin %push %c0
+          %k = OpLoad %int %kp
+        %idp = OpAccessChain %ptriu %id %u0
+        %idx = OpLoad %uint %idp
+        %gid = OpBitcast %int %idx
+       %base = OpIMul %int %gid %c8
+        %in1 = OpAccessChain %ptrint %in %c0 %c1
+; A constant step, a dynamic one, and one back.
+      %const = OpPtrAccessChain %ptrint %in1 %c2
+      %moved = OpPtrAccessChain %ptrint %in1 %k
+       %back = OpISub %int %c0 %k
+       %home = OpPtrAccessChain %ptrint %moved %back
+         %v0 = OpLoad %int %const
+         %v1 = OpLoad %int %moved
+         %v2 = OpLoad %int %home
+        %odd = OpBitwiseAnd %int %gid %c1
+      %isodd = OpINotEqual %bool %odd %c0
+     %chosen = OpSelect %ptrint %isodd %const %in1
+         %v3 = OpLoad %int %chosen
+         %eq = OpPtrEqual %bool %home %in1
+         %v4 = OpSelect %int %eq %c1 %c0
+       %diff = OpPtrDiff %int %in1 %moved
+; Workgroup memory: writes element 1, then reaches it from element 0.
+         %w0 = OpAccessChain %ptrwrk %shared %c0
+         %w1 = OpAccessChain %ptrwrk %shared %c1
+               OpStore %w1 %c5
+         %wk = OpPtrAccessChain %ptrwrk %w0 %c1
+         %v6 = OpLoad %int %wk
+               OpBranch %loop
+; A pointer that a phi moves by one element for each turn sums elements 1 to 3 of the input.
+       %loop = OpLabel
+          %p = OpPhi %ptrint %in1 %entry %next %body
+          %i = OpPhi %int %c0 %entry %inext %body
+        %sum = OpPhi %int %c0 %entry %total %body
+       %more = OpSLessThan %bool %i %c3
+               OpLoopMerge %done %body None
+               OpBranchConditional %more %body %done
+       %body = OpLabel
+          %v = OpLoad %int %p
+      %total = OpIAdd %int %sum %v
+       %next = OpPtrAccessChain %ptrint %p %c1
+      %inext = OpIAdd %int %i %c1
+               OpBranch %loop
+       %done = OpLabel
+         %p0 = OpAccessChain %ptrint %out %c0 %base
+         %p1 = OpPtrAccessChain %ptrint %p0 %c1
+         %p2 = OpPtrAccessChain %ptrint %p0 %c2
+         %p3 = OpPtrAccessChain %ptrint %p0 %c3
+         %p4 = OpPtrAccessChain %ptrint %p0 %c4
+         %p5 = OpPtrAccessChain %ptrint %p4 %c1
+         %p6 = OpPtrAccessChain %ptrint %p4 %c2
+         %p7 = OpPtrAccessChain %ptrint %p4 %c3
+               OpStore %p0 %v0
+               OpStore %p1 %v1
+               OpStore %p2 %v2
+               OpStore %p3 %v3
+               OpStore %p4 %v4
+               OpStore %p5 %diff
+               OpStore %p6 %v6
+               OpStore %p7 %sum
+               OpReturn
+               OpFunctionEnd

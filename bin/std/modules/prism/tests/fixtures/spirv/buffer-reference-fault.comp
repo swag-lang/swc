@@ -1,0 +1,14 @@
+#version 460
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+// Reads, writes and adds at the address of the push constant.
+layout(local_size_x = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 8) buffer Pair { uint a, b; };
+layout(push_constant) uniform Push { Pair pair; uint which; };
+layout(set = 0, binding = 0, std430) buffer Out { uint o[]; };
+void main()
+{
+    if (which == 0u) o[0] = pair.a;
+    else if (which == 1u) pair.a = 3u;
+    else o[0] = atomicAdd(pair.a, 1u);
+}

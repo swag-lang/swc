@@ -1,0 +1,206 @@
+#global public
+
+using Core
+
+// Names the machine types an IR value can have. A pointer is an `I64` and a `bool` an `I8`.
+enum IrType: u8
+{
+    Void     // No value
+    I8       // 8-bit integer
+    I16      // 16-bit integer
+    I32      // 32-bit integer
+    I64      // 64-bit integer or address
+    F32      // 32-bit float
+    F64      // 64-bit float
+}
+
+// Names every IR operation.
+//
+// `d`, `a`, `b` and `imm` are the fields of [[Compiler.IrInst]], and `T` its type. An integer has no
+// sign of its own: the operation states how it reads its operands.
+enum IrOp: u8
+{
+    Nop               // Does nothing
+    Const             // d = imm, the bits of the value; an `F32` uses the low 32 bits
+    Copy              // d = a
+    Add               // d = a + b, wrapping
+    Sub               // d = a - b, wrapping
+    Mul               // d = a * b, wrapping
+    DivS              // d = a / b, signed
+    DivU              // d = a / b, unsigned
+    RemS              // d = a % b, signed
+    RemU              // d = a % b, unsigned
+    And               // d = a & b
+    Or                // d = a | b
+    Xor               // d = a ^ b
+    Shl               // d = a << b; `b` has type `T` and is below the width
+    ShrS              // d = a >> b, keeping the sign
+    ShrU              // d = a >> b, filling with zeros
+    Neg               // d = -a, wrapping
+    Not               // d = ~a
+    AddF              // d = a + b, float
+    SubF              // d = a - b, float
+    MulF              // d = a * b, float
+    DivF              // d = a / b, float
+    NegF              // d = -a, float
+    SqrtF             // d = square root of a
+    Eq                // d: I8 = a == b; `T` is the type of the operands, as for every comparison
+    Ne                // d: I8 = a != b
+    LtS               // d: I8 = a < b, signed
+    LeS               // d: I8 = a <= b, signed
+    LtU               // d: I8 = a < b, unsigned
+    LeU               // d: I8 = a <= b, unsigned
+    EqF               // d: I8 = a == b, float; false with a NaN
+    NeF               // d: I8 = a != b, float; true with a NaN
+    LtF               // d: I8 = a < b, float; false with a NaN
+    LeF               // d: I8 = a <= b, float; false with a NaN
+    Select            // d = value `imm` ? a : b; the condition is an `I8`, 0 or 1
+    ExtendS           // d: T = a sign-extended from its own type
+    ExtendU           // d: T = a zero-extended from its own type
+    Truncate          // d: T = low bits of a
+    IntToFloatS       // d: T = signed integer a
+    IntToFloatU       // d: T = unsigned integer a
+    FloatToIntS       // d: T = float a toward zero, signed
+    FloatToIntU       // d: T = float a toward zero, unsigned
+    FloatToFloat      // d: T = float a of the other width
+    BitCast           // d: T = the bits of a, of the same width
+    Load              // d: T = memory at a + imm (signed offset)
+    Store             // memory at a + imm = b, of type T
+    SlotAddress       // d = address of stack slot a, plus imm
+    GlobalAddress     // d = address of byte imm of the module data
+    FuncAddress       // d = address of function a of the module
+    HostAddress       // d = address of host function a of the module
+    MemCopy           // copies imm bytes from b to a; the ranges do not overlap
+    MemZero           // clears imm bytes at a
+    Call              // d = function a of the module (args at b, imm of them)
+    CallHost          // d = host function a of the module (args at b, imm of them), C convention
+    CallIndirect      // d = the function whose address is value a (args at b, imm of them), C convention
+    Jump              // goes to block a
+    Branch            // goes to block a when value `d` is 1, to block b when it is 0
+    Return            // returns value a, or nothing when T is `Void`
+    Trap              // stops the program with trap code imm; never returns
+}
+
+// Names what [[Compiler.IrOp.Trap]] reports.
+enum IrTrap: u8
+{
+    Unreachable      // Reached code marked `unreachable`
+    Assert           // A `Swag.assert` failed
+    Bounds           // An index is out of its range
+    DivideByZero     // An integer was divided by zero
+    Overflow         // Integer arithmetic overflowed
+    NullAddress      // A null address was used
+    InvalidCast      // A cast lost information
+}
+
+// Refers to a value of a function, a register that can be written several times.
+alias IrValue = u32
+
+// Stands for a value that is absent, such as the result of a call to a function without one.
+const NoValue = Swag.U32.Max
+
+// Holds one instruction. The last one of each block, and only that one, is `Jump`, `Branch`,
+// `Return` or `Trap`.
+struct IrInst
+{
+    public op:       IrOp       // What it does
+    public type:     IrType     // Type it works on
+    public dst:      u32        // Value it writes, or [[Compiler.NoValue]]
+    public a:        u32        // First operand
+    public b:        u32        // Second operand
+    public position: u32        // Byte offset in the source it comes from
+    public imm:      u64        // Constant operand
+}
+
+// Holds a run of instructions entered at its first one and left by its last one.
+struct IrBlock
+{
+    public first: u32     // Index of the first instruction in [[Compiler.IrFunction.code]]
+    public count: u32     // Number of instructions
+}
+
+// Describes a stack variable whose address is taken.
+struct IrSlot
+{
+    public size:  u32     // Size in bytes
+    public align: u32     // Alignment in bytes, a power of two up to 16
+}
+
+// Holds one function.
+//
+// The parameters are the first values. Blocks are filled one at a time and in order: start each
+// one with [[Compiler.IrFunction.beginBlock]]. Block zero is the entry.
+struct IrFunction
+{
+    public name:       String              // Full name, such as `Module.Type.method`
+    public returnType: IrType              // Type of the result
+    public paramCount: u32                 // Number of parameters
+    public values:     Array!{IrType}      // Type of every value, parameters first
+    public slots:      Array!{IrSlot}      // Stack variables
+    public blocks:     Array!{IrBlock}     // Blocks
+    public code:       Array!{IrInst}      // Instructions of every block
+    public arguments:  Array!{IrValue}     // Arguments of the calls
+}
+
+impl IrFunction
+{
+    // Adds a value of type `type`.
+    mtd addValue(type: IrType)->IrValue
+    {
+        .values.add(type)
+        return cast(u32, .values.count - 1)
+    }
+
+    // Adds a stack variable.
+    mtd addSlot(size, align: u32)->u32
+    {
+        .slots.add(IrSlot{size, align})
+        return cast(u32, .slots.count - 1)
+    }
+
+    // Reserves a block, to be referred to before it is filled.
+    mtd addBlock()->u32
+    {
+        .blocks.add(IrBlock{0, 0})
+        return cast(u32, .blocks.count - 1)
+    }
+
+    // Makes the next instructions belong to `block`, which must not have been filled.
+    mtd beginBlock(block: u32)
+    {
+        .blocks[block].first = cast(u32, .code.count)
+    }
+
+    // Adds an instruction to `block`, the one last begun.
+    mtd emit(block: u32, inst: IrInst)
+    {
+        .code.add(inst)
+        .blocks[block].count += 1
+    }
+}
+
+// Describes a function of the host program that the module calls.
+struct IrHostFunction
+{
+    public name:       String                // Name the source refers to it by
+    public address:    maybe *const void     // Entry point, with the C calling convention
+    public returnType: IrType                // Type of the result
+    public params:     Array!{IrType}        // Type of each parameter
+}
+
+// Asks for the address of a function or of module data to be written in the module data.
+struct IrRelocation
+{
+    public offset:     u64      // Where to write the 64-bit address in [[Compiler.IrModule.data]]
+    public isFunction: bool     // `target` is a function index rather than a data offset
+    public target:     u64      // Function index or byte offset
+}
+
+// Holds the code and the data of one program.
+struct IrModule
+{
+    public functions:   Array!{IrFunction}         // Functions
+    public hosts:       Array!{IrHostFunction}     // Functions provided by the host
+    public data:        Array!{u8}                 // Constants and global variables, 16-byte aligned
+    public relocations: Array!{IrRelocation}       // Addresses to write in `data`
+}

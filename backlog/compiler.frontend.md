@@ -196,3 +196,17 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: compare the lowering of the returned conditional with that of the initialized local, which is
   correct.
 - Done when: a native test counts the owners of every form above, in both configurations.
+
+### compiler.frontend.032 — `Swag.Align` on an opaque struct also aligns each of its fields
+
+- Evidence: with `#[Swag.Opaque, Swag.Align(16)]` on a struct whose fields are `[4096] u8`, `u64`,
+  `[8192] u8` and `u8`, the last field is at 12304 instead of 12296. Without `Swag.Opaque` the offset is
+  right. The workspace tests `api_static_provider`, `consumer_exe` and `verify_expectations` fail on
+  `opaque_sparse_default.swg:28`.
+- Cause: `inheritedAttributePrefixCount` in `Symbol.Struct.cpp` recognizes the attributes a field inherits
+  by the common start of both lists. `SemaHelpers::keepStructAttributesOutOfBody` removes `Opaque`,
+  `NoCopy`, `Signal` and `DynCast` from the list of the fields, so the lists differ from their first entry
+  and `Align` counts as an attribute of the field.
+- Next: stop relying on the position to tell an inherited attribute, and check `Swag.Pack`, which reads
+  the same lists.
+- Done when: the three workspace tests pass and a unit test covers each removed attribute with `Align`.

@@ -277,3 +277,12 @@ is the current scorecard.
 - Next: record the origins of each field from `collectAggregateBorrows` on the returned literal, and use
   them where a destructuring or a field access reads the result.
 - Done when: the second `splitPath` in the move of a node is gone and a sanity test covers the shape.
+
+### compiler.safety.047 — Decide whether rendering ends a view of the skinned primitives
+
+- Evidence: `sanity_err_borrow_invalidated` rejects `renderer.deformation.swg:212` in the Prism tests, so the
+  suite does not compile. The test takes `ref renderer.deformation.primitives[0]`, calls
+  `renderer.render`, then reads the view. The renderer owns the array and `render` receives it mutable.
+- Next: find whether `render` can grow or release `primitives`. If it can, take the view again in the test;
+  if not, find which summary makes the check believe it.
+- Done when: the Prism tests compile, with a sanity test when the check was wrong.

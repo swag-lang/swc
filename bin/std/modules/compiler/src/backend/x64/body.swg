@@ -111,6 +111,9 @@ enum InstForm: u8
     MulAdd        // `a * c + b`, rounded once; with flag `MemB`, `c` is an address
     MulSub        // `a * c - b`
     NegMulAdd     // `b - a * c`
+    Mask          // `Eq` and `Ne`: compares `a & b` with zero
+    Carry         // `Eq` and `Ne`: compares with zero the last bit that the shift before threw away
+    SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
 }
 
 // Holds one instruction being compiled.
@@ -285,6 +288,7 @@ impl Body
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()
+        .shareFlags()
         .findDirty()
     }
 
@@ -1216,6 +1220,11 @@ private impl Body
 
         if not .foldImmediate(inst)
         {
+            if inst.op == .Shl or inst.op == .ShrS or inst.op == .ShrU
+            {
+                .dropCountMask(inst)
+            }
+
             if inst.op == .Add and inst.type == .I64
             {
                 .foldSum(inst)
@@ -1282,6 +1291,27 @@ private impl Body
         {
             inst.flags = .Zero
         }
+    }
+
+    // Takes the count of a shift before it was cut to the bits that the machine reads.
+    mtd dropCountMask(inst: *Inst)
+    {
+        let def   = .onlyDef(inst.b)
+        let count = inst.type == .I64 ? 63_u64 : 31
+        if not def or
+           def.op != .And or
+           not (def.flags & .ImmB) or
+           (def.imm & count) != count or
+           (inst.type != .I32 and inst.type != .I64) or
+           not .isStable(def.a, .values[inst.b].lastDef)
+        {
+            return
+        }
+
+        let source = def.a
+        .values[source].uses += 1
+        .release(inst.b)
+        inst.b = source
     }
 
     // Computes an operation on two constants.
@@ -1503,6 +1533,20 @@ private impl Body
 
             address.base  = def.a
             address.index = def.b
+            return true
+
+        case .Mul:
+
+            // Three, five and nine times a value.
+            let isScale = (def.flags & .ImmB) and (def.imm == 3 or def.imm == 5 or def.imm == 9)
+            if not isScale or uses > 1 or address.index != NoValue or not .isStable(def.a, since)
+            {
+                return false
+            }
+
+            address.base  = def.a
+            address.index = def.a
+            address.scale = def.imm == 3 ? 1 : def.imm == 5 ? 2 : 3
             return true
 
         case .Shl:
@@ -1775,6 +1819,16 @@ private impl Body
             return
         }
 
+        if inst.type == .I64 and bits and not fits32(cast #bit(s64, bits)) and not Math.isPowerOf2(bits)
+        {
+            // The division multiplies by another number, whatever the size of this one.
+            .release(inst.b)
+            inst.b     = NoValue
+            inst.imm   = bits
+            inst.flags |= .ImmB | .NonZero
+            return
+        }
+
         if not .foldImmediate(inst)
         {
             if .isCheckedDivisor(inst.b, block)
@@ -1981,6 +2035,337 @@ private impl Body
         }
     }
 
+    // Makes the conditions that test the same truth value use the flags of one comparison.
+    mtd shareFlags()
+    {
+        for block in .blocks
+        {
+            for i in block.first until block.end
+            {
+                let inst = ref .insts[i]
+                if inst.op == .Branch or inst.op == .Select
+                {
+                    if (inst.flags & .Fused) and inst.form == .None
+                    {
+                        .foldFirstLoad(inst.c, i, block.first)
+                        .foldMask(inst.c, i, block.first)
+                    }
+                }
+                else if (traits(inst.op) & .Compare) and not (inst.flags & .Fused)
+                {
+                    .shareCompare(i, block.end)
+                    if not (inst.flags & .Fused)
+                    {
+                        .foldMask(i, i, block.first)
+                    }
+                }
+            }
+        }
+    }
+
+    // Finds what tests the result of the comparison at `at`, before `end`.
+    //
+    // When nothing else reads the result, the comparison moves to the first test. It is written
+    // again for a test that comes once other instructions changed the flags, unless it reads memory.
+    mtd shareCompare(at, end: u32)
+    {
+        const MaxDistance = 32_u32
+
+        let compare = ref .insts[at]
+        let value   = compare.dst
+        let info    = ref .values[value]
+        if info.defs != 1
+        {
+            return
+        }
+
+        // See whether the result has to be a value, first.
+        let limit    = Math.min(end, at + MaxDistance)
+        let isMemory = (compare.flags & (.MemA | .MemB)) != .Zero
+        var tests    = 0_u32
+        for isCommit in [false, true]
+        {
+            let isValue  = isCommit and tests != info.uses
+            var hasFlags = isValue and (compare.op != .EqF and compare.op != .NeF)
+            var isStable = not isValue
+            var isMoved  = false
+            for i in at + 1 until limit
+            {
+                let inst   = ref .insts[i]
+                let isTest = inst.op == .Branch or inst.op == .Select
+                if isTest and not (inst.flags & .Fused) and inst.c == value
+                {
+                    if not hasFlags and (not isStable or (isMemory and isMoved))
+                    {
+                        break
+                    }
+
+                    if not isCommit
+                    {
+                        tests += 1
+                    }
+                    else if hasFlags
+                    {
+                        inst.form = .SameFlags
+                        inst.c    = NoValue
+                        info.uses -= 1
+                    }
+                    else
+                    {
+                        inst.flags |= .Fused
+                        inst.c     = at
+                    }
+
+                    hasFlags = true
+                    isMoved  = true
+                }
+                else if not .keepsFlags(inst)
+                {
+                    hasFlags = false
+                }
+
+                isStable = isStable and not .changesOperand(inst, compare)
+                if not hasFlags and not isStable
+                {
+                    break
+                }
+            }
+
+            if isCommit and not isValue
+            {
+                .countCopies(at, limit)
+            }
+
+            if not tests
+            {
+                return
+            }
+        }
+    }
+
+    // Counts what the comparison at `at` reads once for each of the tests that hold it.
+    mtd countCopies(at, end: u32)
+    {
+        let compare = ref .insts[at]
+        var uses: UseList
+        .collectUses(compare, ref uses)
+        var copies = 0_u32
+        for i in at + 1 until end
+        {
+            let inst   = ref .insts[i]
+            let isTest = inst.op == .Branch or inst.op == .Select
+            if isTest and (inst.flags & .Fused) and inst.c == at
+            {
+                copies += 1
+            }
+        }
+
+        for i in uses.count
+        {
+            .values[uses.items[i]].uses += copies - 1
+        }
+
+        .values[compare.dst].uses = 0
+        compare.flags |= .Fused
+    }
+
+    // Returns whether the code of `inst` leaves the flags of the machine alone.
+    internal mtd const keepsFlags(inst: *const Inst)->bool
+    {
+        switch inst.op
+        {
+        case .Select, .Branch:
+            return inst.form == .SameFlags
+
+        case .Copy, .ExtendU, .ExtendS, .Truncate:
+            return true
+
+        case .Load, .Store:
+            return fits32(.addresses[inst.c].disp)
+
+        case .Nop:
+            return not (inst.flags & .Vector)
+
+        default:
+            return (inst.flags & .Fused) == .Fused
+        }
+    }
+
+    // Returns whether `inst` changes what `compare` reads.
+    mtd const changesOperand(inst, compare: *const Inst)->bool
+    {
+        if (traits(inst.op) & .Writes) and (compare.flags & (.MemA | .MemB))
+        {
+            return true
+        }
+
+        if inst.dst == NoValue
+        {
+            return false
+        }
+
+        var uses: UseList
+        .collectUses(compare, ref uses)
+        for i in uses.count
+        {
+            if uses.items[i] == inst.dst
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Makes a comparison of `x & y` with zero test the bits itself.
+    //
+    // The instruction at `user` holds the comparison `index`, in the block that starts at `first`.
+    mtd foldMask(index, user, first: u32)
+    {
+        const MaxDistance = 32_u32
+
+        let compare = ref .insts[index]
+        if (compare.op != .Eq and compare.op != .Ne) or
+           (compare.flags & (.ImmB | .MemA | .MemB)) != .ImmB or
+           compare.form != .None
+        {
+            return
+        }
+
+        let mask = .onlyDef(compare.a)
+        if compare.imm
+        {
+            // `x & 4 == 4` is `x & 4 != 0`.
+            if not mask or
+               mask.op != .And or
+               not (mask.flags & .ImmB) or
+               mask.imm != compare.imm or
+               not Math.isPowerOf2(zeroExtend(compare.type, compare.imm))
+            {
+                return
+            }
+
+            compare.op  = compare.op == .Eq ? .Ne : .Eq
+            compare.imm = 0
+        }
+
+        if .values[compare.a].uses != 1
+        {
+            return
+        }
+
+        let at   = .values[compare.a].lastDef - 1
+        if not mask or
+           mask.op != .And or
+           mask.type != compare.type or
+           mask.flags & .MemB or
+           at < first or
+           at > user or
+           user - at > MaxDistance
+        {
+            return
+        }
+
+        for i in at + 1 until user
+        {
+            if .changesOperand(ref .insts[i], mask)
+            {
+                return
+            }
+        }
+
+        .values[compare.a].uses = 0
+        .values[compare.a].defs = 0
+        compare.a     = mask.a
+        compare.b     = mask.b
+        compare.imm   = mask.imm
+        compare.form  = .Mask
+        compare.flags = (compare.flags & ~InstFlags.ImmB) | (mask.flags & .ImmB)
+        deref mask    = Inst{op: .Nop, dst: NoValue}
+        if user != index and .followsShift(compare, user, first)
+        {
+            .release(compare.a)
+            compare.a     = NoValue
+            compare.form  = .Carry
+            compare.flags &= ~InstFlags.ImmB
+        }
+    }
+
+    // Returns whether the bit that `compare` tests is the last one that a shift, whose flags nothing
+    // changes before `user`, throws away.
+    mtd const followsShift(compare: *const Inst, user, first: u32)->bool
+    {
+        if not (compare.flags & .ImmB)
+        {
+            return false
+        }
+
+        var at = user
+        while at > first
+        {
+            at -= 1
+            let inst = ref .insts[at]
+            if .keepsFlags(inst) and inst.dst != compare.a
+            {
+                continue
+            }
+
+            let isShift = inst.op == .ShrU or inst.op == .ShrS
+            return isShift and
+                   (inst.flags & .ImmB) and
+                   inst.a == compare.a and
+                   inst.dst != compare.a and
+                   inst.type == compare.type and
+                   zeroExtend(inst.type, compare.imm) == 1_u64 << cast(u32, inst.imm - 1)
+        }
+
+        return false
+    }
+
+    // Reads the first operand of a comparison of integers from memory.
+    //
+    // The instruction at `user` holds the comparison `index`, in the block that starts at `first`.
+    mtd foldFirstLoad(index, user, first: u32)
+    {
+        const MaxDistance = 32_u32
+
+        let compare = ref .insts[index]
+        if compare.flags & (.ImmB | .MemA | .MemB) or
+           (traits(compare.op) & .Float) or
+           compare.a == compare.b or
+           .values[compare.a].uses != 1
+        {
+            return
+        }
+
+        let load = .onlyDef(compare.a)
+        let at   = .values[compare.a].lastDef - 1
+        if not load or
+           load.op != .Load or
+           load.type != compare.type or
+           at < first or
+           at > user or
+           user - at > MaxDistance
+        {
+            return
+        }
+
+        for i in at + 1 until user
+        {
+            if (traits(.insts[i].op) & .Writes) or .changesOperand(ref .insts[i], load)
+            {
+                return
+            }
+        }
+
+        .values[compare.a].uses = 0
+        .values[compare.a].defs = 0
+        compare.a     = NoValue
+        compare.c     = load.c
+        compare.flags |= .MemA
+        deref load    = Inst{op: .Nop, dst: NoValue}
+    }
+
     mtd removeUnused()
     {
         var i = .insts.count
@@ -2021,6 +2406,13 @@ private impl Body
             {
                 .pending.add(cast(u32, i))
             }
+            else if inst.op == .And or inst.op == .Or or inst.op == .Xor
+            {
+                if inst.type != .I32 and inst.type != .I64
+                {
+                    .pending.add(cast(u32, i))
+                }
+            }
             else if .leavesDirt(inst)
             {
                 .values[inst.dst].dirty = true
@@ -2034,12 +2426,27 @@ private impl Body
             for at in .pending
             {
                 let inst = ref .insts[at]
-                if .values[inst.a].dirty and not .values[inst.dst].dirty
+                if not .values[inst.dst].dirty and .keepsDirt(inst)
                 {
                     .values[inst.dst].dirty = true
                     changed = true
                 }
             }
+        }
+    }
+
+    // Returns whether a copy or an operation bit by bit gives what its operands have above the type.
+    mtd const keepsDirt(inst: *const Inst)->bool
+    {
+        let isFirst  = .values[inst.a].dirty
+        let isSecond = inst.flags & .ImmB ? cast #bit(s64, inst.imm) < 0
+                       : inst.flags & .MemB ? true
+                       : inst.b != NoValue and .values[inst.b].dirty
+        switch inst.op
+        {
+        case .Copy: return isFirst
+        case .And:  return isFirst and isSecond
+        default:    return isFirst or isSecond
         }
     }
 

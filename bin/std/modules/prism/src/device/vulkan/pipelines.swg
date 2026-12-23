@@ -204,9 +204,9 @@ impl VulkanDevice
     // Returns the cook source of a stage whose text [[VulkanDevice.stageText]] returned.
     mtd stageSource(glsl: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source
     {
-        // The driver optimizes the SPIR-V itself. Inlining before it copies every function to each of
-        // its callers: a traced shader then takes tens of seconds more in the driver.
-        return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, compileOptions: {optimization: .None}, features: .shaderFeatures}
+        // The driver has less to read. The optimizer shares the large functions, since a driver that
+        // gets a copy for each call takes much longer to compile a traced shader.
+        return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, compileOptions: {optimization: .Performance}, features: .shaderFeatures}
     }
 
     // Returns the SPIR-V of `source`, loading it from a tier or compiling it on the calling

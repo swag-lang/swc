@@ -354,8 +354,8 @@ impl Optimizer
     private mtd describeReturns(summary: *FunctionSummary)
     {
         var count = 0_u32
-        summary.returns    = .Never
-        summary.terminates = false
+        summary.returnsOnce = false
+        summary.terminates  = false
         for index in cast(u32, .written.count)
         {
             let block = ref .written[index]
@@ -363,16 +363,8 @@ impl Optimizer
             {
             case .Return, .ReturnValue:
                 count += 1
-                let isLast = count == 1 and block.head == .lastHead()
                 summary.returnLabel = .written[block.head].label
-                if .isBreakable(index)
-                {
-                    summary.returns = .Nested
-                }
-                else if summary.returns != .Nested
-                {
-                    summary.returns = isLast ? .Single : .Several
-                }
+                summary.returnsOnce = count == 1 and block.head == .lastHead() and not .isBreakable(index)
 
             case .Kill, .TerminateInvocation, .EmitMeshTasksEXT:
                 summary.terminates = true

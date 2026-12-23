@@ -1,0 +1,126 @@
+//! Format: Avid DNxHD and DNxHR (VC-3, SMPTE ST 2019-1) decoder component.
+//! Supported: 4:2:0, 4:2:2 and 4:4:4 planes and RGB at the depth they are decoded with, and eight-bit planar export.
+//! Not supported: Planar export of the full depth, which [[Video.PlanarFrame]] cannot carry.
+//! Role: This file owns picture storage, the inverse transform, and the conversion to what a reader returns.
+//
+#global namespace Dnxhd
+#global internal
+
+using Core, Core.Math, Pixel
+
+// One decoded frame, in whole macroblocks. Fields write every second row of it.
+#[Swag.NoCopy]
+struct Frame
+{
+    planes:   [3] Array!{u16}     // Luma, blue-difference and red-difference chroma, or red, green and blue.
+    strides:  [3] u64             // In samples.
+    width:    u32
+    height:   u32
+    shiftX:   u32
+    shiftY:   u32
+    depth:    u32
+    isRgb:    bool
+    isStudio: bool     // Samples use the levels of studio pictures.
+    matrix:   YuvMatrix
+}
+
+impl Frame
+{
+    // Sizes the planes for one frame, keeping what is already the right size.
+    mtd prepare(header: *const FrameHeader, matrix: YuvMatrix, usesLuma: bool)
+    {
+        .width  = header.width
+        .height = header.height
+        .shiftX = header.shiftX
+        .shiftY = header.shiftY
+        .depth  = header.depth
+        .isRgb  = header.isRgb
+
+        // The conversion of formula 9.2 keeps the levels of the luma it starts from.
+        .isStudio = not header.isRgb or usesLuma
+        .matrix   = matrix
+
+        let rows  = cast(u64, header.mbRows) * (header.profile.isField ? 32 : 16)
+        let width = cast(u64, header.mbWidth) * 16
+        for index in 3_u64
+        {
+            let columns = index ? width >> .shiftX : width
+            let stride  = spreadStride(columns * #sizeof(u16)) / #sizeof(u16)
+            let size    = stride * (index ? rows >> .shiftY : rows)
+            .strides[index] = stride
+            if .planes[index].count != size
+            {
+                .planes[index].resize(size)
+            }
+        }
+    }
+
+    // Hands the visible picture over as eight-bit planes, reduced with the rounding every deeper
+    // format of this module uses.
+    mtd const writePlanar(target: *PlanarFrame)
+    {
+        target.resize(cast(s32, .width), cast(s32, .height), cast(s32, .shiftX), fullHeightChroma: .shiftX and not .shiftY)
+        target.studioRange = .isStudio
+        target.matrix      = .matrix
+
+        // Planes of RGB hold green, blue and red.
+        let green = .isRgb ? 1_u64 : 0_u64
+        .writePlane(green, target.luma.storage(), target.strideLuma, .height)
+        .writePlane(green + 1, target.chromaB.storage(), target.strideChroma, (.height + .shiftY) >> .shiftY)
+        .writePlane(.isRgb ? 0 : 2, target.chromaR.storage(), target.strideChroma, (.height + .shiftY) >> .shiftY)
+    }
+
+    private mtd const writePlane(index: u64, target: [*] u8, width: u64, height: u32)
+    {
+        let source = .planes[index].storage()
+        let stride = .strides[index]
+        let shift  = .depth - 8
+        parallel for |source, target, stride, width, shift| row in cast(u64, height)
+        {
+            if shift
+            {
+                ProRes.reduceRow(target + row * width, source + row * stride, width, shift)
+            }
+            else
+            {
+                for column in width
+                {
+                    target[row * width + column] = cast(u8, source[row * stride + column])
+                }
+            }
+        }
+    }
+}
+
+// Writes the samples of `block`, whose rows and columns are exchanged. `stride` counts samples.
+//
+// The standard states the transform and not its precision. The first pass keeps the fractional bits
+// that sixteen-bit lanes hold for the range of the coefficients: `shift` is the rest of the scale.
+func writeBlock(block: [*] const s16, target: [*] u16, stride: u64, isDeep: bool, depth: u32)
+{
+    var rows: [8] Simd.S16x8
+    for index in 8_u64
+    {
+        rows[index] = Simd.load(block + index * 8)
+    }
+
+    // Both passes scale by 2 to the power of 31 for coefficients of the depth of the samples. Those
+    // of a deep identifier always have the range of ten bits.
+    let rowShift    = isDeep ? 12_u32 : 11_u32
+    let columnShift = 31 - rowShift - (isDeep ? depth - 10 : 0)
+    ProRes.transformColumns!{false}(ref rows, 1_s32 << (rowShift - 1), rowShift)
+    Simd.transpose8x8(cast(*[8] Simd.U16x8, cast(*void, ref rows)))
+
+    // Samples are centred on zero. The middle level goes into the constant term, with the rounding.
+    let center   = 1_s32 << (depth - 1)
+    let rounding = 1_s32 << (columnShift - 1)
+    ProRes.transformColumns!{false}(ref rows, rounding, columnShift)
+    let offset  = Simd.splat(cast(s16, center))
+    let lowest  = Simd.splat(cast(s16, -center))
+    let highest = Simd.splat(cast(s16, center - 1))
+    for index in 8_u64
+    {
+        let samples = Math.min(Math.max(rows[index], lowest), highest) + offset
+        Simd.store(target + index * stride, cast #bit(Simd.U16x8, samples))
+    }
+}

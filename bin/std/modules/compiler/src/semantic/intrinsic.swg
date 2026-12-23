@@ -223,14 +223,22 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
 }
 
 // Lowers what follows the condition of an assertion, which only runs when it fails.
-private func lowerMessage(body: *Body, list: [..] const u32)
+private func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, isKept: bool)
 {
     let facts = saveFacts(body)
     let mark  = body.defers.count
     if list.count > 1
     {
         let message = evaluateValue(body, list[1], Native.String)
-        discard convert(body, message, Native.String, list[1])
+        let text    = convert(body, message, Native.String, list[1])
+        body.locate(node)
+        if isKept and
+           not text.isError() and
+           not noteMessage(body, text) and
+           not body.program.units[body.unit].isOwn
+        {
+            panicWith(body, text, node)
+        }
     }
 
     for i in 2 until list.count
@@ -262,7 +270,7 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
     }
 
     beginAfter(builder, failed)
-    lowerMessage(body, list)
+    lowerMessage(body, node, list, isKept)
     if not isKept
     {
         // The arguments are checked and do not run, but the code that follows may rely on the condition.
@@ -306,7 +314,7 @@ private func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operan
     }
 
     beginAfter(builder, failed)
-    lowerMessage(body, list)
+    lowerMessage(body, node, list, true)
     body.locate(node)
     if not builder.isDead
     {

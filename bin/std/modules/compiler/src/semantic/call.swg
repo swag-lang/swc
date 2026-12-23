@@ -254,9 +254,11 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
         return findMethod(body, site, withPath(body, body.locals[self - 1].value, findPath(body, 0, self)), name)
     }
 
-    if body.kindOf(expected) == .Struct
+    let record = body.typeOf(expected)
+    let owner  = record.kind == .Pointer ? record.element : expected
+    if body.kindOf(owner) == .Struct
     {
-        return memberOf(body, Operand.typeName(expected), name)
+        return memberOf(body, Operand.typeName(owner), name)
     }
 
     return body.reject(.SemaErrCannotComputeAutoScope, name, {"value", program.names.get(id)})
@@ -491,6 +493,17 @@ private func lacksName(program: *const Program, argument: *const CallArgument, p
            nodeOfUse(program, param.uses, "Named") != 0
 }
 
+// Returns whether the runtime copies an error here, which the errors of this compiler need help for.
+private func isCopyOfError(body: *Body, function: SymbolId, site: *CallSite)->bool
+{
+    let program = body.program
+    return not program.hasRuntime and
+           site.arguments.count == 1 and
+           program.units[program.symbols[function].unit].isOwn and
+           program.names.get(program.symbols[function].name) == "__copyErrRecord" and
+           program.symbols[program.find(runtimeScope(program), program.names.intern("__recordOfError"))].unit != body.unit
+}
+
 func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
 {
     let program = body.program
@@ -500,6 +513,11 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
        program.names.get(program.symbols[first].name) == "__setOwnedErrRecord"
     {
         return failWithRecord(body, site.arguments[0].node, site.node)
+    }
+
+    if isCopyOfError(body, first, site)
+    {
+        return callLibrary(body, "__recordOfError", [evaluateValue(body, site.arguments[0].node)], site.node)
     }
 
     if program.function(program.symbols[first].index).slot != 0 and not site.hasReceiver
@@ -573,22 +591,33 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
     if site.hasReceiver and fitting.count == 0
     {
         var isPlain = false
+        var plain: Array!{u32}
         for index in candidates
         {
+            let info = program.function(index)
             isPlain = isPlain or not takesReceiver(program, index, site)
+            if not takesReceiver(program, index, site) or info.receiver == Native.Invalid
+            {
+                plain.add(index)
+            }
         }
 
-        if isPlain
+        // A plain function that has no parameter for the value is called without it.
+        let receiver = site.arguments[0]
+        site.arguments.removeAtOrdered(0)
+        site.hasReceiver = false
+        for index in plain
         {
-            site.arguments.removeAtOrdered(0)
-            site.hasReceiver = false
-            for index in candidates where not takesReceiver(program, index, site)
+            if matchArguments(body, site, index, ref order)
             {
-                if matchArguments(body, site, index, ref order)
-                {
-                    fitting.add(index)
-                }
+                fitting.add(index)
             }
+        }
+
+        if not isPlain and fitting.count == 0
+        {
+            site.arguments.insertAt(0, receiver)
+            site.hasReceiver = true
         }
     }
 
@@ -633,7 +662,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     if candidates.count == 1
     {
-        return callFunction(body, candidates[0], site)
+        return callFunction(body, fitting.count == 1 ? fitting[0] : candidates[0], site)
     }
 
     if fitting.count == 1
@@ -836,7 +865,7 @@ func specializeFor(body: *Body, function: u32, site: *CallSite)->u32
 
     for ref argument in site.arguments
     {
-        request.values.add(argument.isEvaluated ? argument.value : Operand.nothing())
+        request.values.add(argument.value.isValue() ? argument.value : Operand.nothing())
         request.nodes.add(argument.node)
     }
 
@@ -877,6 +906,18 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
         case .StructInitializerList where isCase(body.tree(), insideParens(body.tree(), argument.node)):
             break
 
+        case .ConditionalExpr where choosesMembers(body, argument.node):
+            break
+
+        case .SuffixLiteral, .UnaryExpr where ownSuffixOf(body, argument.node) != 0:
+            break
+
+        case .ConditionalExpr where isLooseChoice(body, insideParens(body.tree(), argument.node)):
+
+            // What it is given to decides the type of the literals.
+            argument.value = evaluateItemQuietly(body, argument.node)
+            isRight        = isRight and not argument.value.isError()
+
         default:
             argument.value       = body.detach(evaluateGivenItem(body, argument.node))
             argument.isEvaluated = true
@@ -885,6 +926,20 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
     }
 
     return isRight
+}
+
+// Returns whether an expression chooses between names whose enum is not told.
+private func choosesMembers(body: *Body, node: NodeId)->bool
+{
+    let tree = body.tree()
+    let item = insideParens(tree, node)
+    if tree.kindOf(item) != .ConditionalExpr
+    {
+        return joinsMembers(body, item)
+    }
+
+    return choosesMembers(body, tree.child(item, Slot.ConditionalExpr.Then)) and
+           choosesMembers(body, tree.child(item, Slot.ConditionalExpr.Else))
 }
 
 // Returns whether an expression only joins the values of an enum that is not named, as `.Read | .Write`.
@@ -1108,10 +1163,31 @@ private func switchContextual(body: *Body, node: NodeId, type: TypeId)->bool
     {
     case .AutoMemberAccessExpr: return (kind == .Enum or kind == .Struct) and hasShortName(body, node, type)
     case .BinaryExpr:           return kind == .Enum
+    case .ConditionalExpr:      return fitsChoice(body, node, type)
     case .StructLiteral:        return fitsStruct(body, node, type)
     case .ArrayLiteral:         return kind == .Array or kind == .Slice
     default: return kind == .Function
     }
+}
+
+// Returns whether both arms of `?:` can be given to a type.
+private func fitsChoice(body: *Body, node: NodeId, type: TypeId)->bool
+{
+    let tree = body.tree()
+    for slot in [Slot.ConditionalExpr.Then, Slot.ConditionalExpr.Else]
+    {
+        let arm    = insideParens(tree, tree.child(node, slot))
+        let isKept = tree.kindOf(arm) == .ConditionalExpr or joinsMembers(body, arm)
+        let isTold = isKept
+                     ? switchContextual(body, arm, type)
+                     : accepts(body.program, evaluateItemQuietly(body, arm), type, {role: .Argument})
+        if not isTold
+        {
+            return false
+        }
+    }
+
+    return true
 }
 
 // Tells which of two functions fits a call better: above zero for `left`, below for `right`.
@@ -1278,6 +1354,8 @@ private func fitOf(body: *Body, argument: *const CallArgument, param: Parameter)
     let isAsked = param.isMove == isTaken
     let isSame  = argument.isEvaluated
                   ? isExact(body, value, param.type)
+                  : value.isValue()
+                  ? value.type == param.type
                   : argument.isLiteral
                   ? isExact(body, argument.element, body.typeOf(param.type).element)
                   : isExactLambda(body, argument.node, param.type)
@@ -1468,6 +1546,25 @@ func isHeldByLet(value: Operand)->bool
     return value.kind == .Place and value.local != 0 and cast(bool, value.flags & .Let)
 }
 
+// Returns whether what comes before the name of a method is the result of another one, or a field of it.
+private func isFromMethod(body: *Body, callee: NodeId)->bool
+{
+    let tree = body.tree()
+    var node = callee
+    while tree.kindOf(node) == .MemberAccessExpr
+    {
+        node = insideParens(tree, tree.child(node, Slot.MemberAccessExpr.Left))
+    }
+
+    if tree.kindOf(node) != .CallExpr
+    {
+        return false
+    }
+
+    let made = tree.kindOf(tree.child(node, Slot.CallExpr.Callee))
+    return made == .MemberAccessExpr or made == .AutoMemberAccessExpr
+}
+
 // Converts the value written before the dot to the first parameter of a function, taking its address
 // if needed.
 private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, function: u32)->Operand
@@ -1485,16 +1582,17 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
         return convert(body, value, type, node, {role: .Argument, name: program.names.intern("me"), callee: callee, index: 1})
     }
 
-    // What a method does to a temporary value would be lost, unless the value has an end of its own. One in a
-    // `let` does not change, though `swc` lets a method write it.
+    // What a method does to a temporary value would be lost, unless the value has an end of its own.
     let isLost = value.flags & .Temporary and value.kind != .Data
 
     // A function that is no method names what it writes.
     let isKept = isLost and (lifetimeOf(program, value.type) != .Zero or not program.function(function).isMethod)
-    if not (record.flags & .Const) and
-       not (value.flags & .Mutable) and
-       not isKept and
-       (not isLost and not (value.flags & .Let) or writesReceiver(program, function))
+
+    // As in `swc`, a `let` takes any method, and so does a part of the receiver around the call when a dot comes
+    // first, as in `.part.act()`, and the result of another method. One that is proven to change the value is refused.
+    let isKnown = isLost ? isFromMethod(body, node) : cast(bool, value.flags & (OperandFlags.Let | .Dotted))
+    let isHeld  = isKnown and not writesReceiver(program, function)
+    if not (record.flags & .Const) and not (value.flags & .Mutable) and not isKept and not isHeld
     {
         let source = program.typeName(isLost ? value.type : program.types.pointerTo(value.type, .Const))
         let name   = program.names.get(callee)
@@ -1626,7 +1724,8 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         else
         {
             let number    = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
-            let context   = CastContext{role: .Argument, isOpen: isOpen, name: param.name, callee: symbol.name, index: number}
+            let isNative  = info.kind == .Foreign or info.attributes.flags & .Native != .Zero
+            let context   = CastContext{role: .Argument, isOpen: isOpen, isNative: isNative, name: param.name, callee: symbol.name, index: number}
             let hadErrors = program.errors
             value = param.isMove and lendsAddress(body, value, param.type)
                     ? rejectLent(body, value, param.type, argument.node, context)
@@ -2217,9 +2316,10 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
         }
 
         let type  = program.types.paramOf(target.type, i)
-        let value = lendArray(body, settleMove(body, convert(body, evaluateGiven(body, argument.node, type), type, argument.node), argument.node))
+        let given = evaluateGiven(body, argument.node, type)
+        let value = convert(body, given, type, argument.node, {isNative: isNative})
         isWrong = isWrong or value.isError()
-        values.add(value)
+        values.add(lendArray(body, settleMove(body, value, argument.node)))
     }
 
     if isWrong

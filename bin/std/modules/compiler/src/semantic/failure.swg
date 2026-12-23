@@ -508,7 +508,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
     else if guard.handler != 0
     {
-        lowerStatement(body, guard.handler)
+        lowerHandler(body, guard.handler, state)
         if value.isValue() and not builder.isDead and not isDiscarded and not isWrong
         {
             body.report(.SemaErrCatchHandlerNeedsExit, guard.handler)
@@ -673,7 +673,7 @@ func lowerGuarded(body: *Body, node: NodeId)
 
     let mark = openScope(body)
     bindError(body, guard.name, state)
-    lowerStatement(body, guard.handler)
+    lowerHandler(body, guard.handler, state)
     closeScope(body, mark)
     if isDead
     {
@@ -682,6 +682,15 @@ func lowerGuarded(body: *Body, node: NodeId)
     }
 
     joinPaths(body, after, passed)
+}
+
+// Writes the statement that runs with an error.
+private func lowerHandler(body: *Body, handler: NodeId, state: IrValue)
+{
+    let outer = body.caught
+    body.caught = state
+    lowerStatement(body, handler)
+    body.caught = outer
 }
 
 // Goes on after a handler, with what is known on both paths.
@@ -763,17 +772,24 @@ private func bindError(body: *Body, token: TokenId, state: IrValue)
         return
     }
 
-    let builder = ref body.builder
-    let owner   = Operand.value(body.program.types.pointerTo(errorType(body.program)), state)
-    discard callLibrary(body, "settleError", [owner], 0)
-    let address = builder.addressAt(state, ErrorContent)
-    var value   = Operand.value(Native.Any, address, builder.load(.I64, state))
-    value.flags = .Let
+    let value = caughtValue(body, state)
 
     // One that names a variable was already reported.
     let name    = body.program.nameOf(body.unit, token)
     let isKnown = body.findLocal(name) != 0
     body.declareLocal(name, token, value).isUsed = isKnown
+}
+
+// Returns the error held at `state`.
+func caughtValue(body: *Body, state: IrValue)->Operand
+{
+    let builder = ref body.builder
+    let owner   = Operand.value(body.program.types.pointerTo(errorType(body.program)), state)
+    discard callLibrary(body, "settleError", [owner], 0)
+    let address = builder.addressAt(state, ErrorContent)
+    var result  = Operand.value(Native.Any, address, builder.load(.I64, state))
+    result.flags = .Let
+    return result
 }
 
 // ------------------------------------------------------------------------------------------------

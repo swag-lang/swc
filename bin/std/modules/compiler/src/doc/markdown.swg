@@ -210,7 +210,7 @@ private impl Markdown
         }
 
         let title = trim(cut(line, level + 1))
-        let digit = ['0' + cast(u8, Math.min(level + headingOffset, 6))]
+        let digit = ['0'_u8 + cast(u8, Math.min(level + headingOffset, 6))]
         let tag   = Swag.makeString(ref digit[0], 1)
         .html.append("<h")
         .html.append(tag)

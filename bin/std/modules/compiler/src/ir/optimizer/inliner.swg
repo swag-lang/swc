@@ -170,6 +170,7 @@ struct Inliner
         asked:       u64      // The same, for the functions that ask to be copied
         folded:      u64      // The same, for those that the constants of the call make shorter
         constants:   Array!{bool}     // Values of the caller that are constants
+        variables:   Array!{bool}     // Values of the caller that are addresses of stack variables
         isKnown:     Array!{bool}     // Values of a callee that the constants of a call give
         isCopied:    bool     // The calls to look at come from copies, for a part
         bringsCalls: bool     // A function chosen in a loop makes calls
@@ -187,8 +188,8 @@ private const AlwaysInlined   = 6       // Instructions that cost no more than t
 private const MinGrowthBudget = 200     // Instructions a caller can always gain
 private const MinAskedBudget  = 2000    // The same, for the functions that ask to be copied
 private const MinFoldedBudget = 400     // The same, for those that the constants of the call make shorter
-private const MaxFoldedSize   = 120     // Instructions of a function called in a loop with constants
-private const MinFolded       = 4       // Instructions that the constants of a call must remove
+private const MaxFoldedSize   = 120     // Instructions of a function called in a loop with constants or variables
+private const MinFolded       = 4       // Instructions that they must remove
 
 impl Inliner
 {
@@ -461,15 +462,30 @@ private impl Inliner
         return found
     }
 
-    // Estimates the instructions that remain of `callee` once the constants that `call` gives it are known.
+    // Estimates the instructions that remain of `callee` once the constants that `call` gives it are known,
+    // and once the stack variables whose address it gets can live in registers.
     mtd sizeWithConstants(function, callee: *IrFunction, call: *const IrInst)->u64
     {
         if not .constants.count
         {
             reset(ref .constants, function.values.count, false)
-            for ref inst in function.code where inst.op == .Const
+            reset(ref .variables, function.values.count, false)
+            for ref inst in function.code
             {
-                .constants[inst.dst] = true
+                if inst.op == .Const
+                {
+                    .constants[inst.dst] = true
+                }
+                else if inst.op == .SlotAddress
+                {
+                    .variables[inst.dst] = true
+                }
+                else if inst.op == .Copy
+                {
+                    // What a copied function received.
+                    .constants[inst.dst] = .constants[inst.a]
+                    .variables[inst.dst] = .variables[inst.a]
+                }
             }
         }
 
@@ -489,7 +505,13 @@ private impl Inliner
                 continue
             }
 
-            // What reads memory or changes something stays.
+            if (inst.op == .Load or inst.op == .Store) and .isVariable(function, callee, call, inst.a)
+            {
+                folded += 1
+                continue
+            }
+
+            // What else reads memory or changes something stays.
             let traits = traitsOf(inst.op)
             if not (traits & .Writes) or not (traits & .ReadsA) or traits & (.LoadsMemory | .Effect)
             {
@@ -510,6 +532,12 @@ private impl Inliner
         }
 
         return folded < MinFolded ? callee.code.count : callee.code.count - folded - count
+    }
+
+    // Tells whether `value` of `callee` is a parameter that `call` gives the address of a stack variable.
+    mtd isVariable(function, callee: *IrFunction, call: *const IrInst, value: u32)->bool
+    {
+        return value < callee.paramCount and .variables[function.arguments[call.b + value]]
     }
 
     // Finds the blocks between the start of a loop and its last jump back: a front end writes them in

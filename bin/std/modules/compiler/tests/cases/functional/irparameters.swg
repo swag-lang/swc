@@ -255,3 +255,56 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
         }
     }
 }
+
+// The address of a stack variable does the same: the loads and the stores of the function go away with the
+// call. One that works in the module data, or through another address, stays.
+#test
+{
+    enum Given { Slot, Data, Passed }
+
+    for given in Given
+    {
+        // Two accesses of the state, and work that is too long to be copied for itself.
+        var module: IrModule
+        module.data.resize(64)
+        var w     = IrWriter.start(ref module, "work", .Void, [.I64, .I64])
+        let first = w.op(.Load, .I64, 0)
+        let next  = w.op(.Add, .I64, 0, w.op(.And, .I64, 1, w.integer(.I64, 8)))
+        let other = w.op(.Load, .I64, given == .Passed ? next : 0, 0, given == .Passed ? 0_u64 : 8)
+        var value = w.op(.Add, .I64, first, 1)
+        while w.function().code.count < 51
+        {
+            value = w.op(w.function().code.count % 2 ? .Xor : .Mul, .I64, value, other)
+        }
+
+        w.store(.I64, 0, value)
+        w.emit({op: .Store, type: .I64, dst: NoValue, a: given == .Passed ? next : 0, b: first, imm: given == .Passed ? 0_u64 : 8})
+        w.retVoid()
+        var b     = IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64])
+        let state = given == .Data ? b.op(.GlobalAddress, .I64) : b.op(.SlotAddress, .I64, b.slot(16))
+        let index = b.value(.I64)
+        b.copy(index, b.integer(.I64, 0))
+        b.store(.I64, state, 0)
+        b.emit({op: .Store, type: .I64, dst: NoValue, a: state, b: 1, imm: 8})
+        let loop = b.addBlock()
+        let end  = b.addBlock()
+        b.jump(loop)
+        b.begin(loop)
+        for 2
+        {
+            discard b.call(.Call, .Void, 0, [state, index])
+        }
+
+        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 9)), loop, end)
+        b.begin(end)
+        b.ret(b.op(.Xor, .I64, b.op(.Load, .I64, state), b.op(.Load, .I64, state, 0, 8)))
+        if given != .Data
+        {
+            Swag.require(checkModule(ref module))
+        }
+
+        optimizeModule(ref module)
+        Swag.require((countOf(ref module, 1, .Call) == 0) == (given == .Slot), Format.toString("%", given).toString())
+    }
+}

@@ -995,7 +995,12 @@ private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
         writeText(program, place + #offsetof(Swag.TypeValue.name), name)
         program.writeData(place + #offsetof(Swag.TypeValue.crc), 4, checksumOf(name))
         program.relocate(place + #offsetof(Swag.TypeValue.pointedType), describe(program, types[j]))
-        program.relocate(place + #offsetof(Swag.TypeValue.value), targetOf(program, index), true)
+        if not program.function(index).hasConstraints
+        {
+            // One with a `where` has no address, since the arguments of the struct can refuse it.
+            program.relocate(place + #offsetof(Swag.TypeValue.value), targetOf(program, index), true)
+        }
+
         writeUses(program, place + #offsetof(Swag.TypeValue.attributes), program.function(index).attributes.uses)
     }
 }

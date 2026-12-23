@@ -633,7 +633,7 @@ impl ImageView
     // Returns a bitmap of the displayed vector drawing with its longer side at most `maxSide`.
     //
     // The caller owns the pixels. Returns an empty image when no drawing is displayed.
-    mtd const rasterizeDrawing(maxSide: s32)->Image
+    mtd rasterizeDrawing(maxSide: s32)->Image
     {
         if not .hasDrawing() or maxSide <= 0
         {
@@ -641,7 +641,7 @@ impl ImageView
         }
 
         // A visible-region job may be updating the drawing's geometry caches.
-        cast #unconst (*ImageView, me).tileRender.task.wait()
+        .tileRender.task.wait()
         let scale  = Math.min(1, cast(f32, maxSide) / Math.max(.drawing.width, .drawing.height))
         let width  = Math.max(1, cast(s32, Math.round(.drawing.width * scale)))
         let height = Math.max(1, cast(s32, Math.round(.drawing.height * scale)))

@@ -37,7 +37,7 @@ func lowerVariables(body: *Body, node: NodeId)
     {
         rejectThreadLocal(body, node)
     }
-    else if storage != 0
+    else if storage & ~NodeModifier.StoreGlobal != 0
     {
         discard body.unsupported(node, "this storage")
     }
@@ -48,6 +48,12 @@ func lowerVariables(body: *Body, node: NodeId)
     let typeNode = tree.slot(node, 1)
     let init     = tree.slot(node, 2)
     let flags    = tree.node(node).flags
+    if storage == NodeModifier.StoreGlobal and flags & NodeFlag.VarConst == 0
+    {
+        declareShared(body, tokens, typeNode, init, flags)
+        return
+    }
+
     body.openNode = init != 0 ? typeNode : 0
     let type = typeNode == 0 ? Native.Invalid : resolveType(body, typeNode)
     completeType(body.program, type)
@@ -155,6 +161,70 @@ private func declareConstant(body: *Body, token: TokenId, value: Operand)
 
     let local = body.declareLocal(body.program.nameOf(body.unit, token), token, held)
     local.isUsed = true
+}
+
+// Declares the names of a `global` in a function, which keep their value from one call to the next.
+//
+// Each copy of the code that a generic or a macro makes has its own.
+private func declareShared(body: *Body, tokens: [..] const u32, typeNode, init: NodeId, flags: u8)
+{
+    let program = body.program
+    body.openNode = init != 0 ? typeNode : 0
+    var type  = typeNode != 0 ? resolveType(body, typeNode) : Native.Invalid
+    var value = Operand.nothing()
+    completeType(program, type)
+    if init != 0 and (typeNode == 0 or type != Native.Invalid)
+    {
+        let name = tokens.count != 0 ? program.nameOf(body.unit, tokens[0]) : 0_u32
+        value = settle(body, evaluateConstant(body, init, type, name), init)
+        type  = type == Native.Invalid and not value.isError() ? value.type : type
+    }
+
+    if type != Native.Invalid and lifetimeOf(program, type) & .Drop
+    {
+        discard body.unsupported(init != 0 ? init : typeNode, "a `global` in a function whose value must be dropped")
+        value = Operand.error()
+    }
+
+    if type == Native.Invalid or value.isError()
+    {
+        declareErrors(body, tokens)
+        return
+    }
+
+    let record = deref program.types.get(type)
+    for token in tokens
+    {
+        let offset = program.addData(record.size, record.align)
+        if init != 0
+        {
+            body.storeData(offset, value)
+        }
+        else
+        {
+            writeDefault(body, type, offset, token)
+        }
+
+        // The functions declared after it can use it too.
+        let name   = program.nameOf(body.unit, token)
+        let place  = Operand.place(type, 0, offset, flags & NodeFlag.VarLet != 0 ? .Let : .Mutable)
+        let shared = program.declare({
+            kind: .Global,
+            state: .Done,
+            name: name,
+            parent: blockSymbol(body),
+            unit: body.unit,
+            token: token,
+            type: type,
+            value: place})
+
+        var held = place
+        held.first = body.builder.compute(.GlobalAddress, .I64, imm: offset)
+        held.bits  = 0
+        let local = body.declareLocal(name, token, held)
+        local.isUsed = true
+        local.shared = shared
+    }
 }
 
 private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8)
@@ -821,6 +891,39 @@ private func rejectCapture(body: *Body, index: u32, node: NodeId)->Operand
     return Operand.error()
 }
 
+// Returns the struct received by value that an expression reaches something from, or zero.
+//
+// Its fields and what they show belong to the caller, unless the code names the place itself with `deref`.
+private func lentStruct(body: *Body, node: NodeId)->u32
+{
+    let tree = body.tree()
+    var root = node
+    while tree.kindOf(root) == .MemberAccessExpr or
+          tree.kindOf(root) == .IndexExpr or
+          tree.kindOf(root) == .IndexListExpr
+    {
+        // The address of the elements names the place too.
+        if tree.kindOf(root) == .MemberAccessExpr and body.program.names.get(body.nameOf(tree.slot(root, 1))) == "buffer"
+        {
+            return 0
+        }
+
+        root = tree.slot(root, 0)
+    }
+
+    // A leading dot stands for what `with` opened, which can be inside of the parameter.
+    let path  = tree.kindOf(root) == .AutoMemberAccessExpr ? pathOf(body, root) : 0_u32
+    let named = root != node and tree.kindOf(root) == .Identifier
+    let local = path != 0 ? rootOf(body, path) : named ? body.findLocal(body.nameOf(root)) : 0_u32
+    if local == 0 or not (body.locals[local - 1].value.flags & .Parameter)
+    {
+        return 0
+    }
+
+    let kind = body.kindOf(body.locals[local - 1].value.type)
+    return kind == .Struct or kind == .Record ? local : 0_u32
+}
+
 // Checks that a value can be written, and tells why it cannot.
 func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
 {
@@ -840,6 +943,12 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     if fixed != 0 and body.locals[fixed - 1].isFixed
     {
         return rejectCapture(body, fixed, node)
+    }
+
+    let lent = lentStruct(body, node)
+    if lent != 0
+    {
+        return body.reject(.SemaErrAssignToConst, node, {"value", program.names.get(body.locals[lent - 1].name)})
     }
 
     if target.flags & .Mutable

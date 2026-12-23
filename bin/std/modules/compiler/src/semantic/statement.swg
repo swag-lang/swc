@@ -238,6 +238,13 @@ func lowerList(body: *Body, children: [..] const u32)
         body.isFollowed = i + 1 < children.count
         body.isPast     = false
         lowerStatement(body, child)
+        if isTaken and body.trailing != 0
+        {
+            // An intrinsic takes no block.
+            body.report(.SemaErrBlockAfterCallNotCode, body.trailing)
+            markNames(body, body.trailing)
+        }
+
         body.trailing = 0
         body.before   = child
         let isPast = body.isPast or body.builder.isDead and not wasDead
@@ -595,7 +602,15 @@ func declareBinding(body: *Body, decl: NodeId, isGuarded: bool, no: u32)->Operan
         let test    = testNonZero(body, local)
         builder.branch(body.scalar(test), present, no)
         builder.begin(present)
-        body.locals.backPtr().value.type = body.program.types.withoutFlags(local.type, .Maybe)
+        if local.flags & .Let
+        {
+            body.locals.backPtr().value.type = body.program.types.withoutFlags(local.type, .Maybe)
+        }
+        else
+        {
+            // A variable can be null again.
+            body.checked.add(addPath(body, 0, cast(u32, body.locals.count)))
+        }
     }
     else if local.isValue() and not isGuarded
     {
@@ -627,7 +642,12 @@ private func lowerIfVariable(body: *Body, node: NodeId)
 
     let first = body.locals.count
     let local = declareBinding(body, decl, constraint != 0, no)
-    let facts = saveFacts(body)
+    var facts = saveFacts(body)
+    if body.locals.count > first
+    {
+        facts.remove(addPath(body, 0, cast(u32, body.locals.count)))
+    }
+
     if constraint != 0
     {
         discard lowerCondition(body, constraint, yes, no)

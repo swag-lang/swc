@@ -58,9 +58,12 @@ func isReachable(program: *const Program, unit: u32, id: SymbolId)->bool
         return isNeeded(program, from, id)
     }
 
-    // The namespaces inside a module have no access of their own.
+    // What implements an interface is reached through the type that has it.
     let owner = program.units[symbol.unit].module
-    return owner == from or owner == NoModule or symbol.isPublic or symbol.kind == .Namespace
+    return owner == from or
+           owner == NoModule or
+           symbol.isPublic or
+           program.symbols[symbol.parent].kind == .Implementation
 }
 
 private func isNeeded(program: *const Program, from: u32, space: SymbolId)->bool

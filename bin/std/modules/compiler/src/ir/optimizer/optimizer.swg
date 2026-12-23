@@ -61,6 +61,7 @@ internal struct Optimizer
     copies:     CopyCoalescer
     sinker:     AddressSinker
     ranges:     RangeSplitter
+    threader:   JumpThreader
 
     arguments: Array!{IrValue}
 }
@@ -128,6 +129,11 @@ internal impl Optimizer
             {
                 discard .cfg.run(function)
             }
+        }
+
+        if level == .Full and .threadJumps(module, function)
+        {
+            changed = true
         }
 
         if level == .Full and .rotateLoops(function)
@@ -239,6 +245,28 @@ internal impl Optimizer
 
             discard .cfg.run(function)
             changed = true
+        }
+
+        return changed
+    }
+
+    // A path that skips a test leaves the others with what the test tells.
+    mtd threadJumps(module: *IrModule, function: *IrFunction)->bool
+    {
+        const MaxRounds = 3
+        var changed = false
+        for MaxRounds
+        {
+            .graph.build(function)
+            if not .threader.run(function, ref .graph)
+            {
+                break
+            }
+
+            changed = true
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
         }
 
         return changed

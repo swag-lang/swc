@@ -294,7 +294,7 @@ func grantCorpus(root: string) fail
     // one means the launcher named the wrong place rather than a place still to make.
     if not Directory.exists(normalized)
     {
-        fail FileNotFoundError{"the corpus root does not exist", fileName: normalized.toString()}
+        fail FileNotFoundError{"the corpus root does not exist", fileName: Errors.mkString(normalized.toString())}
     }
 
     g_CorpusRoot = normalized
@@ -460,13 +460,13 @@ internal func guardWrite(path: string, followFinalEntry = true) fail
     {
         if try containsReparsePoint(checked)
         {
-            fail SandboxError{"refusing to write through a reparse point", path: absolutePath(path).toString()}
+            fail SandboxError{"refusing to write through a reparse point", path: Errors.mkString(absolutePath(path).toString())}
         }
 
         return
     }
 
-    fail SandboxError{"refusing to write outside the sandbox", path: absolutePath(path).toString()}
+    fail SandboxError{"refusing to write outside the sandbox", path: Errors.mkString(absolutePath(path).toString())}
 }
 
 // Reports whether an existing component of `path` is a reparse point.

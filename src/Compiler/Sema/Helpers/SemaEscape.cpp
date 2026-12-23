@@ -6500,6 +6500,38 @@ namespace SemaEscape
         return reportBorrowEscape(sema, returnRef, info, "a return value");
     }
 
+    Result checkRaisedError(Sema& sema, AstNodeRef failRef, AstNodeRef exprRef)
+    {
+        const TypeRef errorTypeRef = expressionTypeRef(sema, exprRef);
+        if (errorTypeRef.isInvalid() || !typeCanCarryBorrowImpl(sema, errorTypeRef))
+            return Result::Continue;
+
+        // Raising a boxed error copies the value it holds, and a caught one keeps its storage.
+        if (sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), errorTypeRef).isAny())
+            return Result::Continue;
+
+        // An inline function is judged on its own, where its locals are not the caller's.
+        const SemaInlinePayload* inlinePayload = SemaHelpers::effectiveInlinePayload(sema);
+        if (inlinePayload && inlinePayload->sourceFunction && !inlinePayload->sourceFunction->attributes().hasMacroOrMixin())
+            return Result::Continue;
+
+        SmallVector<AstNodeRef> outcomes;
+        collectValueOutcomes(sema, exprRef, outcomes);
+        for (const AstNodeRef outcomeRef : outcomes)
+        {
+            uint32_t             budget = K_EXPR_BUDGET;
+            const SemaEscapeInfo info   = expressionEscapeInfoWithTarget(sema, outcomeRef, errorTypeRef, budget);
+            if (!info.hasBorrow())
+                recordDeferredCallBorrow(sema, outcomeRef, failRef, "an error", DeferredCallUse::Store, false);
+            else if (info.isDeferredCallBorrow())
+                emitDeferredCallEscape(sema, info, failRef, "an error", std::nullopt);
+            else if (info.isTemporaryBorrow() || info.isLocalBorrow())
+                return reportBorrowEscape(sema, failRef, info, "an error");
+        }
+
+        return Result::Continue;
+    }
+
     void markPassedParameterFieldsWritten(Sema& sema, AstNodeRef callRef)
     {
         const AstNodeRef resolvedRef = sema.resolvedNodeRef(callRef);

@@ -315,18 +315,12 @@ impl IWnd for IconButton
     // Space or Enter activates the focused button.
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
-        evt.accepted = false
-        if evt.kind != .Pressed or
-           evt.modifiers != .None or
-           (evt.key == .Space and not .hasVisibleFocus()) or
-           (evt.key != .Space and evt.key != .Return)
+        evt.accepted = .isActivationKey(evt)
+        if evt.accepted
         {
-            return
+            .sigPressed.call(cast(*Button, me))
+            .activateFromUser()
         }
-
-        .sigPressed.call(cast(*Button, me))
-        .activateFromUser()
-        evt.accepted = true
     }
 }
 
@@ -357,23 +351,6 @@ private impl IconButton
     mtd const showsLabel()->bool => not .name.isEmpty() and not .flags.has(.IconOnly)
 
     mtd labelWidth()->f32 => Painter.measureString(.name.text.toString(), nnFont(.font().regular)).width
-
-    // Returns the icon at the size the button draws it.
-    mtd const displayedIcon()->Icon
-    {
-        var result: #returntype = .icon
-        if .iconWidth
-        {
-            result.sizeX = .iconWidth
-        }
-
-        if .iconHeight
-        {
-            result.sizeY = .iconHeight
-        }
-
-        return result
-    }
 
     // Returns the theme image of the form.
     mtd shapeRect()->*const ThemeImageRect
@@ -640,7 +617,7 @@ private impl IconButton
     mtd paintLabel(painter: *Painter, content: *Math.Rectangle, icon: *Icon, color: Color)
     {
         let metrics        = .themeMetrics()
-        let accessKeyShown = .surface?.accessKeysVisible orelse false
+        let accessKeyShown = .showsAccessKeys()
         let hasIcon        = icon.isValid() or .iconPainter
         let alone          = not hasIcon and (.arrowPosition == .Top or .arrowPosition == .Bottom)
 
@@ -898,7 +875,7 @@ impl IconButton
                               ref .name,
                               format,
                               me.accessKey,
-                              .surface?.accessKeysVisible orelse false)
+                              .showsAccessKeys())
             x += textWidth
         }
 

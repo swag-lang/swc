@@ -7,7 +7,7 @@
 #include "Compiler/CodeGen/Core/CodeGenCallHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenCompareHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenConstantHelpers.h"
-#include "Compiler/CodeGen/Core/CodeGenIntegerConversion.h"
+#include "Compiler/CodeGen/Core/CodeGenScalarConversion.h"
 #include "Compiler/CodeGen/Core/CodeGenTypeHelpers.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
@@ -251,9 +251,7 @@ namespace
         builder.emitOpBinaryRegImm(srcReg, ApInt(chunkSize, 64), MicroOp::Subtract, MicroOpBits::B64);
         builder.emitOpBinaryRegImm(dstReg, ApInt(chunkSize, 64), MicroOp::Subtract, MicroOpBits::B64);
         emitMemCopyChunk(builder, dstReg, srcReg, 0, chunkSize, tmpIntReg, tmpFloatReg);
-        builder.emitOpBinaryRegImm(countReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-        builder.emitCmpRegImm(countReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loopLabel);
+        CodeGenMemoryHelpers::emitCountdownJump(builder, countReg, loopLabel);
 
         if (tailSize)
             emitMemCopyUnrolledBackward(builder, dstReg, srcReg, tailSize, false, tmpIntReg, tmpFloatReg);
@@ -278,9 +276,7 @@ namespace
         builder.placeLabel(loopLabel);
         emitMemCopyUnrolled(builder, dstReg, srcReg, elementSizeInBytes, true, tmpIntReg, tmpFloatReg);
         builder.emitOpBinaryRegImm(dstReg, ApInt(elementSizeInBytes, 64), MicroOp::Add, MicroOpBits::B64);
-        builder.emitOpBinaryRegImm(countReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-        builder.emitCmpRegImm(countReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loopLabel);
+        CodeGenMemoryHelpers::emitCountdownJump(builder, countReg, loopLabel);
     }
 
     void emitMemSetChunk(MicroBuilder& builder, MicroReg dstReg, uint64_t offset, uint32_t chunkSize, MicroReg fillReg)
@@ -330,9 +326,7 @@ namespace
         builder.placeLabel(loopLabel);
         emitMemSetChunk(builder, dstReg, 0, chunkSize, fillReg);
         builder.emitOpBinaryRegImm(dstReg, ApInt(chunkSize, 64), MicroOp::Add, MicroOpBits::B64);
-        builder.emitOpBinaryRegImm(countReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-        builder.emitCmpRegImm(countReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loopLabel);
+        CodeGenMemoryHelpers::emitCountdownJump(builder, countReg, loopLabel);
 
         if (tailSize)
             emitMemSetUnrolled(builder, dstReg, tailSize, fillReg);
@@ -398,9 +392,7 @@ namespace
         builder.placeLabel(loopLabel);
         emitMemFill128Chunk(builder, dstReg, 0, fill128Reg);
         builder.emitOpBinaryRegImm(dstReg, ApInt(16, 64), MicroOp::Add, MicroOpBits::B64);
-        builder.emitOpBinaryRegImm(countReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-        builder.emitCmpRegImm(countReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loopLabel);
+        CodeGenMemoryHelpers::emitCountdownJump(builder, countReg, loopLabel);
 
         if (tailSize)
             emitMemSetUnrolled(builder, dstReg, tailSize, fill64Reg);
@@ -568,9 +560,7 @@ namespace
         emitMemCompareBlock(codeGen, leftReg, rightReg, 0, chunkSize, mismatchLabel);
         builder.emitOpBinaryRegImm(leftReg, ApInt(chunkSize, 64), MicroOp::Add, MicroOpBits::B64);
         builder.emitOpBinaryRegImm(rightReg, ApInt(chunkSize, 64), MicroOp::Add, MicroOpBits::B64);
-        builder.emitOpBinaryRegImm(countReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-        builder.emitCmpRegImm(countReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loopLabel);
+        CodeGenMemoryHelpers::emitCountdownJump(builder, countReg, loopLabel);
 
         if (tailSize)
             emitMemCompareUnrolled(codeGen, leftReg, rightReg, tailSize, false, mismatchLabel);
@@ -814,7 +804,7 @@ MicroReg CodeGenMemoryHelpers::materializeScalarPayloadForStore(CodeGen& codeGen
         }
 
         MicroReg convertedReg = srcReg;
-        CodeGenIntegerConversion::convertOperand(codeGen, convertedReg, srcType, srcOpBits, dstOpBits);
+        CodeGenScalarConversion::convertOperand(codeGen, convertedReg, srcType, srcOpBits, dstOpBits);
         return convertedReg;
     }
 
@@ -893,9 +883,7 @@ void CodeGenMemoryHelpers::emitCopyPreservingDynamicIdentity(CodeGen& codeGen, c
         emitCopyPreservingDynamicIdentity(codeGen, elementType, dstElementReg, srcElementReg);
         builder.emitOpBinaryRegImm(dstElementReg, ApInt(elementSize, 64), MicroOp::Add, MicroOpBits::B64);
         builder.emitOpBinaryRegImm(srcElementReg, ApInt(elementSize, 64), MicroOp::Add, MicroOpBits::B64);
-        builder.emitOpBinaryRegImm(countReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-        builder.emitCmpRegImm(countReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loop);
+        CodeGenMemoryHelpers::emitCountdownJump(builder, countReg, loop);
         return;
     }
 
@@ -1072,9 +1060,7 @@ void CodeGenMemoryHelpers::emitMemRepeatCopy(CodeGen& codeGen, MicroReg dstReg, 
         builder.placeLabel(loopLabel);
         emitMemCopy(codeGen, dstCursorReg, srcAddressReg, elementSizeInBytes);
         builder.emitOpBinaryRegImm(dstCursorReg, ApInt(elementSizeInBytes, 64), MicroOp::Add, MicroOpBits::B64);
-        builder.emitOpBinaryRegImm(countReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-        builder.emitCmpRegImm(countReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loopLabel);
+        CodeGenMemoryHelpers::emitCountdownJump(builder, countReg, loopLabel);
         return;
     }
 
@@ -1128,6 +1114,13 @@ void CodeGenMemoryHelpers::emitCStringCountReg(CodeGen& codeGen, MicroReg countR
     builder.placeLabel(doneLabel);
 }
 
+void CodeGenMemoryHelpers::emitCountdownJump(MicroBuilder& builder, MicroReg countReg, MicroLabelRef loopLabel)
+{
+    builder.emitOpBinaryRegImm(countReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+    builder.emitCmpRegImm(countReg, ApInt(0, 64), MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loopLabel);
+}
+
 CodeGenMemoryHelpers::ElementLoop CodeGenMemoryHelpers::beginElementLoop(CodeGen& codeGen, MicroReg addressReg, MicroReg countReg)
 {
     MicroBuilder& builder = codeGen.builder();
@@ -1148,9 +1141,7 @@ void CodeGenMemoryHelpers::endElementLoop(CodeGen& codeGen, const ElementLoop& l
 {
     MicroBuilder& builder = codeGen.builder();
     builder.emitOpBinaryRegImm(loop.cursorReg, ApInt(elementSize, 64), MicroOp::Add, MicroOpBits::B64);
-    builder.emitOpBinaryRegImm(loop.iterReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-    builder.emitCmpRegImm(loop.iterReg, ApInt(0, 64), MicroOpBits::B64);
-    builder.emitJumpToLabel(MicroCond::NotZero, MicroOpBits::B32, loop.loopLabel);
+    CodeGenMemoryHelpers::emitCountdownJump(builder, loop.iterReg, loop.loopLabel);
     builder.placeLabel(loop.doneLabel);
 }
 

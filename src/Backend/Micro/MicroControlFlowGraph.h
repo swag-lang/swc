@@ -5,21 +5,38 @@
 
 SWC_BEGIN_NAMESPACE();
 
+// The edges of every instruction, packed in instruction order: those of instruction i sit
+// between offsets[i] and offsets[i + 1].
+struct MicroEdgeLists
+{
+    std::span<const uint32_t> offsets;
+    const uint32_t*           edges = nullptr;
+
+    size_t                    size() const { return offsets.empty() ? 0 : offsets.size() - 1; }
+    bool                      empty() const { return size() == 0; }
+    std::span<const uint32_t> operator[](const size_t index) const
+    {
+        SWC_ASSERT(index < size());
+        return {edges + offsets[index], edges + offsets[index + 1]};
+    }
+};
+
 class MicroControlFlowGraph
 {
 public:
-    using EdgeList = SmallVector<uint32_t, 2>;
+    using EdgeList = std::span<const uint32_t>;
 
     uint32_t                       instructionCount() const { return static_cast<uint32_t>(instructionRefs_.size()); }
     std::span<const MicroInstrRef> instructionRefs() const { return instructionRefs_; }
-    std::span<const EdgeList>      successors() const { return successors_; }
-    const EdgeList&                successors(uint32_t instructionIndex) const { return successors_[instructionIndex]; }
-    std::span<const EdgeList>      predecessors() const { return predecessors_; }
-    const EdgeList&                predecessors(uint32_t instructionIndex) const { return predecessors_[instructionIndex]; }
+    MicroEdgeLists                 successors() const { return {std::span{successorOffsets_}.first(offsetCount_), successorEdges_.data()}; }
+    EdgeList                       successors(uint32_t instructionIndex) const { return {successorEdges_.data() + successorOffsets_[instructionIndex], successorEdges_.data() + successorOffsets_[instructionIndex + 1]}; }
+    MicroEdgeLists                 predecessors() const { return {std::span{predecessorOffsets_}.first(offsetCount_), predecessorEdges_.data()}; }
+    EdgeList                       predecessors(uint32_t instructionIndex) const { return {predecessorEdges_.data() + predecessorOffsets_[instructionIndex], predecessorEdges_.data() + predecessorOffsets_[instructionIndex + 1]}; }
     // The label index is populated only when the instruction stream contains labels.
     bool hasLabels() const { return !labelToInstructionIndex_.empty(); }
     // Targets whose address is materialized anywhere in the instruction stream.
     std::span<const uint32_t> addressTakenLabelIndices() const { return addressTakenLabelIndices_.span(); }
+    bool                      isAddressTaken(uint32_t instructionIndex) const { return std::ranges::contains(addressTakenLabelIndices_, instructionIndex); }
     bool                      hasUnsupportedControlFlowForCfgLiveness() const { return hasUnsupportedControlFlowForCfgLiveness_; }
     bool                      supportsDeadCodeLiveness() const { return supportsDeadCodeLiveness_; }
     // Every successor of every instruction is known, as a liveness question over the graph needs.
@@ -55,6 +72,8 @@ public:
 
 private:
     void addEdge(uint32_t source, uint32_t target);
+    void addFallthroughs(uint32_t begin, uint32_t end);
+    void buildPredecessors(uint32_t instructionCount);
     void build(const MicroStorage& storage, const MicroOperandStorage& operands);
 
     std::vector<MicroInstrRef>    instructionRefs_;
@@ -65,8 +84,14 @@ private:
     uint64_t                      buildId_          = 0;
     std::vector<uint32_t>         labelToInstructionIndex_;
     SmallVector<uint32_t, 2>      addressTakenLabelIndices_;
-    std::vector<EdgeList>         successors_;
-    std::vector<EdgeList>         predecessors_;
+    // The four edge tables keep the size of the largest graph they held: only the first
+    // offsetCount_ offsets and edgeCount_ edges describe this one.
+    std::vector<uint32_t>         successorOffsets_;
+    std::vector<uint32_t>         successorEdges_;
+    std::vector<uint32_t>         predecessorOffsets_;
+    std::vector<uint32_t>         predecessorEdges_;
+    uint32_t                      offsetCount_                             = 0;
+    uint32_t                      edgeCount_                               = 0;
     bool                          hasUnsupportedControlFlowForCfgLiveness_ = false;
     bool                          supportsDeadCodeLiveness_                = true;
     bool                          hasLoop_                                 = false;

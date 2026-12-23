@@ -1,32 +1,8 @@
 #global private
 
-func sha3HexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
-func sha3HexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, ((sha3HexDigit(text[index]) << 4) | sha3HexDigit(text[index + 1]))))
-        index += 2
-    }
-
-    return result
-}
-
 func assertSha3(data: [..] const u8, expected: string)
 {
-    let reference = sha3HexBytes(expected)
+    let reference = hexBytes(expected)
     var oneShot: Array!{u8}
     oneShot.resize(reference.count)
     expect Hash.Sha3.compute(data, oneShot.toSlice())
@@ -49,7 +25,7 @@ func assertSha3(data: [..] const u8, expected: string)
 
 func assertShake(data: [..] const u8, securityBits: u64, expected: string)
 {
-    let reference = sha3HexBytes(expected)
+    let reference = hexBytes(expected)
     var oneShot: Array!{u8}
     oneShot.resize(reference.count)
     expect Hash.Shake.compute(data, securityBits, oneShot.toSlice())
@@ -84,10 +60,7 @@ func assertShake(data: [..] const u8, securityBits: u64, expected: string)
 #test
 {
     var input: [400] u8
-    for index in input.count
-    {
-        input[index] = cast(u8, ((index * 37 + 11) & 0xFF))
-    }
+    fillBytePattern(input)
 
     for digestSize in [28_u64, 32, 48, 64]
     {
@@ -145,10 +118,7 @@ func assertShake(data: [..] const u8, securityBits: u64, expected: string)
         "37a597ce7ddc39aaf8cd156338eda5180f7609396093f0e70d6affa0d44cffb9"]
 
     var input: [Rate + 2] u8
-    for index in input.count
-    {
-        input[index] = cast(u8, (index * 37 + 11) & 0xFF)
-    }
+    fillBytePattern(input)
 
     for expected, index in Expected
     {

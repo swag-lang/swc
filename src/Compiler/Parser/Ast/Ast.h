@@ -109,6 +109,11 @@ public:
     bool hasNode(AstNodeRef nodeRef) const;
     bool hasSpan(SpanRef spanRef) const;
     void appendNodes(SmallVector<AstNodeRef>& out, SpanRef spanRef) const;
+
+    // The children of a node, in source order.
+    SmallVector<AstNodeRef> childrenOf(const AstNode& node) const;
+    SmallVector<AstNodeRef> childrenOf(AstNodeRef nodeRef) const { return childrenOf(node(nodeRef)); }
+
     // Non-owning chunks let a sequential walk decode each span header only once.
     PagedStore::SpanView nodeSpan(SpanRef spanRef) const
     {
@@ -200,8 +205,39 @@ public:
         Stop,
     };
 
-    using Visitor = std::function<VisitResult(AstNodeRef, const AstNode&)>;
-    static void visit(const Ast& ast, AstNodeRef root, const Visitor& f);
+    // Visits each node before its children, in source order. Returns false when the visitor stops
+    // the walk or when more than 'budget' nodes would be visited: the rest was not looked at.
+    template<typename T>
+    static bool visit(const Ast& ast, AstNodeRef root, const T& f, uint32_t budget = UINT32_MAX)
+    {
+        SmallVector<AstNodeRef> stack;
+        if (root.isValid())
+            stack.push_back(root);
+
+        while (!stack.empty())
+        {
+            if (!budget--)
+                return false;
+
+            const AstNodeRef nodeRef = stack.back();
+            stack.pop_back();
+
+            const AstNode&    node = ast.node(nodeRef);
+            const VisitResult res  = f(nodeRef, node);
+            if (res == VisitResult::Stop)
+                return false;
+            if (res == VisitResult::Skip)
+                continue;
+
+            // Collectors append without touching pending siblings. Reverse only the new
+            // suffix so the LIFO walk still visits children in their declaration order.
+            const size_t firstChild = stack.size();
+            node.collectChildrenFromAst(stack, ast);
+            std::reverse(stack.begin() + firstChild, stack.end());
+        }
+
+        return true;
+    }
 
     static constexpr uint32_t SHARD_BITS  = 3;
     static constexpr uint32_t SHARD_COUNT = 1u << SHARD_BITS;

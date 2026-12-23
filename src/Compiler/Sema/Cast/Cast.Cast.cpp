@@ -2,6 +2,7 @@
 #include "Compiler/Sema/Cast/Cast.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
 #include "Compiler/Sema/Cast/CastConstant.h"
+#include "Compiler/Sema/Cast/CastElementHelpers.h"
 #include "Compiler/Sema/Constant/ConstantHelpers.h"
 #include "Compiler/Sema/Constant/ConstantLower.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
@@ -188,19 +189,15 @@ namespace
         SWC_ASSERT(srcCst.isStruct());
 
         const std::span<const std::byte> srcBytes = srcCst.getStruct();
-        uint64_t                         offset   = 0;
+        AggregateLayout                  layout;
         outValues.reserve(count);
 
         for (size_t i = 0; i < count; ++i)
         {
             const TypeRef   elemTypeRef = srcType.isStruct() ? srcType.payloadSymStruct().fields()[i]->typeRef() : srcType.payloadAggregate().types[i];
             const TypeInfo& elemType    = sema.typeMgr().get(elemTypeRef);
-            uint32_t        align       = elemType.alignOf(sema.ctx());
             const uint64_t  elemSize    = elemType.sizeOf(sema.ctx());
-            if (!align)
-                align = 1;
-
-            offset = srcType.isStruct() ? srcType.payloadSymStruct().fields()[i]->offset() : Math::alignUpU64(offset, align);
+            const uint64_t  offset      = srcType.isStruct() ? srcType.payloadSymStruct().fields()[i]->offset() : layout.place(sema.ctx(), elemType).offset;
             if (!elemSize)
             {
                 outValues.push_back(sema.cstMgr().addZeroPayloadConstant(sema.ctx(), elemTypeRef));
@@ -212,7 +209,6 @@ namespace
             const ConstantRef el = ConstantHelpers::materializeStaticPayloadConstant(sema, elemTypeRef, elemBytes);
             SWC_INTERNAL_CHECK(el.isValid());
             outValues.push_back(el);
-            offset += elemSize;
         }
 
         return Result::Continue;
@@ -246,6 +242,9 @@ namespace
             size_t sourceIndex = i;
             if (!dstType.isPositionalTuple())
             {
+                if (dstAggregate.names[i].isInvalid())
+                    return castRequest.fail(DiagnosticId::sema_err_record_needs_field_name, srcTypeRef, dstTypeRef);
+
                 const bool found = srcType.isStruct() ? srcType.payloadSymStruct().tryGetFieldIndexByName(sourceIndex, dstAggregate.names[i]) : srcType.tryGetAggregateMemberIndexByName(sourceIndex, sema.ctx(), dstAggregate.names[i]);
                 if (!found)
                     return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
@@ -283,24 +282,27 @@ namespace
             reordered.push_back(castedRef.isValid() ? castedRef : values[sourceIndex]);
         }
 
-        const ConstantValue result = ConstantValue::makeAggregateStruct(sema.ctx(), dstAggregate.names, reordered.span());
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), result));
+        castRequest.setConstantFoldingResult(sema, ConstantValue::makeAggregateStruct(sema.ctx(), dstAggregate.names, reordered.span()));
 
         return Result::Continue;
     }
 
-    Result tryCastRuntimeTupleLiteral(Sema& sema, bool& handled, SemaNodeView& view, TypeRef dstTypeRef, CastKind kind, CastFlags flags)
+    // Convert the fields of a tuple or record literal in place. The literal keeps its own field
+    // order: 'outHandled' tells whether it now has the destination type.
+    Result castRuntimeRecordLiteralFields(Sema& sema, bool& outHandled, SemaNodeView& view, TypeRef dstTypeRef, CastKind kind, CastFlags flags)
     {
-        handled = false;
-        if (view.hasConstant() || view.typeRef() == dstTypeRef || !view.type()->isPositionalTuple() || flags.hasAny({CastFlagsE::BitCast, CastFlagsE::ForceConstEval}))
+        outHandled = false;
+        if (view.hasConstant() || view.typeRef() == dstTypeRef || !view.type()->isAggregateStruct() || flags.hasAny({CastFlagsE::BitCast, CastFlagsE::ForceConstEval}))
             return Result::Continue;
 
+        const TypeInfo& source = *view.type();
         const TypeInfo& target = sema.typeMgr().get(dstTypeRef);
-        if (!target.isPositionalTuple())
+        if (!target.isAggregateStruct())
             return Result::Continue;
 
+        const bool isExplicit = flags.has(CastFlagsE::FromExplicitNode);
         AstNodeRef literalRef = view.nodeRef();
-        if (flags.has(CastFlagsE::FromExplicitNode))
+        if (isExplicit)
             literalRef = sema.resolvedNodeRef(sema.node(literalRef).cast<AstCastExpr>().nodeExprRef);
         SmallVector<AstNodeRef> wrappers;
         while (const auto* paren = sema.node(literalRef).safeCast<AstParenExpr>())
@@ -315,30 +317,49 @@ namespace
 
         SmallVector<AstNodeRef> fields;
         literal->collectChildren(fields, sema.ast());
-        const auto& fieldTypes = target.payloadAggregate().types;
-        SWC_ASSERT(fields.size() == fieldTypes.size());
+        const auto& targetTypes = target.payloadAggregate().types;
+        const auto& fieldNames  = source.payloadAggregate().names;
+        SWC_ASSERT(fields.size() == targetTypes.size());
 
-        // An unsized constant has no slot in the inferred tuple. Convert the field
+        SmallVector<TypeRef> fieldTypes;
+        for (size_t i = 0; i < fields.size(); ++i)
+        {
+            size_t targetIndex = i;
+            if (!target.isPositionalTuple())
+            {
+                const bool found = target.tryGetAggregateMemberIndexByName(targetIndex, sema.ctx(), fieldNames[i]);
+                SWC_ASSERT(found);
+            }
+            fieldTypes.push_back(targetTypes[targetIndex]);
+        }
+
+        // An unsized constant has no slot in the inferred record. Convert the field
         // expressions before materializing the literal so every store uses its final layout.
         flags.remove(CastFlagsE::FromExplicitNode | CastFlagsE::ConstSource);
         for (size_t i = 0; i < fields.size(); ++i)
         {
-            SemaNodeView field = sema.viewNodeTypeConstant(fields[i]);
+            SemaNodeView field = sema.viewNodeTypeConstant(CastElementHelpers::fieldValueNodeRef(sema, fields[i]));
             SWC_RESULT(Cast::castIfNeeded(sema, field, fieldTypes[i], kind, flags));
+            CastElementHelpers::refreshNamedArgumentPayload(sema, fields[i]);
         }
+
+        const TypeRef   literalTypeRef = sema.typeMgr().addType(TypeInfo::makeAggregateStruct(fieldNames, fieldTypes.span()));
+        const TypeInfo& literalType    = sema.typeMgr().get(literalTypeRef);
 
         auto* lowering = sema.loweringPayload<CodeGenLoweringPayload>(literalRef);
         if (lowering && lowering->runtimeStorageSym)
         {
-            SWC_RESULT(sema.waitSemaCompleted(&target, literalRef));
-            lowering->runtimeStorageSym->setTypeRef(dstTypeRef);
+            SWC_RESULT(sema.waitSemaCompleted(&literalType, literalRef));
+            lowering->runtimeStorageSym->setTypeRef(literalTypeRef);
         }
-        sema.setType(literalRef, dstTypeRef);
+        sema.setType(literalRef, literalTypeRef);
         for (const AstNodeRef wrapper : wrappers)
-            sema.setType(wrapper, dstTypeRef);
-        sema.setType(view.nodeRef(), dstTypeRef);
+            sema.setType(wrapper, literalTypeRef);
+
+        outHandled = literalTypeRef == dstTypeRef;
+        if (outHandled || isExplicit)
+            sema.setType(view.nodeRef(), dstTypeRef);
         view.recompute(sema);
-        handled = true;
         return Result::Continue;
     }
 
@@ -384,7 +405,7 @@ namespace
 
         ConstantValue result = sema.cstMgr().get(castRequest.constantFoldingSrc());
         result.setTypeRef(dstTypeRef);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), result));
+        castRequest.setConstantFoldingResult(sema, result);
 
         return Result::Continue;
     }
@@ -1474,8 +1495,7 @@ Result Cast::castToEnum(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRef
                 return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
         }
 
-        const ConstantValue enumCst = ConstantValue::makeEnumValue(sema.ctx(), underlyingRequest.constantFoldingResult(), dstTypeRef);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), enumCst));
+        castRequest.setConstantFoldingResult(sema, ConstantValue::makeEnumValue(sema.ctx(), underlyingRequest.constantFoldingResult(), dstTypeRef));
     }
     else if (!dstType.isEnumFlags() && !dstType.payloadSymEnum().isIncomplete())
     {
@@ -1602,8 +1622,7 @@ Result Cast::castToReference(Sema& sema, CastRequest& castRequest, TypeRef srcTy
 
     if (srcType.isReference())
     {
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         const auto      srcPointeeTypeRef = srcType.payloadTypeRef();
         const TypeInfo& srcPointeeType    = typeMgr.get(srcPointeeTypeRef);
@@ -1635,8 +1654,7 @@ Result Cast::castToReference(Sema& sema, CastRequest& castRequest, TypeRef srcTy
         if (srcType.isNullable() && !castRequest.flags.has(CastFlagsE::UfcsArgument))
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
 
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         if (srcType.payloadTypeRef() == dstPointeeTypeRef)
             return Result::Continue;
@@ -1681,9 +1699,7 @@ Result Cast::castToReference(Sema& sema, CastRequest& castRequest, TypeRef srcTy
         if (!receiverMatches)
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
 
-        const bool sourceIsConst = srcType.isConst() || castRequest.flags.has(CastFlagsE::ConstSource) || castRequest.isConstantFolding();
-        if (sourceIsConst && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(castRequest.readsConstStorage(srcType) || castRequest.isConstantFolding(), dstType, srcTypeRef, dstTypeRef));
 
         if (castRequest.materializeConstantResult())
         {
@@ -1788,15 +1804,13 @@ Result Cast::castAllowed(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRe
     auto res = Result::Error;
     if (srcType.isAny() && dstType.isAny())
     {
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         res = castIdentity(sema, castRequest, srcTypeRef, dstTypeRef);
     }
     else if (dstType.isAny())
     {
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         res = castToAny(sema, castRequest, srcTypeRef, dstTypeRef);
     }
@@ -2052,9 +2066,9 @@ Result Cast::cast(Sema& sema, SemaNodeView& view, TypeRef dstTypeRef, CastKind c
 
     if (result == Result::Continue)
     {
-        bool typedTupleLiteral = false;
-        SWC_RESULT(tryCastRuntimeTupleLiteral(sema, typedTupleLiteral, view, dstTypeRef, castKind, effectiveFlags));
-        if (typedTupleLiteral)
+        bool hasTargetType = false;
+        SWC_RESULT(castRuntimeRecordLiteralFields(sema, hasTargetType, view, dstTypeRef, castKind, effectiveFlags));
+        if (hasTargetType)
             return Result::Continue;
 
         StructOpCastData structOpCastData;

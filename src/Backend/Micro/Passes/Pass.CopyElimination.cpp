@@ -144,7 +144,7 @@ namespace
         // allocator one live value each.
         if (ops[2].opBits != MicroOpBits::B64 && ops[2].opBits != MicroOpBits::B128)
         {
-            if (rootReachingDef.isPhi || !rootReachingDef.inst)
+            if (!rootReachingDef.isInstruction())
                 return false;
             if (!MicroPassHelpers::definesZeroHighBits(*rootReachingDef.inst, rootReachingDef.inst->ops(*context.operands)))
                 return false;
@@ -215,17 +215,12 @@ namespace
         {
             const MicroInstrRef instRef = it.current;
             MicroInstr&         inst    = *it;
-            MicroInstrOperand*  ops     = inst.ops(operands);
-            if (!ops)
-                continue;
-            const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-
-            for (size_t opIndex = 0; opIndex < modes.size(); ++opIndex)
+            for (const auto& operand : inst.regOperands(operands))
             {
-                if (modes[opIndex] != MicroInstrRegMode::Use || !ops[opIndex].reg.isVirtual())
+                if (operand.mode != MicroInstrRegMode::Use || !operand.reg.isVirtual())
                     continue;
 
-                const MicroReg oldReg = ops[opIndex].reg;
+                const MicroReg oldReg = operand.reg;
                 CanonicalValue canonicalValue;
                 if (!tryGetCanonicalReachingValue(canonicalValue, context, canonicalValues, canonicalFlags, oldReg, instRef))
                     continue;
@@ -243,8 +238,8 @@ namespace
                 if (builder)
                     builder->mergeVirtualRegForbiddenPhysRegs(oldReg, canonicalValue.reg);
 
-                ops[opIndex].reg = canonicalValue.reg;
-                changed          = true;
+                operand.reg = canonicalValue.reg;
+                changed     = true;
             }
         }
 

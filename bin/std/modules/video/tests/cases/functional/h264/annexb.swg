@@ -2,15 +2,6 @@
 
 using Swag, Core, Core.Errors
 
-func annexPacket(source: *ByteSource)->Array!{u8} fail
-{
-    let size = try source.readBigEndian!{u32}()
-    var result: Array!{u8}
-    result.resize(size)
-    try source.readExact(result.toSlice())
-    return result
-}
-
 func appendAnnexPacket(result: *Array!{u8}, packet: [..] const u8, startCode: [..] const u8)
 {
     var offset = 0_u64
@@ -28,8 +19,8 @@ func appendAnnexPacket(result: *Array!{u8}, packet: [..] const u8, startCode: [.
 #test
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-baseline.packets").toString())
-    let config = expect annexPacket(ref source)
-    let packet = expect annexPacket(ref source)
+    let config = expect readStoredPacket(ref source)
+    let packet = expect readStoredPacket(ref source)
 
     let spsSize  = Math.make16(config[6], config[7])
     let ppsCount = 8 + spsSize
@@ -67,9 +58,9 @@ func appendAnnexPacket(result: *Array!{u8}, packet: [..] const u8, startCode: [.
 #test
 {
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-baseline.packets").toString())
-    discard expect annexPacket(ref source)
-    discard expect annexPacket(ref source)
-    let packet = expect annexPacket(ref source)
+    discard expect readStoredPacket(ref source)
+    discard expect readStoredPacket(ref source)
+    let packet = expect readStoredPacket(ref source)
     const Start: [3] u8 = [0, 0, 1]
     var annex: Array!{u8}
     appendAnnexPacket(ref annex, packet.toSlice(), Swag.makeSlice(ref Start[0], Start.count))

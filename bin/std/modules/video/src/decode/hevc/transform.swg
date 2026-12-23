@@ -130,7 +130,7 @@ private func inverseDctColumn(line: [*] s16, coefficients: [*] const s16, bases:
 private func addPackedResidual(prediction: Simd.U16x8, residual, zeros, maxima: Simd.S16x8)->Simd.U16x8
 {
     let values = Simd.addSaturating(cast #bit(Simd.S16x8, prediction), residual)
-    return cast #bit(Simd.U16x8, Math.max(Math.min(values, maxima), zeros))
+    return cast #bit(Simd.U16x8, Math.clamp(values, zeros, maxima))
 }
 
 // Four predicted samples and their signed residuals fit in one clipped vector.
@@ -619,7 +619,7 @@ impl Decoder
         for row in 4_u32
         {
             let values = (cast #bit(Simd.S32x4, rows[row]) + 64) >> 7
-            rows[row] = cast #bit(Simd.U32x4, Math.max(Math.min(values, maxima), minima))
+            rows[row] = cast #bit(Simd.U32x4, Math.clamp(values, minima, maxima))
         }
 
         Simd.transpose4x4(ref rows)

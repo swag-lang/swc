@@ -61,7 +61,7 @@ using Core, Core.Errors, Pixel
     stream.rankOfSample.add([0, 2, 1, 3])
     stream.syncFlags.add([1, 0, 0, 0])
 
-    stream.seekTo(1)
+    stream.IPictureTrack.seekTo(1)
 
     Swag.require(stream.nextDecode == 0 and stream.skipBefore == 1)
     Swag.require(stream.decodeLimit == 3)

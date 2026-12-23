@@ -343,7 +343,7 @@ impl VulkanDevice
             }
         }
 
-        var chunk = try .createChunk(Math.max(Math.min(.memory.available(), VulkanChunkSize), size))
+        var chunk = try .createChunk(Math.clamp(.memory.available(), size, VulkanChunkSize))
         chunk.used = size
         .streamChunks.add({chunk, sequence})
         return {{chunk.buffer, 0, unwrap chunk.allocation.mapped}, chunk.allocation}

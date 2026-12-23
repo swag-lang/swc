@@ -95,13 +95,18 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.008 — Complete worksheet shape transforms and effects
 
-- Next: compare grouped and flipped drawing transforms against Calc, then check the remaining
-  effects, label alignment, and external-link behavior on [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
+- Evidence: every preset and custom outline, connectors and nested groups keep their place, flips and
+  rotation, and a sheet counts the drawings it cannot show. Dashed strokes are drawn solid, a
+  bitmap keeps its whole upright picture whatever its crop, flip or rotation, and a picture or
+  pattern fill leaves the shape empty; the sheet only says that some drawings are simplified. Ink
+  (`xdr:contentPart`) without a fallback picture is counted as not shown.
+- Next: draw dashes, picture fills and bitmap crops, flips and rotations. Then check the
+  remaining effects, label alignment, and external-link behavior on [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
   and fixtures that isolate those features.
 - Done when: supported shapes preserve their authored transforms, effects, and labels, and
   external-link handling follows the viewer's link policy.
 
-### app.scope.xlsx.010 — Match automatic scatter bounds and smooth curves
+### app.scope.xlsx.010 — Match automatic scatter bounds
 
 - Evidence: the automatic horizontal axis in [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx)
   ends at 1 in Scope and 1.2 in Calc (and 7 against 6 on its other data); the bottom legend and
@@ -111,8 +116,8 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
   up to a major unit) reads the same, which would make 4,000 and 1.2 right for XLSX too; no
   Excel render was available to confirm it, so XLSX axes keep the exact-unit ends.
 - Next: confirm Excel's automatic bounds on a workbook rendered by Excel, then enable the margin
-  for XLSX charts, and add a saved scatter series with smoothing.
-- Done when: fixtures cover automatic XY bounds and smooth curves while authored bounds stay fixed.
+  for XLSX charts.
+- Done when: fixtures cover automatic XY bounds while authored bounds stay fixed.
 - Related: app.scope.xlsx.001
 
 ### app.scope.xlsx.012 — Preserve pie and doughnut label placement
@@ -128,14 +133,13 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
   omitted effects reported.
 - Related: app.scope.xlsx.018
 
-### app.scope.xlsx.015 — Check automatic line-chart axes and smoothing
+### app.scope.xlsx.015 — Check automatic line-chart axes
 
-- Next: compare automatic axes and authored smooth line segments with Calc. Use
+- Next: compare automatic axes with Calc. Use
   [123233_charts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/123233_charts.xlsx)
-  as a baseline for line-chart grouping, then contrast explicit bounds and enabled smoothing in
-  focused fixtures.
-- Done when: tests cover the chosen automatic scaling and smoothing while series styles and
-  authored axis titles remain intact.
+  as a baseline for line-chart grouping, then contrast explicit bounds in focused fixtures.
+- Done when: tests cover the chosen automatic scaling while series styles and authored axis titles
+  remain intact.
 
 ### app.scope.xlsx.016 — Check sparkline date axes and filtered rows
 
@@ -246,3 +250,13 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 - Done when: the additional groups and manual legend preserve their saved placement, and every
   group Scope cannot draw is named beside the chart.
 - Related: app.scope.xlsx.001, app.scope.xlsx.015
+
+### app.scope.xlsx.032 — Open macro-enabled workbooks and workbook templates
+
+- Evidence: the workbook reader claims `.xlsx` only, so `.xlsm`, `.xltx` and `.xltm` files, which share
+  its package structure, do not open in the grid. The presentation reader already opens `.pptm` with
+  its VBA part inert.
+- Next: claim the three suffixes, and add a macro-enabled fixture whose `vbaProject.bin` stays unread.
+- Done when: each form opens in the grid and in Explorer previews as an equivalent `.xlsx` does, and no
+  macro, link or template action runs.
+- Related: app.scope.docx.013

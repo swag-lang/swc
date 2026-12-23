@@ -218,7 +218,7 @@ namespace
         const uint64_t size = sema.typeMgr().get(fieldTypeRef).sizeOf(sema.ctx());
         if (!size)
             return sema.cstMgr().addZeroPayloadConstant(sema.ctx(), fieldTypeRef);
-        const auto bytes = source.isStruct() ? source.getStruct() : source.getArray();
+        const auto bytes = source.getStructOrArray();
         SWC_ASSERT(offset + size <= bytes.size());
         return ConstantHelpers::materializeStaticPayloadConstant(sema, fieldTypeRef, bytes.subspan(offset, size));
     }
@@ -323,22 +323,17 @@ namespace
                 return Result::Continue;
             }
         }
-        uint64_t offset = 0;
+        AggregateLayout layout;
         for (size_t i = 0; i < count; ++i)
         {
             const TypeRef   fieldTypeRef = type.isStruct() ? type.payloadSymStruct().fields()[i]->typeRef() : type.isAggregate() ? type.payloadAggregate().types[i]
                                                                                                                                  : type.payloadArrayElemTypeRef();
-            const TypeInfo& fieldType    = sema.typeMgr().get(fieldTypeRef);
-            if (type.isStruct())
-                offset = type.payloadSymStruct().fields()[i]->offset();
-            else
-                offset = Math::alignUpU64(offset, std::max<uint32_t>(fieldType.alignOf(sema.ctx()), 1));
-            const ConstantRef leftField  = aggregateFieldConstant(sema, left, fieldTypeRef, offset, i);
+            const uint64_t    offset       = type.isStruct() ? type.payloadSymStruct().fields()[i]->offset() : layout.place(sema.ctx(), sema.typeMgr().get(fieldTypeRef)).offset;
+            const ConstantRef leftField    = aggregateFieldConstant(sema, left, fieldTypeRef, offset, i);
             const ConstantRef rightField = aggregateFieldConstant(sema, right, fieldTypeRef, offset, i);
             SWC_RESULT(compareConstantFields(sema, result, fieldTypeRef, leftField, fieldTypeRef, rightField));
             if (!result.known || !result.equal)
                 return Result::Continue;
-            offset += fieldType.sizeOf(sema.ctx());
         }
         return Result::Continue;
     }

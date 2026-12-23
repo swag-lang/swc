@@ -120,6 +120,7 @@ namespace CodeGenFunctionHelpers
 
     bool isFreshAggregateLiteral(CodeGen& codeGen, AstNodeRef nodeRef);
     bool isOwnedCallResult(CodeGen& codeGen, AstNodeRef nodeRef);
+    bool isValueTemporary(CodeGen& codeGen, AstNodeRef nodeRef, const SymbolVariable& storage);
 
     bool needsPersistentCompilerRunReturn(const TaskContext& ctx, TypeRef typeRef);
     void emitPersistCompilerRunValue(CodeGen& codeGen, TypeRef typeRef, MicroReg dstStorageReg, MicroReg srcStorageReg, MicroReg localStackBaseReg, uint32_t localStackSize);

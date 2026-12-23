@@ -55,6 +55,17 @@ namespace
         }
     }
 
+    // Whether a value of this type can live in storage that a parameter or a result borrows. A
+    // scalar, a pointer or a reference is always handed over by itself, so no fact about the
+    // storage of one is ever asked for.
+    bool mayBorrowValueStorage(Sema& sema, TypeRef typeRef)
+    {
+        if (typeRef.isInvalid())
+            return false;
+        const TypeInfo& type = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), typeRef);
+        return !type.isVoid() && !type.isBool() && !type.isIntLike() && !type.isFloat() && !type.isPointerOrReference();
+    }
+
     bool isWritableLocalVariable(const SymbolFunction& fn, const Symbol* sym)
     {
         if (!sym || !sym->isVariable())
@@ -295,14 +306,9 @@ namespace
                     return false;
             }
 
-            SmallVector<AstNodeRef> children;
-            node.collectChildrenFromAst(children, sema.ast());
-
+            const SmallVector<AstNodeRef> children = sema.ast().childrenOf(node);
             for (const AstNodeRef childRef : std::ranges::reverse_view(children))
-            {
-                if (childRef.isValid())
-                    toScan.push_back(childRef);
-            }
+                toScan.push_back(childRef);
         }
 
         return true;
@@ -345,7 +351,6 @@ namespace
     void collectLocals(Sema& sema, const SymbolFunction& fn, AstNodeRef rootRef, std::unordered_set<const SymbolVariable*>& out)
     {
         SmallVector<AstNodeRef> pending;
-        SmallVector<AstNodeRef> children;
         RefSet<AstNodeRef>      visited;
         pending.push_back(rootRef);
         while (!pending.empty())
@@ -357,10 +362,7 @@ namespace
             if (const SymbolVariable* var = localOf(sema, fn, ref))
                 out.insert(var);
 
-            children.clear();
-            sema.node(ref).collectChildrenFromAst(children, sema.ast());
-            for (const AstNodeRef child : children)
-                pending.push_back(child);
+            sema.node(ref).collectChildrenFromAst(pending, sema.ast());
         }
     }
 
@@ -405,7 +407,7 @@ namespace
     bool buildsReturnStorageBlind(Sema& sema, const SymbolFunction& fn, AstNodeRef bodyRef)
     {
         const TypeRef returnTypeRef = fn.returnTypeRef();
-        if (returnTypeRef.isInvalid() || SemaHelpers::typeHasLifecycle(sema.ctx(), returnTypeRef))
+        if (!mayBorrowValueStorage(sema, returnTypeRef) || SemaHelpers::typeHasLifecycle(sema.ctx(), returnTypeRef))
             return false;
 
         const TypeInfo& returnType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), returnTypeRef);
@@ -415,7 +417,6 @@ namespace
         std::unordered_set<const SymbolVariable*> returned;
         std::unordered_set<const SymbolVariable*> hidden;
         RefSet<AstNodeRef>                        visited;
-        SmallVector<AstNodeRef>                   children;
         bool                                      hasReturn = false;
 
         visits.push_back({bodyRef, K_NO_PARENT, false});
@@ -475,12 +476,8 @@ namespace
                     hidden.insert(&declView.sym()->cast<SymbolVariable>());
             }
 
-            children.clear();
-            node.collectChildrenFromAst(children, sema.ast());
-            for (const AstNodeRef child : children)
+            for (const AstNodeRef child : sema.ast().childrenOf(node))
             {
-                if (child.isInvalid())
-                    continue;
                 visits.push_back({child, index, nested});
                 pending.push_back(static_cast<uint32_t>(visits.size() - 1));
             }
@@ -540,7 +537,6 @@ namespace
             }
 
             SmallVector<AstNodeRef> pending;
-            SmallVector<AstNodeRef> children;
             RefSet<AstNodeRef>      visited;
             pending.push_back(bodyRef);
 
@@ -571,13 +567,7 @@ namespace
                 if (!descend)
                     continue;
 
-                children.clear();
-                sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
-                for (const AstNodeRef child : children)
-                {
-                    if (child.isValid())
-                        pending.push_back(child);
-                }
+                sema_.node(ref).collectChildrenFromAst(pending, sema_.ast());
             }
 
             return true;
@@ -596,25 +586,19 @@ namespace
         // A callee proven by attributes writes nothing in every schedule. Whether another one
         // is proven yet depends on which bodies other workers have completed, so the scan takes
         // it as writing ('optimistic' false) or as writing nothing ('optimistic' true), and
-        // records it for the module-wide drain to settle.
-        uint64_t runEarly(AstNodeRef bodyRef, bool optimistic)
+        // records it for the module-wide drain to settle. 'params' names the parameters to judge;
+        // the scan stops once none is left.
+        uint64_t runEarly(AstNodeRef bodyRef, uint64_t params, bool optimistic)
         {
             earlyMode_       = true;
             earlyOptimistic_ = optimistic;
+            bad_             = ~params;
             visit(bodyRef, false, 0);
             if (bail_ || unknownNode_)
                 return 0;
             if (everWritten_)
                 bad_ |= deferReads_;
-
-            uint64_t       mask  = 0;
-            const uint64_t count = std::min<uint64_t>(fn_.parameters().size(), 64);
-            for (uint64_t i = 0; i < count; ++i)
-            {
-                if (!((bad_ >> i) & 1))
-                    mask |= uint64_t{1} << i;
-            }
-            return mask;
+            return ~bad_;
         }
 
     private:
@@ -632,8 +616,8 @@ namespace
             ref                  = sema_.resolvedNodeRef(raw);
             if (ref.isInvalid())
                 return false;
-            if (const auto it = flagMemo_.find(ref.get()); it != flagMemo_.end())
-                return it->second;
+            if (const bool* known = flagMemo_.find(ref.get()))
+                return *known;
             if (depth > 200)
             {
                 bail_ = true;
@@ -643,9 +627,9 @@ namespace
             // An implicit conversion replaces its operand by itself: the operand is then judged
             // under its own reference. Any other node reached again through itself was judged on
             // the way in.
-            if (!flagStack_.insert(ref.get()).second)
+            if (!flagStack_.insert(ref))
             {
-                if (raw == ref || !flagStack_.insert(raw.get()).second)
+                if (raw == ref || !flagStack_.insert(raw))
                     return false;
                 ref = raw;
             }
@@ -654,11 +638,9 @@ namespace
             bool result  = !scanNode(ref, descend);
             if (!result && descend)
             {
-                SmallVector<AstNodeRef> children;
-                sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
-                for (const AstNodeRef child : children)
+                for (const AstNodeRef child : sema_.ast().childrenOf(ref))
                 {
-                    if (child.isValid() && flags(child, depth + 1))
+                    if (flags(child, depth + 1))
                     {
                         result = true;
                         break;
@@ -666,8 +648,8 @@ namespace
                 }
             }
 
-            flagStack_.erase(ref.get());
-            flagMemo_[ref.get()] = result;
+            flagStack_.erase(ref);
+            flagMemo_.getOrInsert(ref.get()) = result;
             return result;
         }
 
@@ -697,30 +679,28 @@ namespace
                 deferReads_ |= bit;
             else if (written_)
                 bad_ |= bit;
+
+            // Nothing later in the body can clear a parameter again.
+            if (bad_ == UINT64_MAX)
+                bail_ = true;
         }
 
         void visitChildren(AstNodeRef ref, bool address, uint32_t depth)
         {
-            SmallVector<AstNodeRef> children;
-            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
-            for (const AstNodeRef child : children)
-            {
-                if (child.isValid())
-                    visit(child, address, depth + 1);
-            }
+            for (const AstNodeRef child : sema_.ast().childrenOf(ref))
+                visit(child, address, depth + 1);
         }
 
         bool flagsInChildren(AstNodeRef ref)
         {
-            SmallVector<AstNodeRef> children;
-            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
+            const SmallVector<AstNodeRef> children = sema_.ast().childrenOf(ref);
 
             // A single operand has no sibling its effect could precede: what it holds is ordered
             // inside it. The nodes that name a type run nothing and are no operand.
             uint32_t operands = 0;
             for (const AstNodeRef child : children)
             {
-                if (child.isValid() && !isTypeOperandNode(sema_.node(child).id()))
+                if (!isTypeOperandNode(sema_.node(child).id()))
                     ++operands;
             }
 
@@ -729,7 +709,7 @@ namespace
 
             for (const AstNodeRef child : children)
             {
-                if (child.isValid() && flags(child, 0))
+                if (flags(child, 0))
                     return true;
             }
             return false;
@@ -743,20 +723,14 @@ namespace
             const SymbolFunction* callee       = calledFunctionOf(ref, call.nodeExprRef);
             const bool            viaInterface = callee && callee->hasInterfaceMethodSlot();
 
-            SmallVector<AstNodeRef> children;
-            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
             const AstNodeRef calleeRef = sema_.resolvedNodeRef(call.nodeExprRef);
-            for (const AstNodeRef child : children)
-            {
-                if (child.isInvalid())
-                    continue;
+            for (const AstNodeRef child : sema_.ast().childrenOf(ref))
                 visit(child, sema_.resolvedNodeRef(child) == calleeRef && !viaInterface, depth + 1);
-            }
         }
 
-        static bool isBranchOfIf(int parentId)
+        static bool isBranchOfIf(AstNodeId parentId)
         {
-            return parentId == static_cast<int>(AstNodeId::IfStmt) || parentId == static_cast<int>(AstNodeId::ElseIfStmt) || parentId == static_cast<int>(AstNodeId::ElseStmt);
+            return parentId == AstNodeId::IfStmt || parentId == AstNodeId::ElseIfStmt || parentId == AstNodeId::ElseStmt;
         }
 
         // A block whose last statement is a return: control never reaches what follows the block.
@@ -768,9 +742,8 @@ namespace
             if (!node.is(AstNodeId::EmbeddedBlock))
                 return false;
 
-            SmallVector<AstNodeRef> statements;
-            node.collectChildrenFromAst(statements, sema_.ast());
-            return !statements.empty() && statements.back().isValid() && sema_.node(sema_.resolvedNodeRef(statements.back())).is(AstNodeId::ReturnStmt);
+            const SmallVector<AstNodeRef> statements = sema_.ast().childrenOf(node);
+            return !statements.empty() && sema_.node(sema_.resolvedNodeRef(statements.back())).is(AstNodeId::ReturnStmt);
         }
 
         // A conversion keeps the address of its operand when its result refers to the operand's
@@ -794,14 +767,8 @@ namespace
         // An argument, or the operand of a cast, that is not a scalar may be handed on by address.
         void visitArgumentLike(AstNodeRef ref, uint32_t depth)
         {
-            SmallVector<AstNodeRef> children;
-            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
-            for (const AstNodeRef child : children)
-            {
-                if (child.isInvalid())
-                    continue;
+            for (const AstNodeRef child : sema_.ast().childrenOf(ref))
                 visit(child, argUnsafe_ && !isScalarExpr(child), depth + 1);
-            }
         }
 
         // 'address' is set while visiting a chain of field accesses, indexes and parentheses that
@@ -818,9 +785,9 @@ namespace
             // An implicit conversion replaces its operand by itself: the operand is then visited
             // under its own reference. Any other node reached again through itself was visited on
             // the way in.
-            if (!visitStack_.insert(ref.get()).second)
+            if (!visitStack_.insert(ref))
             {
-                if (raw == ref || !visitStack_.insert(raw.get()).second)
+                if (raw == ref || !visitStack_.insert(raw))
                     return;
                 ref = raw;
             }
@@ -829,12 +796,12 @@ namespace
             // follows it: that code runs only when the branch was not taken.
             const bool leavesFunction = !trail_.empty() && isBranchOfIf(trail_.back()) && branchAlwaysReturns(ref);
             const bool writtenBefore  = written_;
-            trail_.push_back((int) sema_.node(ref).id());
+            trail_.push_back(sema_.node(ref).id());
             visitNode(ref, address, depth);
             trail_.pop_back();
             if (leavesFunction)
                 written_ = writtenBefore;
-            visitStack_.erase(ref.get());
+            visitStack_.erase(ref);
         }
 
         void visitNode(AstNodeRef ref, bool address, uint32_t depth)
@@ -1237,12 +1204,8 @@ namespace
                     const TypeInfo* self = storedTypeOf(ref);
                     if (!self || self->isStructOrAggregateStruct())
                         return false;
-                    SmallVector<AstNodeRef> children;
-                    node.collectChildrenFromAst(children, sema_.ast());
-                    for (const AstNodeRef child : children)
+                    for (const AstNodeRef child : sema_.ast().childrenOf(node))
                     {
-                        if (child.isInvalid())
-                            continue;
                         const TypeInfo* operand = storedTypeOf(child);
                         if (operand && operand->isStructOrAggregateStruct())
                             return false;
@@ -1441,9 +1404,7 @@ namespace
                         return false;
                     if (sema_.node(leftRef).is(AstNodeId::AssignList))
                     {
-                        SmallVector<AstNodeRef> targets;
-                        sema_.node(leftRef).collectChildrenFromAst(targets, sema_.ast());
-                        for (const AstNodeRef targetRef : targets)
+                        for (const AstNodeRef targetRef : sema_.ast().childrenOf(leftRef))
                         {
                             const AstNodeRef resolved = sema_.resolvedNodeRef(targetRef);
                             if (resolved.isInvalid() || (!sema_.node(resolved).is(AstNodeId::AssignIgnore) && !isOwnStorageTarget(resolved)))
@@ -1512,12 +1473,12 @@ namespace
         bool                               argUnsafe_   = false;
         uint64_t                           bad_         = 0;
         uint64_t                           deferReads_  = 0;
-        std::unordered_map<uint32_t, bool> flagMemo_;
-        std::unordered_set<uint32_t>       flagStack_;
-        std::unordered_set<uint32_t>       visitStack_;
-        std::vector<int>                   trail_;
+        FlatKeyMap<bool>                   flagMemo_;
+        WalkPath<AstNodeRef>               flagStack_;
+        WalkPath<AstNodeRef>               visitStack_;
+        SmallVector<AstNodeId>             trail_;
         bool                               skipLifecycle_ = false;
-        std::unordered_set<uint32_t>       accessBases_;
+        FlatKeySet                         accessBases_;
     };
 }
 
@@ -1563,6 +1524,18 @@ namespace SemaPurity
         if (sym.parameters().empty() || sym.writesNothingVisible())
             return;
 
+        // Only a parameter whose argument can be borrowed is ever asked about.
+        const auto&  parameters = sym.parameters();
+        const size_t count      = std::min<size_t>(parameters.size(), 64);
+        uint64_t     params     = 0;
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (parameters[i] && mayBorrowValueStorage(sema, parameters[i]->typeRef()))
+                params |= uint64_t{1} << i;
+        }
+        if (!params)
+            return;
+
         const AstFunctionDecl* decl = nullptr;
         if (!resolveFunctionDeclInCurrentAst(sema, sym, decl))
             return;
@@ -1575,16 +1548,17 @@ namespace SemaPurity
         // optimistic one when every unproven callee ends up writing nothing, and the
         // pessimistic one otherwise.
         WriteScan      optimisticScan(sema, sym);
-        const uint64_t optimisticMask = optimisticScan.runEarly(bodyRef, true);
+        const uint64_t optimisticMask = optimisticScan.runEarly(bodyRef, params, true);
         auto&          callees        = optimisticScan.unprovenCallees();
-        if (callees.empty())
+        // A callee taken as writing can only take parameters away.
+        if (!optimisticMask || callees.empty())
         {
             sym.setEarlyReadParams(optimisticMask);
             return;
         }
 
         WriteScan      pessimisticScan(sema, sym);
-        const uint64_t pessimisticMask = pessimisticScan.runEarly(bodyRef, false);
+        const uint64_t pessimisticMask = pessimisticScan.runEarly(bodyRef, params, false);
         // A proven summary never falls back, so callees proven now are proven at the drain.
         if (optimisticMask == pessimisticMask || std::ranges::all_of(callees, [](const SymbolFunction* callee) { return callee->writesNothingVisible(); }))
         {

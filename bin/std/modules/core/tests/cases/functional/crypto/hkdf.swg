@@ -1,36 +1,12 @@
 #global private
 
-func hkdfHexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
-func hkdfHexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, ((hkdfHexDigit(text[index]) << 4) | hkdfHexDigit(text[index + 1]))))
-        index += 2
-    }
-
-    return result
-}
-
 #test
 {
     var inputKeyMaterial: [22] u8
     Memory.set(inputKeyMaterial.buffer, 0x0B_u8, inputKeyMaterial.count)
     const Salt = [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     const Info = [0xF0_u8, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9]
-    let expected = hkdfHexBytes("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
+    let expected = hexBytes("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
 
     var output: [42] u8
     expect Crypto.hkdfSha256(Salt, inputKeyMaterial, Info, output)
@@ -72,7 +48,7 @@ func hkdfHexBytes(text: string)->Array!{u8}
     Memory.set(inputKeyMaterial.buffer, 0x0B_u8, inputKeyMaterial.count)
     const Salt = [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     const Info = [0xF0_u8, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9]
-    let expected = hkdfHexBytes("832390086cda71fb47625bb5ceb168e4c8e26a1a16ed34d9fc7fe92c1481579338da362cb8d9f925d7cb")
+    let expected = hexBytes("832390086cda71fb47625bb5ceb168e4c8e26a1a16ed34d9fc7fe92c1481579338da362cb8d9f925d7cb")
 
     var output: [42] u8
     expect Crypto.hkdfSha512(Salt, inputKeyMaterial, Info, output)
@@ -101,7 +77,7 @@ func hkdfHexBytes(text: string)->Array!{u8}
     Memory.set(inputKeyMaterial.buffer, 0x0B_u8, inputKeyMaterial.count)
     const Salt = [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     const Info = [0xF0_u8, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9]
-    let expected = hkdfHexBytes("2f21cd7cbc818ca5c561b933728e2e08e154a87e1432399a820dee13aa222d0cee6152fa539ab70f8e80")
+    let expected = hexBytes("2f21cd7cbc818ca5c561b933728e2e08e154a87e1432399a820dee13aa222d0cee6152fa539ab70f8e80")
 
     var output: [42] u8
     expect Crypto.hkdfSha224(Salt, inputKeyMaterial, Info, output)
@@ -126,7 +102,7 @@ func hkdfHexBytes(text: string)->Array!{u8}
     Memory.set(inputKeyMaterial.buffer, 0x0B_u8, inputKeyMaterial.count)
     const Salt = [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     const Info = [0xF0_u8, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9]
-    let expected = hkdfHexBytes("9b5097a86038b805309076a44b3a9f38063e25b516dcbf369f394cfab43685f748b6457763e4f0204fc5")
+    let expected = hexBytes("9b5097a86038b805309076a44b3a9f38063e25b516dcbf369f394cfab43685f748b6457763e4f0204fc5")
 
     var output: [42] u8
     expect Crypto.hkdfSha384(Salt, inputKeyMaterial, Info, output)

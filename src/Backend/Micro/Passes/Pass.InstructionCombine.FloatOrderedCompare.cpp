@@ -64,14 +64,9 @@ namespace InstructionCombine
                     return scanInst;
                 }
 
-                const MicroInstrOperand* scanOps = scanInst->ops(operands);
-                if (!scanOps)
-                    continue;
-                const auto modes = MicroInstr::info(scanInst->op).resolvedRegModes(scanOps);
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : scanInst->regOperands(operands))
                 {
-                    if (modes[i] != MicroInstrRegMode::None &&
-                        (scanOps[i].reg == valueReg || scanOps[i].reg == guardReg))
+                    if (operand.reg == valueReg || operand.reg == guardReg)
                     {
                         outRef = scanRef;
                         return scanInst;
@@ -116,11 +111,8 @@ namespace InstructionCombine
 
     bool tryDropFloatOrderedGuard(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
-
         const MicroInstrOperand* andOps = inst.ops(*ctx.operands);
-        if (!andOps || andOps[3].microOp != MicroOp::And || andOps[2].opBits != MicroOpBits::B32)
+        if (andOps[3].microOp != MicroOp::And || andOps[2].opBits != MicroOpBits::B32)
             return false;
 
         const MicroStorage&        storage  = *ctx.storage;
@@ -194,11 +186,8 @@ namespace InstructionCombine
     // `or` goes. A branch on the result then tests parity once.
     bool tryFoldSelfUnorderedTest(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
-
         const MicroInstrOperand* orOps = inst.ops(*ctx.operands);
-        if (!orOps || orOps[3].microOp != MicroOp::Or || orOps[2].opBits != MicroOpBits::B32)
+        if (orOps[3].microOp != MicroOp::Or || orOps[2].opBits != MicroOpBits::B32)
             return false;
 
         const MicroStorage&        storage  = *ctx.storage;

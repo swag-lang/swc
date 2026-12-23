@@ -19,7 +19,8 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 
 ### app.scope.code.002 — Source code cannot fold regions
 
-- Evidence: the streamed rich edit has no fold ranges, gutter affordance, or folded-height model;
+- Evidence: the streamed rich edit has no fold ranges or gutter affordance. Its lines carry a hidden
+  depth that the layout height honors, but nothing sets it;
   comments, regions, declarations, and indentation blocks always occupy their full height.
   [File Viewer Plus 7](https://fileviewerplus.com/support/source_code_files) exposes folding
   alongside its syntax tree. Geany shows fold controls for the `opt_parsed` enum and `optbug`
@@ -33,8 +34,8 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 
 ### app.scope.code.003 — Source code has no minimap, overview ruler, or durable location markers
 
-- Evidence: search highlights exist only in the resident editor and the scrollbar carries no
-  whole-file density, match, diagnostic, or symbol marks. [VS Code](https://github.com/microsoft/vscode-docs/blob/main/docs/editing/codebasics.md#find-and-replace)
+- Evidence: the search results pane charts matches across the whole file, but the editor highlights
+  only resident matches and its scrollbar carries no whole-file density, match, diagnostic, or symbol marks. [VS Code](https://github.com/microsoft/vscode-docs/blob/main/docs/editing/codebasics.md#find-and-replace)
   keeps search matches visible in both its minimap and overview ruler.
 - Next: build a bounded whole-file overview index from line starts, styles, search batches, and
   symbols, then render it as an optional minimap or ruler.

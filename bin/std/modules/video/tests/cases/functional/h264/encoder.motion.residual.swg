@@ -2,92 +2,15 @@
 
 using Swag, Core, Pixel
 
-private func residualMotionFixture()->Nv12Frame fail
-{
-    var rgb: Array!{u8}
-    rgb.resize(128 * 128 * 3)
-    for y in 128_u64
-    {
-        for x in 128_u64
-        {
-            let at = (y * 128 + x) * 3
-            rgb[at]     = cast(u8, (x * 73 + y * 29 + x * y * 3) & 255)
-            rgb[at + 1] = cast(u8, (x * 31 + y * 97 + x * y * 5) & 255)
-            rgb[at + 2] = cast(u8, (x * 53 + y * 17 + x * y * 7) & 255)
-        }
-    }
-
-    let image = Image.create(128, 128, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
-}
-
-private impl Nv12Frame
-{
-    mtd setResidualMotionDecoded(frame: *const PlanarFrame)
-    {
-        .width  = frame.width
-        .height = frame.height
-        let lumaSize = cast(u64, .width) * cast(u64, .height)
-        .bytes.resize(lumaSize + lumaSize / 2)
-        Memory.copy(.bytes.storage(), frame.luma.storage(), lumaSize)
-        for pixel in lumaSize / 4
-        {
-            .bytes[lumaSize + pixel * 2]     = frame.chromaB[pixel]
-            .bytes[lumaSize + pixel * 2 + 1] = frame.chromaR[pixel]
-        }
-    }
-
-    mtd setResidualMotionShift(source: *const Nv12Frame)
-    {
-        .width  = source.width
-        .height = source.height
-        let width   = cast(u64, .width)
-        let height  = cast(u64, .height)
-        let uvStart = width * height
-        .bytes.resize(uvStart + uvStart / 2)
-        Memory.clear(.bytes.storage(), uvStart)
-        for index in uvStart / 2
-        {
-            .bytes[uvStart + index] = 128
-        }
-
-        let original = source.bytes.storage()
-        let shifted  = .bytes.storage()
-        for row in 8_u64 until height
-        {
-            Memory.copy(shifted + row * width + 16,
-                        original + (row - 8) * width,
-                        width - 16)
-        }
-
-        for row in 4_u64 until height / 2
-        {
-            Memory.copy(shifted + uvStart + row * width + 16,
-                        original + uvStart + (row - 4) * width,
-                        width - 16)
-        }
-    }
-}
-
-private func requireSameResidualMotionPicture(a, b: *const PlanarFrame)
-{
-    Swag.require(a.width == b.width and a.height == b.height)
-    Swag.require(Memory.compare(a.luma.storage(), b.luma.storage(), a.luma.count) == 0)
-    Swag.require(Memory.compare(a.chromaB.storage(), b.chromaB.storage(), a.chromaB.count) == 0)
-    Swag.require(Memory.compare(a.chromaR.storage(), b.chromaR.storage(), a.chromaR.count) == 0)
-}
-
 // A raw 16x8 translation uses residuals against a shifted reconstructed reference.
 // Feeding P1 back from Reader as P2 proves that the local reference has no drift.
 #test
 {
     let path = videoTempPath("h264-motion-residual-diagonal", "mp4")
     defer discard catch File.delete(path)
-    let first = expect residualMotionFixture()
+    let first = expect h264TexturedFrame(128, 128)
     var moved: Nv12Frame
-    moved.setResidualMotionShift(ref first)
+    moved.setDisplaced(ref first)
     var encoder = expect H264.Encoder.create(128, 128, quantizationQp: 28, sliceCount: 4)
     var writer  = expect Mp4.FragmentedWriter.create(path, 128, 128, 90_000, encoder.decoderConfig())
     expect writer.addPacket(expect encoder.encode(ref first, 0, 3_000))
@@ -101,7 +24,7 @@ private func requireSameResidualMotionPicture(a, b: *const PlanarFrame)
         var prefix = expect Reader.open(path)
         var picture: PlanarFrame
         expect prefix.decodeFramePlanesInto(ref picture, 1)
-        reconstructed.setResidualMotionDecoded(ref picture)
+        reconstructed.setDecoded(ref picture)
         var squaredError = 0_u64
         let expected     = moved.luma()
         for row in 16_u64 until 128
@@ -125,28 +48,7 @@ private func requireSameResidualMotionPicture(a, b: *const PlanarFrame)
     var p1, p2: PlanarFrame
     expect reader.decodeFramePlanesInto(ref p1, 1)
     expect reader.decodeFramePlanesInto(ref p2, 2)
-    requireSameResidualMotionPicture(ref p1, ref p2)
-}
-
-private func residualMotionEdgeFixture()->Nv12Frame fail
-{
-    var rgb: Array!{u8}
-    rgb.resize(130 * 74 * 3)
-    for y in 74_u64
-    {
-        for x in 130_u64
-        {
-            let at = (y * 130 + x) * 3
-            rgb[at]     = cast(u8, (x * 73 + y * 29 + x * y * 3) & 255)
-            rgb[at + 1] = cast(u8, (x * 31 + y * 97 + x * y * 5) & 255)
-            rgb[at + 2] = cast(u8, (x * 53 + y * 17 + x * y * 7) & 255)
-        }
-    }
-
-    let image = Image.create(130, 74, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
+    Swag.require(isSamePlanarPicture(ref p1, ref p2))
 }
 
 // A picture whose sides are not multiples of sixteen codes its last column and row like any other
@@ -155,9 +57,9 @@ private func residualMotionEdgeFixture()->Nv12Frame fail
 {
     let path = videoTempPath("h264-motion-residual-edge", "mp4")
     defer discard catch File.delete(path)
-    let first = expect residualMotionEdgeFixture()
+    let first = expect h264TexturedFrame(130, 74)
     var moved: Nv12Frame
-    moved.setResidualMotionShift(ref first)
+    moved.setDisplaced(ref first)
     var encoder = expect H264.Encoder.create(130, 74, quantizationQp: 36, sliceCount: 2)
     var writer  = expect Mp4.FragmentedWriter.create(path, 130, 74, 90_000, encoder.decoderConfig())
     expect writer.addPacket(expect encoder.encode(ref first, 0, 3_000))
@@ -174,7 +76,7 @@ private func residualMotionEdgeFixture()->Nv12Frame fail
         var picture: PlanarFrame
         expect prefix.decodeFramePlanesInto(ref picture, 1)
         Swag.require(picture.width == 130 and picture.height == 74)
-        repeated.setResidualMotionDecoded(ref picture)
+        repeated.setDecoded(ref picture)
     }
 
     let held = expect encoder.encode(ref repeated, 6_000, 3_000)
@@ -185,5 +87,5 @@ private func residualMotionEdgeFixture()->Nv12Frame fail
     var p1, p2: PlanarFrame
     expect reader.decodeFramePlanesInto(ref p1, 1)
     expect reader.decodeFramePlanesInto(ref p2, 2)
-    requireSameResidualMotionPicture(ref p1, ref p2)
+    Swag.require(isSamePlanarPicture(ref p1, ref p2))
 }

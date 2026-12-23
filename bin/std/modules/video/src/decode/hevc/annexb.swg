@@ -190,7 +190,6 @@ private const SequenceSetKey = 1_u32
 private const PictureSetKey  = 17_u32
 
 // One past the largest of them.
-const AnnexSetKeys = 81_u32
 
 impl AnnexIndex
 {
@@ -296,22 +295,6 @@ impl AnnexIndex
         }
     }
 
-    // Returns the latest definition of one set.
-    private mtd const definition(key: u32)->AnnexPictureSet
-    {
-        var index = .sets.count
-        while index
-        {
-            index -= 1
-            if .sets[index].key == key
-            {
-                break
-            }
-        }
-
-        return .sets[index]
-    }
-
     private mtd readSlice(source: *ByteSource, unit: AnnexBNal, kind, temporal: u32) fail
     {
         let idr        = isIdrNal(kind)
@@ -402,8 +385,8 @@ impl AnnexIndex
             }
 
             .rate       = try nominalFrameRate(sps)
-            .sequence   = .definition(SequenceSetKey + pps.spsId)
-            .pictureSet = .definition(PictureSetKey + ppsId)
+            .sequence   = AnnexPictureSet.definition(.sets.toSlice(), SequenceSetKey + pps.spsId)
+            .pictureSet = AnnexPictureSet.definition(.sets.toSlice(), PictureSetKey + ppsId)
         }
 
         // Clause C.5.2.2: a picture still waiting for output when such an access point arrives is
@@ -582,15 +565,15 @@ impl IDecoder for AnnexBReader
             fail BadParameterError{"H.265 Annex B frame index exceeds the frame count"}
         }
 
-        .stream.seekTo(index)
+        .stream.IPictureTrack.seekTo(index)
     }
 
-    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .stream.decodeNext(source, target)
-    mtd impl syncFrameAt(index: u64)->u64 => .stream.syncRankAt(index)
+    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .stream.IPictureDecoder.decodeNext(source, target)
+    mtd impl syncFrameAt(index: u64)->u64 => .stream.IPictureTrack.syncRankAt(index)
 }
 
 impl IPlanarDecoder for AnnexBReader
 {
     mtd impl hasPlanarFrames()->bool => true
-    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .stream.decodeNextPlanes(source, target)
+    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .stream.IPictureDecoder.decodeNextPlanes(source, target)
 }

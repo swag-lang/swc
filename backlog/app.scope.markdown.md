@@ -55,16 +55,3 @@ Reference product: [Typora](https://support.typora.io/Markdown-Reference/). It i
 - Done when: heading links can be copied and resolved, rendered HTML retains safe local assets
   and theme/measure, and paginated output uses the shared print path.
 - Related: app.scope.viewers.002, app.scope.viewers.003
-
-### app.scope.markdown.005 — Search rendered Markdown and address authored link destinations
-
-- Evidence: the host search finds source-file bytes and tries to reveal them in `Markdown.View`.
-  Matches in syntax, link definitions or suppressed markup can diverge from visible words. The
-  viewer records outline selections in history but its link callback delegates to `Env.openUrl`.
-  [VS Code Markdown link handling](https://code.visualstudio.com/docs/languages/markdown#path-completions).
-- Next: keep local heading and footnote jumps in the reader history, and make source search and
-  visible-text search distinct using the block mapping in app.scope.markdown.002.
-- Done when: anchors and footnotes return to their source reference, a local document link can
-  return to the current reading anchor, and each search mode reveals the matching occurrence or
-  explains that it has no rendered geometry.
-- Related: app.scope.markdown.001, app.scope.markdown.002, app.scope.markdown.003

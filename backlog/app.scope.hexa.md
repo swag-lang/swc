@@ -11,7 +11,7 @@ The grid uses a 256 KiB resident window aligned to 64 KiB, 64-bit offsets,
 proportional whole-file scrolling, mouse and keyboard selection, a named 1 MiB clipboard bound,
 expression-based absolute, named, percentage, decimal, and caret-relative jumps (including Hex
 base and bookmark origins), fitted or fixed row widths, and
-8/16/32/64-bit signed, unsigned, hexadecimal, binary, octal, and floating-point readings in either
+8/16/32/64-bit signed, unsigned, hexadecimal, and floating-point readings in either
 byte order. Streamed search
 accepts hexadecimal byte/nibble wildcards, exact UTF-8, and the active scalar, marks all visible
 occurrences. At the exact caret, the scrollable inspector shows signed and unsigned 8-, 16-,
@@ -123,13 +123,13 @@ reading.
 ### app.scope.hexa.013 — Hexadecimal state is not restored
 
 - Evidence: application serialization persists window, search, recent-file, and viewer-choice
-  state, but not hexadecimal width, representation, endian, row layout, encoding, font size,
-  caret, selection, scroll position, panels, or bookmarks.
-- Next: separate global hexadecimal preferences from per-file session state and give the latter a
-  file-identity guard.
+  state, and the caret and scroll position of an unchanged file, but not hexadecimal width,
+  representation, endian, row layout, encoding, font size, selection, panels, or bookmarks.
+- Next: separate global hexadecimal preferences from per-file session state, and put panels and
+  bookmarks behind the file-identity guard that the saved position uses.
 - Done when: stable presentation preferences survive application restarts, reopening the same
-  file restores its last useful position and panels, changed files do not inherit unsafe offsets or
-  annotations, and state remains bounded across recent files.
+  file restores its panels, changed files do not inherit unsafe annotations, and state remains
+  bounded across recent files.
 - Related: app.scope.hexa.004, app.scope.hexa.005, app.scope.hexa.010, app.scope.viewers.003
 
 ### app.scope.hexa.014 — The custom-painted grid exposes no accessibility semantics
@@ -208,10 +208,10 @@ reading.
 
 ### app.scope.hexa.022 — Existing hexadecimal guarantees lack boundary and interaction tests
 
-- Evidence: slow-I/O behavior, external file-version changes, and accessibility have no
-  deterministic test seam; `Viewers.Hex.Document` reads the file directly.
-- Next: add the injectable range-reader seam with app.scope.hexa.008, then test delayed completion and
-  version changes without timing or filesystem races, and add accessibility coverage with app.scope.hexa.014.
+- Evidence: external file-version changes have no deterministic test seam;
+  `Viewers.Hex.Document` reads the file directly.
+- Next: add the injectable range-reader seam with app.scope.hexa.008, then test version changes
+  without timing or filesystem races.
 - Done when: those remaining guarantees have deterministic focused tests, generated fixtures
   remain bounded on disk, and future feature entries add their own acceptance coverage instead of
   accumulating here.

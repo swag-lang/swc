@@ -9,68 +9,11 @@ using Core, Core.Errors, Pixel
 
 // FFmpeg uses the same automatic ceiling for frame-threaded video decoders.
 private const AvcMaxFrameThreads = 16_u32
-private const AvcNoLane          = Swag.U32.Max
 private const AvcMaxReorder      = 34_u64
 
-// What one picture in flight costs, and how much the stream may spend on them together.
-//
-// A frame thread owns a complete picture: its samples, the macroblocks and per-block grids the
-// entropy decoder fills, and the reference pictures it still holds. That is about seven bytes
-// per pixel, so sixteen threads on a 3840x2160 stream would reserve close to a gigabyte before
-// decoding anything. Past a handful of threads the stream already decodes several times faster
-// than any clock asks for, so the budget buys back the memory rather than the speed.
+// What one picture in flight costs: its samples, the macroblocks and per-block grids the entropy
+// decoder fills, and the reference pictures it still holds.
 private const AvcBytesPerLanePixel = 7_u64
-private const AvcLaneMemoryBudget  = 640 * 1024 * 1024_u64
-
-// How many pixels of picture one frame thread is worth.
-//
-// A frame thread exists to keep a real-time consumer fed, and what a consumer needs is a rate
-// of pixels: a 4K stream wants every lane the budget allows, while a 1080p one decodes several
-// times faster than any clock asks for on four of them, and sixteen would only hold three times
-// the memory to race further ahead of a queue that is already full. One lane per half megapixel
-// gives four at 1080p and the full set at 4K.
-private const AvcPixelsPerLane   = 480_000_u64
-private const AvcMinFrameThreads = 2_u32
-
-// One decoded H.264 frame waiting for its display turn.
-private struct PendingFrame
-{
-    frame: maybe *H264.Frame
-    rank:  u64
-}
-
-// Ownership state of one complete per-frame decoder context.
-private enum AvcLaneState
-{
-    Free
-    Decoding
-}
-
-// One persistent frame lane. Its decoder owns every per-picture CABAC, macroblock, residual,
-// motion, reconstruction, and deblocking state until the owner takes the decoded picture.
-#[Swag.NoCopy]
-struct AvcFrameThread
-{
-    decode:   Swag.Task!{maybe *H264.Frame}     // The picture this lane decodes, or its error.
-    executor: Swag.Executor     // The lane's own thread, so its decoder stays on it.
-}
-
-// One decode-order frame thread waiting to be joined by the output owner.
-private struct ThreadedAvcSample
-{
-    lane: u32
-    rank: u64
-}
-
-// One reconstructed frame paired with its display rank.
-private struct DecodedAvcSample
-{
-    frame: *H264.Frame
-    rank:  u64
-}
-
-// One parameter set that becomes effective at an indexed Annex B sample.
-internal alias AvcAnnexPictureSet = AnnexPictureSet
 
 // Drives an indexed H.264 stream independently of its container.
 //
@@ -82,39 +25,30 @@ internal alias AvcAnnexPictureSet = AnnexPictureSet
 struct AvcStream
 {
     decoders:     [AvcMaxFrameThreads] H264.Decoder
-    frameThreads: [AvcMaxFrameThreads] AvcFrameThread
+    lanes:        FrameLanes!{H264.Frame, AvcMaxFrameThreads}
     payloads:     [AvcMaxFrameThreads] Array!{u8}
-    laneStates:   [AvcMaxFrameThreads] AvcLaneState
-    threaded:     [AvcMaxFrameThreads] ThreadedAvcSample
     frames:       Array!{SampleEntry}     // Samples in decode order.
     rankOfSample: Array!{u32}             // Display rank of each decode-order sample.
     sampleAtRank: Array!{u32}             // Decode-order sample of each display rank.
     syncFlags:    Array!{u8}              // Whether each sample starts a clean decode.
     assumedSync:  bool                    // The first sample was taken to start one for want of any mark.
     positioned:   bool                    // A position was chosen rather than merely assumed.
-    pending:      Array!{PendingFrame}
+    pending:      Array!{RankedPicture!{H264.Frame}}     // Decoded frames waiting for their display turn.
 
-    threadedHead:       u32
-    threadedTail:       u32
-    threadedCount:      u32
-    threadedHighWater:  u32
-    laneCount:          u32 = 1
-    lastSetupLane:      u32 = AvcNoLane
-    threadsStarted:     bool
     reachedEnd:         bool
     skipBefore:         u64
     readsAnnexB:        bool
-    annexSets:          Array!{AvcAnnexPictureSet}     // Every definition of a stream that has several, in stream order.
-    annexPacket:        Array!{u8}                     // Conversion scratch shared by the frame submitter.
-    prefix:             Array!{u8}                     // Bytes the container took off the front of every stored frame.
-    decodeLimit:        u64 = Swag.U64.Max             // Exclusive decode-order ceiling during seek preroll.
-    nextDecode:         u64                            // Next sample to hand a frame context.
-    nextRank:           u64                            // Display rank the next decode call returns.
-    firstChecked:       bool                           // The first sample was asked whether it can start a decode.
-    encoderChanges:     bool                           // A later sequence may need the same question.
-    encoderKnown:       bool                           // The first sample was asked which encoder wrote the stream.
-    startSample:        u64                            // Sync sample the decode in progress started from.
-    lastSync:           u64                            // Latest sync sample handed to a frame context.
+    annexSets:          Array!{AnnexPictureSet}     // Every definition of a stream that has several, in stream order.
+    annexPacket:        Array!{u8}                  // Conversion scratch shared by the frame submitter.
+    prefix:             Array!{u8}                  // Bytes the container took off the front of every stored frame.
+    decodeLimit:        u64 = Swag.U64.Max          // Exclusive decode-order ceiling during seek preroll.
+    nextDecode:         u64                         // Next sample to hand a frame context.
+    nextRank:           u64                         // Display rank the next decode call returns.
+    firstChecked:       bool                        // The first sample was asked whether it can start a decode.
+    encoderChanges:     bool                        // A later sequence may need the same question.
+    encoderKnown:       bool                        // The first sample was asked which encoder wrote the stream.
+    startSample:        u64                         // Sync sample the decode in progress started from.
+    lastSync:           u64                         // Latest sync sample handed to a frame context.
     width:              s32
     height:             s32
     sampleAspectWidth:  u32 = 1
@@ -137,13 +71,6 @@ impl AvcStream
             try decoder.configure(config)
         }
 
-        // A frame thread is its own thread, outside the job pool, and the thread that asked for
-        // a picture only waits for one. A lane that waits for rows of its reference uses no
-        // processor either, so two lanes more than the job workers keep every processor busy
-        // on a stream whose B pictures wait for the P picture after them.
-        let processors  = frameThreadProcessors()
-        let wantedLanes = processors > 1 ? processors + 2 : 1_u32
-        .laneCount = Math.min(wantedLanes, AvcMaxFrameThreads)
         let sps = .decoders[0].firstSps()
         if not sps
         {
@@ -170,19 +97,12 @@ impl AvcStream
         }
 
         let pixels = cast(u64, sps.mbWidth) * cast(u64, sps.mbHeight) * 256
-        let wanted = cast(u32, Math.min((pixels + AvcPixelsPerLane - 1) / AvcPixelsPerLane, cast(u64, AvcMaxFrameThreads)))
-        .laneCount = Math.min(.laneCount, Math.max(wanted, AvcMinFrameThreads))
-
-        let laneBytes = pixels * AvcBytesPerLanePixel
-        if laneBytes
-        {
-            .laneCount = Math.max(1_u32, Math.min(.laneCount, cast(u32, Math.max(AvcLaneMemoryBudget / laneBytes, 1_u64))))
-        }
+        .lanes.count = frameLaneCount(pixels, pixels * AvcBytesPerLanePixel, AvcMaxFrameThreads)
 
         // Separate-colour pictures publish their state after all three planes decode.
         if sps.separateColourPlanes
         {
-            .laneCount = 1
+            .lanes.count = 1
         }
 
         try .installFrames(#move frames)
@@ -192,9 +112,9 @@ impl AvcStream
     // The first sample must start a clean decode, as it does after a Matroska cue seek.
     mtd replaceFrames(frames: #move Array!{SampleEntry}) fail
     {
-        .stopFrameThreads()
-        .releasePending()
-        .clearFrameThreads()
+        .lanes.wait()
+        me.IPictureTrack.releasePending()
+        .clearLanes()
         for ref decoder in .decoders
         {
             decoder.restart()
@@ -297,14 +217,14 @@ impl AvcStream
         }
 
         let mutableRank = Math.min(.nextRank, .sampleAtRank.count)
-        if mutableRank and frames[cast(u64, order[0])].presentationTime < .presentationTimeAtRank(mutableRank - 1)
+        if mutableRank and frames[cast(u64, order[0])].presentationTime < me.IPictureTrack.presentationTimeAtRank(mutableRank - 1)
         {
             fail InvalidFormatError{"H.264 container chunk overlaps pictures already presented"}
         }
 
         let firstNewTimestamp = frames[cast(u64, order[0])].presentationTime
         var insertionRank     = mutableRank
-        while insertionRank < first and .presentationTimeAtRank(insertionRank) <= firstNewTimestamp
+        while insertionRank < first and me.IPictureTrack.presentationTimeAtRank(insertionRank) <= firstNewTimestamp
         {
             insertionRank += 1
         }
@@ -328,7 +248,7 @@ impl AvcStream
         var newRank = 0_u64
         while oldRank < first or newRank < order.count
         {
-            let useOld = newRank >= order.count or (oldRank < first and .presentationTimeAtRank(oldRank) <= frames[cast(u64, order[newRank])].presentationTime)
+            let useOld = newRank >= order.count or (oldRank < first and me.IPictureTrack.presentationTimeAtRank(oldRank) <= frames[cast(u64, order[newRank])].presentationTime)
             if useOld
             {
                 merged.add(.sampleAtRank[oldRank])
@@ -343,9 +263,9 @@ impl AvcStream
 
         if restart
         {
-            .stopFrameThreads()
-            .releasePending()
-            .clearFrameThreads()
+            .lanes.wait()
+            me.IPictureTrack.releasePending()
+            .clearLanes()
             for ref decoder in .decoders
             {
                 decoder.restart()
@@ -402,103 +322,10 @@ impl AvcStream
 
     mtd opDrop()
     {
-        .stopFrameThreads()
-        .releasePending()
-        .clearFrameThreads()
-        .shutdownFrameThreads()
-    }
-
-    // Returns the first display rank at or after `rank` whose sample starts a clean decode.
-    // Returns the stream length when no sync sample remains past `rank`.
-    mtd const syncRankAt(rank: u64)->u64
-    {
-        var scan = rank
-        while scan < .frames.count
-        {
-            if .syncFlags[cast(u64, .sampleAtRank[scan])] != 0
-            {
-                return scan
-            }
-
-            scan += 1
-        }
-
-        return .frames.count
-    }
-
-    // Returns the container presentation timestamp of one display-order picture.
-    mtd const presentationTimeAtRank(rank: u64)->s64
-    {
-        Swag.assert(rank < .sampleAtRank.count)
-        return .frames[cast(u64, .sampleAtRank[rank])].presentationTime
-    }
-
-    // Positions the stream so the next decoded frame has display rank `rank`.
-    mtd seekTo(rank: u64)
-    {
-        // The position a stream starts at is an assumption until it is worked out here, and a
-        // stream clipped in the middle of a group does not start where it says it does.
-        if rank == .nextRank and .positioned
-        {
-            return
-        }
-
-        .stopFrameThreads()
-        var wanted = rank
-        var sample = cast(u64, .sampleAtRank[wanted])
-        var sync   = sample
-
-        // A leading picture follows its sync sample in the stream and precedes it on screen. Its
-        // references lie before that sample, so its decode starts at the one before.
-        let isLeading = .frames[sample].needsBeforeSync
-        while sync > 0 and (.syncFlags[sync] == 0 or (isLeading and .rankOfSample[sync] > wanted))
-        {
-            sync -= 1
-        }
-
-        // A stream that begins in the middle of a group holds no picture standing on its own
-        // before its first sync point: the pictures ahead of it were cut away with the file they
-        // came from, and the earliest one this stream can answer with is that sync point itself.
-        if .syncFlags[sync] == 0
-        {
-            let first = .syncRankAt(wanted)
-            if first < .frames.count
-            {
-                wanted = first
-                sample = cast(u64, .sampleAtRank[wanted])
-                sync   = sample
-            }
-        }
-
-        var alreadyPending = false
-        for entry in .pending where entry.rank == wanted
-        {
-            alreadyPending = true
-            break
-        }
-
-        if wanted < .nextRank or (not alreadyPending and sync > .nextDecode)
-        {
-            .releasePending()
-            .clearFrameThreads()
-            for ref decoder in .decoders
-            {
-                decoder.restart()
-            }
-
-            .nextDecode  = sync
-            .startSample = sync
-            .reachedEnd  = false
-        }
-        else
-        {
-            .releasePendingBelow(wanted)
-        }
-
-        .skipBefore  = wanted
-        .decodeLimit = sample + 1
-        .nextRank    = wanted
-        .positioned  = true
+        .lanes.wait()
+        me.IPictureTrack.releasePending()
+        .clearLanes()
+        .lanes.shutdown()
     }
 
     // Releases every pending frame whose display rank precedes `rank`.
@@ -518,151 +345,29 @@ impl AvcStream
         }
     }
 
-    // Waits for every queued frame context in dependency order.
-    mtd stopFrameThreads()
+    // Releases the queued pictures and frees their lanes.
+    private mtd clearLanes()
     {
-        var index = .threadedHead
-        for .threadedCount
+        while .lanes.queued
         {
-            let lane = .threaded[index].lane
-            .frameThreads[lane].decode.wait()
-            index = (index + 1) % AvcMaxFrameThreads
-        }
-    }
-
-    // Creates dedicated persistent frame owners. They stay outside the shared job pool so their
-    // reconstruction and deblocking passes can use every job worker without nested-job starvation.
-    //
-    // They also run below normal priority. Frame threading deliberately decodes far ahead of
-    // whatever consumes the pictures, so a lane is almost always working on something that is
-    // not needed yet; at these resolutions there are enough of them to keep a consumer that
-    // has to present on a clock off the processor, and a decoder that races ahead while the
-    // picture on screen stutters has won nothing.
-    private mtd ensureFrameThreads()
-    {
-        if .threadsStarted
-        {
-            return
-        }
-
-        for lane in .laneCount
-        {
-            .frameThreads[lane].executor.start(.Background)
-        }
-
-        .threadsStarted = true
-    }
-
-    // Stops the persistent frame owners. A picture still waiting for its lane is skipped.
-    private mtd shutdownFrameThreads()
-    {
-        for lane in .laneCount
-        {
-            .frameThreads[lane].decode.cancel()
-        }
-
-        for lane in .laneCount
-        {
-            .frameThreads[lane].executor.close()
-        }
-
-        .threadsStarted = false
-    }
-
-    // Releases queued results and returns every decoder context to the free set.
-    mtd clearFrameThreads()
-    {
-        var index = .threadedHead
-        for .threadedCount
-        {
-            let lane        = .threaded[index].lane
-            let frameThread = ref .frameThreads[lane]
-            if frameThread.decode.isDone()
+            let {lane, frame} = .lanes.dropOldest()
+            if frame
             {
-                let frame = catch frameThread.decode.take() orelse null
-                if frame
-                {
-                    .decoders[lane].releaseFrame(frame)
-                }
+                .decoders[lane].releaseFrame(frame)
             }
 
             .decoders[lane].discardAccessUnit()
-            .laneStates[lane] = .Free
-            index = (index + 1) % AvcMaxFrameThreads
         }
 
-        .threadedHead  = 0
-        .threadedTail  = 0
-        .threadedCount = 0
-        .lastSetupLane = AvcNoLane
-    }
-
-    // Reserves a context without destroying the newest published prediction state.
-    private mtd reserveLane()->u32
-    {
-        for lane in .laneCount
-        {
-            if .laneCount > 1 and lane == .lastSetupLane
-            {
-                continue
-            }
-
-            if .laneStates[lane] == .Free
-            {
-                .laneStates[lane] = .Decoding
-                return lane
-            }
-        }
-
-        return AvcNoLane
+        .lanes.reset()
     }
 
     // Installs the parameter sets in force at `sample` on a lane that did not read the pictures
     // before it. The sets the sample itself carries are read with it.
     private mtd installAnnexSets(source: *ByteSource, sample: u64, lane: u32) fail
     {
-        var first = 0_u64
-        var end   = .annexSets.count
-        while first < end
-        {
-            let middle = first + (end - first) / 2
-            if .annexSets[middle].sample <= sample
-            {
-                first = middle + 1
-            }
-            else
-            {
-                end = middle
-            }
-        }
-
-        // Only the last definition of each set counts. A picture set reads the sequence set it
-        // refers to, whose key is lower.
-        var latest: Array!{AvcAnnexPictureSet}
-        var seen:   Array!{bool}
-        while first
-        {
-            first -= 1
-            let entry = .annexSets[first]
-            if seen.count <= entry.key
-            {
-                seen.resize(cast(u64, entry.key) + 1)
-            }
-
-            if not seen[entry.key]
-            {
-                seen[entry.key] = true
-                var position = latest.count
-                while position and latest[position - 1].key > entry.key
-                {
-                    position -= 1
-                }
-
-                latest.insertAt(position, entry)
-            }
-        }
-
-        for entry in latest
+        let count = AnnexPictureSet.countAt(.annexSets.toSlice(), sample)
+        for entry in AnnexPictureSet.latestByKey(.annexSets[0 until count])
         {
             try source.seek(entry.offset)
             let bytes = try source.peek(entry.size)
@@ -695,8 +400,8 @@ impl AvcStream
 
         .syncFlags[0] = 0
         .positioned   = false
-        .seekTo(.nextRank)
-        .laneStates[lane] = .Free
+        me.IPictureTrack.seekTo(.nextRank)
+        .lanes.free(lane)
         return true
     }
 
@@ -733,7 +438,7 @@ impl AvcStream
     private mtd detectLaterEncoder(sample: [..] const u8)
     {
         .encoderChanges = false
-        .stopFrameThreads()
+        .lanes.wait()
         .chooseEncoder(sample, x264BuildOf(sample))
     }
 
@@ -822,19 +527,19 @@ impl AvcStream
             try .detectEncoder(source)
         }
 
-        let lane = .reserveLane()
-        if lane == AvcNoLane
+        let lane = .lanes.reserve()
+        if lane == NoFrameLane
         {
             return false
         }
 
-        defer #fail .laneStates[lane] = .Free
+        defer #fail .lanes.free(lane)
 
         let decoder = ref .decoders[lane]
-        var hasSets = .lastSetupLane != AvcNoLane or not .annexSets.count
-        if .lastSetupLane != AvcNoLane and lane != .lastSetupLane
+        var hasSets = .lanes.latest != NoFrameLane or not .annexSets.count
+        if .lanes.latest != NoFrameLane and lane != .lanes.latest
         {
-            decoder.inheritPredictionState(ref .decoders[.lastSetupLane])
+            decoder.inheritPredictionState(ref .decoders[.lanes.latest])
         }
 
         let payload = ref .payloads[lane]
@@ -897,8 +602,7 @@ impl AvcStream
                 fail InvalidFormatError{"H.264 access unit carries no picture"}
             }
 
-            let frameThread = ref .frameThreads[lane]
-            frameThread.decode.submit(func|decoder|()->maybe *H264.Frame fail
+            .lanes.tasks[lane].submit(func|decoder|()->maybe *H264.Frame fail
             {
                 // A lane that shuts down before reaching this picture leaves it undecoded.
                 if Swag.isCancelled()
@@ -909,21 +613,13 @@ impl AvcStream
 
                 defer #fail decoder.failPreparedAccessUnit()
                 return try decoder.decodePreparedAccessUnit()
-            }, executor: ref frameThread.executor)
+            }, executor: ref .lanes.executors[lane])
 
-            .threaded[.threadedTail] = {lane, rank}
-            .threadedTail  = (.threadedTail + 1) % AvcMaxFrameThreads
-            .threadedCount += 1
-            if .threadedCount > .threadedHighWater
-            {
-                .threadedHighWater = .threadedCount
-            }
-
-            .lastSetupLane = lane
+            .lanes.push(lane, rank)
             return true
         }
 
-        .laneStates[lane] = .Free
+        .lanes.free(lane)
         if .nextDecode >= .decodeLimit
         {
             return false
@@ -936,8 +632,8 @@ impl AvcStream
     // Keeps every automatic frame context busy.
     private mtd fillFrameThreads(source: *ByteSource) fail
     {
-        .ensureFrameThreads()
-        while .threadedCount < .laneCount and not .reachedEnd
+        .lanes.start()
+        while .lanes.queued < .lanes.count and not .reachedEnd
         {
             if not try .startFrame(source)
             {
@@ -946,29 +642,23 @@ impl AvcStream
         }
     }
 
-    // Joins the oldest frame thread and immediately reuses its context for future setup.
-    mtd decodeStoredSample(source: *ByteSource)->DecodedAvcSample fail
+    // Takes the oldest queued picture and hands its lane the next one to decode.
+    private mtd decodeStoredSample(source: *ByteSource)->RankedPicture!{H264.Frame} fail
     {
         try .fillFrameThreads(source)
-        if .threadedCount == 0
+        if not .lanes.queued
         {
             fail InvalidFormatError{"H.264 stream ends before the requested frame"}
         }
 
-        let threaded = .threaded[.threadedHead]
-        .threadedHead  = (.threadedHead + 1) % AvcMaxFrameThreads
-        .threadedCount -= 1
-
-        // The lane is free again whatever became of its picture.
-        .laneStates[threaded.lane] = .Free
-        let frame = try .frameThreads[threaded.lane].decode.take()
-        if not frame
+        let decoded = try .lanes.takeOldest()
+        if not decoded.frame
         {
             fail InvalidFormatError{"H.264 access unit carries no picture"}
         }
 
         try .fillFrameThreads(source)
-        return DecodedAvcSample{frame, threaded.rank}
+        return decoded
     }
 
     // Decodes until the frame with the current display rank exists, and returns it.
@@ -988,7 +678,7 @@ impl AvcStream
                 return frame
             }
 
-            if .threadedCount == 0 and .reachedEnd
+            if .lanes.queued == 0 and .reachedEnd
             {
                 fail InvalidFormatError{"H.264 stream ends before the requested frame"}
             }
@@ -996,36 +686,129 @@ impl AvcStream
             let decoded = try .decodeStoredSample(source)
             if decoded.rank < wanted
             {
-                .decoders[0].releaseFrame(decoded.frame)
+                .decoders[0].releaseFrame(unwrap decoded.frame)
                 continue
             }
 
-            .pending.add(PendingFrame{decoded.frame, decoded.rank})
+            .pending.add(decoded)
             if .pending.count > AvcMaxReorder
             {
                 fail InvalidFormatError{"H.264 stream reorders more than 34 frames"}
             }
         }
     }
+}
 
-    // Decodes the frame with the current display rank and converts it to RGB.
-    mtd decodeNext(source: *ByteSource, target: *Image) fail
+internal impl IPictureTrack for AvcStream
+{
+    mtd impl replace(frames, _: [..] const SampleEntry) fail
     {
-        let frame = try .nextDisplayFrame(source)
-        frame.toRgb(target)
-        .decoders[0].releaseFrame(frame)
+        var owned: Array!{SampleEntry}
+        owned.add(frames)
+        try .replaceFrames(#move owned)
     }
 
-    // Decodes the frame with the current display rank and hands over its planes unconverted.
-    mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    mtd impl append(frames, _: [..] const SampleEntry) fail => try .appendFrames(frames)
+
+    mtd const impl frameCount()->u64 => .frames.count
+
+    mtd const impl sampleIndexAtRank(rank: u64)->u32 => .sampleAtRank[rank]
+
+    // Returns the container presentation timestamp of one display-order picture.
+    mtd const impl presentationTimeAtRank(rank: u64)->s64
     {
-        let frame = try .nextDisplayFrame(source)
-        frame.copyPlanes(target)
-        .decoders[0].releaseFrame(frame)
+        Swag.assert(rank < .sampleAtRank.count)
+        return .frames[cast(u64, .sampleAtRank[rank])].presentationTime
+    }
+
+    // Returns the first display rank at or after `rank` whose sample starts a clean decode.
+    // Returns the stream length when no sync sample remains past `rank`.
+    mtd const impl syncRankAt(rank: u64)->u64
+    {
+        var scan = rank
+        while scan < .frames.count
+        {
+            if .syncFlags[cast(u64, .sampleAtRank[scan])] != 0
+            {
+                return scan
+            }
+
+            scan += 1
+        }
+
+        return .frames.count
+    }
+
+    // Positions the stream so the next decoded frame has display rank `rank`.
+    mtd impl seekTo(rank: u64)
+    {
+        // The position a stream starts at is an assumption until it is worked out here, and a
+        // stream clipped in the middle of a group does not start where it says it does.
+        if rank == .nextRank and .positioned
+        {
+            return
+        }
+
+        .lanes.wait()
+        var wanted = rank
+        var sample = cast(u64, .sampleAtRank[wanted])
+        var sync   = sample
+
+        // A leading picture follows its sync sample in the stream and precedes it on screen. Its
+        // references lie before that sample, so its decode starts at the one before.
+        let isLeading = .frames[sample].needsBeforeSync
+        while sync > 0 and (.syncFlags[sync] == 0 or (isLeading and .rankOfSample[sync] > wanted))
+        {
+            sync -= 1
+        }
+
+        // A stream that begins in the middle of a group holds no picture standing on its own
+        // before its first sync point: the pictures ahead of it were cut away with the file they
+        // came from, and the earliest one this stream can answer with is that sync point itself.
+        if .syncFlags[sync] == 0
+        {
+            let first = .syncRankAt(wanted)
+            if first < .frames.count
+            {
+                wanted = first
+                sample = cast(u64, .sampleAtRank[wanted])
+                sync   = sample
+            }
+        }
+
+        var alreadyPending = false
+        for entry in .pending where entry.rank == wanted
+        {
+            alreadyPending = true
+            break
+        }
+
+        if wanted < .nextRank or (not alreadyPending and sync > .nextDecode)
+        {
+            .releasePending()
+            .clearLanes()
+            for ref decoder in .decoders
+            {
+                decoder.restart()
+            }
+
+            .nextDecode  = sync
+            .startSample = sync
+            .reachedEnd  = false
+        }
+        else
+        {
+            .releasePendingBelow(wanted)
+        }
+
+        .skipBefore  = wanted
+        .decodeLimit = sample + 1
+        .nextRank    = wanted
+        .positioned  = true
     }
 
     // Releases every frame waiting for display.
-    mtd releasePending()
+    mtd impl releasePending()
     {
         for entry in .pending
         {
@@ -1033,5 +816,26 @@ impl AvcStream
         }
 
         .pending.clear()
+    }
+}
+
+internal impl IPictureDecoder for AvcStream
+{
+    mtd const impl geometry()->PictureGeometry => {.width, .height, .sampleAspectWidth, .sampleAspectHeight}
+
+    // Decodes the frame with the current display rank and hands over its planes unconverted.
+    mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    {
+        let frame = try .nextDisplayFrame(source)
+        frame.copyPlanes(target)
+        .decoders[0].releaseFrame(frame)
+    }
+
+    // Decodes the frame with the current display rank and converts it to RGB.
+    mtd impl decodeNext(source: *ByteSource, target: *Image) fail
+    {
+        let frame = try .nextDisplayFrame(source)
+        frame.toRgb(target)
+        .decoders[0].releaseFrame(frame)
     }
 }

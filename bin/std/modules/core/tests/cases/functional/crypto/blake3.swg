@@ -1,29 +1,5 @@
 #global private
 
-func blake3HexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
-func blake3HexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, (blake3HexDigit(text[index]) << 4) | blake3HexDigit(text[index + 1])))
-        index += 2
-    }
-
-    return result
-}
-
 func blake3Pattern(length: u64)->Array!{u8}
 {
     var result: #returntype
@@ -38,7 +14,7 @@ func blake3Pattern(length: u64)->Array!{u8}
 
 func assertBlake3(input: [..] const u8, expected: string)
 {
-    let reference = blake3HexBytes(expected)
+    let reference = hexBytes(expected)
     var actual: [32] u8
     expect Hash.Blake3.compute(input, actual)
     Swag.require(Crypto.constantTimeEqual(actual, reference.toSlice()))
@@ -49,7 +25,7 @@ func assertBlake3Output(output: [..] const u8, expected: [..] const string)
     var offset = 0_u64
     for hex in expected
     {
-        let block = blake3HexBytes(hex)
+        let block = hexBytes(hex)
         let end   = offset + block.count
         Swag.require(Crypto.constantTimeEqual(output[offset until end], block.toSlice()))
         offset = end
@@ -68,7 +44,7 @@ func assertBlake3OutputPrefix(output: [..] const u8, expected: [..] const string
             return
         }
 
-        let block = blake3HexBytes(hex)
+        let block = hexBytes(hex)
         let count = Math.min(block.count, output.count - offset)
         let end   = offset + count
         Swag.require(Crypto.constantTimeEqual(output[offset until end], block[until count]))
@@ -121,19 +97,19 @@ func assertBlake3OutputDigest(output: [..] const u8, expected: Hash.Sha256.Diges
     let key = "whats the Elvish word for friend"
     var emptyDigest: [32] u8
     expect Hash.Blake3.computeKeyed(key, "", emptyDigest)
-    let keyed = blake3HexBytes("92b2b75604ed3c761f9d6f62392c8a9227ad0ea3f09573e783f1498a4ed60d26")
+    let keyed = hexBytes("92b2b75604ed3c761f9d6f62392c8a9227ad0ea3f09573e783f1498a4ed60d26")
     Swag.require(Crypto.constantTimeEqual(emptyDigest, keyed.toSlice()))
 
     let context = "BLAKE3 2019-12-27 16:29:52 test vectors context"
     var derived: [32] u8
     expect Hash.Blake3.deriveKey(context, "", derived)
-    let deriveExpected = blake3HexBytes("2cc39783c223154fea8dfb7c1b1660f2ac2dcbd1c1de8277b0b0dd39b7e50d7d")
+    let deriveExpected = hexBytes("2cc39783c223154fea8dfb7c1b1660f2ac2dcbd1c1de8277b0b0dd39b7e50d7d")
     Swag.require(Crypto.constantTimeEqual(derived, deriveExpected.toSlice()))
 
     let input = blake3Pattern(1025)
     var keyedInput: [32] u8
     expect Hash.Blake3.computeKeyed(key, input.toSlice(), keyedInput)
-    let keyedExpected = blake3HexBytes("357dc55de0c7e382c900fd6e320acc04146be01db6a8ce7210b7189bd664ea69")
+    let keyedExpected = hexBytes("357dc55de0c7e382c900fd6e320acc04146be01db6a8ce7210b7189bd664ea69")
     Swag.require(Crypto.constantTimeEqual(keyedInput, keyedExpected.toSlice()))
 }
 
@@ -170,7 +146,7 @@ func assertBlake3OutputDigest(output: [..] const u8, expected: Hash.Sha256.Diges
     hash.update(large.toSlice()[1025 to])
     var streamed: [32] u8
     expect hash.finalize(streamed)
-    let reference = blake3HexBytes(LargeDigest)
+    let reference = hexBytes(LargeDigest)
     Swag.require(Crypto.constantTimeEqual(streamed, reference.toSlice()))
 }
 
@@ -245,7 +221,7 @@ func assertBlake3OutputDigest(output: [..] const u8, expected: Hash.Sha256.Diges
         hash.update(data[split until split + 1])
         var actual: [32] u8
         expect hash.finalize(actual)
-        let reference = blake3HexBytes(fixture.expected)
+        let reference = hexBytes(fixture.expected)
         Swag.require(Crypto.constantTimeEqual(actual, reference.toSlice()))
     }
 }

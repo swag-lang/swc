@@ -80,7 +80,7 @@ using Core
 #test
 {
     let receipt = Cook.Publication.create()
-    let storage = unwrap receipt.storage
+    let outcome = receipt.outcome.get()
     let source  = ref receipt
     var loader  = Streaming.Loader.create({manual: true})
     let request = loader.request({decode: func|source|(context: *Streaming.DecodeContext)
@@ -91,18 +91,20 @@ using Core
 
     Swag.require(loader.publication(request).state() == .Unqueued)
     loader.waitFor(request)
-    Swag.require(storage.references == 2)
+    Swag.require(receipt.outcome.ownerCount() == 2)
     scope
     {
         let first  = loader.publication(request)
         let second = loader.publication(request)
-        Swag.require(storage.references == 4 and first.storage == storage and second.state() == .Pending)
+        Swag.require(receipt.outcome.ownerCount() == 4 and
+                     first.outcome.get() == outcome and
+                     second.state() == .Pending)
     }
 
-    Swag.require(storage.references == 2)
+    Swag.require(receipt.outcome.ownerCount() == 2)
     let kept = loader.publication(request)
     loader.release(request)
-    Swag.require(storage.references == 2 and kept.state() == .Pending)
+    Swag.require(receipt.outcome.ownerCount() == 2 and kept.state() == .Pending)
     receipt.finish(true)
     Swag.require(kept.state() == .Committed)
 }

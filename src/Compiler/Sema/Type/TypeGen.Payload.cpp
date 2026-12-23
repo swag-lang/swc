@@ -928,7 +928,7 @@ namespace
             rtType.fields.ptr        = fieldsPtr;
             storage.addRelocation(offset + offsetof(Runtime::TypeInfoStruct, fields.ptr), fieldsOffset);
 
-            uint64_t curOffset = 0;
+            AggregateLayout layout;
             for (uint32_t i = 0; i < entry.structFieldsCount; ++i)
             {
                 const TypeRef fieldTypeRef = aggregate.types[i];
@@ -944,12 +944,7 @@ namespace
                     setTypeFieldName(storage, elemOffset, id.name);
                 }
 
-                const TypeInfo& fieldType = ctx.typeMgr().get(fieldTypeRef);
-                const uint32_t  align     = std::max<uint32_t>(fieldType.alignOf(ctx), 1);
-
-                curOffset = ((curOffset + align - 1) / align) * align;
-                tv.offset = static_cast<uint32_t>(curOffset);
-                curOffset += fieldType.sizeOf(ctx);
+                tv.offset = static_cast<uint32_t>(layout.place(ctx, ctx.typeMgr().get(fieldTypeRef)).offset);
             }
 
             return;

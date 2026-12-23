@@ -1797,7 +1797,7 @@ private impl View
         let width   = Math.min(metrics.lens_Width, bounds.width - 2 * inset)
         let top     = parent ? restingTop(parent, bounds.height) : inset
         let fixed   = metrics.lens_InputHeight + metrics.lens_FooterHeight + 2 * metrics.separator_HairlineSize + .noticeHeight(width)
-        let room    = Math.max(Math.min(bounds.height * metrics.lens_MaxHeightRatio, bounds.height - inset - top), fixed)
+        let room    = Math.clamp(bounds.height * metrics.lens_MaxHeightRatio, fixed, bounds.height - inset - top)
         if .results.prefix == .File
         {
             return {Math.round(bounds.horzCenter() - width * 0.5), top, width, room}

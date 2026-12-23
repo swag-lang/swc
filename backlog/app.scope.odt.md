@@ -26,17 +26,16 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
   `thead` group, column wrappers and horizontal offsets. It keeps bounded horizontal and vertical
   merges and omits covered cells from the reading flow, and it projects paragraph-anchored text
   boxes and pictures as floated or centered blocks. A generated table and frame comparison with
-  LibreOffice 24.2 matches those cases. Scope's reading flow has no page breaks. The generic HTML
-  print slicer repeats a `thead` above the rows of each later page, but Scope's Print command
-  records the viewer image and does not use it, so a printed Writer table shows its header only
-  once. Paragraph-anchored frames with `style:wrap="run-through"` cover their text at the
+  LibreOffice 24.2 matches those cases.
+  Paragraph-anchored frames with `style:wrap="run-through"` cover their text at the
   authored `svg:x` and `svg:y`, ahead of the paragraph. A run-through frame anchored to a
   character or the page covers its text at the authored offsets (`odt/frame-offsets.odt`): a
   page frame by the page margin and the estimated height above its paragraph, a character frame
   by the estimated width of the text before it. A wrapped frame with an offset from its
   paragraph floats ahead of the lines from that height down, which the estimate may place a line
   from Writer's. The other anchors and offset references stay blocks, and a wrapped frame
-  ignores its `svg:y` unless it leaves no room for text beside it. Writer drops the columns of a `table:table-column-group` that nests
+  anchored to a character ignores its `svg:y`.
+  Writer drops the columns of a `table:table-column-group` that nests
   `table:table-header-columns`, which Scope still shows. In the Extensions guide, the support
   title centers across its two columns, and the Draw guide uses a six-row merge for its map
   explanation. Scope reads embedded MathML with indices, exponents, fractions, roots and
@@ -53,11 +52,11 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
   [Draw guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_draw_version_7.2.odt)
   [Math guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_math_ecrire_une_formule_7.2.odt)
   [Base guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_base_version_72-mode_d_emploi.odt).
-- Next: print ODT through the paged HTML layout so that header rows repeat where it splits a
-  table, and honor the other anchors and offset references of frames. Project the remaining MathML elements of the Math guide and size fences
+- Next: honor the other anchors and offset references of frames.
+  Project the remaining MathML elements of the Math guide and size fences
   to their rows. Render page 18 of the Base guide to confirm the A6 and A7 cells. Cover
   repeat-and-merge combinations that exceed 64 slots.
-- Done when: cell geometry, repeated headings on every printed page and drawing bounds follow the
+- Done when: cell geometry and drawing bounds follow the
   source, nested content stays in reading order and unsupported objects receive an explicit local
   marker. The Base guide's A6 label stays legible on its black highlight and adjacent blank
   A7-style cells retain the gray fill without painting a highlight where there is no text.

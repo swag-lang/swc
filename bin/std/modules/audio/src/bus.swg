@@ -20,6 +20,15 @@ public struct Bus
     }
 }
 
+impl Bus
+{
+    mtd destroyNative()
+    {
+        g_Driver.backend!.destroyBus(me)
+        .handle = null
+    }
+}
+
 public impl Bus
 {
     // Creates a bus with the requested channel count.
@@ -49,7 +58,7 @@ public impl Bus
         let bus       = Memory.new!{Bus}(allocator)
         bus.allocationAllocator = allocator
         defer #fail Memory.delete(bus, allocator)
-        try createNative(bus, channelCount, parent)
+        try g_Driver.backend!.createBus(bus, channelCount, parent)
         bus.channelCount = channelCount
         bus.parent       = parent
 
@@ -77,6 +86,37 @@ public impl Bus
 
         let allocator = .allocationAllocator
         Memory.delete(me, allocator)
+    }
+
+    // Sets this bus's linear gain.
+    //
+    // Finite `volume` values are clamped to the range `0` through `1`; non-finite values fail
+    // with [[Core.Errors.BadParameterError]]. `batchId` is forwarded to backends that support
+    // deferred operation sets.
+    mtd setVolume(volume: f32, batchId: u32 = 0) fail
+    {
+        if not .handle
+        {
+            fail BadParameterError{"bus is not valid"}
+        }
+
+        if not Math.isFinite(volume)
+        {
+            fail BadParameterError{"bus volume must be finite"}
+        }
+
+        try g_Driver.backend!.setVolume(.handle, Math.clamp(volume, 0, 1), batchId)
+    }
+
+    // Returns this bus's current linear gain.
+    mtd volume()->f32 fail
+    {
+        if not .handle
+        {
+            fail BadParameterError{"bus is not valid"}
+        }
+
+        return g_Driver.backend!.volume(.handle)
     }
 
     // Sets the bus gain in decibels.

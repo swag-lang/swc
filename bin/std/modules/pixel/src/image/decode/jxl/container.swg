@@ -125,23 +125,17 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
 const JxlFileType: [20] u8 = [0, 0, 0, 20, 'f', 't', 'y', 'p', 'j', 'x', 'l', ' ',
                               0, 0, 0, 0, 'j', 'x', 'l', ' ']
 
-func appendBoxWord(output: *ConcatBuffer, value: u32)
-{
-    let word = Math.nativeToBigEndian(value)
-    output.addBytes(Swag.makeSlice(cast([*] const u8, ref word), 4))
-}
-
 func appendBoxHeader(output: *ConcatBuffer, kind: u32, count: u64)
 {
     if count <= Swag.U32.Max - 8
     {
-        appendBoxWord(output, cast(u32, count + 8))
-        appendBoxWord(output, kind)
+        output.addBigEndian(cast(u32, count + 8))
+        output.addBigEndian(kind)
     }
     else
     {
-        appendBoxWord(output, 1)
-        appendBoxWord(output, kind)
+        output.addBigEndian(1_u32)
+        output.addBigEndian(kind)
         let size = Math.nativeToBigEndian(count + 16)
         output.addBytes(Swag.makeSlice(cast([*] const u8, ref size), 8))
     }
@@ -152,7 +146,7 @@ internal func writeContainer(output: *ConcatBuffer, exif: [..] const u8, codestr
     output.addBytes(SignatureBox)
     output.addBytes(JxlFileType)
     appendBoxHeader(output, ExifBox, exif.count + 4)
-    appendBoxWord(output, 0)     // TIFF starts immediately after the offset field.
+    output.addBigEndian(0_u32)     // TIFF starts immediately after the offset field.
     output.addBytes(exif)
     appendBoxHeader(output, CompleteBox, codestream.count())
     for bucket in deref codestream where bucket.count

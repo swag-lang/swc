@@ -37,8 +37,9 @@ func openFile(path: string)->SoundFile fail
 {
     var source = try ByteSource.openFile(path)
     var offset = try Mp3.skipMetadata(ref source)
-    var packets: Array!{SoundPacket}
+    var packets:    Array!{SoundPacket}
     var sampleRate, channels: u32
+    var incomplete: bool
     while offset < source.size() and source.size() - offset >= HeaderBytes
     {
         try source.seek(offset)
@@ -47,6 +48,7 @@ func openFile(path: string)->SoundFile fail
 
         if header.frameBytes > source.size() - offset
         {
+            incomplete = true
             break
         }
 
@@ -70,11 +72,13 @@ func openFile(path: string)->SoundFile fail
     }
 
     source.close()
-    return try SoundFile.openPacketStream(path,
-                                          .Mp2,
-                                          sampleRate,
-                                          channels,
-                                          packets.count * FrameSamples,
-                                          packets.toSlice(),
-                                          [])
+    var result = try SoundFile.openPacketStream(path,
+                                                .Mp2,
+                                                sampleRate,
+                                                channels,
+                                                packets.count * FrameSamples,
+                                                packets.toSlice(),
+                                                [])
+    result.incomplete = incomplete
+    return result
 }

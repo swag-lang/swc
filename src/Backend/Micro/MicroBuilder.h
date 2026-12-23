@@ -130,6 +130,7 @@ public:
     const MicroControlFlowGraph&        controlFlowGraph();
     uint64_t                            controlFlowGraphBuildId() const { return controlFlowGraph_.buildId(); }
     void                                invalidateControlFlowGraph();
+    bool                                mayHaveLoop() const;
 
     Result        runPasses(Encoder* encoder, MicroPassContext& context);
     Result        runPasses(const MicroPassManager& passes, Encoder* encoder, MicroPassContext& context);
@@ -220,6 +221,10 @@ public:
 private:
     std::pair<MicroInstrRef, MicroInstr&> addInstructionWithRef(MicroInstrOpcode op, uint8_t numOperands);
     MicroInstr&                           addInstruction(MicroInstrOpcode op, uint8_t numOperands);
+
+    // Appends an instruction, each operand stored through the field its type names.
+    template<typename... OPERANDS>
+    MicroInstrRef emit(MicroInstrOpcode op, const OPERANDS&... operands);
 
     TaskContext*                 ctx_ = nullptr;
     MicroStorage                 instructions_;

@@ -124,8 +124,8 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
 
     // A container ratio overrides codec VUI; the display geometry remains separate from pixels.
     var picture: PictureStream
-    picture.sampleAspectWidth  = 16
-    picture.sampleAspectHeight = 15
+    picture.avc.sampleAspectWidth  = 16
+    picture.avc.sampleAspectHeight = 15
     let display = picture.displaySize(720, 480, track.pixelAspectWidth, track.pixelAspectHeight)
     Swag.require(display.width == 640 and display.height == 480)
     let codecDisplay = picture.displaySize(720, 480)

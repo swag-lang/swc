@@ -84,12 +84,6 @@ namespace
         return resolveUsingMemberPathRec(codeGen, *baseStruct, *ownerStruct, outSteps, visited);
     }
 
-    struct AggregateMemberInfo
-    {
-        uint32_t offset        = 0;
-        TypeRef  memberTypeRef = TypeRef::invalid();
-    };
-
     // Match sema: peel all reference layers, then at most one pointer. A value
     // of type '*T' or '&T' needs one step; a reference to a pointer slot
     // ('&*T', as returned by opIndex) needs two.
@@ -109,40 +103,15 @@ namespace
         return depth;
     }
 
-    bool resolveAggregateMemberInfo(CodeGen& codeGen, const TypeInfo& aggregateType, AstNodeRef memberRef, AggregateMemberInfo& outInfo)
+    CodeGenStructHelpers::StructLikeFieldLayout resolveAggregateMemberLayout(CodeGen& codeGen, const TypeInfo& aggregateType, AstNodeRef memberRef)
     {
-        if (!aggregateType.isAggregateStruct())
-            return false;
-
-        const auto& aggregate = aggregateType.payloadAggregate();
-        const auto& types     = aggregate.types;
-        SWC_ASSERT(aggregate.names.size() == types.size());
-
         const IdentifierRef idRef       = codeGen.sema().idMgr().addIdentifier(codeGen.ctx(), codeGen.node(memberRef).codeRef());
         size_t              memberIndex = 0;
-        if (!aggregateType.tryGetAggregateMemberIndexByName(memberIndex, codeGen.ctx(), idRef) || memberIndex >= types.size())
-            return false;
+        const bool          found       = aggregateType.tryGetAggregateMemberIndexByName(memberIndex, codeGen.ctx(), idRef);
+        SWC_ASSERT(found);
 
-        uint64_t offset = 0;
-        for (size_t i = 0; i <= memberIndex; ++i)
-        {
-            const TypeInfo& memberType  = codeGen.typeMgr().get(types[i]);
-            const uint32_t  memberAlign = std::max<uint32_t>(memberType.alignOf(codeGen.ctx()), 1);
-            const uint64_t  memberSize  = memberType.sizeOf(codeGen.ctx());
-            if (memberSize)
-                offset = ((offset + static_cast<uint64_t>(memberAlign) - 1) / static_cast<uint64_t>(memberAlign)) * static_cast<uint64_t>(memberAlign);
-
-            if (i == memberIndex)
-            {
-                outInfo.offset        = static_cast<uint32_t>(offset);
-                outInfo.memberTypeRef = types[i];
-                return true;
-            }
-
-            offset += memberSize;
-        }
-
-        return false;
+        CodeGenStructHelpers::StructLikeFieldLayoutCursor cursor;
+        return CodeGenStructHelpers::structLikeFieldLayout(codeGen, cursor, aggregateType, memberIndex);
     }
 
     const TypeInfo* resolveAggregateMemberOwnerType(CodeGen& codeGen, const TypeInfo& leftType)
@@ -309,15 +278,12 @@ namespace
         const TypeInfo* aggregateType = resolveAggregateMemberOwnerType(codeGen, leftType);
         SWC_ASSERT(aggregateType != nullptr);
 
-        AggregateMemberInfo memberInfo;
-        if (!resolveAggregateMemberInfo(codeGen, *aggregateType, node.nodeRightRef, memberInfo))
-            SWC_UNREACHABLE();
-
-        const CodeGenNodePayload& payload = codeGen.setPayloadAddress(codeGen.curNodeRef(), memberInfo.memberTypeRef);
+        const auto                member  = resolveAggregateMemberLayout(codeGen, *aggregateType, node.nodeRightRef);
+        const CodeGenNodePayload& payload = codeGen.setPayloadAddress(codeGen.curNodeRef(), member.typeRef);
         MicroBuilder&             builder = codeGen.builder();
         const ScopedDebugSource   debugSource(builder, leftPayload);
         const MicroReg            baseReg = resolveAggregateMemberBaseAddress(codeGen, leftType, leftPayload);
-        builder.emitLoadAddressRegMem(payload.reg, baseReg, memberInfo.offset, MicroOpBits::B64);
+        builder.emitLoadAddressRegMem(payload.reg, baseReg, member.offset, MicroOpBits::B64);
         return Result::Continue;
     }
 

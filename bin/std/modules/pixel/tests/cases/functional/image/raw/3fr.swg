@@ -2,14 +2,6 @@
 
 using Swag, Core
 
-func writeThreeFrField(writer: *ByteStream, tag, kind: u16, count, value: u32)
-{
-    writer.writeLittleEndian(tag)
-    writer.writeLittleEndian(kind)
-    writer.writeLittleEndian(count)
-    writer.writeLittleEndian(value)
-}
-
 func threeFrFixture(pixels: [..] const u8, jpeg: bool)->Array!{u8}
 {
     const RootOffset  = 8_u32
@@ -26,20 +18,20 @@ func threeFrFixture(pixels: [..] const u8, jpeg: bool)->Array!{u8}
     writer.writeLittleEndian(42_u16)
     writer.writeLittleEndian(RootOffset)
     writer.writeLittleEndian(14_u16)
-    writeThreeFrField(ref writer, 254, 4, 1, 1)
-    writeThreeFrField(ref writer, 256, 4, 1, width)
-    writeThreeFrField(ref writer, 257, 4, 1, height)
-    writeThreeFrField(ref writer, 258, 3, 3, BitsOffset)
-    writeThreeFrField(ref writer, 259, 3, 1, jpeg ? 7 : 1)
-    writeThreeFrField(ref writer, 262, 3, 1, jpeg ? 6 : 2)
-    writeThreeFrField(ref writer, 271, 2, 11, MakeOffset)
-    writeThreeFrField(ref writer, 273, 4, 1, PixelOffset)
-    writeThreeFrField(ref writer, 274, 3, 1, 6)
-    writeThreeFrField(ref writer, 277, 3, 1, 3)
-    writeThreeFrField(ref writer, 278, 4, 1, height)
-    writeThreeFrField(ref writer, 279, 4, 1, cast(u32, pixels.count))
-    writeThreeFrField(ref writer, 284, 3, 1, 1)
-    writeThreeFrField(ref writer, 330, 4, 1, SensorIfd)
+    writeLittleTiffEntry(ref writer, 254, 4, 1, 1)
+    writeLittleTiffEntry(ref writer, 256, 4, 1, width)
+    writeLittleTiffEntry(ref writer, 257, 4, 1, height)
+    writeLittleTiffEntry(ref writer, 258, 3, 3, BitsOffset)
+    writeLittleTiffEntry(ref writer, 259, 3, 1, jpeg ? 7 : 1)
+    writeLittleTiffEntry(ref writer, 262, 3, 1, jpeg ? 6 : 2)
+    writeLittleTiffEntry(ref writer, 271, 2, 11, MakeOffset)
+    writeLittleTiffEntry(ref writer, 273, 4, 1, PixelOffset)
+    writeLittleTiffEntry(ref writer, 274, 3, 1, 6)
+    writeLittleTiffEntry(ref writer, 277, 3, 1, 3)
+    writeLittleTiffEntry(ref writer, 278, 4, 1, height)
+    writeLittleTiffEntry(ref writer, 279, 4, 1, cast(u32, pixels.count))
+    writeLittleTiffEntry(ref writer, 284, 3, 1, 1)
+    writeLittleTiffEntry(ref writer, 330, 4, 1, SensorIfd)
     writer.writeLittleEndian(0_u32)
 
     for 3
@@ -51,11 +43,11 @@ func threeFrFixture(pixels: [..] const u8, jpeg: bool)->Array!{u8}
 
     // The full-resolution CFA strip also uses JPEG compression and lies outside this fixture.
     writer.writeLittleEndian(5_u16)
-    writeThreeFrField(ref writer, 254, 4, 1, 0)
-    writeThreeFrField(ref writer, 259, 3, 1, 7)
-    writeThreeFrField(ref writer, 262, 3, 1, 32803)
-    writeThreeFrField(ref writer, 273, 4, 1, Swag.U32.Max)
-    writeThreeFrField(ref writer, 279, 4, 1, 1048576)
+    writeLittleTiffEntry(ref writer, 254, 4, 1, 0)
+    writeLittleTiffEntry(ref writer, 259, 3, 1, 7)
+    writeLittleTiffEntry(ref writer, 262, 3, 1, 32803)
+    writeLittleTiffEntry(ref writer, 273, 4, 1, Swag.U32.Max)
+    writeLittleTiffEntry(ref writer, 279, 4, 1, 1048576)
     writer.writeLittleEndian(0_u32)
     writer.writeBytes(pixels)
     return #move result

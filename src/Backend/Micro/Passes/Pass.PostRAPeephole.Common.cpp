@@ -143,17 +143,6 @@ namespace PostRaPeephole
         return true;
     }
 
-    bool Context::claimAll(std::span<const MicroInstrRef> refs)
-    {
-        for (const MicroInstrRef ref : refs)
-            if (isClaimed(ref))
-                return false;
-
-        for (const MicroInstrRef ref : refs)
-            claimed.insert(ref.get());
-        return true;
-    }
-
     bool Context::isPrivateFrameBase(const MicroReg reg) const
     {
         return reg.isValid() &&
@@ -187,6 +176,11 @@ namespace PostRaPeephole
     {
         MicroConformanceIssue issue;
         return ctx.encoder && ctx.encoder->queryConformanceIssue(issue, inst, ops);
+    }
+
+    bool hasConformanceIssue(const Context& ctx, const MicroInstr& inst, const std::span<const MicroInstrOperand> ops)
+    {
+        return hasConformanceIssue(ctx, inst, ops.data());
     }
 
     bool hasConformanceIssue(const Context& ctx, const MicroInstrOpcode op, const std::span<const MicroInstrOperand> ops)
@@ -287,8 +281,6 @@ namespace PostRaPeephole
         // therefore kills this one when no instruction in between can observe
         // memory and no control-flow edge can enter the scanned sequence.
         const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
-        if (!storeOps)
-            return false;
 
         const MicroReg baseReg = storeOps[0].reg;
         if (!ctx.isPrivateFrameBase(baseReg))
@@ -360,11 +352,7 @@ namespace PostRaPeephole
         // to survive the next, as a node pointer does between two recursive
         // calls. The reload is claimed with the store, so no rule of the same
         // sweep removes the read that vouches for the register.
-        if (ctx.isClaimed(storeRef))
-            return false;
         const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
-        if (!storeOps)
-            return false;
 
         const MicroReg baseReg   = storeOps[0].reg;
         const MicroReg sourceReg = storeOps[1].reg;

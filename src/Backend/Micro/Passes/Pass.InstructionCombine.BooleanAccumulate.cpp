@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroStorage.h"
 #include "Backend/Micro/Passes/Pass.InstructionCombine.Internal.h"
@@ -207,9 +208,7 @@ namespace InstructionCombine
 
         bool resolveBooleanValue(Context& ctx, BooleanValue& out, const MicroSsaState::ReachingDef& def, bool fromFloat, uint32_t depth)
         {
-            if (!def.valid() || depth >= K_MAX_BOOLEAN_DEPTH)
-                return false;
-            if (def.isPhi || !def.inst)
+            if (!def.isInstruction() || depth >= K_MAX_BOOLEAN_DEPTH)
                 return false;
             if (fromFloat && ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
                 return false;
@@ -324,10 +323,8 @@ namespace InstructionCombine
     // widened first: `setcc ; movzx ; add` is still one step shorter.
     bool tryAddSelectedBoolean(Context& ctx, MicroInstrRef selectRef, const MicroInstr& selectInst)
     {
-        if (ctx.isClaimed(selectRef) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* ops = selectInst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || ops[0].reg == ops[1].reg ||
+        if (!ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || ops[0].reg == ops[1].reg ||
             (ops[2].cpuCond != MicroCond::NotEqual && ops[2].cpuCond != MicroCond::NotZero) ||
             (ops[3].opBits != MicroOpBits::B32 && ops[3].opBits != MicroOpBits::B64))
             return false;
@@ -401,15 +398,14 @@ namespace InstructionCombine
     // its byte back onto the flags it read.
     bool tryForwardMergedBooleanRetest(Context& ctx, MicroInstrRef cmpRef, const MicroInstr& cmpInst)
     {
-        if (ctx.isClaimed(cmpRef) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* cmp = cmpInst.ops(*ctx.operands);
-        if (!cmp || !cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue() || cmp[2].valueU64 != 0)
+        if (!cmp[0].reg.isVirtualInt() || cmp[2].hasWideImmediateValue() || cmp[2].valueU64 != 0)
             return false;
         const MicroInstrRef      setRef = ctx.nextRef(cmpRef);
         const MicroInstr*        set    = setRef.isValid() ? ctx.instruction(setRef) : nullptr;
         const MicroInstrOperand* setOps = set ? set->ops(*ctx.operands) : nullptr;
-        if (!set || set->op != MicroInstrOpcode::SetCondReg || !setOps || !setOps[0].reg.isVirtualInt() ||
+        if (!MicroMatch::isInstruction(set, setOps, MicroInstrOpcode::SetCondReg) ||
+            !setOps[0].reg.isVirtualInt() ||
             (setOps[1].cpuCond != MicroCond::NotEqual && setOps[1].cpuCond != MicroCond::NotZero) ||
             ctx.isClaimed(setRef) || ctx.isRelocated(setRef) || !ctx.areCpuFlagsDeadAfter(setRef))
             return false;
@@ -436,10 +432,8 @@ namespace InstructionCombine
     // changes nothing: `B |= P ; zext B` after two widened setcc.
     bool tryDropBooleanZeroExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || ops[3].opBits != MicroOpBits::B8 ||
+        if (!ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || ops[3].opBits != MicroOpBits::B8 ||
             (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64))
             return false;
         const MicroSsaState::ReachingDef source = ctx.ssa->reachingDef(ops[1].reg, ref);
@@ -476,10 +470,8 @@ namespace InstructionCombine
     //     R = y ; cmovne R, x ; cmovp R, x ; x = R
     bool trySelectOnFloatCompareFlags(Context& ctx, MicroInstrRef selectRef, const MicroInstr& selectInst)
     {
-        if (ctx.isClaimed(selectRef) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* ops = selectInst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || ops[0].reg == ops[1].reg ||
+        if (!ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || ops[0].reg == ops[1].reg ||
             (ops[3].opBits != MicroOpBits::B32 && ops[3].opBits != MicroOpBits::B64))
             return false;
         const MicroCond cond = ops[2].cpuCond;
@@ -586,10 +578,8 @@ namespace InstructionCombine
     // from) an accumulator is that compare's mask subtracted (or added).
     bool tryAccumulateFloatCompareMask(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || (ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract) ||
+        if ((ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract) ||
             (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64) ||
             !ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() || ops[0].reg == ops[1].reg)
             return false;

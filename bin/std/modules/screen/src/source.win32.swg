@@ -654,7 +654,7 @@ impl Source
         .cursorRenderedTop    = 0
         .cursorRenderedRight  = 0
         .cursorRenderedBottom = 0
-        .cursorTargetReady    = false
+        .cursorOutput.forget()
     }
 
     private mtd ensureCursorOverlay() fail
@@ -837,6 +837,76 @@ impl Source
         }
 
         .mirroredPixels += cast(u64, bounds.right - bounds.left) * cast(u64, bounds.bottom - bounds.top)
+    }
+
+    // Composes the area from every display it covers and copies it to `target` when it changed, or
+    // when `copyUnchanged` asks for it.
+    private mtd grabDisplays(target: *Image, copyUnchanged, updateChangedOnly: bool)->bool fail
+    {
+        let width  = .options.width
+        let height = .options.height
+        let first  = not hasCaptureLayout(ref .composed, width, height)
+        if first
+        {
+            .composed = Image.create(width, height, .BGRA8)
+            Memory.set(.composed.pixels.storage(), 0, .composed.byteCount)
+        }
+
+        // A failed grab leaves the caller's image incomplete, so it holds no frame until this one ends.
+        let incremental = updateChangedOnly and not copyUnchanged and not .options.includeCursor
+        let mirroring   = incremental and not first and .mirror.holds(target, width, height)
+        .mirror.forget()
+        let fresh = try .grabWindows(target, mirroring, not copyUnchanged)
+        if .options.includeCursor
+        {
+            return try .outputWithCursor(target, fresh, copyUnchanged)
+        }
+
+        if not mirroring
+        {
+            let composeStart = Time.monotonicMicroseconds()
+            if not .output.update(target, .composed.pixels.storage(), width, height, fresh or copyUnchanged)
+            {
+                return false
+            }
+
+            .composeMicroseconds += Time.monotonicMicroseconds() - composeStart
+        }
+
+        if incremental
+        {
+            .mirror.remember(target)
+        }
+
+        if fresh
+        {
+            .lastFrameCaptureTime = Time.monotonicMicroseconds()
+        }
+
+        return fresh
+    }
+
+    // Copies the composed frame and the current cursor to `target`, and returns whether either changed.
+    private mtd outputWithCursor(target: *Image, desktopChanged, copyUnchanged: bool)->bool fail
+    {
+        let cursorChanged = try .drawCursor()
+        let fresh         = desktopChanged or cursorChanged
+        let outputStart   = Time.monotonicMicroseconds()
+        if .cursorOutput.update(target,
+                                cast([*] const u8, unwrap .cursorPixels),
+                                .options.width,
+                                .options.height,
+                                fresh or copyUnchanged)
+        {
+            .composeMicroseconds += Time.monotonicMicroseconds() - outputStart
+        }
+
+        if fresh
+        {
+            .lastFrameCaptureTime = Time.monotonicMicroseconds()
+        }
+
+        return fresh
     }
 
     // Queue each output's GPU copy before any map waits for pixels on the CPU.

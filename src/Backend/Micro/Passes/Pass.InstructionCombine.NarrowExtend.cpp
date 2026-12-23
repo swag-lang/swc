@@ -225,12 +225,9 @@ namespace InstructionCombine
     // difference becomes the sign extension itself.
     bool tryNarrowBooleanDifference(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* ops  = inst.ops(*ctx.operands);
         const bool               copy = inst.op == MicroInstrOpcode::LoadRegReg;
-        if (!ops || !ops[1].reg.isVirtualInt() || ops[0].reg == ops[1].reg)
+        if (!ops[1].reg.isVirtualInt() || ops[0].reg == ops[1].reg)
             return false;
         if (copy ? ops[2].opBits != MicroOpBits::B32 : (ops[3].opBits != MicroOpBits::B32 || getNumBits(ops[2].opBits) < 32))
             return false;
@@ -257,11 +254,7 @@ namespace InstructionCombine
         narrowOps[2].opBits = MicroOpBits::B8;
         ctx.emitRewrite(sub.instRef, MicroInstrOpcode::OpBinaryRegReg, narrowOps);
 
-        MicroInstrOperand extendOps[4] = {};
-        extendOps[0]                   = ops[0];
-        extendOps[1]                   = ops[1];
-        extendOps[2].opBits            = copy ? MicroOpBits::B32 : ops[2].opBits;
-        extendOps[3].opBits            = MicroOpBits::B8;
+        const auto extendOps = MicroOperands::list(ops[0], ops[1], copy ? MicroOpBits::B32 : ops[2].opBits, MicroOpBits::B8);
         ctx.emitRewrite(ref, MicroInstrOpcode::LoadSignedExtRegReg, extendOps, copy);
         return true;
     }
@@ -338,11 +331,8 @@ namespace InstructionCombine
     // The second test is left to the dead-code pass.
     bool tryFoldCaseRangePair(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[3].microOp != MicroOp::Or || ops[2].opBits != MicroOpBits::B8 || !ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() ||
+        if (ops[3].microOp != MicroOp::Or || ops[2].opBits != MicroOpBits::B8 || !ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt() ||
             ops[0].reg == ops[1].reg)
             return false;
 
@@ -413,11 +403,8 @@ namespace InstructionCombine
     // dies once nothing else reads it.
     bool tryNarrowByteRangeCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt() || ops[1].opBits != MicroOpBits::B32 || ops[2].hasWideImmediateValue())
+        if (!ops[0].reg.isVirtualInt() || ops[1].opBits != MicroOpBits::B32 || ops[2].hasWideImmediateValue())
             return false;
         const uint64_t span = ops[2].valueU64 & 0xFFFFFFFFu;
 
@@ -621,9 +608,6 @@ namespace InstructionCombine
     // unsigned conditions, take the same form.
     bool tryFoldThreeWaySelects(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa || !ctx.passContext)
-            return false;
-
         const MicroInstrOperand* ops  = inst.ops(*ctx.operands);
         const MicroReg           dst  = ops[0].reg;
         const MicroOpBits        bits = ops[3].opBits;
@@ -691,7 +675,7 @@ namespace InstructionCombine
     bool tryDropDeadCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         SWC_UNUSED(inst);
-        if (ctx.isClaimed(ref) || !MicroPassHelpers::areCpuFlagsRedefinedBeforeBoundary(*ctx.storage, *ctx.operands, ref))
+        if (!MicroPassHelpers::areCpuFlagsRedefinedBeforeBoundary(*ctx.storage, *ctx.operands, ref))
             return false;
         if (!ctx.claimAll({ref}))
             return false;
@@ -705,7 +689,7 @@ namespace InstructionCombine
     // select no longer asks for.
     bool tryNarrowSelect(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
+        if (ctx.isClaimed(ref))
             return false;
 
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
@@ -772,12 +756,7 @@ namespace InstructionCombine
 
     bool tryNarrowExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         const MicroReg    dst     = ops[0].reg;
         const MicroReg    src     = ops[1].reg;
@@ -858,7 +837,7 @@ namespace InstructionCombine
     // replaces can die, and a select of two such bytes becomes a cmov.
     bool tryWidenCopyWithNarrowReaders(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
+        if (ctx.isClaimed(ref))
             return false;
 
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
@@ -910,7 +889,7 @@ namespace InstructionCombine
     // claims them.
     bool tryWidenLoadWithNarrowReaders(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || ctx.isRelocated(ref) || !ctx.ssa)
+        if (ctx.isClaimed(ref) || ctx.isRelocated(ref))
             return false;
 
         const MicroInstrOperand* ops     = inst.ops(*ctx.operands);
@@ -991,11 +970,9 @@ namespace InstructionCombine
     //     %x = zext %c ; %k = %k >> %x    ->    %k = %k >> %c
     bool tryBypassShiftCountExtension(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* ops        = inst.ops(*ctx.operands);
         const uint32_t           countIndex = inst.op == MicroInstrOpcode::OpBinaryRegRegReg ? 2 : 1;
-        if (!ops || !ops[countIndex].reg.isVirtualInt() ||
+        if (!ops[countIndex].reg.isVirtualInt() ||
             (ops[countIndex + 1].opBits != MicroOpBits::B32 && ops[countIndex + 1].opBits != MicroOpBits::B64))
             return false;
         if (!MicroPassHelpers::isVariableScalarShiftOp(ops[countIndex + 2].microOp))
@@ -1025,10 +1002,8 @@ namespace InstructionCombine
     // extended value are a range, which folds to a single one first.
     bool tryNarrowCompareOfZeroExtension(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isVirtualInt() || ops[2].hasWideImmediateValue() ||
+        if (!ops[0].reg.isVirtualInt() || ops[2].hasWideImmediateValue() ||
             (ops[1].opBits != MicroOpBits::B32 && ops[1].opBits != MicroOpBits::B64))
             return false;
 
@@ -1045,10 +1020,7 @@ namespace InstructionCombine
         if (value > getBitsMask(sourceBits) || !MicroPassHelpers::areCpuFlagsReadOnlyUnsigned(*ctx.storage, *ctx.operands, ref, ctx.builder) || !ctx.claimAll({ref, claims[0], claims[1]}))
             return false;
 
-        MicroInstrOperand narrow[3] = {ops[0], ops[1], ops[2]};
-        narrow[0].reg               = source;
-        narrow[1].opBits            = sourceBits;
-        narrow[2].valueU64          = value;
+        const auto narrow = MicroOperands::with<3>(ops, 0, source, 1, sourceBits, 2, value);
         ctx.emitRewrite(ref, MicroInstrOpcode::CmpRegImm, narrow);
         return true;
     }

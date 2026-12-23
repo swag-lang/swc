@@ -75,7 +75,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 ### app.scope.pptx.008 — Draw WMF previews and embedded objects of slides
 
 - Evidence: the details under a slide name the kinds of content it leaves out, and an omitted picture, chart,
-  table, diagram or object keeps its frame with a label. “Graph Data” in `viewer.chap2-data.pptx` omits two WMF
+  table, diagram or object keeps its frame with a label. “Graph Data” in `pptx/chap2-data.pptx` omits two WMF
   previews and “Euclidean Distance” an OLE coordinate plot with a WMF preview.
 - Next: add a bounded inert WMF path if feasible, keeping actions, playback and macros inert.
 - Done when: the two chap2-data slides show their saved previews.
@@ -156,16 +156,21 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   the intended slide/region, and searching in a large deck preserves cancellation and lazy loads.
 - Related: app.scope.pptx.005, app.scope.odp.002
 
-### app.scope.pptx.013 — Render remaining inherited background fills and master decorations
+### app.scope.pptx.013 — Render remaining background fills and master decorations
 
 - Evidence: the lecture's title layout renders its own blue and gray freeforms and suppresses
   the master ornament group as authored. The blue silhouette overlaps Impress by 99.2% by
   intersection over union. Cropped and tiled bitmap fills, additional bitmap effects, and
-  gradient backgrounds remain outside the supported theme-fill path.
+  gradients remain outside the supported fills of the theme's background list. A background written on
+  the slide, layout or master (`p:bgPr`) draws its picture or gradient; a pattern fill, a picture
+  over the 2 MiB limit of the shared image catalog and an unreadable fill leave a plain background,
+  picture effects are left out and a rectangular path gradient is drawn as an ellipse, each with the
+  slide marked simplified.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
-- Next: compare a deck with a cropped or tiled inherited theme background and add its authored
-  fill geometry. Keep the lecture as a control for solid freeforms and master visibility.
-- Done when: supported inherited fills preserve their authored geometry and an unavailable
+- Next: draw the theme's cropped, tiled and gradient background fills through the reader that `p:bgPr`
+  uses, compared on a deck that inherits one, then add pattern fills and larger pictures. Keep
+  the lecture as a control for solid freeforms and master visibility.
+- Done when: supported inherited and direct fills preserve their authored geometry and an unavailable
   decoration stays local to the slide.
 - Related: app.scope.pptx.002, app.scope.pptx.004, app.scope.pptx.008
 

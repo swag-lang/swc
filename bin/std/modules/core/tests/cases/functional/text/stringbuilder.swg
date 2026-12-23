@@ -2,15 +2,6 @@
 
 using Swag
 
-func assertBuilderString(value: String, expected: string)->bool
-{
-    let text = value.toString()
-    return value == expected and
-           value.count == expected.count and
-           text.count == expected.count and
-           Memory.compare(text.buffer, expected.buffer, expected.count) == 0
-}
-
 #test
 {
     var builder: StrConv.StringBuilder
@@ -18,14 +9,14 @@ func assertBuilderString(value: String, expected: string)->bool
     builder.zeroTerminate()
 
     Swag.require(builder.count() == 3)
-    Swag.require(assertBuilderString(builder.toString(), "abc"))
+    Swag.require(isExactString(builder.toString(), "abc"))
 
     builder.zeroTerminate()
     Swag.require(builder.count() == 3)
 
     builder.appendString("def")
     Swag.require(builder.count() == 6)
-    Swag.require(assertBuilderString(builder.moveToString(), "abcdef"))
+    Swag.require(isExactString(builder.moveToString(), "abcdef"))
 
     var exactBucket: StrConv.StringBuilder
     exactBucket.setBucketSize(4)
@@ -57,7 +48,7 @@ func assertBuilderString(value: String, expected: string)->bool
         builder.appendString("reuse")
         Swag.require(builder.count() == 5)
         Swag.require(allocator.stats().countAlloc == allocations)
-        Swag.require(assertBuilderString(builder.toString(), "reuse"))
+        Swag.require(isExactString(builder.toString(), "reuse"))
     }
 
     Swag.require(allocator.stats().countAlloc == 0)
@@ -73,7 +64,7 @@ func assertBuilderString(value: String, expected: string)->bool
 
     var expected = String.from("é42:left/right/%")
     expected.append(Env.LineEnding)
-    Swag.require(assertBuilderString(builder.toString(), expected.toString()))
+    Swag.require(isExactString(builder.toString(), expected.toString()))
     Swag.require(builder.count() == expected.count)
 }
 
@@ -81,6 +72,6 @@ func assertBuilderString(value: String, expected: string)->bool
 {
     var builder: StrConv.StringBuilder
     builder.appendAny(42, strFormat: "X")
-    Swag.require(assertBuilderString(builder.toString(), "2A"))
+    Swag.require(isExactString(builder.toString(), "2A"))
     Swag.require(builder.count() == 2)
 }

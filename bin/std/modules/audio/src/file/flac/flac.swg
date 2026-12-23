@@ -441,6 +441,9 @@ private func readPrologue(source: *ByteSource)->Prologue fail
 // returned. The preceding frame's CRC16 confirms the boundary; a false sync inside compressed
 // data cannot divide the frame. `maxFrameBytes` bounds the scan plus one header to validate a
 // boundary; `limit` excludes an uncommitted tail of this writer's files.
+//
+// Returns zero when `limit` cuts the frame. A damaged frame followed by others fails instead,
+// since it would otherwise pass for the end of the stream.
 internal func findFrameEnd(source: *ByteSource,
                            start,
                            limit: u64,
@@ -454,6 +457,7 @@ internal func findFrameEnd(source: *ByteSource,
     var scan          = 2_u64
     var checkedBytes  = 0_u64
     var checksum      = 0_u16
+    var hasFollower   = false
     for
     {
         try source.seek(start)
@@ -461,6 +465,11 @@ internal func findFrameEnd(source: *ByteSource,
         let bytes     = available[until Math.min(available.count, scanLimit)]
         if not frameHeaderSize(bytes, 0)
         {
+            if remaining < FrameHeaderBytes and bytes[0] == 0xFF
+            {
+                return 0
+            }
+
             fail InvalidFormatError{"FLAC file does not start a frame where one is expected"}
         }
 
@@ -484,6 +493,10 @@ internal func findFrameEnd(source: *ByteSource,
                 {
                     return start + scan
                 }
+
+                // The blocking strategy and the sample rate stay the same through a stream.
+                hasFollower = hasFollower or
+                              (bytes[scan + 1] == bytes[1] and (bytes[scan + 2] & 0x0F) == (bytes[2] & 0x0F))
             }
 
             scan += 1
@@ -491,8 +504,13 @@ internal func findFrameEnd(source: *ByteSource,
 
         if start + bytes.count >= limit
         {
-            if bytes.count < 2 or frameCrc16(bytes[checkedBytes until], checksum)
+            if frameCrc16(bytes[checkedBytes until], checksum)
             {
+                if not hasFollower
+                {
+                    return 0
+                }
+
                 fail InvalidFormatError{"FLAC frame checksum differs from its trailer"}
             }
 
@@ -511,15 +529,21 @@ internal func findFrameEnd(source: *ByteSource,
 // Walks the audio frames of a file and records where each one starts and how long it plays.
 //
 // Only the read window of the source is held at a time, so indexing a long album costs its
-// index and not its audio.
-private func readFrameIndex(source: *ByteSource, firstFrame, mediaEnd: u64, packets: *Array!{SoundPacket})->u64 fail
+// index and not its audio. Returns the sample frames of the complete frames, which stop before
+// `mediaEnd` when it cuts the last one.
+private func readFrameIndex(source: *ByteSource, firstFrame, mediaEnd: u64, packets: *Array!{SoundPacket})->{total: u64, cut: bool} fail
 {
     var start = firstFrame
     var total = 0_u64
 
     while start < mediaEnd
     {
-        let next  = try findFrameEnd(source, start, mediaEnd)
+        let next = try findFrameEnd(source, start, mediaEnd)
+        if not next
+        {
+            return {total, true}
+        }
+
         let frame = try source.peek(next - start)
         let count = try packetFrameCount(frame[0 until next - start])
         if next - start > Swag.U32.Max
@@ -532,7 +556,7 @@ private func readFrameIndex(source: *ByteSource, firstFrame, mediaEnd: u64, pack
         start = next
     }
 
-    return total
+    return {total, false}
 }
 
 // Opens a native FLAC file as a streamed packet sound.
@@ -546,25 +570,27 @@ internal func openFile(path: string)->SoundFile fail
     let prologue = try readPrologue(ref source)
 
     var packets: Array!{SoundPacket}
-    let frames = try readFrameIndex(ref source, prologue.firstFrame, prologue.mediaEnd, ref packets)
+    let index = try readFrameIndex(ref source, prologue.firstFrame, prologue.mediaEnd, ref packets)
     if not packets.count
     {
         fail InvalidFormatError{"FLAC file carries no audio frame"}
     }
 
     // The stream information may state the length; when it does, it is what the file promises.
-    if prologue.totalFrames and prologue.totalFrames != frames
+    if prologue.totalFrames and prologue.totalFrames < index.total
     {
         fail InvalidFormatError{"FLAC stream sample count differs from its frames"}
     }
 
     source.close()
-    return try SoundFile.openPacketStream(path,
-                                          .Flac,
-                                          prologue.sampleRate,
-                                          prologue.channels,
-                                          frames,
-                                          packets.toSlice(),
-                                          prologue.config.toSlice(),
-                                          {speakerMask: prologue.speakerMask})
+    var result = try SoundFile.openPacketStream(path,
+                                                .Flac,
+                                                prologue.sampleRate,
+                                                prologue.channels,
+                                                index.total,
+                                                packets.toSlice(),
+                                                prologue.config.toSlice(),
+                                                {speakerMask: prologue.speakerMask})
+    result.incomplete = index.cut or prologue.totalFrames > index.total
+    return result
 }

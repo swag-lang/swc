@@ -213,6 +213,8 @@ protected:
 private:
     struct Shard;
 
+    static constexpr uint32_t INLINE_EXPANSIONS_PAGE_SIZE = 1024;
+
     struct SubstituteStorage
     {
         AstNodeRef       substNodeRef  = AstNodeRef::invalid();
@@ -252,6 +254,14 @@ private:
     SymbolNamespace* fileNamespace_   = nullptr;
 
     std::array<std::atomic<Shard*>, NODE_PAYLOAD_SHARD_NUM> shards_{};
+
+    // The inline expansions of this Ast. Each node of an expansion holds the reference of its
+    // entry plus one: an expansion covers its whole cloned subtree, so a table keyed by node
+    // would hold far more than the entry it repeats.
+    std::mutex inlineExpansionsMutex_;
+    PagedStore inlineExpansions_{INLINE_EXPANSIONS_PAGE_SIZE, PagedStore::ReverseLookup::Disabled};
+    void*      lastInlineExpansion_    = nullptr;
+    uint32_t   lastInlineExpansionRef_ = 0;
 };
 
 SWC_END_NAMESPACE();

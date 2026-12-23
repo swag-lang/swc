@@ -375,7 +375,7 @@ func addIdct8x8Scalar(destination: [*] u8, stride: u64, block: [*] s16)
 // mixin rather than a function so the vectors stay in registers: a callee taking their
 // addresses would pin them to the stack.
 #[Swag.Mixin]
-private func idct8Lanes()
+func idct8Lanes()
 {
     scope
     {

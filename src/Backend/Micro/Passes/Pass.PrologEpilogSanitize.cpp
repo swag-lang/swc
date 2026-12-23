@@ -2331,7 +2331,7 @@ namespace
     // nothing in the loop reading the copy.
     bool sinkLoopExitCopies(MicroPassContext& context, const CallConv& conv)
     {
-        if (!context.builder || !context.builder->backendBuildCfg().optimizes())
+        if (!context.builder || !context.builder->backendBuildCfg().optimizes() || !context.builder->mayHaveLoop())
             return false;
         auto& storage  = *context.instructions;
         auto& operands = *context.operands;

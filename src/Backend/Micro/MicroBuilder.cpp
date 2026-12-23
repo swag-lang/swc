@@ -437,6 +437,17 @@ void MicroBuilder::invalidateControlFlowGraph()
     hasControlFlowGraph_ = false;
 }
 
+// False only when no jump goes backward. The answer comes from the graph an earlier reader built,
+// and stays conservative rather than building one.
+bool MicroBuilder::mayHaveLoop() const
+{
+    if (!hasLabelReferences())
+        return false;
+    if (!hasControlFlowGraph_ || controlFlowGraphStorageRevision_ != instructions_.revision())
+        return true;
+    return controlFlowGraph_.hasLoop();
+}
+
 void MicroBuilder::emitPush(MicroReg reg)
 {
     const auto&        inst = addInstruction(MicroInstrOpcode::Push, 1);

@@ -564,19 +564,12 @@ namespace
     // which lets the loop rotate.
     bool threadRepeatedCompareExits(MicroPassContext& context, const std::vector<MicroInstrRef>& order)
     {
-        auto&                builder  = *context.builder;
-        auto&                storage  = builder.instructions();
-        auto&                operands = builder.operands();
-        bool                 changed  = false;
-        FlatKeyMap<uint32_t> continuations;
-        FlatKeyMap<uint32_t> labelOrdinals;
-        for (uint32_t index = 0; index < order.size(); ++index)
-        {
-            const auto* inst = storage.ptr(order[index]);
-            uint32_t    label;
-            if (tryGetLabelId(label, *inst, inst->ops(operands)))
-                labelOrdinals.emplace(label, index);
-        }
+        auto&                               builder  = *context.builder;
+        auto&                               storage  = builder.instructions();
+        auto&                               operands = builder.operands();
+        bool                                changed  = false;
+        FlatKeyMap<uint32_t>                continuations;
+        std::optional<FlatKeyMap<uint32_t>> labelOrdinals;
         for (size_t ordinal = 1; ordinal < order.size(); ++ordinal)
         {
             const auto  jumpRef = order[ordinal];
@@ -593,7 +586,21 @@ namespace
             uint32_t joinId;
             if (!tryGetJumpTargetLabelId(joinId, *jump, jumpOps))
                 continue;
-            const auto* join = labelOrdinals.find(joinId);
+
+            // Few functions reach here. The listing is fixed, so one index serves every candidate.
+            if (!labelOrdinals)
+            {
+                labelOrdinals.emplace();
+                for (uint32_t index = 0; index < order.size(); ++index)
+                {
+                    const auto* inst = storage.ptr(order[index]);
+                    uint32_t    label;
+                    if (tryGetLabelId(label, *inst, inst->ops(operands)))
+                        labelOrdinals->emplace(label, index);
+                }
+            }
+
+            const auto* join = labelOrdinals->find(joinId);
             if (!join || *join == ordinal)
                 continue;
             size_t next = *join + 1;
@@ -1536,9 +1543,12 @@ namespace
         if (storage.count() < 4)
             return Result::Continue;
 
+        // Every rewrite below but the two threadings starts from a jump back to a header.
+        const bool mayHaveLoop = context.builder->mayHaveLoop();
+
         // Finish every scan split before indexing rotations: consuming one post-RA
         // sweep per scan could otherwise leave unrelated loops unrotated.
-        while (sinkScanCompareValue(context))
+        while (mayHaveLoop && sinkScanCompareValue(context))
         {
         }
 
@@ -1563,7 +1573,7 @@ namespace
                 continue;
             hasJumpCond     = true;
             uint32_t target = 0;
-            if (!tryGetJumpTargetLabelId(target, *it, it->ops(operands)))
+            if (!mayHaveLoop || !tryGetJumpTargetLabelId(target, *it, it->ops(operands)))
                 continue;
             JumpTarget& incoming = jumpsByTarget.getOrInsert(target);
             ++incoming.count;
@@ -1573,13 +1583,13 @@ namespace
         if (!hasJumpCond)
             return Result::Continue;
 
-        if (unrollBoundedByteScan(context, order))
-            return Result::Continue;
-        if (peelOpposingIndexSwaps(context, order))
+        if (mayHaveLoop && (unrollBoundedByteScan(context, order) || peelOpposingIndexSwaps(context, order)))
             return Result::Continue;
         if (threadRepeatedCompareExits(context, order))
             return Result::Continue;
         if (threadRepeatedIndexedZeroTest(context, order))
+            return Result::Continue;
+        if (!mayHaveLoop)
             return Result::Continue;
         if (placeShortLoopStep(context, order))
             return Result::Continue;

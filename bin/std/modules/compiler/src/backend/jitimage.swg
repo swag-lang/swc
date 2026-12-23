@@ -9,8 +9,10 @@ struct JitImage
 {
     layout:       X64.Layout
     code:         Array!{u8}
-    pool:         Array!{u64}     // Constants, with the places of the addresses of the host functions
-    data:         Array!{u8}      // Data of the module before it runs
+    pool:         Array!{u64}          // Constants, with the places of the addresses of the host functions
+    data:         Array!{u8}           // Data of the module before it runs, without its long runs of zeros
+    blocks:       Array!{JitBlock}     // Places of `data` in the module
+    dataSize:     u64                  // Size of the data in the module
     links:        Array!{JitLink}
     entries:      Array!{u32}     // Offset of the entry of each function
     sites:        Array!{X64.TrapSite}
@@ -19,6 +21,13 @@ struct JitImage
     stackSize:    u64
     guardsMemory: bool
     isOpen:       bool     // It calls foreign functions, which can start other threads
+}
+
+// Tells where some bytes of the data go.
+struct JitBlock
+{
+    at:   u32     // Offset in the module
+    size: u32
 }
 
 // Asks for an address in the data.
@@ -62,7 +71,7 @@ impl JitImage
             result.links.add({cast(u32, relocation.offset), relocation.isFunction ? emitter.stubOf(target) : start + target})
         }
 
-        result.data         = module.data
+        result.addData(module.data.toSlice())
         result.code         = #move emitter.asm.code
         result.pool         = #move emitter.pool
         result.sites        = #move emitter.sites
@@ -71,4 +80,34 @@ impl JitImage
         result.guardsMemory = options.guardsMemory
         return result
     }
+
+    // Keeps the pages that hold something. The memory of a program is zero at the start.
+    private mtd addData(data: [..] const u8)
+    {
+        const PageSize = 4096_u64
+        .dataSize = data.count
+        var at = 0_u64
+        while at < data.count
+        {
+            let end = Math.min(at + PageSize, data.count)
+            if not isZero(data[at until end])
+            {
+                if not .blocks.isEmpty() and .blocks.back().at + .blocks.back().size == at
+                {
+                    .blocks[.blocks.count - 1].size += cast(u32, end - at)
+                }
+                else
+                {
+                    .blocks.add({cast(u32, at), cast(u32, end - at)})
+                }
+
+                .data.add(data[at until end])
+            }
+
+            at = end
+        }
+    }
 }
+
+// Returns whether every byte is zero.
+private func isZero(bytes: [..] const u8)->bool => bytes[0] == 0 and Memory.compare(bytes.buffer, bytes.buffer + 1, bytes.count - 1) == 0

@@ -106,17 +106,28 @@ func panicWith(body: *Body, message: Operand, node: NodeId)
 // Returns the paths of the sources and where their lines start, for what finds a position when a program stops.
 //
 // Each source has five numbers of 32 bits: the position of its first byte, the place of its path, its length, the
-// place of its lines, their number. The places count from the first record.
-func packSources(sources: [..] const LoweringSource)->Array!{u8}
+// place of its lines, their number. The places count from the first record. A source that the code of `module` does
+// not come from has a single line.
+func packSources(module: *const IrModule, sources: [..] const LoweringSource)->Array!{u8}
 {
     const RecordSize = 20_u32
 
+    let isUsed = findUsedSources(module, sources)
     var result, rest: Array!{u8}
-    var first = 0_u32
-    for ref source in sources
+    var first  = 0_u32
+    for ref source, i in sources
     {
-        let lines = indexLines(source.file)
-        let base  = cast(u32, sources.count) * RecordSize
+        var lines: Array!{u32}
+        if isUsed[i]
+        {
+            lines = indexLines(source.file)
+        }
+        else
+        {
+            lines.add(0_u32)
+        }
+
+        let base = cast(u32, sources.count) * RecordSize
         result.addLittleEndian(first)
         result.addLittleEndian(cast(u32, base + rest.count + lines.count * 4))
         result.addLittleEndian(cast(u32, source.file.path.count))
@@ -136,18 +147,60 @@ func packSources(sources: [..] const LoweringSource)->Array!{u8}
     return result
 }
 
+// Tells which sources the code of a module comes from.
+private func findUsedSources(module: *const IrModule, sources: [..] const LoweringSource)->Array!{bool}
+{
+    var result: #returntype
+    var starts: Array!{u32}
+    var next = 0_u32
+    for ref source in sources
+    {
+        starts.add(next)
+        next += cast(u32, source.file.count()) + 1
+    }
+
+    starts.add(next)
+    result.resize(sources.count)
+
+    // The code of a function comes from one source, with a few exceptions.
+    var first, last = 0_u32
+    for ref function in module.functions
+    {
+        for ref inst in function.code where (inst.position < first or inst.position >= last) and inst.position < next
+        {
+            var low  = 0_u64
+            var high = sources.count
+            while high - low > 1
+            {
+                let middle = (low + high) / 2
+                if starts[middle] <= inst.position
+                {
+                    low = middle
+                }
+                else
+                {
+                    high = middle
+                }
+            }
+
+            result[low] = true
+            first       = starts[low]
+            last        = starts[low + 1]
+        }
+    }
+
+    return result
+}
+
 // Writes what [[TrapText]] reads, once the whole program is known, and gives the function to the module.
 func linkTraps(program: *Program, sources: [..] const LoweringSource)
 {
     let symbol = program.find(runtimeScope(program), program.names.intern("__trapTables"))
     resolveSymbol(program, symbol)
     let table = program.symbols[symbol].value.bits
-    let bytes = packSources(sources)
+    let bytes = packSources(ref program.module, sources)
     let first = program.addData(bytes.count, 8)
-    for byte, i in bytes
-    {
-        program.module.data[first + i] = byte
-    }
+    Memory.copy(program.module.data.storage() + first, bytes.storage(), bytes.count)
 
     var base = 0_u64
     for ref source in sources

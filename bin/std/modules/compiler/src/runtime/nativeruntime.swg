@@ -196,7 +196,7 @@ private func addTrapFunction(module: *IrModule, report: u32, sources: [..] const
     {
         module.data.resize((module.data.count + 15) & ~15_u64)
         table = module.data.count + 1
-        module.data.add(Semantic.packSources(sources).toSlice())
+        module.data.add(Semantic.packSources(module, sources).toSlice())
     }
 
     var function: IrFunction

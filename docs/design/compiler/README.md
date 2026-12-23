@@ -210,7 +210,7 @@ it, so discuss the contract before the code.
 
 - `swcs name.swgs arguments` runs a script with the modules that it imports, and shows only what it writes.
 - The first run keeps the machine code of the script, and the next ones start it without reading a source.
-  With `core`, a run takes 4 to 5 ms instead of 90 ms. Each script and configuration has one file, in
+  With `core`, a run takes 3 to 4 ms instead of 80 to 90 ms. Each script and configuration has one file, in
   `~/.cache/swag/scripts` or `%LOCALAPPDATA%\swag\scripts`.
 - The code does not depend on its address. What does is listed beside it: the addresses that the data holds,
   and the functions of the host, whose addresses the constants start with. The first argument of the

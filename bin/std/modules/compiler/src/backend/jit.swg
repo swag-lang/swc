@@ -229,10 +229,12 @@ impl JitProgram
             deref cast(*u64, pages + layout.pool + (X64.FirstHost + i) * 8) = cast(u64, address)
         }
 
-        let data = pages + layout.data + #sizeof(X64.Context)
-        if image.data.count
+        let data  = pages + layout.data + #sizeof(X64.Context)
+        var first = 0_u64
+        for block in image.blocks
         {
-            Memory.copy(data, image.data.storage(), image.data.count)
+            Memory.copy(data + block.at, image.data.storage() + first, block.size)
+            first += block.size
         }
 
         for link in image.links
@@ -243,7 +245,7 @@ impl JitProgram
         try result.memory.protect(layout.data)
         result.context  = cast(*X64.Context, pages + layout.data)
         result.context.stackSize = image.stackSize
-        result.dataSize = image.data.count
+        result.dataSize = image.dataSize
         result.codeSize = layout.pool + image.pool.count * 8
         result.isOpen   = image.isOpen
         result.entries  = image.entries

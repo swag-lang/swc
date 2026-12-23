@@ -281,3 +281,14 @@ in the `compiler.*` files.
   function cannot be changed. `N.D.make().get()`, with the namespace `N` in front, is accepted.
 - Next: find the type through the whole path of names when the receiver of a call is checked.
 - Done when: both forms give `sema_err_cannot_cast_const` at the same place as swc.
+
+### std.compiler.028 — Shorten the first run of a script
+
+- Evidence: a script that imports `core` and prints one line takes 77 ms at its first run on four threads: 12 ms
+  to read and parse 346 files, 53 ms for the semantic pass, which uses one thread, and 12 ms for the machine
+  code. A script without import takes 0.5 ms. The program has 1000 functions, almost all of them reached by the
+  five `#init` blocks of `core` for Linux, whatever the script uses. The next runs take 3 to 4 ms.
+- Next: find which `#init` blocks only fill variables that the rest of the program does not read, and leave them
+  out. Then measure what is left before thinking of a state of `core` that is kept between scripts.
+- Done when: the first run of that script takes less than 30 ms.
+- Related: std.compiler.022, std.compiler.023

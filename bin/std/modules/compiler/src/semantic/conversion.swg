@@ -28,6 +28,7 @@ struct CastContext
     index:    u32          // Argument number, from one
     isNative: bool         // Given to a function of another language, whose declaration tells less about the pointers behind a pointer
     isAlone:  bool         // The functions of the structs take no part
+    isPassed: bool         // In a literal without a type that is an argument, which takes what the argument would
 }
 
 // Names how a value is converted.
@@ -188,7 +189,8 @@ func fitErased(program: *Program, value: Operand, target: TypeId)->Operand
     let result = deref types.get(target)
     let isCode = from.kind == .Function or from.kind == .Closure and result.kind == .Closure
     if not isCode or
-       result.kind != .Function and result.kind != .Closure or
+       result.kind != .Function and
+       result.kind != .Closure or
        from.count != result.count or
        from.strict != 0 or
        result.strict != 0 or
@@ -487,7 +489,10 @@ private func planToFields(program: *Program, value: Operand, target: TypeId, con
 
         // What a variable holds is copied as it is.
         let piece  = Operand.value(types.fields[from].type, 0)
-        let isKept = value.kind == .Place and not (value.flags & .Temporary) and source.kind == .Record and result.kind == .Struct
+        let isKept = value.kind == .Place and
+                     not (value.flags & .Temporary) and
+                     source.kind == .Record and
+                     result.kind == .Struct
         if isKept and piece.type != field.type
         {
             return refuse()
@@ -608,7 +613,7 @@ private func planToFloat(program: *Program, value: Operand, target: TypeId, cont
     if TypeTable.isFloat(source) or source == .FloatLiteral
     {
         let narrows = source == .F64 and target == Native.F32
-        return explicit or not narrows or context.role == .Argument ? plan(.Float) : refuse()
+        return explicit or not narrows or context.role == .Argument or context.isPassed ? plan(.Float) : refuse()
     }
 
     return refuse()
@@ -889,6 +894,11 @@ func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth =
     }
 
     let layout = program.types.structOf(type)
+    if not layout.isLending
+    {
+        return false
+    }
+
     for i in layout.firstField until layout.firstField + layout.fieldCount
     {
         let field = ref program.types.fields[i]
@@ -1246,7 +1256,9 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
 
     let given     = program.types.kindOf(value.type)
     let isStructs = (given == .Struct or given == .Record) and program.types.kindOf(target) == .Struct
-    if problem == .SemaErrCannotCast and isStructs and reportFields(body, value.type, target, node, context)
+    if problem == .SemaErrCannotCast and
+       isStructs and
+       reportFields(body, value.type, target, node, context)
     {
         return Operand.error()
     }
@@ -1408,7 +1420,18 @@ private func convertConstantInteger(body: *Body, value: Operand, target: TypeId,
     let kind    = integerTarget(program, target)
     let wide    = program.wideOf(value)
     let store   = program.types.storageKind(target)
-    if not wide.fits(kind) and not context.wraps and not (isAddressKind(store) and wide.fits(.S64))
+
+    // A negative number that has a type of its own gives its bits to one without a sign that has enough of them.
+    let given   = program.types.kindOf(value.type)
+    let isAsked = context.role == .Explicit and
+                  TypeTable.isInteger(given) and
+                  wide.isNegative and
+                  not TypeTable.isSigned(kind) and
+                  program.types.sizeOf(value.type) <= program.types.sizeOf(target)
+    if not wide.fits(kind) and
+       not context.wraps and
+       not isAsked and
+       not (isAddressKind(store) and wide.fits(.S64))
     {
         return rejectOverflow(body, value, target, node, context)
     }

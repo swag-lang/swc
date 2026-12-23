@@ -1849,6 +1849,33 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     return Operand.value(type, body.addressOf(copy))
 }
 
+// Returns the form of a function that a call uses: the code of an inline one takes the place of the call, and does not
+// make the checks that the code around has given up, unless its own attributes ask for them.
+private func checkedLike(body: *Body, function: u32)->u32
+{
+    let program = body.program
+    let info    = deref program.function(function)
+    let kept    = info.attributes.checks & (body.checks | info.attributes.asked | ~SafetyChecks.All)
+    let isBound = info.captureCount != 0 or info.isLambda or info.kind != .Normal or info.bodyState == .Failed
+    if not (info.attributes.flags & .Inline) or isBound or kept == info.attributes.checks
+    {
+        return function
+    }
+
+    for ref form in program.unchecked where form.function == function and form.checks == kept
+    {
+        return form.written
+    }
+
+    var added = info
+    added.attributes.checks = kept
+    added.bodyState         = .Waiting
+    added.isLazy            = true
+    let written = addFunction(program, added)
+    program.unchecked.add({function, kept, written})
+    return written
+}
+
 func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 {
     let program = body.program
@@ -1923,7 +1950,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         // Only a name stands for arguments that a function received.
         let isAlone = param.isVariadic and not isPassed and order[place] == i and i + 1 == site.arguments.count
         let isName  = isAlone and body.tree().kindOf(argument.node) == .Identifier
-        var value   = argument.isEvaluated ? argument.value : evaluateGiven(body, argument.node, param.type)
+        var value   = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
         param.type = signalType(body, base, owner, value)
         if isOpen and info.kind == .Foreign
         {
@@ -2109,7 +2136,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     {
         callee = isSlot
                  ? body.builder.load(.I64, body.pair(site.arguments[0].value).second, cast(u64, info.slot) * 8)
-                 : targetOf(program, index)
+                 : targetOf(program, checkedLike(body, index))
     }
 
     if not canFail
@@ -2206,7 +2233,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             return body.unsupported(site.node, "a macro with a variable number of arguments")
         }
 
-        var value = argument.isEvaluated ? argument.value : evaluateGiven(body, argument.node, param.type)
+        var value = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
         if i == 0 and site.hasReceiver
         {
             value = convertReceiver(body, value, param.type, site.calleeNode, index)

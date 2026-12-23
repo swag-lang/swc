@@ -929,3 +929,26 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 - Next: find which pass removes the product, or its zero, while the test still reads its register.
 - Done when: the program prints `truetrue 0.0 0.0` in both configurations, and a native case covers it.
+
+### compiler.codegen.060 — Round the values next to a half and above 2^52
+
+- Evidence: `Swag.round` of an `f64` gives a wrong result for three kinds of values, in devmode and in release
+  on x64 Linux: 1 for 0.49999999999999994, 4503599627370498 for 4503599627370497, and +0 for -0. This program
+  prints `4607182418800017408 4841369599423283202 0`.
+
+  ```swag
+  #[Swag.NoInline]
+  func bits(x: f64)->u64 => cast #bit(u64, Swag.round(x))
+
+  #main
+  {
+      Swag.print(bits(0.49999999999999994_f64), " ", bits(4503599627370497.0_f64), " ", bits(-0.0_f64), "\n")
+  }
+  ```
+
+- Evidence: such results come from adding a half before the truncation, which was not checked in the compiler.
+  The compiler written in Swag gives the right bits.
+- Next: round the magnitude down, add one when what is left is at least a half, then put the sign back. Check
+  `f32` too.
+- Done when: the program prints `0 4841369599423283201 9223372036854775808`, and a native case covers these
+  values and their opposites for `f32` and `f64`.

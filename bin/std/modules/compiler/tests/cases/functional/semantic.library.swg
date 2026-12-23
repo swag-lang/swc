@@ -768,3 +768,14 @@
             Swag.print(b.a.n, "\\n") }"""
     expectOutput(source, "4\n")
 }
+
+// The runtime has mathematical functions that the compiler does not know, for both sizes, and constants can use them.
+// Their bits are those that the compiler of this test gives.
+#test
+{
+    const Bits: [..] const u8 = #include("../../helpers/mathbits.swg")
+
+    let source = String.join(cast(string, Bits), "const Root = Swag.cbrt(64.0_f64)\n#main { Swag.print(mathBits(), \" \", Root, \" \", Swag.hypot(3.0_f32, 4)) }\n")
+    expectOutput(source, Format.toString("% 4.0 5.0", mathBits()))
+    expectMessages("#main { Swag.print(Swag.cbrs(1.0_f64)) }", "1:25 sema_err_unknown_symbol: namespace 'Swag' has no member 'cbrs'")
+}

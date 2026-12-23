@@ -388,3 +388,38 @@
            """
     expectTrap(source, .NullAddress, 3, 25)
 }
+
+// A call that fails runs the deferred ones, which do not change that its result can be ignored.
+#test
+{
+    let source =
+        """struct Wrong { message: string }
+           #[Swag.Discardable]
+           func write(x: s32)->s32 fail { if x == 3 { fail Wrong{"no"} }; return 1 }
+           func remove(x: s32) fail { if x == 2 { fail Wrong{"no"} } }
+           func go() fail
+           {
+               let n = 5
+               defer discard catch remove(n)
+               try write(n)
+           }
+
+           #main
+           {
+               expect go()
+               Swag.print("done\\n")
+           }"""
+    expectOutput(source, "done\n")
+}
+
+// A function that uses the type of a field that was refused lacks some of its blocks, and nothing is said of it.
+#test
+{
+    let source =
+        """struct C { s: maybe *H }
+           impl C { mtd v()->s32 { return .s ? .s.value : 0 } }
+           #main { var c: C; Swag.print(c.v()) }"""
+    let expected =
+        """1:22 sema_err_unknown_symbol: unknown name 'H'"""
+    expectMessages(source, expected)
+}

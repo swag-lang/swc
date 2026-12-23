@@ -59,6 +59,11 @@ order. So a pass only writes in its function, never reads the code of the other 
 keeps nothing from one function to the next that could change what it does. The machine code is written in parts
 of consecutive functions, which are then joined in order.
 
+Threads also share the modules of a workspace. Each module has its own program, so several of them are analyzed
+and compiled at once, while one thread takes them in order to report their messages, write their files and run
+them. A program must then not change what the others read: the sources of an imported module are shared, but not
+the messages about them. The analysis of one program stays on one thread, because most bodies add to its tables.
+
 ## Contracts
 
 These files are the boundaries between layers. Changing one is a change to every layer that reads

@@ -194,7 +194,9 @@ func evaluatePlace(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 func evaluateValue(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 {
     var value = evaluate(body, node, expected)
-    if (value.kind == .Type or value.kind == .Generic) and expected != Native.Invalid and acceptsInfo(body.program, expected)
+    if (value.kind == .Type or value.kind == .Generic) and
+       expected != Native.Invalid and
+       acceptsInfo(body.program, expected)
     {
         value = valueOfType(body, value)
     }
@@ -2217,12 +2219,14 @@ private func typeOfLists(body: *Body, node: NodeId)->TypeId
         return Native.Invalid
     }
 
-    let types = ref body.program.types
+    let types  = ref body.program.types
     var lowLeft, lowRight: Operand
     let left   = elementOfLiteral(body, first, ref lowLeft)
     let right  = elementOfLiteral(body, second, ref lowRight)
     let isOpen = TypeTable.isLiteral(types.kindOf(left.type))
-    if not left.isValue() or not right.isValue() or isOpen == TypeTable.isLiteral(types.kindOf(right.type))
+    if not left.isValue() or
+       not right.isValue() or
+       isOpen == TypeTable.isLiteral(types.kindOf(right.type))
     {
         return Native.Invalid
     }
@@ -2295,11 +2299,11 @@ private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
     if isInteger and TypeTable.isInteger(types.kindOf(expected))
     {
         // Each literal takes the expected type by itself, or does not fit. One that is never chosen does
-        // not have to.
+        // not have to. One computed at run time is converted at the end of its own arm.
         let takesLeft  = not known.isKnown() or known.bits != 0
         let takesRight = not known.isKnown() or known.bits == 0
-        left  = takesLeft ? convert(body, left, expected, thenNode) : left
-        right = takesRight ? convert(body, right, expected, elseNode) : right
+        left  = takesLeft and left.kind == .Constant ? convert(body, left, expected, thenNode) : left
+        right = takesRight and right.kind == .Constant ? convert(body, right, expected, elseNode) : right
         left  = takesLeft ? left : right
         right = takesRight ? right : left
         if left.isError() or right.isError()
@@ -2331,9 +2335,11 @@ private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     // A choice between two values that are there is never null.
-    let present  = types.allowsNull(expected) ? types.withoutFlags(expected, .Maybe) : expected
-    let isWhole  = present != expected and accepts(body.program, left, present, {}) and accepts(body.program, right, present, {})
-    var type     = isWhole ? present : expected
+    let present = types.allowsNull(expected) ? types.withoutFlags(expected, .Maybe) : expected
+    let isWhole = present != expected and
+                  accepts(body.program, left, present, {}) and
+                  accepts(body.program, right, present, {})
+    var type = isWhole ? present : expected
     if expected == 0 or
        not accepts(body.program, left, expected, {}) or
        not accepts(body.program, right, expected, {})

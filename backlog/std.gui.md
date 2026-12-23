@@ -422,3 +422,15 @@ Operating-system integrations, including native accessibility and input methods,
 - Done when: combining marks, emoji modifiers, family emoji, regional indicators and mixed
   ordinary text move and delete as graphemes, with exact owned-text offsets and undo coverage.
 - Related: std.core.060, platform.portability.049
+
+### std.gui.074 — Find why filtering a folder by name crashes
+
+- Evidence: on Linux, `swc test -w bin/std -m gui -bc release --test-file filebrowser` stops with a
+  segmentation fault in the first test of `filedialog/filebrowser.swg`, each time it was run. The tests
+  of the module that come after it do not run either. `String.opDrop`, called by the generated drop of
+  `Text.NameMatcher`, frees the address `0x676e69686374616d`, which is the text `matching`: the filter
+  typed by the test is `no matching folders`. The generated code that calls the drop has no symbols, so
+  the owner of the matcher is not known; `FileBrowserCtrl` builds a `Text.NameFilter` from that text.
+- Next: reproduce it with `Text.NameFilter.create("no matching folders", wildcards: true)` alone, which
+  tells whether the fault is in Core, in the GUI or in the code that swc generates.
+- Done when: all the tests of the module run and pass on Linux in release.

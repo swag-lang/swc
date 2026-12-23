@@ -525,9 +525,8 @@ are also available.
   The output-device sample cursor is the master clock: slow picture decoding drops to a clean
   video sync frame without moving or stretching sound.
 - `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), AIFF, FLAC, MP3, MPEG
-  Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, Opus, WavPack, Monkey's Audio, and
-  Matroska sound (`.mka`) files, and plays audio-only MPEG-4 (`.m4a`, `.m4b`) through the video
-  demuxers. A Matroska or WebM file with a decodable sound track and
+  Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, Opus, WavPack, Monkey's Audio,
+  Matroska sound (`.mka`), and MPEG-4 sound (`.m4a`, `.m4b`) files. A Matroska or WebM file with a decodable sound track and
   an unsupported picture track opens in Sound, which names the unavailable picture codec and
   offers the playable audio tracks. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and
   artwork are shown. Its transport provides the same

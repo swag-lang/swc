@@ -261,7 +261,7 @@ impl SceneReader
 
     // Gives node `index` the transform of `prim` and its animation. Returns the transform at the
     // first second.
-    private mtd placeNode(index, prim: u32, transform: LocalTransform)->Affine fail
+    mtd placeNode(index, prim: u32, transform: LocalTransform)->Affine fail
     {
         let builder = .builder
         if transform.isIdentity()

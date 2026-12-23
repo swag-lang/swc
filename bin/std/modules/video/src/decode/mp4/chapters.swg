@@ -6,7 +6,7 @@
 #global namespace Mp4
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio, Audio.Mp4
 
 private const ChapterListId = fourCc('c'_u32, 'h'_u32, 'p'_u32, 'l'_u32)
 

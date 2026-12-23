@@ -161,6 +161,63 @@ impl AnnexOutputWindow
     }
 }
 
+// The latest display positions of the current sequence, which tell a picture that cannot belong to it.
+private struct AnnexOrderWindow
+{
+    highest: [MaxDpbFrames + 1] s32     // The highest order counts so far, in rising order.
+    count:   u32
+}
+
+impl AnnexOrderWindow
+{
+    // Returns how many pictures decoded before this one are shown after it.
+    mtd const countAfter(poc: s32)->u32
+    {
+        var result = 0_u32
+        while result < .count and .highest[.count - 1 - result] > poc
+        {
+            result += 1
+        }
+
+        return result
+    }
+
+    mtd const contains(poc: s32)->bool
+    {
+        let after = .countAfter(poc)
+        return after < .count and .highest[.count - 1 - after] == poc
+    }
+
+    mtd add(poc: s32)
+    {
+        var at = .count - .countAfter(poc)
+        if .count < .highest.count
+        {
+            for index in reversed(.count - at)
+            {
+                .highest[at + index + 1] = .highest[at + index]
+            }
+
+            .highest[at] = poc
+            .count       += 1
+            return
+        }
+
+        if not at
+        {
+            return
+        }
+
+        at -= 1
+        for index in at
+        {
+            .highest[index] = .highest[index + 1]
+        }
+
+        .highest[at] = poc
+    }
+}
+
 #[Swag.NoCopy]
 private struct AnnexIndex
 {
@@ -177,6 +234,7 @@ private struct AnnexIndex
     order:         s64
     pictures:      u64
     irapPoc:       s32
+    shown:         AnnexOrderWindow     // Pictures of the current group.
     hasTrailing:   bool     // A picture shown after the random access point has come.
     isLeading:     bool     // The current picture needs what comes before that point.
     nalType:       u32
@@ -185,10 +243,11 @@ private struct AnnexIndex
     outputPicture: bool
     endMarker:     u32
     craRestarts:   Array!{u32}
-    gap:           AnnexBGap      // Damaged slices since the current picture.
-    lostStart:     bool           // One of them starts a sequence.
-    problem:       Swag.Error     // What is wrong with the first of all.
-    hasDropped:    bool           // Pictures were left out before the first random access point.
+    lostStarts:    Array!{u32}     // First pictures of the groups whose random access point is lost.
+    gap:           AnnexBGap       // Damaged slices since the current picture.
+    lostStart:     bool            // One of them starts a sequence.
+    problem:       Swag.Error      // What is wrong with the first of all.
+    hasDropped:    bool            // Pictures were left out before the first random access point.
 }
 
 // What `AnnexPictureSet.key` holds for the sequence and picture sets of each identifier.
@@ -361,6 +420,11 @@ impl AnnexIndex
         .irapPoc     = Swag.S32.Min
         .hasTrailing = true
         .pending     = {}
+        .shown       = {}
+        if .frames.count and (.lostStarts.isEmpty() or .lostStarts.back() != cast(u32, .frames.count))
+        {
+            .lostStarts.add(cast(u32, .frames.count))
+        }
     }
 
     private mtd readSlice(source: *ByteSource, unit: AnnexBNal, kind: u32, second: u8) fail
@@ -483,6 +547,7 @@ impl AnnexIndex
 
             .group   += 1
             .pending = {}
+            .shown   = {}
         }
 
         if craRestart
@@ -491,9 +556,28 @@ impl AnnexIndex
             .probe.firstPicture = true
         }
 
+        let previousLsb = .probe.prevPocLsb
+        let previousMsb = .probe.prevPocMsb
         .probe.updatePictureOrder(kind, temporal, fields.pocLsb, sps)
         .probe.firstPicture = false
-        .followPictureOrder(kind, irap)
+        if isLeadingNal(kind) and not .hasTrailing and .probe.pocValue >= .irapPoc
+        {
+            fail InvalidFormatError{"H.265 Annex B leading picture is not shown before its random access point"}
+        }
+
+        .followPictureOrder(kind, irap, sps)
+        if .shown.contains(.probe.pocValue)
+        {
+            // Two pictures cannot share a place: the order count of one of them is damaged.
+            .probe.prevPocLsb = previousLsb
+            .probe.prevPocMsb = previousMsb
+            fail InvalidFormatError{"H.265 Annex B pictures share the same order count"}
+        }
+
+        if fields.output and not (isRaslNal(kind) and .probe.raslSuppressed)
+        {
+            .shown.add(.probe.pocValue)
+        }
 
         // A restart begins a new POC range, including the POCs of its RADL
         // pictures. An internal CRA keeps the same range as its preceding pictures.
@@ -527,8 +611,9 @@ impl AnnexIndex
     // Follows the order of the current picture around the last random access point.
     //
     // Pictures shown before that point come ahead of those shown after it. A picture that breaks this
-    // rule belongs to a point the stream has lost.
-    private mtd followPictureOrder(kind: u32, irap: bool)
+    // rule belongs to a point the stream has lost, and so does one that comes later in decoding order
+    // than the sequence allows.
+    private mtd followPictureOrder(kind: u32, irap: bool, sps: *const Sps)
     {
         let poc = .probe.pocValue
         .isLeading = false
@@ -545,7 +630,9 @@ impl AnnexIndex
             return
         }
 
-        if poc <= .irapPoc
+        let isStated = sps.maxDecPicBuffering != 0 and sps.maxNumReorder < sps.maxDecPicBuffering
+        let limit    = isStated ? sps.maxNumReorder : MaxDpbFrames
+        if poc <= .irapPoc or isLeadingNal(kind) or .shown.countAfter(poc) > limit
         {
             .startLostGroup()
         }
@@ -642,7 +729,7 @@ impl IDecoder for AnnexBReader
             .stream.annexSets = #move index.sets
         }
 
-        try .stream.open(config.toSlice(), #move index.frames, readsAnnexB: true, craRestarts: index.craRestarts.toSlice())
+        try .stream.open(config.toSlice(), #move index.frames, readsAnnexB: true, craRestarts: index.craRestarts.toSlice(), lostStarts: index.lostStarts.toSlice())
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
         return {
             width: .stream.width,

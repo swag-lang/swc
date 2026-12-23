@@ -479,12 +479,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   does not have.
 - Related: std.video.038
 
-### std.video.070 — Play VC-1 pictures of MXF files and of several sizes
+### std.video.070 — Play VC-1 pictures of MXF files and of reduced size
 
 - Evidence: `mxf/mxf.swg` refuses the VC-1 essence of SMPTE ST 2037 by name, as no sample was at hand. `vc1/decoder.swg`
   refuses pictures coded at half the width or height (`RESPIC`, section 7.1.1.10), which the `rcv` encoders of 2003 could
-  write at low rates, and a sequence that changes its size.
+  write at low rates.
 - Next: find or write an MXF file with VC-1 and map its container label to the track. Then predict from reference
-  pictures scaled as annex B states, and give every picture the size of the sequence.
+  pictures scaled as annex B states.
 - Done when: such an MXF file and a stream with each value of `RESPIC` show their pictures.
 - Related: std.video.047

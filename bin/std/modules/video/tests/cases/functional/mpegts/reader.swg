@@ -544,7 +544,9 @@ func moveTrack(bytes: *Array!{u8}, source, target: u32)
     for entry in [{first: AvcName, second: CodedName, moves: false}, {first: CodedName, second: AvcName, moves: false},
                   {first: AvcName, second: CodedName, moves: true}, {first: AvcName, second: AvcName, moves: true},
                   {first: HevcName, second: "ffmpeg-ts-hevc-main10", moves: false},
-                  {first: "ffmpeg-ts-hevc-main10", second: HevcName, moves: true}]
+                  {first: "ffmpeg-ts-hevc-main10", second: HevcName, moves: true},
+                  {first: "generated-vc1-groups", second: "generated-vc1-fields-1", moves: false},
+                  {first: "generated-vc1-fields-1", second: "generated-vc1-groups", moves: true}]
     {
         let first  = fixtureBytes(entry.first)
         var second = fixtureBytes(entry.second)

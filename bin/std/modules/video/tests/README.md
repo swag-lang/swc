@@ -4073,11 +4073,13 @@ other containers with `-fflags +bitexact -c copy`, and with these times for the 
 -bsf:v "setts=time_base=1/1000:dts=N*40:pts=(N+if(eq(mod(N\,4)\,1)\,2\,if(mod(N\,4)\,-1\,0)))*40"
 ```
 
-The transport stream adds 80 to `pts`.
+The transport streams add 80 to `pts`; one of them holds `generated-vc1-fields-1.mkv`. The AVI
+file takes `-r 25 -bsf:v "setts=time_base=1/25:ts=N"`.
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
 | `generated-vc1-fields-1.mkv` | 825 | `1cb7583ad8424d0cbee6d4b84cb8e17d5cc6da97b4a2efa416f7e75f39033793` |
+| `generated-vc1-fields-1.ts` | 2,068 | `c1988c09e1747f56980958c77a9b74b537270529055f0f359ab91fa85d5c035c` |
 | `generated-vc1-fields-2.mkv` | 623 | `6d9a8dacbc491ef37eb763f5634d4b57d9fc856d11411ebc0e3c621c0a43f4b3` |
 | `generated-vc1-fields-3.mkv` | 598 | `76fd7321f326905482e8293c09f70e6e30f8bc0c7f9953ac1c77603104de8b5d` |
 | `generated-vc1-fields-4.mkv` | 733 | `895d621b59978ef66e29c80ab4eb5ff4ef8971a206f0b1d816dd813caf1a51a3` |
@@ -4096,7 +4098,7 @@ The transport stream adds 80 to `pts`.
 | `generated-vc1-progressive-3.mkv` | 956 | `8ea9c288b77ef0e42bee4bb88c8c10c2e469647edae2aebe510a5f8a42ff7b96` |
 | `generated-vc1-progressive-4.mkv` | 703 | `33ba933e069ce823afb1859466ba037fb9ac4fbe84343c27c07971245fa596a2` |
 | `generated-vc1-simple.mkv` | 305 | `1e71a85431d36c40c435133ae05e48bebe70785089ab2f913099451f5697034c` |
-| `generated-wmv9-groups.avi` | 7,400 | `5bc78054db5a960f5367593cb32cccb9899a2c4f2050e5269fb503a260e31bf9` |
+| `generated-wmv9-groups.avi` | 7,064 | `74a2593c9dac1a9e0dfd1bb01f55600551851bb98e39bd39dfc7f5505c87fe29` |
 | `generated-wmv9-groups.mkv` | 1,299 | `17d4971ece09980e6f2cd51498ba959d1c21f8fda422ecfb6e9046f71cca83c8` |
 
 License: same as this repository.

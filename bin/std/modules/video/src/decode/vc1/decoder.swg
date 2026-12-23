@@ -233,8 +233,8 @@ impl PictureDecoder
         Memory.clear(.payload.storage() + bytes.count, PayloadPadding)
         var bits     = BitReader.create(.payload.storage(), 0, bytes.count)
         let rounding = .header.rounding
+        .readsAnchor = (try summarize(ref .sequence, bytes)).isReference
         try .header.readMain(ref bits, ref .sequence, ref .tables)
-        .readsAnchor = .header.isReference()
         if .header.isIntra()
         {
             .header.rounding = 1
@@ -270,8 +270,8 @@ impl PictureDecoder
 
         let frameUnit = .units[first]
         var bits      = BitReader.create(.payload.storage(), frameUnit.start, frameUnit.end)
+        .readsAnchor = (try summarize(ref .sequence, .payload.toSlice()[frameUnit.start until frameUnit.end])).isReference
         try .header.readAdvanced(ref bits, ref .sequence, ref .tables)
-        .readsAnchor = .header.isReference()
         if .header.isSkipped
         {
             return .repeatAnchor()

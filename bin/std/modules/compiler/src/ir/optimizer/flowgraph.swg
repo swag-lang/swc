@@ -1,0 +1,517 @@
+#global internal
+
+using Core
+
+// Holds one block a value must be given a new version in, because several of its definitions meet.
+struct Merge
+{
+    value: u32
+    next:  u32     // Index of the next merge of the same block, or `NoValue`
+}
+
+// Describes the control flow of one function: predecessors, dominators and loops.
+//
+// Every pass needs a function without unreachable blocks and whose entry has no predecessor, which
+// is what [[Compiler.CfgSimplifier]] leaves. The arrays are reused from one function to the next.
+struct FlowGraph
+{
+    order:       Array!{u32}     // Blocks in reverse postorder
+    dominator:   Array!{u32}     // Immediate dominator of each block, itself for the entry
+    enter:       Array!{u32}     // Interval of each block in a walk of the dominator tree
+    leave:       Array!{u32}
+    firstChild:  Array!{u32}     // Dominator tree, as linked lists
+    nextSibling: Array!{u32}
+    loops:       Array!{FlowLoop}
+    loopOf:      Array!{u32}     // Innermost loop of each block, or `NoValue`
+
+    private
+    {
+        predecessorStart: Array!{u32}
+        predecessors:     Array!{u32}
+        visited:          Array!{u32}     // Blocks in the order of a depth-first walk
+        number:           Array!{u32}     // Position of each block in `visited`
+        parent:           Array!{u32}     // Block each one was reached from
+        ancestor:         Array!{u32}     // State of `findDominators`, by position in `visited`
+        semi:             Array!{u32}
+        label:            Array!{u32}
+        closest:          Array!{u32}
+        stack:            Array!{u32}
+        frontierHead:     Array!{u32}     // Dominance frontiers, as linked lists
+        frontier:         Array!{Merge}
+    }
+}
+
+// Holds one natural loop. A loop comes after the loops it contains.
+struct FlowLoop
+{
+    header: u32
+    parent: u32     // The loop around it, or `NoValue`
+}
+
+// Lists the blocks that `inst`, the last instruction of a block, can go to.
+#[Swag.Inline]
+func successorsOf(inst: *const IrInst)->{count: u32, first: u32, second: u32}
+{
+    switch inst.op
+    {
+    case .Jump:   return {1, inst.a, NoValue}
+    case .Branch: return {inst.a == inst.b ? 1_u32 : 2, inst.a, inst.b}
+    default:      return {0, NoValue, NoValue}
+    }
+}
+
+impl IrFunction
+{
+    // Returns the last instruction of `block`.
+    #[Swag.Inline]
+    internal mtd terminatorOf(block: u32)->*IrInst
+    {
+        let it = .blocks[block]
+        return ref .code[it.first + it.count - 1]
+    }
+}
+
+impl FlowGraph
+{
+    // Returns the predecessors of `block`, each one once.
+    #[Swag.Inline]
+    mtd const predecessorsOf(block: u32)->[..] const u32
+    {
+        let first = .predecessorStart[block]
+        return Swag.makeSlice(.predecessors.storage() + first, .predecessorStart[block + 1] - first)
+    }
+
+    // Tells whether every path to `other` goes through `block`.
+    #[Swag.Inline]
+    mtd const dominates(block, other: u32)->bool => .enter[block] <= .enter[other] and .leave[other] <= .leave[block]
+
+    // Tells whether `block` is in `loop` or in a loop inside of it.
+    mtd const isInLoop(block, loop: u32)->bool
+    {
+        var at = .loopOf[block]
+        while at != NoValue
+        {
+            if at == loop
+            {
+                return true
+            }
+
+            at = .loops[at].parent
+        }
+
+        return false
+    }
+
+    // Finds the predecessors, the order of the blocks and the dominator tree.
+    mtd build(function: *IrFunction)
+    {
+        let count = function.blocks.count
+        .findPredecessors(function)
+        .findOrder(function)
+        .findDominators()
+
+        reset(ref .firstChild, count, NoValue)
+        reset(ref .nextSibling, count, NoValue)
+        for i in .order.count - 1
+        {
+            // Going backward leaves the children in reverse postorder.
+            let block  = .order[.order.count - 1 - i]
+            let parent = .dominator[block]
+            .nextSibling[block] = .firstChild[parent]
+            .firstChild[parent] = block
+        }
+
+        .numberTree()
+    }
+
+    // Finds the natural loops of a graph that is built.
+    mtd findLoops()
+    {
+        reset(ref .loopOf, .dominator.count, NoValue)
+        .loops.clear()
+
+        // Inner headers come later in the order, so their loops exist when the outer ones are found.
+        for i in .order.count
+        {
+            let header = .order[.order.count - 1 - i]
+            .stack.clear()
+            for latch in .predecessorsOf(header) where .dominates(header, latch)
+            {
+                .stack.add(latch)
+            }
+
+            if .stack.count == 0
+            {
+                continue
+            }
+
+            let loop = cast(u32, .loops.count)
+            .loops.add(FlowLoop{header, NoValue})
+            while .stack.count != 0
+            {
+                var block = .stack.popBack()
+                let inner = .outermostLoop(block)
+                if inner == loop
+                {
+                    continue
+                }
+
+                if inner == NoValue
+                {
+                    .loopOf[block] = loop
+                }
+                else
+                {
+                    .loops[inner].parent = loop
+                    block = .loops[inner].header
+                }
+
+                if block != header
+                {
+                    .stack.add(.predecessorsOf(block))
+                }
+            }
+        }
+    }
+
+    // Finds the dominance frontiers, which `placeMerges` needs.
+    mtd findFrontiers()
+    {
+        reset(ref .frontierHead, .dominator.count, NoValue)
+        .frontier.clear()
+        for block in .order
+        {
+            let predecessors = .predecessorsOf(block)
+            if predecessors.count < 2
+            {
+                continue
+            }
+
+            let stop = .dominator[block]
+            for start in predecessors
+            {
+                var at = start
+                while at != stop
+                {
+                    // The walks of two predecessors share their end.
+                    let head = .frontierHead[at]
+                    if head != NoValue and .frontier[head].value == block
+                    {
+                        break
+                    }
+
+                    .frontierHead[at] = cast(u32, .frontier.count)
+                    .frontier.add(Merge{block, head})
+                    at = .dominator[at]
+                }
+            }
+        }
+    }
+
+    // Visits the frontier of `block`.
+    #[Swag.Macro]
+    mtd const visitFrontier(block: u32, stmt: #code(target: u32))
+    {
+        var at = .frontierHead[block]
+        while at != NoValue
+        {
+            #inject(stmt, target = .frontier[at].value)
+            at = .frontier[at].next
+        }
+    }
+}
+
+private impl FlowGraph
+{
+    mtd findPredecessors(function: *IrFunction)
+    {
+        let count = function.blocks.count
+        reset(ref .predecessorStart, count + 1, 0)
+        for block in count
+        {
+            let next = successorsOf(function.terminatorOf(cast(u32, block)))
+            if next.count > 0
+            {
+                .predecessorStart[next.first] += 1
+            }
+
+            if next.count > 1
+            {
+                .predecessorStart[next.second] += 1
+            }
+        }
+
+        var total = 0_u32
+        for block in count + 1
+        {
+            total += .predecessorStart[block]
+            .predecessorStart[block] = total
+        }
+
+        // Filling from the end of each range moves its start where it belongs.
+        reset(ref .predecessors, total, 0)
+        for i in count
+        {
+            let block = cast(u32, count - 1 - i)
+            let next  = successorsOf(function.terminatorOf(block))
+            if next.count > 0
+            {
+                .predecessorStart[next.first] -= 1
+                .predecessors[.predecessorStart[next.first]] = block
+            }
+
+            if next.count > 1
+            {
+                .predecessorStart[next.second] -= 1
+                .predecessors[.predecessorStart[next.second]] = block
+            }
+        }
+    }
+
+    mtd findOrder(function: *IrFunction)
+    {
+        const Finished = 0x8000_0000_u32
+
+        let count = function.blocks.count
+        reset(ref .number, count, NoValue)
+        reset(ref .parent, count, 0)
+        .order.clear()
+        .visited.clear()
+        .stack.clear()
+        .stack.add(0)
+        while .stack.count != 0
+        {
+            let top = .stack.popBack()
+            if top & Finished
+            {
+                .order.add(top & ~Finished)
+                continue
+            }
+
+            if .number[top] != NoValue
+            {
+                continue
+            }
+
+            .number[top] = cast(u32, .visited.count)
+            .visited.add(top)
+            .stack.add(top | Finished)
+
+            // The first successor is walked last, so it follows its block in the final order. The
+            // last block to add another one is the one that reaches it first.
+            let next = successorsOf(function.terminatorOf(top))
+            if next.count > 0 and .number[next.first] == NoValue
+            {
+                .parent[next.first] = top
+                .stack.add(next.first)
+            }
+
+            if next.count > 1 and .number[next.second] == NoValue
+            {
+                .parent[next.second] = top
+                .stack.add(next.second)
+            }
+        }
+
+        Slice.reverse(.order.toSlice())
+    }
+
+    // Finds the immediate dominators with the Semi-NCA algorithm of Georgiadis, which stays fast when
+    // a block has thousands of predecessors.
+    //
+    // Blocks are named by their number in the depth-first walk here.
+    mtd findDominators()
+    {
+        let count = cast(u32, .visited.count)
+        .ancestor.clear()
+        .semi.clear()
+        .label.clear()
+        for block, i in .visited
+        {
+            .ancestor.add(.number[.parent[block]])
+            .semi.add(cast(u32, i))
+            .label.add(cast(u32, i))
+        }
+
+        reset(ref .closest, count, 0)
+        for i in count
+        {
+            .closest[i] = .ancestor[i]
+        }
+
+        // The semidominator is the earliest block that reaches this one through later ones only.
+        for turn in count - 1
+        {
+            let at    = count - 1 - turn
+            var best  = .ancestor[at]
+            let block = .visited[at]
+            for i in .predecessorStart[block] until .predecessorStart[block + 1]
+            {
+                let label = .earliestLabel(.number[.predecessors[i]], at + 1)
+                best = Swag.min(best, .semi[label])
+            }
+
+            .semi[at] = best
+        }
+
+        reset(ref .dominator, count, 0)
+        for at in 1 until count
+        {
+            var best = .closest[at]
+            while best > .semi[at]
+            {
+                best = .closest[best]
+            }
+
+            .closest[at] = best
+            .dominator[.visited[at]] = .visited[best]
+        }
+    }
+
+    // Returns the block with the earliest semidominator among `start` and its ancestors from
+    // `firstDone` on, and shortens the way for the next search.
+    mtd earliestLabel(start, firstDone: u32)->u32
+    {
+        var at = start
+        .stack.clear()
+        while .ancestor[at] >= firstDone
+        {
+            .stack.add(at)
+            at = .ancestor[at]
+        }
+
+        while .stack.count != 0
+        {
+            let lower = .stack.popBack()
+            .ancestor[lower] = .ancestor[at]
+            if .semi[.label[at]] < .semi[.label[lower]]
+            {
+                .label[lower] = .label[at]
+            }
+
+            at = lower
+        }
+
+        return .label[start]
+    }
+
+    mtd numberTree()
+    {
+        reset(ref .enter, .dominator.count, 0)
+        reset(ref .leave, .dominator.count, 0)
+
+        var clock = 0_u32
+        var block = 0_u32
+        for
+        {
+            .enter[block] = clock
+            clock         += 1
+            if .firstChild[block] != NoValue
+            {
+                block = .firstChild[block]
+                continue
+            }
+
+            // Goes up until a block has a sibling to visit.
+            for
+            {
+                .leave[block] = clock
+                clock         += 1
+                if block == 0
+                {
+                    return
+                }
+
+                if .nextSibling[block] != NoValue
+                {
+                    block = .nextSibling[block]
+                    break
+                }
+
+                block = .dominator[block]
+            }
+        }
+    }
+
+    mtd const outermostLoop(block: u32)->u32
+    {
+        var loop = .loopOf[block]
+        while loop != NoValue and .loops[loop].parent != NoValue
+        {
+            loop = .loops[loop].parent
+        }
+
+        return loop
+    }
+}
+
+// Gives `array` `count` elements equal to `value`.
+#[Swag.Inline]
+func reset!{T}(array: *Array!{T}, count: u64, value: T)
+{
+    array.clear()
+    array.growResize(count)
+    array.fill(value)
+}
+
+// Walks the dominator tree, entering each block before the ones it dominates and leaving it after.
+struct TreeWalk
+{
+    block:  u32      // Block being entered or left
+    leaves: bool     // The walk leaves `block`
+    mark:   u32      // Set by the caller when it enters `block`, and given back when the walk leaves it
+
+    private stack: Array!{Merge}
+}
+
+impl TreeWalk
+{
+    mtd start()
+    {
+        .stack.clear()
+        .leaves = false
+        .block  = NoValue
+    }
+
+    // Goes to the next block to enter or to leave. Returns false when the walk is over.
+    mtd next(graph: *const FlowGraph)->bool
+    {
+        if .block == NoValue
+        {
+            .block = 0
+            return true
+        }
+
+        if not .leaves
+        {
+            .stack.add(Merge{.block, .mark})
+            let child = graph.firstChild[.block]
+            if child != NoValue
+            {
+                .block = child
+                return true
+            }
+        }
+        else
+        {
+            if .stack.count == 0
+            {
+                return false
+            }
+
+            let sibling = graph.nextSibling[.block]
+            if sibling != NoValue
+            {
+                .block  = sibling
+                .leaves = false
+                return true
+            }
+        }
+
+        let top = .stack.popBack()
+        .block  = top.value
+        .mark   = top.next
+        .leaves = true
+        return true
+    }
+}

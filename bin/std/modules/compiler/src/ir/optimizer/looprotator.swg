@@ -1,0 +1,170 @@
+#global internal
+
+using Core
+
+// Moves the test of the loops from their start to their end.
+//
+// A loop that tests its condition first runs two jumps for each turn. The test is copied before the
+// loop, where it guards the first turn, and the original goes after the body, which is then only
+// reached when it runs. Besides the jump, this makes the first block of the body run whenever the
+// loop does, so what it computes can leave the loop.
+struct LoopRotator
+{
+    private
+    {
+        guards:    Array!{u32}     // Index of the copy of each rotated header, or `NoValue`
+        followers: Array!{u32}     // First header to store after each block, as linked lists
+        nextOf:    Array!{u32}
+        stack:     Array!{u32}
+        newIndex:  Array!{u32}
+        code:      Array!{IrInst}
+        blocks:    Array!{IrBlock}
+    }
+}
+
+private const MaxHeaderSize = 10_u32
+
+impl LoopRotator
+{
+    // Rotates the loops of `function`, and tells whether there was one. `graph` must know the loops.
+    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    {
+        reset(ref .guards, function.blocks.count, NoValue)
+        reset(ref .followers, function.blocks.count, NoValue)
+        reset(ref .nextOf, function.blocks.count, NoValue)
+
+        var found = false
+        for loop, i in graph.loops where .canRotate(function, graph, loop.header, cast(u32, i))
+        {
+            // The header goes after the last block that jumps back to it.
+            var last = 0_u32
+            for latch in graph.predecessorsOf(loop.header) where graph.dominates(loop.header, latch)
+            {
+                last = Swag.max(last, latch)
+            }
+
+            // The first ones are inner loops, which end first.
+            var link = ref .followers[last]
+            while deref link != NoValue
+            {
+                link = ref .nextOf[deref link]
+            }
+
+            deref link = loop.header
+            .guards[loop.header] = 0
+            found      = true
+        }
+
+        if found
+        {
+            .rebuild(function, graph)
+        }
+
+        return found
+    }
+}
+
+private impl LoopRotator
+{
+    mtd canRotate(function: *IrFunction, graph: *const FlowGraph, header, loop: u32)->bool
+    {
+        let block = function.blocks[header]
+        let last  = function.terminatorOf(header)
+        if block.count > MaxHeaderSize or last.op != .Branch
+        {
+            return false
+        }
+
+        // One way must leave the loop, and the other one must go to another block of it.
+        let staysA = graph.isInLoop(last.a, loop)
+        let staysB = graph.isInLoop(last.b, loop)
+        if staysA == staysB or (staysA ? last.a : last.b) == header
+        {
+            return false
+        }
+
+        for at in block.first until block.first + block.count - 1 where traitsOf(function.code[at].op) & .Effect
+        {
+            return false
+        }
+
+        return true
+    }
+
+    mtd rebuild(function: *IrFunction, graph: *const FlowGraph)
+    {
+        .placeBlocks(function)
+        .code.clear()
+        for ref it in .blocks
+        {
+            // `first` is the old block here, and `count` tells whether this is the guard.
+            let old     = it.first
+            let isGuard = it.count != 0
+            let block   = function.blocks[old]
+            let first   = cast(u32, .code.count)
+            .code.add(function.code[block.first until block.first + block.count])
+            deref it = IrBlock{first, block.count}
+
+            let last = .code.backPtr()
+            if last.op == .Jump or last.op == .Branch
+            {
+                last.a = .targetOf(graph, old, isGuard, last.a)
+            }
+
+            if last.op == .Branch
+            {
+                last.b = .targetOf(graph, old, isGuard, last.b)
+            }
+        }
+
+        swap(ref function.code, ref .code)
+        swap(ref function.blocks, ref .blocks)
+    }
+
+    // Lists the blocks in their new order.
+    mtd placeBlocks(function: *IrFunction)
+    {
+        reset(ref .newIndex, function.blocks.count, NoValue)
+        .blocks.clear()
+        for i in cast(u32, function.blocks.count)
+        {
+            if .guards[i] != NoValue
+            {
+                .guards[i] = cast(u32, .blocks.count)
+                .blocks.add(IrBlock{i, 1})
+            }
+            else
+            {
+                .newIndex[i] = cast(u32, .blocks.count)
+                .blocks.add(IrBlock{i, 0})
+            }
+
+            // Places the headers that follow this block, then the ones that follow them.
+            .stack.add(.followers[i])
+            while .stack.count != 0
+            {
+                let header = .stack.popBack()
+                if header != NoValue
+                {
+                    .newIndex[header] = cast(u32, .blocks.count)
+                    .blocks.add(IrBlock{header, 0})
+                    .stack.add(.nextOf[header])
+                    .stack.add(.followers[header])
+                }
+            }
+        }
+    }
+
+    // Returns where a jump from the old block `from` to the old block `target` goes now.
+    mtd targetOf(graph: *const FlowGraph, from: u32, isGuard: bool, target: u32)->u32
+    {
+        if .guards[target] == NoValue
+        {
+            return .newIndex[target]
+        }
+
+        // Only what jumps back to the header of a loop goes to its test.
+        let isBack = graph.dominates(target, from) and not (isGuard and from == target)
+        return isBack ? .newIndex[target] : .guards[target]
+    }
+}

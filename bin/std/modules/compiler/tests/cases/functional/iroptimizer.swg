@@ -1,0 +1,483 @@
+#global private
+
+using Core
+
+#test
+{
+    // Simplifying the control flow: jumps to jumps, unreachable blocks, blocks out of order.
+    var module:    IrModule
+    var optimizer: Optimizer
+    var b    = IrWriter.start(ref module, "flow", .I64, [.I64, .I8])
+    let last = b.addBlock()
+    let yes  = b.addBlock()
+    let no   = b.addBlock()
+    let dead = b.addBlock()
+    let only = b.addBlock()
+    b.branch(1, yes, no)
+    b.begin(yes)
+    b.jump(only)
+    b.begin(dead)
+    b.copy(0, b.integer(.I64, 1))
+    b.jump(last)
+    b.begin(no)
+    b.jump(last)
+    b.begin(only)
+    b.copy(0, b.op(.Neg, .I64, 0))
+    b.jump(last)
+    b.begin(last)
+    b.copy(0, b.op(.Not, .I64, 0))
+    b.ret(0)
+    Swag.require(optimizer.cfg.run(b.function()))
+    const Expected = """func flow(v0: I64, v1: I8)->I64
+                        {
+                            b0:
+                                Branch v1, b1, b2
+                            b1:
+                                v3 = Neg.I64 v0
+                                v0 = Copy.I64 v3
+                                Jump b2
+                            b2:
+                                v4 = Not.I64 v0
+                                v0 = Copy.I64 v4
+                                Return.I64 v0
+                        }
+                        """
+    requireFunction(ref module, 0, Expected)
+}
+
+#test
+{
+    // An aggregate becomes its fields, also through a copy; a slot whose address escapes stays.
+    var module:    IrModule
+    var optimizer: Optimizer
+    var b      = IrWriter.start(ref module, "slots", .I64, [.I64, .I32])
+    let first  = b.op(.SlotAddress, .I64, b.slot(16))
+    let second = b.op(.SlotAddress, .I64, b.slot(16))
+    let kept   = b.op(.SlotAddress, .I64, b.slot(8))
+    b.emit({op: .MemZero, dst: NoValue, a: first, imm: 16})
+    b.store(.I64, first, 0)
+    b.store(.I32, first, 1, 8)
+    b.emit({op: .MemCopy, dst: NoValue, a: second, b: first, imm: 16})
+    let field = b.op(.Load, .I32, b.op(.Add, .I64, second, b.integer(.I64, 8)))
+    b.store(.I64, kept, kept)
+    b.ret(b.op(.Add, .I64, b.op(.Load, .I64, second), b.op(.ExtendS, .I64, field)))
+    Swag.require(optimizer.slots.run(b.function()))
+    optimizer.deadCode.run(b.function())
+    optimizer.deadCode.compact(b.function())
+    const Expected = """func slots(v0: I64, v1: I32)->I64
+                        {
+                            slot 0 size 8 align 8
+                            b0:
+                                v2 = SlotAddress.I64 slot 0 + 0
+                                v3 = Const.I32 0
+                                v4 = Const.I64 0
+                                v4 = Copy.I64 v0
+                                v3 = Copy.I32 v1
+                                v5 = Copy.I64 v4
+                                v6 = Copy.I32 v3
+                                v7 = Copy.I32 v6
+                                Store.I64 [v2], v2
+                                v8 = Copy.I64 v5
+                                v9 = ExtendS.I64 v7.I32
+                                v10 = Add.I64 v8, v9
+                                Return.I64 v10
+                        }
+                        """
+    requireFunction(ref module, 0, Expected)
+}
+
+#test
+{
+    // The two lives of a variable become two values, and a loop keeps one.
+    var module:    IrModule
+    var optimizer: Optimizer
+    var b    = IrWriter.start(ref module, "webs", .I64, [.I64])
+    let x    = b.value(.I64)
+    let loop = b.addBlock()
+    let end  = b.addBlock()
+    b.copy(x, b.op(.Neg, .I64, 0))
+    b.store(.I64, 0, x)
+    b.copy(x, b.integer(.I64, 0))
+    b.jump(loop)
+    b.begin(loop)
+    b.copy(x, b.op(.Add, .I64, x, 0))
+    b.branch(b.op(.LtS, .I64, x, 0), loop, end)
+    b.begin(end)
+    b.ret(x)
+    optimizer.graph.build(b.function())
+    optimizer.webs.run(b.function(), ref optimizer.graph)
+    const Expected = """func webs(v0: I64)->I64
+                        {
+                            b0:
+                                v2 = Neg.I64 v0
+                                v1 = Copy.I64 v2
+                                Store.I64 [v0], v1
+                                v3 = Const.I64 0
+                                v6 = Copy.I64 v3
+                                Jump b1
+                            b1:
+                                v4 = Add.I64 v6, v0
+                                v6 = Copy.I64 v4
+                                v5 = LtS.I64 v6, v0
+                                Branch v5, b1, b2
+                            b2:
+                                Return.I64 v6
+                        }
+                        """
+    requireFunction(ref module, 0, Expected)
+}
+
+#test
+{
+    // Common computations, constants, identities and memory that is known.
+    var module:    IrModule
+    var optimizer: Optimizer
+    var b   = IrWriter.start(ref module, "numbers", .I64, [.I64, .I64])
+    let yes = b.addBlock()
+    let no  = b.addBlock()
+    let sum = b.op(.Add, .I64, 0, 1)
+    b.store(.I64, 0, sum, 8)
+    let four  = b.op(.Mul, .I64, b.integer(.I64, 2), b.integer(.I64, 2))
+    let twice = b.op(.Mul, .I64, b.op(.Load, .I64, 0, imm: 8), four)
+    b.branch(b.op(.Ne, .I64, b.op(.Xor, .I64, 1, 1), b.integer(.I64, 0)), yes, no)
+    b.begin(yes)
+    b.ret(0)
+    b.begin(no)
+    let again = b.op(.Add, .I64, 1, 0)
+    let shift = b.op(.DivU, .I64, b.op(.Sub, .I64, again, sum), again)
+    b.ret(b.op(.Add, .I64, b.op(.DivU, .I64, twice, b.integer(.I64, 8)), b.op(.Or, .I64, shift, b.op(.Mul, .I64, 0, b.integer(.I64, 0)))))
+    optimizer.graph.build(b.function())
+    optimizer.numbers.run(ref module, b.function(), ref optimizer.graph)
+    optimizer.deadCode.run(b.function())
+    discard optimizer.cfg.run(b.function())
+    optimizer.deadCode.compact(b.function())
+    const Expected = """func numbers(v0: I64, v1: I64)->I64
+                        {
+                            b0:
+                                v2 = Add.I64 v0, v1
+                                Store.I64 [v0 + 8], v2
+                                v3 = Const.I64 2
+                                v4 = Shl.I64 v2, v3
+                                v5 = Const.I64 0
+                                v6 = DivU.I64 v5, v2
+                                v7 = Const.I64 3
+                                v8 = ShrU.I64 v4, v7
+                                v9 = Add.I64 v8, v6
+                                Return.I64 v9
+                        }
+                        """
+    requireFunction(ref module, 0, Expected)
+}
+
+#test
+{
+    // What nothing uses goes, even in a cycle; what can trap stays.
+    var module:    IrModule
+    var optimizer: Optimizer
+    var b    = IrWriter.start(ref module, "dead", .I64, [.I64, .I64])
+    let x    = b.value(.I64)
+    let loop = b.addBlock()
+    let end  = b.addBlock()
+    b.copy(x, b.integer(.I64, 0))
+    discard b.op(.DivS, .I64, 0, 1)
+    discard b.op(.DivS, .I64, 0, b.integer(.I64, 3))
+    discard b.op(.DivS, .I64, 0, b.integer(.I64, 0))
+    discard b.op(.Load, .I64, 0)
+    b.jump(loop)
+    b.begin(loop)
+    b.copy(x, b.op(.Add, .I64, x, 0))
+    b.copy(0, b.op(.Sub, .I64, 0, 1))
+    b.branch(b.op(.LtS, .I64, 0, 1), end, loop)
+    b.begin(end)
+    b.ret(0)
+    optimizer.deadCode.run(b.function())
+    optimizer.deadCode.compact(b.function())
+    const Expected = """func dead(v0: I64, v1: I64)->I64
+                        {
+                            b0:
+                                v2 = DivS.I64 v0, v1
+                                v3 = Const.I64 0
+                                v4 = DivS.I64 v0, v3
+                                Jump b1
+                            b1:
+                                v5 = Sub.I64 v0, v1
+                                v0 = Copy.I64 v5
+                                v6 = LtS.I64 v0, v1
+                                Branch v6, b2, b1
+                            b2:
+                                Return.I64 v0
+                        }
+                        """
+    requireFunction(ref module, 0, Expected)
+}
+
+#test
+{
+    // A loop ends with its test, does not repeat what does not change, and updates in place.
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "loop", .I64, [.I64, .I64])
+    let i    = b.value(.I64)
+    let sum  = b.value(.I64)
+    let head = b.addBlock()
+    let body = b.addBlock()
+    let end  = b.addBlock()
+    b.copy(i, b.integer(.I64, 0))
+    b.copy(sum, b.integer(.I64, 0))
+    b.jump(head)
+    b.begin(head)
+    b.branch(b.op(.LtS, .I64, i, 0), body, end)
+    b.begin(body)
+    let step = b.op(.Mul, .I64, b.op(.Load, .I64, 1), 0)
+    b.copy(sum, b.op(.Add, .I64, sum, step))
+    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
+    b.jump(head)
+    b.begin(end)
+    b.ret(sum)
+    optimizeModule(ref module)
+    const Expected = """func loop(v0: I64, v1: I64)->I64
+                        {
+                            b0:
+                                v2 = Const.I64 0
+                                v3 = Copy.I64 v2
+                                v4 = LtS.I64 v2, v0
+                                Branch v4, b1, b3
+                            b1:
+                                v5 = Load.I64 [v1]
+                                v6 = Mul.I64 v5, v0
+                                v7 = Const.I64 1
+                                Jump b2
+                            b2:
+                                v3 = Add.I64 v3, v6
+                                v2 = Add.I64 v2, v7
+                                v8 = LtS.I64 v2, v0
+                                Branch v8, b2, b3
+                            b3:
+                                Return.I64 v3
+                        }
+                        """
+    requireFunction(ref module, 0, Expected)
+}
+
+#test
+{
+    // Nothing that can trap or that a write can change leaves a loop.
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "stays", .I64, [.I64, .I64])
+    let i    = b.value(.I64)
+    let head = b.addBlock()
+    let body = b.addBlock()
+    let end  = b.addBlock()
+    b.copy(i, b.integer(.I64, 0))
+    b.jump(head)
+    b.begin(head)
+    b.branch(b.op(.LtS, .I64, i, 0), body, end)
+    b.begin(body)
+    let old = b.op(.Load, .I64, 1)
+    b.store(.I64, 1, i, 8)
+    b.copy(i, b.op(.Add, .I64, old, b.op(.DivU, .I64, 0, 1)))
+    b.jump(head)
+    b.begin(end)
+    b.ret(i)
+    optimizeModule(ref module)
+    const Expected = """func stays(v0: I64, v1: I64)->I64
+                        {
+                            b0:
+                                v2 = Const.I64 0
+                                v3 = LtS.I64 v2, v0
+                                Branch v3, b1, b2
+                            b1:
+                                v4 = Load.I64 [v1]
+                                Store.I64 [v1 + 8], v2
+                                v5 = DivU.I64 v0, v1
+                                v2 = Add.I64 v4, v5
+                                v6 = LtS.I64 v2, v0
+                                Branch v6, b1, b2
+                            b2:
+                                Return.I64 v2
+                        }
+                        """
+    requireFunction(ref module, 0, Expected)
+}
+
+#test
+{
+    // A load that only some turns of a loop reach stays behind its test: its address can be wrong.
+    var module: IrModule
+    var b    = IrWriter.start(ref module, "guarded", .I64, [.I64, .I64])
+    let i    = b.value(.I64)
+    let sum  = b.value(.I64)
+    let head = b.addBlock()
+    let read = b.addBlock()
+    let next = b.addBlock()
+    let end  = b.addBlock()
+    b.copy(i, b.integer(.I64, 0))
+    b.copy(sum, b.integer(.I64, 0))
+    b.jump(head)
+    b.begin(head)
+    b.branch(b.op(.Ne, .I64, 1, b.integer(.I64, 0)), read, next)
+    b.begin(read)
+    b.copy(sum, b.op(.Add, .I64, sum, b.op(.Load, .I64, 1)))
+    b.jump(next)
+    b.begin(next)
+    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
+    b.branch(b.op(.LtS, .I64, i, 0), head, end)
+    b.begin(end)
+    b.ret(sum)
+    optimizeModule(ref module)
+    let result = runOnce(ref module, 0, [3, 0])
+    Swag.require(result.isFinished() and result.value == 0)
+    Swag.require(countOf(ref module, 0, .Load) == 1)
+}
+
+#test
+{
+    // Copying a part of a slot to another part of it leaves it in memory.
+    var module:    IrModule
+    var optimizer: Optimizer
+    var b    = IrWriter.start(ref module, "within", .I64, [.I64])
+    let slot = b.slot(16)
+    let low  = b.op(.SlotAddress, .I64, slot)
+    let high = b.op(.SlotAddress, .I64, slot, imm: 8)
+    b.store(.I64, low, 0)
+    b.emit({op: .MemCopy, dst: NoValue, a: high, b: low, imm: 8})
+    b.ret(b.op(.Load, .I64, high))
+    Swag.require(not optimizer.slots.run(b.function()))
+    optimizeModule(ref module)
+    Swag.require(runOnce(ref module, 0, [42]).value == 42)
+}
+
+#test
+{
+    // A result is not computed in its variable while the variable is still in use.
+    var module:    IrModule
+    var optimizer: Optimizer
+    var b = IrWriter.start(ref module, "coalesce", .I64, [.I64, .I64])
+    let x = b.value(.I64)
+    let y = b.value(.I64)
+    b.copy(x, 0)
+    b.copy(y, 0)
+    let read = b.op(.Add, .I64, x, 1)
+    b.store(.I64, 0, x)
+    b.copy(x, read)
+    let product = b.op(.Mul, .I64, 0, 1)
+    b.copy(y, 1)
+    b.copy(y, product)
+    b.copy(x, b.op(.Xor, .I64, x, y))
+    b.ret(x)
+    optimizer.graph.build(b.function())
+    optimizer.copies.run(b.function(), ref optimizer.graph)
+    const Expected = """func coalesce(v0: I64, v1: I64)->I64
+                        {
+                            b0:
+                                v2 = Copy.I64 v0
+                                v3 = Copy.I64 v0
+                                v4 = Add.I64 v2, v1
+                                Store.I64 [v0], v2
+                                v2 = Copy.I64 v4
+                                v5 = Mul.I64 v0, v1
+                                v3 = Copy.I64 v1
+                                v3 = Copy.I64 v5
+                                v2 = Xor.I64 v2, v3
+                                v2 = Copy.I64 v2
+                                Return.I64 v2
+                        }
+                        """
+    requireFunction(ref module, 0, Expected)
+}
+
+#test
+{
+    // Small functions are inlined, recursive ones are not, and a known address gives a direct call.
+    var module: IrModule
+    var caller = IrWriter.start(ref module, "caller", .I64, [.I64])
+    let known  = caller.op(.FuncAddress, .I64, 1)
+    let first  = caller.call(.Call, .I64, 1, [0])
+    let second = caller.call(.CallIndirect, .I64, known, [first])
+    caller.ret(caller.call(.Call, .I64, 2, [second]))
+
+    var small = IrWriter.start(ref module, "small", .I64, [.I64])
+    let yes   = small.addBlock()
+    let no    = small.addBlock()
+    small.branch(small.op(.LtS, .I64, 0, small.integer(.I64, 0)), yes, no)
+    small.begin(yes)
+    small.ret(small.op(.Neg, .I64, 0))
+    small.begin(no)
+    small.ret(0)
+    discard addFib(ref module)
+
+    var fast = module
+    optimizeModule(ref fast, .Fast)
+    Swag.require(countOf(ref fast, 0, .Call) == 3)
+
+    optimizeModule(ref module)
+    const Expected = """func caller(v0: I64)->I64
+                        {
+                            b0:
+                                v1 = Const.I64 0
+                                v2 = LtS.I64 v0, v1
+                                Branch v2, b1, b2
+                            b1:
+                                v3 = Neg.I64 v0
+                                Jump b3
+                            b2:
+                                v3 = Copy.I64 v0
+                                Jump b3
+                            b3:
+                                v4 = Call.I64 small(v3)
+                                v5 = Call.I64 fib(v4)
+                                Return.I64 v5
+                        }
+                        """
+    requireFunction(ref module, 0, Expected)
+    Swag.require(runOnce(ref module, 0, [cast #bit (u64, -10_s64)]).value == 55)
+}
+
+#test
+{
+    // A trap stays where it is, with its position, and mutual recursion ends.
+    var module: IrModule
+    var even = IrWriter.start(ref module, "even", .I64, [.I64])
+    var next = even.addBlock()
+    var end  = even.addBlock()
+    even.branch(even.op(.Eq, .I64, 0, even.integer(.I64, 0)), end, next)
+    even.begin(next)
+    even.ret(even.call(.Call, .I64, 1, [even.op(.Sub, .I64, 0, even.integer(.I64, 1))]))
+    even.begin(end)
+    even.ret(even.integer(.I64, 1))
+
+    var odd = IrWriter.start(ref module, "odd", .I64, [.I64])
+    next = odd.addBlock()
+    end  = odd.addBlock()
+    odd.branch(odd.op(.Eq, .I64, 0, odd.integer(.I64, 0)), end, next)
+    odd.begin(next)
+    odd.ret(odd.call(.Call, .I64, 0, [odd.op(.Sub, .I64, 0, odd.integer(.I64, 1))]))
+    odd.begin(end)
+    odd.ret(odd.integer(.I64, 0))
+
+    var divide = IrWriter.start(ref module, "divide", .I64, [.I64, .I64])
+    divide.emit({op: .DivS, type: .I64, dst: divide.value(.I64), a: 0, b: 1, position: 77})
+    divide.ret(0)
+
+    optimizeModule(ref module)
+    Swag.require(runOnce(ref module, 0, [10]).value == 1)
+    Swag.require(runOnce(ref module, 0, [7]).value == 0)
+    let result = runOnce(ref module, 2, [1, 0])
+    Swag.require(result.status == .Trapped and result.trap == .DivideByZero and result.position == 77)
+}
+
+#test
+{
+    // Random programs do the same thing once optimized.
+    const Levels: [2] OptimizationLevel = [.Fast, .Full]
+    for seed in 200
+    {
+        for level in Levels
+        {
+            if not checkRandomModule(seed, level)
+            {
+                Console.println(seed)
+                Swag.require(false)
+            }
+        }
+    }
+}

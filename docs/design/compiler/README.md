@@ -34,8 +34,8 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Diagnostics | `src/diagnostics/` | `DiagnosticList` | Exists |
 | Tree | `src/syntax/parser.swg`, `syntaxtree.swg`, `astkind.swg` | `SyntaxTree` | Exists |
 | Semantic | none | Types, symbols, constants | Planned |
-| IR | `src/ir/ir.swg` | `IrModule` | Data exists, lowering, verifier and optimizer planned |
-| Interpreter | none | A result, from an `IrModule` | Planned |
+| IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists, lowering planned |
+| Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
 
 The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:

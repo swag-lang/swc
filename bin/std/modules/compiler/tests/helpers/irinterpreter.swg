@@ -55,7 +55,7 @@ impl IrInterpreter
             var isValid = true
             switch inst.op
             {
-            case .Load, .Store: isValid = isInside(base, memory.count, values[inst.a] + #wrap inst.imm, sizeOf(type))
+            case .Load, .Store: isValid = isInside(base, memory.count, values[inst.a] + #wrap inst.imm, widthOf(type))
             case .MemCopy:      isValid = isInside(base, memory.count, values[inst.a], inst.imm) and isInside(base, memory.count, values[inst.b], inst.imm)
             case .MemZero:      isValid = isInside(base, memory.count, values[inst.a], inst.imm)
             case .DivS, .DivU, .RemS, .RemU: isValid = values[inst.b] != 0
@@ -94,11 +94,11 @@ impl IrInterpreter
             case .Load:
                 let from = cast([*] const u8, values[inst.a] + #wrap inst.imm)
                 var bits: u64
-                Memory.copy(ref bits, from, sizeOf(type))
+                Memory.copy(ref bits, from, widthOf(type))
                 values[inst.dst] = bits
 
             case .Store:
-                Memory.copy(cast([*] u8, values[inst.a] + #wrap inst.imm), ref values[inst.b], sizeOf(type))
+                Memory.copy(cast([*] u8, values[inst.a] + #wrap inst.imm), ref values[inst.b], widthOf(type))
 
             case .SlotAddress:
                 values[inst.dst] = (base + starts[inst.a]) + #wrap inst.imm
@@ -141,7 +141,7 @@ impl IrInterpreter
     }
 }
 
-func sizeOf(type: IrType)->u64 => 1_u64 << X64.sizeLog2(type)
+func widthOf(type: IrType)->u64         => 1_u64 << X64.sizeLog2(type)
 func clip(type: IrType, bits: u64)->u64 => X64.zeroExtend(type, bits)
 
 private func asF32(bits: u64)->f32 => cast #bit(f32, cast(u32, bits))
@@ -172,7 +172,7 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
 {
     let sa   = X64.signExtend(type, a)
     let sb   = X64.signExtend(type, b)
-    let bits = cast(u32, sizeOf(type) * 8)
+    let bits = cast(u32, widthOf(type) * 8)
     let mask = Swag.U64.Max
     switch op
     {

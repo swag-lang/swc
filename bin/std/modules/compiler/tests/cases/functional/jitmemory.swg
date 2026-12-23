@@ -55,7 +55,7 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
 
                     let offset = scale == 4 ? 0 : index << scale
                     var wanted: u64
-                    Memory.copy(ref wanted, ref source[offset + 16], sizeOf(type))
+                    Memory.copy(ref wanted, ref source[offset + 16], widthOf(type))
                     let result = variant.call(scale, cast(u64, ref source[0]), cast(u64, ref target[16]), index, 0)
                     Swag.require(clip(type, result) == wanted)
                     var stored: u64

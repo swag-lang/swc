@@ -29,13 +29,13 @@ func isValid(op: IrOp, type: IrType, b: u64)->bool
         return value != 0
     }
 
-    return not (op == .Shl or op == .ShrS or op == .ShrU) or value < sizeOf(type) * 8
+    return not (op == .Shl or op == .ShrS or op == .ShrU) or value < widthOf(type) * 8
 }
 
 // What the caller leaves above a narrow argument must not matter.
 func soil(type: IrType, bits: u64)->u64
 {
-    return type == .I64 ? bits : clip(type, bits) | (0xA5A5_A5A5_A5A5_A5A5 << cast(u32, sizeOf(type) * 8))
+    return type == .I64 ? bits : clip(type, bits) | (0xA5A5_A5A5_A5A5_A5A5 << cast(u32, widthOf(type) * 8))
 }
 
 // Checks every operation with its operands in registers, or one of them constant.

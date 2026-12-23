@@ -1,0 +1,1143 @@
+#global public
+
+// The IR defines what the checks of this program would stop: wrapping, conversions out of range, NaN.
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]
+
+using Core
+
+// Tells how a call made by an [[Compiler.Interpreter]] ended.
+enum InterpreterStatus: u8
+{
+    Finished          // The function returned
+    Trapped           // The program stopped itself, for the reason in [[Compiler.InterpreterResult.trap]]
+    BadAddress        // It accessed memory it does not own and that the host did not allow
+    BadCall           // It called an address that is not a function of that signature
+    HostMissing       // It called a host function with no address, or with more arguments than a native call takes
+    HostStopped       // A host function asked to stop
+    StackOverflow     // The calls are too deep or need too much stack
+    OutOfBudget       // It used all of [[Compiler.Interpreter.budget]]
+    BadArguments      // The host gave a wrong function index or a wrong number of arguments; nothing ran
+}
+
+// Holds the result of [[Compiler.Interpreter.call]].
+struct InterpreterResult
+{
+    public value:    u64                               // Bits of the result, zero-extended; zero when there is none
+    public status:   InterpreterStatus = .Finished     // How the call ended
+    public trap:     IrTrap = .Unreachable             // Reason, when `status` is `Trapped`
+    public function: u32    = NoValue                  // Function that was running when the call was stopped
+    public position: u32                               // Source position it had reached, as in [[Compiler.IrInst.position]]
+}
+
+impl InterpreterResult
+{
+    // Returns true when the function returned.
+    mtd const isFinished()->bool => .status == .Finished
+}
+
+// Limits what one [[Compiler.Interpreter]] can use, and chooses what it can reach.
+struct InterpreterOptions
+{
+    public stackSize:       u64 = 1024 * 1024     // Bytes for the stack variables of every running function
+    public registerCount:   u64 = 256 * 1024      // Values of every running function
+    public maxDepth:        u32 = 16 * 1024       // Number of functions that can run at the same time
+    public trustsAddresses: bool     // Lets the program access any address, as compiled code does
+}
+
+// Holds one call to a host function bound with [[Compiler.Interpreter.bindHost]].
+struct InterpreterHostCall
+{
+    public interpreter: *Interpreter       // The interpreter, which the host function can call back
+    public function:    u32                // Index of the host function in the module
+    public arguments:   [..] const u64     // Bits of the arguments, zero-extended
+    public result:      u64                // Bits of the result, zero unless the host function sets it
+    public stops:       bool               // Set it to end the program with `HostStopped`
+}
+
+// Implements a host function without a native address.
+alias InterpreterHostBody = func||(call: *InterpreterHostCall)
+
+// Runs an [[Compiler.IrModule]] without producing machine code.
+//
+// It is for hosts that forbid executable memory, and for code that runs too rarely to be compiled.
+// The interpreter owns everything it needs once the module is loaded: the decoded code, the module
+// data, the registers and the stack. Nothing is global, so a host can run as many of them as it
+// wants, each one used by one thread at a time.
+//
+// The program cannot crash its host by itself. It reaches the module data, its stack variables and
+// what [[Compiler.Interpreter.allowMemory]] adds; any other access ends the call with a status, as
+// a trap, an endless recursion or an exhausted budget does. A native host function stays the
+// responsibility of the host.
+//
+// An integer is passed and returned as its bits, zero-extended to 64 bits, and an `F32` as its 32
+// low bits. Reading a value that was never written gives any bits. A division by zero traps, and so
+// does the signed division of the lowest number by -1; a shift uses the low bits of its count; a
+// float too large for the integer it is converted to gives an unspecified number.
+//
+// ```swag
+// var interpreter: Interpreter
+// let check = interpreter.load(ref module)
+// Swag.assert(check.isValid())
+// let result = interpreter.call(0, [40, 2])
+// if result.isFinished()
+// {
+//     Core.Console.println(result.value)
+// }
+// ```
+#[Swag.NoCopy]
+struct Interpreter
+{
+    // Number of instructions the next calls can still run, decreased as they run.
+    //
+    // A call is charged with the length of its function and a loop with the length of each turn, so
+    // the program never runs more instructions than that and can be stopped before.
+    public budget: s64 = Swag.S64.Max
+
+    private
+    {
+        options: InterpreterOptions
+
+        code:       Array!{ByteInst}
+        positions:  Array!{u32}
+        lists:      Array!{u32}
+        functions:  Array!{ByteFunction}
+        paramTypes: Array!{IrType}     // Types of the parameters of the hosts
+        hosts:      Array!{Host}
+        ranges:     Array!{MemoryRange}
+
+        // One block: an address for each function, the module data, then the stack.
+        memory:     maybe [*] u8
+        memorySize: u64
+        dataStart:  u64     // Offset of the module data in `memory`
+        dataSize:   u64
+
+        registers:   maybe [*] u64
+        frames:      maybe [*] Frame     // Callers of the running function
+        depth:       u64     // Number of `frames` in use
+        registerTop: u64     // Registers used by the calls in progress
+        stackTop:    u64     // Offset in `memory` of the free part of the stack
+    }
+}
+
+private struct Host
+{
+    address:    maybe *const void
+    body:       maybe InterpreterHostBody
+    returnType: IrType
+    firstParam: u32
+    paramCount: u32
+    signature:  u32
+}
+
+// Memory of the host the program can access.
+private struct MemoryRange
+{
+    start: u64
+    size:  u64
+}
+
+private struct Frame
+{
+    code:      [*] const ByteInst     // The call to resume after
+    registers: [*] u64
+    stack:     u64     // Address of the stack variables
+    function:  u32
+    result:    u32     // Register that receives the result
+}
+
+// Bytes after the stack, so that an access that starts inside of the memory never leaves it.
+private const MemoryTail = 16_u64
+
+// Addresses below are never valid, as in a process.
+private const NullPageSize = 4096_u64
+
+private const TrapsByIndex: [#typeof(IrTrap).values.count] IrTrap = #run {
+    var table: [#typeof(IrTrap).values.count] IrTrap
+    for trap in IrTrap
+    {
+        table[cast(u8, trap)] = trap
+    }
+
+    return table
+}
+
+impl Interpreter
+{
+    mtd opDrop() { .release() }
+
+    // Forgets the module and frees the memory.
+    mtd release()
+    {
+        if .memory
+        {
+            Memory.free(.memory, .memorySize + MemoryTail)
+        }
+
+        if .registers
+        {
+            Memory.free(.registers, .options.registerCount * 8)
+            Memory.free(.frames, .options.maxDepth * #sizeof(Frame))
+        }
+
+        .memory      = null
+        .frames      = null
+        .memorySize  = 0
+        .registers   = null
+        .registerTop = 0
+        .code.clear()
+        .positions.clear()
+        .lists.clear()
+        .functions.clear()
+        .paramTypes.clear()
+        .hosts.clear()
+    }
+
+    // Replaces the program by `module`, which is not referenced afterwards.
+    //
+    // The interpreter keeps its own copy of the data, with the relocations applied, so two
+    // interpreters never share a global variable. Returns what is wrong with a module that cannot
+    // run, and is then empty.
+    mtd load(module: *const IrModule, options: InterpreterOptions = {})->IrVerification
+    {
+        .release()
+        var check = verifyModule(module)
+        if not check.isValid()
+        {
+            return check
+        }
+
+        .options = options
+        .allocate(module)
+
+        // A call that is refused something goes on after the first instruction, which ends it.
+        .code.add(ByteInst{op: .Move})
+        .code.add(ByteInst{op: .Stop})
+        .positions.add([0_u32, 0])
+
+        var decoder = Decoder{
+            module,
+            dataAddress: .addressAt(.dataStart),
+            tokenAddress: .addressAt(0),
+            code: ref .code,
+            positions: ref .positions,
+            lists: ref .lists,
+            functions: ref .functions}
+
+        for ref host in module.hosts
+        {
+            var copy: Host
+            copy.address    = host.address
+            copy.returnType = host.returnType
+            copy.firstParam = cast(u32, .paramTypes.count)
+            copy.paramCount = cast(u32, host.params.count)
+            copy.signature  = decoder.signatureOf(host.returnType, host.params.toSlice())
+            .paramTypes.add(host.params.toSlice())
+            .hosts.add(#move copy)
+        }
+
+        for i in module.functions.count
+        {
+            if not decoder.decodeFunction(cast(u32, i))
+            {
+                check.function = cast(u32, i)
+                check.message  = Format.toString("function % `%`: stack variables are too large", i, module.functions[i].name)
+                .release()
+                return check
+            }
+        }
+
+        .relocate(module)
+        return check
+    }
+
+    // Lets the program access the `size` bytes of the host at `address`.
+    mtd allowMemory(address: [*] const void, size: u64)
+    {
+        .ranges.add(MemoryRange{cast(u64, address), size})
+    }
+
+    // Forbids every address given to [[Compiler.Interpreter.allowMemory]].
+    mtd forbidMemory()
+    {
+        .ranges.clear()
+    }
+
+    // Makes `body` run when the program calls host function `index`, instead of its native address.
+    //
+    // It must be called after [[Compiler.Interpreter.load]], which forgets the previous bodies.
+    mtd bindHost(index: u32, body: InterpreterHostBody)
+    {
+        .hosts[index].body = body
+    }
+
+    // Returns the address of byte `offset` of the module data, valid until the next load.
+    mtd dataAddress(offset: u64 = 0)->[*] void
+    {
+        Swag.assert(offset <= .dataSize)
+        return unwrap .memory + .dataStart + offset
+    }
+
+    // Returns the address that stands for function `index` in the program. It is not executable.
+    mtd const functionAddress(index: u32)->u64
+    {
+        Swag.assert(index < .functions.count)
+        return .addressAt(cast(u64, index) * FunctionTokenSize)
+    }
+
+    // Returns the index of the function that `address` stands for, or [[Compiler.NoValue]].
+    //
+    // A host function that receives a callback uses it to call the function back.
+    mtd const functionAt(address: u64)->u32
+    {
+        let offset = address - #wrap .addressAt(0)
+        let index  = offset / FunctionTokenSize
+        return offset % FunctionTokenSize == 0 and index < .functions.count ? cast(u32, index) : NoValue
+    }
+
+    // Runs function `index` with the bits of its arguments, and returns when it ends.
+    //
+    // A host function can call it while the program runs. A call that was stopped leaves the module
+    // data as it was at that time, and the next call can be made as usual.
+    mtd call(index: u32, arguments: [..] const u64)->InterpreterResult
+    {
+        if index >= .functions.count or arguments.count != .functions[index].params
+        {
+            return {status: .BadArguments}
+        }
+
+        let function = ref .functions[index]
+        if not .hasRoom(.registerTop, function, .stackTop)
+        {
+            return {status: .StackOverflow, function: index}
+        }
+
+        let registers = unwrap .registers + .registerTop
+        for value, i in arguments
+        {
+            registers[i] = value
+        }
+
+        // The state is restored whatever stopped the call, with the callers it had.
+        let depth       = .depth
+        let registerTop = .registerTop
+        let stackTop    = .stackTop
+        defer
+        {
+            .depth       = depth
+            .registerTop = registerTop
+            .stackTop    = stackTop
+        }
+
+        .budget -= function.count
+        if .budget < 0
+        {
+            .budget = 0
+            return {status: .OutOfBudget, function: index}
+        }
+
+        return .run(index, registers)
+    }
+}
+
+private impl Interpreter
+{
+    mtd const addressAt(offset: u64)->u64 => cast(u64, .memory) + offset
+
+    mtd allocate(module: *const IrModule)
+    {
+        .dataStart  = module.functions.count * FunctionTokenSize
+        .dataSize   = module.data.count
+        .stackTop   = Memory.align(.dataStart + .dataSize, 16)
+        .memorySize = .stackTop + Memory.align(.options.stackSize, 16)
+
+        let memory = cast([*] u8, Memory.alloc(.memorySize + MemoryTail, alignment: 16))
+        .memory    = memory
+        .registers = cast([*] u64, Memory.alloc(.options.registerCount * 8, alignment: 16))
+        .frames    = cast([*] Frame, Memory.alloc(.options.maxDepth * #sizeof(Frame), alignment: 16))
+        Memory.clear(memory, .stackTop)
+        Memory.copy(memory + .dataStart, module.data.storage(), .dataSize)
+    }
+
+    mtd relocate(module: *const IrModule)
+    {
+        for ref it in module.relocations
+        {
+            let address = .addressAt(it.isFunction ? it.target * FunctionTokenSize : .dataStart + it.target)
+            Swag.memcpy(unwrap .memory + .dataStart + it.offset, ref address, 8)
+        }
+    }
+
+    // Tells whether `function` can start with its registers and its stack variables there.
+    #[Swag.Inline]
+    mtd const hasRoom(registers: u64, function: *const ByteFunction, stack: u64)->bool
+    {
+        return registers + function.registers <= .options.registerCount and stack + function.frame <= .memorySize
+    }
+
+    // Tells whether the host lets the program access `size` bytes at `address`.
+    #[Swag.NoInline]
+    mtd const isAllowed(address, size: u64)->bool
+    {
+        if .options.trustsAddresses
+        {
+            return address >= NullPageSize
+        }
+
+        for ref it in .ranges
+        {
+            let offset = address - #wrap it.start
+            if offset <= it.size and size <= it.size - offset
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Tells whether the program can access `size` bytes at `address`, whatever the size.
+    mtd const canAccess(address, size: u64)->bool
+    {
+        let offset = address - #wrap .addressAt(0)
+        return offset <= .memorySize and size <= .memorySize - offset or .isAllowed(address, size)
+    }
+
+    // Finds the function or the host function that the program calls by its address.
+    mtd const findCallee(address: u64, signature: u32)->{function: u32, host: u32}
+    {
+        let index = .functionAt(address)
+        if index != NoValue
+        {
+            return {.functions[index].signature == signature ? index : NoValue, NoValue}
+        }
+
+        for ref host, i in .hosts
+        {
+            if address != 0 and cast(u64, host.address) == address and host.signature == signature
+            {
+                return {NoValue, cast(u32, i)}
+            }
+        }
+
+        return {NoValue, NoValue}
+    }
+
+    // Calls a host function whose arguments follow the registers in use.
+    mtd callHost(index: u32, arguments: [*] const u64, result: *u64)->InterpreterStatus
+    {
+        let host  = ref .hosts[index]
+        let count = cast(u64, host.paramCount)
+        if host.body
+        {
+            var call = InterpreterHostCall{interpreter: me, function: index, arguments: Swag.makeSlice(arguments, count)}
+            host.body(ref call)
+            deref result = call.result & maskOf(host.returnType)
+            return call.stops ? .HostStopped : .Finished
+        }
+
+        if not host.address
+        {
+            return .HostMissing
+        }
+
+        let params = rangeOf(ref .paramTypes, host.firstParam, host.paramCount)
+        return callNative(host.address, host.returnType, params, arguments, result) ? .Finished : .HostMissing
+    }
+
+    // Runs `entry`, whose arguments are in `firstRegisters`, until it returns.
+    //
+    // The state of the running function lives in locals and its callers wait in `frames`.
+    mtd run(entry: u32, firstRegisters: [*] u64)->InterpreterResult
+    {
+        let code: [*] const ByteInst = .code.storage()
+        let functions     = .functions.storage()
+        let lists         = .lists.storage()
+        let frames        = unwrap .frames
+        let firstDepth    = .depth
+        let memoryStart   = .addressAt(0)
+        let memorySize    = .memorySize
+        let stackEnd      = .addressAt(.memorySize)
+        let registerStart = unwrap .registers
+        let registerEnd   = registerStart + .options.registerCount
+
+        var function  = entry
+        var inst      = code + functions[entry].code
+        var registers = firstRegisters
+        var stack     = .addressAt(.stackTop)
+        var budget    = .budget
+        var depth     = firstDepth
+
+        // Where the program was when it went to the instruction that stops it, and why.
+        var stoppedAt  = inst
+        var reason     = InterpreterStatus.Finished
+        var badAddress = 0_u64
+
+        defer { .budget = budget > 0 ? budget : 0 }
+
+        // Goes on with the instruction that ends the call, since a mixin cannot leave this function.
+        #[Swag.Mixin]
+        func refuse(status: InterpreterStatus)
+        {
+            reason    = status
+            stoppedAt = inst
+            inst      = code
+        }
+
+        // Goes to the target of the jump, and charges the turn of the loop when it goes back.
+        #[Swag.Mixin]
+        func jump()
+        {
+            let distance = inst.offset()
+            inst += distance
+            if distance < 0
+            {
+                budget += distance
+                if budget < 0
+                {
+                    refuse(.OutOfBudget)
+                }
+            }
+        }
+
+        #[Swag.Mixin]
+        func jumpIf(taken: #code->bool)
+        {
+            if #inject(taken)
+            {
+                jump()
+            }
+        }
+
+        #[Swag.Mixin]
+        func load!{T}()
+        {
+            let address = registers[inst.a] + #wrap inst.immediate()
+            if address - #wrap memoryStart < memorySize or .isAllowed(address, #sizeof(T))
+            {
+                registers[inst.d] = deref cast(*const T, address)
+            }
+            else
+            {
+                badAddress = address
+                refuse(.BadAddress)
+            }
+        }
+
+        #[Swag.Mixin]
+        func store!{T}()
+        {
+            let address = registers[inst.a] + #wrap cast #bit (u64, inst.offset())
+            if address - #wrap memoryStart < memorySize or .isAllowed(address, #sizeof(T))
+            {
+                deref cast(*T, address) = cast #wrap (T, registers[inst.b])
+            }
+            else
+            {
+                badAddress = address
+                refuse(.BadAddress)
+            }
+        }
+
+        // The function to call, and the registers of its arguments.
+        var callee = 0_u32
+        var list   = lists
+
+        // Starts function `callee`, whose registers follow these of its caller.
+        #[Swag.Mixin]
+        func enter()
+        {
+            let caller    = functions + function
+            let target    = functions + callee
+            let arguments = registers + caller.registers
+            let frame     = stack + caller.frame
+            if arguments + target.registers > registerEnd or
+               frame + target.frame > stackEnd or
+               depth == .options.maxDepth
+            {
+                refuse(.StackOverflow)
+            }
+            else
+            {
+                for i in target.params
+                {
+                    arguments[i] = registers[list[i]]
+                }
+
+                frames[depth] = {inst, registers, stack, function, inst.d}
+                depth         += 1
+                function      = callee
+                registers     = arguments
+                stack         = frame
+                inst          = code + target.code - 1
+                budget        -= target.count
+                if budget < 0
+                {
+                    refuse(.OutOfBudget)
+                }
+            }
+        }
+
+        // Runs host function `callee`, whose arguments follow the registers of its caller.
+        #[Swag.Mixin]
+        func enterHost()
+        {
+            let caller    = functions + function
+            let count     = .hosts[callee].paramCount
+            let arguments = registers + caller.registers
+            var status    = InterpreterStatus.StackOverflow
+            if arguments + count <= registerEnd
+            {
+                for i in count
+                {
+                    arguments[i] = registers[list[i]]
+                }
+
+                .budget      = budget
+                .depth       = depth
+                .stackTop    = stack + caller.frame - memoryStart
+                .registerTop = cast(u64, arguments + count - registerStart)
+                status       = .callHost(callee, arguments, ref registers[inst.d])
+                budget       = .budget
+            }
+
+            if status != .Finished
+            {
+                refuse(status)
+            }
+        }
+
+        // Each turn ends with `inst += 1`, so a jump leaves `inst` before its target.
+        for
+        {
+            switch inst.op
+            {
+            case .Const:
+                registers[inst.d] = inst.wide()
+
+            case .Move:
+                registers[inst.d] = registers[inst.a]
+
+            // Integers
+            case .Add64:
+                registers[inst.d] = registers[inst.a] + #wrap registers[inst.b]
+
+            case .Add64I:
+                registers[inst.d] = registers[inst.a] + #wrap inst.immediate()
+
+            case .Add32:
+                registers[inst.d] = low32(registers[inst.a]) + #wrap low32(registers[inst.b])
+
+            case .Add32I:
+                registers[inst.d] = low32(registers[inst.a]) + #wrap inst.b
+
+            case .Sub64:
+                registers[inst.d] = registers[inst.a] - #wrap registers[inst.b]
+
+            case .Sub32:
+                registers[inst.d] = low32(registers[inst.a]) - #wrap low32(registers[inst.b])
+
+            case .Mul64:
+                registers[inst.d] = registers[inst.a] * #wrap registers[inst.b]
+
+            case .Mul64I:
+                registers[inst.d] = registers[inst.a] * #wrap inst.immediate()
+
+            case .Mul32:
+                registers[inst.d] = low32(registers[inst.a]) * #wrap low32(registers[inst.b])
+
+            case .Mul32I:
+                registers[inst.d] = low32(registers[inst.a]) * #wrap inst.b
+
+            case .And:
+                registers[inst.d] = registers[inst.a] & registers[inst.b]
+
+            case .AndI:
+                registers[inst.d] = registers[inst.a] & inst.immediate()
+
+            case .Or:
+                registers[inst.d] = registers[inst.a] | registers[inst.b]
+
+            case .OrI:
+                registers[inst.d] = registers[inst.a] | inst.immediate()
+
+            case .Xor:
+                registers[inst.d] = registers[inst.a] ^ registers[inst.b]
+
+            case .XorI:
+                registers[inst.d] = registers[inst.a] ^ inst.immediate()
+
+            case .Neg64:
+                registers[inst.d] = 0_u64 - #wrap registers[inst.a]
+
+            case .Neg32:
+                registers[inst.d] = 0_u32 - #wrap low32(registers[inst.a])
+
+            case .Shl64:
+                registers[inst.d] = registers[inst.a] << (registers[inst.b] & 63)
+
+            case .Shl64I:
+                registers[inst.d] = registers[inst.a] << (inst.b & 63)
+
+            case .Shl32:
+                registers[inst.d] = low32(registers[inst.a]) << (registers[inst.b] & 31)
+
+            case .Shl32I:
+                registers[inst.d] = low32(registers[inst.a]) << (inst.b & 31)
+
+            case .ShrU64:
+                registers[inst.d] = registers[inst.a] >> (registers[inst.b] & 63)
+
+            case .ShrU64I:
+                registers[inst.d] = registers[inst.a] >> (inst.b & 63)
+
+            case .ShrU32:
+                registers[inst.d] = registers[inst.a] >> (registers[inst.b] & 31)
+
+            case .ShrU32I:
+                registers[inst.d] = registers[inst.a] >> (inst.b & 31)
+
+            case .ShrS64:
+                registers[inst.d] = cast #bit (u64, signed64(registers[inst.a]) >> (registers[inst.b] & 63))
+
+            case .ShrS64I:
+                registers[inst.d] = cast #bit (u64, signed64(registers[inst.a]) >> (inst.b & 63))
+
+            case .ShrS32:
+                registers[inst.d] = cast #bit (u32, signed32(registers[inst.a]) >> (registers[inst.b] & 31))
+
+            case .ShrS32I:
+                registers[inst.d] = cast #bit (u32, signed32(registers[inst.a]) >> (inst.b & 31))
+
+            case .DivS, .RemS:
+                let unused   = cast(u64, inst.size)
+                let dividend = signed64(registers[inst.a] << unused) >> unused
+                let divisor  = signed64(registers[inst.b] << unused) >> unused
+                if divisor == 0
+                {
+                    return .stop(.Trapped, inst, function, .DivideByZero)
+                }
+
+                // The machine refuses the most negative value over -1, where the IR wraps.
+                var quotient: s64
+                if divisor == -1
+                {
+                    quotient = inst.op == .DivS ? 0 - #wrap dividend : 0
+                }
+                else
+                {
+                    quotient = inst.op == .DivS ? dividend / divisor : dividend % divisor
+                }
+
+                registers[inst.d] = (cast #bit (u64, quotient) << unused) >> unused
+
+            case .DivU, .RemU:
+                let divisor = registers[inst.b]
+                if divisor == 0
+                {
+                    return .stop(.Trapped, inst, function, .DivideByZero)
+                }
+
+                registers[inst.d] = inst.op == .DivU ? registers[inst.a] / divisor : registers[inst.a] % divisor
+
+            case .Zext8:
+                registers[inst.d] = registers[inst.a] & 0xFF
+
+            case .Zext16:
+                registers[inst.d] = registers[inst.a] & 0xFFFF
+
+            case .Zext32:
+                registers[inst.d] = registers[inst.a] & 0xFFFF_FFFF
+
+            case .Sext8:
+                registers[inst.d] = cast #bit (u64, signed64(registers[inst.a] << 56) >> 56)
+
+            case .Sext16:
+                registers[inst.d] = cast #bit (u64, signed64(registers[inst.a] << 48) >> 48)
+
+            case .Sext32:
+                registers[inst.d] = cast #bit (u64, cast(s64, signed32(registers[inst.a])))
+
+            // Floats
+            case .AddF32:
+                registers[inst.d] = bitsOf(asF32(registers[inst.a]) + asF32(registers[inst.b]))
+
+            case .SubF32:
+                registers[inst.d] = bitsOf(asF32(registers[inst.a]) - asF32(registers[inst.b]))
+
+            case .MulF32:
+                registers[inst.d] = bitsOf(asF32(registers[inst.a]) * asF32(registers[inst.b]))
+
+            case .DivF32:
+                registers[inst.d] = bitsOf(asF32(registers[inst.a]) / asF32(registers[inst.b]))
+
+            case .NegF32:
+                registers[inst.d] = registers[inst.a] ^ 0x8000_0000
+
+            case .SqrtF32:
+                registers[inst.d] = bitsOf(Swag.sqrt(asF32(registers[inst.a])))
+
+            case .AddF64:
+                registers[inst.d] = bitsOf(asF64(registers[inst.a]) + asF64(registers[inst.b]))
+
+            case .SubF64:
+                registers[inst.d] = bitsOf(asF64(registers[inst.a]) - asF64(registers[inst.b]))
+
+            case .MulF64:
+                registers[inst.d] = bitsOf(asF64(registers[inst.a]) * asF64(registers[inst.b]))
+
+            case .DivF64:
+                registers[inst.d] = bitsOf(asF64(registers[inst.a]) / asF64(registers[inst.b]))
+
+            case .NegF64:
+                registers[inst.d] = registers[inst.a] ^ 0x8000_0000_0000_0000
+
+            case .SqrtF64:
+                registers[inst.d] = bitsOf(Swag.sqrt(asF64(registers[inst.a])))
+
+            // Comparisons
+            case .Eq:
+                registers[inst.d] = one(registers[inst.a] == registers[inst.b])
+
+            case .EqI:
+                registers[inst.d] = one(registers[inst.a] == inst.immediate())
+
+            case .Ne:
+                registers[inst.d] = one(registers[inst.a] != registers[inst.b])
+
+            case .NeI:
+                registers[inst.d] = one(registers[inst.a] != inst.immediate())
+
+            case .LtU:
+                registers[inst.d] = one(registers[inst.a] < registers[inst.b])
+
+            case .LtUI:
+                registers[inst.d] = one(registers[inst.a] < inst.immediate())
+
+            case .LeU:
+                registers[inst.d] = one(registers[inst.a] <= registers[inst.b])
+
+            case .LeUI:
+                registers[inst.d] = one(registers[inst.a] <= inst.immediate())
+
+            case .LtS64:
+                registers[inst.d] = one(signed64(registers[inst.a]) < signed64(registers[inst.b]))
+
+            case .LtS64I:
+                registers[inst.d] = one(signed64(registers[inst.a]) < signed64(inst.immediate()))
+
+            case .LeS64:
+                registers[inst.d] = one(signed64(registers[inst.a]) <= signed64(registers[inst.b]))
+
+            case .LeS64I:
+                registers[inst.d] = one(signed64(registers[inst.a]) <= signed64(inst.immediate()))
+
+            case .LtS32:
+                registers[inst.d] = one(signed32(registers[inst.a]) < signed32(registers[inst.b]))
+
+            case .LtS32I:
+                registers[inst.d] = one(signed32(registers[inst.a]) < signed32(inst.b))
+
+            case .LeS32:
+                registers[inst.d] = one(signed32(registers[inst.a]) <= signed32(registers[inst.b]))
+
+            case .LeS32I:
+                registers[inst.d] = one(signed32(registers[inst.a]) <= signed32(inst.b))
+
+            case .EqF32:
+                registers[inst.d] = one(asF32(registers[inst.a]) == asF32(registers[inst.b]))
+
+            case .NeF32:
+                registers[inst.d] = one(asF32(registers[inst.a]) != asF32(registers[inst.b]))
+
+            case .LtF32:
+                registers[inst.d] = one(asF32(registers[inst.a]) < asF32(registers[inst.b]))
+
+            case .LeF32:
+                registers[inst.d] = one(asF32(registers[inst.a]) <= asF32(registers[inst.b]))
+
+            case .EqF64:
+                registers[inst.d] = one(asF64(registers[inst.a]) == asF64(registers[inst.b]))
+
+            case .NeF64:
+                registers[inst.d] = one(asF64(registers[inst.a]) != asF64(registers[inst.b]))
+
+            case .LtF64:
+                registers[inst.d] = one(asF64(registers[inst.a]) < asF64(registers[inst.b]))
+
+            case .LeF64:
+                registers[inst.d] = one(asF64(registers[inst.a]) <= asF64(registers[inst.b]))
+
+            case .Select:
+                registers[inst.d] = registers[registers[inst[1].a] != 0 ? inst.a : inst.b]
+                inst += 1
+
+            // Conversions
+            case .SignedToF32:
+                registers[inst.d] = bitsOf(cast(f32, signed64(registers[inst.a])))
+
+            case .SignedToF64:
+                registers[inst.d] = bitsOf(cast(f64, signed64(registers[inst.a])))
+
+            case .UnsignedToF32:
+                registers[inst.d] = bitsOf(cast(f32, registers[inst.a]))
+
+            case .UnsignedToF64:
+                registers[inst.d] = bitsOf(cast(f64, registers[inst.a]))
+
+            case .F32ToF64:
+                registers[inst.d] = bitsOf(cast(f64, asF32(registers[inst.a])))
+
+            case .F64ToF32:
+                registers[inst.d] = bitsOf(cast(f32, asF64(registers[inst.a])))
+
+            case .F32ToInt:
+                registers[inst.d] = floatToInteger(asF32(registers[inst.a]), inst.size, inst.extra != 0)
+
+            case .F64ToInt:
+                registers[inst.d] = floatToInteger(asF64(registers[inst.a]), inst.size, inst.extra != 0)
+
+            // Memory
+            case .Load8:
+                load!{u8}()
+
+            case .Load16:
+                load!{u16}()
+
+            case .Load32:
+                load!{u32}()
+
+            case .Load64:
+                load!{u64}()
+
+            case .Store8:
+                store!{u8}()
+
+            case .Store16:
+                store!{u16}()
+
+            case .Store32:
+                store!{u32}()
+
+            case .Store64:
+                store!{u64}()
+
+            case .LoadSlot8:
+                registers[inst.d] = deref cast(*const u8, stack + inst.b)
+
+            case .LoadSlot16:
+                registers[inst.d] = deref cast(*const u16, stack + inst.b)
+
+            case .LoadSlot32:
+                registers[inst.d] = deref cast(*const u32, stack + inst.b)
+
+            case .LoadSlot64:
+                registers[inst.d] = deref cast(*const u64, stack + inst.b)
+
+            case .StoreSlot8:
+                deref cast(*u8, stack + inst.d) = cast #wrap (u8, registers[inst.b])
+
+            case .StoreSlot16:
+                deref cast(*u16, stack + inst.d) = cast #wrap (u16, registers[inst.b])
+
+            case .StoreSlot32:
+                deref cast(*u32, stack + inst.d) = cast #wrap (u32, registers[inst.b])
+
+            case .StoreSlot64:
+                deref cast(*u64, stack + inst.d) = registers[inst.b]
+
+            case .SlotAddress:
+                registers[inst.d] = stack + inst.b
+
+            case .MemCopy:
+                let size        = inst[1].wide()
+                let destination = registers[inst.a]
+                let source      = registers[inst.b]
+                inst += 1
+                if size != 0
+                {
+                    if not .canAccess(destination, size) or not .canAccess(source, size)
+                    {
+                        return .stopOnAddress(.canAccess(destination, size) ? source : destination, inst, function)
+                    }
+
+                    // The ranges must not overlap, but a wrong program cannot be trusted for that.
+                    Swag.memmove(cast([*] void, destination), cast([*] const void, source), size)
+                }
+
+            case .MemZero:
+                let size        = inst[1].wide()
+                let destination = registers[inst.a]
+                inst += 1
+                if size != 0
+                {
+                    if not .canAccess(destination, size)
+                    {
+                        return .stopOnAddress(destination, inst, function)
+                    }
+
+                    Swag.memset(cast([*] void, destination), 0, size)
+                }
+
+            // Calls
+            case .Call:
+                callee = inst.a
+                list   = lists + inst.b
+                enter()
+
+            case .CallHost:
+                callee = inst.a
+                list   = lists + inst.b
+                enterHost()
+
+            case .CallIndirect:
+                let found = .findCallee(registers[inst.a], lists[inst.b])
+                list = lists + inst.b + 1
+                if found.function != NoValue
+                {
+                    callee = found.function
+                    enter()
+                }
+                else if found.host != NoValue
+                {
+                    callee = found.host
+                    enterHost()
+                }
+                else
+                {
+                    return .stop(.BadCall, inst, function)
+                }
+
+            case .Return, .ReturnVoid:
+                let value = inst.op == .Return ? registers[inst.a] : 0
+                if depth == firstDepth
+                {
+                    return {value: value}
+                }
+
+                depth -= 1
+                let frame = ref frames[depth]
+                inst      = frame.code
+                registers = frame.registers
+                stack     = frame.stack
+                function  = frame.function
+                registers[frame.result] = value
+
+            // Jumps
+            case .Jump:
+                jump()
+
+            case .JumpIf:
+                jumpIf(registers[inst.a] != 0)
+
+            case .JumpIfNot:
+                jumpIf(registers[inst.a] == 0)
+
+            case .JumpEq:
+                jumpIf(registers[inst.a] == registers[inst.b])
+
+            case .JumpEqI:
+                jumpIf(registers[inst.a] == inst.immediate())
+
+            case .JumpNe:
+                jumpIf(registers[inst.a] != registers[inst.b])
+
+            case .JumpNeI:
+                jumpIf(registers[inst.a] != inst.immediate())
+
+            case .JumpLtU:
+                jumpIf(registers[inst.a] < registers[inst.b])
+
+            case .JumpLtUI:
+                jumpIf(registers[inst.a] < inst.immediate())
+
+            case .JumpLeU:
+                jumpIf(registers[inst.a] <= registers[inst.b])
+
+            case .JumpGeUI:
+                jumpIf(registers[inst.a] >= inst.immediate())
+
+            case .JumpLtS64:
+                jumpIf(signed64(registers[inst.a]) < signed64(registers[inst.b]))
+
+            case .JumpLtS64I:
+                jumpIf(signed64(registers[inst.a]) < signed64(inst.immediate()))
+
+            case .JumpLeS64:
+                jumpIf(signed64(registers[inst.a]) <= signed64(registers[inst.b]))
+
+            case .JumpGeS64I:
+                jumpIf(signed64(registers[inst.a]) >= signed64(inst.immediate()))
+
+            case .JumpLtS32:
+                jumpIf(signed32(registers[inst.a]) < signed32(registers[inst.b]))
+
+            case .JumpLtS32I:
+                jumpIf(signed32(registers[inst.a]) < signed32(inst.b))
+
+            case .JumpLeS32:
+                jumpIf(signed32(registers[inst.a]) <= signed32(registers[inst.b]))
+
+            case .JumpGeS32I:
+                jumpIf(signed32(registers[inst.a]) >= signed32(inst.b))
+
+            case .Trap:
+                return .stop(.Trapped, inst, function, TrapsByIndex[inst.a])
+
+            case .Stop:
+                if reason == .BadAddress
+                {
+                    return .stopOnAddress(badAddress, stoppedAt, function)
+                }
+
+                return .stop(reason, stoppedAt, function)
+            }
+
+            inst += 1
+        }
+    }
+
+    // Describes why `function` stops at the instruction `at`.
+    #[Swag.NoInline]
+    mtd stop(status: InterpreterStatus, at: [*] const ByteInst, function: u32, trap: IrTrap = .Unreachable)->InterpreterResult
+    {
+        let position = .positions[cast(u64, at - .code.storage())]
+        return {status: status, trap: trap, function: function, position: position}
+    }
+
+    #[Swag.NoInline]
+    mtd stopOnAddress(address: u64, at: [*] const ByteInst, function: u32)->InterpreterResult
+    {
+        return address < NullPageSize ? .stop(.Trapped, at, function, .NullAddress) : .stop(.BadAddress, at, function)
+    }
+}
+
+#[Swag.Inline]
+{
+    private func one(condition: bool)->u64 => condition ? 1 : 0
+    private func low32(bits: u64)->u32     => cast(u32, bits & 0xFFFF_FFFF)
+    private func signed32(bits: u64)->s32  => cast #bit (s32, low32(bits))
+    private func signed32(bits: u32)->s32  => cast #bit (s32, bits)
+    private func signed64(bits: u64)->s64  => cast #bit (s64, bits)
+    private func asF32(bits: u64)->f32     => cast #bit (f32, low32(bits))
+    private func asF64(bits: u64)->f64     => cast #bit (f64, bits)
+    private func bitsOf(value: f32)->u64   => cast #bit (u32, value)
+    private func bitsOf(value: f64)->u64   => cast #bit (u64, value)
+}
+
+// Converts a float to an integer of `size` bits. The result is unspecified when it does not fit.
+private func floatToInteger(value: f64, size: u8, signed: bool)->u64
+{
+    // A float below 2^63 converts through a signed number; NaN fails every comparison.
+    let mask = Swag.U64.Max >> (64_u32 - size)
+    if value > -9223372036854775808.0 and value < 9223372036854775808.0
+    {
+        return cast #bit (u64, cast(s64, value)) & mask
+    }
+
+    if not signed and value >= 9223372036854775808.0 and value < 18446744073709551616.0
+    {
+        return ((cast #bit (u64, cast(s64, value - 9223372036854775808.0))) | (1_u64 << 63)) & mask
+    }
+
+    return 0
+}

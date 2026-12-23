@@ -218,7 +218,7 @@ impl IrFuzzer
     {
         let b     = ref .builder
         let slot  = .floats[type == .F32 ? 1 : type == .F64 ? 2 : 0]
-        let align = X64.isFloat(type) ? cast(u32, sizeOf(type)) : 1
+        let align = X64.isFloat(type) ? cast(u32, widthOf(type)) : 1
         let base  = b.emit(.SlotAddress, .I64, .I64, slot, imm: .random(8) * align)
         if not .random(3)
         {
@@ -261,8 +261,8 @@ impl IrFuzzer
             .keep(b.binary(IntOps[.random(6)], type, left, .pick(type)))
 
         case 6:
-            let limit = b.constant(type, sizeOf(type) * 8 - 1)
-            let count = .random(2) ? b.constant(type, .random(cast(u32, sizeOf(type)) * 8)) : b.binary(.And, type, .pick(type), limit)
+            let limit = b.constant(type, widthOf(type) * 8 - 1)
+            let count = .random(2) ? b.constant(type, .random(cast(u32, widthOf(type)) * 8)) : b.binary(.And, type, .pick(type), limit)
             .keep(b.binary(ShiftOps[.random(3)], type, .pick(type), count))
 
         case 7:
@@ -459,7 +459,7 @@ func checkModule(module: *const IrModule)->bool
     return true
 }
 
-private func inputsOf(index: u64)->[4] u64
+func inputsOf(index: u64)->[4] u64
 {
     var result: [4] u64
     for i in 4

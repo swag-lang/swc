@@ -1,0 +1,146 @@
+#global private
+
+using Core
+
+private const Samples: [..] const u64 = [0, 1, 2, 3, 7, 0x7F, 0x80, 0xFF, 0x7FFF, 0x8000, 0xFFFF, 0x7FFF_FFFF, 0x8000_0000,
+                                         0xFFFF_FFFF, 0x1234_5678_9ABC_DEF0, 0x7FFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0000,
+                                         0xFFFF_FFFF_FFFF_FFFF]
+
+private const Doubles: [..] const f64 = [0.0, -0.0, 0.5, 1.0, -1.5, 2.0, 1.0e10, -3.0e18, 1.7e19, 127.9, 255.5, 1.0e300]
+
+// Runs `op` on the parameters, and checks that folding gives the same result when it gives one.
+private func requireSame(op: IrOp, type: IrType, a, b: u64)
+{
+    let folded = foldBinary(op, type, a, b)
+    let run    = evaluateBinary(op, type, a, b)
+    if folded.isKnown and (not run.isFinished() or run.value != folded.bits)
+    {
+        Console.println(Format.toString("%.% %, %: % instead of %", nameOf(op), nameOf(type), a, b, folded.bits, run.value))
+        Swag.require(false)
+    }
+
+    if traitsOf(op) & .Divides
+    {
+        Swag.require(folded.isKnown == run.isFinished())
+    }
+}
+
+private func requireSameUnary(op: IrOp, from, target: IrType, a: u64, mustFold: bool)
+{
+    let folded = foldUnary(op, target, from, a)
+    Swag.require(folded.isKnown or not mustFold)
+    if folded.isKnown
+    {
+        let run = evaluateUnary(op, from, target, a)
+        if run.value != folded.bits
+        {
+            Console.println(Format.toString("%.% %: % instead of %", nameOf(op), nameOf(target), a, folded.bits, run.value))
+            Swag.require(false)
+        }
+    }
+}
+
+private const Integers: [..] const IrType = [.I8, .I16, .I32, .I64]
+
+#test
+{
+    // Integer operations fold to what the program computes, and never when it traps.
+    const Operations: [..] const IrOp = [.Add, .Sub, .Mul, .And, .Or, .Xor, .DivU, .RemU, .DivS, .RemS, .Eq, .Ne, .LtS, .LeS,
+                                         .LtU, .LeU]
+    const Shifts: [..] const IrOp = [.Shl, .ShrS, .ShrU]
+    for type in Integers
+    {
+        for a in Samples
+        {
+            for b in Samples
+            {
+                for op in Operations
+                {
+                    requireSame(op, type, a & maskOf(type), b & maskOf(type))
+                }
+            }
+
+            for op in Shifts
+            {
+                let bits = sizeOf(type) * 8
+                requireSame(op, type, a & maskOf(type), 0)
+                requireSame(op, type, a & maskOf(type), 3)
+                requireSame(op, type, a & maskOf(type), bits - 1)
+                Swag.require(not foldBinary(op, type, a & maskOf(type), bits).isKnown)
+            }
+        }
+    }
+}
+
+#test
+{
+    // Float operations fold to what the program computes, except when that is not a number.
+    const Operations: [..] const IrOp = [.AddF, .SubF, .MulF, .DivF, .EqF, .NeF, .LtF, .LeF]
+    for op in Operations
+    {
+        for a in Doubles
+        {
+            for b in Doubles
+            {
+                requireSame(op, .F64, cast #bit (u64, a), cast #bit (u64, b))
+                requireSame(op, .F32, cast #bit (u32, cast(f32, Swag.min(a, 1.0e30))), cast #bit (u32, cast(f32, Swag.min(b, 1.0e30))))
+            }
+        }
+    }
+
+    Swag.require(not foldBinary(.DivF, .F64, 0, 0).isKnown)
+    Swag.require(not foldBinary(.SubF, .F64, cast #bit (u64, Swag.F64.Inf), cast #bit (u64, Swag.F64.Inf)).isKnown)
+}
+
+#test
+{
+    // Unary operations and conversions.
+    for from in Integers
+    {
+        for sample in Samples
+        {
+            let a = sample & maskOf(from)
+            requireSameUnary(.Neg, from, from, a, true)
+            requireSameUnary(.Not, from, from, a, true)
+            requireSameUnary(.IntToFloatS, from, .F64, a, true)
+            requireSameUnary(.IntToFloatU, from, .F64, a, true)
+            requireSameUnary(.IntToFloatS, from, .F32, a, true)
+            requireSameUnary(.IntToFloatU, from, .F32, a, true)
+            for target in Integers
+            {
+                if sizeOf(target) > sizeOf(from)
+                {
+                    requireSameUnary(.ExtendS, from, target, a, true)
+                    requireSameUnary(.ExtendU, from, target, a, true)
+                }
+                else if sizeOf(target) < sizeOf(from)
+                {
+                    requireSameUnary(.Truncate, from, target, a, true)
+                }
+            }
+        }
+    }
+
+    for value in Doubles
+    {
+        let bits = cast #bit (u64, value)
+        requireSameUnary(.NegF, .F64, .F64, bits, true)
+        requireSameUnary(.SqrtF, .F64, .F64, bits, false)
+        for target in Integers
+        {
+            requireSameUnary(.FloatToIntS, .F64, target, bits, false)
+            requireSameUnary(.FloatToIntU, .F64, target, bits, false)
+        }
+
+        if value < 1.0e30
+        {
+            requireSameUnary(.FloatToFloat, .F64, .F32, bits, true)
+            requireSameUnary(.FloatToFloat, .F32, .F64, cast #bit (u32, cast(f32, value)), true)
+        }
+    }
+
+    // A result that the integer type cannot hold is left to the program.
+    Swag.require(not foldUnary(.FloatToIntS, .I8, .F64, cast #bit (u64, 128.0_f64)).isKnown)
+    Swag.require(not foldUnary(.FloatToIntU, .I8, .F64, cast #bit (u64, -1.0_f64)).isKnown)
+    Swag.require(foldUnary(.FloatToIntS, .I8, .F64, cast #bit (u64, -128.0_f64)).bits == 0x80)
+}

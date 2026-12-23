@@ -1,0 +1,1292 @@
+#global internal
+
+using Core
+
+// Gives a number to each distinct result, and rewrites the function with fewer computations.
+//
+// One walk of the dominator tree does it all: constants are folded, operations simplified, copies
+// forwarded, repeated computations and loads replaced by the value that already holds their result,
+// and branches with a known condition turned into jumps. Two reads get the same number only when
+// they are equal on every path, so a variable takes a new number at each of its merges.
+//
+// The instructions that became useless stay, for [[Compiler.DeadCodeEliminator]] to remove.
+struct ValueNumbering
+{
+    private
+    {
+        function:    maybe *IrFunction
+        module:      maybe *const IrModule
+        definitions: Definitions
+        placer:      MergePlacer
+        walk:        TreeWalk
+
+        facts:       Array!{Fact}     // What is known of each number
+        current:     Array!{u32}      // Number each value holds at this point
+        buckets:     Array!{u32}      // Table of the expressions available at this point
+        undo:        Array!{Undo}
+        memory:      u32     // Number that stands for the content of the memory
+        recentLoads: [RecentLoadCount] u32     // Last loads and stores of the block, by number
+        recentCount: u32
+
+        code:     Array!{IrInst}     // New code, in the order of the walk
+        blocks:   Array!{IrBlock}
+        sorted:   Array!{IrInst}
+        position: u32
+    }
+}
+
+// Describes one number: the operation that computes it, on other numbers.
+private struct Fact
+{
+    imm:    u64
+    a:      u32
+    b:      u32
+    op:     IrOp              // `Nop` when the operation says nothing, as for a parameter
+    type:   IrType            // Type of the operation
+    result: IrType            // Type of the number
+    isBool: bool              // The number is 0 or 1
+    known:  u8                // One plus the value that the branches taken so far imply, or zero
+    holder: u32 = NoValue     // Value that held the number first, which may have changed since
+    spare:  u32 = NoValue     // Another one, that never changes
+    next:   u32 = NoValue     // Next fact of the same bucket
+    stored: u32 = NoValue     // Number of the content, for a load whose place was just written
+}
+
+private enum UndoKind: u8
+{
+    Current     // `index` is a value
+    Holder      // `index` is a number, as below
+    Spare
+    Known
+    Bucket     // `index` is a bucket
+    Memory     // The content of the memory
+}
+
+private struct Undo
+{
+    kind:  UndoKind
+    index: u32
+    old:   u32
+}
+
+private const RecentLoadCount = 8
+
+impl ValueNumbering
+{
+    // Rewrites `function`, a function of `module`. `graph` must be built.
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph)
+    {
+        .module   = module
+        .function = function
+        .prepare(function, graph)
+        .walk.start()
+        while .walk.next(graph)
+        {
+            if .walk.leaves
+            {
+                .restore(.walk.mark)
+                continue
+            }
+
+            .walk.mark = cast(u32, .undo.count)
+            .enterBlock(graph, .walk.block)
+            .visitBlock(.walk.block)
+        }
+
+        // The walk did not follow the order of the blocks.
+        .sorted.clear()
+        for ref block, i in .blocks
+        {
+            let first = cast(u32, .sorted.count)
+            .sorted.add(.code[block.first until block.first + block.count])
+            function.blocks[i] = IrBlock{first, block.count}
+        }
+
+        swap(ref function.code, ref .sorted)
+    }
+}
+
+private impl ValueNumbering
+{
+    mtd prepare(function: *IrFunction, graph: *FlowGraph)
+    {
+        .definitions.build(function, graph)
+
+        // The content of the memory is a variable of its own, after the values.
+        let memoryVariable = cast(u32, function.values.count)
+        .placer.start(function.blocks.count, function.values.count + 1)
+        for ref block, i in function.blocks
+        {
+            for at in block.first until block.first + block.count
+            {
+                let inst = ref function.code[at]
+                if writesValue(inst) and .definitions.isVariable[inst.dst]
+                {
+                    .placer.addDefinition(inst.dst, cast(u32, i))
+                }
+            }
+
+            for at in block.first until block.first + block.count
+            {
+                if changesMemory(function.code[at].op)
+                {
+                    .placer.addDefinition(memoryVariable, cast(u32, i))
+                    break
+                }
+            }
+        }
+
+        graph.findFrontiers()
+        .placer.place(graph, onlyLive: false)
+
+        var bucketCount = 64_u64
+        while bucketCount < function.code.count
+        {
+            bucketCount *= 2
+        }
+
+        reset(ref .buckets, bucketCount, NoValue)
+        reset(ref .current, function.values.count, NoValue)
+        reset(ref .blocks, function.blocks.count, IrBlock{0, 0})
+        .facts.clear()
+        .undo.clear()
+        .code.clear()
+        .memory = .newNumber(.Void)
+        for i in function.paramCount
+        {
+            discard .numberOf(cast(u32, i))
+        }
+    }
+
+    // Goes back to what was known at `mark`.
+    mtd restore(mark: u32)
+    {
+        while .undo.count > mark
+        {
+            let it = .undo.popBack()
+            switch it.kind
+            {
+            case .Current: .current[it.index] = it.old
+            case .Holder:  .facts[it.index].holder = it.old
+            case .Spare:   .facts[it.index].spare = it.old
+            case .Known:   .facts[it.index].known = cast(u8, it.old)
+            case .Bucket:  .buckets[it.index] = it.old
+            case .Memory:  .memory = it.old
+            }
+        }
+    }
+
+    // Adds a number about which nothing is known.
+    mtd newNumber(result: IrType)->u32
+    {
+        .facts.add(Fact{op: .Nop, type: .Void, result: result})
+        return cast(u32, .facts.count - 1)
+    }
+
+    // Returns the number `value` holds.
+    #[Swag.Inline]
+    mtd numberOf(value: u32)->u32
+    {
+        let number = .current[value]
+        return number != NoValue ? number : .numberOfUnknown(value)
+    }
+
+    mtd numberOfUnknown(value: u32)->u32
+    {
+        let number = .newNumber(.function!.values[value])
+        .facts[number].holder = value
+        .current[value]       = number
+        return number
+    }
+
+    mtd isVariable(value: u32)->bool => value < .definitions.isVariable.count and .definitions.isVariable[value]
+
+    // Makes `value` hold `number` from now on.
+    mtd setCurrent(value, number: u32)
+    {
+        // A value written once is only read below its definition, so nothing has to be restored.
+        if .isVariable(value)
+        {
+            .undo.add(Undo{.Current, value, .current[value]})
+        }
+
+        .current[value] = number
+    }
+
+    // Returns a value that holds `number` here, or `NoValue`.
+    mtd holderOf(number: u32)->u32
+    {
+        let fact = ref .facts[number]
+        if fact.holder != NoValue and .current[fact.holder] == number
+        {
+            return fact.holder
+        }
+
+        return fact.spare
+    }
+
+    // Records that `value`, which was just given `number`, can be read instead of computing it again.
+    mtd offerHolder(number, value: u32)
+    {
+        let fact = ref .facts[number]
+        if fact.holder == NoValue or .current[fact.holder] != number
+        {
+            .undo.add(Undo{.Holder, number, fact.holder})
+            fact.holder = value
+        }
+        else if fact.spare == NoValue and .isVariable(fact.holder) and not .isVariable(value)
+        {
+            .undo.add(Undo{.Spare, number, fact.spare})
+            fact.spare = value
+        }
+    }
+
+    // Returns the constant that `number` is known to be.
+    #[Swag.Inline]
+    mtd constantOf(number: u32)->Folded
+    {
+        let fact = ref .facts[number]
+        if fact.op == .Const
+        {
+            return {true, fact.imm}
+        }
+
+        return fact.known != 0 ? Folded{true, fact.known - 1} : Folded{}
+    }
+
+    // Finds the number of an expression, whose operands are numbers, or creates it.
+    mtd numberOfExpression(op: IrOp, type, result: IrType, a: u32, b: u32 = 0, imm: u64 = 0)->u32
+    {
+        var left  = a
+        var right = b
+        if traitsOf(op) & .Commutes and a > b
+        {
+            left  = b
+            right = a
+        }
+
+        var hash = cast(u64, op) | (cast(u64, type) << 8) | (cast(u64, left) << 32)
+        hash = (hash ^ imm) * #wrap 0x9E37_79B9_7F4A_7C15
+        hash = (hash ^ (hash >> 32) ^ right) * #wrap 0x9E37_79B9_7F4A_7C15
+        let bucket = (hash >> 40) & (.buckets.count - 1)
+
+        let head = .buckets[bucket]
+        var at   = head
+        while at != NoValue
+        {
+            let fact = ref .facts[at]
+            if fact.op == op and
+               fact.a == left and
+               fact.b == right and
+               fact.imm == imm and
+               fact.type == type and
+               fact.result == result
+            {
+                return at
+            }
+
+            at = fact.next
+        }
+
+        let number = cast(u32, .facts.count)
+        .facts.add(Fact{imm, left, right, op, type, result, isBool: .isBoolean(op, left, right, imm), next: head})
+        .undo.add(Undo{.Bucket, cast(u32, bucket), head})
+        .buckets[bucket] = number
+        return number
+    }
+
+    mtd isBoolean(op: IrOp, a, b: u32, imm: u64)->bool
+    {
+        switch op
+        {
+        case .Const:          return imm <= 1
+        case .And, .Or, .Xor: return .facts[a].isBool and .facts[b].isBool
+        case .ExtendU:        return .facts[a].isBool
+        default:              return traitsOf(op) & .Compares != .Zero
+        }
+    }
+
+    mtd numberOfConstant(type: IrType, bits: u64)->u32 => .numberOfExpression(.Const, type, type, 0, 0, bits & maskOf(type))
+
+    mtd emit(inst: IrInst)
+    {
+        .code.add(inst)
+        .code.backPtr().position = .position
+    }
+
+    // Returns a value that holds `number`, emitting it when it is a constant that nothing holds.
+    mtd materialize(number: u32)->u32
+    {
+        let holder = .holderOf(number)
+        if holder != NoValue
+        {
+            return holder
+        }
+
+        let fact = .facts[number]
+        let type = fact.result
+        Swag.assert(fact.op == .Const)
+        let value = .function!.addValue(type)
+        .current.add(number)
+        .emit({op: .Const, type: type, dst: value, imm: fact.imm})
+        .offerHolder(number, value)
+        return value
+    }
+
+    // Emits an operation on values that hold the numbers `a` and `b`, and returns its number.
+    mtd compute(op: IrOp, type: IrType, a, b: u32)->u32
+    {
+        let number = .numberOfExpression(op, type, type, a, b)
+        if .holderOf(number) == NoValue
+        {
+            let left  = .materialize(a)
+            let right = .materialize(b)
+            let value = .function!.addValue(type)
+            .current.add(number)
+            .emit({op: op, type: type, dst: value, a: left, b: right})
+            .offerHolder(number, value)
+        }
+
+        return number
+    }
+
+    mtd enterBlock(graph: *const FlowGraph, block: u32)
+    {
+        .recentCount = 0
+        var merge = .placer.head[block]
+        while merge != NoValue
+        {
+            let variable = .placer.merges[merge].value
+            if variable == .definitions.isVariable.count
+            {
+                .changeMemory()
+            }
+            else
+            {
+                let number = .newNumber(.function!.values[variable])
+                .setCurrent(variable, number)
+                .facts[number].holder = variable
+            }
+
+            merge = .placer.merges[merge].next
+        }
+
+        // The only way to get here tells the condition of the branch it ends with.
+        let predecessors = graph.predecessorsOf(block)
+        if predecessors.count != 1
+        {
+            return
+        }
+
+        let from = .blocks[predecessors[0]]
+        let last = .code[from.first + from.count - 1]
+        if last.op == .Branch and last.a != last.b
+        {
+            let condition = .numberOf(last.dst)
+            .undo.add(Undo{.Known, condition, .facts[condition].known})
+            .facts[condition].known = last.a == block ? 2 : 1
+        }
+    }
+
+    // Gives the memory a content about which nothing is known.
+    mtd changeMemory()
+    {
+        .undo.add(Undo{.Memory, 0, .memory})
+        .memory = .newNumber(.Void)
+    }
+
+    mtd visitBlock(index: u32)
+    {
+        let function = unwrap .function
+        let first    = cast(u32, .code.count)
+        let block    = function.blocks[index]
+        for at in block.first until block.first + block.count
+        {
+            var inst = function.code[at]
+            .position = inst.position
+            .visit(ref inst)
+        }
+
+        .blocks[index] = IrBlock{first, cast(u32, .code.count) - first}
+    }
+
+    mtd visit(inst: *IrInst)
+    {
+        // Reads the first value that holds each operand.
+        let function = unwrap .function
+        visitReads(function, inst)
+        {
+            let number = .numberOf(deref operand)
+            let holder = .holderOf(number)
+            if holder != NoValue
+            {
+                deref operand = holder
+            }
+            else
+            {
+                .offerHolder(number, deref operand)
+            }
+        }
+
+        switch inst.op
+        {
+        case .Nop:
+            break
+
+        case .Load:
+            .visitLoad(inst)
+
+        case .Store:
+            .visitStore(inst)
+
+        case .Branch:
+            .visitBranch(inst)
+
+        case .CallIndirect:
+            .visitIndirectCall(inst)
+
+        case .MemCopy, .MemZero:
+            if inst.imm != 0
+            {
+                .emit(deref inst)
+                .forgetMemory()
+            }
+
+        case .Call, .CallHost:
+            .visitCall(inst)
+
+        case .Jump, .Return, .Trap:
+            .emit(deref inst)
+
+        default:
+            .visitComputation(inst)
+        }
+    }
+
+    mtd forgetMemory()
+    {
+        .changeMemory()
+        .recentCount = 0
+    }
+
+    mtd visitCall(inst: *IrInst)
+    {
+        .emit(deref inst)
+        .forgetMemory()
+        if inst.dst != NoValue
+        {
+            .defineUnknown(inst.dst)
+        }
+    }
+
+    // A call whose address is the one of a known function calls it directly.
+    mtd visitIndirectCall(inst: *IrInst)
+    {
+        let address   = .facts[.numberOf(inst.a)]
+        let module    = unwrap .module
+        let arguments = rangeOf(ref .function!.arguments, inst.b, inst.imm)
+        if address.op == .FuncAddress
+        {
+            let callee = ref module.functions[address.a]
+            if .matches(inst, arguments, callee.returnType, rangeOf(ref callee.values, 0, callee.paramCount))
+            {
+                inst.op = .Call
+                inst.a  = address.a
+            }
+        }
+        else if address.op == .HostAddress
+        {
+            let callee = ref module.hosts[address.a]
+            if .matches(inst, arguments, callee.returnType, callee.params.toSlice())
+            {
+                inst.op = .CallHost
+                inst.a  = address.a
+            }
+        }
+
+        .visitCall(inst)
+    }
+
+    mtd matches(inst: *const IrInst, arguments: [..] const u32, returnType: IrType, params: [..] const IrType)->bool
+    {
+        if inst.type != returnType or arguments.count != params.count
+        {
+            return false
+        }
+
+        for value, i in arguments where .function!.values[value] != params[i]
+        {
+            return false
+        }
+
+        return true
+    }
+
+    mtd visitBranch(inst: *IrInst)
+    {
+        let condition = .constantOf(.numberOf(inst.dst))
+        if condition.isKnown
+        {
+            .emit({op: .Jump, dst: NoValue, a: condition.bits != 0 ? inst.a : inst.b})
+        }
+        else
+        {
+            .emit(deref inst)
+        }
+    }
+
+    // Makes `value` hold a new number, that it holds alone.
+    mtd defineUnknown(value: u32)
+    {
+        let number = .newNumber(.function!.values[value])
+        .setCurrent(value, number)
+        .facts[number].holder = value
+    }
+
+    // Makes `value` hold `number`, which another value may already hold.
+    mtd define(value, number: u32)
+    {
+        if .current[value] == number and .isVariable(value)
+        {
+            return
+        }
+
+        let holder = .materialize(number)
+        .setCurrent(value, number)
+
+        // Every read of a value written once can read the other one, if that one never changes.
+        if .isVariable(value) or .isVariable(holder)
+        {
+            .emit({op: .Copy, type: .function!.values[value], dst: value, a: holder})
+            .offerHolder(number, value)
+        }
+    }
+
+    mtd visitComputation(inst: *IrInst)
+    {
+        let number = .simplify(inst)
+        if number != NoValue and .canMaterialize(number)
+        {
+            .define(inst.dst, number)
+            return
+        }
+
+        let result = .function!.values[inst.dst]
+        let found  = .expressionOf(inst, result)
+        if inst.op == .Copy or .holderOf(found) != NoValue
+        {
+            .define(inst.dst, found)
+            return
+        }
+
+        .emit(deref inst)
+        .setCurrent(inst.dst, found)
+        .offerHolder(found, inst.dst)
+    }
+
+    // Returns the number of what `inst` computes, whatever its type and operands.
+    mtd expressionOf(inst: *IrInst, result: IrType)->u32
+    {
+        let traits = traitsOf(inst.op)
+        switch inst.op
+        {
+        case .Const:
+            return .numberOfConstant(inst.type, inst.imm)
+
+        case .SlotAddress, .FuncAddress, .HostAddress, .GlobalAddress:
+            let index = inst.op == .GlobalAddress ? 0_u32 : inst.a
+            let imm   = inst.op == .SlotAddress or inst.op == .GlobalAddress ? inst.imm : 0
+            return .numberOfExpression(inst.op, .I64, .I64, index, 0, imm)
+
+        case .Select:
+            return .numberOfExpression(.Select, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), .numberOf(cast(u32, inst.imm)))
+
+        default:
+            let b = traits & .ReadsB ? .numberOf(inst.b) : 0
+            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), b)
+        }
+    }
+
+    // Separates the address `value` in an address nothing was added to, and an offset.
+    mtd splitAddress(value: u32, offset: u64)->{base: u32, offset: u64}
+    {
+        var number = .numberOf(value)
+        var total  = offset
+        for
+        {
+            let fact = .facts[number]
+            if fact.op == .Add
+            {
+                // The operands of a commutative operation are sorted by number.
+                let left  = .constantOf(fact.a)
+                let right = .constantOf(fact.b)
+                if not left.isKnown and not right.isKnown
+                {
+                    break
+                }
+
+                total  += #wrap left.isKnown ? left.bits : right.bits
+                number = left.isKnown ? fact.b : fact.a
+            }
+            else if (fact.op == .SlotAddress or fact.op == .GlobalAddress) and fact.imm != 0
+            {
+                total  += #wrap fact.imm
+                number = .numberOfExpression(fact.op, .I64, .I64, fact.a, 0, 0)
+            }
+            else
+            {
+                break
+            }
+        }
+
+        return {number, total}
+    }
+
+    // Reads and writes at the address without its constant part, when a value holds it.
+    mtd simplifyAddress(inst: *IrInst)
+    {
+        var number = .numberOf(inst.a)
+        var offset = inst.imm
+        for
+        {
+            let fact  = .facts[number]
+            let left  = fact.op == .Add ? .constantOf(fact.a) : Folded{}
+            let right = fact.op == .Add ? .constantOf(fact.b) : Folded{}
+            if not left.isKnown and not right.isKnown
+            {
+                return
+            }
+
+            offset += #wrap left.isKnown ? left.bits : right.bits
+            number = left.isKnown ? fact.b : fact.a
+
+            let holder = .holderOf(number)
+            if holder != NoValue
+            {
+                inst.a   = holder
+                inst.imm = offset
+            }
+        }
+    }
+
+    // Returns the number of what a load of type `type` finds now.
+    mtd numberInMemory(type: IrType, base: u32, offset: u64)->u32
+    {
+        return .numberOfExpression(.Load, type, type, base, .memory, offset)
+    }
+
+    mtd remember(number: u32)
+    {
+        if .recentCount < RecentLoadCount
+        {
+            .recentLoads[.recentCount] = number
+            .recentCount += 1
+        }
+    }
+
+    mtd visitLoad(inst: *IrInst)
+    {
+        .simplifyAddress(inst)
+        let address = .splitAddress(inst.a, inst.imm)
+        let number  = .numberInMemory(inst.type, address.base, address.offset)
+        let known   = .contentOf(number)
+        if .canMaterialize(known)
+        {
+            .define(inst.dst, known)
+            return
+        }
+
+        .emit(deref inst)
+        .setCurrent(inst.dst, known)
+        .offerHolder(known, inst.dst)
+        .remember(number)
+    }
+
+    mtd canMaterialize(number: u32)->bool => .facts[number].op == .Const or .holderOf(number) != NoValue
+
+    // Returns the number of what is in memory where the load `number` reads.
+    mtd contentOf(number: u32)->u32
+    {
+        let stored = .facts[number].stored
+        return stored != NoValue ? stored : number
+    }
+
+    mtd visitStore(inst: *IrInst)
+    {
+        .simplifyAddress(inst)
+        let address = .splitAddress(inst.a, inst.imm)
+        let value   = .numberOf(inst.b)
+        if .contentOf(.numberInMemory(inst.type, address.base, address.offset)) == value
+        {
+            return
+        }
+
+        .emit(deref inst)
+
+        // The places that this store cannot touch keep their content.
+        let loads = .recentLoads
+        let count = .recentCount
+        .forgetMemory()
+        for i in count
+        {
+            let load = .facts[loads[i]]
+            if .areDisjoint(load.a, load.imm, sizeOf(load.type), address.base, address.offset, sizeOf(inst.type))
+            {
+                let content = .contentOf(loads[i])
+                let kept    = .numberInMemory(load.type, load.a, load.imm)
+                .facts[kept].stored = content
+                .remember(kept)
+            }
+        }
+
+        let written = .numberInMemory(inst.type, address.base, address.offset)
+        .facts[written].stored = value
+        .remember(written)
+    }
+
+    // Tells whether two accesses are known not to share a byte.
+    mtd areDisjoint(baseA: u32, offsetA: u64, sizeA: u32, baseB: u32, offsetB: u64, sizeB: u32)->bool
+    {
+        if baseA == baseB
+        {
+            return offsetB - #wrap offsetA >= sizeA and offsetA - #wrap offsetB >= sizeB
+        }
+
+        // Two stack variables, or one and the module data, are separate objects.
+        let a = ref .facts[baseA]
+        let b = ref .facts[baseB]
+        return isObject(a.op) and isObject(b.op) and (a.op != b.op or a.a != b.a)
+    }
+
+    // Rewrites `inst` as a cheaper operation, or returns the number of its result when a value or a
+    // constant already has it.
+    mtd simplify(inst: *IrInst)->u32
+    {
+        let traits = traitsOf(inst.op)
+        if inst.op == .Copy
+        {
+            return .numberOf(inst.a)
+        }
+
+        if inst.op == .Select
+        {
+            return .simplifySelect(inst)
+        }
+
+        if traits & .ReadsB
+        {
+            return .simplifyBinary(inst)
+        }
+
+        return traits & .ReadsA ? .simplifyUnary(inst) : NoValue
+    }
+
+    mtd simplifySelect(inst: *IrInst)->u32
+    {
+        let a         = .numberOf(inst.a)
+        let b         = .numberOf(inst.b)
+        let condition = .numberOf(cast(u32, inst.imm))
+        let known     = .constantOf(condition)
+        if known.isKnown
+        {
+            return known.bits != 0 ? a : b
+        }
+
+        if a == b
+        {
+            return a
+        }
+
+        // A selection between 1 and 0 is the condition itself.
+        let whenTrue  = .constantOf(a)
+        let whenFalse = .constantOf(b)
+        if inst.type == .I8 and .facts[condition].isBool and whenTrue.isKnown and whenFalse.isKnown
+        {
+            if whenTrue.bits == 1 and whenFalse.bits == 0
+            {
+                return condition
+            }
+
+            if whenTrue.bits == 0 and whenFalse.bits == 1
+            {
+                let holder = cast(u32, inst.imm)
+                deref inst = {op: .Eq, type: .I8, dst: inst.dst, a: holder, b: .constant(.I8, 0)}
+                return .simplifyBinary(inst)
+            }
+        }
+
+        return NoValue
+    }
+
+    // Returns a value that holds a constant.
+    mtd constant(type: IrType, bits: u64)->u32 => .materialize(.numberOfConstant(type, bits))
+
+    mtd simplifyUnary(inst: *IrInst)->u32
+    {
+        let a       = .numberOf(inst.a)
+        let from    = .function!.values[inst.a]
+        let operand = .constantOf(a)
+        if operand.isKnown
+        {
+            let folded = foldUnary(inst.op, inst.type, from, operand.bits)
+            if folded.isKnown
+            {
+                return .numberOfConstant(inst.type, folded.bits)
+            }
+        }
+
+        let fact   = .facts[a]
+        let source = traitsOf(fact.op) & .ReadsA ? .holderOf(fact.a) : NoValue
+        switch inst.op
+        {
+        case .Neg, .Not, .NegF:
+            if fact.op == inst.op
+            {
+                return fact.a
+            }
+
+        case .BitCast:
+            if from == inst.type
+            {
+                return a
+            }
+
+            if fact.op == .BitCast and .facts[fact.a].result == inst.type
+            {
+                return fact.a
+            }
+
+        case .ExtendS, .ExtendU:
+
+            // Extending twice is extending once, and an unsigned number has no sign to extend.
+            if source != NoValue and (fact.op == inst.op or fact.op == .ExtendU)
+            {
+                inst.op = fact.op
+                inst.a  = source
+            }
+
+        case .Truncate:
+            if source == NoValue or fact.op != .ExtendS and fact.op != .ExtendU and fact.op != .Truncate
+            {
+                break
+            }
+
+            let original = .facts[fact.a].result
+            inst.a = source
+            if original == inst.type
+            {
+                return fact.a
+            }
+
+            if sizeOf(original) < sizeOf(inst.type)
+            {
+                inst.op = fact.op
+            }
+
+        default:
+            break
+        }
+
+        return NoValue
+    }
+
+    mtd simplifyBinary(inst: *IrInst)->u32
+    {
+        const MaxSteps = 4
+        let result = .function!.values[inst.dst]
+        for MaxSteps
+        {
+            let a     = .numberOf(inst.a)
+            let b     = .numberOf(inst.b)
+            let left  = .constantOf(a)
+            let right = .constantOf(b)
+            if left.isKnown and right.isKnown
+            {
+                let folded = foldBinary(inst.op, inst.type, left.bits, right.bits)
+                return folded.isKnown ? .numberOfConstant(result, folded.bits) : NoValue
+            }
+
+            if isFloat(inst.type)
+            {
+                return NoValue
+            }
+
+            // A constant goes last, where the rules below and the backends expect it.
+            if left.isKnown and traitsOf(inst.op) & .Commutes
+            {
+                let first = inst.a
+                inst.a = inst.b
+                inst.b = first
+                continue
+            }
+
+            let before = deref inst
+            let number = right.isKnown ? .simplifyWithConstant(inst, a, right.bits) : .simplifyValues(inst, a, b, left)
+            if number != NoValue
+            {
+                return number
+            }
+
+            if traitsOf(inst.op) & .ReadsB and (before.op != inst.op or before.a != inst.a or before.b != inst.b)
+            {
+                continue
+            }
+
+            break
+        }
+
+        return NoValue
+    }
+
+    // Simplifies an integer operation on two numbers, the first of which may be a constant.
+    mtd simplifyValues(inst: *IrInst, a, b: u32, left: Folded)->u32
+    {
+        let type = inst.type
+        if a == b
+        {
+            switch inst.op
+            {
+            case .Sub, .Xor:      return .numberOfConstant(type, 0)
+            case .And, .Or:       return a
+            case .Eq, .LeS, .LeU: return .numberOfConstant(.I8, 1)
+            case .Ne, .LtS, .LtU: return .numberOfConstant(.I8, 0)
+            default:              break
+            }
+        }
+
+        let factA = .facts[a]
+        let factB = .facts[b]
+        switch inst.op
+        {
+        case .Sub:
+
+            // `(x + y) - y`, and `0 - x`.
+            if factA.op == .Add and (factA.a == b or factA.b == b)
+            {
+                return factA.a == b ? factA.b : factA.a
+            }
+
+            if left.isKnown and left.bits == 0
+            {
+                inst.op = .Neg
+                inst.a  = inst.b
+                return .simplifyUnary(inst)
+            }
+
+        case .Add:
+
+            // `(x - y) + y`
+            if factA.op == .Sub and factA.b == b
+            {
+                return factA.a
+            }
+
+            if factB.op == .Sub and factB.b == a
+            {
+                return factB.a
+            }
+
+        case .Shl, .ShrS, .ShrU:
+            if left.isKnown and left.bits == 0
+            {
+                return a
+            }
+
+        case .LtU:
+
+            // `0 < x`
+            if left.isKnown and left.bits == 0
+            {
+                inst.op = .Ne
+                inst.b  = inst.a
+                inst.a  = .materialize(b)
+            }
+
+        case .LeU:
+            if left.isKnown and left.bits == 0
+            {
+                return .numberOfConstant(.I8, 1)
+            }
+
+        default:
+            break
+        }
+
+        return NoValue
+    }
+
+    // Simplifies an integer operation whose last operand is a constant.
+    mtd simplifyWithConstant(inst: *IrInst, a: u32, bits: u64)->u32
+    {
+        let type  = inst.type
+        let ones  = maskOf(type)
+        let width = cast(u64, sizeOf(type)) * 8
+        let fact  = .facts[a]
+        switch inst.op
+        {
+        case .Sub:
+            inst.op = .Add
+            inst.b  = .constant(type, 0_u64 - #wrap bits)
+
+        case .Add, .Or, .Xor, .And, .Mul:
+            return .simplifyAssociative(inst, a, bits, ones)
+
+        case .Shl, .ShrU, .ShrS:
+            if bits == 0
+            {
+                return a
+            }
+
+            // Two shifts in the same direction are one.
+            let previous = fact.op == inst.op ? .constantOf(fact.b) : Folded{}
+            let source   = fact.op == inst.op ? .holderOf(fact.a) : NoValue
+            if previous.isKnown and
+               source != NoValue and
+               previous.bits < width and
+               bits < width and
+               previous.bits + bits < width
+            {
+                inst.a = source
+                inst.b = .constant(type, previous.bits + bits)
+            }
+
+        case .DivU:
+            if bits == 1
+            {
+                return a
+            }
+
+            if isPowerOfTwo(bits)
+            {
+                inst.op = .ShrU
+                inst.b  = .constant(type, Swag.trailingZeros(bits))
+            }
+
+        case .RemU:
+            if isPowerOfTwo(bits)
+            {
+                inst.op = .And
+                inst.b  = .constant(type, bits - 1)
+            }
+
+        case .DivS, .RemS:
+            if bits == 1
+            {
+                return inst.op == .DivS ? a : .numberOfConstant(type, 0)
+            }
+
+            // The lowest number is a power of two as bits, but it is negative.
+            if isPowerOfTwo(bits) and signedOf(bits, type) > 0
+            {
+                return .divideByPowerOfTwo(inst.op, type, a, Swag.trailingZeros(bits), width)
+            }
+
+        default:
+            return .simplifyComparison(inst, a, bits, ones)
+        }
+
+        return NoValue
+    }
+
+    // Computes a signed division or remainder with shifts, which round toward zero once the
+    // dividend, when it is negative, is increased by the divisor minus one.
+    mtd divideByPowerOfTwo(op: IrOp, type: IrType, a: u32, shift, width: u64)->u32
+    {
+        let sign   = .compute(.ShrS, type, a, .numberOfConstant(type, width - 1))
+        let bias   = .compute(.ShrU, type, sign, .numberOfConstant(type, width - shift))
+        let biased = .compute(.Add, type, a, bias)
+        if op == .DivS
+        {
+            return .compute(.ShrS, type, biased, .numberOfConstant(type, shift))
+        }
+
+        let rounded = .compute(.And, type, biased, .numberOfConstant(type, 0_u64 - #wrap (1_u64 << shift)))
+        return .compute(.Sub, type, a, rounded)
+    }
+
+    mtd simplifyAssociative(inst: *IrInst, a: u32, bits, ones: u64)->u32
+    {
+        let type = inst.type
+        switch inst.op
+        {
+        case .Add:
+            if bits == 0
+            {
+                return a
+            }
+
+        case .Or:
+            if bits == 0 or bits == ones
+            {
+                return bits == 0 ? a : .numberOfConstant(type, ones)
+            }
+
+        case .And:
+            if bits == 0 or bits == ones
+            {
+                return bits == 0 ? .numberOfConstant(type, 0) : a
+            }
+
+        case .Xor:
+            if bits == 0
+            {
+                return a
+            }
+
+            if bits == ones
+            {
+                inst.op = .Not
+                return .simplifyUnary(inst)
+            }
+
+            if bits == 1 and type == .I8 and .facts[a].isBool
+            {
+                inst.op = .Eq
+                inst.b  = .constant(.I8, 0)
+                return NoValue
+            }
+
+        default:
+            if bits <= 1
+            {
+                return bits == 0 ? .numberOfConstant(type, 0) : a
+            }
+
+            if bits == ones
+            {
+                inst.op = .Neg
+                return .simplifyUnary(inst)
+            }
+
+            if isPowerOfTwo(bits)
+            {
+                inst.op = .Shl
+                inst.b  = .constant(type, Swag.trailingZeros(bits))
+                return NoValue
+            }
+        }
+
+        // `(x op c1) op c2` is `x op (c1 op c2)`.
+        let fact = .facts[a]
+        if fact.op != inst.op
+        {
+            return NoValue
+        }
+
+        let left   = .constantOf(fact.a)
+        let right  = .constantOf(fact.b)
+        let source = .holderOf(left.isKnown ? fact.b : fact.a)
+        if (left.isKnown or right.isKnown) and source != NoValue
+        {
+            inst.a = source
+            inst.b = .constant(type, foldBinary(inst.op, type, left.isKnown ? left.bits : right.bits, bits).bits)
+        }
+
+        return NoValue
+    }
+
+    mtd simplifyComparison(inst: *IrInst, a: u32, bits, ones: u64)->u32
+    {
+        let type    = inst.type
+        let lowest  = (ones >> 1) + 1
+        let highest = ones >> 1
+        let fact    = .facts[a]
+        switch inst.op
+        {
+        case .Eq, .Ne:
+
+            // `x == true` is `x`, and `x == false` the opposite comparison.
+            let condition = fact.op == .ExtendU ? fact.a : a
+            if fact.isBool and bits <= 1 and .facts[condition].result == .I8
+            {
+                if (inst.op == .Eq) == (bits == 1)
+                {
+                    return condition
+                }
+
+                return .invert(inst, condition)
+            }
+
+        case .LtU:
+            if bits == 0
+            {
+                return .numberOfConstant(.I8, 0)
+            }
+
+            if bits == 1
+            {
+                inst.op = .Eq
+                inst.b  = .constant(type, 0)
+            }
+
+        case .LeU:
+            if bits == ones
+            {
+                return .numberOfConstant(.I8, 1)
+            }
+
+            inst.op = .LtU
+            inst.b  = .constant(type, bits + 1)
+
+        case .LtS:
+            if bits == lowest
+            {
+                return .numberOfConstant(.I8, 0)
+            }
+
+        case .LeS:
+            if bits == highest
+            {
+                return .numberOfConstant(.I8, 1)
+            }
+
+            inst.op = .LtS
+            inst.b  = .constant(type, bits + #wrap 1)
+
+        default:
+            break
+        }
+
+        return NoValue
+    }
+
+    // Rewrites `inst` as the opposite of the condition `a`, when a comparison gives it.
+    mtd invert(inst: *IrInst, a: u32)->u32
+    {
+        let fact  = .facts[a]
+        let left  = traitsOf(fact.op) & .Compares ? .holderOf(fact.a) : NoValue
+        let right = traitsOf(fact.op) & .Compares ? .holderOf(fact.b) : NoValue
+        if left == NoValue or right == NoValue
+        {
+            return NoValue
+        }
+
+        var op = IrOp.Nop
+        switch fact.op
+        {
+        case .Eq:  op = .Ne
+        case .Ne:  op = .Eq
+        case .EqF: op = .NeF
+        case .NeF: op = .EqF
+        case .LtS: op = .LeS
+        case .LeS: op = .LtS
+        case .LtU: op = .LeU
+        case .LeU: op = .LtU
+        default:   return NoValue
+        }
+
+        // The opposite of `a < b` is `b <= a`.
+        let swaps = not (traitsOf(op) & .Commutes)
+        inst.op   = op
+        inst.type = fact.type
+        inst.a    = swaps ? right : left
+        inst.b    = swaps ? left : right
+        return NoValue
+    }
+}
+
+#[Swag.Inline]
+{
+    private func changesMemory(op: IrOp)->bool => op >= .Store and op <= .CallIndirect and traitsOf(op) & .Effect
+    private func isObject(op: IrOp)->bool      => op == .SlotAddress or op == .GlobalAddress
+}

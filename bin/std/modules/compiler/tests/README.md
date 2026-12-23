@@ -14,6 +14,9 @@ There are no fixture files.
 - `cases/functional/x64encoder.swg`: instruction bytes, as the GNU assembler writes them.
 - `cases/functional/jit*.swg`: compiled code, called with both calling conventions and with few or no
   registers. `jitfuzz.swg` compares random programs with the reference interpreter of `helpers/`.
+- `cases/functional/ir*.swg`, `interpreter.swg`: verifier, printer, optimizer and interpreter.
+  `irpipeline.swg` runs random programs through the optimizer and the JIT, and compares them with the
+  reference interpreter on their original form.
 - `cases/functional/sourcefile.swg`, `diagnostics.swg`: text ownership, locations, message templates.
 
 `helpers/lexer/helpers.swg` holds the shared checks. `requireDiagnostic` compares the identifier, the

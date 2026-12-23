@@ -1,6 +1,6 @@
 #global namespace Mp4
 
-using Core
+using Core, Audio, Audio.Mp4
 
 // Opens the coded track of an ISO-BMFF video. Its sample entries select the codec, and the color
 // they declare replaces the one of a stream that names none.

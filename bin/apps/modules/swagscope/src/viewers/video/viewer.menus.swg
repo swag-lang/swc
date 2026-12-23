@@ -497,6 +497,38 @@ impl Panel
         }
     }
 
+    // Returns how many subtitle tracks the film carries. Those stored as text come first.
+    mtd const embeddedSubtitleCount()->u32 => .video.subtitleTrackCount() + .video.pictureSubtitleTrackCount()
+
+    // Returns what the film calls one of these tracks and its language, both possibly empty.
+    mtd const embeddedSubtitleTags(index: u32)->{ name, language: string }
+    {
+        if let track = .video.subtitleTrack(index)
+        {
+            return {track.displayName(), track.languageTag()}
+        }
+
+        let textCount = .video.subtitleTrackCount()
+        if index >= textCount
+        {
+            if let track = .video.pictureSubtitleTrack(index - textCount)
+            {
+                return {track.displayName(), track.languageTag()}
+            }
+        }
+
+        return {"", ""}
+    }
+
+    // Returns the selected track when it is stored as pictures.
+    mtd const pictureSubtitleTrack()->maybe *const Subtitle.PictureTrack
+    {
+        let textCount = .video.subtitleTrackCount()
+        return .subtitleSource == .Embedded and
+               .subtitleTrackIndex != NoSubtitle and
+               .subtitleTrackIndex >= textCount ? .video.pictureSubtitleTrack(.subtitleTrackIndex - textCount) : null
+    }
+
     mtd selectSubtitle(source: SubtitleSource, index: u32 = NoSubtitle)
     {
         .subtitleSource      = source
@@ -511,6 +543,7 @@ impl Panel
     // when the position leaves the span over which the text stays the same.
     mtd refreshSubtitle()
     {
+        .refreshPictureSubtitle()
         let track = .subtitleTrack()
         if not track
         {
@@ -530,6 +563,46 @@ impl Panel
         .subtitleLastSeconds = seconds
         .subtitleNextChange  = subtitlePresentationAt(track, seconds, ref text)
         .subtitleOverlay.setSubtitle(text)
+    }
+
+    // Shows the subtitle picture for the current position. It is read from the film on a worker, and
+    // the last one stays until then.
+    private mtd refreshPictureSubtitle()
+    {
+        let track = .pictureSubtitleTrack()
+        let cue   = track ? track.cueAtTime(.currentSeconds() + .subtitleDelay) : Swag.U64.Max
+        let isSet = track == .pictureTrack and cue == .pictureCue
+        if .pictureLoad.isDone()
+        {
+            var picture: Subtitle.Picture
+            discard .pictureLoad.finish(ref picture)
+            if isSet
+            {
+                .subtitleOverlay.setPicture(#move picture)
+                return
+            }
+        }
+
+        if isSet
+        {
+            return
+        }
+
+        if not track or cue == Swag.U64.Max
+        {
+            .pictureTrack = null
+            .pictureCue   = Swag.U64.Max
+            .subtitleOverlay.setPicture({})
+            return
+        }
+
+        if not .pictureLoad.started
+        {
+            let shown: *const Subtitle.PictureTrack = track
+            .pictureTrack = shown
+            .pictureCue   = cue
+            .pictureLoad.start(func|shown, cue|()->Subtitle.Picture fail => try shown.decode(cue), me)
+        }
     }
 
     mtd subtitleSettingsChanged()
@@ -624,13 +697,17 @@ impl Panel
     // Names the subtitles in force, as the first page of the options shows them.
     mtd subtitleText()->String
     {
-        let track = .subtitleTrack()
-        if not track
+        if let track = .subtitleTrack()
         {
-            return String.from(texts().ui_SubtitleOff)
+            return subtitleTrackName(.subtitleTrackIndex, track.displayName(), track.languageTag())
         }
 
-        return subtitleTrackName(.subtitleTrackIndex, track)
+        if let track = .pictureSubtitleTrack()
+        {
+            return subtitleTrackName(.subtitleTrackIndex, track.displayName(), track.languageTag())
+        }
+
+        return String.from(texts().ui_SubtitleOff)
     }
 
     // Describes the subtitles: the tracks to choose from, then how they are drawn and when.
@@ -640,28 +717,28 @@ impl Panel
         page.addAction(strings.cmd_LoadSubtitles, func|view = me|() { view.sendCommandEvent("scope.video.loadSubtitles") }, disabled: .subtitleLoad.started, closesSheet: true, icon: .theme().icon(.OpenFile, themeRowIconSize(.themeMetrics())))
         page.addHeading(strings.ui_SubtitleTrack)
         page.addChoice(strings.ui_SubtitleOff, .subtitleSource == .Off, func|view = me|() { view.sendCommandEvent(FilmCommands.Subtitle, ["--source=Off"]) })
-        for index in .video.subtitleTrackCount()
+        for index in .embeddedSubtitleCount()
         {
-            let track = unwrap .video.subtitleTrack(index)
-            let on    = .subtitleSource == .Embedded and .subtitleTrackIndex == index
-            page.addChoice(subtitleTrackTitle(index, track),
+            let {name, language} = .embeddedSubtitleTags(index)
+            let on = .subtitleSource == .Embedded and .subtitleTrackIndex == index
+            page.addChoice(subtitleTrackTitle(index, name),
                            on,
                            func|view = me, index|() { view.sendCommandEvent(FilmCommands.Subtitle, ["--source=Embedded", Format.toString("--track=%", index + 1).toString()]) },
                            detail: strings.ui_SubtitleEmbedded,
-                           note: subtitleTrackLanguage(track))
+                           note: subtitleTrackLanguage(language))
         }
 
         for track, index in .subtitleOverlay.sidecars
         {
             let on = .subtitleSource == .Sidecar and .subtitleTrackIndex == index
-            page.addChoice(subtitleTrackTitle(cast(u32, index), track),
+            page.addChoice(subtitleTrackTitle(cast(u32, index), track.displayName()),
                            on,
                            func|view = me, index|()
                            {
                                view.sendCommandEvent(FilmCommands.Subtitle, ["--source=Sidecar", Format.toString("--track=%", index + 1).toString()])
                            },
                            detail: strings.ui_SubtitleSidecar,
-                           note: subtitleTrackLanguage(track))
+                           note: subtitleTrackLanguage(track.languageTag()))
         }
 
         // Positive values present cues earlier; the wording makes the direction explicit.

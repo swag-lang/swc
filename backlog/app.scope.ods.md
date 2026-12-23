@@ -123,10 +123,10 @@ Reference product: [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG7
 
 ### app.scope.ods.004 — Open the selected Calc sheet without projecting the full workbook
 
-- Evidence: ODS loads and validates the whole `content.xml` part, reads styles and then projects
-  the workbook before the shared sheet viewer opens.
-- Next: index sheet and style ranges with bounded reads, then load the active grid and its
-  referenced assets without materializing other sheets.
+- Evidence: a large workbook shows the first rows of its active sheet early, but the load still
+  inflates and validates the whole `content.xml` part, then projects every sheet into memory.
+- Next: index sheet ranges with bounded reads, then load the active grid and its referenced
+  assets without materializing other sheets.
 - Done when: adding large unrelated sheets leaves first-grid projection and memory bounded,
   and sheet switching, search, printing and cancellation keep the same workbook revision.
 - Related: app.scope.xlsx.029, app.scope.viewers.004, app.scope.viewers.009

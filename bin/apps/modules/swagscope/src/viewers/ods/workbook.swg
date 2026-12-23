@@ -19,6 +19,20 @@ private func repeatCount(token: *const Package.Token, name: string, maximum: u32
     return count
 }
 
+const CalcRowCount    = 1_048_576_u32
+const CalcColumnCount = 16_384_u32
+
+// A larger content part shows the first rows of its active sheet before the worker has read it all.
+private const PreviewPartBytes = 4 * 1024 * 1024_u64
+private const PreviewRows      = 256_u64
+
+// What the reader asks of a cell style for every cell.
+private struct StyleTraits
+{
+    paints:  bool
+    limited: bool
+}
+
 private struct EmptyRows
 {
     row:   Xlsx.Row
@@ -35,15 +49,21 @@ private struct Reader
     cell:             Xlsx.Cell
     cellText:         String
     cellFormula:      String
-    columnDefaults:   [512] u32
-    rowDefault:       u32 = Swag.U32.Max
+    columnDefaults:   Array!{u32}
+    traits:           Array!{StyleTraits}
+    budget:           u64     // The bytes that the rows, cells, texts and drawings may take.
+    modelBytes:       u64
+    paintedColumns:   bool            // A column default of the sheet paints its blank cells.
+    onlySheet:        string = ""     // The sheet to read, or empty to read them all.
+    rowLimit:         u64    = Swag.U64.Max
+    rowDefault:       u32    = Swag.U32.Max
     rowIndex:         u32
     columnIndex:      u32
     columnDefinition: u32
-    rowRepeat:        u32 = 1
-    cellRepeat:       u32 = 1
-    spanColumns:      u32 = 1
-    spanRows:         u32 = 1
+    rowRepeat:        u32    = 1
+    cellRepeat:       u32    = 1
+    spanColumns:      u32    = 1
+    spanRows:         u32    = 1
     value:            String
     kind:             String
     paragraphs:       u32
@@ -52,13 +72,12 @@ private struct Reader
     covered:          bool
     inheritColumns:   bool
     cellPresent:      bool
-    readingBytes:     u64
     emptyRows:        Array!{EmptyRows}
     rowOmitted:       u64
     rowBytes:         u64
     late drawings:    *DrawingReader
     note:             Xlsx.WorksheetNote
-    noteDepth:        u64 = Swag.U64.Max
+    noteDepth:        u64    = Swag.U64.Max
     noteField:        u32     // 1 while reading the author, 2 while reading a paragraph.
     chartColumns:     u32
     rowHasChart:      bool
@@ -68,6 +87,27 @@ private struct Reader
 
 private impl Reader
 {
+    // Counts memory before it is allocated, so repeated cells cannot expand past the budget.
+    mtd charge(count, size: u64) fail
+    {
+        if count > (.budget - .modelBytes) / size
+        {
+            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+        }
+
+        .modelBytes += count * size
+    }
+
+    mtd const traitsOf(style: u32)->StyleTraits
+    {
+        if style < .traits.count
+        {
+            return .traits[style]
+        }
+
+        return {limited: .styles.cells.look(style).limited}
+    }
+
     mtd beginSheet(token: *const Package.Token) fail
     {
         .sheet = {}
@@ -84,18 +124,16 @@ private impl Reader
         .rowIndex               = 0
         .chartColumns           = 0
         .columnDefinition       = 0
-        for index in 512
-        {
-            .columnDefaults[index] = 0
-        }
-
-        .sheet.columns.resize(512)
+        .paintedColumns         = false
+        .columnDefaults.clear()
+        .columnDefaults.resize(CalcColumnCount)
+        .sheet.columns.resize(CalcColumnCount)
     }
 
     mtd column(token: *const Package.Token) fail
     {
-        let count = try repeatCount(token, "number-columns-repeated", 16384)
-        if .columnDefinition > 16384 - count
+        let count = try repeatCount(token, "number-columns-repeated", CalcColumnCount)
+        if .columnDefinition > CalcColumnCount - count
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
@@ -121,14 +159,18 @@ private impl Reader
             .columnDefinition += 1
         }
 
+        // Blank cells take the look of their column default.
+        let traits = .traitsOf(cellStyle)
+        .paintedColumns         = .paintedColumns or traits.paints
+        .sheet.simplifiedStyles = .sheet.simplifiedStyles or traits.limited
         .columnDefinition       = next
         .sheet.simplifiedStyles = .sheet.simplifiedStyles or geometry.look.limited
     }
 
     mtd beginRow(token: *const Package.Token) fail
     {
-        .rowRepeat = try repeatCount(token, "number-rows-repeated", 1_048_576)
-        if .rowIndex > 1_048_576 - .rowRepeat
+        .rowRepeat = try repeatCount(token, "number-rows-repeated", CalcRowCount)
+        if .rowIndex > CalcRowCount - .rowRepeat
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
@@ -157,9 +199,9 @@ private impl Reader
 
     mtd beginCell(token: *const Package.Token) fail
     {
-        .cellRepeat = try repeatCount(token, "number-columns-repeated", 16384)
+        .cellRepeat = try repeatCount(token, "number-columns-repeated", CalcColumnCount)
         .validation = token.attribute("content-validation-name") orelse ""
-        if .columnIndex > 16384 - .cellRepeat
+        if .columnIndex > CalcColumnCount - .cellRepeat
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
@@ -172,7 +214,7 @@ private impl Reader
         .cell.style     = styleName ? .styles.cellId(styleName) : .rowDefault
         if not styleName and .cell.style == Swag.U32.Max
         {
-            .cell.style = .columnIndex < 512 ? .columnDefaults[.columnIndex] : 0
+            .cell.style = .columnIndex < CalcColumnCount ? .columnDefaults[.columnIndex] : 0
         }
 
         .cellText.clear()
@@ -186,8 +228,8 @@ private impl Reader
                         .kind == "time"
         .cell.boolean = .kind == "boolean"
         .cell.error   = token.attribute("calcext:value-type") == "error"
-        .spanColumns  = try repeatCount(token, "number-columns-spanned", 16384)
-        .spanRows     = try repeatCount(token, "number-rows-spanned", 1_048_576)
+        .spanColumns  = try repeatCount(token, "number-columns-spanned", CalcColumnCount)
+        .spanRows     = try repeatCount(token, "number-rows-spanned", CalcRowCount)
         .paragraphs   = 0
         .inParagraph  = false
         .cellPresent  = true
@@ -225,15 +267,14 @@ private impl Reader
         }
 
         .noteRules()
-        let look    = .styles.cells.look(.cell.style)
         let content = not .cellText.isEmpty() or not .cellFormula.isEmpty() or .spanColumns > 1 or .spanRows > 1
-        let paint   = look.fill != 0 or look.hasBorder()
+        let traits  = .traitsOf(.cell.style)
         if not .covered
         {
-            if (content or (paint and not .inheritColumns)) and
-               (.columnIndex + .cellRepeat > 512 or
-                .spanColumns > 512 - .columnIndex or
-                .spanRows > 1_048_576 - .rowIndex)
+            if content and
+               (.columnIndex >= CalcColumnCount or
+                .spanColumns > CalcColumnCount - .columnIndex or
+                .spanRows > CalcRowCount - .rowIndex)
             {
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }
@@ -243,9 +284,18 @@ private impl Reader
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }
 
+            try .charge(.cellText.count + .cellFormula.count, 1)
             .cell.text    = .sheet.storeCellString(.cellText)
             .cell.formula = .sheet.storeCellString(.cellFormula)
-            let count = .columnIndex < 512 ? Math.min(.cellRepeat, 512 - .columnIndex) : 0
+            if not .inheritColumns
+            {
+                .sheet.simplifiedStyles = .sheet.simplifiedStyles or traits.limited
+            }
+
+            // Producers close every row with blank cells up to the last column. They add nothing
+            // unless they paint, or hide a painted default.
+            let rowPaints = .rowDefault != Swag.U32.Max ? .traitsOf(.rowDefault).paints : .paintedColumns
+            let count     = content or (not .inheritColumns and (traits.paints or rowPaints)) ? .cellRepeat : 0
             for offset in count
             {
                 var item = .cell
@@ -255,20 +305,11 @@ private impl Reader
                     item.style = .columnDefaults[item.column]
                 }
 
-                let itemLook = .styles.cells.look(item.style)
-                .sheet.simplifiedStyles = .sheet.simplifiedStyles or itemLook.limited
-
                 // A blank cell that only repeats its row or column default is painted from that default.
                 // An explicit blank cell is kept when it paints or hides the painted default behind it.
                 let fallback  = .rowDefault != Swag.U32.Max ? .rowDefault : .columnDefaults[item.column]
                 let inherited = item.style == fallback
-                let behind    = .styles.cells.look(fallback)
-                if content or
-                   (not inherited and
-                    (itemLook.fill != 0 or
-                     itemLook.hasBorder() or
-                     behind.fill != 0 or
-                     behind.hasBorder()))
+                if content or (not inherited and (traits.paints or .traitsOf(fallback).paints))
                 {
                     var formatted = false
                     if not .paragraphs and .cell.numeric and not .value.isEmpty()
@@ -288,11 +329,6 @@ private impl Reader
                     }
 
                     let cost = item.text.count * 6 + item.formula.count + 80
-                    if cost > 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
-                    {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-                    }
-
                     .rowBytes += cost
                     .row.cells.add(item)
                     if not .paragraphs and .cell.numeric and not .value.isEmpty() and not formatted
@@ -306,20 +342,8 @@ private impl Reader
             {
                 let first = Xlsx.Address{.rowIndex, .columnIndex}
                 let last  = Xlsx.Address{.rowIndex + .spanRows - 1, .columnIndex + .spanColumns - 1}
-                for range in .sheet.merges where first.column <= range.last.column and
-                                                 last.column >= range.first.column and
-                                                 first.row <= range.last.row and
-                                                 last.row >= range.first.row
-                {
-                    fail Errors.InvalidFormatError{texts().err_Invalid}
-                }
-
+                try .charge(1, #sizeof(Xlsx.MergedCells))
                 .sheet.merges.add(Xlsx.MergedCells{first, last})
-                if .sheet.merges.count > 2048
-                {
-                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-                }
-
                 .sheet.rowCount = Math.max(.sheet.rowCount, last.row + 1)
             }
         }
@@ -340,9 +364,18 @@ private impl Reader
         .rules.noteCells({.rowIndex, .columnIndex}, .rowRepeat, .cellRepeat, Swag.U32.Max, .validation)
         if .styles.hasConditions
         {
-            for column in .columnIndex until Math.min(.columnIndex + .cellRepeat, 512)
+            let end    = .columnIndex + .cellRepeat
+            var column = .columnIndex
+            while column < end
             {
-                .rules.noteCells({.rowIndex, column}, .rowRepeat, 1, .columnDefaults[column], "")
+                let first = column
+                let style = .columnDefaults[column]
+                while column < end and .columnDefaults[column] == style
+                {
+                    column += 1
+                }
+
+                .rules.noteCells({.rowIndex, first}, .rowRepeat, column - first, style, "")
             }
         }
     }
@@ -352,19 +385,10 @@ private impl Reader
         // Producers append vast empty repeated tails. Advance their address without allocating them.
         if not .row.cells.isEmpty() or .rowHasChart
         {
-            if .rowBytes * .rowRepeat > 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes
-            {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-            }
-
             // Interior empty geometry matters; a producer's unused trailing rows do not.
             for run in .emptyRows
             {
-                if run.count > 100_000 - .sheet.rows.count
-                {
-                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-                }
-
+                try .charge(run.count, #sizeof(Xlsx.Row))
                 for offset in run.count
                 {
                     var item = run.row
@@ -376,27 +400,17 @@ private impl Reader
             }
 
             .emptyRows.clear()
-            if .row.cells.count * .rowRepeat > 100_000 - .workbook.cells - .sheet.cells
-            {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-            }
-
+            try .charge(.rowRepeat, #sizeof(Xlsx.Row) + .row.cells.count * #sizeof(Xlsx.Cell))
             for offset in .rowRepeat
             {
                 var row = .row
                 row.index += offset
                 .sheet.hiddenRanges = .sheet.hiddenRanges or row.hidden
                 .sheet.rows.add(row)
-                .sheet.cells += row.cells.count
-                for cell in row.cells
-                {
-                    .sheet.readingBytes += cell.text.count * 6 + cell.formula.count + 80
-                    if .sheet.readingBytes + .readingBytes > 32 * 1024 * 1024
-                    {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-                    }
-                }
             }
+
+            .sheet.cells        += .row.cells.count * .rowRepeat
+            .sheet.readingBytes += .rowBytes * .rowRepeat
 
             .sheet.rowCount       = Math.max(.sheet.rowCount, .rowIndex + .rowRepeat)
             .sheet.omittedFormats += .rowOmitted * .rowRepeat
@@ -405,11 +419,6 @@ private impl Reader
                 Math.abs(.row.height - .sheet.defaultRowHeight) > 0.05 or
                 (.row.defaultStyle != Swag.U32.Max and .row.defaultStyle != 0)
         {
-            if .emptyRows.count >= 100_000
-            {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-            }
-
             .emptyRows.add(EmptyRows{.row, .rowRepeat})
         }
 
@@ -419,9 +428,9 @@ private impl Reader
     mtd finishSheet() fail
     {
         var columns = Math.max(1_u32, .chartColumns)
-        for row in .sheet.rows
+        for ref row in .sheet.rows
         {
-            for cell in row.cells
+            for ref cell in row.cells
             {
                 columns = Math.max(columns, cell.column + 1)
             }
@@ -433,14 +442,17 @@ private impl Reader
         }
 
         .sheet.columns.resize(columns)
+        try .sheet.indexMerges()
         for column in .sheet.columns
         {
             .sheet.hiddenRanges = .sheet.hiddenRanges or column.hidden
         }
 
-        for row in .sheet.rows
+        for ref row in .sheet.rows
         {
-            for cell in row.cells where not .sheet.columns[cell.column].authored
+            for ref cell in row.cells where not .sheet.columns[cell.column].authored and
+                                            cast(f32, cell.text.count) * 8 + 16 > .sheet.columns[cell.column].width and
+                                            .sheet.columns[cell.column].width < 360
             {
                 var characters = 0_u64
                 Utf8.visitRunes(cell.text)
@@ -467,7 +479,6 @@ private impl Reader
         .sheet.rowCount = Math.max(.sheet.rowCount, 1)
         .workbook.cells += .sheet.cells
         .workbook.omittedFormats += .sheet.omittedFormats
-        .readingBytes   += .sheet.readingBytes
         if .sheet.hidden
         {
             .workbook.hiddenSheets += 1
@@ -486,7 +497,7 @@ private impl Reader
     mtd readDrawing(scan: *Package.Scanner, first: *const Package.Token, onSheet: bool)
     {
         let body    = drawingSource(scan, first)
-        let allowed = onSheet or (.rowRepeat == 1 and .cellRepeat == 1 and .columnIndex < 512)
+        let allowed = onSheet or (.rowRepeat == 1 and .cellRepeat == 1 and .columnIndex < CalcColumnCount)
         if not .parts or not allowed
         {
             .sheet.simplifiedStyles = true
@@ -500,12 +511,13 @@ private impl Reader
         {
             let picture = ref pictures[index]
             let bytes   = picture.chart.retainedBytes() + picture.shape.readingBytes() + #sizeof(Xlsx.WorksheetPicture)
-            if bytes > 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
+            if bytes > .budget - .modelBytes
             {
                 .drawings.limited = true
                 break
             }
 
+            .modelBytes         += bytes
             .sheet.readingBytes += bytes
             if not onSheet
             {
@@ -567,7 +579,12 @@ private impl Reader
         var table       = Swag.U64.Max
         var row         = Swag.U64.Max
         var skip        = Swag.U64.Max
-        var shapes      = Swag.U64.Max     // The sheet-level shapes, which Calc anchors to the sheet instead of a cell.
+        for ref look in .styles.cells.styles
+        {
+            .traits.add(StyleTraits{look.fill != 0 or look.hasBorder(), look.limited})
+        }
+
+        var shapes = Swag.U64.Max     // The sheet-level shapes, which Calc anchors to the sheet instead of a cell.
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -650,8 +667,15 @@ private impl Reader
                             fail Errors.UnsupportedFormatError{texts().err_Invalid}
                         }
 
-                        try .beginSheet(ref token)
-                        table = depth
+                        if .onlySheet.count and token.attribute("name") != .onlySheet
+                        {
+                            skip = depth
+                        }
+                        else
+                        {
+                            try .beginSheet(ref token)
+                            table = depth
+                        }
                     }
                     else if table != Swag.U64.Max
                     {
@@ -773,6 +797,16 @@ private impl Reader
                     {
                         try .finishRow()
                         row = Swag.U64.Max
+                        if .sheet.rows.count >= .rowLimit
+                        {
+                            try .finishSheet()
+                            return #move .workbook
+                        }
+
+                        if Swag.isCancelled()
+                        {
+                            fail Xlsx.WorksheetCancelledError{}
+                        }
                     }
                     else if token.isElement("table")
                     {
@@ -805,26 +839,80 @@ private impl Reader
     }
 }
 
-// Uses saved display strings and cached values; formulas, links and macros are never evaluated.
-func load(fileName: string)->Xlsx.Workbook fail
+// Returns the part before the document body, which holds the automatic styles.
+private func contentHead(source: string)->string
 {
-    let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.spreadsheet", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
-    let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
-    let source  = try parts.text("content.xml")
-    var styles: Styles
-    let common  = try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024)
+    var scan = Package.Scanner.create(source)
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .Start and token.isElement("body")
+        {
+            return source[0 until token.nameStart - 1]
+        }
+    }
+
+    return source
+}
+
+private func readStyles(common, content: string)->Styles fail
+{
+    var styles: #returntype
     try styles.read(common)
-    try styles.read(source)
+    try styles.read(contentHead(content))
     styles.finish()
-    var drawings = DrawingReader{common: common, content: source}
+    return styles
+}
+
+private func readWorkbook(parts: *const Package.PartReader, common, content, settings: string, onlySheet = "", rowLimit = Swag.U64.Max)->Xlsx.Workbook fail
+{
+    var styles   = try readStyles(common, content)
+    var drawings = DrawingReader{common: common, content: content}
     var reader: Reader
     reader.styles       = ref styles
     reader.rules.styles = ref styles
     reader.drawings     = ref drawings
-    reader.parts        = ref parts
-    var result = try reader.read(source)
+    reader.parts        = parts
+    reader.budget       = Package.documentMarkupLimit()
+    reader.onlySheet    = onlySheet
+    reader.rowLimit     = rowLimit
+    var result = try reader.read(content)
     result.styles = #move styles.cells
-    readViewSettings(ref result, try parts.text("settings.xml", required: false, limit: 2 * 1024 * 1024))
+    readViewSettings(ref result, settings)
+    return result
+}
+
+// Publishes the first rows of the sheet that opens. `content` is not validated yet, so a sheet that
+// does not read cleanly publishes nothing.
+private func publishFirstRows(parts: *const Package.PartReader, common, content, settings: string, publish: Xlsx.PublishFirstRows) fail
+{
+    var preview = try readWorkbook(parts, common, content, settings, activeTableName(settings), PreviewRows)
+    let sheet   = ref preview.sheets[0]
+    if sheet.hidden or
+       sheet.rows.count < PreviewRows or
+       sheet.savedView.topLeft != Xlsx.UnsetWorksheetAddress
+    {
+        return
+    }
+
+    publish(ref preview)
+}
+
+// Uses saved display strings and cached values; formulas, links and macros are never evaluated.
+func load(fileName: string, publish: maybe Xlsx.PublishFirstRows = null)->Xlsx.Workbook fail
+{
+    let archive  = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.spreadsheet", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
+    let parts    = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
+    let content  = try parts.rawText("content.xml", required: true, limit: Package.documentMarkupLimit())
+    let common   = try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024)
+    let settings = try parts.text("settings.xml", required: false, limit: 2 * 1024 * 1024)
+    if publish and content.count > PreviewPartBytes
+    {
+        discard catch publishFirstRows(ref parts, common, content, settings, publish)
+    }
+
+    try Package.validatePartXml(content, parts.invalidMessage, parts.tooLargeMessage)
+    var result = try readWorkbook(ref parts, common, content, settings)
     result.properties = Package.DocumentProperties.read(fileName, ref archive)
     return result
 }

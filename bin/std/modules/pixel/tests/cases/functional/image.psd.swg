@@ -56,7 +56,8 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
     Swag.require(image.pixelColor(2, 0) == Color.fromArgb(60, 30, 30, 30))
 }
 
-// A marked composite records colors mixed with white. The layer record stays independent.
+// A marked composite records colors mixed with white. Without the mark, the fourth plane is a saved
+// selection and the picture is opaque.
 #test
 {
     const Samples: [16] u8 = [17, 127, 255, 255, 23, 191, 255, 180, 29, 255, 255, 223, 255, 128, 0, 64]
@@ -108,12 +109,12 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
             let encoded = nnBytes(fixture.toSlice())
             var reader  = expect ImageReader.decode("matted.psd", encoded)
             let image   = expect reader.read(0)
-            assertImage(image, 4, 1, .RGBA8)
-            Swag.require(reader.info.frames.count == 1 and image.alphaMode == .Straight)
+            assertImage(image, 4, 1, marked ? .RGBA8 : .RGB8)
+            Swag.require(reader.info.frames.count == 1 and reader.info.frames[0].pixelFormat == image.pixelFormat)
             assertPixel(image, 0, 0, Color.fromRgb(17, 23, 29))
-            assertPixel(image, 1, 0, marked ? Color.fromArgb(128, 0, 128, 255) : Color.fromArgb(128, 127, 191, 255))
-            assertPixel(image, 2, 0, Color.fromArgb(0, 255, 255, 255))
-            assertPixel(image, 3, 0, marked ? Color.fromArgb(64, 255, 0, 128) : Color.fromArgb(64, 255, 180, 223))
+            assertPixel(image, 1, 0, marked ? Color.fromArgb(128, 0, 128, 255) : Color.fromRgb(127, 191, 255))
+            assertPixel(image, 2, 0, marked ? Color.fromArgb(0, 255, 255, 255) : Color.fromRgb(255, 255, 255))
+            assertPixel(image, 3, 0, marked ? Color.fromArgb(64, 255, 0, 128) : Color.fromRgb(255, 180, 223))
             let direct = expect Image.decode("matted.psd", encoded)
             Swag.require(Slice.equals(image.pixels.toSlice(), direct.pixels.toSlice()))
         }

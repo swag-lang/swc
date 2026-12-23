@@ -173,6 +173,34 @@ private impl CalcSheetView
     }
 }
 
+// Returns the name of the sheet that opens, or an empty name when the settings leave it out.
+func activeTableName(source: string)->String
+{
+    var scan   = Package.Scanner.create(source)
+    var token:  Package.Token
+    var result: String
+    var inside = false
+    while scan.next(ref token)
+    {
+        if token.kind == .Start
+        {
+            inside = not token.empty and
+                     token.isElement("config-item") and
+                     token.attribute("name") == "ActiveTable"
+        }
+        else if token.kind == .Text and inside
+        {
+            result += token.text
+        }
+        else if inside
+        {
+            return result
+        }
+    }
+
+    return {}
+}
+
 func readViewSettings(workbook: *Xlsx.Workbook, source: string)
 {
     var scan        = Package.Scanner.create(source)

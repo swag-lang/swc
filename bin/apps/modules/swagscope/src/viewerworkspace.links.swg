@@ -504,7 +504,7 @@ impl ViewerWorkspace
 
         if source != document.linkedFileSource
         {
-            if FileSequence.position(explorer.visibleFiles.toSlice(), document.logicalFile()) == Swag.U64.Max
+            if FileSequence.position(explorer.visibleFiles().toSlice(), document.logicalFile()) == Swag.U64.Max
             {
                 return null
             }
@@ -831,7 +831,7 @@ impl ViewerWorkspace
 
             let explorer = unwrap source.explorer
             if not explorer.listing.isArchive and
-               (explorer.draggingFile or FileSequence.position(explorer.visibleFiles.toSlice(), path) != Swag.U64.Max)
+               (explorer.draggingFile or FileSequence.position(explorer.visibleFiles().toSlice(), path) != Swag.U64.Max)
             {
                 return .openLinkedExplorerFile(source, path)
             }

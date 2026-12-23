@@ -1,6 +1,6 @@
 //! Format: Matroska/EBML chapters, attached files, and track descriptions.
-//! Supported: Nested chapters of every edition with their first title, and attached files as byte ranges.
-//! Not supported: Chapters that play another file, ordered editions, and the further titles of a chapter.
+//! Supported: Nested chapters of every edition with their first title, the mark of ordered editions, and attached files as byte ranges.
+//! Not supported: Chapters that play another file, playing ordered editions, and the further titles of a chapter.
 //! Role: This file fills the container description a reader publishes. A malformed list is left out whole, and the media plays without it.
 //
 #global namespace Matroska
@@ -11,6 +11,7 @@ using Core, Core.Errors
 private const EditionEntryId        = 0x45B9_u32
 private const EditionFlagDefaultId  = 0x45DB_u32
 private const EditionFlagHiddenId   = 0x45BD_u32
+private const EditionFlagOrderedId  = 0x45DD_u32
 private const ChapterAtomId         = 0xB6_u32
 private const ChapterUidId          = 0x73C4_u32
 private const ChapterTimeStartId    = 0x91_u32
@@ -251,23 +252,25 @@ private func readChapters(cursor: *Cursor, list: Element)->Array!{ChapterInfo} f
     for entry, edition in editions
     {
         let first = result.count
-        var isHidden: bool
+        var isHidden, isOrdered: bool
         try cursor.seek(entry.data)
         while cursor.position < entry.end
         {
             let element = try cursor.readElement(entry.end)
             switch element.id
             {
-            case EditionFlagHiddenId: isHidden = (try cursor.readUnsigned(element)) != 0
-            case ChapterAtomId:       try readChapter(cursor, element, cast(u32, edition), 0, ref result)
+            case EditionFlagHiddenId:  isHidden = (try cursor.readUnsigned(element)) != 0
+            case EditionFlagOrderedId: isOrdered = (try cursor.readUnsigned(element)) != 0
+            case ChapterAtomId:        try readChapter(cursor, element, cast(u32, edition), 0, ref result)
             }
 
             try cursor.seek(element.end)
         }
 
-        for index in first until result.count where isHidden
+        for ref chapter in result.toSlice()[first until result.count]
         {
-            result[index].isHidden = true
+            chapter.isHidden  = chapter.isHidden or isHidden
+            chapter.isOrdered = isOrdered
         }
     }
 
@@ -380,6 +383,16 @@ impl Layout
         var cursor = .openCursor(bytes)
         var lists: ContainerLists
         discard catch lists.find(ref cursor, .segment)
+        if not lists.chapters.id
+        {
+            lists.chapters = .lateChapters
+        }
+
+        if not lists.attachments.id
+        {
+            lists.attachments = .lateAttachments
+        }
+
         if lists.chapters.id
         {
             result.chapters = catch readChapters(ref cursor, lists.chapters) orelse {}
@@ -397,7 +410,11 @@ impl Layout
 
 impl IContainerInfoDecoder for Decoder
 {
-    mtd const impl containerInfo()->*const ContainerInfo => ref .container
+    mtd const impl containerInfo()->*const ContainerInfo
+    {
+        let index = .fileIndex
+        return index and Atomic.get(cast #unconst(*u32, ref index.hasLateLists)) ? ref index.lateContainer : ref .container
+    }
 }
 
 impl ITrackListDecoder for Decoder

@@ -7,6 +7,10 @@ private const HeaderWidth = 64.0_f32     // The row header width at 100 percent;
 const HeaderHeight        = 28.0_f32     // The column header height at 100 percent.
 private const ScrollSpan  = 4_194_304.0_f32
 
+// Rows whose wrapped text is laid out while the sheet opens. The heights of the following ones are
+// estimates until they reach the screen, so a long sheet of wrapped text never holds the window.
+private const OpeningWrappedRows = 256_u64
+
 // Paints only the visible portion of an authored worksheet, independently of its row address span.
 // The origin of one scrolled axis pair, kept while a pane borrows the grid's origin.
 struct PaneOrigin
@@ -34,6 +38,7 @@ struct Grid
     sheet:                maybe *Sheet
     zoom:                 f32                     = 1     // View scale: widths, heights and fonts are multiplied by it.
     rowOffsets:           Array!{f64}
+    estimatedRows:        Array!{bool}     // The entries of `sheet.rows` whose height is still an estimate.
     columnOffsets:        Array!{f32}
     originY:              f64
     originX:              f32
@@ -114,6 +119,14 @@ impl Grid
             .columnOffsets.add(.columnOffsets.back() + ((.showHidden or not column.hidden) ? (.showHidden and column.width == 0 ? 64 : column.width) * .zoom : 0))
         }
 
+        .estimatedRows.clear()
+        var fits: Array!{f32}
+        var wrappedRows = 0_u64
+        for sheet.rowFits.count
+        {
+            fits.add(-1)
+        }
+
         .rowOffsets.resize(cast(u64, sheet.rowCount) + 1)
         .rowOffsets[0] = 0
         var actualRow = 0_u64
@@ -132,7 +145,27 @@ impl Grid
 
             if row and row.autoHeight and not hidden
             {
-                height = Math.max(height, .fitRowHeight(row))
+                let shared = row.fit < fits.count
+                if shared and fits[row.fit] < 0
+                {
+                    fits[row.fit] = .fitRowHeight(row, wrapping: false)
+                }
+
+                if shared and not row.wrappedLines
+                {
+                    height = Math.max(height, fits[row.fit])
+                }
+                else if shared and wrappedRows >= OpeningWrappedRows
+                {
+                    height = Math.max(height, fits[row.fit] * cast(f32, row.wrappedLines))
+                    .estimatedRows.resize(sheet.rows.count)
+                    .estimatedRows[actualRow - 1] = true
+                }
+                else
+                {
+                    height      = Math.max(height, .fitRowHeight(row))
+                    wrappedRows += 1
+                }
             }
 
             if .showHidden and height == 0
@@ -163,9 +196,68 @@ impl Grid
         .syncScroll()
     }
 
+    // Lays out the rows on screen whose height is an estimate, keeping the top row in place.
+    mtd refineVisibleRows()
+    {
+        let sheet = .sheet
+        if not sheet or .estimatedRows.isEmpty() or .rowOffsets.count < 2
+        {
+            return
+        }
+
+        let top    = .rowAt(.originY)
+        let inside = .originY - .rowOffsets[top]
+        let atEnd  = .originY > .frozenOffset() and .originY >= .maxOrigin() - 0.5
+        let bottom = .originY + .bodyHeight()
+
+        // Offsets below the last laid out row move once, by the sum of the corrections.
+        // At the end of the sheet, the rows above the estimated top row can come into view.
+        var position = sheet.findRow(atEnd ? top - Math.min(top, 64_u32) : top)
+        var changed  = false
+        var shift    = 0.0_f64
+        var shifted  = position < sheet.rows.count ? cast(u64, sheet.rows[position].index) + 1 : .rowOffsets.count
+        while position < sheet.rows.count and (atEnd or .rowOffsets[sheet.rows[position].index] + shift < bottom)
+        {
+            let row = ref sheet.rows[position]
+            let old = .rowOffsets[row.index + 1] - .rowOffsets[row.index]
+            while shifted <= row.index
+            {
+                .rowOffsets[shifted] += shift
+                shifted += 1
+            }
+
+            if .estimatedRows[position]
+            {
+                .estimatedRows[position] = false
+                if old > 0
+                {
+                    let height = cast(f64, Math.max(row.height * .zoom, .fitRowHeight(row)))
+                    changed = true
+                    shift   += height - old
+                }
+            }
+
+            position += 1
+        }
+
+        if not changed
+        {
+            return
+        }
+
+        for index in shifted until .rowOffsets.count
+        {
+            .rowOffsets[index] += shift
+        }
+
+        .pictures.measure(me)
+        .originY = atEnd ? .maxOrigin() : .rowOffsets[top] + inside
+    }
+
     // Excel and Calc size a row without a stored height to its tallest wrapped or enlarged text,
-    // one line being the font's height plus two pixels of padding.
-    mtd fitRowHeight(row: *const Row)->f32
+    // one line being the font's height plus two pixels of padding. Without `wrapping`, every text
+    // takes one line.
+    mtd fitRowHeight(row: *const Row, wrapping = true)->f32
     {
         let sheet = unwrap .sheet
         var fit   = 0.0_f32
@@ -197,7 +289,7 @@ impl Grid
             let font       = createCellFont(look.font, .theme(), .zoom)
             let lineHeight = Math.round(cast(f32, font.height)) + 2 * .zoom
             var lines      = 1.0_f32
-            if look.alignment.wrap
+            if wrapping and look.alignment.wrap
             {
                 let richIndex = sheet.richCellIndex(address)
                 let rich      = richIndex < .richText.count ? ref .richText[richIndex] : null
@@ -426,6 +518,7 @@ impl Grid
         .syncing = true
         defer .syncing = false
         .originY = Math.clamp(.originY, .frozenOffset(), .maxOrigin())
+        .refineVisibleRows()
         let span = cast(f32, Math.min(.totalHeight() + .headerHeight() + .frozenOffset(), cast(f64, ScrollSpan)))
         .scroll.setScrollSize(.totalWidth() + .headerWidth() + .splitX(), span)
         .originX = Math.clamp(.originX, .frozenWidth(), .maxOriginX())
@@ -453,6 +546,7 @@ impl Grid
         .keepSelectionVisible = false
         .originY = .frozenOffset() + Math.max(.maxOrigin() - .frozenOffset(), 0) * cast(f64, position.y / usable)
         .originX = .frozenWidth() + position.x
+        .refineVisibleRows()
         .invalidate()
     }
 
@@ -627,6 +721,14 @@ impl Grid
             }
 
             .syncScroll()
+
+            // Exact heights of the rows that came into view can push the target down again.
+            let bottom = .estimatedRows.isEmpty() ? 0 : .cellRect(range.first, range.last).bottom()
+            if bottom > client.height and rect.height <= client.height - .headerHeight()
+            {
+                .originY += bottom - client.height
+                .syncScroll()
+            }
         }
 
         .sigSelected.call(me)
@@ -696,6 +798,28 @@ impl Grid
                 }
             }
         }
+    }
+
+    // Returns to a position taken in another grid of the same sheet.
+    mtd restorePosition(first: Address, offset: Math.Point, selected, anchor: Address, selection: MergedCells)
+    {
+        let sheet = .sheet
+        if not sheet or
+           selection.last.row >= sheet.rowCount or
+           selection.last.column >= sheet.columns.count or
+           first.row >= sheet.rowCount or
+           first.column >= sheet.columns.count
+        {
+            return
+        }
+
+        .selectAddress(selected, reveal: false)
+        .selectionAnchor      = anchor
+        .selection            = selection
+        .keepSelectionVisible = false
+        .originX              = .columnOffsets[first.column] + offset.x
+        .originY              = .rowOffsets[first.row] + cast(f64, offset.y)
+        .syncScroll()
     }
 
     mtd restoreSavedView(view: SavedWorksheetView)

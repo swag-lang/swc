@@ -50,7 +50,7 @@ impl HtmlView
     // The returned string is borrowed until this view changes its file or is destroyed.
     public mtd const sourceFileName()->string => .fileName.toString()
 
-    private mtd const isRootReadingBox(index: u32)->bool
+    mtd const isRootReadingBox(index: u32)->bool
     {
         var current = index
         while current != HtmlNoNode
@@ -71,15 +71,21 @@ impl HtmlView
     // Captures the first text line reaching below `line`, a document coordinate inside the view.
     private mtd const firstTextBelow(line: f32)->HtmlReadingPosition
     {
-        var result: HtmlReadingPosition
         if .virtualSource
         {
-            return result
+            return {}
         }
 
         let bottom = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].bottom : .scroll.scrollPosition().y + .scroll.view.paddedClientRect().height
-        var best   = Swag.F32.Inf
-        var left   = Swag.F32.Inf
+        return .firstTextBetween(line, bottom)
+    }
+
+    // Captures the first text line between two coordinates of the layout.
+    mtd const firstTextBetween(line, bottom: f32)->HtmlReadingPosition
+    {
+        var result: HtmlReadingPosition
+        var best = Swag.F32.Inf
+        var left = Swag.F32.Inf
         for ref box, index in .layout.boxes
         {
             // Lines are in order, so most boxes of a long document are out of view at a glance.

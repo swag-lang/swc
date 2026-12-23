@@ -1,0 +1,15 @@
+; A bit reversal of a 16-bit integer, which Vulkan 1.3 does not allow either.
+               OpCapability Shader
+               OpCapability Int16
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+     %ushort = OpTypeInt 16 0
+          %a = OpConstant %ushort 3
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+          %r = OpBitReverse %ushort %a
+               OpReturn
+               OpFunctionEnd

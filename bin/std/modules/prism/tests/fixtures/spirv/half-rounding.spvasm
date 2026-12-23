@@ -1,0 +1,17 @@
+; A conversion to a 16-bit float that rounds towards zero.
+               OpCapability Shader
+               OpCapability Float16
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %r FPRoundingMode RTZ
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+      %float = OpTypeFloat 32
+       %half = OpTypeFloat 16
+          %a = OpConstant %float 3
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+          %r = OpFConvert %half %a
+               OpReturn
+               OpFunctionEnd

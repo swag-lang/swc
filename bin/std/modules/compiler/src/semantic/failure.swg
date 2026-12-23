@@ -74,7 +74,7 @@ private func rejectOutside(body: *Body, id: DiagnosticId, node: NodeId)->Operand
     return Operand.error()
 }
 
-private func noteFunction(body: *Body, info: FunctionInfo)
+func noteFunction(body: *Body, info: FunctionInfo)
 {
     let symbol = deref ref body.program.symbols[info.symbol]
     if symbol.unit == body.unit
@@ -596,11 +596,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     if guard.word == .KwdExpect and not body.acceptsFailure
     {
         // Nothing follows a failure, so the names of the block are those of the one around.
-        for child in tree.childList(guard.operand, Slot.EmbeddedBlock.Children)
-        {
-            lowerStatement(body, child)
-            body.before = child
-        }
+        lowerList(body, tree.childList(guard.operand, Slot.EmbeddedBlock.Children))
     }
     else
     {
@@ -747,7 +743,9 @@ private func bindError(body: *Body, token: TokenId, state: IrValue)
 
 // Finds where a dynamic value holds a value of type `type`: the address is null when it has none, or when
 // `isWritable` asks for one that can be written and this one cannot.
-private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = false)->IrValue
+//
+// The one that looks for an interface writes it at the address `view`, and returns whether it did.
+private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = false, view: IrValue = NoValue)->IrValue
 {
     let program = body.program
     let key     = type * 2 + (isWritable ? 1_u32 : 0_u32)
@@ -768,8 +766,23 @@ private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = fals
         program.views.add(key, index)
     }
 
-    let parts = body.pair(value)
-    return body.builder.call(.Call, .I64, program.function(index).target, [parts.first, parts.second])
+    let parts  = body.pair(value)
+    let target = program.function(index).target
+    return view == NoValue
+           ? body.builder.call(.Call, .I64, target, [parts.first, parts.second])
+           : body.builder.call(.Call, .I64, target, [parts.first, parts.second, view])
+}
+
+// Finds the interface that a dynamic value implements, which is null when it does not.
+private func viewInterface(body: *Body, value: Operand, type: TypeId, isWritable: bool)->Operand
+{
+    let program = body.program
+    discard loadReflection(program)
+    let isConst = isWritable ? TypeFlags.Zero : TypeFlags.Const
+    let place   = body.addStorage(program.types.withFlags(program.types.interfaceOf(type).type, .Maybe | isConst))
+    body.store(place, Operand.constant(place.type, 0))
+    discard viewOf(body, value, program.types.interfaceOf(type).type, isWritable, body.addressOf(place))
+    return body.detach(place)
 }
 
 // Finds where a value of type `type` holds one of type `goal`.
@@ -778,6 +791,51 @@ private func findInside(program: *Program, type, goal: TypeId, offset: *u64)->bo
     completeType(program, type)
     let types = ref program.types
     return types.withoutFlags(type, .Maybe) == types.withoutFlags(goal, .Maybe) or findBase(program, type, goal, offset)
+}
+
+// Tells how a dynamic value gives an interface.
+private struct ViewTarget
+{
+    offset:    u64      // Where the value holds the object, or the pointer to it
+    table:     u64      // Table of the object
+    isPointer: bool     // It holds a pointer
+}
+
+// Finds how a value of type `type` gives the interface `goal`.
+private func findShape(program: *Program, type, goal: TypeId, target: *ViewTarget)->bool
+{
+    completeType(program, type)
+    let found = implementerOf(program, type, goal, AllLevels)
+    var body  = Body.forConstants(program, 0, RootSymbol)
+    let isMet = found.type != Native.Invalid and implementsNow(ref body, found.type, goal, 0)
+    let table = isMet ? tableOf(program, found.type, goal, true) : 0_u64
+    deref target = {offset: found.offset, table: table, isPointer: found.isPointer}
+    return table != 0
+}
+
+// Looks for a type in the object of an interface that a dynamic value holds.
+private func lookInside(program: *Program, body: *Body, index: u32, key: u64, address, kind, view: IrValue)
+{
+    let builder = ref body.builder
+    let found   = builder.addBlock()
+    let present = builder.addBlock()
+    let next    = builder.addBlock()
+    let given   = unwrap program.infos.offsets.tryFind(key)
+    builder.branch(builder.compare(.Eq, .I64, kind, builder.compute(.GlobalAddress, .I64, imm: given.value)), found, next)
+    builder.begin(found)
+    let table = builder.load(.I64, address, 8)
+    builder.branch(builder.compare(.Ne, .I64, table, builder.constant(.I64, 0)), present, next)
+    builder.begin(present)
+    var values: Array!{IrValue}
+    values.add(builder.load(.I64, address))
+    values.add(builder.load(.I64, table))
+    if view != NoValue
+    {
+        values.add(view)
+    }
+
+    builder.leave(builder.call(.Call, .I64, program.function(index).target, values.toSlice()))
+    builder.begin(next)
 }
 
 // Writes the function that finds a value of a type in a dynamic one, once every type is known.
@@ -792,7 +850,9 @@ func lowerView(program: *Program, index: u32)
     builder.start(name.toString(), .I64)
     let address = builder.newValue(.I64)
     let kind    = builder.newValue(.I64)
-    builder.target.paramCount = 2
+    let isShape = types.kindOf(goal) == .Interface
+    let view    = isShape ? builder.newValue(.I64) : NoValue
+    builder.target.paramCount = isShape ? 3 : 2
     for i in program.infos.order.count
     {
         let key        = program.infos.order[i]
@@ -801,13 +861,23 @@ func lowerView(program: *Program, index: u32)
         let isReadOnly = key >= ReadOnlyKey
         var offset     = 0_u64
 
+        if record.kind == .Interface and record.strict == 0
+        {
+            if not info.isWritable or not (record.flags & .Const)
+            {
+                lookInside(program, ref body, index, key, address, kind, view)
+            }
+
+            continue
+        }
+
         // Pointers stand for what they point at.
-        let isDirect = findInside(program, type, goal, ref offset)
-        let isLink   = not isDirect and
-                       record.kind == .Pointer and
-                       record.strict == 0 and
-                       record.element != Native.Invalid and
-                       findInside(program, record.element, goal, ref offset)
+        var made: ViewTarget
+        let isPointer = record.kind == .Pointer and record.strict == 0 and record.element != Native.Invalid
+        let isDirect  = isShape ? findShape(program, type, goal, ref made) : findInside(program, type, goal, ref offset)
+        let isLink    = not isDirect and
+                        isPointer and
+                        (isShape ? findShape(program, record.element, goal, ref made) : findInside(program, record.element, goal, ref offset))
         if not isDirect and not isLink or info.isWritable and (isDirect and isReadOnly or isLink and record.flags & .Const)
         {
             continue
@@ -833,7 +903,18 @@ func lowerView(program: *Program, index: u32)
             result = isLink ? first : address
         }
 
-        builder.leave(builder.addressAt(result, offset))
+        if isShape
+        {
+            let object = made.isPointer ? builder.load(.I64, result, made.offset) : builder.addressAt(result, made.offset)
+            builder.store(.I64, view, 0, object)
+            builder.store(.I64, view, 8, builder.compute(.GlobalAddress, .I64, imm: made.table))
+            builder.leave(builder.constant(.I64, 1))
+        }
+        else
+        {
+            builder.leave(builder.addressAt(result, offset))
+        }
+
         builder.begin(next)
     }
 
@@ -871,7 +952,9 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     {
         var offset = 0_u64
         completeType(program, value.type)
-        return Operand.boolean(value.type == type or findBase(program, value.type, type, ref offset))
+        let isShape = program.types.kindOf(type) == .Interface
+        let isMade  = isShape and implementsNow(body, value.type, program.types.interfaceOf(type).type, node) or isDescribedAs(program, value.type, type)
+        return Operand.boolean(value.type == type or isMade or findBase(program, value.type, type, ref offset))
     }
 
     if not value.isValue()
@@ -885,12 +968,19 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     {
         held = boxWhole(body, value, node)
     }
+    else if body.kindOf(value.type) == .Interface
+    {
+        held = boxObject(body, value)
+    }
     else if body.kindOf(value.type) != .Any
     {
         return body.unsupported(node, "'is' for this value")
     }
 
-    return testDynamic(body, held, type, isBound)
+    // A pointer to a description is looked for as what it points at.
+    let record = deref body.typeOf(type)
+    let isInfo = isDynamicPointer(program, value.type) and isDynamicPointer(program, type) and record.strict == 0
+    return testDynamic(body, held, isInfo ? record.element : type, isBound)
 }
 
 // Finds whether a dynamic value holds a value of type `type`, and returns the address of this value, which
@@ -898,7 +988,12 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
 func testDynamic(body: *Body, value: Operand, type: TypeId, isBound: bool)->Operand
 {
     let isConst = body.typeOf(value.type).flags & .Const
-    let result  = body.program.types.pointerTo(type, .Maybe | isConst)
+    if body.kindOf(type) == .Interface
+    {
+        return viewInterface(body, value, type, isConst == .Zero)
+    }
+
+    let result = body.program.types.pointerTo(type, .Maybe | isConst)
     return Operand.value(result, viewOf(body, value, type, isBound and isConst == .Zero))
 }
 
@@ -913,7 +1008,7 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     }
 
     body.locate(node)
-    if body.kindOf(value.type) != .Any and not (record.kind == .Pointer and isDynamicCast(body.program, value.type, type))
+    if body.kindOf(value.type) != .Any and not isDynamicCast(body.program, value.type, type)
     {
         // Only the presence is not known.
         let held = body.detach(value)
@@ -923,13 +1018,29 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
         return convert(body, present, type, node, {role: .Explicit})
     }
 
-    let held      = body.kindOf(value.type) == .Any ? value : boxWhole(body, value, node)
+    let kind      = body.kindOf(value.type)
+    let held      = kind == .Any ? value : kind == .Interface ? boxObject(body, value) : boxWhole(body, value, node)
     let source    = deref body.typeOf(held.type)
     let isView    = record.kind == .Pointer and record.strict == 0
-    let isWritten = isView and not (record.flags & .Const)
+    let isShape   = record.kind == .Interface
+    let isWritten = (isView or isShape) and not (record.flags & .Const)
     if isWritten and source.flags & .Const
     {
         return body.reject(.SemaErrCannotCastConst, node, {"type", body.program.typeName(value.type)}, {"requested-type", body.program.typeName(type)})
+    }
+
+    if isShape
+    {
+        var found = viewInterface(body, held, type, isWritten)
+        var isMet = builder.compare(.Ne, .I64, found.second, builder.constant(.I64, 0))
+        if record.flags & .Maybe
+        {
+            isMet = builder.compute(.Or, .I8, isMet, builder.compare(.Eq, .I64, body.pair(held).second, builder.constant(.I64, 0)))
+        }
+
+        failCast(body, isMet, node)
+        found.type = type
+        return found
     }
 
     let goal    = isView ? record.element : type
@@ -970,6 +1081,27 @@ func isDynamicCast(program: *Program, source, target: TypeId)->bool
     var offset = 0_u64
     let from   = deref program.types.get(source)
     let result = deref program.types.get(target)
+    if from.kind == .Interface
+    {
+        if result.kind != .Pointer
+        {
+            return result.kind == .Struct or result.kind == .Interface and result.index != from.index
+        }
+
+        // What starts the object is known.
+        let base = interfaceBase(program, source)
+        return result.element != Native.Void and
+               result.element != base and
+               (base == Native.Invalid or not findBase(program, base, result.element, ref offset))
+    }
+
+    if result.kind == .Interface and
+       from.kind == .Pointer and
+       program.types.kindOf(from.element) == .Struct
+    {
+        return implementerOf(program, from.element, program.types.interfaceOf(target).type, DirectLevels).type == Native.Invalid
+    }
+
     if not isDynamicPointer(program, source) or result.kind != .Pointer
     {
         return false

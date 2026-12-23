@@ -483,12 +483,43 @@ impl IrRandomizer
                 second = b.op(.SlotAddress, .I64, .slots[(target + 1) % .slots.count])
             }
 
+            if .dice.chance(35)
+            {
+                .writeVector(first, second)
+            }
+
             let swaps = .dice.chance(50)
             b.emit({op: .MemCopy, dst: NoValue, a: swaps ? second : first, b: swaps ? first : second, imm: .dice.below(9) * 4})
             if .dice.chance(60)
             {
                 .keep(b.op(.MemEqual, .I8, first, second, b.integer(.I64, .dice.below(37))))
             }
+        }
+    }
+
+    // Changes a stack variable with an operation on vectors, whose result has no float that is not a number.
+    mtd writeVector(target, other: u32)
+    {
+        const Ops: [18] IrVector = [
+            .Add, .Sub, .Mul, .MulWideS, .MulAddPairs, .And, .AndNot, .Xor, .Eq, .Gt, .MinU, .MaxS, .Shl, .ShrU, .PackS, .UnpackLow,
+            .Permute, .Select]
+
+        let b     = ref .builder
+        let op    = .dice.pick(Ops)
+        let third = b.op(.SlotAddress, .I64, .dice.pick(.slots.toSlice()))
+        let type  = .dice.pick([IrType.I16, .I32])
+        let first = .dice.chance(50) ? third : target
+        b.emit({
+            op: .Vector,
+            type: type,
+            dst: NoValue,
+            a: target,
+            b: first,
+            imm: other,
+            detail: vectorDetail(op, .dice.chance(50))})
+        if .dice.chance(50)
+        {
+            .keep(b.op(.Load, .I64, target, imm: .dice.below(4) * 8))
         }
     }
 

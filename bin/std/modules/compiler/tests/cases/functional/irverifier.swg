@@ -147,3 +147,17 @@ func messageAfter(change: func(function: *IrFunction))->String
     Swag.require(check(.F32, 0, 99) == "function 0 `fused`, block 0, instruction 0 (MulAddF): operand imm is 99, there are 4 values")
     Swag.require(check(.I32, 2, 2) == "function 0 `fused`, block 0, instruction 0 (MulAddF): works on floats, not on I32")
 }
+
+// A structure of two registers comes back at an address, which is the last parameter.
+#test
+{
+    var module = buildValid()
+    module.hosts[0].words = [.I64, .F64]
+    Swag.require(verifyModule(ref module).message == "host function 0 `host`: the registers of its result are not valid")
+    module.hosts[0].returnType = .Void
+    module.hosts[0].params.add(.I64)
+    module.functions.clear()
+    module.relocations.clear()
+    Swag.require(verifyModule(ref module).isValid())
+    Swag.require(Utf8.startsWith(cast([..] const u8, printModule(ref module).toString()), "host 0 host(F64, I64)->{I64, F64}\n"))
+}

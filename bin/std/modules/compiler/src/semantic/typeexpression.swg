@@ -44,6 +44,11 @@ func resolveType(body: *Body, node: NodeId)->TypeId
             return infoPointer(body.program)
         }
 
+        if word == cast(u32, cast(u8, TokenKind.TypeCString))
+        {
+            return types.byteText()
+        }
+
         for ref known in BuiltinNames
         {
             if cast(u32, cast(u8, known.kind)) == word
@@ -100,11 +105,17 @@ func resolveType(body: *Body, node: NodeId)->TypeId
     case .ArrayType:
         return resolveArray(body, node)
 
+    case .SimdType:
+        return resolveVector(body, node)
+
     case .TupleType:
         return resolveTuple(body, node)
 
     case .AnonymousStructDecl:
         return resolveRecord(body, node)
+
+    case .AnonymousUnionDecl:
+        return resolveUnion(body, node)
 
     case .LambdaType:
         return resolveLambda(body, node)
@@ -134,6 +145,17 @@ func resolveType(body: *Body, node: NodeId)->TypeId
         body.report(.SemaErrNotType, node)
         return Native.Invalid
 
+    case .CodeType:
+        if not body.takesCode
+        {
+            body.report(.SemaErrCodeTypeRestricted, node, {"type", "#code"})
+            return Native.Invalid
+        }
+
+        let given  = tree.child(node, Slot.CodeType.Type)
+        let result = given == 0 ? Native.Void : resolveType(body, given)
+        return result == Native.Invalid ? result : types.codeOf(result)
+
     case .MoveRefType:
         let element = resolveType(body, tree.slot(node, 0))
         if element != Native.Invalid
@@ -161,7 +183,11 @@ private func resolveQualified(body: *Body, node: NodeId)->TypeId
         return inner
     }
 
-    let isView = kind == .Pointer or kind == .BlockPointer or kind == .Slice or kind == .Any
+    let isView = kind == .Pointer or
+                 kind == .BlockPointer or
+                 kind == .CString or
+                 kind == .Slice or
+                 TypeTable.isDynamic(kind)
     if isConst ? isView or kind == .Array : TypeTable.acceptsMaybe(kind)
     {
         return types.withFlags(inner, isConst ? .Const : .Maybe)
@@ -237,7 +263,14 @@ private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u6
         let layout = program.types.enumOf(value.type)
         for i in layout.memberCount
         {
-            if program.types.members[layout.firstMember + i].bits != i
+            // The members can be written in any order.
+            var isFound: bool
+            for j in layout.memberCount
+            {
+                isFound = isFound or program.types.members[layout.firstMember + j].bits == i
+            }
+
+            if not isFound
             {
                 let last = Format.toString("%", layout.memberCount - 1)
                 body.report(.SemaErrArrayDimEnumNotDense, node, {"type", program.typeName(value.type)}, {"value", last})
@@ -308,6 +341,32 @@ private func resolveRecord(body: *Body, node: NodeId)->TypeId
     return body.program.types.recordOf(fields.toSlice())
 }
 
+private func resolveUnion(body: *Body, node: NodeId)->TypeId
+{
+    let tree = body.tree()
+    let list = tree.child(node, Slot.AnonymousUnionDecl.Body)
+    if tree.child(node, Slot.AnonymousUnionDecl.Tag) != 0
+    {
+        discard body.unsupported(node, "a tagged union")
+        return Native.Invalid
+    }
+
+    var fields: Array!{u32}
+    if not collectMembers(body, tree.childList(list, Slot.AggregateBody.Children), ref fields)
+    {
+        return Native.Invalid
+    }
+
+    // Nothing tells which field a union holds, so none can end with it.
+    for i in fields.count / 2 where lifetimeOf(body.program, fields[i * 2 + 1]) != .Zero
+    {
+        discard body.unsupported(node, "a union whose fields have a lifetime")
+        return Native.Invalid
+    }
+
+    return body.program.types.recordOf(fields.toSlice(), .Union)
+}
+
 // Adds the name and the type of each member of an unnamed struct. Returns false after an error.
 private func collectMembers(body: *Body, children: [..] const u32, fields: *Array!{u32})->bool
 {
@@ -355,27 +414,67 @@ private func collectMembers(body: *Body, children: [..] const u32, fields: *Arra
     return true
 }
 
+// Lays out a type that a function type names, unless this is part of its own layout.
+private func completeSignature(program: *Program, type: TypeId)
+{
+    let record = program.types.get(type)
+    if record.kind != .Struct or program.types.structs[record.index].state != .Running
+    {
+        completeType(program, type)
+    }
+}
+
 private func resolveLambda(body: *Body, node: NodeId)->TypeId
 {
     let tree = body.tree()
-    if tree.node(node).flags & (NodeFlag.FuncClosure | NodeFlag.FuncFallible) != 0
+    if tree.node(node).flags & NodeFlag.FuncMethod != 0
     {
         discard body.unsupported(node, "this function type")
         return Native.Invalid
     }
 
-    var params: Array!{TypeId}
+    var params:   Array!{TypeId}
+    var names:    Array!{NameId}
+    var defaults: Array!{u32}
+    var hasNames, hasDefaults: bool
     for child in tree.childList(node, Slot.LambdaType.Params)
     {
-        let isParam = tree.kindOf(child) == .LambdaParam
-        params.add(resolveType(body, isParam ? tree.child(child, Slot.LambdaParam.Type) : child))
-        completeType(body.program, params.back())
+        let isParam  = tree.kindOf(child) == .LambdaParam
+        let typeNode = isParam ? tree.child(child, Slot.LambdaParam.Type) : child
+        let init     = isParam ? tree.child(child, Slot.LambdaParam.Default) : 0_u32
+        let isNamed  = isParam and tree.node(child).flags & NodeFlag.LambdaParamNamed != 0
+        params.add(typeNode != 0 ? resolveType(body, typeNode) : settle(body, valueOfType(body, evaluate(body, init)), init).type)
+        completeSignature(body.program, params.back())
+        names.add(isNamed ? parameterName(body, tree.node(child).token) : 0)
+        defaults.add(init)
+        hasNames    = hasNames or names.back() != 0
+        hasDefaults = hasDefaults or init != 0
+    }
+
+    if hasDefaults
+    {
+        defaults.add(body.unit)
+        defaults.add(body.parent)
     }
 
     let resultNode = tree.child(node, Slot.LambdaType.ReturnType)
     let result     = resultNode == 0 ? Native.Void : resolveType(body, resultNode)
-    completeType(body.program, result)
-    return body.program.types.functionOf(params.toSlice(), result)
+    completeSignature(body.program, result)
+    var flags: TypeFlags = tree.node(node).flags & NodeFlag.FuncFallible ? .Fail : .Zero
+    let isClosure        = tree.node(node).flags & NodeFlag.FuncClosure != 0
+    if body.isNative and not isClosure and flags & .Fail
+    {
+        discard body.unsupported(node, "a C function that can fail")
+        return Native.Invalid
+    }
+
+    flags |= body.isNative and not isClosure ? .Native : .Zero
+    let type = body.program.types.functionOf(params.toSlice(),
+                                             result,
+                                             flags,
+                                             hasNames ? names.toSlice() : [],
+                                             hasDefaults ? defaults.toSlice() : [])
+    return isClosure ? body.program.types.closureOf(type) : type
 }
 
 // Evaluates an initial value for a declared type, or for the type it has when `type` is `Invalid`.

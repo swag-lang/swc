@@ -6,7 +6,8 @@ using Core
 // new index of each function, or [[Compiler.NoValue]] for a removed one.
 //
 // A function is reached by a call, by an instruction that takes its address, or by an address in the
-// data of the module. The functions that stay keep their order.
+// data of the module. The functions that stay keep their order. Those that only direct calls reach get
+// [[Compiler.IrFunction.isLocal]], so nothing else can run them afterwards.
 //
 // Call it before [[Compiler.optimizeModule]], to spare the work, and again after it: a function copied
 // in all its callers is no longer reached.
@@ -45,6 +46,7 @@ func removeUnusedFunctions(module: *IrModule, kept: [..] const u32)->Array!{u32}
         }
     }
 
+    markLocal(module, kept)
     var count = 0_u32
     for i in cast(u32, module.functions.count) where moved[i] != NoValue
     {
@@ -85,6 +87,33 @@ private func reach(moved: *Array!{u32}, pending: *Array!{u32}, function: u32)
     {
         moved[function] = 0
         pending.add(function)
+    }
+}
+
+// Finds the functions whose address is never taken, and that are not in `kept`.
+private func markLocal(module: *IrModule, kept: [..] const u32)
+{
+    for ref function in module.functions
+    {
+        function.isLocal = true
+    }
+
+    for function in kept
+    {
+        module.functions[function].isLocal = false
+    }
+
+    for ref it in module.relocations where it.isFunction
+    {
+        module.functions[cast(u32, it.target)].isLocal = false
+    }
+
+    for ref function in module.functions
+    {
+        for ref inst in function.code where inst.op == .FuncAddress
+        {
+            module.functions[inst.a].isLocal = false
+        }
     }
 }
 

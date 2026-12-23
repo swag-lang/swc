@@ -96,10 +96,17 @@ in the `compiler.*` files.
   module with those behind its imports, from their sources and in one program, under the visibility rules
   of the reference. It reads literal settings from the `#run` of `module.swg` and refuses any other setup
   code. 7 of the 40 modules of `bin/unittests/workspace` pass their tests.
-- Evidence: `linux` stops every module that needs `core`. Its errors are the calling convention `C` (220),
-  functions without a body (152) and `Swag.Foreign` (38).
-- Next: compile the foreign functions of `linux`, which the native writer imports and the JIT looks up.
-  Then compile the sources of `bin/runtime` as part of a program, and take the errors of `core` in order.
+- Evidence: foreign functions with the C convention of Linux run in the interpreter, in the JIT and in an
+  executable, with structures and variable arguments. The sources of `linux` have no error left; its
+  tests lack the synchronization types of the runtime.
+- Evidence: a function of the program that follows the C convention cannot take or return a structure,
+  nor be called by C from the interpreter. The Swag and Windows conventions, the vectors, the foreign
+  functions at compile time and the static libraries (`link` and `#foreignlib` name nothing) are missing.
+- Evidence: only an unnamed union without a tag is laid out, and it can neither be built from a literal nor
+  be compared.
+- Evidence: a read of a `late` value is checked each time a path has not proven it, and ends with the message
+  of any null address instead of one that names the `late` value. A variable declared `tls` is refused.
+- Next: compile the sources of `bin/runtime` as part of a program, and take the errors of `core` in order.
 - Done when: `bin/std/modules/core` compiles from its sources, and `bin/unittests/workspace` passes.
 - Related: std.compiler.008, compiler.build.120, platform.portability.003
 

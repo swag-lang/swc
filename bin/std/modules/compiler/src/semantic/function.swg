@@ -19,12 +19,16 @@ func lowerProgram(program: *Program)
     var i, next = 0_u64
     while i < program.functions.count or completeWaiting(program)
     {
-        if program.functions[i].target != NoValue and program.functions[i].kind != .View
+        if i < program.functions.count
         {
-            lowerFunction(program, cast(u32, i))
+            if program.functions[i].target != NoValue and program.functions[i].kind != .View
+            {
+                lowerFunction(program, cast(u32, i))
+            }
+
+            i += 1
         }
 
-        i += 1
         if i < program.functions.count
         {
             continue
@@ -93,7 +97,10 @@ func lowerFunction(program: *Program, index: u32)
 {
     resolveSignature(program, index)
     let info = deref program.function(index)
-    if info.bodyState != .Waiting or info.kind == .Host
+    if info.bodyState != .Waiting or
+       info.kind == .Host or
+       info.kind == .Foreign or
+       info.kind == .Prototype
     {
         return
     }
@@ -145,8 +152,10 @@ func lowerFunction(program: *Program, index: u32)
     let isWhere = tree.kindOf(info.node) == .ConstraintBlock
     let node    = isWhere
                   ? info.node
-                  : isEntry ? tree.slot(info.node, 0) : tree.child(info.node, Slot.FunctionDecl.Body)
-    let isShort   = not isEntry and tree.node(info.node).flags & NodeFlag.FuncShort != 0
+                  : isEntry ? tree.slot(info.node, 0) : bodyOf(program, info)
+    let isShort = info.isLambda
+                  ? tree.kindOf(node) != .EmbeddedBlock
+                  : not isEntry and tree.node(info.node).flags & NodeFlag.FuncShort != 0
     let hadErrors = program.errors
     var body      = Body{
         program: program,
@@ -156,10 +165,16 @@ func lowerFunction(program: *Program, index: u32)
         receiver: info.receiver,
         returnType: info.returnType,
         checks: info.attributes.checks,
+        isNative: cast(bool, info.attributes.flags & .Native),
         warnings: info.attributes.warnings,
+        isStrictFloat: info.attributes.flags & .StrictFloat != .Zero,
         before: info.before}
 
+    let expansion = program.expansion
+    defer program.expansion = expansion
+    program.expansion = 0
     checkDefaults(program, info)
+    openCapture(ref body, info)
 
     // Without a declared type, a choice between float literals is the widest one.
     body.looseFloat = info.isInferred ? Native.F64 : Native.Invalid
@@ -198,14 +213,15 @@ func lowerFunction(program: *Program, index: u32)
 
         program.function(index).returnType = body.returnType
         checkLifetimeFunction(program, index)
-        body.locals.clear()
+        checkSpecialFunction(program, index)
+        body.locals.resize(body.captured)
         body.defers.clear()
     }
 
     if isNeverCalled(program, info)
     {
         openFunction(ref body, info, node)
-        body.dropLocals(0)
+        body.dropLocals(body.captured)
         body.locals.clear()
         body.builder.trap(.Unreachable)
         body.builder.finish()
@@ -214,6 +230,8 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
+    body.isFunction = true
+    body.hadErrors  = hadErrors
     let start = body
     lowerCode(ref body, info, node, isShort, program.errors != hadErrors)
     if program.errors == hadErrors and (body.lendsLets or not body.boxed.isEmpty())
@@ -223,7 +241,7 @@ func lowerFunction(program: *Program, index: u32)
         let names     = body.boxed
         let lendsLets = body.lendsLets
         body.locals.clear()
-        body           = start
+        body = start
         body.lendsLets = lendsLets
         for name in names
         {
@@ -234,10 +252,11 @@ func lowerFunction(program: *Program, index: u32)
     }
 
     closeFunction(ref body, info)
-    body.dropLocals(0)
+    body.dropLocals(body.captured)
     body.builder.finish()
     let target = targetOf(program, index)
-    body.builder.target.isKept = info.attributes.flags & .NoInline != .Zero
+    body.builder.target.isKept    = info.attributes.flags & .NoInline != .Zero
+    body.builder.target.isInlined = info.attributes.flags & .Inline != .Zero
     if info.attributes.flags & .StrictFloat
     {
         body.builder.target.isStrictFloat = true
@@ -253,7 +272,9 @@ private func lowerCode(body: *Body, info: FunctionInfo, node: NodeId, isShort, i
     openFunction(body, info, node)
     if isWrong and info.isInferred
     {
-        body.locals.clear()
+        body.locals.resize(body.captured)
+        body.builder.trap(.Unreachable)
+        body.builder.isDead = true
     }
     else if isShort
     {
@@ -294,8 +315,7 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
     let builder = ref body.builder
     builder.start(name.toString(), type)
     body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue
-
-    body.errorAddress = info.isFallible ? builder.newValue(.I64) : NoValue
+    builder.target.hasNewResult = inMemory
 
     // Parameters are the first values: all of them are made before any other instruction.
     let first = body.locals.count
@@ -327,6 +347,14 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         local.isUsed  = param.name == 0 or param.isMe or param.type == Native.Invalid
     }
 
+    // It comes last, so that a function that cannot fail can be called as one that can.
+    body.errorAddress = info.isFallible or info.isClosure ? builder.newValue(.I64) : NoValue
+    let captures = info.isClosure ? builder.newValue(.I64) : NoValue
+    if not info.isFallible
+    {
+        body.errorAddress = NoValue
+    }
+
     builder.target.paramCount = cast(u32, builder.target.values.count)
     for i in first until body.locals.count
     {
@@ -356,6 +384,25 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
             local.value = place
         }
     }
+
+    openCaptures(body, info, captures)
+}
+
+// Declares what a closure captured, which is at `address`.
+private func openCaptures(body: *Body, info: FunctionInfo, address: IrValue)
+{
+    for i in info.captureCount
+    {
+        let item  = body.program.closureCaptures[info.firstCapture + i]
+        var value = item.isAddress
+                    ? Operand.place(item.type, body.builder.load(.I64, address, item.offset))
+                    : Operand.place(item.type, address, item.offset)
+        value.flags = item.flags
+        let local = body.declareLocal(item.name, item.token, value)
+        local.isCapture = true
+        local.isFixed   = item.isFixed
+        local.isUsed    = item.name == 0
+    }
 }
 
 private func entryName(program: *Program, info: FunctionInfo)->String
@@ -372,12 +419,20 @@ private func closeFunction(body: *Body, info: FunctionInfo)
         return
     }
 
+    if info.attributes.flags & .NoReturn
+    {
+        let symbol = deref ref body.program.symbols[info.symbol]
+        body.program.reportToken(info.unit, .SemaErrNoreturnReachesEnd, symbol.token, {"sym", body.program.names.get(symbol.name)})
+        body.builder.trap(.Unreachable)
+        return
+    }
+
     if body.returnType != Native.Void and body.returnType != Native.Invalid
     {
         let program = body.program
-        let type    = body.tree().child(info.node, Slot.FunctionDecl.ReturnType)
+        let type    = resultNodeOf(program, info)
         let name    = program.names.get(program.symbols[info.symbol].name)
-        body.report(.SemaErrMissingReturn, type != 0 ? type : info.node, {"sym", name}, {"requested-type", program.typeName(body.returnType)})
+        body.report(.SemaErrMissingReturn, type != 0 ? type : info.isLambda ? bodyOf(program, info) : info.node, {"sym", name}, {"requested-type", program.typeName(body.returnType)})
         body.builder.trap(.Unreachable)
         return
     }
@@ -388,7 +443,7 @@ private func closeFunction(body: *Body, info: FunctionInfo)
 // Finds the names whose address the function takes, so that they are given one.
 //
 // The nodes of a function are all between the one that precedes it and its body.
-private func findAddressed(body: *Body, before, last: NodeId)
+func findAddressed(body: *Body, before, last: NodeId, depth = 0_u32)
 {
     func add(body: *Body, node: NodeId)
     {
@@ -415,6 +470,27 @@ private func findAddressed(body: *Body, before, last: NodeId)
     for i in before + 1 until last
     {
         let node = tree.node(i)
+        var next = depth < 8 ? nextMixin(body, i, 0) : Swag.U64.Max
+        while next != Swag.U64.Max
+        {
+            // A mixin takes the address of the variables of its caller.
+            let unit = body.unit
+            let info = deref body.program.function(body.program.mixins[next].function)
+            if info.attributes.flags & .Mixin
+            {
+                body.unit = info.unit
+                findAddressed(body, info.before, info.node, depth + 1)
+                body.unit = unit
+            }
+
+            next = nextMixin(body, i, next + 1)
+        }
+
+        if node.kind == .ClosureArgument and node.flags & NodeFlag.CaptureAddress != 0
+        {
+            add(body, tree.child(i, Slot.ClosureArgument.Value))
+        }
+
         if node.kind == .UnaryExpr and body.program.tokenKind(body.unit, node.token) == .KwdRef
         {
             add(body, tree.slot(i, 0))

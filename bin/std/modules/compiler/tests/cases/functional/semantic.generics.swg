@@ -638,7 +638,7 @@
 #test
 {
     let source =
-        """func f!{T}(x: T)->s32 => f(ref x)
+        """func f!{T}(x: T)->s32 => f(cast(*const T, ref x))
            #main { let a = 1_s32
             discard f(a) }"""
     let expected =

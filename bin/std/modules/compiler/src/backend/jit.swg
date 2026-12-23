@@ -140,7 +140,7 @@ impl JitProgram
     {
         for host in module.hosts
         {
-            if not host.address
+            if not host.address and not host.isIndirect
             {
                 fail Swag.SystemError{"a host function of the module has no address"}
             }

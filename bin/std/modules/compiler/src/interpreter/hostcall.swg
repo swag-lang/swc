@@ -12,16 +12,19 @@ private const StackWords       = 8
 //
 // `arguments` holds one zero-extended bit pattern for each of `params`. Returns false when the
 // signature needs more stack words than a call can pass.
-func callNative(address: *const void, returnType: IrType, params: [..] const IrType, arguments: [*] const u64, result: *u64)->bool
+//
+// With `words`, which are those of [[Compiler.IrHostFunction]], the last argument is the address where
+// the registers of the result are written.
+func callNative(address: *const void, returnType: IrType, words: [2] const IrType, params: [..] const IrType, arguments: [*] const u64, result: *u64)->bool
 {
     var done = false
     #static if #os == Swag.TargetOs.Windows
     {
-        done = callWindows(address, returnType, params, arguments, result)
+        done = words[0] == .Void and callWindows(address, returnType, params, arguments, result)
     }
     else
     {
-        done = callSystemV(address, returnType, params, arguments, result)
+        done = callSystemV(address, returnType, words, params, arguments, result)
     }
 
     deref result &= maskOf(returnType)
@@ -32,19 +35,10 @@ func callNative(address: *const void, returnType: IrType, params: [..] const IrT
 //
 // That convention assigns integer and float arguments to two independent sequences of registers and
 // lets a caller pass more than the callee reads. One call with every register and some stack words
-// is therefore valid for every signature that fits in them.
-func callSystemV(address: *const void, returnType: IrType, params: [..] const IrType, arguments: [*] const u64, result: *u64)->bool
+// is therefore valid for every signature that fits in them. The variable part of the signature makes
+// the call state how many float registers it uses, for a function that has one too.
+func callSystemV(address: *const void, returnType: IrType, words: [2] const IrType, params: [..] const IrType, arguments: [*] const u64, result: *u64)->bool
 {
-    #[Swag.CallingConvention(.C)]
-    alias IntegerCall = func(u64, u64, u64, u64, u64, u64,
-                             f64, f64, f64, f64, f64, f64, f64, f64,
-                             u64, u64, u64, u64, u64, u64, u64, u64)->u64
-
-    #[Swag.CallingConvention(.C)]
-    alias FloatCall = func(u64, u64, u64, u64, u64, u64,
-                           f64, f64, f64, f64, f64, f64, f64, f64,
-                           u64, u64, u64, u64, u64, u64, u64, u64)->f64
-
     var integers: [IntegerRegisters] u64
     var floats:   [FloatRegisters] f64
     var stack:    [StackWords] u64
@@ -75,24 +69,59 @@ func callSystemV(address: *const void, returnType: IrType, params: [..] const Ir
         }
     }
 
-    if isFloat(returnType)
+    func invoke!{R}(address: *const void, i: [*] const u64, f: [*] const f64, s: [*] const u64)->R
     {
-        let value = cast(FloatCall, address)(integers[0], integers[1], integers[2], integers[3], integers[4], integers[5],
-                                             floats[0], floats[1], floats[2], floats[3],
-                                             floats[4], floats[5], floats[6], floats[7],
-                                             stack[0], stack[1], stack[2], stack[3],
-                                             stack[4], stack[5], stack[6], stack[7])
-        deref result = cast #bit (u64, value)
+        #[Swag.CallingConvention(.C)]
+        alias Call = func(u64, u64, u64, u64, u64, u64, args: ...)->R
+
+        return cast(Call, address)(i[0], i[1], i[2], i[3], i[4], i[5],
+                                   f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7],
+                                   s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7])
+    }
+
+    let i = ref integers[0]
+    let f = ref floats[0]
+    let s = ref stack[0]
+    if words[0] == .Void
+    {
+        deref result = isFloat(returnType) ? cast #bit (u64, invoke!{f64}(address, i, f, s)) : invoke!{u64}(address, i, f, s)
+        return true
+    }
+
+    // The registers of the result depend on what each half of it holds.
+    struct Integers { a, b: u64 }
+    struct Floats { a, b: f64 }
+    struct IntegerFirst { a: u64, b: f64 }
+    struct FloatFirst { a: f64, b: u64 }
+
+    var place: [2] u64
+    if words[0] == .F64
+    {
+        if words[1] == .F64
+        {
+            let value = invoke!{Floats}(address, i, f, s)
+            place = [cast #bit (u64, value.a), cast #bit (u64, value.b)]
+        }
+        else
+        {
+            let value = invoke!{FloatFirst}(address, i, f, s)
+            place = [cast #bit (u64, value.a), value.b]
+        }
+    }
+    else if words[1] == .F64
+    {
+        let value = invoke!{IntegerFirst}(address, i, f, s)
+        place = [value.a, cast #bit (u64, value.b)]
     }
     else
     {
-        deref result = cast(IntegerCall, address)(integers[0], integers[1], integers[2], integers[3], integers[4], integers[5],
-                                                  floats[0], floats[1], floats[2], floats[3],
-                                                  floats[4], floats[5], floats[6], floats[7],
-                                                  stack[0], stack[1], stack[2], stack[3],
-                                                  stack[4], stack[5], stack[6], stack[7])
+        let value = invoke!{Integers}(address, i, f, s)
+        place = [value.a, value.b]
     }
 
+    let target = cast([*] u64, arguments[params.count - 1])
+    target[0] = place[0]
+    target[1] = place[1]
     return true
 }
 

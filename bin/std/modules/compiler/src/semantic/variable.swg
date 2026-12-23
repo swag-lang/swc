@@ -24,7 +24,16 @@ func lowerVariables(body: *Body, node: NodeId)
         return
     }
 
-    if tree.node(node).modifiers != 0
+    let storage = tree.node(node).modifiers
+    if storage & NodeModifier.StoreLate != 0
+    {
+        body.report(.SemaErrLateNotField, tree.slot(node, 1) != 0 ? tree.slot(node, 1) : node)
+        let isOne = kind == .SingleVarDecl
+        let one   = [tree.slot(node, 0)]
+        declareErrors(body, isOne ? cast([..] const u32, one) : tree.listOf(node, 0))
+        return
+    }
+    else if storage != 0
     {
         discard body.unsupported(node, "this storage")
     }
@@ -105,7 +114,7 @@ func lowerVariables(body: *Body, node: NodeId)
     }
 
     // Each variable gets a copy.
-    value = body.detach(settleMove(body, value, init))
+    value       = body.detach(settleMove(body, value, init))
     value.flags &= ~(OperandFlags.Owned | .Temporary)
     for token in tokens
     {
@@ -198,8 +207,10 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
     }
 
     let local = body.declareLocal(name, token, place)
-    local.isUsed  = body.isAggregate(type)
-    local.isUnset = needsValue(body, type)
+    local.isUsed    = body.isAggregate(type)
+    local.isUnset   = needsValue(body, type)
+    local.isFresh   = true
+    local.jumpCount = cast(u32, body.jumps.count)
     if local.isUnset and flags & NodeFlag.VarLet != 0
     {
         discard requireDefault(body, type, token)
@@ -210,13 +221,16 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
 
 // Returns the place of the result for the variable that every `return` names, which nothing then
 // moves.
+//
+// A small value that owns nothing is better in registers, then written once.
 private func resultPlace(body: *Body, name: NameId, type: TypeId)->Operand
 {
+    const MaxRegisterSize = 64
     let isResult = name == body.returnedName and
                    name != 0 and
                    type == body.returnType and
                    body.resultAddress != NoValue and
-                   lifetimeOf(body.program, type) != .Zero
+                   (lifetimeOf(body.program, type) != .Zero or body.sizeOf(type) > MaxRegisterSize)
     return isResult ? Operand.place(type, body.resultAddress, flags: .Temporary) : Operand.nothing()
 }
 
@@ -236,18 +250,21 @@ func variableStorage(body: *Body, name: NameId, type: TypeId)->Operand
 // Declares a name that holds `value`. `place` is where the value was meant to be built.
 func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0)
 {
-    if token == NoToken
+    if token != NoToken
     {
-        return
+        declareNamed(body, body.program.nameOf(body.unit, token), token, value, flags, place, node)
     }
+}
 
+// Declares the variable `name`, whose token can belong to another source.
+func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0)
+{
     let program = body.program
-    let name    = program.nameOf(body.unit, token)
     let type    = value.type
     let isLet   = flags & NodeFlag.VarLet != 0
     if value.isError()
     {
-        declareErrors(body, [token])
+        body.declareLocal(name, token, value).isUsed = true
         return
     }
 
@@ -273,7 +290,7 @@ func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, pla
     var held: Operand
     if body.isAggregate(type)
     {
-        let isOwned = value.flags & .Owned or lifetime == .Zero
+        let isOwned  = value.flags & .Owned or lifetime == .Zero
         let isResult = name == body.returnedName and place.kind != .Place
         let isBuilt  = value.kind == .Place and value.flags & .Temporary and isOwned and not isResult
         held = isBuilt ? value : place.kind == .Place ? place : variableStorage(body, name, type)
@@ -395,7 +412,7 @@ private func unpack(body: *Body, pattern: NodeId, value: Operand, flags: u8)
         if isNamed
         {
             let name = program.nameOf(body.unit, names[i])
-            piece = fieldOf(body, value, name, child)
+            piece = readLate(body, fieldOf(body, value, name, child), child)
             if piece.kind == .Nothing
             {
                 let text = program.names.get(name)
@@ -406,7 +423,7 @@ private func unpack(body: *Body, pattern: NodeId, value: Operand, flags: u8)
         else if i < layout.fieldCount
         {
             let field = deref ref program.types.fields[layout.firstField + i]
-            piece = placeOfField(body, value, ref field)
+            piece = readLate(body, placeOfField(body, value, ref field), child)
         }
 
         if isSplit and lifetimeOf(program, piece.type) != .Zero
@@ -414,8 +431,10 @@ private func unpack(body: *Body, pattern: NodeId, value: Operand, flags: u8)
             piece.flags |= .Owned
         }
 
-        // The fields of a value being replaced are all read first.
-        assignPiece(body, child, flags == 0 ? body.detach(piece) : piece, flags)
+        // The fields of a value being replaced are all read first. One with a lifetime is copied once, straight
+        // to its new place.
+        let isRead = flags == 0 and (isSplit or lifetimeOf(program, piece.type) == .Zero)
+        assignPiece(body, child, isRead ? body.detach(piece) : piece, flags)
     }
 }
 
@@ -454,6 +473,39 @@ private func assignPiece(body: *Body, node: NodeId, piece: Operand, flags: u8)
 // ------------------------------------------------------------------------------------------------
 // Assignments
 
+// Returns whether no target of a pattern is a part of the local variable `local`, whatever they are.
+private func isApart(body: *Body, pattern: NodeId, local: u32)->bool
+{
+    let tree = body.tree()
+    if local == 0 or not body.locals[local - 1].isOwner
+    {
+        return false
+    }
+
+    for child in tree.childList(pattern, Slot.AssignList.Children)
+    {
+        let kind = tree.kindOf(child)
+        if kind == .AssignList and not isApart(body, child, local)
+        {
+            return false
+        }
+
+        if kind == .AssignIgnore or kind == .AssignList
+        {
+            continue
+        }
+
+        let path = pathOf(body, child)
+        let root = path == 0 ? 0_u32 : rootOf(body, path)
+        if root == 0 or root == local or not body.locals[root - 1].isOwner
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 func lowerAssignment(body: *Body, node: NodeId)
 {
     let tree      = body.tree()
@@ -468,9 +520,11 @@ func lowerAssignment(body: *Body, node: NodeId)
     {
         if isPlain and tree.node(left).flags & NodeFlag.PatternDestructuring != 0
         {
-            // A tuple of variables is read before any of them is written.
+            // A tuple of variables is read before any of them is written. One with a lifetime is copied once.
             var value = settle(body, evaluateWith(body, right, Native.Invalid, modifiers), right)
-            if value.kind == .Place and value.flags & .Temporary == .Zero
+            if value.kind == .Place and
+               value.flags & .Temporary == .Zero and
+               (lifetimeOf(body.program, value.type) == .Zero or not isApart(body, left, value.local))
             {
                 value = ownCopy(body, value, right)
             }
@@ -485,7 +539,7 @@ func lowerAssignment(body: *Body, node: NodeId)
         for child in children
         {
             let isIgnored = tree.kindOf(child) == .AssignIgnore
-            targets.add(isIgnored ? Operand.nothing() : targetOf(body, child, isPlain))
+            targets.add(isIgnored ? Operand.nothing() : openSlot(body, targetOf(body, child, isPlain), child))
         }
 
         // A literal takes its type from the first place it is written in.
@@ -511,7 +565,38 @@ func lowerAssignment(body: *Body, node: NodeId)
         return
     }
 
-    let target = targetOf(body, left, isPlain)
+    var target = Operand.nothing()
+    let isPart = tree.kindOf(left) == .IndexListExpr or
+                 tree.kindOf(left) == .IndexExpr and
+                 tree.kindOf(tree.slot(left, 1)) != .RangeExpr
+    if isPart
+    {
+        let value = evaluateIndexed(body, left)
+        if value.isError()
+        {
+            discard evaluateValue(body, right)
+            return
+        }
+
+        if value.flags & .Temporary and body.kindOf(value.type) == .Struct
+        {
+            body.report(.SemaErrAssignToTemporary, left)
+            discard evaluateQuietly(body, right)
+            return
+        }
+
+        if modifiers == 0 and assignSpecial(body, value, node, isPlain ? .Invalid : plainOperator(operator))
+        {
+            return
+        }
+
+        target = checkTarget(body, indexOf(body, value, left, true), left)
+    }
+    else
+    {
+        target = openSlot(body, targetOf(body, left, isPlain), left, tree.kindOf(right) == .NullLiteral)
+    }
+
     if target.isError()
     {
         discard evaluateValue(body, right)
@@ -520,6 +605,12 @@ func lowerAssignment(body: *Body, node: NodeId)
 
     if isPlain
     {
+        let made = isDropped ? setLiteral(body, target, right) : Operand.nothing()
+        if made.kind != .Nothing
+        {
+            return
+        }
+
         let value = evaluateWith(body, right, target.type, modifiers)
         body.locate(node)
         write(body, target, value, left, right, isDropped)
@@ -563,6 +654,17 @@ private func lowerCompound(body: *Body, operator: TokenKind, modifiers: u16, tar
         other = convert(body, value, target.type, right)
     }
 
+    if value.isValue() and modifiers == 0 and setSpecial(body, target, value, operator, node, right)
+    {
+        return
+    }
+
+    if value.isValue() and body.program.types.storageKind(target.type) == .Struct
+    {
+        discard rejectOperands(body, target, value, node, left, right)
+        return
+    }
+
     var current = target
     current.flags &= ~OperandFlags.Variable
     let result = applyBinary(body, operator, modifiers, current, other, node, left, right)
@@ -575,7 +677,7 @@ private func lowerCompound(body: *Body, operator: TokenKind, modifiers: u16, tar
 // Stores a value in the place an expression names.
 private func assign(body: *Body, node: NodeId, value: Operand, valueNode: NodeId)
 {
-    let target = targetOf(body, node)
+    let target = openSlot(body, targetOf(body, node), node)
     if not target.isError()
     {
         write(body, target, value, node, valueNode)
@@ -596,16 +698,25 @@ private func proveTarget(body: *Body, node: NodeId, target, value: Operand)
         markAssigned(body, pathOf(body, node))
     }
 
-    if not value.isError() and isPresent(body, value) and body.program.types.allowsNull(target.type)
+    if not value.isError() and
+       isPresent(body, value) and
+       (target.flags & .Late or body.program.types.allowsNull(target.type))
     {
         addFact(body, node)
     }
 }
 
-private func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropped = true)
+func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropped = true)
 {
+    if isDropped and value.isValue() and setSpecial(body, target, value, .Invalid, node, valueNode)
+    {
+        return
+    }
+
     let result = convert(body, value, target.type, valueNode)
-    if target.kind == .Place and not result.isError() and lifetimeOf(body.program, target.type) != .Zero
+    if target.kind == .Place and
+       not result.isError() and
+       lifetimeOf(body.program, target.type) != .Zero
     {
         assignOwned(body, target, result, node, valueNode, isDropped)
         return
@@ -630,7 +741,7 @@ func evaluateTarget(body: *Body, node: NodeId)->Operand
     let local = tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0_u32
     if local == 0 or not body.locals[local - 1].isUnset
     {
-        return evaluate(body, node)
+        return evaluateSlot(body, node)
     }
 
     let value = useLocal(body, local)
@@ -640,7 +751,16 @@ func evaluateTarget(body: *Body, node: NodeId)->Operand
 // Returns the place an expression names, or reports that nothing can be assigned to it.
 private func targetOf(body: *Body, node: NodeId, isPlain = true)->Operand
 {
-    return checkTarget(body, isPlain ? evaluateTarget(body, node) : evaluate(body, node), node)
+    return checkTarget(body, isPlain ? evaluateTarget(body, node) : evaluatePlace(body, node), node)
+}
+
+private func rejectCapture(body: *Body, index: u32, node: NodeId)->Operand
+{
+    let local = body.locals[index - 1]
+    let name  = body.program.names.get(local.name)
+    body.report(.SemaErrAssignToCapture, node, {"sym", name})
+    body.program.reportToken(body.unit, .SemaNoteCaptureDeclaredHere, local.token, {"sym", name})
+    return Operand.error()
 }
 
 // Checks that a value can be written, and tells why it cannot.
@@ -656,6 +776,12 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     if not target.isValue()
     {
         return rejectNonValue(body, target, node)
+    }
+
+    let fixed = tree.kindOf(node) == .Identifier ? body.findLocal(body.nameOf(node)) : 0_u32
+    if fixed != 0 and body.locals[fixed - 1].isFixed
+    {
+        return rejectCapture(body, fixed, node)
     }
 
     if target.flags & .Mutable
@@ -699,6 +825,11 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
         }
 
         return Operand.error()
+    }
+
+    if local != 0 and body.locals[local - 1].isCapture and not (target.flags & .Let)
+    {
+        return rejectCapture(body, local, node)
     }
 
     if target.flags & .Constant

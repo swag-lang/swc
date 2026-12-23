@@ -6,23 +6,32 @@ using Core
 // Holds one name declared inside a function body.
 struct Local
 {
-    name:    NameId      // Name
-    token:   TokenId     // Name in the source
-    value:   Operand     // Where it is, or its value when it is constant
-    known:   Operand     // Value for the code that the compiler runs, when it is known but also has a place
-    isParam: bool        // Declared by the parameter list
-    isUsed:  bool        // Read somewhere
-    isUnset: bool        // Declared without a value that its type needs
-    isOwner: bool        // Its value ends with its block, and can leave with the function
-    hasEnd:  IrValue = NoValue     // Whether it received a value, when only the execution tells
+    name:       NameId      // Name
+    token:      TokenId     // Name in the source
+    value:      Operand     // Where it is, or its value when it is constant
+    known:      Operand     // Value for the code that the compiler runs, when it is known but also has a place
+    isParam:    bool        // Declared by the parameter list
+    isCapture:  bool        // Captured by the closure
+    isFixed:    bool        // Captured by value: its name cannot be written, although its fields can
+    isUsed:     bool        // Read somewhere
+    isUnset:    bool        // Declared without a value that its type needs
+    isOuter:    bool        // Belongs to the function around, which this one cannot reach
+    isExpanded: bool        // Parameter of a macro or of a mixin
+    isFresh:    bool        // Nothing can have given a value to its `late` fields yet
+    jumpCount:  u32         // Number of statements that can be left around the declaration
+    isOwner:    bool        // Its value ends with its block, and can leave with the function
+    unit:       u32         // Source of the statements of its block
+    siblings:   [..] const u32 = []     // Statements of its block
+    hasEnd:     IrValue = NoValue     // Whether it received a value, when only the execution tells
 }
 
 // Names what `break` and `continue` can leave.
 enum JumpScopeKind: u8
 {
-    Loop       // A loop
-    Switch     // A `switch`
-    Named      // A `scope`
+    Loop         // A loop
+    Switch       // A `switch`
+    Named        // A `scope`
+    Replaced     // Code given to a macro, whose `break` and `continue` mean something else
 }
 
 // Holds a statement that `break` or `continue` can leave.
@@ -32,6 +41,7 @@ struct JumpScope
     name:       NameId            // Name of a `scope`
     onBreak:    u32               // Block after the statement
     onContinue: u32               // Block of the next iteration
+    site:       u32               // Place of what replaces them, whose statements stand for the blocks
     onNext:     u32 = NoValue     // Block of the next section of a `switch`, or `NoValue`
     defers:     u64               // Number of `defer` statements active outside
 }
@@ -49,6 +59,8 @@ struct Deferred
     local:       u32           // Variable that ends plus one, or zero
     localCount:  u64           // Number of names the statement can see
     place:       Operand       // Value that ends
+    expansion:   u32           // Macro that holds the statement, or zero for the function itself
+    view:        u32           // Names the statement can see
 }
 
 // Checks and lowers one function body, or evaluates a constant expression outside of any.
@@ -61,6 +73,8 @@ struct Body
     unit:           u32                     // Source that holds the code
     function:       u32     = NoValue       // Function record, or `NoValue` for a constant expression
     parent:         SymbolId                // Innermost scope of declarations
+    isFunction:     bool                    // It is the code of a function, not an expression
+    hadErrors:      u32                     // Number of errors before the function
     receiver:       TypeId                  // Type whose `impl` holds the code, or `Invalid`
     returnType:     TypeId                  // Type of the result
     isInferring:    bool                    // The first returned value gives the return type
@@ -74,7 +88,9 @@ struct Body
     looseFloat:     TypeId                  // Type of a choice between float literals, or `Invalid` for the usual one
     isDiscardable:  bool                    // The last function called allows its result to be ignored
     checks:         SafetyChecks            // Mistakes the code detects
+    isNative:       bool                    // The function types follow the C convention
     warnings:       WarningLevels           // Levels that the attributes around give to the warnings
+    isStrictFloat:  bool                    // `Swag.StrictFloat` holds around, which the declarations inherit
     resultAddress:  IrValue = NoValue       // Where to write a result that lives in memory
     errorAddress:   IrValue = NoValue       // Where to write the error of a function that can fail
     errors:         Array!{ErrorTarget}     // What handles errors around the current position, the innermost one last
@@ -89,17 +105,29 @@ struct Body
     jumps:          Array!{JumpScope}       // Statements that can be left
     defers:         Array!{Deferred}        // Statements to run when their block is left
     addressed:      Array!{NameId}          // Names whose address is taken
+    asksPlace:      bool                    // The next element is needed where it is rather than as a value
     onAbsent:       u32                     // Block to go to when the value before `?.` is null
     boxed:          Array!{NameId}          // Names in registers that an `any` refers to, which need an address
+    qualified:      Operand                 // Value before the `.Interface` just read, or nothing
     subjects:       Array!{Operand}         // Values that a leading dot refers to, the innermost one last
     paths:          Array!{AccessPath}      // Places about which something was proven
     checked:        Array!{u32}             // Paths that are proven not to be null here
+    slotNode:       NodeId                  // Expression whose place is asked for, whether it has a value or not
     keepsParts:     bool                    // The values built by the next condition live until the end of the statement
     lendsLets:      bool                    // The arrays declared with `let` need a place, since something can write in one
+    statements:     [..] const u32 = []       // Statements of the current block
     returnedName:   NameId                  // Variable that every `return` names, or zero
     destination:    Operand                 // Place the next expression can build its result in
-    hiddenFirst:    u64                     // First name a running `defer` cannot see
-    hiddenLast:     u64                     // Name after the last one it cannot see
+    views:          Array!{NameView}        // Names that the code lowered away from its place cannot see
+    view:           u32                     // View of the current code plus one, or zero when it sees every name
+    expansions:     Array!{Expansion}       // Macros expanded so far, after the function itself
+    expansion:      u32                     // Macro that holds the current code, or zero for the function itself
+    codes:          Array!{CodeValue}       // Code given to them
+    sites:          Array!{CodeSite}        // Places of the statements that replace `break` and `continue`
+    trailing:       NodeId                  // Block given to the next call to `trailingCall`, or zero
+    trailingCall:   NodeId                  // Call that the block follows
+    captured:       u64                     // Number of names that belong to the function around, which come first
+    takesCode:      bool                    // The signature is that of a macro, which can receive code
     scopeStart:     u64                     // First name of the current block
     jumpStart:      u64                     // First statement the current code can leave
     isDeferring:    bool                    // The body of a `defer` is being lowered
@@ -247,17 +275,39 @@ impl Body
     // Returns the index of a name in scope plus one, or zero.
     mtd const findLocal(name: NameId)->u32
     {
-        var i = .locals.count
-        while i != 0
+        var i       = .locals.count
+        var current = .view
+        while true
         {
-            i -= 1
-            if .locals[i].name == name and (i < .hiddenFirst or i >= .hiddenLast)
+            let first = current == 0 ? 0_u64 : .views[current - 1].first
+            while i > first
             {
-                return cast(u32, i + 1)
+                i -= 1
+                if .locals[i].name == name
+                {
+                    return cast(u32, i + 1)
+                }
             }
+
+            if current == 0
+            {
+                return 0
+            }
+
+            i       = .views[current - 1].resume
+            current = .views[current - 1].parent
         }
 
         return 0
+    }
+
+    // Returns the index plus one of the `me` whose members a dot names, or zero.
+    //
+    // A closure only uses the one it captures by its name.
+    mtd const findReceiver()->u32
+    {
+        let index = .findLocal(.program.names.intern("me"))
+        return index != 0 and (.locals[index - 1].isOuter or .locals[index - 1].isCapture) ? 0 : index
     }
 
     // Forgets the names declared since there were `count` of them, and reports the unused ones.
@@ -268,13 +318,15 @@ impl Body
             let local = ref .locals[i]
 
             // What an instance does not use can depend on its arguments.
-            if local.isUsed or local.name == 0 or .program.instance != 0
+            // An error can hide a use.
+            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0
             {
                 continue
             }
 
-            let id = local.isParam ? DiagnosticId.SemaErrUnusedParameter : DiagnosticId.SemaErrUnusedVariable
+            let id = local.isCapture ? DiagnosticId.SemaErrUnusedCapture : local.isParam ? DiagnosticId.SemaErrUnusedParameter : DiagnosticId.SemaErrUnusedVariable
             .program.reportToken(.unit, id, local.token, {"sym", .program.names.get(local.name)})
+            .hadErrors += 1
         }
 
         .locals.resize(count)
@@ -342,7 +394,7 @@ impl Body
 
         case .Data:
             let first     = .builder.compute(.GlobalAddress, .I64, imm: value.bits)
-            let isDynamic = .program.types.storageKind(value.type) == .Any
+            let isDynamic = TypeTable.isDynamic(.program.types.storageKind(value.type))
             return {first: first, second: .builder.compute(isDynamic ? .GlobalAddress : .Const, .I64, imm: value.count)}
 
         case .Value:
@@ -363,7 +415,10 @@ impl Body
     {
         if value.kind != .Data
         {
-            return value
+            // Only null makes a constant out of what is in memory.
+            return value.kind == .Constant and .isAggregate(value.type)
+                   ? Operand.place(value.type, .builder.compute(.GlobalAddress, .I64, imm: nullClosure(.program)))
+                   : value
         }
 
         return Operand.place(value.type, .builder.compute(.GlobalAddress, .I64, imm: value.bits))
@@ -483,6 +538,12 @@ impl Body
 
         if value.kind == .Constant
         {
+            if .isAggregate(value.type)
+            {
+                // The data is still empty.
+                return
+            }
+
             .program.writeData(offset, size, .machineBits(value))
             return
         }
@@ -496,7 +557,7 @@ impl Body
         if .isPair(value.type)
         {
             .program.relocate(offset, value.bits)
-            if .kindOf(value.type) == .Any
+            if TypeTable.isDynamic(.kindOf(value.type))
             {
                 .program.relocate(offset + 8, value.count)
                 return
@@ -514,7 +575,8 @@ impl Body
     {
         if .isAggregate(type)
         {
-            return Operand.data(type, offset)
+            let isNull = .kindOf(type) == .Closure and .program.relocationAt(offset) == null
+            return isNull ? Operand.constant(type, 0) : Operand.data(type, offset)
         }
 
         let relocation = .program.relocationAt(offset)

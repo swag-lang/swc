@@ -187,7 +187,7 @@ private func tailSize(function: *const IrFunction, index: u32, block: IrBlock)->
     return call.op == .Call and call.a == index and (inner.a == call.dst) != (inner.b == call.dst) ? 3 : 0
 }
 
-private func canMerge(op: IrOp)->bool
+func canMerge(op: IrOp)->bool
 {
     switch op
     {
@@ -197,7 +197,7 @@ private func canMerge(op: IrOp)->bool
 }
 
 // Returns the value that `op` leaves the other operand unchanged with.
-private func identityOf(op: IrOp)->u64
+func identityOf(op: IrOp)->u64
 {
     switch op
     {

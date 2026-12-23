@@ -101,7 +101,7 @@ private func lowerAlone(body: *Body, node: NodeId)
     case .CompilerIf:
         lowerStaticIf(body, node)
 
-    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .Impl:
+    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
         lowerDeclaration(body, node)
 
     case .AttributeList:
@@ -130,8 +130,17 @@ private func lowerAlone(body: *Body, node: NodeId)
     case .ErrorManagementStmt:
         lowerGuarded(body, node)
 
-    case .CompilerFunc, .CompilerRunBlock, .UnionDecl, .ParallelForStmt,
-         .CompilerInject, .CompilerSwitch, .CompilerCodeBlock:
+    case .CompilerFunc:
+        if body.operatorOf(node) != .CompilerRun
+        {
+            discard body.unsupported(node, "this statement")
+            return
+        }
+
+        collectRun(body, node)
+
+    case .UnionDecl,
+         .ParallelForStmt, .CompilerSwitch, .CompilerCodeBlock:
         discard body.unsupported(node, "this statement")
 
     default:
@@ -187,18 +196,75 @@ func lowerBlock(body: *Body, children: [..] const u32)
     closeScope(body, mark)
 }
 
-private func lowerList(body: *Body, children: [..] const u32)
+func lowerList(body: *Body, children: [..] const u32)
 {
+    var isTaken = false
+    let outer   = body.statements
+    defer body.statements = outer
+    body.statements = children
     for child, i in children
     {
+        if isTaken
+        {
+            // It was given to the call before it.
+            isTaken = false
+            continue
+        }
+
         let wasDead = body.builder.isDead
+        if i + 1 < children.count and followsCall(body, child, children[i + 1])
+        {
+            isTaken       = true
+            body.trailing = children[i + 1]
+        }
+
         lowerStatement(body, child)
-        body.before = child
+        body.trailing = 0
+        body.before   = child
         if body.builder.isDead and not wasDead and i + 1 < children.count
         {
             warnUnreachable(body, child, children[i + 1])
         }
     }
+}
+
+// Returns whether a node is code given to the call that the statement before it makes.
+private func followsCall(body: *Body, statement, node: NodeId)->bool
+{
+    let tree = body.tree()
+    let kind = tree.kindOf(node)
+    if kind != .CompilerCodeBlock and (kind != .EmbeddedBlock or tree.node(node).flags & NodeFlag.BlockTrailing == 0)
+    {
+        return false
+    }
+
+    var item = statement
+    while true
+    {
+        switch tree.kindOf(item)
+        {
+        case .CallExpr, .IntrinsicCallExpr:
+            body.trailingCall = item
+            return true
+
+        case .ErrorManagementStmt, .ErrorManagementExpr:
+            item = tree.slot(item, 0)
+
+        case .DiscardExpr:
+            let values = tree.listOf(item, 0)
+            if values.count != 1
+            {
+                return false
+            }
+
+            item = values[0]
+
+        default:
+            return false
+        }
+    }
+
+    return false
 }
 
 // Remembers what a block must restore at its end.
@@ -256,7 +322,7 @@ private func lowerAttributed(body: *Body, node: NodeId)
 
     switch tree.kindOf(what)
     {
-    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .Impl:
+    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
         lowerDeclaration(body, node)
         return
 
@@ -266,6 +332,7 @@ private func lowerAttributed(body: *Body, node: NodeId)
 
     let checks   = body.checks
     let warnings = body.warnings
+    let isStrict = body.isStrictFloat
     let isLocal  = tree.kindOf(what) == .SingleVarDecl or tree.kindOf(what) == .MultiVarDecl
     let target   = isLocal ? AttributeTarget.Local : .Block
     let read     = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings})
@@ -275,11 +342,13 @@ private func lowerAttributed(body: *Body, node: NodeId)
     {
         // The machine code follows one rule in a whole function.
         body.builder.target.isStrictFloat = true
+        body.isStrictFloat                = true
     }
 
     lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
-    body.checks   = checks
-    body.warnings = warnings
+    body.checks        = checks
+    body.warnings      = warnings
+    body.isStrictFloat = isStrict
 }
 
 // Declares a function, a type or an alias inside a body.
@@ -306,7 +375,19 @@ private func lowerDeclaration(body: *Body, node: NodeId)
 
     let parent = blockSymbol(body)
     let first  = program.symbols.count
-    collectAll(program, body.unit, parent, [node], body.before, {attributes: {checks: body.checks, warnings: body.warnings}})
+    var inner  = node
+    while tree.kindOf(inner) == .AttributeList
+    {
+        inner = tree.child(inner, Slot.AttributeList.Body)
+    }
+
+    if tree.kindOf(inner) == .FunctionDecl
+    {
+        captureNames(body, inner, parent)
+    }
+
+    let flags  = body.isStrictFloat ? AttributeFlags.StrictFloat : .Zero
+    collectAll(program, body.unit, parent, [node], body.before, {attributes: {flags: flags, checks: body.checks, warnings: body.warnings}})
     flushPostponed(program)
     for i in first until program.symbols.count
     {
@@ -329,6 +410,39 @@ func blockSymbol(body: *Body)->SymbolId
     }
 
     return body.parent
+}
+
+// Declares a `#run` statement, which runs once, before the program and not where it is written.
+private func collectRun(body: *Body, node: NodeId)
+{
+    let program = body.program
+    for ref info in program.functions
+    {
+        if info.kind == .Run and
+           info.node == node and
+           info.unit == body.unit and
+           body.function != NoValue
+        {
+            let owner = program.symbols[info.container]
+            if owner.kind == .Block and owner.value.count == body.function
+            {
+                // The code around is written more than once, such as the body of a `defer`.
+                return
+            }
+        }
+    }
+
+    let parent = blockSymbol(body)
+    captureNames(body, node, parent)
+    discard addFunction(program, {
+        kind: .Run,
+        signatureState: .Done,
+        container: parent,
+        unit: body.unit,
+        node: node,
+        before: node,
+        returnType: Native.Void,
+        attributes: {checks: body.checks, warnings: body.warnings}})
 }
 
 private func lowerStaticIf(body: *Body, node: NodeId)
@@ -433,7 +547,8 @@ private func lowerIfVariable(body: *Body, node: NodeId)
             discard body.unsupported(init, "a binding of this test")
         }
 
-        var held = body.kindOf(found.type) == .Pointer ? body.detach(found) : Operand.error()
+        let isKept = body.kindOf(found.type) == .Pointer or body.kindOf(found.type) == .Interface
+        var held   = isKept ? body.detach(found) : Operand.error()
         held.flags |= .Let
         discard body.declareLocal(body.program.nameOf(body.unit, token), token, held)
     }
@@ -533,7 +648,18 @@ private func lowerJump(body: *Body, node: NodeId)
     while i > body.jumpStart
     {
         i -= 1
-        let target    = body.jumps[i]
+        let target = body.jumps[i]
+        if target.kind == .Replaced and kind != .ScopedBreakStmt
+        {
+            if (kind == .ContinueStmt ? target.onContinue : target.onBreak) != NoValue
+            {
+                lowerReplaced(body, i, kind == .ContinueStmt)
+                return
+            }
+
+            continue
+        }
+
         let isMatched = kind == .ContinueStmt ? target.kind == .Loop : kind == .BreakStmt ? target.kind != .Named : target.kind == .Named and target.name == name
         if not isMatched
         {
@@ -608,6 +734,12 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     let program = body.program
     let type    = body.returnType
     let builder = ref body.builder
+    if body.expansion != 0 and body.expansions[body.expansion].target != 0
+    {
+        leaveExpansion(body, node, valueNode)
+        return
+    }
+
     if body.isDeferring
     {
         body.report(.SemaErrControlFlowLeavesDefer, node, {"tok", "return"})
@@ -624,13 +756,23 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
 
     let info = deref program.function(body.function)
     let name = info.symbol != 0 ? program.names.get(program.symbols[info.symbol].name) : ""
+    if info.attributes.flags & .NoReturn
+    {
+        body.report(.SemaErrNoreturnReturn, node, {"sym", name})
+        builder.trap(.Unreachable)
+        return
+    }
+
     if valueNode == 0
     {
         if type != Native.Void and type != Native.Invalid
         {
             body.report(.SemaErrReturnMissingValue, node, {"requested-type", program.typeName(type)})
-            let declared = body.tree().child(info.node, Slot.FunctionDecl.ReturnType)
-            body.report(.SemaNoteFunctionReturnTypeDeclaredHere, declared, {"requested-type", program.typeName(type)})
+            let declared = resultNodeOf(program, info)
+            if declared != 0
+            {
+                body.report(.SemaNoteFunctionReturnTypeDeclaredHere, declared, {"requested-type", program.typeName(type)})
+            }
         }
 
         runDefers(body, 0, false)
@@ -748,7 +890,9 @@ private func lowerDefer(body: *Body, node: NodeId)
         before: body.before,
         localCount: body.locals.count,
         parent: body.parent,
-        modifiers: modifiers})
+        modifiers: modifiers,
+        expansion: body.expansion,
+        view: body.view})
 }
 
 // Runs the `defer` statements met since there were `count` of them, the last one first.
@@ -767,11 +911,9 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
     var kept: Array!{Deferred}
     kept.add(body.defers.toSlice()[count until i])
     let locals       = body.locals.count
-    let first        = body.hiddenFirst
-    let last         = body.hiddenLast
-    let scopeStart   = body.scopeStart
+    let views        = body.views.count
+    let site         = siteOf(body)
     let jumpStart    = body.jumpStart
-    let parent       = body.parent
     let wasDeferring = body.isDeferring
     let errorStart   = body.errorStart
     let facts        = saveFacts(body)
@@ -805,10 +947,15 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
 
         // What was proven around the statement is not known in it.
         forgetProofs(body)
-        body.hiddenFirst = item.localCount
-        body.hiddenLast  = locals
-        body.scopeStart  = locals
-        body.parent      = item.parent
+        if item.expansion != body.expansion
+        {
+            enterExpansion(body, item.expansion)
+            body.subjects.clear()
+        }
+
+        openView(body, item.localCount, item.view)
+        body.scopeStart = locals
+        body.parent     = item.parent
         body.defers.resize(i)
 
         // One that does not run is only checked.
@@ -827,11 +974,9 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
 
     body.defers.resize(count)
     body.defers.add(kept.toSlice())
-    body.hiddenFirst      = first
-    body.hiddenLast       = last
-    body.scopeStart       = scopeStart
+    enterSite(body, ref site)
+    body.views.resize(views)
     body.jumpStart        = jumpStart
-    body.parent           = parent
     body.isDeferring      = wasDeferring
     body.errorStart       = errorStart
     body.builder.position = position

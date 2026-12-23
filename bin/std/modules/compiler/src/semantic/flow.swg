@@ -36,6 +36,12 @@ func changesName(body: *Body, node: NodeId, name: NameId, isWhole = false, depth
     }
 
     let kind = tree.kindOf(node)
+    if kind == .CompilerInject or namesCode(body, node) or nextMixin(body, node, 0) != Swag.U64.Max
+    {
+        // What it writes is somewhere else.
+        return true
+    }
+
     if kind == .AssignStmt and namesTarget(body, tree.child(node, Slot.AssignStmt.Left), name, isWhole)
     {
         return true
@@ -169,8 +175,16 @@ func pathOf(body: *Body, node: NodeId)->u32
         return pathOf(body, tree.slot(node, 0))
 
     case .Identifier:
-        let local = body.findLocal(body.nameOf(node))
-        return local == 0 ? 0 : addPath(body, 0, local)
+        let name  = body.nameOf(node)
+        let local = body.findLocal(name)
+        if local != 0
+        {
+            return addPath(body, 0, local)
+        }
+
+        let self    = body.receiver != Native.Invalid ? body.findReceiver() : 0_u32
+        let isField = self != 0 and hasField(body, body.receiver, name)
+        return isField ? addPath(body, addPath(body, 0, self), name) : 0
 
     case .MemberAccessExpr:
         let name   = tree.child(node, Slot.MemberAccessExpr.Name)
@@ -190,7 +204,7 @@ func pathOf(body: *Body, node: NodeId)->u32
             }
         }
 
-        let self = body.findLocal(body.program.names.intern("me"))
+        let self = body.findReceiver()
         return self == 0 ? 0 : addPath(body, addPath(body, 0, self), name)
 
     default:
@@ -370,7 +384,7 @@ func hasValueAt(body: *Body, index: u32)->bool
                     ? body.program.names.intern(Format.toString("item%", i))
                     : body.program.types.fields[layout.firstField + i].name
         let known = findPath(body, path, field)
-        if known == 0 or not isAssigned(body, known)
+        if not body.program.types.fields[layout.firstField + i].isLate and (known == 0 or not isAssigned(body, known))
         {
             return false
         }

@@ -317,3 +317,9 @@
             Swag.print(V, f(null)) }"""
     expectOutput(source, "truetrue")
 }
+
+// `is` asks for the type the value was stored with, which is that of `null`.
+#test
+{
+    expectOutput("func f(values: ...)->bool => values[0] is maybe *s32\n#main { Swag.print(f(null)) }", "false")
+}

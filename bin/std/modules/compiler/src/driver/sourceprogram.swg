@@ -501,7 +501,7 @@ impl SourceProgram
             exports = .collectExports()
         }
 
-        var native: NativeOptions
+        var native = NativeOptions{contractFloats: contractsFloats(.options.configuration)}
         switch artifact
         {
         case .Executable, .Test, .Default: native.output = .Executable
@@ -705,3 +705,8 @@ func safetyOf(configuration: BuildConfiguration, isTest: bool)->SafetyOptions
 
 // Returns the optimizations of a configuration.
 func levelOf(configuration: BuildConfiguration)->OptimizationLevel => configuration == .DevMode ? .Fast : .Full
+
+// Tells whether the executables and libraries of a configuration can round a product and a sum once.
+//
+// The programs that the driver runs itself never do: they give the results of the interpreter.
+func contractsFloats(configuration: BuildConfiguration)->bool => configuration == .Release

@@ -37,6 +37,7 @@ private func traitsOf(op: IrOp)->OpTrait
     case .AtomicStore, .AtomicAdd, .AtomicAnd: return .Writes | .TwoOperands
     case .AtomicOr, .AtomicXor:                return .Writes | .TwoOperands
     case .AtomicExchange, .AtomicCompare:      return .Writes | .TwoOperands
+    case .Vector:                              return .Writes | .TwoOperands
     case .MemEqual:                            return .Zero
     case .Nop, .Jump, .Branch, .Return, .Trap: return .Zero
     default:                                   return .Pure
@@ -106,6 +107,7 @@ enum InstForm: u8
     Step          // Part of a vector loop: runs the operations once
     Total         // Part of a vector loop: reduces accumulator `position` to a scalar
     Leave         // Part of a vector loop: forgets the high half of the vector registers
+    Pack          // Does the work of several stores on vectors, with the operations of [[PackOp]]
     MulAdd        // `a * c + b`, rounded once; with flag `MemB`, `c` is an address
     MulSub        // `a * c - b`
     NegMulAdd     // `b - a * c`
@@ -122,6 +124,7 @@ enum InstForm: u8
 //   address `a`. `Store` keeps `imm` for its value.
 // - `MemEqual` compares `c` bytes, or `imm` of them with `ImmB`.
 // - `AtomicCompare` expects `c`. The other ones that change memory have no `dst` when nothing reads it.
+// - `Vector` reads address `c` too, and `imm` tells what it does.
 // - `Branch` and `Select` test `c`, a value or a fused comparison.
 // - A part of a vector loop reads `imm` values from argument `b`, like a call.
 struct Inst
@@ -215,7 +218,8 @@ struct Body
     values:    Array!{ValueInfo}
 
     vectorOps:   Array!{VectorOp}
-    vectorLoops: Array!{VectorLoop}
+    vectorLoops: Array!{VectorLoop}     // The packs too, whose operations are in `packOps`
+    packOps:     Array!{PackOp}
 
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
 
@@ -223,6 +227,7 @@ struct Body
     {
         vectorizer: Vectorizer
         unroller:   Unroller
+        packer:     Packer
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
@@ -251,6 +256,7 @@ impl Body
         .values.clear()
         .vectorOps.clear()
         .vectorLoops.clear()
+        .packOps.clear()
         .lastWrite = 0
 
         .arguments.add(function.arguments.toSlice())
@@ -279,6 +285,7 @@ impl Body
         }
 
         .vectorizer.run(me)
+        .packer.run(me, function.hasNewResult)
         .unroller.run(me)
         .findInnerLoops()
         .markRecomputed()
@@ -315,7 +322,7 @@ impl Body
                 uses.add(inst.c)
             }
 
-        case .AtomicCompare:
+        case .AtomicCompare, .Vector:
             uses.add(inst.a)
             uses.add(inst.b)
             uses.add(inst.c)
@@ -679,8 +686,9 @@ private impl Body
             .values[copy.b].uses += 1
             .values[copy.c].uses += 1
 
-        case .Select, .MemEqual, .AtomicCompare:
-            copy.c = cast(u32, inst.imm)
+        case .Select, .MemEqual, .AtomicCompare, .Vector:
+            copy.c               = cast(u32, inst.imm)
+            copy.imm             = inst.op == .Vector ? inst.detail : inst.imm
             .values[copy.a].uses += 1
             .values[copy.b].uses += 1
             .values[copy.c].uses += 1
@@ -961,7 +969,7 @@ private impl Body
     }
 
     // Drops `inst`, whose result is unused.
-    mtd remove(inst: *Inst)
+    internal mtd remove(inst: *Inst)
     {
         var uses: UseList
         .collectUses(inst, ref uses)
@@ -1011,7 +1019,7 @@ private impl Body
             .forward(ref inst.a)
             .forward(ref inst.b)
 
-        case .Select, .MemEqual, .AtomicCompare:
+        case .Select, .MemEqual, .AtomicCompare, .Vector:
             .forward(ref inst.a)
             .forward(ref inst.b)
             .forward(ref inst.c)
@@ -2257,9 +2265,13 @@ private impl Body
             return
         }
 
-        let at   = .values[compare.a].lastDef - 1
-        if not mask or
-           mask.op != .And or
+        if not mask
+        {
+            return
+        }
+
+        let at = .values[compare.a].lastDef - 1
+        if mask.op != .And or
            mask.type != compare.type or
            mask.flags & .MemB or
            at < first or
@@ -2342,9 +2354,13 @@ private impl Body
         }
 
         let load = .onlyDef(compare.a)
-        let at   = .values[compare.a].lastDef - 1
-        if not load or
-           load.op != .Load or
+        if not load
+        {
+            return
+        }
+
+        let at = .values[compare.a].lastDef - 1
+        if load.op != .Load or
            load.type != compare.type or
            at < first or
            at > user or

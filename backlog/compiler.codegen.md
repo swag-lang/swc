@@ -724,3 +724,22 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: take the width of the memory access from the pointed type, not from the type that the result is
   converted to. Check the other atomic intrinsics and the widths 16 and 32.
 - Done when: a native case checks the bytes around the target for every atomic intrinsic and width.
+
+### compiler.codegen.050 — Keep the length of a string that a closure captures by value
+
+- Evidence: this program prints `[] 0 [0]` in place of `[abc] 3 [4]`, in devmode and in release.
+
+  ```swag
+  #main
+  {
+      let q = "abc"
+      let f = func|q|()->string => q
+      let g = func|y = "abcd"|()->string => y
+      Swag.print("[", f(), "] ", f().count, " [", g().count, "]\n")
+  }
+  ```
+
+- Next: check the size that the capture copies for a value of two words that is a constant, then the other
+  types of two words: slice, `any` and interface.
+- Done when: a native case captures a value of each of these types, constant and not constant, by value and
+  by `name = expression`.

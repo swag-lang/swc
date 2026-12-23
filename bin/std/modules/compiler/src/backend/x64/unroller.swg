@@ -155,9 +155,9 @@ private impl Unroller
         for i in body.blocks[.head].first until body.blocks[.latch].end
         {
             let inst = ref body.insts[i]
-            if inst.op == .Nop
+            if inst.op == .Nop or inst.op == .Vector
             {
-                if inst.flags & .Vector
+                if inst.op == .Vector or (inst.flags & .Vector)
                 {
                     return false
                 }

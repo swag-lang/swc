@@ -69,8 +69,10 @@ func expectMessages(source, expected: string, caller = #callerlocation)
         found.appendFormat("%:% %: %\n", location.line, location.column, item.id.name(), item.message)
     }
 
+    var wanted = String.from(expected)
+    wanted.trim()
     found.trim()
-    if found != expected or errors == 0 or program.errorCount != errors
+    if found != wanted or errors == 0 or program.errorCount != errors
     {
         Swag.panic(Format.toString("reported\n%\ninstead of\n%", found, expected), caller)
     }
@@ -92,9 +94,11 @@ private func runProgram(source: string, mode: RunMode, options: LoweringOptions,
         Swag.panic(unit.diagnostics.items[0].message.toString(), caller)
     }
 
-    for ref host in program.module.hosts
+    for ref host in program.module.hosts where not host.isIndirect
     {
-        host.address = hostFunction(host.name.toString())
+        host.address = host.library.isEmpty()
+                       ? hostFunction(host.name.toString())
+                       : foreignFunction(host.library.toString(), host.name.toString())
     }
 
     requireValid(ref program.module, caller)
@@ -128,7 +132,13 @@ private func runFunction(module: *const IrModule, function: u32, mode: RunMode, 
     if mode == .Interpreted or mode == .InterpretedOptimized
     {
         var interpreter: Interpreter
-        Swag.require(interpreter.load(module).isValid(), "the interpreter refuses the module", caller)
+        var isForeign:   bool
+        for ref host in module.hosts
+        {
+            isForeign = isForeign or not host.library.isEmpty()
+        }
+
+        Swag.require(interpreter.load(module, {trustsAddresses: isForeign}).isValid(), "the interpreter refuses the module", caller)
         interpreter.budget = 50_000_000
         let result = interpreter.call(function, [])
         if result.status != .Finished
@@ -153,6 +163,22 @@ private func runFunction(module: *const IrModule, function: u32, mode: RunMode, 
         report.trap     = trap.code
         report.location = file.locationOf(trap.position)
     }
+}
+
+// Finds a function of a shared library, or of `CFunctions` when it is named `test`.
+private func foreignFunction(library, name: string)->*const void
+{
+    #static if #os == Swag.TargetOs.Linux
+    {
+        if library == "test"
+        {
+            return unwrap CFunctions.find(name)
+        }
+    }
+
+    // The process holds the library for as long as it runs.
+    let loaded = expect NativeLibrary.load(library)
+    return unwrap loaded.symbol(name)
 }
 
 private func hostFunction(name: string)->*const void

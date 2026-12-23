@@ -459,8 +459,8 @@ private impl ValueNumbering
         case .Call, .CallHost:
             .visitCall(inst)
 
-        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
-             .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr,
+             .AtomicXor, .AtomicExchange, .AtomicCompare, .Vector:
 
             // Another thread can change the memory: what follows reads it again.
             .visitCall(inst)
@@ -526,11 +526,15 @@ private impl ValueNumbering
         let arguments = rangeOf(ref .function!.arguments, inst.b, inst.imm)
         if address.op == .FuncAddress
         {
+            // It can be called with more than it takes, whether it needs an error or not.
             let callee = ref module.functions[address.a]
-            if .matches(inst, arguments, callee.returnType, rangeOf(ref callee.values, 0, callee.paramCount))
+            let params = rangeOf(ref callee.values, 0, callee.paramCount)
+            let extra  = arguments.count > params.count ? arguments.count - params.count : 0
+            if .matches(inst, arguments[0 until arguments.count - extra], callee.returnType, params)
             {
-                inst.op = .Call
-                inst.a  = address.a
+                inst.op  = .Call
+                inst.a   = address.a
+                inst.imm = params.count
             }
         }
         else if address.op == .HostAddress

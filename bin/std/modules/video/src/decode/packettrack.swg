@@ -104,6 +104,7 @@ struct PacketTrack
     next:           u64
     decodedThrough: u64 = Swag.U64.Max
     isIntraOnly:    bool     // Every picture decodes alone, whatever the container marked.
+    triesFirst:     bool     // The first packet can start a decode without being a key.
 }
 
 impl PacketTrack
@@ -205,7 +206,7 @@ impl PacketTrack
             first -= 1
         }
 
-        if not .samples[first].isSync
+        if not .samples[first].isSync and not .triesFirst
         {
             fail InvalidFormatError{"picture seek has no preceding key picture"}
         }

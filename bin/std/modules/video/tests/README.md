@@ -3879,3 +3879,22 @@ ffmpeg -f lavfi -i testsrc2=s=32x32:r=25:d=40 -pix_fmt yuv420p -c:v libx264 -crf
 
 License: same as this repository. FFmpeg decodes the same pictures from the whole streams and from the streams the
 test cuts out of them.
+
+## Streams that change size or start without a key picture
+
+Generated for this repository. FFmpeg 6.1.1 codes the pictures, and a script joins their packets:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=<size>:r=10 -frames:v 3 -pix_fmt yuv420p -c:v libvpx -g 9 -b:v 100k <file>
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -frames:v 5 -pix_fmt yuv420p -c:v libvpx-vp9 -g 9 -b:v 100k \
+  -error-resilient 1 -frame-parallel 1 -auto-alt-ref 0 -lag-in-frames 0 v9.ivf
+```
+
+- `ffmpeg-vp8-resized.ivf`: three VP8 pictures of 64x48, three of 98x82, and the first one again.
+  9,080 bytes, SHA-256: `1a97b902ccfec600abb593fdeafe848f160a93d40f7621cadac9a56f02415db5`.
+- `ffmpeg-vp9-intra-only-start.ivf`: the header of the VP9 key picture is rewritten as a hidden intra-only picture
+  that refreshes the eight references, in one packet with the next picture. 1,507 bytes, SHA-256:
+  `b9283794aae680b0e87d163b46e26a0e9c9b13523b0b702caca2cdaf34627777`.
+- License: same as this repository.
+
+The digests in the test come from FFmpeg, with `-autoscale 0` for the first file.

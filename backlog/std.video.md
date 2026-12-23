@@ -466,18 +466,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   ranges, and the caller can tell a damaged picture from a correct one.
 - Related: std.video.048
 
-### std.video.063 — Play VP8, VP9, AV1 and HEVC streams that change size
+### std.video.063 — Define the picture size of streams that change size
 
-- Evidence: `frame_size_change.webm` (VP8) is refused at its first picture, because its dimensions differ
-  from those of the track. `vp90-2-05-resize.ivf`, `av1-1-b8-03-sizeup.ivf`, `av1-1-b8-03-sizedown.ivf` and
-  `paramchange_yuv420p_yuv420p10.hevc` decode, with pictures of another size than the track declares.
-  They were not compared with a reference, because the comparison needs one size. Video calls
-  recorded from a browser change size this way. `vp90-2-16-intra-only.webm` fails because it
-  starts with an intra-only picture ("picture seek has no preceding key picture").
-- Next: state in `Reader` whether a consumer receives the size of each picture or pictures scaled to the
-  track, and compare the four decoded streams with FFmpeg at the coded size of each picture.
-- Done when: the six streams play and seek with reference pictures, and Swag Scope draws a size change
-  without distortion.
+- Evidence: `frame_size_change.webm` (VP8), `vp90-2-05-resize.ivf`, `av1-1-b8-03-sizeup.ivf`,
+  `av1-1-b8-03-sizedown.ivf` and `paramchange_yuv420p_yuv420p10.hevc` decode and seek with the same
+  pictures as FFmpeg at the coded size of each picture. `Reader` returns pictures of another size than
+  `width` and `height` declare, and its documentation does not say so. Video calls recorded from a
+  browser change size this way.
+- Decision: whether a consumer receives the size of each picture, as today, or pictures scaled to the
+  size of the track.
+- Next: state the choice in `Reader`, then check how Swag Scope draws a size change.
+- Done when: `Reader` documents the size of its pictures, and Swag Scope draws a size change without
+  distortion.
 - Related: std.video.038, std.video.048, std.video.049
 
 ### std.video.064 — Choose which remaining video containers to read

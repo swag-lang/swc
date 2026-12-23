@@ -6,6 +6,9 @@ using Core
 // Number of values and of instructions that a function has room for at first.
 private const FirstCapacity = 16_u64
 
+// Number of blocks that a function has room for at first.
+private const FirstBlocks = 8_u64
+
 // Remembers how far a function was built, to forget what a probe added.
 struct BuilderMark
 {
@@ -73,10 +76,27 @@ impl FunctionBuilder
     // Starts a function, forgetting the previous one.
     mtd start(name: string, returnType: IrType)
     {
-        .target            = {}
-        .target.name       = name
+        // The function of a constant that needed no code keeps its storage.
+        if .target.name.isEmpty() and
+           name.count == 0 and
+           .target.blocks.count == 1 and
+           .target.code.isEmpty()
+        {
+            .target.values.clear()
+            .target.slots.clear()
+            .target.blocks.clear()
+            .target.arguments.clear()
+        }
+        else
+        {
+            .target      = {}
+            .target.name = name
+        }
+
         .target.returnType = returnType
         .reached.clear()
+        .reached.reserve(FirstBlocks)
+        .target.blocks.reserve(FirstBlocks)
         .traps.clear()
         .origins.clear()
         .wide.clear()
@@ -312,9 +332,10 @@ impl FunctionBuilder
             .target.code.reserve(FirstCapacity)
         }
 
-        var located = inst
-        located.position = .position
-        .target.emit(.block, located)
+        let added = ref .target.code.emplaceAddress()[0]
+        deref added    = inst
+        added.position = .position
+        .target.blocks[.block].count += 1
     }
 
     // Adds an operation that writes a new value of type `type`.
@@ -360,6 +381,11 @@ impl FunctionBuilder
     // Reserves a stack variable and returns its address.
     mtd addSlot(size: u64, align: u32)->IrValue
     {
+        if .target.slots.count == 0
+        {
+            .target.slots.reserve(FirstBlocks)
+        }
+
         if align <= StackAlignment
         {
             let slot = .target.addSlot(cast(u32, Math.max(size, 1)), align)
@@ -443,6 +469,11 @@ impl FunctionBuilder
     mtd call(op: IrOp, returnType: IrType, callee: u32, arguments: [..] const IrValue)->IrValue
     {
         let first = cast(u32, .target.arguments.count)
+        if first == 0
+        {
+            .target.arguments.reserve(FirstCapacity)
+        }
+
         .target.arguments.add(arguments)
         let result = returnType == .Void ? NoValue : .newValue(returnType)
         .emit({op: op, type: returnType, dst: result, a: callee, b: first, imm: arguments.count})

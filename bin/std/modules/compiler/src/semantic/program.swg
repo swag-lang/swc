@@ -63,6 +63,14 @@ struct Traits
     isLazy:     bool           // The functions are only written when something calls them
 }
 
+// Tells whether the compiler provides what a name of the runtime tells, once it was asked.
+enum Provision: u8
+{
+    Unknown
+    No
+    Yes
+}
+
 // Holds what is known about the whole program while it is analyzed and lowered.
 struct Program
 {
@@ -139,16 +147,26 @@ struct Program
     isApplying:      bool                               // The `using` declarations that wait are being applied
     expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
     lastExpansion:   u32                                // Number of the last one
+    acts:            Array!{NodeId}                     // Nodes of functions that can change what a parameter points to, each list ending with zero
+    provided:        Array!{Provision}                  // Whether the compiler provides what each name of the runtime tells
+    firstActs:       Array!{u32}                        // Place in `acts` of the first one of each function plus one, or zero
+    compared:        WrittenPlace                       // Storage of the last place compared with another one
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
 
     private
     {
-        tokenNames:  Array!{Array!{NameId}}        // For each source, the name that each token spells once it was asked for, or zero
-        nameScopes:  Array!{u64}                   // For each name, one bit for the scopes that declare it, by the end of their number
-        lookup:      HashTable!{u64, SymbolId}     // First declaration of a scope and a name
-        relocated:   HashTable!{u64, u32}          // Relocation of each patched data offset, plus one
-        literals:    NameTable                     // Texts of the string constants
-        literalData: Array!{u64}                   // Data offset of each text, plus one
+        tokenNames:  Array!{Array!{NameId}}           // For each source, the name that each token spells once it was asked for, or zero
+        nameScopes:  Array!{u64}                      // For each name, one bit for the scopes that declare it, by the end of their number
+        firstNamed:  Array!{u32}                      // For each name, its first function plus one, or zero
+        lastNamed:   Array!{u32}                      // For each name, its last function
+        nextNamed:   Array!{u32}                      // For each function, the next one of the same name plus one, or zero
+        lookup:      HashTable!{u64, SymbolId}        // First declaration of a scope and a name
+        relocated:   HashTable!{u64, u32}             // Relocation of each patched data offset, plus one
+        literals:    NameTable                        // Texts of the string constants
+        literalData: Array!{u64}                      // Data offset of each text, plus one
+        lists:       Array!{Array!{u32}}              // Empty lists that nothing uses, which keep their storage for the next ones
+        operands:    Array!{Array!{Operand}}          // The same for operands
+        arguments:   Array!{Array!{CallArgument}}     // The same for the arguments of a call
     }
 }
 
@@ -187,6 +205,12 @@ impl Program
         .waitingUsings.clear()
         .tokenNames.clear()
         .nameScopes.clear()
+        .firstNamed.clear()
+        .acts.clear()
+        .firstActs.clear()
+        .provided.clear()
+        .lastNamed.clear()
+        .nextNamed.clear()
         .lookup.clear()
         .relocated.clear()
         .equalities.clear()
@@ -225,6 +249,7 @@ impl Program
         .quiet               = 0
         .hushed              = 0
         .texts               = 0
+        .library.spaceName   = 0
         .library.mathScope   = 0
         .library.memoryScope = 0
         .library.vectorScope = 0
@@ -264,6 +289,63 @@ impl Program
     }
 
     // --------------------------------------------------------------------------------------------
+    // Storage
+
+    // Returns an empty list, with the storage of one that was given back.
+    mtd takeList()->Array!{u32}
+    {
+        if .lists.isEmpty()
+        {
+            return {}
+        }
+
+        return .lists.popBack()
+    }
+
+    // Gives back a list from [[takeList]].
+    mtd giveList(list: #move Array!{u32})
+    {
+        list.clear()
+        .lists.add(#move list)
+    }
+
+    // Returns an empty list of operands, with the storage of one that was given back.
+    mtd takeOperands()->Array!{Operand}
+    {
+        if .operands.isEmpty()
+        {
+            return {}
+        }
+
+        return .operands.popBack()
+    }
+
+    // Gives back a list from [[takeOperands]].
+    mtd giveOperands(list: #move Array!{Operand})
+    {
+        list.clear()
+        .operands.add(#move list)
+    }
+
+    // Returns an empty list of arguments, with the storage of one that was given back.
+    mtd takeArguments()->Array!{CallArgument}
+    {
+        if .arguments.isEmpty()
+        {
+            return {}
+        }
+
+        return .arguments.popBack()
+    }
+
+    // Gives back a list from [[takeArguments]].
+    mtd giveArguments(list: #move Array!{CallArgument})
+    {
+        list.clear()
+        .arguments.add(#move list)
+    }
+
+    // --------------------------------------------------------------------------------------------
     // Sources and messages
 
     // Returns the syntax tree of a source.
@@ -291,23 +373,29 @@ impl Program
     // Returns the name a token spells.
     mtd nameOf(unit: u32, token: TokenId)->NameId
     {
-        if token == NoToken
+        if unit < .tokenNames.count
         {
-            return 0
+            let known = ref .tokenNames[unit]
+            if token < known.count and known[token] != 0
+            {
+                return known[token]
+            }
         }
 
+        return token == NoToken ? 0 : .readName(unit, token)
+    }
+
+    // Finds the name of a token that was not asked for yet, or that changes.
+    #[Swag.NoInline]
+    private mtd readName(unit: u32, token: TokenId)->NameId
+    {
         if .tokenNames.count <= unit
         {
             .tokenNames.resize(.units.count)
         }
 
         let known = ref .tokenNames[unit]
-        if token < known.count and known[token] != 0
-        {
-            return known[token]
-        }
-
-        let text = .tokenText(unit, token)
+        let text  = .tokenText(unit, token)
         if text.count != 0 and text[0] == '#' and .tokenKind(unit, token).isCompilerUniq()
         {
             return .names.intern(Format.toString("%:%", text, .expansion))
@@ -621,6 +709,33 @@ impl Program
     // Returns a function record.
     #[Swag.Inline]
     mtd function(index: u32)->*FunctionInfo => ref .functions[index]
+
+    // Gives a function its symbol, whose name finds it afterwards. Functions receive theirs in ascending order.
+    mtd setSymbol(index: u32, symbol: SymbolId)
+    {
+        let name = .symbols[symbol].name
+        .functions[index].symbol = symbol
+        .firstNamed.growResize(cast(u64, name) + 1)
+        .lastNamed.growResize(cast(u64, name) + 1)
+        .nextNamed.growResize(cast(u64, index) + 1)
+        if .firstNamed[name] == 0
+        {
+            .firstNamed[name] = index + 1
+        }
+        else
+        {
+            Swag.assert(.lastNamed[name] < index)
+            .nextNamed[.lastNamed[name]] = index + 1
+        }
+
+        .lastNamed[name] = index
+    }
+
+    // Returns the first function of a name plus one, or zero. The others follow in ascending order.
+    mtd const firstFunction(name: NameId)->u32 => name < .firstNamed.count ? .firstNamed[name] : 0_u32
+
+    // Returns the function of the same name that follows another one plus one, or zero.
+    mtd const nextFunction(index: u32)->u32 => .nextNamed[index]
 
     // Returns the parameters of a function.
     mtd const paramsOf(index: u32)->[..] const Parameter

@@ -159,6 +159,7 @@ private func extentOnLine(program: *const Program, unit: u32, node: NodeId)->Ext
     let start  = tokens.items[word].start
     var result = Extent{start, start + tokens.lengthOf(word)}
     var children: Array!{NodeId}
+    children.reserve(8)
     for isLast in [false, true]
     {
         var current = node

@@ -441,4 +441,14 @@ impl AstKind
 
     // Returns the number of slots of the nodes of this kind.
     func slotCount(me)->u32 => AstLayouts.at(me).count
+
+    #[Swag.Inline]
+    internal
+    {
+        // Returns where the slots of the nodes of this kind are described.
+        func layoutPtr(me)->*const AstLayout => ref AstLayouts.values[cast(u64, me)]
+
+        // Returns whether the nodes of this kind have more slots than a node holds.
+        func isWide(me)->bool => AstLayouts.values[cast(u64, me)].count > 2
+    }
 }

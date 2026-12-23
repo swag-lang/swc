@@ -3,6 +3,9 @@
 
 using Core
 
+// Number of constants that a value being built has room for at first.
+private const FirstElements = 4_u64
+
 // Builds the value of a struct or of an array, one element after the other.
 //
 // It stays a constant as long as every element is one. The first element that is not moves
@@ -55,6 +58,13 @@ private impl AggregateWriter
         {
             if value.isKnown() and not isCopied(body, value)
             {
+                if .offsets.isEmpty()
+                {
+                    .offsets.reserve(FirstElements)
+                    .values.reserve(FirstElements)
+                    .nodes.reserve(FirstElements)
+                }
+
                 .offsets.add(offset)
                 .values.add(value)
                 .nodes.add(node)
@@ -313,7 +323,6 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     let tree        = body.tree()
     let destination = body.takeDestination(type)
     let layout      = deref program.types.structOf(type)
-    let typeName    = program.typeName(type)
     let isTuple     = body.typeOf(type).flags & .Tuple
     var writer      = AggregateWriter{type: type}
     var isGiven: Array!{bool}
@@ -335,7 +344,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     {
         let count = Format.toString("%", children.count)
         let limit = Format.toString("%", layout.fieldCount)
-        return body.reject(.SemaErrStructCastFieldCount, node, {"what", "struct literal"}, {"requested-type", typeName}, {"count", count}, {"value", limit})
+        return body.reject(.SemaErrStructCastFieldCount, node, {"what", "struct literal"}, {"requested-type", program.typeName(type)}, {"count", count}, {"value", limit})
     }
 
     // Everything that keeps its default value must be known before the first element is written.
@@ -357,7 +366,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
             if index == layout.fieldCount or isTuple
             {
                 let name = program.names.get(body.nameOf(child))
-                body.report(.SemaErrMissingStructMember, child, {"requested-type", typeName}, {"value", name})
+                body.report(.SemaErrMissingStructMember, child, {"requested-type", program.typeName(type)}, {"value", name})
                 writer.isFailed = true
                 continue
             }
@@ -366,7 +375,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         }
         else if hasName
         {
-            body.report(.SemaErrUnnamedParameter, child, {"what", "struct literal"}, {"requested-type", typeName})
+            body.report(.SemaErrUnnamedParameter, child, {"what", "struct literal"}, {"requested-type", program.typeName(type)})
             writer.isFailed = true
             continue
         }
@@ -380,14 +389,14 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         let fieldName = program.names.get(field.name)
         if isGiven[index]
         {
-            body.report(.SemaErrStructCastDuplicateField, child, {"requested-type", typeName}, {"value", fieldName})
+            body.report(.SemaErrStructCastDuplicateField, child, {"requested-type", program.typeName(type)}, {"value", fieldName})
             writer.isFailed = true
             continue
         }
 
         if (field.isPrivate or field.isReadOnly) and not reachesHidden(body, type) or isForeign(body, ref layout, ref field)
         {
-            body.report(.SemaErrStructCastFieldAccess, child, {"requested-type", typeName}, {"value", fieldName})
+            body.report(.SemaErrStructCastFieldAccess, child, {"requested-type", program.typeName(type)}, {"value", fieldName})
         }
 
         isGiven[index] = true
@@ -402,7 +411,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
         {
             let name = program.names.get(field.name)
-            body.report(.SemaErrStructCastMissingFieldNoDefault, node, {"what", "struct literal"}, {"requested-type", typeName}, {"value", name})
+            body.report(.SemaErrStructCastMissingFieldNoDefault, node, {"what", "struct literal"}, {"requested-type", program.typeName(type)}, {"value", name})
             writer.isFailed = true
         }
     }

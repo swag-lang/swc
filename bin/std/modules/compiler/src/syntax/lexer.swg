@@ -65,6 +65,7 @@ func tokenize(source: *const SourceFile, tokens: *TokenList, diagnostics: *Diagn
     tokens.clear()
     var lexer = Lexer{source, tokens, diagnostics, options, first: source.start(), end: source.start() + source.count()}
     lexer.run()
+    tokens.items.resize(lexer.count)
 }
 
 // Classes a byte by the only decision the lexer takes on it.
@@ -165,10 +166,12 @@ private struct Lexer
     tokens:      *TokenList
     diagnostics: *DiagnosticList
     options:     LexOptions
-    first:       [*] const u8     // First byte of the text
-    end:         [*] const u8     // First byte after the text
-    tokenError:  bool             // The current token already reported its error
-    utf8Error:   bool             // The source already reported invalid bytes
+    first:       [*] const u8        // First byte of the text
+    end:         [*] const u8        // First byte after the text
+    places:      maybe [*] Token     // Storage of the tokens
+    count:       u64                 // Number of tokens found so far
+    tokenError:  bool                // The current token already reported its error
+    utf8Error:   bool                // The source already reported invalid bytes
 }
 
 private impl Lexer
@@ -176,7 +179,7 @@ private impl Lexer
     mtd run()
     {
         // Real sources hold one token for five bytes or so; the buffer grows on a denser one.
-        .tokens.items.reserve(cast(u64, .end - .first) / 5 + 16)
+        .places = .tokens.items.emplaceAddress(cast(u32, .end - .first) / 5 + 16)
 
         let end      = .end
         var at       = .skipByteOrderMark()
@@ -317,8 +320,15 @@ private impl Lexer
     mtd push(kind: TokenKind, flags: TokenFlags, start, stop: [*] const u8)
     {
         let length = cast(u64, stop - start)
-        let index  = .tokens.items.count
-        let token  = ref .tokens.items.emplaceAddress()[0]
+        let index  = .count
+        if index == .tokens.items.count
+        {
+            discard .tokens.items.emplaceAddress(cast(u32, index))
+            .places = .tokens.items.storage()
+        }
+
+        .count += 1
+        let token = unwrap .places + index
         token.start       = cast(u32, start - .first)
         token.shortLength = length < Token.LongLength ? cast(u16, length) : Token.LongLength
         token.kind        = kind

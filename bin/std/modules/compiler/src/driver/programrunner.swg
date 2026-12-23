@@ -93,6 +93,9 @@ private struct LoadedLibrary
     handle: NativeLibrary
 }
 
+// Commands run on the main thread, whose stack has 8 MB on Linux.
+const EngineOptions = JitOptions{stackSize: 4 * 1024 * 1024}
+
 // Runs the functions of a program in the process of the driver.
 //
 // The global variables keep their values from one call to the next.
@@ -111,6 +114,34 @@ struct ProgramRunner
 
 impl ProgramRunner
 {
+    // Loads the code of a script, and returns why it cannot. It is then an engine for these functions only.
+    mtd loadImage(image: *const ScriptImage, printed: *Printed)->String
+    {
+        .printed    = printed
+        .isCompiled = true
+        printed.releaseMemory()
+        var addresses: Array!{maybe *const void}
+        for ref item in image.hosts
+        {
+            var host = IrHostFunction{name: item.name, library: item.library}
+            let why  = item.isFree ? String{} : .findHost(ref host)
+            if why.length
+            {
+                return why
+            }
+
+            addresses.add(host.address)
+        }
+
+        var compiled = catch JitProgram.load(ref image.code, addresses.toSlice())
+        {
+            return "the system does not give the memory of the program"
+        }
+
+        .compiled = #move compiled
+        return {}
+    }
+
     // Loads a module, whose host functions it chooses, and returns why it cannot.
     //
     // `printed` is the context of the program. It must not move, and is of no use to two programs at once.
@@ -125,21 +156,10 @@ impl ProgramRunner
                 continue
             }
 
-            if host.library.length
+            let why = .findHost(host)
+            if why.length
             {
-                let why = .findForeign(host)
-                if why.length
-                {
-                    return why
-                }
-
-                continue
-            }
-
-            host.address = hostFunction(host.name)
-            if host.address == null
-            {
-                return Format.toString("the function '%' has no body and the driver does not provide it", host.name)
+                return why
             }
         }
 
@@ -152,8 +172,7 @@ impl ProgramRunner
         .isCompiled = engine == .Jit
         if .isCompiled
         {
-            // Commands run on the main thread, whose stack has 8 MB on Linux.
-            var compiled = catch JitProgram.compile(module, {stackSize: 4 * 1024 * 1024})
+            var compiled = catch JitProgram.compile(module, EngineOptions)
             {
                 return "the system does not give the memory of the program"
             }
@@ -209,6 +228,23 @@ impl ProgramRunner
             default: break
             }
         }
+    }
+
+    // Finds the address of a function that a program needs, and returns why it cannot.
+    private mtd findHost(host: *IrHostFunction)->String
+    {
+        if host.library.length
+        {
+            return .findForeign(host)
+        }
+
+        host.address = host.name == "Swag.Context" ? cast(*const void, unwrap .printed) : hostFunction(host.name)
+        if host.address == null
+        {
+            return Format.toString("the function '%' has no body and the driver does not provide it", host.name)
+        }
+
+        return {}
     }
 
     // Finds a foreign function in its library, and returns why it cannot.

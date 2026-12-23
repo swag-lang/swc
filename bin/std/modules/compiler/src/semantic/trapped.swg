@@ -98,7 +98,7 @@ func panicWith(body: *Body, message: Operand, node: NodeId)
 {
     let program = body.program
     discard loadProcess(program)
-    let host = Operand.constant(Native.U64, program.context)
+    let host = Operand.value(Native.U64, hostContext(body))
     let text = convert(body, message, program.types.withFlags(Native.String, .Maybe), node)
     discard callLibrary(body, "__panic", [host, text, expressionLocation(body, node)], node)
 }

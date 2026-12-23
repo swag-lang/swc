@@ -98,6 +98,9 @@ struct MoveList
     count: u32
 }
 
+// Place in the pool of the address of the first host function, after the masks. Those of the others follow.
+const FirstHost = 4_u32
+
 // Writes the machine code of the functions of a module, one after the other.
 //
 // The code is for this process by default: it stops through the routines, and shares a [[Context]]
@@ -142,6 +145,8 @@ struct Emitter
         regionLocal: u32     // First of these values
         regionSlots: Array!{Place}     // Their places outside the loop
 
+        firstConstant: u32     // Place in the pool of the first constant of the functions
+
         isHalfStep: bool     // The step of a vector loop works on half registers
         isFewer:    bool     // That step rather works on half of the registers of each wide value
         hasCalls:   bool
@@ -170,6 +175,13 @@ impl Emitter
         .pool.add(0_u64)
         .pool.add(0x8000_0000_0000_0000_u64)
         .pool.add(0_u64)
+        .firstConstant = FirstHost
+        if not .isNative
+        {
+            .firstConstant += cast(u32, .module.hosts.count)
+            .pool.resize(.firstConstant)
+        }
+
         .sites.clear()
         .map.clear()
         .functions.clear()
@@ -1151,15 +1163,15 @@ private impl Emitter
     // Returns the place that holds the address of a host function.
     mtd hostMem(index: u32)->Mem
     {
-        return .isNative ? Mem{fix: .Host, target: index} : .poolMem(cast(u64, .module.hosts[index].address))
+        return .isNative ? Mem{fix: .Host, target: index} : Mem{fix: .Pool, disp: cast(s32, (FirstHost + index) * 8)}
     }
 
     // Returns the place of a constant in the pool.
     mtd poolMem(bits: u64)->Mem
     {
-        // The first entries are the masks. Only the recent ones are worth searching.
+        // Only the recent entries are worth searching.
         var i = .pool.count
-        while i > 4 and i + 64 > .pool.count
+        while i > .firstConstant and i + 64 > .pool.count
         {
             i -= 1
             if .pool[i] == bits
@@ -1176,7 +1188,7 @@ private impl Emitter
     mtd poolVector(parts: [4] u64)->Mem
     {
         var i = .pool.count
-        while i >= 8 and i + 64 > .pool.count
+        while i > .firstConstant and i + 64 > .pool.count
         {
             i -= 1
             if i + 4 <= .pool.count and

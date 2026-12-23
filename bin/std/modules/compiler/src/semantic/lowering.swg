@@ -82,6 +82,8 @@ struct LoweredProgram
     // without one, or without [[Compiler.LoweringOptions.tellsAdded]].
     public addedError: String
 
+    public included: Array!{String}     // Paths of the files that `#include` read
+
     // Errors that were not reported because something not supported yet was left out, which can be their only reason.
     public withheldNames, withheldOthers: u32
 }
@@ -99,6 +101,7 @@ enum RuntimeCall: u8
     PrintFloat        // A 64-bit float
     PrintBool         // `true` or `false`
     PrintAddress      // An address
+    Context           // No function: its address is [[Compiler.LoweringOptions.context]]
     Floor             // Largest whole number that is not above
     Ceil              // Smallest whole number that is not below
     Round             // Nearest whole number, away from zero when there are two
@@ -453,6 +456,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         }
     }
 
-    result.module = #move program.module
+    result.included = #move program.included
+    result.module   = #move program.module
     return result
 }

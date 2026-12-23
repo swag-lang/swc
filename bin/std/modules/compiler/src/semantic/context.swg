@@ -344,6 +344,9 @@ namespace Swag
     func __startHosted()
     {
         __startProgram()
+
+        // The command line of the process, which the runtime reads on Windows, is not that of the program.
+        __process.arguments = null
     }
 
     func __stopHosted()
@@ -484,7 +487,7 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
         discard loadProcess(program)
     }
 
-    let host = Operand.constant(Native.U64, program.context)
+    let host = Operand.value(Native.U64, hostContext(body))
     switch kind
     {
     case .GetContext where program.hasRuntime:

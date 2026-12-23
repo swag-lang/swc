@@ -1,0 +1,460 @@
+#global internal
+#global namespace Driver
+
+using Core
+
+// Changes when the files of the cache have another form.
+private const CacheVersion = 1_u32
+
+// Holds a compiled script, ready to run in another process.
+struct ScriptImage
+{
+    code:    JitImage
+    hosts:   Array!{ScriptHost}     // Functions that it needs, in the order of the module
+    entries: Array!{u32}            // Functions to run, in order
+    sources: Array!{String}         // Paths of the sources, in the order that gives their positions
+}
+
+// Names a function that a script needs.
+struct ScriptHost
+{
+    name:    String
+    library: String
+    isFree:  bool     // It needs no address
+}
+
+// Tells what the compilation of a script read.
+private struct WatchedPlace
+{
+    path:  String
+    kind:  WatchedKind
+    stamp: u64
+}
+
+private enum WatchedKind: u8
+{
+    Text          // A file, by what it holds
+    File          // A file, by its size and its date
+    Directory     // The sources of a directory, by their names, their sizes and their dates
+    Missing       // A file that must not exist, because it would be taken instead of another one
+}
+
+// Keeps the code of a script from one run to the next, as long as nothing that it comes from changes.
+//
+// Every script has one file, which holds what the compilation read and the code. It is code that the process runs:
+// its directory belongs to the user, and on Linux a file of someone else is not read.
+#[Swag.NoCopy]
+struct ScriptCache
+{
+    private
+    {
+        path:    String            // File of the script in the cache, or nothing when the script cannot have one
+        key:     String            // What else the code depends on: the compiler and its options
+        start:   Time.DateTime     // Time before the first source was read
+        watched: Array!{WatchedPlace}
+    }
+}
+
+impl ScriptCache
+{
+    // Prepares the cache of a script, which stays unused when the options give it no place.
+    mtd open(options: *const Options, script: string)
+    {
+        if options.cacheDirectory.isEmpty() or options.compiler.isEmpty()
+        {
+            return
+        }
+
+        let stamp = stampOfFile(options.compiler)
+        if stamp == 0
+        {
+            return
+        }
+
+        let name = Format.toString("%\n%\n%", script, configurationName(options.configuration), options.root)
+        .start = Time.DateTime.utcNow()
+        .key   = Format.toString("%\n%\n%\n%", CacheVersion, name, options.compiler, stamp)
+        .path  = Path.combine(options.cacheDirectory, Format.toString("%.jit", Hash.xxHash64(cast([..] const u8, name.toString()))))
+    }
+
+    // Returns whether the code of the script can be kept.
+    mtd const isOpen()->bool => .path.length != 0
+
+    // Adds the setup of the modules and the places of their sources, which nothing has read yet.
+    mtd watchModules(set: *const ModuleSet)
+    {
+        for ref setup in set.modules
+        {
+            let file  = setup.isScript ? setup.directory : Path.combine(setup.directory, "module.swg")
+            let stamp = Hash.xxHash64(cast([..] const u8, setup.file.text()))
+            .watched.add(WatchedPlace{file, .Text, stamp})
+            if not setup.isScript
+            {
+                let source = Path.combine(setup.directory, "src")
+                .watched.add(WatchedPlace{source, .Directory, stampOfDirectory(source)})
+            }
+        }
+
+        for ref path in set.missing
+        {
+            .watched.add(WatchedPlace{path, .Missing})
+        }
+    }
+
+    // Adds the files that the sources include. One that is newer than the compilation closes the cache: what the
+    // program holds can be older.
+    mtd watchIncluded(paths: [..] const String)
+    {
+        for ref path in paths
+        {
+            let info = catch File.info(path.toString())
+            {
+                .path.clear()
+                return
+            }
+
+            if info.lastWriteTime >= .start
+            {
+                .path.clear()
+                return
+            }
+
+            .watched.add(WatchedPlace{path, .File, stampOfFile(path.toString())})
+        }
+    }
+
+    // Reads the code of the script, and returns whether it is there and up to date.
+    mtd const load(image: *ScriptImage)->bool
+    {
+        if not .isOpen() or not isOwned(.path)
+        {
+            return false
+        }
+
+        let bytes = catch File.readAllBytes(.path)
+        {
+            return false
+        }
+
+        const SumSize = 8_u64
+        if bytes.count < SumSize
+        {
+            return false
+        }
+
+        let content = bytes.toSlice()[0 until bytes.count - SumSize]
+        if deref cast(*const u64, bytes.storage() + content.count) != Hash.xxHash64(content)
+        {
+            return false
+        }
+
+        var reader = CacheReader{bytes: content}
+        if reader.text() != .key
+        {
+            return false
+        }
+
+        for reader.count()
+        {
+            let path  = reader.text()
+            let kind  = reader.value!{WatchedKind}()
+            let stamp = reader.value!{u64}()
+            if reader.isWrong or not isSame(path, kind, stamp)
+            {
+                return false
+            }
+        }
+
+        reader.readImage(image)
+        return not reader.isWrong
+    }
+
+    // Writes the code of the script. The next run compiles it again when this is not possible.
+    mtd const save(image: *const ScriptImage)
+    {
+        if not .isOpen()
+        {
+            return
+        }
+
+        var writer: CacheWriter
+        writer.text(.key)
+        writer.value(.watched.count)
+        for ref place in .watched
+        {
+            writer.text(place.path)
+            writer.value(place.kind)
+            writer.value(place.stamp)
+        }
+
+        writer.writeImage(image)
+        writer.value(Hash.xxHash64(writer.bytes.toSlice()))
+
+        // Another process can read the file or write it at the same time.
+        let directory = Path.directoryName(.path) orelse ""
+        if not Directory.exists(directory)
+        {
+            catch Directory.create(directory, recurse: true) { return; }
+        }
+
+        let made = Format.toString("%.%", .path, Env.Process.currentProcessId())
+        catch File.writeAllBytes(made, writer.bytes.toSlice()) { return; }
+        catch File.move(.path, made)
+        {
+            discard catch File.delete(made)
+        }
+    }
+}
+
+// Returns the directory of the user that keeps the code of scripts, or nothing when the system names none.
+public func cacheDirectory()->String
+{
+    #static if #os == Swag.TargetOs.Windows
+    {
+        let home = Env.variable("LOCALAPPDATA")
+        return Path.isRooted(home) ? Path.combine(home, "swag", "scripts") : String{}
+    }
+    else
+    {
+        let home = Env.variable("HOME")
+        return Path.isRooted(home) ? Path.combine(home, ".cache", "swag", "scripts") : String{}
+    }
+}
+
+private func isSame(path: string, kind: WatchedKind, stamp: u64)->bool
+{
+    switch kind
+    {
+    case .Text:
+        let bytes = catch File.readAllBytes(path)
+        {
+            return false
+        }
+
+        return Hash.xxHash64(bytes.toSlice()) == stamp
+
+    case .File:
+        return stampOfFile(path) == stamp
+
+    case .Directory:
+        return stampOfDirectory(path) == stamp
+
+    case .Missing:
+        return not File.exists(path)
+    }
+}
+
+// Returns a number that changes with the file, or zero when it does not exist.
+private func stampOfFile(path: string)->u64
+{
+    let info = catch File.info(path)
+    {
+        return 0
+    }
+
+    return stampOf(ref info, "")
+}
+
+private func stampOf(info: *const File.FileInfo, name: string)->u64
+{
+    let time  = ref info.lastWriteTime
+    let day   = (cast(u64, time.year) * 16 + time.month) * 32 + time.day
+    let parts = [info.size, info.identity, ((day * 32 + time.hour) * 64 + time.minute) * 65536 + time.second * 1000_u64 + time.millisecond]
+    return Hash.xxHash64(cast([..] const u8, name), Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref parts[0]), #sizeof(parts))))
+}
+
+// Returns a number that changes with the sources of a directory and of those inside, whatever the order that the
+// system lists them in.
+private func stampOfDirectory(path: string)->u64
+{
+    let entries = catch Directory.enumerate(path, {recurse: true, wantDirectories: false})
+    {
+        return 0
+    }
+
+    var result = 1_u64
+    for ref entry in entries where Path.hasExtension(entry.fullName, ".swg") or Path.hasExtension(entry.fullName, ".swgs")
+    {
+        result += #wrap stampOf(entry, entry.fullName)
+    }
+
+    return result
+}
+
+#static if #os == Swag.TargetOs.Linux
+{
+    #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
+    {
+        private func geteuid()->u32
+        private func statx(directory: s32, path: [*] const u8, flags: s32, mask: u32, result: *[256] u8)->s32
+    }
+}
+
+// Returns whether a file exists, and nobody but the user or the administrator of the machine could write it.
+private func isOwned(path: string)->bool
+{
+    #static if #os == Swag.TargetOs.Linux
+    {
+        const CurrentDirectory = -100_s32
+        const NoFollow         = 0x100_s32
+        const BasicFields      = 0x7FF_u32
+        const OwnerAt          = 20_u64
+        const ModeAt           = 28_u64
+        const OthersWrite      = 0x12_u16
+        var native = String.from(path)
+        native.append(0_u8)
+        var fields: [256] u8
+        if statx(CurrentDirectory, native.storage(), NoFollow, BasicFields, ref fields) != 0
+        {
+            return false
+        }
+
+        let owner = deref cast(*const u32, ref fields[OwnerAt])
+        let mode  = deref cast(*const u16, ref fields[ModeAt])
+        return owner == geteuid() and mode & OthersWrite == 0
+    }
+    else
+    {
+        return File.exists(path)
+    }
+}
+
+// Writes values one after the other.
+private struct CacheWriter
+{
+    bytes: Array!{u8}
+}
+
+private impl CacheWriter
+{
+    mtd value!{T}(item: T) { .bytes.add(Swag.makeSlice(cast([*] const u8, ref item), #sizeof(T))) }
+
+    mtd text(item: string)
+    {
+        .value(item.count)
+        .bytes.add(cast([..] const u8, item))
+    }
+
+    // Writes items that hold no address.
+    mtd items!{T}(list: *const Array!{T})
+    {
+        .value(list.count)
+        .bytes.add(Swag.makeSlice(cast([*] const u8, list.storage()), list.count * #sizeof(T)))
+    }
+
+    mtd writeImage(image: *const ScriptImage)
+    {
+        let code = ref image.code
+        .value(code.layout)
+        .value(code.stackSize)
+        .value(code.isOpen)
+        .items(ref code.code)
+        .items(ref code.pool)
+        .items(ref code.data)
+        .items(ref code.links)
+        .items(ref code.entries)
+        .items(ref code.sites)
+        .value(image.hosts.count)
+        for ref host in image.hosts
+        {
+            .text(host.name)
+            .text(host.library)
+            .value(host.isFree)
+        }
+
+        .items(ref image.entries)
+        .value(image.sources.count)
+        for ref path in image.sources
+        {
+            .text(path.toString())
+        }
+    }
+}
+
+// Reads what a [[CacheWriter]] wrote, and gives nothing past the end.
+private struct CacheReader
+{
+    bytes:   [..] const u8
+    at:      u64
+    isWrong: bool     // The bytes ended too early
+}
+
+private impl CacheReader
+{
+    mtd take(size: u64)->[..] const u8
+    {
+        if size > .bytes.count - .at
+        {
+            .isWrong = true
+            .at      = .bytes.count
+            return []
+        }
+
+        let first = .at
+        .at += size
+        return .bytes[first until .at]
+    }
+
+    mtd value!{T}()->T
+    {
+        var result: T
+        let source = .take(#sizeof(T))
+        if source.count != 0
+        {
+            Memory.copy(ref result, source.buffer, #sizeof(T))
+        }
+
+        return result
+    }
+
+    // Returns a number of items, each of one byte at least.
+    mtd count()->u64
+    {
+        let result = .value!{u64}()
+        .isWrong = .isWrong or result > .bytes.count
+        return .isWrong ? 0 : result
+    }
+
+    mtd text()->string
+    {
+        let source = .take(.count())
+        return source.count == 0 ? "" : Swag.makeString(source.buffer, source.count)
+    }
+
+    mtd items!{T}(list: *Array!{T})
+    {
+        let count  = .count()
+        let source = .take(count * #sizeof(T))
+        if source.count != 0
+        {
+            list.resize(count)
+            Memory.copy(list.storage(), source.buffer, source.count)
+        }
+    }
+
+    mtd readImage(image: *ScriptImage)
+    {
+        let code = ref image.code
+        code.layout    = .value!{X64.Layout}()
+        code.stackSize = .value!{u64}()
+        code.isOpen    = .value!{bool}()
+        .items(ref code.code)
+        .items(ref code.pool)
+        .items(ref code.data)
+        .items(ref code.links)
+        .items(ref code.entries)
+        .items(ref code.sites)
+        for .count()
+        {
+            let name    = .text()
+            let library = .text()
+            image.hosts.add({name, library, .value!{bool}()})
+        }
+
+        .items(ref image.entries)
+        for .count()
+        {
+            image.sources.add(.text())
+        }
+    }
+}

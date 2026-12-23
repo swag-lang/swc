@@ -25,6 +25,7 @@ struct SourceProgram
     isUnguarded: bool                       // The checks of the configuration are left out
     imports:     Array!{ImportedModule}     // Modules that the sources need, each one after those that it needs itself
 
+    cache:  maybe *ScriptCache = null     // Keeps the code of the script that the command runs
     passed: u32     // Number of tests that passed
 
     private
@@ -37,6 +38,7 @@ struct SourceProgram
         expected:  Array!{ExpectationList}     // What each source expects, for the test command
         reported:  Array!{u64}                 // Number of diagnostics of each source already written
         lowered:   LoweredProgram
+        paths:     Array!{String}     // Sources of a script that an earlier command compiled
         printed:   Printed
     }
 }
@@ -216,17 +218,21 @@ impl SourceProgram
             .sources.add(LoweringSource{ref .set.files[i], ref .set.units[i], module: cast(u32, .imports.count)})
         }
 
+        .prepareContext(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
+        .lowered = lowerSources(.sources.toSlice(), .loweringOptions(cast(u64, ref .printed)))
+    }
+
+    private mtd prepareContext(path: string)
+    {
         .printed.write = .writer.output
         .printed.arguments.clear()
-        .printed.arguments.append(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
+        .printed.arguments.append(path)
         .printed.arguments.append(0_u8)
         for ref argument in .runArguments(.sandboxArgument().toString())
         {
             .printed.arguments.append(argument.toString())
             .printed.arguments.append(0_u8)
         }
-
-        .lowered = lowerSources(.sources.toSlice(), .loweringOptions(cast(u64, ref .printed)))
     }
 
     // Returns what the program receives after its name: what `swc` gives to the tests, or the arguments of a script.
@@ -384,6 +390,87 @@ impl SourceProgram
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Execution
 
+    // Runs a script that an earlier command compiled, whose path is `script`.
+    mtd runImage(image: *ScriptImage, script: string)
+    {
+        if .printed.arguments.isEmpty()
+        {
+            .prepareContext(script)
+        }
+
+        var runner: ProgramRunner
+        let reason = runner.loadImage(image, ref .printed)
+        if reason.length
+        {
+            .writer.error("cmd_err_program_not_loaded", reason)
+            return
+        }
+
+        .paths = #move image.sources
+        for function in image.entries
+        {
+            if not .finishes(runner.call(function))
+            {
+                break
+            }
+        }
+    }
+
+    // Compiles the code of the script for this command and the next ones, and runs it.
+    private mtd runAndKeep()
+    {
+        let module = ref .lowered.module
+        var image: ScriptImage
+        image.code = catch JitImage.make(module, EngineOptions)
+        {
+            .writer.error("cmd_err_program_not_loaded", "the program is too large")
+            return
+        }
+
+        for ref host in module.hosts
+        {
+            image.hosts.add({host.name, host.library, host.isIndirect or host.isWindows})
+        }
+
+        for kind in entryOrder(false)
+        {
+            for entry in .lowered.entries where entry.kind == kind
+            {
+                image.entries.add(entry.function)
+            }
+        }
+
+        for ref source in .sources
+        {
+            image.sources.add(source.file.path)
+        }
+
+        // The next command would not repeat what the compiler says about the script.
+        let cache = unwrap .cache
+        if .set.units[0].diagnostics.items.isEmpty()
+        {
+            cache.watchIncluded(.lowered.included.toSlice())
+            cache.save(ref image)
+        }
+
+        .runImage(ref image, .set.files[0].path)
+    }
+
+    // Reads the sources of a program that was compiled earlier, to find a place in them.
+    private mtd readPlaces()
+    {
+        if not .sources.isEmpty()
+        {
+            return
+        }
+
+        .set.load(.paths.toSlice(), .options.workers, isLexed: true)
+        for i in .set.files.count
+        {
+            .sources.add(LoweringSource{ref .set.files[i], ref .set.units[i]})
+        }
+    }
+
     // Runs `#main`, or the tests, and counts the tests.
     private mtd execute(engine: Engine, passed, refused: *u32)
     {
@@ -418,6 +505,12 @@ impl SourceProgram
         }
 
         optimizeModule(ref .lowered.module, levelOf(.options.configuration))
+        if .cache != null and engine == .Jit and not isTest
+        {
+            .runAndKeep()
+            return
+        }
+
         var runner: ProgramRunner
         let reason = runner.load(ref .lowered.module, engine, ref .printed)
         if reason.length
@@ -444,7 +537,7 @@ impl SourceProgram
         let first        = deref passed
         let firstRefused = deref refused
         var isReady      = true
-        for kind in [EntryKind.Need, EntryKind.Run, EntryKind.Init, isTest ? EntryKind.Test : .Main, EntryKind.Drop, EntryKind.Stop] where isReady
+        for kind in entryOrder(isTest) where isReady
         {
             if kind == .Test and isIsolated and .hasEntry(.Test) and not Directory.exists(sandbox)
             {
@@ -504,6 +597,7 @@ impl SourceProgram
             return true
         }
 
+        .readPlaces()
         let id    = stop.id.name()
         let place = placeOfStop(.sources.toSlice(), ref stop)
         if not place.source
@@ -820,6 +914,9 @@ func writeProgram(path: string, bytes: [..] const u8, isProgram: bool)->bool
 
     return true
 }
+
+// Returns the order in which the functions of a program run.
+private func entryOrder(isTest: bool)->[6] EntryKind => [.Need, .Run, .Init, isTest ? .Test : .Main, .Drop, .Stop]
 
 // Locates a position of a program in one of its sources.
 struct ProgramPlace

@@ -144,15 +144,38 @@ private impl Session
             return ExitCode.CommandLine
         }
 
+        // Without the lines of the stages, a run shows only what the script writes.
+        let isKept = .options.command == .Run and
+                     .options.isSilent and
+                     (.options.engines.isEmpty() or .options.engines.count == 1 and .options.engines[0] == .Jit)
+        var cache: ScriptCache
+        if isKept
+        {
+            cache.open(.options, path)
+            var image: ScriptImage
+            if cache.load(ref image)
+            {
+                var kept = SourceProgram{options: .options, writer: .writer}
+                kept.runImage(ref image, path)
+                return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
+            }
+        }
+
         var set: ModuleSet
         if not set.load(.options, .writer)
         {
             return ExitCode.CompileError
         }
 
+        if cache.isOpen()
+        {
+            cache.watchModules(ref set)
+        }
+
         var imported = ImportedSources{.options, .writer, ref set}
         let name     = .options.artifactName.length ? .options.artifactName : set.modules[0].name
         var program  = SourceProgram{options: .options, writer: .writer, name: name, imports: imported.importsOf(0)}
+        program.cache = cache.isOpen() ? ref cache : null
         .runSources(ref program, [path], .options.artifact == .Default ? .Executable : .options.artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }

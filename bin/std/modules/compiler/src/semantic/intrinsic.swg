@@ -368,7 +368,12 @@ private func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operan
 // Calls one of the native functions of the engine.
 private func callRuntime(body: *Body, call: RuntimeCall, returnType: IrType, params: [..] const IrType, arguments: [..] const IrValue)->IrValue
 {
-    let program = body.program
+    return body.builder.call(.CallHost, returnType, runtimeHost(body.program, call, returnType, params), arguments)
+}
+
+// Returns the place in the hosts of what the engine provides.
+private func runtimeHost(program: *Program, call: RuntimeCall, returnType: IrType, params: [..] const IrType)->u32
+{
     if program.runtimeHosts[call] == 0
     {
         var host: IrHostFunction
@@ -379,7 +384,23 @@ private func callRuntime(body: *Body, call: RuntimeCall, returnType: IrType, par
         program.runtimeHosts[call] = cast(u32, program.module.hosts.count)
     }
 
-    return body.builder.call(.CallHost, returnType, program.runtimeHosts[call] - 1, arguments)
+    return program.runtimeHosts[call] - 1
+}
+
+// Returns the first argument of the host functions, which is zero in a file.
+//
+// The code asks the engine for it, so that it holds no address of this process.
+func hostContext(body: *Body)->IrValue
+{
+    let program = body.program
+    if program.context == 0
+    {
+        return body.builder.constant(.I64, 0)
+    }
+
+    let host = runtimeHost(program, .Context, .Void, [])
+    program.module.hosts[host].address = cast(*const void, program.context)
+    return body.builder.compute(.HostAddress, .I64, host)
 }
 
 private func lowerPrint(body: *Body, node: NodeId, value: Operand)
@@ -414,7 +435,7 @@ private func lowerPrint(body: *Body, node: NodeId, value: Operand)
     }
 
     let kind    = body.program.types.storageKind(value.type)
-    let context = builder.constant(.I64, body.program.context)
+    let context = hostContext(body)
     if kind == .String
     {
         let parts = body.pair(value)

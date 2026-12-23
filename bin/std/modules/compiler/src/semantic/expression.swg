@@ -194,7 +194,9 @@ func evaluatePlace(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 func evaluateValue(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 {
     var value = evaluate(body, node, expected)
-    if (value.kind == .Type or value.kind == .Generic) and expected != Native.Invalid and acceptsInfo(body.program, expected)
+    if (value.kind == .Type or value.kind == .Generic) and
+       expected != Native.Invalid and
+       acceptsInfo(body.program, expected)
     {
         value = valueOfType(body, value)
     }
@@ -2211,12 +2213,14 @@ private func typeOfLists(body: *Body, node: NodeId)->TypeId
         return Native.Invalid
     }
 
-    let types = ref body.program.types
+    let types  = ref body.program.types
     var lowLeft, lowRight: Operand
     let left   = elementOfLiteral(body, first, ref lowLeft)
     let right  = elementOfLiteral(body, second, ref lowRight)
     let isOpen = TypeTable.isLiteral(types.kindOf(left.type))
-    if not left.isValue() or not right.isValue() or isOpen == TypeTable.isLiteral(types.kindOf(right.type))
+    if not left.isValue() or
+       not right.isValue() or
+       isOpen == TypeTable.isLiteral(types.kindOf(right.type))
     {
         return Native.Invalid
     }
@@ -2325,9 +2329,11 @@ private func evaluateArms(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     // A choice between two values that are there is never null.
-    let present  = types.allowsNull(expected) ? types.withoutFlags(expected, .Maybe) : expected
-    let isWhole  = present != expected and accepts(body.program, left, present, {}) and accepts(body.program, right, present, {})
-    var type     = isWhole ? present : expected
+    let present = types.allowsNull(expected) ? types.withoutFlags(expected, .Maybe) : expected
+    let isWhole = present != expected and
+                  accepts(body.program, left, present, {}) and
+                  accepts(body.program, right, present, {})
+    var type = isWhole ? present : expected
     if expected == 0 or
        not accepts(body.program, left, expected, {}) or
        not accepts(body.program, right, expected, {})
@@ -2812,6 +2818,7 @@ private func includeFile(body: *Body, argument: NodeId)->Operand
         return body.reject(.SemaErrCompilerError, argument, {"because", Format.toString("cannot read file '%'", path)})
     }
 
+    program.included.add(path)
     let start = program.addData(bytes.count, 16)
     if bytes.count != 0
     {

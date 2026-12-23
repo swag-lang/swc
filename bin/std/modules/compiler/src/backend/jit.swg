@@ -157,7 +157,7 @@ impl JitProgram
     // Compiles for the calling convention `abi`, which the host must then use for every call.
     internal func compileFor(module: *const IrModule, options: JitOptions, abi: X64.Abi)->JitProgram fail
     {
-        for host in module.hosts
+        for ref host in module.hosts
         {
             if not host.address and not host.isIndirect and not host.isWindows
             {
@@ -165,38 +165,49 @@ impl JitProgram
             }
         }
 
-        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats}
+        let image = try JitImage.make(module, options, abi)
+        var addresses: Array!{maybe *const void}
         for ref host in module.hosts
         {
-            emitter.isOpen = emitter.isOpen or host.library.length != 0 or host.isIndirect or host.isWindows
+            addresses.add(host.address)
         }
 
-        emitter.begin()
-        for i in module.functions.count
-        {
-            emitter.emit(cast(u32, i))
-        }
+        return try load(image, addresses.toSlice())
+    }
 
-        emitter.asm.finish()
-        let layout = try X64.layOut(ref emitter, ExecutableMemory.pageSize())
+    // Puts an image in memory, with the address of each of its host functions.
+    internal func load(image: *const JitImage, hosts: [..] const maybe *const void)->JitProgram fail
+    {
+        let layout = image.layout
         var result: #returntype
         result.memory = try ExecutableMemory.reserve(layout.size)
         let pages = unwrap result.memory.pages
-        X64.link(ref emitter, layout, pages)
-        try result.memory.protect(layout.data)
-
-        result.context  = cast(*X64.Context, pages + layout.data)
-        result.dataSize = module.data.count
-        result.codeSize = layout.pool + emitter.pool.count * 8
-        result.context.stackSize = options.stackSize
-        result.isOpen   = emitter.isOpen
-        result.entries.reserve(module.functions.count)
-        for i in module.functions.count
+        Memory.copy(pages, image.code.storage(), image.code.count)
+        Memory.copy(pages + layout.pool, image.pool.storage(), image.pool.count * 8)
+        for address, i in hosts
         {
-            result.entries.add(emitter.stubOf(cast(u32, i)))
+            deref cast(*u64, pages + layout.pool + (X64.FirstHost + i) * 8) = cast(u64, address)
         }
 
-        result.sites = #move emitter.sites
+        let data = pages + layout.data + #sizeof(X64.Context)
+        if image.data.count
+        {
+            Memory.copy(data, image.data.storage(), image.data.count)
+        }
+
+        for link in image.links
+        {
+            deref cast(*u64, data + link.at) = cast(u64, pages + link.target)
+        }
+
+        try result.memory.protect(layout.data)
+        result.context  = cast(*X64.Context, pages + layout.data)
+        result.context.stackSize = image.stackSize
+        result.dataSize = image.data.count
+        result.codeSize = layout.pool + image.pool.count * 8
+        result.isOpen   = image.isOpen
+        result.entries  = image.entries
+        result.sites    = image.sites
         return result
     }
 }

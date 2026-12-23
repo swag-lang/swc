@@ -29,16 +29,13 @@ func layOut(emitter: *const Emitter, pageSize: u64)->Layout fail
     return Layout{cast(u32, pool), cast(u32, pool), cast(u32, data), size}
 }
 
-// Writes the program in `memory`, which holds `layout.size` zero bytes.
-func link(emitter: *const Emitter, layout: Layout, memory: [*] u8)
+// Writes in the code how far its parts are from each other, which does not depend on where the program goes.
+func link(emitter: *Emitter, layout: Layout)
 {
-    let module = emitter.module
-    Memory.copy(memory, emitter.asm.code.storage(), emitter.asm.code.count)
-    Memory.copy(memory + layout.pool, emitter.pool.storage(), emitter.pool.count * 8)
-
+    let code = emitter.asm.code.storage()
     for ref fixup in emitter.asm.fixups
     {
-        let field = cast(*u32, memory + fixup.at)
+        let field = cast(*u32, code + fixup.at)
         if fixup.kind == .CodeSize
         {
             deref field = layout.code
@@ -48,18 +45,6 @@ func link(emitter: *const Emitter, layout: Layout, memory: [*] u8)
         // The field holds the addend, and counts from the end of its instruction.
         let origin = fixup.at + 4 + fixup.trail
         deref field = deref field + #wrap targetOf(emitter, layout, fixup) - #wrap origin
-    }
-
-    let data = memory + layout.data + #sizeof(Context)
-    if module.data.count
-    {
-        Memory.copy(data, module.data.storage(), module.data.count)
-    }
-
-    for ref relocation in module.relocations
-    {
-        let target = relocation.isFunction ? memory + emitter.stubOf(cast(u32, relocation.target)) : data + relocation.target
-        deref cast(*u64, data + relocation.offset) = cast(u64, target)
     }
 }
 

@@ -199,6 +199,22 @@ it, so discuss the contract before the code.
 - `Swag.Sanity` selects the messages of this analysis. The borrow rules will use the same facts, and are
   rules of the language: no attribute turns them off.
 
+### Scripts
+
+- `swcs name.swgs arguments` runs a script with the modules that it imports, and shows only what it writes.
+- The first run keeps the machine code of the script, and the next ones start it without reading a source.
+  With `core`, a run takes 4 to 5 ms instead of 105 ms. Each script and configuration has one file, in
+  `~/.cache/swag/scripts` or `%LOCALAPPDATA%\swag\scripts`.
+- The code does not depend on its address. What does is listed beside it: the addresses that the data holds,
+  and the functions of the host, whose addresses the constants start with. The first argument of the
+  functions of the engine is one of these entries, so that no constant of the IR is an address of the process.
+- The file states what the compilation read: the text of the script and of each `module.swg`, the names, sizes
+  and dates of the sources of the modules, the files that the sources include, the places where an import was
+  searched without success, and the compiler itself. A run that finds one of them changed compiles again.
+- The text of the messages is not kept. A script with a warning is compiled at each run. One that stops reads
+  its sources again to show the place.
+- The file is code that the process runs. On Linux, one that another user owns or can write is not read.
+
 ### Documentation
 
 - `makeModel` reads the public API of a module from its trees, with the trees of the modules it imports
@@ -365,6 +381,7 @@ the semantic pass accepts:
 ```text
 bin/swc build --module tools/compiler/swcs -bc release -od <output>
 <output>/swcs run -f hello.swg
+<output>/swcs hello.swgs arguments
 ```
 
 ## Validation

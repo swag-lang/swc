@@ -457,6 +457,13 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
         for j in image.module.functions[i].code.count
         {
             let inst = image.module.functions[i].code[j]
+            if inst.op == .HostAddress and inst.a + 1 == program.runtimeHosts[RuntimeCall.Context]
+            {
+                // Nothing receives it at compile time, and the other hosts are not needed for it.
+                image.module.functions[i].code[j] = {op: .Const, type: .I64, dst: inst.dst, position: inst.position, imm: program.context}
+                continue
+            }
+
             isPlain        = isPlain and inst.op != .CallIndirect
             image.hasHosts = image.hasHosts or inst.op == .CallHost or inst.op == .HostAddress
             if i >= needed and inst.op == .GlobalAddress and usesTableInProgress(program, inst.imm)

@@ -79,6 +79,8 @@ struct Options
         workers:         u32                             // Largest number of threads, or zero for one per processor
         formatStyle:     Formatting.Style = .Swag        // Layout of `format` before the `.swc-format` files change it
         root:            String                          // Absolute directory that holds `runtime` and `std`, or nothing
+        cacheDirectory:  String                          // Absolute directory that keeps the code of scripts for their next run, or nothing
+        compiler:        String                          // Path of the running program, whose change makes this code useless, or nothing
         os:              Swag.TargetOs    = #os          // System that the sources are read for, which must be the running one to run a program
         pageDirectory:   String                          // Directory of the documentation, or nothing for `.output/doc`
         styleSheet:      String                          // Path of the style sheet there, or nothing for the choice of each module
@@ -187,7 +189,8 @@ func parseArguments(arguments: [..] const string, options: *Options, writer: *Re
             options.arguments.add(argument)
         }
 
-        return ArgumentReader{arguments[until script], 0, options, writer, "run"}.readAll()
+        var reader = ArgumentReader{arguments[until script], 0, options, writer, "run"}
+        return reader.readAll()
     }
 
     let isHelp = arguments.count == 0 or arguments[0] == "help"
@@ -212,7 +215,8 @@ func parseArguments(arguments: [..] const string, options: *Options, writer: *Re
         return false
     }
 
-    if not ArgumentReader{arguments, 1, options, writer, name}.readAll()
+    var reader = ArgumentReader{arguments, 1, options, writer, name}
+    if not reader.readAll()
     {
         return false
     }

@@ -48,8 +48,7 @@ impl WebRenamer
             return
         }
 
-        let base  = cast(u32, function.values.count)
-        var count = 0_u64
+        let base = cast(u32, function.values.count)
         .walk.start()
         while .walk.next(graph)
         {
@@ -61,13 +60,6 @@ impl WebRenamer
             {
                 .walk.mark = cast(u32, .saved.count)
                 .visitBlock(function, .walk.block, base)
-
-                // Nothing reads what the walk would restore on its way back to the entry.
-                count += 1
-                if count == graph.order.count
-                {
-                    break
-                }
             }
         }
 
@@ -76,16 +68,6 @@ impl WebRenamer
         {
             .definitions.update(function, graph, ref .touching, ref .touched)
         }
-    }
-
-    // Returns the instructions of `block` that read or write a variable, for a function that has some.
-    //
-    // It can list others too: a use of a variable that `run` replaced by a value of its own.
-    #[Swag.Inline]
-    mtd const touchingOf(block: u32)->[..] const u32
-    {
-        let first = .touched[block]
-        return Swag.makeSlice(.touching.storage() + first, .touched[block + 1] - first)
     }
 }
 

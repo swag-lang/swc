@@ -173,6 +173,8 @@ it, so discuss the contract before the code.
 - A module lists the values of its data. The ones that the program reaches decide which functions stay, and
   `placeData` writes the constants first, then the variables, then what is all zeros. It runs before the
   optimizer, which can compute an address outside of a value.
+- `mergeFunctions` makes the calls to equal functions run the same one, before the optimizer and after it. An
+  address never changes, and the places in the sources count only where a trap or a debugger shows them.
 - The table that gives the line of a trap is written once the code is final, for the lines that can stop only.
 - A module states which bytes at the start of its data never change. Only an executable can protect
   them when the rest of the data changes.

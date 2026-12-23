@@ -175,10 +175,20 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     dropInterpreter(module)
     dropUnused(module, ref native, ref exports, dropsData: true)
     native.constantSize = placeData(module)
+
+    // Any instruction can fault, and a debugger shows them all.
+    let comparesPlaces = options.hasDebugInfo or native.fault != NoValue
+    let isOptimized    = options.level != .None
+    if isOptimized and mergeFunctions(module, comparesPlaces)
+    {
+        dropUnused(module, ref native, ref exports)
+    }
+
     optimizeModule(module, options.level, options.workers)
-    if options.level != .None
+    if isOptimized
     {
         // Some functions are now copied in all their callers.
+        discard mergeFunctions(module, comparesPlaces)
         dropUnused(module, ref native, ref exports)
     }
 

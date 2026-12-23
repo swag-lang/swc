@@ -204,12 +204,9 @@ in the `compiler.*` files.
 - Evidence: on 2026-12-23, Windows 11 and Ubuntu 24.04 compared on the same sources. Four sources pass on Linux
   only, and none on Windows only. All four hold `#global if #os == Swag.TargetOs.Windows`, so Linux passes them
   without reading them. No source that both systems compile gives two results.
-- Evidence: `functions/call_constexpr_foreign.swg:10:15`, `callback_windows.swg:60:27` and `foreign_link.swg:9:20`
-  give `sema_err_compiler_error`, `it calls a function that only the running program has`: each calls a foreign
-  function at compile time. `foreign.swg:34:20` is refused with `the call of a foreign function that does not follow
-  the C convention is not supported yet by this compiler`: the default convention of `Swag.Foreign`, at compile time.
-- Next: load the library of a foreign function when the compile-time evaluation calls it, on both systems. Then
-  let the suite count apart a source that its `#global if` leaves out.
+- Evidence: under Wine 9, all of them pass since an evaluation at compile time can call a foreign function, and the
+  two systems pass the same 405 sources.
+- Next: confirm it on Windows 11. Then let the suite count apart a source that its `#global if` leaves out.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, the same sources pass on both
   systems, and a trap in JIT code returns to the host on Windows 11.
 - Related: std.compiler.010

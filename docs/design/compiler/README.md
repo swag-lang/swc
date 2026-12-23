@@ -52,6 +52,11 @@ pages when the program first reads them. A short evaluation runs the code as it 
 passes a first limit starts again, after the optimizer and `interpreter/fusion.swg`, which makes one
 instruction of several ones. Both forms of the decoded code must give the same result.
 
+The interpreter cannot give the system one of its functions, nor run on a thread that the system starts. An
+evaluation that calls a function of a shared library starts again as machine code, with the JIT, under the same
+guard as a program. One evaluation at a time does so in the process. Outside of `#run`, the function needs
+`Swag.ConstExpr`. This is only possible when the program is made for the system that compiles it.
+
 Threads share the optimizer and the generation of machine code, and their number never changes the result. A
 thread takes a function when all those it can reach are optimized, except the ones that reach it too: between
 these, a function only waits for the ones it can copy, which are not recursive, and `FunctionQueue` gives the

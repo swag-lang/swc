@@ -70,6 +70,7 @@ enum AttributeFlags: u32
     Signal       = 0x1000000     // `Swag.Signal`, with `NoCopy`
     Windows      = 0x800000      // `Swag.CallingConvention(.WindowsX64)`, with `Native`, for a program of another system
     Compiler     = 0x2000000     // `Swag.Compiler`
+    ConstExpr    = 0x4000000     // `Swag.ConstExpr`
 }
 
 // Names a calling convention.
@@ -169,7 +170,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"CallingConvention", .Function | .Struct | .Field | .Alias | .File | .Block, .Convention},
         {"Inline", .Function, .Flag, .Inline},
         {"NoInline", .Function, .Flag, .NoInline},
-        {"ConstExpr", .Function | .Struct, .None},
+        {"ConstExpr", .Function | .Struct, .Flag, .ConstExpr},
         {"ReadOnly", .Function, .None},
         {"Implicit", .Function, .Flag, .Implicit},
         {"Commutative", .Function, .Commutes, .Commutative},
@@ -523,6 +524,12 @@ private func readForeign(program: *Program, unit: u32, list: [..] const u32, res
         case "link": break
         default:     return false
         }
+    }
+
+    // Both names mean the same thing for a program that runs on this system.
+    if origin.convention == .Windows and program.system == .Windows
+    {
+        origin.convention = .C
     }
 
     program.origins.add(origin)

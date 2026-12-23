@@ -1,0 +1,277 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Runs an evaluation at compile time as machine code, once the interpreter found that it calls the system.
+//
+// The system can call the functions of the evaluation back, also from another thread, which an interpreter cannot
+// offer. Nothing counts the instructions: what the system does has no limit either.
+#[Swag.NoCopy]
+struct NativeRun
+{
+    memory:   *CompilerMemory
+    kindAt:   u64        // Place of `__messageKind` in the data, or `U64.Max`
+    dataSize: u64        // Bytes of the data, with the result
+    why:      String     // Why it could not start
+
+    private
+    {
+        libraries: Array!{ForeignLibrary}     // They must stay longer than the code
+        code:      JitProgram
+        functions: HashTable!{u64, u32}     // Functions by address
+        stackTop:  u64
+    }
+}
+
+private struct ForeignLibrary
+{
+    name:   String
+    handle: NativeLibrary
+}
+
+// The functions of the host do not receive the evaluation that calls them: the process runs one at a time.
+private var g_Turn:    Swag.Mutex
+private var g_Running: u64     // Address of the one that runs, or zero
+
+// Bytes of stack where an address is the one of a variable of the evaluation.
+private const StackRange = 8 * 1024 * 1024_u64
+
+// Bytes that all the blocks of an evaluation can take.
+private const BlockLimit = 1024_u64 * 1024 * 1024
+
+impl NativeRun
+{
+    // Waits until no other evaluation runs.
+    mtd begin()
+    {
+        g_Turn.lock()
+        g_Running = cast(u64, me)
+    }
+
+    // Frees the code, and lets another evaluation run.
+    mtd end()
+    {
+        g_Running = 0
+        .code     = {}
+        g_Turn.unlock()
+    }
+
+    // Runs the first function of `module`, which has neither parameter nor result, and returns why it stopped.
+    // [[why]] tells that it did not start.
+    mtd run(module: *IrModule)->JitTrap
+    {
+        if not .findHosts(module)
+        {
+            return {}
+        }
+
+        var program = catch JitProgram.compile(module, {stackSize: 1024 * 1024, guardsMemory: true})
+        {
+            .why = "the system does not give the memory of its code"
+            return {}
+        }
+
+        .code = #move program
+        for i in cast(u32, module.functions.count)
+        {
+            .functions.add(cast(u64, .code.address(i)), i)
+        }
+
+        .stackTop = cast(u64, ref module)
+        let entry = cast(func(), .code.address(0))
+        entry()
+        return .code.trap()
+    }
+
+    // Returns the address of a byte of the data.
+    mtd const dataAddress(offset: u64)->*void => .code.dataAddress(offset)
+
+    // Returns the function that starts at an address, or `NoValue`.
+    mtd const functionAt(address: u64)->u32
+    {
+        let known = .functions.tryFind(address)
+        return known != null ? known.value : NoValue
+    }
+
+    // Returns whether what an address leads to goes away with the evaluation.
+    mtd const owns(address: u64)->bool
+    {
+        return .isAllowed(address, 0) or
+               address - #wrap cast(u64, .dataAddress(0)) <= .dataSize or
+               address <= .stackTop and
+               .stackTop - address < StackRange
+    }
+
+    // Returns whether a range is in the memory of the allocator.
+    mtd const isAllowed(address, size: u64)->bool
+    {
+        for block in .memory.blocks
+        {
+            let offset = address - #wrap cast(u64, block.buffer)
+            if offset <= block.count and size <= block.count - offset
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Gives an address to every function that has no code. Returns false when a library does not have one of those
+    // that the evaluation names.
+    private mtd findHosts(module: *IrModule)->bool
+    {
+        var isUsed: Array!{bool}
+        isUsed.resize(module.hosts.count)
+        for ref function in module.functions
+        {
+            for ref inst in function.code where inst.op == .CallHost or inst.op == .HostAddress
+            {
+                isUsed[inst.a] = true
+            }
+        }
+
+        for ref host, i in module.hosts where not host.isIndirect and not host.isWindows
+        {
+            host.address = cast(*const void, ref missing)
+            if host.library.length == 0
+            {
+                host.address = hostFunction(host.name) orelse host.address
+            }
+            else if isUsed[i] and not .findForeign(host)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    private mtd findForeign(host: *IrHostFunction)->bool
+    {
+        var place = 0_u64
+        while place < .libraries.count and .libraries[place].name != host.library
+        {
+            place += 1
+        }
+
+        if place == .libraries.count
+        {
+            var handle = catch NativeLibrary.load(host.library)
+            {
+                .why = Format.toString("the library '%' of the function '%' cannot be loaded", host.library, host.name)
+                return false
+            }
+
+            .libraries.add(ForeignLibrary{host.library, #move handle})
+        }
+
+        host.address = .libraries[place].handle.symbol(host.name)
+        if host.address == null
+        {
+            .why = Format.toString("the library '%' has no function '%'", host.library, host.name)
+            return false
+        }
+
+        return true
+    }
+}
+
+private func running()->maybe *NativeRun => cast(maybe *NativeRun, g_Running)
+
+// Returns the function that stands for one that the compiler provides at compile time.
+private func hostFunction(name: string)->maybe *const void
+{
+    switch name
+    {
+    case "Swag.Floor":           return cast(*const void, ref floor)
+    case "Swag.Ceil":            return cast(*const void, ref ceil)
+    case "Swag.Round":           return cast(*const void, ref round)
+    case "Swag.Trunc":           return cast(*const void, ref trunc)
+    case "Swag.__ReserveMemory": return cast(*const void, ref reserveMemory)
+    case "Swag.__ReleaseMemory": return cast(*const void, ref releaseMemory)
+    case "Swag.__ReadArguments": return cast(*const void, ref readArguments)
+    case "Swag.__StopWithPanic": return cast(*const void, ref stopWithPanic)
+    default: return null
+    }
+}
+
+#[Swag.CallingConvention(.C)]
+{
+    private func missing()
+    {
+        if let run = running()
+        {
+            run.code.stop(.Unreachable)
+        }
+    }
+
+    private func floor(value: f64)->f64 => Math.floor(value)
+    private func ceil(value: f64)->f64  => Math.ceil(value)
+    private func round(value: f64)->f64 => Math.round(value)
+    private func trunc(value: f64)->f64 => Math.trunc(value)
+
+    private func reserveMemory(_: u64, size: u64)->u64
+    {
+        let run = running()
+        if run == null or size > BlockLimit - Math.min(run.memory.size, BlockLimit)
+        {
+            return 0
+        }
+
+        let block = cast([*] u8, Memory.alloc(size, alignment: 16))
+        run.memory.size += size
+        run.memory.blocks.add(Swag.makeSlice(block, size))
+        return cast(u64, block)
+    }
+
+    private func releaseMemory(_: u64, address, size: u64)
+    {
+        let run = running()
+        if run == null
+        {
+            return
+        }
+
+        for i in run.memory.blocks.count where cast(u64, run.memory.blocks[i].buffer) == address
+        {
+            run.memory.blocks.removeAt(i)
+            run.memory.size -= size
+            Memory.free(cast([*] u8, address), size)
+            return
+        }
+    }
+
+    // The compiler has no arguments to give.
+    private func readArguments(_, _, _: u64)->u64 => 0
+
+    private func stopWithPanic(_, text, count, file, fileCount: u64, line, column: u32)
+    {
+        let run = running()
+        if run == null
+        {
+            return
+        }
+
+        var message = CompilerMessage{
+            text: String.from(Swag.makeString(cast([*] const u8, text), count)),
+            file: String.from(Swag.makeString(cast([*] const u8, file), fileCount)),
+            line: line,
+            column: column}
+        if run.kindAt != Swag.U64.Max
+        {
+            message.kind = deref cast(*const u8, run.dataAddress(run.kindAt))
+        }
+
+        if message.kind == 2
+        {
+            run.memory.warnings.add(#move message)
+            return
+        }
+
+        run.memory.stop     = #move message
+        run.memory.hasPanic = true
+        run.code.stop(.Unreachable)
+    }
+}

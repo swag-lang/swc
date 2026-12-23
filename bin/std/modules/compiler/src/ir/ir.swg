@@ -154,6 +154,7 @@ struct IrFunction
     public code:          Array!{IrInst}      // Instructions of every block
     public arguments:     Array!{IrValue}     // Arguments of the calls
     public isKept:        bool                // The optimizer does not copy the code in its callers
+    public hasNewResult:  bool                // The first parameter is the address of a result that no other parameter is an address in
     public isStrictFloat: bool                // Floats round after each operation, whatever the options of the backend allow
 }
 

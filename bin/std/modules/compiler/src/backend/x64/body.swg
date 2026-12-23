@@ -106,6 +106,7 @@ enum InstForm: u8
     Step          // Part of a vector loop: runs the operations once
     Total         // Part of a vector loop: reduces accumulator `position` to a scalar
     Leave         // Part of a vector loop: forgets the high half of the vector registers
+    Pack          // Does the work of several stores on vectors, with the operations of [[PackOp]]
     MulAdd        // `a * c + b`, rounded once; with flag `MemB`, `c` is an address
     MulSub        // `a * c - b`
     NegMulAdd     // `b - a * c`
@@ -212,13 +213,15 @@ struct Body
     values:    Array!{ValueInfo}
 
     vectorOps:   Array!{VectorOp}
-    vectorLoops: Array!{VectorLoop}
+    vectorLoops: Array!{VectorLoop}     // The packs too, whose operations are in `packOps`
+    packOps:     Array!{PackOp}
 
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
 
     private
     {
         vectorizer: Vectorizer
+        packer:     Packer
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
@@ -247,6 +250,7 @@ impl Body
         .values.clear()
         .vectorOps.clear()
         .vectorLoops.clear()
+        .packOps.clear()
         .lastWrite = 0
 
         .arguments.add(function.arguments.toSlice())
@@ -275,6 +279,7 @@ impl Body
         }
 
         .vectorizer.run(me)
+        .packer.run(me, function.hasNewResult)
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()
@@ -947,7 +952,7 @@ private impl Body
     }
 
     // Drops `inst`, whose result is unused.
-    mtd remove(inst: *Inst)
+    internal mtd remove(inst: *Inst)
     {
         var uses: UseList
         .collectUses(inst, ref uses)

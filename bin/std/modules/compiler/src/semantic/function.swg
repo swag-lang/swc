@@ -295,6 +295,7 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
     let builder = ref body.builder
     builder.start(name.toString(), type)
     body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue
+    builder.target.hasNewResult = inMemory
 
     body.errorAddress = info.isFallible ? builder.newValue(.I64) : NoValue
 

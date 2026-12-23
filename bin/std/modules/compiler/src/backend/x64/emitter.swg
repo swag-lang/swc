@@ -3221,6 +3221,12 @@ private impl Emitter
 {
     mtd emitVector(inst: *const Inst)
     {
+        if inst.form == .Pack
+        {
+            .emitPack(inst)
+            return
+        }
+
         let loop  = ref .body.vectorLoops[inst.a]
         let count = loop.end - loop.first
         .asm.need((count + 2) * 4 * MaxCopies * MaxInstruction)

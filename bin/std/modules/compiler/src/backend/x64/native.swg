@@ -28,7 +28,7 @@ struct ProcessStart
 // [[Compiler.NoValue]] for the function of a library.
 func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe *const ProcessStart, systemCalls: [..] const u32, contractFloats = false)->Native.Code fail
 {
-    var emitter = Emitter{module: module, abi: abi, isNative: true, trap: trap, contractFloats: contractFloats}
+    var emitter = Emitter{module: module, abi: abi, isNative: true, hasPlaces: true, trap: trap, contractFloats: contractFloats}
     var result: #returntype
     emitter.begin()
     result.trap = Native.Range{0, emitter.asm.size()}

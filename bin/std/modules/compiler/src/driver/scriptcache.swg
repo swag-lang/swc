@@ -347,6 +347,9 @@ private impl CacheWriter
         let code = ref image.code
         .value(code.layout)
         .value(code.stackSize)
+        .value(code.unwind)
+        .value(code.guardsMemory)
+        .items(ref code.lines)
         .value(code.isOpen)
         .items(ref code.code)
         .items(ref code.pool)
@@ -435,9 +438,12 @@ private impl CacheReader
     mtd readImage(image: *ScriptImage)
     {
         let code = ref image.code
-        code.layout    = .value!{X64.Layout}()
-        code.stackSize = .value!{u64}()
-        code.isOpen    = .value!{bool}()
+        code.layout       = .value!{X64.Layout}()
+        code.stackSize    = .value!{u64}()
+        code.unwind       = .value!{u32}()
+        code.guardsMemory = .value!{bool}()
+        .items(ref code.lines)
+        code.isOpen = .value!{bool}()
         .items(ref code.code)
         .items(ref code.pool)
         .items(ref code.data)

@@ -7,15 +7,18 @@ using Core
 // Another process of the same machine can load it too, when no constant of the module is an address.
 struct JitImage
 {
-    layout:    X64.Layout
-    code:      Array!{u8}
-    pool:      Array!{u64}     // Constants, with the places of the addresses of the host functions
-    data:      Array!{u8}      // Data of the module before it runs
-    links:     Array!{JitLink}
-    entries:   Array!{u32}     // Offset of the entry of each function
-    sites:     Array!{X64.TrapSite}
-    stackSize: u64
-    isOpen:    bool     // It calls foreign functions, which can start other threads
+    layout:       X64.Layout
+    code:         Array!{u8}
+    pool:         Array!{u64}     // Constants, with the places of the addresses of the host functions
+    data:         Array!{u8}      // Data of the module before it runs
+    links:        Array!{JitLink}
+    entries:      Array!{u32}     // Offset of the entry of each function
+    sites:        Array!{X64.TrapSite}
+    lines:        Array!{Native.LineRow}     // Where the code comes from, for a program that guards its memory
+    unwind:       u32     // Offset of [[X64.Routine.Unwind]]
+    stackSize:    u64
+    guardsMemory: bool
+    isOpen:       bool     // It calls foreign functions, which can start other threads
 }
 
 // Asks for an address in the data.
@@ -30,7 +33,7 @@ impl JitImage
     // Compiles every function of `module`. The addresses of its host functions are not used.
     func make(module: *const IrModule, options: JitOptions, abi: X64.Abi = X64.abiOf(#os == Swag.TargetOs.Windows ? .Windows : .SystemV))->JitImage fail
     {
-        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats}
+        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats, hasPlaces: options.guardsMemory}
         for ref host in module.hosts
         {
             emitter.isOpen = emitter.isOpen or host.library.length != 0 or host.isIndirect or host.isWindows
@@ -62,10 +65,13 @@ impl JitImage
             result.links.add({cast(u32, relocation.offset), relocation.isFunction ? emitter.stubOf(target) : start + target})
         }
 
-        result.data  = module.data
-        result.code  = #move emitter.asm.code
-        result.pool  = #move emitter.pool
-        result.sites = #move emitter.sites
+        result.data         = module.data
+        result.code         = #move emitter.asm.code
+        result.pool         = #move emitter.pool
+        result.sites        = #move emitter.sites
+        result.lines        = #move emitter.map.lines
+        result.unwind       = emitter.routines[cast(u8, X64.Routine.Unwind)]
+        result.guardsMemory = options.guardsMemory
         return result
     }
 }

@@ -94,7 +94,7 @@ private struct LoadedLibrary
 }
 
 // Commands run on the main thread, whose stack has 8 MB on Linux.
-const EngineOptions = JitOptions{stackSize: 4 * 1024 * 1024}
+const EngineOptions = JitOptions{stackSize: 4 * 1024 * 1024, guardsMemory: true}
 
 // Runs the functions of a program in the process of the driver.
 //
@@ -288,10 +288,11 @@ impl ProgramRunner
             let trap = .compiled.trap()
             switch trap.reason
             {
-            case .None: return {}
+            case .None:          return {}
             case .StackOverflow: return {"the program uses too much stack"}
-            case .Trap: return {Semantic.trapText(trap.code), Semantic.trapMessage(trap.code), trap.position}
-            case .Host: return printed.panic
+            case .BadAddress:    return {"the program uses memory that it does not own", position: trap.position}
+            case .Trap:          return {Semantic.trapText(trap.code), Semantic.trapMessage(trap.code), trap.position}
+            case .Host:          return printed.panic
             }
         }
 

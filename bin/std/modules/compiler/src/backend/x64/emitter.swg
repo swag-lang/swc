@@ -12,11 +12,15 @@ struct Context
     pending:    u32     // Index of the trap that stopped the program plus one, or zero
     running:    u32     // Number of calls that other threads make
     owner:      u64     // Thread that calls the program, or zero
-    padding:    [24] u8
+    fault:      u32     // Offset in the code of what used memory that the program does not own, for a [[FaultStop]]
+    padding:    [20] u8
     threads:    [128] u64     // Stack pointers of the calls that other threads make, or zero
 }
 
 #assert(#sizeof(Context) == 64 + ThreadEntries * 8)
+
+// Value of `pending` for a program that used memory that it does not own, above the numbers of the trap sites.
+const FaultStop = 0x4000_0000_u32
 
 // States why compiled code stopped before returning.
 enum StopReason: u8
@@ -117,9 +121,10 @@ struct Emitter
     checkStack:     bool
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
     isNative:       bool
-    isOpen:         bool     // Code for this process that foreign functions can call on other threads
+    hasPlaces:      bool               // Records in `map` where the code comes from
+    isOpen:         bool               // Code for this process that foreign functions can call on other threads
     trap:           u32 = NoValue      // Function that native code calls to stop, if any
-    map:            Native.CodeMap     // Describes native code to a debugger
+    map:            Native.CodeMap     // Describes native code to a debugger, and the lines of any code
 
     private
     {
@@ -818,7 +823,7 @@ private impl Emitter
     // the front end added, which goes with the instructions before it.
     mtd noteLine(position: u32)
     {
-        if .isNative and position
+        if .hasPlaces and position
         {
             .map.addLine(Native.LineRow{.asm.size(), position, .atBody})
             .atBody = false

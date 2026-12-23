@@ -213,6 +213,9 @@ it, so discuss the contract before the code.
   searched without success, and the compiler itself. A run that finds one of them changed compiles again.
 - The text of the messages is not kept. A script with a warning is compiled at each run. One that stops reads
   its sources again to show the place.
+- A program that uses memory that it does not own stops at the place of the mistake, and `swcs` goes on. When a
+  function of a library made it, the place is the call of the program that led there. Without this guard,
+  which an embedder asks for with `JitOptions.guardsMemory`, the system stops the process.
 - The file is code that the process runs. On Linux, one that another user owns or can write is not read.
 
 ### Documentation

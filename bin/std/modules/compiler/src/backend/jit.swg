@@ -5,10 +5,11 @@ using Core
 // States why a compiled program stopped before its function returned.
 enum JitStop: u8
 {
-    None     // It did not: the function returned
-    Trap     // It ran a [[Compiler.IrOp.Trap]], or divided an integer by zero
+    None              // It did not: the function returned
+    Trap              // It ran a [[Compiler.IrOp.Trap]], or divided an integer by zero
     StackOverflow     // It used more stack than [[Compiler.JitOptions.stackSize]]
-    Host     // The host asked for it with [[Compiler.JitProgram.stop]]
+    BadAddress        // It used memory that it does not own, with [[Compiler.JitOptions.guardsMemory]]
+    Host              // The host asked for it with [[Compiler.JitProgram.stop]]
 }
 
 // Reports where a compiled program stopped, and why.
@@ -17,7 +18,7 @@ struct JitTrap
     public reason:   JitStop     // Why it stopped
     public code:     IrTrap      // What went wrong; only meaningful for a `Trap` and a `Host` stop
     public function: u32         // Index of the function in the module, zero for a `Host` stop
-    public position: u32         // Byte offset in the source, zero except for a `Trap`
+    public position: u32         // Byte offset in the source, zero except for a `Trap` and a `BadAddress`
 }
 
 // Selects how a module is compiled.
@@ -33,6 +34,12 @@ struct JitOptions
     // It is faster, and more precise, but the result differs from the one of the same program run
     // elsewhere. A function with [[Compiler.IrFunction.isStrictFloat]] is not concerned.
     public contractFloats: bool
+
+    // Stops the program when it uses memory that it does not own, where the system would stop the process.
+    //
+    // This receives the faults of the whole process until the program is dropped, and gives back those that do
+    // not come from the program. One program at a time has it: it changes nothing for the others.
+    public guardsMemory: bool
 }
 
 // Holds a module compiled to machine code, in memory it owns.
@@ -64,13 +71,15 @@ struct JitProgram
 {
     private
     {
-        memory:   ExecutableMemory
-        context:  maybe *X64.Context
-        entries:  Array!{u32}     // Offset of the entry of each function
-        sites:    Array!{X64.TrapSite}
-        dataSize: u64
-        codeSize: u64
-        isOpen:   bool     // It calls foreign functions, which can start other threads
+        memory:    ExecutableMemory
+        context:   maybe *X64.Context
+        entries:   Array!{u32}     // Offset of the entry of each function
+        sites:     Array!{X64.TrapSite}
+        dataSize:  u64
+        codeSize:  u64
+        lines:     Array!{Native.LineRow}
+        isOpen:    bool     // It calls foreign functions, which can start other threads
+        isGuarded: bool     // The [[FaultGuard]] watches it
     }
 }
 
@@ -96,6 +105,11 @@ impl JitProgram
     // Keeps the memory when other threads can still run the program: one that stopped did not wait for them.
     mtd opDrop()
     {
+        if .isGuarded
+        {
+            FaultGuard.leave()
+        }
+
         let context = .context
         if not .isOpen or context == null
         {
@@ -126,7 +140,8 @@ impl JitProgram
     // The next call forgets it, except for a call made while another one is running.
     mtd const trap()->JitTrap
     {
-        let pending = .context!.pending
+        let context = unwrap .context
+        let pending = context.pending
         if not pending
         {
             return {}
@@ -137,8 +152,30 @@ impl JitProgram
             return JitTrap{.Host, TrapCodes[pending & 0xFF], 0, 0}
         }
 
+        if pending == X64.FaultStop
+        {
+            return .placeOfFault(context.fault)
+        }
+
         let site = .sites[pending - 1]
         return JitTrap{site.reason == .StackOverflow ? .StackOverflow : .Trap, TrapCodes[site.code], site.function, site.position}
+    }
+
+    // Describes a stop at an offset of the code.
+    private mtd const placeOfFault(offset: u32)->JitTrap
+    {
+        var result = JitTrap{reason: .BadAddress, code: .NullAddress}
+        for entry, i in .entries where entry <= offset
+        {
+            result.function = cast(u32, i)
+        }
+
+        for ref line in .lines where line.at <= offset
+        {
+            result.position = line.position
+        }
+
+        return result
     }
 
     // Stops the program as soon as the running host function returns to it.
@@ -208,6 +245,13 @@ impl JitProgram
         result.isOpen   = image.isOpen
         result.entries  = image.entries
         result.sites    = image.sites
+        result.lines    = image.lines
+        if image.guardsMemory
+        {
+            let start = cast(u64, pages)
+            result.isGuarded = FaultGuard.enter({start + layout.data, start, start + image.code.count, start + image.unwind})
+        }
+
         return result
     }
 }

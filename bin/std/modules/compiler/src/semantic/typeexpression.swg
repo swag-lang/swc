@@ -479,6 +479,7 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
     }
 
     flags |= body.isNative and not isClosure ? .Native : .Zero
+    flags |= body.isWindows and not isClosure ? .Windows : .Zero
     let type = body.program.types.functionOf(params.toSlice(),
                                              result,
                                              flags,

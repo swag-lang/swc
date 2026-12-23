@@ -97,6 +97,7 @@ struct Body
     isDiscardable:  bool                         // The last function called allows its result to be ignored
     checks:         SafetyChecks                 // Mistakes the code detects
     isNative:       bool                         // The function types follow the C convention
+    isWindows:      bool                         // They follow the one of Windows, for a program of another system
     warnings:       WarningLevels                // Levels that the attributes around give to the warnings
     isStrictFloat:  bool                         // `Swag.StrictFloat` holds around, which the declarations inherit
     resultAddress:  IrValue        = NoValue     // Where to write a result that lives in memory
@@ -117,6 +118,7 @@ struct Body
     onAbsent:       u32                          // Block to go to when the value before `?.` is null
     boxed:          Array!{NameId}               // Names in registers that an `any` refers to, which need an address
     qualified:      Operand                      // Value before the `.Interface` just read, or nothing
+    openEnums:      Array!{TypeId}               // Enums that a `switch` or a `with` is about, whose members need no dot
     subjects:       Array!{Operand}              // Values that a leading dot refers to, the innermost one last
     paths:          Array!{AccessPath}           // Places about which something was proven
     caseTests:      Array!{CaseTest}             // What was told about tagged unions, in the order of the code
@@ -337,6 +339,12 @@ impl Body
                 continue
             }
 
+            // The methods that an interface already has are often there to do nothing.
+            if local.isParam and .program.types.kindOf(.receiver) == .Interface
+            {
+                continue
+            }
+
             let id = local.isCapture ? DiagnosticId.SemaErrUnusedCapture : local.isParam ? DiagnosticId.SemaErrUnusedParameter : DiagnosticId.SemaErrUnusedVariable
             .program.reportToken(.unit, id, local.token, {"sym", .program.names.get(local.name)})
             .hadErrors += 1
@@ -371,7 +379,7 @@ impl Body
     mtd const isPair(type: TypeId)->bool => TypeTable.isPair(.program.types.storageKind(type))
 
     // Returns whether a type lives in memory.
-    mtd const isAggregate(type: TypeId)->bool => TypeTable.isAggregate(.kindOf(type))
+    mtd const isAggregate(type: TypeId)->bool => TypeTable.isAggregate(.program.types.storageKind(type))
 
     // Returns the bits a scalar constant has in a register or in memory.
     mtd const machineBits(value: Operand)->u64
@@ -523,6 +531,12 @@ impl Body
 
         if .isAggregate(target.type)
         {
+            if holdsIdentity(ref .program.types, target.type)
+            {
+                storeWithIdentity(me, target, value)
+                return
+            }
+
             let source = .placeOf(value)
             .builder.copyMemory(target.first, target.bits, source.first, source.bits, .sizeOf(target.type))
             return

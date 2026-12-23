@@ -113,19 +113,19 @@ struct Packer
     private
     {
         target:       maybe *Body
-        hasNewResult: bool             // Nothing else refers to what parameter 0 is the address of
-        first:        u32              // First instruction of the block
-        count:        u32              // Lanes of a group
-        latest:       Array!{u32}      // Position in the block where each value was last written, or zero
-        written:      Array!{u32}      // Values that have such a position
+        hasNewResult: bool            // Nothing else refers to what parameter 0 is the address of
+        first:        u32             // First instruction of the block
+        count:        u32             // Lanes of a group
+        latest:       Array!{u32}     // Position in the block where each value was last written, or zero
+        written:      Array!{u32}     // Values that have such a position
         stores:       Array!{RecentStore}
         groups:       Array!{StoreGroup}
         accesses:     Array!{PackAccess}
         firstOp:      u32
-        shared:       u32              // Vectors of the first groups that the last one also needs
-        known:        u32              // Operations of the first groups
-        place:        u32              // Position of the pack
-        taken:        Array!{u32}      // Reads of each value that the pack makes useless
+        shared:       u32             // Vectors of the first groups that the last one also needs
+        known:        u32             // Operations of the first groups
+        place:        u32             // Position of the pack
+        taken:        Array!{u32}     // Reads of each value that the pack makes useless
         counted:      Array!{u32}
     }
 }
@@ -220,11 +220,11 @@ private impl Packer
     {
         switch inst.op
         {
-        case .Nop:                         return inst.flags & .Vector != .Zero
-        case .Store:                       return false
-        case .MemEqual:                    return true
-        case .DivS, .DivU, .RemS, .RemU:   return inst.flags & (.NonZero | .ImmB) == .Zero
-        default:                           return traits(inst.op) & .Writes != .Zero
+        case .Nop:      return inst.flags & .Vector != .Zero
+        case .Store:    return false
+        case .MemEqual: return true
+        case .DivS, .DivU, .RemS, .RemU: return inst.flags & (.NonZero | .ImmB) == .Zero
+        default:        return traits(inst.op) & .Writes != .Zero
         }
     }
 
@@ -284,7 +284,7 @@ private impl Packer
     {
         if .stores.count == MaxRecentStores
         {
-            .stores.removeAt(0)
+            .stores.removeAtOrdered(0)
         }
 
         .stores.add(RecentStore{index: index})
@@ -622,7 +622,7 @@ private impl Packer
     {
         for ref store in .stores
         {
-            let inst  = ref .body().insts[store.index]
+            let inst = ref .body().insts[store.index]
             if store.index + 1 >= lanes.items[0].at
             {
                 continue
@@ -1150,7 +1150,7 @@ private impl Packer
         const IsRemoved = 0x8000_0000_u32
 
         var gain, cost: u32
-        var computes: bool
+        var computes:   bool
         for ref group in .groups
         {
             for k in .count
@@ -1198,7 +1198,7 @@ private impl Packer
                 }
 
                 .taken[value] = IsRemoved
-                gain          += 2
+                gain += 2
                 if not isOperation
                 {
                     continue
@@ -1208,7 +1208,9 @@ private impl Packer
                 {
                     let source = .packOp(operand)
                     .take(source.values[k])
-                    let isLoad = source.shape == .Load or source.shape == .BroadcastLoad or source.shape == .Gather
+                    let isLoad = source.shape == .Load or
+                                 source.shape == .BroadcastLoad or
+                                 source.shape == .Gather
                     gain += isLoad and source.values[k] == NoValue ? 1 : 0
                 }
             }

@@ -371,3 +371,20 @@
     """
     expectOutput(source, "false0false1")
 }
+
+#test
+{
+    // No debugger looks at a program that the compiler runs.
+    expectTrap("#main { Swag.print(1); Swag.breakpoint(); Swag.print(2) }", .Breakpoint, 1, 29)
+}
+
+// The subject of a `with` is checked before its block.
+#test
+{
+    let source =
+        """struct P { a: s32 }
+           struct S { p: maybe *P }
+           #main { var s: S; with s.p { .a = 4 } }
+           """
+    expectTrap(source, .NullAddress, 3, 25)
+}

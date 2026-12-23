@@ -106,7 +106,14 @@ func unknownMemberOf(body: *const Body, type: TypeId)->DiagnosticId
 // Returns whether the code can only use a field through the functions of the module that declares its type.
 func isForeign(body: *const Body, layout: *const StructLayout, field: *const Field)->bool
 {
-    return not field.isPublic and isOfOther(body, layout.symbol)
+    if field.isPublic or not isOfOther(body, layout.symbol)
+    {
+        return false
+    }
+
+    // The access to a union without a name is the one of the field that has it as its type.
+    let program = body.program
+    return not Utf8.startsWith(cast([..] const u8, program.names.get(program.symbols[layout.symbol].name)), "anonymous_union_")
 }
 
 // Returns whether a declaration belongs to another module.

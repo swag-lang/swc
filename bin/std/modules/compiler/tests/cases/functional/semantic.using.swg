@@ -169,3 +169,54 @@
            #main { Swag.print(A) }"""
     expectOutput(source, "5")
 }
+
+// Each field declared after `using` lends its names.
+#test
+{
+    expectMessages("struct S { p: s32 }\nstruct U { using base: S, n: s32 }\n#main {}",
+                   "2:27 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found 's32'; [help] use a struct member, or a pointer to a struct")
+    expectMessages("struct U { using base: *s32 }\n#main {}",
+                   "1:18 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found '*s32'; [help] use a struct member, or a pointer to a struct")
+}
+
+// A method comes through several `using` fields, for a call, a leading dot and an interface.
+#test
+{
+    let source =
+        """struct Base { a: s32, b: Array2 }
+           struct Array2 { n: u64 }
+           interface IW { mtd go(); }
+           impl Base { mtd foo()->s32 => .a; mtd bar(k: s32)->s32 => .a + k }
+           struct D
+           {
+               public { using wnd: Base }
+               c: s32
+           }
+           impl D { mtd run()->s32 => .foo() + .bar(3) }
+           impl IW for D { mtd impl go() { Swag.print(.foo(), .a) } }
+           struct E { using d: D }
+           impl E { mtd two()->s32 => .foo() }
+           #main { var d: D; d.a = 4; Swag.print(d.run()); var e: E; e.a = 3; Swag.print(e.two()); let i: IW = ref d; i.go() }"""
+    expectOutput(source, "11344")
+}
+
+// In a `with`, what the subject borrows comes before the receiver around.
+#test
+{
+    let source =
+        """struct W { a: s32, f: func()->s32 }
+           impl W { mtd vis()->s32 => .a; mtd ena()->s32 => 100 }
+           struct U { using w: W }
+           struct V { using u: U; k: s32 }
+           func seven()->s32 => 7
+           impl U { mtd one()->s32 => 1 }
+           impl V { mtd two(v: *V)->s32 { var r = 0; with v { r += .vis() + .f() + .one() }
+            return r }
+            mtd ena()->s32 => 5
+            mtd f()->s32 => 50 }
+           #main { var v = V{u: {w: {3, ref seven}}, k: 1}; var x = V{u: {w: {9, ref seven}}, k: 1}
+            with ref v { Swag.print(.vis(), .f(), .ena(), .one(), " ") }
+            with v { Swag.print(.vis(), .f(), .ena(), " ") }
+            Swag.print(x.two(ref v)) }"""
+    expectOutput(source, "35051 3505 54")
+}

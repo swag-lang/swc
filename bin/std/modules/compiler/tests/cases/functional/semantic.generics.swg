@@ -813,3 +813,23 @@
            }"""
     expectOutput(source, "1507")
 }
+
+// Inside a `switch` on an enum, a generic argument names a member without a dot.
+#test
+{
+    let source =
+        """enum PF { A, B }
+           struct S { p: PF }
+           impl S
+           {
+               mtd go!{K: PF}() { Swag.print(cast(s32, K)) }
+               mtd run()
+               {
+                   #[Swag.Mixin]
+                   mtd inner!{K: PF}() { Swag.print(K == .A ? 1 : 2) }
+                   switch .p { case .A: .inner!{A}(); .go!{B}(); default: .inner!{B}(); .go!{.A}() }
+               }
+           }
+           #main { var s: S; s.run(); s.p = .B; s.run() }"""
+    expectOutput(source, "1120")
+}

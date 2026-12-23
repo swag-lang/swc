@@ -72,7 +72,7 @@ namespace PostRaPeephole
     // removes it only after every reader has gone.
     bool reuseLocalStoresForSpillReloads(MicroPassContext& context)
     {
-        if (!context.builder || context.spillAreaLo >= context.spillAreaHi)
+        if (context.spillAreaLo >= context.spillAreaHi)
             return false;
         const MicroReg stack = CallConv::get(context.callConvKind).stackPointer;
         const MicroReg local = context.debugStackBasePhysReg;
@@ -244,7 +244,7 @@ namespace PostRaPeephole
     // the register, and the call cannot change the frame slot.
     bool forwardPrivateFrameReloads(Context& ctx)
     {
-        if (!ctx.builder || !ctx.localStackBase.isValid())
+        if (!ctx.localStackBase.isValid())
             return false;
 
         const MicroControlFlowGraph& cfg = ctx.builder->controlFlowGraph();
@@ -602,7 +602,7 @@ namespace PostRaPeephole
     bool tryThreadJumpToJump(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (inst.numOperands < 3 || !ctx.builder)
+        if (inst.numOperands < 3)
             return false;
 
         const auto&    cfg   = ctx.builder->controlFlowGraph();

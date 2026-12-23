@@ -435,8 +435,6 @@ namespace PostRaPeephole
         {
             bool build(Context& ctx)
             {
-                if (!ctx.builder)
-                    return false;
                 return solve(ctx.builder->controlFlowGraph(), [&ctx](FloatLaneDemand& demand, MicroInstrRef ref) { transferFloatLaneDemand(demand, ctx, ref); });
             }
 
@@ -504,8 +502,6 @@ namespace PostRaPeephole
             out = nullptr;
             if (!base.isInstructionPointer())
                 return true;
-            if (!ctx.builder)
-                return false;
             for (MicroRelocation& relocation : ctx.builder->codeRelocations())
             {
                 if (withoutRelocation.isValid() && relocation.instructionRef == withoutRelocation)
@@ -1195,8 +1191,6 @@ namespace PostRaPeephole
     // Pending rewrites stay opaque.
     void optimizeFloatInstructions(Context& ctx, bool eraseClears)
     {
-        if (!ctx.builder)
-            return;
         const auto& cfg = ctx.builder->controlFlowGraph();
         if (!cfg.hasExactFlow())
             return;
@@ -1718,7 +1712,7 @@ namespace PostRaPeephole
 
     static bool mayContractFollowingAccumulation(Context& ctx, MicroInstrRef productRef)
     {
-        if (!ctx.builder || !ctx.builder->backendBuildCfg().math.fma || !ctx.encoder->supportsFusedFloatMultiplyAdd())
+        if (!ctx.builder->backendBuildCfg().math.fma || !ctx.encoder->supportsFusedFloatMultiplyAdd())
             return false;
         FloatBinary product;
         if (!floatBinary(product, *ctx.instruction(productRef), *ctx.operands, true) || product.op != MicroOp::FloatMultiply)

@@ -417,12 +417,9 @@ namespace InstructionCombine
 
     bool Context::claimAll(std::span<const MicroInstrRef> refs, bool allowRelocated)
     {
-        for (const MicroInstrRef ref : refs)
-            if (isClaimed(ref) || (!allowRelocated && isRelocated(ref)))
-                return false;
-        for (const MicroInstrRef ref : refs)
-            claimed.insert(ref.get());
-        return true;
+        if (!allowRelocated && std::ranges::any_of(refs, [&](const MicroInstrRef ref) { return isRelocated(ref); }))
+            return false;
+        return RewriteQueue::claimAll(refs);
     }
 
     bool Context::claimLaneRewrite(MicroInstrRef rewrittenRef, MicroInstrRef sourceDef)

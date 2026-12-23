@@ -588,13 +588,10 @@ namespace InstructionCombine
         SmallVector<MicroInstrRef, 4> leaRefs;
         for (const uint32_t incoming : phi->incomingValueIds)
         {
-            const MicroSsaState::ValueInfo* info = ctx.ssa->valueInfo(incoming);
-            if (!info || info->isPhi())
+            const auto lea = ctx.ssa->definition(incoming);
+            if (!lea.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem))
                 return false;
-            const MicroInstr* lea = ctx.storage->ptr(info->instRef);
-            if (!lea || lea->op != MicroInstrOpcode::LoadAddrAmcRegMem)
-                return false;
-            const MicroInstrOperand* leaOps = lea->ops(*ctx.operands);
+            const MicroInstrOperand* leaOps = lea.inst->ops(*ctx.operands);
             if (!leaOps || leaOps[0].reg != address || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64)
                 return false;
             if (leaRefs.empty())
@@ -606,7 +603,7 @@ namespace InstructionCombine
             }
             else if (leaOps[1].reg != base || leaOps[2].reg != index || leaOps[5].valueU64 != scale || leaOps[6].valueU64 != disp)
                 return false;
-            leaRefs.push_back(info->instRef);
+            leaRefs.push_back(lea.instRef);
         }
         if (!base.isVirtualInt() || !index.isVirtualInt() || base == address || index == address)
             return false;
@@ -715,9 +712,7 @@ namespace InstructionCombine
             return false;
 
         const uint32_t rowValue = ctx.ssa->reachingValueId(row, ref);
-        const uint32_t rhsValue = ctx.ssa->reachingValueId(rhs, ref);
-        if (rowValue == MicroSsaState::K_INVALID_VALUE || rhsValue == MicroSsaState::K_INVALID_VALUE)
-            return false;
+        const uint32_t     rhsValue = ctx.ssa->reachingValueId(rhs, ref);
         const uint64_t     rowBound = valueUpperBoundOf(ctx, rowValue);
         const uint64_t     rhsBound = valueUpperBoundOf(ctx, rhsValue);
         constexpr uint64_t K_DWORD  = 0xFFFFFFFFull;
@@ -1497,9 +1492,8 @@ namespace InstructionCombine
         if (!load || load[2].opBits != ops[2].opBits || load[3].valueU64 != ops[4].valueU64 ||
             !sameAddressValue(ctx, rootAddressValue(ctx, load[1].reg, initial.instRef), ops[1].reg, ref))
             return false;
-        const MicroReg factor      = multiply[1].reg;
-        const auto     factorValue = ctx.ssa->reachingDef(factor, product.instRef);
-        if (!factorValue.valid() || ctx.ssa->reachingValueId(factor, ref) != factorValue.valueId)
+        const MicroReg factor = multiply[1].reg;
+        if (!ctx.ssa->sameValueAt(factor, product.instRef, ref))
             return false;
 
         bool                   reached = false;
@@ -1521,7 +1515,7 @@ namespace InstructionCombine
             return false;
         ctx.ensureVirtualIndices();
         if (ctx.nextVirtualIntRegIndex >= MicroReg::K_MAX_INDEX ||
-            !ctx.claimAll({ref, product.instRef, initial.instRef, productCopy.isValid() ? productCopy : ref}))
+            !ctx.claimAll({ref, product.instRef, initial.instRef, productCopy}))
             return false;
 
         const MicroReg temporary = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);

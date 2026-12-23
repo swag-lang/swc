@@ -208,9 +208,7 @@ namespace InstructionCombine
 
         bool resolveBooleanValue(Context& ctx, BooleanValue& out, const MicroSsaState::ReachingDef& def, bool fromFloat, uint32_t depth)
         {
-            if (!def.valid() || depth >= K_MAX_BOOLEAN_DEPTH)
-                return false;
-            if (def.isPhi || !def.inst)
+            if (!def.isInstruction() || depth >= K_MAX_BOOLEAN_DEPTH)
                 return false;
             if (fromFloat && ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
                 return false;

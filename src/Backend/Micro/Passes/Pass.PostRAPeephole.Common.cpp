@@ -143,17 +143,6 @@ namespace PostRaPeephole
         return true;
     }
 
-    bool Context::claimAll(std::span<const MicroInstrRef> refs)
-    {
-        for (const MicroInstrRef ref : refs)
-            if (isClaimed(ref))
-                return false;
-
-        for (const MicroInstrRef ref : refs)
-            claimed.insert(ref.get());
-        return true;
-    }
-
     bool Context::isPrivateFrameBase(const MicroReg reg) const
     {
         return reg.isValid() &&

@@ -92,7 +92,7 @@ namespace PreRaPeephole
             return false;
         if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
             return false;
-        if (ctx.builder && (ctx.builder->shouldPreserveVirtualCopy(dst) || ctx.builder->shouldPreserveVirtualCopy(src)))
+        if ((ctx.builder->shouldPreserveVirtualCopy(dst) || ctx.builder->shouldPreserveVirtualCopy(src)))
             return false;
 
         const MicroInstrRef opRef  = ctx.nextRef(copyRef);
@@ -220,8 +220,7 @@ namespace PreRaPeephole
         const MicroReg copySrc = copyOps[1].reg;
         if (copyDst == copySrc || !copyDst.isVirtual() || !copySrc.isVirtual() || !copyDst.isSameClass(copySrc))
             return false;
-        if (ctx.builder &&
-            (ctx.builder->shouldPreserveVirtualCopy(copyDst) || ctx.builder->shouldPreserveVirtualCopy(copySrc)))
+        if ((ctx.builder->shouldPreserveVirtualCopy(copyDst) || ctx.builder->shouldPreserveVirtualCopy(copySrc)))
             return false;
 
         const MicroInstrRef consumerRef = ctx.nextRef(copyRef);

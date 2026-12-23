@@ -204,7 +204,7 @@ namespace InstructionCombine
                 // A forwarded RIP-relative load leaves its relocation
                 // behind on what becomes a plain register move; detach it
                 // now so the emitter never tries to bind it.
-                if (relocation && ctx.builder)
+                if (relocation)
                     ctx.builder->invalidateRelocationForInstruction(loadRef);
                 if (sameRegister)
                 {

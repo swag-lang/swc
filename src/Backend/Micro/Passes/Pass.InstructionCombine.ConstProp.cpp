@@ -581,15 +581,9 @@ namespace InstructionCombine
         if (!src.isVirtualInt())
             return false;
         const auto rd = ctx.ssa->reachingDef(src, copyRef);
-        if (!rd.valid())
+        if (!rd.isInstruction(MicroInstrOpcode::LoadRegImm))
             return false;
-        const auto* info = ctx.ssa->valueInfo(rd.valueId);
-        if (!info || info->isPhi() || !info->instRef.isValid())
-            return false;
-        const MicroInstr* inst = ctx.storage->ptr(info->instRef);
-        if (!inst || inst->op != MicroInstrOpcode::LoadRegImm)
-            return false;
-        const MicroInstrOperand* immOps = inst->ops(*ctx.operands);
+        const MicroInstrOperand* immOps = rd.inst->ops(*ctx.operands);
         if (!immOps || immOps[0].reg != src || immOps[2].hasWideImmediateValue())
             return false;
         const MicroOpBits writeBits = immOps[1].opBits;

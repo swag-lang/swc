@@ -376,7 +376,7 @@ namespace
 
 bool SlpVectorize::exposeScalarValues(MicroPassContext& context)
 {
-    if (!context.builder || !context.instructions || !context.operands || !context.encoder ||
+    if (!context.encoder ||
         !context.builder->backendBuildCfg().optimizes() || !context.builder->backendBuildCfg().vectorize ||
         !context.encoder->supportsNonDestructiveFloatBinary())
         return false;
@@ -646,7 +646,7 @@ namespace
     // unobserved, and give both replacements fresh names to preserve aliases.
     bool foldWholeVectorSubtracts(MicroPassContext& context)
     {
-        if (!context.builder || !context.instructions || !context.operands || !context.encoder ||
+        if (!context.encoder ||
             !context.builder->backendBuildCfg().optimizes() || !context.builder->backendBuildCfg().vectorize ||
             !context.builder->backendBuildCfg().math.noNaN || !context.builder->backendBuildCfg().math.noInf ||
             !context.encoder->supportsNonDestructiveFloatBinary())
@@ -911,7 +911,7 @@ namespace
 
     bool packIndependentRoots(MicroPassContext& context)
     {
-        if (!context.builder || !context.instructions || !context.operands || !context.encoder ||
+        if (!context.encoder ||
             !context.builder->backendBuildCfg().optimizes() || !context.builder->backendBuildCfg().vectorize ||
             !context.encoder->supportsNonDestructiveFloatBinary())
             return false;

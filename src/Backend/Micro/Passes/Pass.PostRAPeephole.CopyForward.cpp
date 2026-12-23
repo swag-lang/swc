@@ -35,6 +35,22 @@ namespace PostRaPeephole
         using MicroOptimizationLimits::PostRAPeepholeCopyForward::K_MAX_COPY_SOURCE_WINDOW;
         using MicroOptimizationLimits::PostRAPeepholeCopyForward::K_MAX_SAME_COPY_WINDOW;
 
+        // Whether a copy moves the whole value an instruction produced at `bits` in the copied register:
+        // either both have the same width, or the copy also takes an upper half known to be zero.
+        bool copyExtendsFrom(Context& ctx, const MicroInstrRef copyRef, const MicroInstrOperand* copy, const MicroOpBits bits)
+        {
+            return copy[2].opBits == bits ||
+                   (copy[2].opBits == MicroOpBits::B64 && bits == MicroOpBits::B32 && ctx.isUpperHalfZeroBefore(copyRef, copy[1].reg));
+        }
+
+        // The conditional move that chooses between the same two values under the opposite
+        // condition, and so leaves the choice in the other register.
+        bool exchangeSelect(MicroOperands::List<4>& out, const MicroInstrOperand* select)
+        {
+            out = MicroOperands::with<4>(select, 0, select[1].reg, 1, select[0].reg);
+            return MicroPassHelpers::invertCondition(out[2].cpuCond, select[2].cpuCond);
+        }
+
         bool canMoveUnaryAcrossCopy(const MicroInstr& inst, const MicroInstrOperand* ops)
         {
             switch (ops[2].microOp)
@@ -1289,8 +1305,8 @@ namespace PostRaPeephole
         widenedLoad[3].opBits = MicroOpBits::B32;
         widenedLoad[4].opBits = bits;
 
-        auto rewrittenSelect = MicroOperands::with<4>(selected, 0, result, 1, temporary);
-        if (!MicroPassHelpers::invertCondition(rewrittenSelect[2].cpuCond, selected[2].cpuCond))
+        MicroOperands::List<4> rewrittenSelect;
+        if (!exchangeSelect(rewrittenSelect, selected))
             return false;
 
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedLoad) ||
@@ -1332,9 +1348,9 @@ namespace PostRaPeephole
         if (!loads.match(ctx, copyRef, result, other, bits, MicroOpBits::B32))
             return false;
 
-        const auto narrowedCopy    = MicroOperands::with<3>(copyOps, 2, MicroOpBits::B32);
-        auto       rewrittenSelect = MicroOperands::with<4>(selected, 0, result, 1, temporary);
-        if (!MicroPassHelpers::invertCondition(rewrittenSelect[2].cpuCond, selected[2].cpuCond))
+        const auto             narrowedCopy = MicroOperands::with<3>(copyOps, 2, MicroOpBits::B32);
+        MicroOperands::List<4> rewrittenSelect;
+        if (!exchangeSelect(rewrittenSelect, selected))
             return false;
 
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.resultOps) ||
@@ -2033,8 +2049,8 @@ namespace PostRaPeephole
             !ctx.isRegDeadAfter(selected, ctx.instructionIndex + 2))
             return false;
 
-        auto rewrittenFirst = MicroOperands::with<4>(first, 0, result, 1, selected);
-        if (!MicroPassHelpers::invertCondition(rewrittenFirst[2].cpuCond, first[2].cpuCond))
+        MicroOperands::List<4> rewrittenFirst;
+        if (!exchangeSelect(rewrittenFirst, first))
             return false;
         auto rewrittenCompare = MicroOperands::with<3>(secondCompared);
         if (rewrittenCompare[0].reg == selected)
@@ -2072,9 +2088,7 @@ namespace PostRaPeephole
         if (!MicroMatch::isInstruction(firstSelect, first, MicroInstrOpcode::LoadCondRegReg) ||
             first[0].reg != temporary || first[1].reg == temporary || first[1].reg == result ||
             (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64) ||
-            (first[3].opBits != copy[2].opBits &&
-             !(first[3].opBits == MicroOpBits::B32 && copy[2].opBits == MicroOpBits::B64 &&
-               ctx.isUpperHalfZeroBefore(copyRef, result))))
+            !copyExtendsFrom(ctx, copyRef, copy, first[3].opBits))
             return false;
         const MicroOpBits bits = first[3].opBits;
 
@@ -2147,8 +2161,8 @@ namespace PostRaPeephole
             return false;
         const MicroReg    firstResult = second[1].reg;
         const MicroOpBits bits        = second[3].opBits;
-        if ((!signExtend && copy[2].opBits != bits &&
-             !(copy[2].opBits == MicroOpBits::B64 && bits == MicroOpBits::B32 && ctx.isUpperHalfZeroBefore(copyRef, secondResult))) ||
+        if ((!signExtend &&
+             !copyExtendsFrom(ctx, copyRef, copy, bits)) ||
             (signExtend && bits != MicroOpBits::B32) ||
             !ctx.isRegDeadAfterCurrent(firstResult))
             return false;
@@ -2236,8 +2250,7 @@ namespace PostRaPeephole
             (second[3].opBits != MicroOpBits::B32 && second[3].opBits != MicroOpBits::B64))
             return false;
         const MicroOpBits bits = second[3].opBits;
-        if (copy[2].opBits != bits &&
-            !(copy[2].opBits == MicroOpBits::B64 && bits == MicroOpBits::B32 && ctx.isUpperHalfZeroBefore(copyRef, temporary)))
+        if (!copyExtendsFrom(ctx, copyRef, copy, bits))
             return false;
 
         const auto [compareRef, compare, cmp] = ctx.previousView(secondSelectRef);
@@ -2251,12 +2264,11 @@ namespace PostRaPeephole
         if (!MicroMatch::isSelect(firstSelect, first, temporary, result, bits))
             return false;
 
-        MicroCond inverted;
-        if (!MicroPassHelpers::invertCondition(inverted, first[2].cpuCond))
+        MicroOperands::List<4> rewrittenFirst;
+        if (!exchangeSelect(rewrittenFirst, first))
             return false;
 
-        const auto rewrittenFirst   = MicroOperands::with<4>(first, 0, result, 1, temporary, 2, inverted);
-        auto       rewrittenCompare = MicroOperands::with<3>(cmp);
+        auto rewrittenCompare = MicroOperands::with<3>(cmp);
         if (rewrittenCompare[0].reg == temporary)
             rewrittenCompare[0].reg = result;
         else
@@ -2288,15 +2300,12 @@ namespace PostRaPeephole
         const auto [selectRef, select, ops] = ctx.previousView(copyRef);
         if (!MicroMatch::isInstruction(select, ops, MicroInstrOpcode::LoadCondRegReg) ||
             ops[0].reg != copy[1].reg || ops[1].reg != copy[0].reg ||
-            (ops[3].opBits != copy[2].opBits &&
-             !(ops[3].opBits == MicroOpBits::B32 && copy[2].opBits == MicroOpBits::B64 &&
-               ctx.isUpperHalfZeroBefore(copyRef, copy[1].reg))))
+            !copyExtendsFrom(ctx, copyRef, copy, ops[3].opBits))
             return false;
 
-        MicroCond inverted;
-        if (!MicroPassHelpers::invertCondition(inverted, ops[2].cpuCond))
+        MicroOperands::List<4> rewritten;
+        if (!exchangeSelect(rewritten, ops))
             return false;
-        const auto rewritten = MicroOperands::with<4>(ops, 0, copy[0].reg, 1, copy[1].reg, 2, inverted);
         if (hasConformanceIssue(ctx, *select, rewritten) ||
             !ctx.claimAll({selectRef, copyRef}))
             return false;

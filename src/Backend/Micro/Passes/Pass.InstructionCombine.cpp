@@ -324,7 +324,7 @@ Result MicroInstructionCombinePass::run(MicroPassContext& context)
     FlatKeyMap<uint32_t> borrowArgs;
     const auto&          relocations = ctx.builder->codeRelocations();
     ctx.relocated.reserve(relocations.size());
-    const bool    hasCompiler = context.taskContext && context.taskContext->hasCompiler();
+    const bool    hasCompiler = context.hasCompiler();
     IdentifierRef enterBorrowId;
     IdentifierRef leaveBorrowId;
     if (!relocations.empty() && hasCompiler)

@@ -1184,7 +1184,7 @@ namespace InstructionCombine
         // no larger than 64, which fits a byte.
         bool isWholeRegisterBitCount(const Context& ctx, const MicroSsaState::ReachingDef& def)
         {
-            if (def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+            if (!def.isInstruction(MicroInstrOpcode::OpBinaryRegReg))
                 return false;
             const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
             if (!ops || (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64))
@@ -1241,7 +1241,7 @@ namespace InstructionCombine
         // whole register and the extension is a copy. This is how `token >> 4` lowers.
         bool tryWidenNarrowShiftBeforeExtend(Context& ctx, const MicroInstrRef ref, const MicroReg dst, const MicroReg src, const MicroOpBits srcBits, const MicroSsaState::ReachingDef& reaching)
         {
-            if (reaching.isPhi || !reaching.inst || (srcBits != MicroOpBits::B8 && srcBits != MicroOpBits::B16))
+            if (!reaching.isInstruction() || (srcBits != MicroOpBits::B8 && srcBits != MicroOpBits::B16))
                 return false;
             const MicroInstrOperand* shiftOps = reaching.inst->ops(*ctx.operands);
             if (reaching.inst->op != MicroInstrOpcode::OpBinaryRegImm || !shiftOps || shiftOps[0].reg != src || shiftOps[1].opBits != srcBits ||
@@ -1565,7 +1565,7 @@ namespace InstructionCombine
                 if (!def.valid())
                     return K_NO_VALUE;
                 valueId = def.valueId;
-                if (def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegReg)
+                if (!def.isInstruction(MicroInstrOpcode::LoadRegReg))
                     break;
                 const MicroInstrOperand* copyOps = def.inst->ops(*ctx.operands);
                 if (!copyOps || !copyOps[1].reg.isVirtualInt() || copyOps[1].reg == copyOps[0].reg ||
@@ -1618,7 +1618,7 @@ namespace InstructionCombine
                     continue;
                 const MicroReg                   candidate = divideOps[0].reg;
                 const MicroSsaState::ReachingDef held      = ctx.ssa->reachingDef(candidate, ref);
-                if (held.valid() && !held.isPhi && held.instRef == it.current && candidate != dividend)
+                if (held.isInstruction() && held.instRef == it.current && candidate != dividend)
                     quotient = candidate;
                 break;
             }

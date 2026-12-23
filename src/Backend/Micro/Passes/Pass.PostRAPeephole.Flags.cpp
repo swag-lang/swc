@@ -346,7 +346,7 @@ namespace PostRaPeephole
     // Bound the backward path expansion: cycles or a large join retain the CMP.
     bool tryEraseCompareAtJoin(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.builder || ctx.isClaimed(ref))
+        if (ctx.isClaimed(ref))
             return false;
         const MicroInstr* previous = ctx.instruction(ctx.previousRef(ref));
         const auto*       compared = inst.ops(*ctx.operands);
@@ -1004,7 +1004,7 @@ namespace PostRaPeephole
                 const MicroInstrDef& info = MicroInstr::info(scanInst->op);
                 if (info.flags.has(MicroInstrFlagsE::JumpInstruction))
                 {
-                    if (!ctx.builder || !MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*ctx.builder, scanRef))
+                    if (!MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*ctx.builder, scanRef))
                         return false;
                     break;
                 }
@@ -1122,8 +1122,6 @@ namespace PostRaPeephole
     {
         using MicroOptimizationLimits::PostRAPeepholeFlags::K_BOOLEAN_TEST_WINDOW;
 
-        if (!ctx.builder)
-            return false;
         const MicroInstrOperand* testOps = testInst.ops(*ctx.operands);
 
         MicroReg boolReg;
@@ -2542,9 +2540,9 @@ namespace PostRaPeephole
                                          (newShape ? ctx.isFullyDeadAfter(ref, address, MicroOptimizationLimits::PostRAPeepholeFlags::K_MAX_INDEX_ADDRESS_KILL_VISITS) : ctx.isRegDeadAfter(address, ctx.instructionIndex + step));
                 if (deadAddress)
                 {
-                    if (newShape && (!ctx.builder || std::ranges::any_of(ctx.builder->codeRelocations(), [&](const MicroRelocation& reloc) {
+                    if (newShape && std::ranges::any_of(ctx.builder->codeRelocations(), [&](const MicroRelocation& reloc) {
                             return std::ranges::contains(proof, reloc.instructionRef);
-                        })))
+                        }))
                         return false;
                     if (!ctx.claimAll(proof.span()))
                         return false;
@@ -3430,7 +3428,7 @@ namespace PostRaPeephole
             }
 
             const MicroInstrDef& info = MicroInstr::info(scanInst->op);
-            if (info.flags.has(MicroInstrFlagsE::JumpInstruction) && (!ctx.builder || !MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*ctx.builder, scanRef)))
+            if (info.flags.has(MicroInstrFlagsE::JumpInstruction) && !MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*ctx.builder, scanRef))
                 return false;
             if (MicroPassHelpers::instructionOverwritesCpuFlags(*scanInst, scanOps) || MicroPassHelpers::transfersControl(*scanInst))
             {

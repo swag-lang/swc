@@ -42,7 +42,7 @@ namespace InstructionCombine
             if (inputBits == MicroOpBits::Zero ||
                 !ctx.areCpuFlagsDeadAfter(def.instRef) ||
                 !ctx.areCpuFlagsDeadAfter(ref) ||
-                !ctx.claimAll({ref, def.instRef, copyRef.isValid() ? copyRef : ref}))
+                !ctx.claimAll({ref, def.instRef, copyRef}))
                 return false;
             const auto extend = MicroOperands::regRegExtend(shifted, shifted, bits, inputBits);
             ctx.emitRewrite(def.instRef, MicroInstrOpcode::LoadZeroExtRegReg, extend);
@@ -214,9 +214,8 @@ namespace InstructionCombine
             if (!copy || copy[0].reg != dst || !copy[1].reg.isVirtualInt() || copy[1].reg == dst ||
                 getNumBits(copy[2].opBits) < getNumBits(opBits))
                 return false;
-            const MicroReg source       = copy[1].reg;
-            const auto     sourceAtCopy = ctx.ssa->reachingDef(source, def.instRef);
-            if (!sourceAtCopy.valid() || ctx.ssa->reachingValueId(source, ref) != sourceAtCopy.valueId)
+            const MicroReg source = copy[1].reg;
+            if (!ctx.ssa->sameValueAt(source, def.instRef, ref))
                 return false;
 
             if (!ctx.areCpuFlagsDeadAfter(ref))
@@ -258,7 +257,7 @@ namespace InstructionCombine
             if (!ctx.areCpuFlagsDeadAfter(ref))
                 return false;
 
-            if (!ctx.claimAll({ref, reaching.instRef, copyRef.isValid() ? copyRef : ref}))
+            if (!ctx.claimAll({ref, reaching.instRef, copyRef}))
                 return false;
 
             const auto rewritten = MicroOperands::regOpImm(source, opBits, combinedOp, combinedImm);
@@ -293,7 +292,7 @@ namespace InstructionCombine
         if (!isSingleUseUnary(ctx, def, MicroOp::BitwiseNot, bits) ||
             !ctx.areCpuFlagsDeadAfter(def.instRef) ||
             !ctx.areCpuFlagsDeadAfter(ref) ||
-            !ctx.claimAll({ref, def.instRef, copyRef.isValid() ? copyRef : ref}))
+            !ctx.claimAll({ref, def.instRef, copyRef}))
             return false;
         const auto negate = MicroOperands::regOp(def.inst->ops(*ctx.operands)[0].reg, bits, MicroOp::Negate);
         ctx.emitRewrite(def.instRef, MicroInstrOpcode::OpUnaryReg, negate);
@@ -349,7 +348,7 @@ namespace InstructionCombine
                 return false;
         }
         if (!ctx.areCpuFlagsDeadAfter(ref) ||
-            !ctx.claimAll({ref, def.instRef, copyRef.isValid() ? copyRef : ref}))
+            !ctx.claimAll({ref, def.instRef, copyRef}))
             return false;
 
         if (address)
@@ -659,21 +658,16 @@ namespace InstructionCombine
             const auto* copied = original.inst->ops(*ctx.operands);
             if (!copied || !copied[1].reg.isVirtualInt() || copied[2].opBits != bits)
                 continue;
-            const MicroReg source      = copied[1].reg;
-            const auto     sourceValue = ctx.ssa->reachingDef(source, original.instRef);
-            if (!sourceValue.valid() || ctx.ssa->reachingValueId(source, ref) != sourceValue.valueId)
+            const MicroReg source = copied[1].reg;
+            if (!ctx.ssa->sameValueAt(source, original.instRef, ref))
                 continue;
             if (!constant)
             {
-                const MicroReg other      = inputs[1 - side];
-                const auto     otherValue = ctx.ssa->reachingDef(other, inputRefs[1 - side]);
-                if (!other.isVirtualInt() || other == ops[0].reg || !otherValue.valid() ||
-                    ctx.ssa->reachingValueId(other, ref) != otherValue.valueId)
+                const MicroReg other = inputs[1 - side];
+                if (!other.isVirtualInt() || other == ops[0].reg || !ctx.ssa->sameValueAt(other, inputRefs[1 - side], ref))
                     continue;
             }
-            if (!ctx.claimAll({ref, sum.instRef, complement.instRef, original.instRef,
-                               resultCopy.isValid() ? resultCopy : ref, complementCopy.isValid() ? complementCopy : ref,
-                               sumInputCopy.isValid() ? sumInputCopy : ref}))
+            if (!ctx.claimAll({ref, sum.instRef, complement.instRef, original.instRef, resultCopy, complementCopy, sumInputCopy}))
                 continue;
             const auto copy = MicroOperands::regReg(ops[0].reg, source, bits);
             ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, copy);

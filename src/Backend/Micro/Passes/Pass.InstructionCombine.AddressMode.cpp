@@ -404,7 +404,7 @@ namespace InstructionCombine
                     continue;
                 if (!ctx.areCpuFlagsDeadAfter(ref))
                     return false;
-                if (!ctx.claimAll({ref, def.instRef, copyRef.isValid() ? copyRef : ref}))
+                if (!ctx.claimAll({ref, def.instRef, copyRef}))
                     continue;
                 MicroInstrOperand combined[8] = {};
                 combined[0]                   = ops[0];

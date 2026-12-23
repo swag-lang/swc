@@ -82,9 +82,17 @@ public:
     bool isValidFor(const MicroStorage& storage) const { return valid_ && storage_ == &storage; }
 
     uint32_t    reachingValueId(MicroReg reg, MicroInstrRef beforeInstRef) const;
+    ReachingDef definition(uint32_t valueId) const;
     ReachingDef reachingDef(MicroReg reg, MicroInstrRef beforeInstRef) const;
-    bool        sameValueAt(MicroReg reg, MicroInstrRef first, MicroInstrRef second) const;
-    bool        isRegUsedAfter(MicroReg reg, MicroInstrRef afterInstRef) const;
+    // Whether `reg` holds one value before every listed instruction.
+    bool sameValueAt(MicroReg reg, MicroInstrRef first, MicroInstrRef second) const;
+    template<typename... REFS>
+        requires(sizeof...(REFS) > 1)
+    bool sameValueAt(MicroReg reg, MicroInstrRef first, REFS... others) const
+    {
+        return (sameValueAt(reg, first, others) && ...);
+    }
+    bool isRegUsedAfter(MicroReg reg, MicroInstrRef afterInstRef) const;
     // Number of distinct instruction uses a value reaches, counting transitively
     // through phis and capped at `cap`. Phi edges that lead only to dead phis
     // (results nothing reads) contribute nothing — unlike valueInfo()->uses.size(),

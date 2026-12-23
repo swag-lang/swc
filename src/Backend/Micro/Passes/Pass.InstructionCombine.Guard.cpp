@@ -438,7 +438,7 @@ namespace InstructionCombine
             if (!def.valid())
                 break;
             valueIds.push_back(def.valueId);
-            if (def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegReg)
+            if (!def.isInstruction(MicroInstrOpcode::LoadRegReg))
                 break;
             const MicroInstrOperand* copyOps = def.inst->ops(*ctx.operands);
             if (!copyOps || !copyOps[1].reg.isVirtualInt() || getNumBits(copyOps[2].opBits) < getNumBits(bits))
@@ -660,7 +660,7 @@ namespace InstructionCombine
     // nothing but pure functions, so a call to it observes no borrow either.
     void runDropUnobservedBorrows(Context& ctx, const FlatKeyMap<uint32_t>& borrowArgs)
     {
-        if (borrowArgs.empty() || !ctx.passContext->taskContext || !ctx.passContext->taskContext->hasCompiler())
+        if (borrowArgs.empty() || !ctx.passContext->hasCompiler())
             return;
 
         struct BorrowCall

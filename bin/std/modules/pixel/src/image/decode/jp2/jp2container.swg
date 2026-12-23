@@ -77,6 +77,13 @@ internal impl Cursor
         return 0xFF00 | cast(u16, code)
     }
 
+    // Some encoders leave out the end marker, and others write padding around it. The tile parts
+    // therefore end at the first other marker, and the caller checks that none is missing.
+    mtd const isAtTilePart()->bool
+    {
+        return .remaining() >= 2 and .bytes[.offset] == 0xFF and .bytes[.offset + 1] == 0x90
+    }
+
     mtd segment()->[..] const u8 fail
     {
         let length = try .word()
@@ -220,6 +227,22 @@ internal struct PointTransform
     minimum, maximum: f32             // Range of the input that the lookup covers.
 }
 
+// Colors that decoded samples still need to be converted from. Color differences are handled apart,
+// since their planes can be subsampled.
+internal enum SampleColors
+{
+    Display     // Gray or RGB.
+    Cmyk
+    Lab
+}
+
+// The L*, a* and b* values of a sample at full scale and at zero. The offsets are in sample units.
+internal struct LabEncoding
+{
+    ranges, offsets: [3] f32
+    isExplicit:      bool
+}
+
 internal struct Stream
 {
     bytes:            [..] const u8
@@ -233,11 +256,23 @@ internal struct Stream
     paletteColumns:   [5] u32
     palette:          Palette
     sycc:             bool
+    colors:           SampleColors
+    lab:              LabEncoding
     tilesOffset:      u64
     hasPacketHeaders: bool     // Packet headers of every tile part are in `packetHeaders`.
     packetHeaders:    Array!{u8}
     progression:      [..] const u8 = ""
     icc:              [..] const u8
+}
+
+internal impl Stream
+{
+    // Precision of the samples of a channel, after the palette.
+    mtd const precisionOf(channel: u32)->u32
+    {
+        let column = .paletteColumns[channel]
+        return column == DirectChannel ? .geometry.precisions[.channels[channel]] : .palette.precision[column]
+    }
 }
 
 private struct Box
@@ -264,6 +299,12 @@ private impl Box
             bytes = available
         }
 
+        // A codestream delimits its own data, even when its box announces more than the file holds.
+        if kind == CodestreamBox
+        {
+            bytes = Math.min(bytes, available)
+        }
+
         let headerSize = available - input.remaining()
         if bytes < headerSize or bytes > available
         {
@@ -283,19 +324,60 @@ private struct Header
     paletteColumns: [5] u32 = [DirectChannel, DirectChannel, DirectChannel, DirectChannel, DirectChannel]
     palette:        Palette
     hasAlpha:       bool
+    lab:            LabEncoding
     icc:            [..] const u8
+}
+
+// Enumerated color spaces of a color specification box.
+private const ColorCmyk  = 12_u32
+private const ColorLab   = 14_u32
+private const ColorSrgb  = 16_u32
+private const ColorGray  = 17_u32
+private const ColorSycc  = 18_u32
+private const ColorEsycc = 24_u32
+
+// Reads the optional parameters of the L*a*b* color space. Its illuminant is the white of the image,
+// which displays as white.
+private func readLabEncoding(input: *Cursor)->LabEncoding fail
+{
+    var result: #returntype
+    if not input.remaining()
+    {
+        return result
+    }
+
+    for channel in 3
+    {
+        result.ranges[channel]  = cast(f32, try input.long())
+        result.offsets[channel] = cast(f32, try input.long())
+    }
+
+    result.isExplicit = true
+    return result
+}
+
+private func defaultLabEncoding(precisions: [3] u32)->LabEncoding
+{
+    // T.801 M.11.7.4: a* is centered, and b* keeps more room for yellow.
+    return {[100, 170, 200],
+            [0, cast(f32, 1_u32 << (precisions[1] - 1)), 0.375 * cast(f32, 1_u32 << precisions[2])]}
 }
 
 private func readDefinitions(box: [..] const u8, header: *Header) fail
 {
     var input = Cursor{box}
     let count = cast(u32, (try input.word()))
-    if not count or count > header.channelCount or input.remaining() != count * 6
+    if not count or input.remaining() != count * 6
     {
         fail InvalidFormatError{"JPEG 2000 channel definitions have an invalid size"}
     }
 
-    let colors = header.color == 12 ? 4_u32 : (header.channelCount <= 2 ? 1_u32 : 3_u32)
+    if count > header.channelCount
+    {
+        fail InvalidFormatError{"JPEG 2000 has more channel definitions than channels"}
+    }
+
+    let colors = header.color == ColorCmyk ? 4_u32 : (header.channelCount <= 2 ? 1_u32 : 3_u32)
     var mapping: [5] u32 = [Swag.U32.Max, Swag.U32.Max, Swag.U32.Max, Swag.U32.Max, Swag.U32.Max]
     var seen:    u32
     for count
@@ -354,8 +436,16 @@ private func readDefinitions(box: [..] const u8, header: *Header) fail
         source += 1
     }
 
+    // A channel without a definition can only add opacity to the colors.
+    if header.channelCount > colors and mapping[colors] == Swag.U32.Max
+    {
+        fail UnsupportedFormatError{"JPEG 2000 has a channel without a definition"}
+    }
+
     header.channels = mapping
 }
+
+private func storedBits(precision: u32)->u32 => precision <= 8 ? 8 : 16
 
 private func readPalette(bytes: [..] const u8)->Palette fail
 {
@@ -384,7 +474,7 @@ private func readPalette(bytes: [..] const u8)->Palette fail
         }
 
         result.precision[column] = precision
-        rowBytes += (precision + 7) / 8
+        rowBytes += storedBits(precision) / 8
     }
 
     if input.remaining() != entries * rowBytes
@@ -405,9 +495,15 @@ private func readPalette(bytes: [..] const u8)->Palette fail
             if depths[column] & 128
             {
                 level ^= 1_u32 << (precision - 1)
+                level &= range
+            }
+            else if level > range
+            {
+                // Some encoders declare the depth of the indices instead of the depth of the colors.
+                result.precision[column] = storedBits(precision)
             }
 
-            result.samples.add(cast(u16, level & range))
+            result.samples.add(cast(u16, level))
         }
     }
 
@@ -427,6 +523,7 @@ private func readMappings(bytes: [..] const u8, header: *Header) fail
     }
 
     var source = Cursor{bytes}
+    var usedColumns: u32
     header.channelCount = cast(u32, bytes.count / 4)
     for channel in header.channelCount
     {
@@ -443,10 +540,22 @@ private func readMappings(bytes: [..] const u8, header: *Header) fail
 
         header.sources[channel]        = component
         header.paletteColumns[channel] = method == 0 ? DirectChannel : column
+        usedColumns |= method == 0 ? 0_u32 : 1_u32 << column
+    }
+
+    // Some encoders map every channel of an indexed image to the first column of a color palette.
+    let columns = header.palette.columns
+    if header.count == 1 and header.channelCount == columns and usedColumns != (1_u32 << columns) - 1
+    {
+        for channel in columns
+        {
+            header.paletteColumns[channel] = channel
+        }
     }
 }
 
-private func readImageHeader(bytes: [..] const u8, width: u32 = 0, height: u32 = 0, count: u32 = 0)->Header fail
+// `outerMappings` holds the component mappings that some encoders write outside of the header.
+private func readImageHeader(bytes, outerMappings: [..] const u8, width: u32 = 0, height: u32 = 0, count: u32 = 0)->Header fail
 {
     var input  = Cursor{bytes}
     var header = Header{width, height, count, icc: ""}
@@ -454,6 +563,11 @@ private func readImageHeader(bytes: [..] const u8, width: u32 = 0, height: u32 =
     while input.remaining()
     {
         let box = try Box.read(ref input)
+        if box.kind == HeaderBox and header.count
+        {
+            continue     // Readers use the first of several headers.
+        }
+
         if not header.count and box.kind != HeaderBox
         {
             fail InvalidFormatError{"JPEG 2000 image header must precede its properties"}
@@ -463,9 +577,9 @@ private func readImageHeader(bytes: [..] const u8, width: u32 = 0, height: u32 =
         switch box.kind
         {
         case HeaderBox:
-            if header.count or box.body.count != 14
+            if box.body.count != 14
             {
-                fail InvalidFormatError{"JPEG 2000 image header is duplicated or malformed"}
+                fail InvalidFormatError{"JPEG 2000 image header is malformed"}
             }
 
             header.height = try body.long()
@@ -495,12 +609,21 @@ private func readImageHeader(bytes: [..] const u8, width: u32 = 0, height: u32 =
             if method == 1
             {
                 let color = try body.long()
-                if color != 12 and color != 16 and color != 17 and color != 18
+                switch color
                 {
+                case ColorLab:
+                    header.lab = try readLabEncoding(ref body)
+
+                case ColorCmyk, ColorSrgb, ColorGray, ColorSycc, ColorEsycc:
+
+                    // The extended sYCC colors have the matrix of sYCC.
+                    break
+
+                default:
                     fail UnsupportedFormatError{"JPEG 2000 color space is unsupported"}
                 }
 
-                header.color = color
+                header.color = color == ColorEsycc ? ColorSycc : color
             }
             else if method == 2
             {
@@ -536,6 +659,11 @@ private func readImageHeader(bytes: [..] const u8, width: u32 = 0, height: u32 =
     if not header.count
     {
         fail InvalidFormatError{"JPEG 2000 image header is missing"}
+    }
+
+    if header.palette.entries and not mappings and outerMappings.count
+    {
+        mappings = outerMappings
     }
 
     header.channelCount = header.count
@@ -925,34 +1053,36 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
        input.count >= Signature.count and
        Slice.equals(input[until Signature.count], Signature)
     {
+        // Boxes after the first codestream hold annotations and further images.
         var boxes = Cursor{input, Signature.count}
-        while boxes.remaining()
+        var properties, mappings: maybe [..] const u8
+        while boxes.remaining() and not result.bytes.count
         {
             let box = try Box.read(ref boxes)
-            if box.kind == ImageBox
+            switch box.kind
             {
-                if header.count
+            case ImageBox:
+                if properties
                 {
                     fail InvalidFormatError{"JPEG 2000 image header box is duplicated"}
                 }
 
-                header = try readImageHeader(box.body)
-            }
-            else if box.kind == CodestreamBox
-            {
-                if result.bytes.count
-                {
-                    fail UnsupportedFormatError{"JPEG 2000 container holds multiple codestreams"}
-                }
+                properties = box.body
 
+            case MappingBox:
+                mappings = box.body
+
+            case CodestreamBox:
                 result.bytes = box.body
             }
         }
 
-        if not header.count or not result.bytes.count
+        if not properties or not result.bytes.count
         {
-            fail InvalidFormatError{"JPEG 2000 container has no image header or codestream"}
+            fail InvalidFormatError{"JPEG 2000 container has no image header before a codestream"}
         }
+
+        header = try readImageHeader(properties, mappings orelse "")
     }
     else
     {
@@ -974,15 +1104,15 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
             fail InvalidFormatError{"JPEG 2000 codestream does not match its embedded image size"}
         }
 
-        header = try readImageHeader(embedded.boxes, embedded.width, embedded.height, result.geometry.count)
+        header = try readImageHeader(embedded.boxes, "", embedded.width, embedded.height, result.geometry.count)
         if embedded.sycc and result.geometry.count >= 3
         {
-            if header.color and header.color != 18
+            if header.color and header.color != ColorSycc
             {
                 fail InvalidFormatError{"JPEG 2000 embedded color and image properties disagree"}
             }
 
-            header.color = 18
+            header.color = ColorSycc
         }
     }
 
@@ -996,7 +1126,7 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
         fail InvalidFormatError{"JPEG 2000 image and codestream headers disagree"}
     }
 
-    result.sycc = header.color == 18 or (not header.count and not embedded and hasChromaSampling(ref result))
+    result.sycc = header.color == ColorSycc or (not header.count and not embedded and hasChromaSampling(ref result))
     if directComponents
     {
         if header.count or
@@ -1032,8 +1162,7 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
     }
 
     result.channelCount = header.count ? header.channelCount : count
-    let colors = result.channelCount <= 2 ? 1_u32 : 3_u32
-    let alpha  = result.channelCount == 2 or result.channelCount == 4
+    let colors = header.color == ColorCmyk ? 4_u32 : (result.channelCount <= 2 ? 1_u32 : 3_u32)
     for c in result.channelCount
     {
         let position = header.channels[c]
@@ -1045,7 +1174,7 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
     if cmyk
     {
         if result.channelCount != 4 or
-           (header.count and header.color != 12) or
+           (header.count and header.color != ColorCmyk) or
            header.hasAlpha or
            header.icc.count or
            result.palette.entries
@@ -1061,12 +1190,24 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
             }
         }
     }
-    else if header.color == 12 or
-            alpha != header.hasAlpha or
-            ((header.color == 16 or result.sycc) and colors != 3) or
-            (header.color == 17 and colors != 1)
+    else if (header.color == ColorCmyk and result.channelCount != 4) or
+            ((header.color == ColorSrgb or header.color == ColorLab or result.sycc) and colors != 3) or
+            (header.color == ColorGray and colors != 1)
     {
-        fail UnsupportedFormatError{"JPEG 2000 needs grayscale or RGB with explicitly identified straight alpha"}
+        fail UnsupportedFormatError{"JPEG 2000 channel count does not match its color space"}
+    }
+    else if header.color == ColorCmyk
+    {
+        result.colors = .Cmyk
+    }
+    else if header.color == ColorLab
+    {
+        result.colors = .Lab
+        result.lab    = header.lab
+        if not header.lab.isExplicit
+        {
+            result.lab = defaultLabEncoding([result.precisionOf(0), result.precisionOf(1), result.precisionOf(2)])
+        }
     }
 
     if result.palette.entries and result.sycc
@@ -1077,12 +1218,10 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
     let geometry = ref result.geometry
     if result.sycc
     {
-        for channel in 3
+        // Signed color differences have the same zero as unsigned ones.
+        if geometry.signedSamples[result.channels[0]]
         {
-            if geometry.signedSamples[result.channels[channel]]
-            {
-                fail UnsupportedFormatError{"JPEG 2000 sYCC color needs unsigned components"}
-            }
+            fail UnsupportedFormatError{"JPEG 2000 sYCC color needs unsigned luma"}
         }
     }
 

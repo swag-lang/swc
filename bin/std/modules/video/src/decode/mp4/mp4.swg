@@ -373,7 +373,7 @@ impl IMovieTracks for Layout
                 var candidate: Track
                 candidate.hasSignedOffsets = .isQuickTime
                 try candidate.parse(source, box.end)
-                candidate.foldNegativeOffsets()
+                try candidate.completeTables(source.size())
                 if candidate.hasTooManySamples and
                    candidate.isDecodedSound()
                 {

@@ -27,6 +27,7 @@ const MaxTextBytes = 16 * 1024 * 1024_u64
 private const MaxTextSampleBytes = 1024 * 1024_u64
 private const MaxSampleCues      = 64_u64
 private const MaxTextTracks      = 256_u64
+private const MaxTextSamples     = 1_048_576_u32     // Of all the text tracks together.
 private const MaxTextPlacements  = 1024 * 1024_u64
 
 // Bytes of subtitle pictures read at open to list the cues of one track.
@@ -564,7 +565,7 @@ impl Layout
     // Keeps a text track whose samples can still be indexed within the bounds of one file.
     mtd addTextTrack(track: *Track)
     {
-        if .textTracks.count >= MaxTextTracks or track.sizes.count > MaxClassicSampleCount - .textSampleCount
+        if .textTracks.count >= MaxTextTracks or track.sizes.count > MaxTextSamples - .textSampleCount
         {
             return
         }

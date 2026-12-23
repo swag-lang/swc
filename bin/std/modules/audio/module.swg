@@ -5,7 +5,8 @@ and the AC-3 or DTS frames that a PCM WAVE file can hold in place of samples. It
 `.ac3`, `.eac3`, `.dts`, `.dtshd`, `.ogg`, `.oga`, `.opus`, `.wv`, `.ape`, `.mka`, `.m4a`, and `.m4b` files directly.
 The Ogg reader plays Vorbis, Opus, and FLAC. The Core Audio one plays PCM, AAC, ALAC, FLAC, IMA ADPCM, Opus, Dolby and
 MPEG Layers II and III. A Matroska sound file plays its default track. An MP4 one
-plays its first enabled AAC, ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS or MPEG track, from tables or fragments.
+plays its first enabled PCM, G.711, ADPCM, AAC, ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS or MPEG track, from tables or fragments.
+Uncompressed channels that an MP4, QuickTime or Core Audio file stores in another order come out in the order of WAVE.
 [[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
 Container readers can expose indexed AAC-LC, HE-AAC, AC-3, E-AC-3, DTS Core, FLAC, ALAC, MPEG Layers II and III, WavPack,
 QuickTime IMA ADPCM, DVD linear PCM, Vorbis, and Opus access units without copying their media payload,

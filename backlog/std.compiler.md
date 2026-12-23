@@ -195,8 +195,7 @@ in the `compiler.*` files.
 
 - Evidence: under Wine 9, `swcs.exe` runs programs with the JIT, which call C with structures, extra arguments and
   callbacks from other threads, and report a trap or a stack overflow. 395 sources of `bin/unittests/jit` pass, and
-  399 on Linux. Its code has no unwind table (`RtlAddFunctionTable`), and an access to a bad address ends the
-  compiler itself, on both systems.
+  399 on Linux. Its code has no unwind table (`RtlAddFunctionTable`).
 - Next: turn a fault inside JIT code into a stop of the program, then run the tests of the module on Windows.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, and a trap in JIT
   code returns to the host.

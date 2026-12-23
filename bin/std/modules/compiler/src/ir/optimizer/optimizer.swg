@@ -52,6 +52,7 @@ internal struct Optimizer
     numbers:   ValueNumbering
     deadCode:  DeadCodeEliminator
     recursion: RecursionRemover
+    tests:     ConditionMerger
     ifs:       IfConverter
     rotator:   LoopRotator
     indices:   IndexSimplifier
@@ -86,9 +87,20 @@ internal impl Optimizer
         }
 
         var changed = .cfg.run(function)
-        if level == .Full and .convertBranches(function)
+        if level == .Full and .mergeConditions(module, function)
         {
             changed = true
+        }
+
+        if level == .Full and .convertBranches(function)
+        {
+            // The jumps between tests can be selections now.
+            changed = true
+            .graph.build(function)
+            if .tests.run(function, ref .graph)
+            {
+                discard .cfg.run(function)
+            }
         }
 
         if level == .Full and .rotateLoops(function)
@@ -111,6 +123,21 @@ internal impl Optimizer
         .copies.run(function, ref .graph)
         .deadCode.run(function)
         .deadCode.compact(function)
+    }
+
+    mtd mergeConditions(module: *IrModule, function: *IrFunction)->bool
+    {
+        .graph.build(function)
+        if not .tests.run(function, ref .graph)
+        {
+            return false
+        }
+
+        // The comparisons left without a use would count as work for a branch to convert.
+        discard .cfg.run(function)
+        .numberValues(module, function)
+        discard .cfg.run(function)
+        return true
     }
 
     // Converting a branch can make a short side of the one around it.

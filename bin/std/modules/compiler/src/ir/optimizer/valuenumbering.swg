@@ -300,7 +300,8 @@ private impl ValueNumbering
         switch op
         {
         case .Const:          return imm <= 1
-        case .And, .Or, .Xor: return .facts[a].isBool and .facts[b].isBool
+        case .And:            return .facts[a].isBool or .facts[b].isBool
+        case .Or, .Xor:       return .facts[a].isBool and .facts[b].isBool
         case .ExtendU:        return .facts[a].isBool
         default:              return traitsOf(op) & .Compares != .Zero
         }

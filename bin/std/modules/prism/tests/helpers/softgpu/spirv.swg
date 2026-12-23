@@ -25,6 +25,13 @@ struct TestSampler
     sampler: *SoftGpu.Image.Sampler
 }
 
+// A buffer that shaders reach by address.
+struct TestAddress
+{
+    first:  u64     // Device address of the first byte.
+    buffer: u32     // Position of the buffer.
+}
+
 // A test implementation of the bindings of a shader run: buffers, textures and samplers by
 // descriptor and push constants.
 //
@@ -39,6 +46,7 @@ struct TestBindings
     boundSampler: maybe *SoftGpu.Image.Sampler
     boundLevel:   u32
     empty:        Array!{u8}
+    addresses:    Array!{TestAddress}
 }
 
 impl TestBindings
@@ -62,6 +70,12 @@ impl TestBindings
 
         .buffers.add(#move buffer)
         return cast(u32, .buffers.count - 1)
+    }
+
+    // Gives a buffer the device address `first`.
+    mtd setAddress(position: u32, first: u64)
+    {
+        .addresses.add({first, position})
     }
 
     // Binds a texture, and the mip level a storage image of the descriptor names.
@@ -165,6 +179,21 @@ impl SoftGpu.Spirv.IBindings for TestBindings
         }
 
         return .boundSampler
+    }
+
+    mtd impl memory(address: u64, first: *u64)->[..] u8
+    {
+        for ref entry in .addresses
+        {
+            let data = ref .buffers[entry.buffer].data
+            if address >= entry.first and address - entry.first < data.count
+            {
+                deref first = entry.first
+                return data.toSlice()
+            }
+        }
+
+        return .empty.toSlice()
     }
 
     mtd impl pushConstants()->[..] const u8

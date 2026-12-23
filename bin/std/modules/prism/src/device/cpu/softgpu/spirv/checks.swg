@@ -183,7 +183,8 @@ impl Machine
 
         if let fault = .report(mod, lane, .Index)
         {
-            fault.detail = Format.toString("bytes % to % of a buffer of % bytes", w1, w1 + bytes - 1, size)
+            fault.detail = .nowhere != NoValue and (w0 >> 4) == .nowhere ? String.from("an address that no buffer holds") :
+                           Format.toString("bytes % to % of a buffer of % bytes", w1, w1 + bytes - 1, size)
         }
     }
 
@@ -760,6 +761,15 @@ impl Machine
 
         case Ins.IsHelper:
             unset[d] = 0
+
+        case Ins.Resolve:
+            .checkResolve(mod, lane, rec)
+
+        case Ins.AddrAdd:
+            fillUnset(unset + d, 2, spread(anyUnset(unset, a, 2)))
+
+        case Ins.AddrMad:
+            fillUnset(unset + d, 2, spread(anyUnset(unset, a, 2) | unset[b]))
 
         case Ins.TexelPtr:
             let used = anyUnset(unset, a, 2) | anyUnset(unset, b, rec[4]) | unset[rec[5]]

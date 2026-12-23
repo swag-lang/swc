@@ -14,11 +14,15 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.002 — Support the remaining SPIR-V features
 
-- Evidence: the parser rejects `OpSpecConstantOp`, `OpPtrAccessChain`, physical storage buffers,
-  `OpImageTexelPointer`, `InterpolateAt*`, helper invocation queries, the `MinLod` operand, cube
-  arrays, 1D and rectangle images, and sparse images. The larger features have their own entries:
-  std.softgpu.014 to std.softgpu.017.
-- Next: choose the smallest feature with a concrete test shader and implement its SPIR-V contract.
+- Evidence: some constructs are refused with a message that names them: images of 64-bit integers, a
+  matrix reached through a selected pointer, whose stride is lost, `OpPtrDiff` on device addresses,
+  and atomic operations on floats. Two are accepted and wrong: an input attachment reads the texel at
+  its offset instead of the one of the pixel, and a texel buffer reads whatever texture the bindings
+  give, because `IBindings` has no view of a buffer with a format. Specialization constants keep their
+  defaults, because no interface gives them values. The larger features have their own entries:
+  std.softgpu.014 to std.softgpu.016.
+- Next: refuse input attachments and texel buffers, or give them a contract with the bindings. Prism
+  uses neither.
 - Done when: supported SPIR-V constructs have exact-answer tests and unsupported ones are reported
   clearly.
 
@@ -109,7 +113,6 @@ math operations use `Core.Math`. The module design lives in
   with its output arrays and `OpSetMeshOutputsEXT`, and hand the result to the rasterizer.
 - Done when: the meshlet shaders of the renderer run, and their picture is the one of the vertex
   path for the same geometry.
-- Related: std.softgpu.013
 
 ### std.softgpu.015 — Execute ray queries
 

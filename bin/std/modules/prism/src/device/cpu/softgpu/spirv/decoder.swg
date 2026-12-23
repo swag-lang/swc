@@ -189,6 +189,7 @@ struct Decoder
     curAt:       u32     // Word position of the instruction being emitted.
     curSite:     u32 = NoValue     // Its site in a checked module, once a check names it.
     curLine:     u32
+    physical:    bool     // The module has pointers by device address, see physical.swg.
     curFile:     u32 = NoValue
 }
 
@@ -231,6 +232,7 @@ func isExplicit(storage: u32)->bool
 {
     return storage == cast(u32, SpvStorage.Uniform) or
            storage == cast(u32, SpvStorage.StorageBuffer) or
+           storage == PhysicalStorage or
            storage == cast(u32, SpvStorage.PushConstant)
 }
 
@@ -756,6 +758,11 @@ impl Decoder
             try .unsupportedOp(cast(u32, opcode))
         }
 
+        if .completePointer(id, info)
+        {
+            return
+        }
+
         let index = .addType(id, info)
         if info.kind == .Struct
         {
@@ -977,9 +984,10 @@ impl Decoder
             }
 
         case SpvOp.MemoryModel:
-            if .word(at, 1) != 0
+            .physical = .word(at, 1) == PhysicalAddressing
+            if .word(at, 1) != 0 and not .physical
             {
-                fail reject("only the Logical addressing model is supported")
+                fail reject("only the Logical and PhysicalStorageBuffer64 addressing models are supported")
             }
 
         case SpvOp.EntryPoint:
@@ -1042,7 +1050,7 @@ impl Decoder
             try .declareType(at, len, opcode)
 
         case SpvOp.TypeForwardPointer:
-            break
+            try .declareForwardPointer(at)
 
         case SpvOp.ConstantTrue, SpvOp.ConstantFalse, SpvOp.Constant, SpvOp.ConstantComposite,
              SpvOp.ConstantNull, SpvOp.SpecConstantTrue, SpvOp.SpecConstantFalse,
@@ -1678,7 +1686,7 @@ impl Decoder
 
         if constOff != 0
         {
-            .op(.PtrAdd)
+            .op(ptr.storage == PhysicalStorage ? Ins.AddrAdd : Ins.PtrAdd)
             .emit(dst)
             .emit(source)
             .emit(constOff)
@@ -1687,7 +1695,7 @@ impl Decoder
 
         for i in dyn.count / 2
         {
-            .op(.PtrMad)
+            .op(ptr.storage == PhysicalStorage ? Ins.AddrMad : Ins.PtrMad)
             .emit(dst)
             .emit(source)
             .emit(dyn[i * 2])
@@ -2095,7 +2103,15 @@ impl Decoder
             .curAt   = pos
             .curSite = NoValue
             let start = cast(u32, .mod.code.count)
-            try .emitInstruction(pos, len, opcode)
+            if .physical
+            {
+                try .emitAddressed(pos, len, opcode)
+            }
+            else
+            {
+                try .emitInstruction(pos, len, opcode)
+            }
+
             if producesValue(cast(u32, opcode)) and .mod.code.count > start
             {
                 let first   = cast(Ins, .mod.code[start])

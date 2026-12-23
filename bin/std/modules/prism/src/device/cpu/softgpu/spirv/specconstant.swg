@@ -17,6 +17,7 @@ private impl IBindings for NoBindings
     mtd impl texture(_, _, _: u32)->maybe *Image.Texture => null
     mtd impl level(_, _, _: u32)->u32                    => 0
     mtd impl sampler(_, _, _: u32)->maybe *Image.Sampler => null
+    mtd impl memory(_: u64, _: *u64)->[..] u8            => []
     mtd impl pushConstants()->[..] const u8              => []
 }
 

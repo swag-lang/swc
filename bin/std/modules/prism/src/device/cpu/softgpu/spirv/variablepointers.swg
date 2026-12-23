@@ -19,7 +19,7 @@ impl Decoder
             return .typeOf(ptr.elem).words
         }
 
-        if ptr.storage != cast(u32, SpvStorage.StorageBuffer)
+        if ptr.storage != cast(u32, SpvStorage.StorageBuffer) and ptr.storage != PhysicalStorage
         {
             fail reject("unsupported OpPtrAccessChain on a pointer that is not to a storage buffer or to workgroup memory")
         }
@@ -70,9 +70,9 @@ impl Decoder
             return
         }
 
-        if .wordsOfValue(.word(at, 2)) != 1
+        if .wordsOfValue(.word(at, 2)) != 1 or .typeOf(.ids[a].type).storage == PhysicalStorage
         {
-            fail reject("unsupported OpPtrDiff with a result that is not a 32-bit integer")
+            fail reject("unsupported OpPtrDiff with a result that is not a 32-bit integer, or on device addresses")
         }
 
         let stride = .alloc(1)

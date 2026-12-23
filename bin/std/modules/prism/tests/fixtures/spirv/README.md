@@ -33,6 +33,8 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -V --target-env vulkan1.3 -S frag  image-clamp.frag  -o image-clamp.spv
     glslangValidator -V --target-env vulkan1.3 -S frag  image-sparse.frag -o image-sparse.spv
     glslangValidator -G --target-env opengl    -S frag  image-rect.frag   -o image-rect.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  buffer-reference.comp -o buffer-reference.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  buffer-reference-fault.comp -o buffer-reference-fault.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
     glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
 
@@ -70,9 +72,12 @@ specialization. [Specialization constant tests](../../cases/functional/softgpu/s
 `interpolate` reads its inputs at the centroid, at a sample and at an offset. The rasterizer answers through
 `IInterpolator`. [Interpolation tests](../../cases/functional/softgpu/spirv.interpolation.swg)
 
+`buffer-reference` follows device addresses, which `IBindings.memory` turns into the bytes of a buffer.
+[Device address tests](../../cases/functional/softgpu/spirv.address.swg)
+
 `fragment-id` writes the primitive, layer and viewport that the rasterizer gives a fragment. `geometry` is only there
 to be refused. [Fragment identifier tests](../../cases/functional/softgpu/spirv.fragmentid.swg)
 
-Known rejections: ray query compute shaders (capability RayQueryKHR), mesh/task stages, geometry stages and
-images of 64-bit integers. The
-capability Geometry itself is accepted, because a fragment shader that reads `gl_PrimitiveID` declares it.
+Known rejections: ray query compute shaders (capability RayQueryKHR), mesh/task stages, geometry stages,
+images of 64-bit integers, and matrices reached through a selected pointer. The capability Geometry itself is
+accepted, because a fragment shader that reads `gl_PrimitiveID` declares it.

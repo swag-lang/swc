@@ -5,7 +5,7 @@ using Swag, Core
 // Kind of an operation whose result a shader may not rely on.
 public enum FaultKind
 {
-    Index          // An index outside its array, vector or matrix, or an access outside its buffer.
+    Index          // An index outside its array, vector or matrix, or an access outside its buffer or off its alignment.
     Division       // An integer division by zero or one that overflows, or the remainder of a division by zero.
     Shift          // A shift by the width of the value or more, or a bit field that leaves it.
     Domain         // A math function whose arguments are outside its domain.

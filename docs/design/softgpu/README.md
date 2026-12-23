@@ -23,13 +23,25 @@ Floating-point results follow `Core.Math` and the selected compiler configuratio
 operations belong to Core. SoftGpu tests exercise math only through its image, interpreter and
 raster contracts.
 
+## Contracts with the device
+
+- `Spirv.IBindings` gives the buffers, images and samplers of descriptors, and the buffer that holds a device
+  address.
+- `Spirv.IInterpolator` evaluates the inputs of a fragment quad elsewhere in its pixels, for the
+  `InterpolateAt` instructions. `Raster.FragmentQuad` answers for the primitive that it is shading.
+- An image of one dimension is a texture of height one, and `Image.Dimension.CubeArray` counts its layers in cubes.
+- A texture is always resident, so a sparse instruction gives one residency code, which means resident.
+- A specialization constant keeps its default.
+
 ## Undefined operations
 
 A GPU may give any result for an operation that SPIR-V leaves undefined, so a CPU picture that rests
 on one proves nothing. A module parsed with `checked: true` records these operations as faults, and
 gives the same results as an unchecked one:
 
-- an index outside its array, vector or matrix, or an access outside its buffer;
+- an index outside its array, vector or matrix, an access outside its buffer, or a device address that no
+  buffer holds or that is not aligned as the shader says;
+- an interpolation at a sample that the pixel does not have, or at an offset that a device may refuse;
 - an integer division by zero or one that overflows, a shift by the width or more, and a bit field
   that leaves its value;
 - a math function outside its domain;

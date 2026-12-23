@@ -183,5 +183,6 @@ impl SoftGpu.Spirv.IBindings for CpuBindings
         return .device.entrySampler(index)
     }
 
+    mtd impl memory(address: u64, first: *u64)->[..] u8 => .device.addressedBuffer(address, first)
     mtd impl pushConstants()->[..] const u8 => Swag.makeSlice(.push.buffer, .pushSize)
 }

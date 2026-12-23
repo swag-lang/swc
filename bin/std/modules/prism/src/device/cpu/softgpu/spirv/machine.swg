@@ -70,6 +70,10 @@ struct Machine
     interpolator: maybe IInterpolator
     entry:        maybe *const EntryPoint
 
+    // The buffers that the run reached by device address, see physical.swg.
+    ranges:  Array!{AddressRange}
+    nowhere: u32 = NoValue     // Slot of a buffer of no bytes, for an address that no buffer holds.
+
     // Only for a checked module, see checks.swg.
     faults:      Array!{Fault}
     stage:       Stage
@@ -86,6 +90,8 @@ impl Machine
         .lockstep  = quad and count == 4 and not mod.sideEffects
         .cacheGen  += 1
         .laneCount = count
+        .ranges.clear()
+        .nowhere = NoValue
         let push = bindings.pushConstants()
         .pushBase = cast #unconst(maybe [*] u8, push.buffer)
         .pushSize = push.count
@@ -415,7 +421,7 @@ func loadExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u6
     let info = ref mod.types[type]
     switch info.kind
     {
-    case .Bool, .Int, .Float, .Vector:
+    case .Bool, .Int, .Float, .Vector, .Pointer:
         let bytes = cast(u64, info.words) * 4
         if offset + bytes <= size
         {
@@ -474,7 +480,7 @@ func storeExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u
     let info = ref mod.types[type]
     switch info.kind
     {
-    case .Bool, .Int, .Float, .Vector:
+    case .Bool, .Int, .Float, .Vector, .Pointer:
         let bytes = cast(u64, info.words) * 4
         if offset + bytes <= size
         {
@@ -3054,6 +3060,39 @@ impl Machine
                 }
 
                 pc += ImgLen
+
+            case Ins.Resolve:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    me.resolve(bindings, lanes + (first + ln), code + pc)
+                    ln += 1
+                }
+
+                pc += 4
+
+            case Ins.AddrAdd:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    let mem = groupPtr(me.groupMem[ln])
+                    set64(mem, code[pc + 1], get64(mem, code[pc + 2]) + cast #bit (u64, cast(s64, cast #bit (s32, code[pc + 3]))))
+                    ln += 1
+                }
+
+                pc += 4
+
+            case Ins.AddrMad:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    let mem   = groupPtr(me.groupMem[ln])
+                    let bytes = cast(s64, cast #bit (s32, mem[code[pc + 3]])) * code[pc + 4]
+                    set64(mem, code[pc + 1], get64(mem, code[pc + 2]) + cast #bit (u64, bytes))
+                    ln += 1
+                }
+
+                pc += 5
 
             case Ins.TexelPtr:
                 var ln = 0_u32

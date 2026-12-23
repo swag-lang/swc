@@ -138,10 +138,6 @@ func packAnnexAccessUnit(bytes: [..] const u8, packet: *Array!{u8}) fail
 // Appends one unit to the same four-byte length framing used by container samples.
 func appendAnnexNal(packet: *Array!{u8}, bytes: [..] const u8)
 {
-    let size = bytes.count
-    packet.add(cast(u8, size >> 24))
-    packet.add(cast(u8, ((size >> 16) & 255)))
-    packet.add(cast(u8, ((size >> 8) & 255)))
-    packet.add(cast(u8, (size & 255)))
+    packet.addBigEndian(cast(u32, bytes.count))
     packet.add(bytes)
 }

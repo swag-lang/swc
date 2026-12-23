@@ -2,22 +2,16 @@
 
 using Core
 
-const AddressCompute = """
-                       #extension GL_EXT_buffer_reference : require
-                       layout(local_size_x = 4) in;
-                       layout(buffer_reference, std430, buffer_reference_align = 4) buffer Words { uint words[]; };
-                       PRISM_PUSH_CONSTANTS { Words source; Words target; } pc;
-                       void main() { uint i = gl_GlobalInvocationID.x; pc.target.words[i] = pc.source.words[7u - i] * 2u; }
-                       """
-
-// A compute shader reads and writes buffers of the CPU device by the addresses that the device gives them.
+// A compute shader reads and writes buffers of the CPU device by the addresses that the device gives them. The
+// GLSL compiler of Prism refuses buffer references, so the pipeline takes the SPIR-V of `device-address.comp`.
 #test
 {
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
 
-    let pipeline           = expect gpu.createComputePipeline(ComputePipelineDesc{shaders: {glslCompute: AddressCompute, name: "test.AddressCompute"}, pushConstantBytes: 16})
+    var words              = SoftGpu.loadWords("device-address.spv")
+    let pipeline           = expect device.createComputeOf(ComputePipelineDesc{shaders: {name: "test.AddressCompute"}, pushConstantBytes: 16}, words.toSlice())
     let values:    [8] u32 = [1, 2, 3, 4, 5, 6, 7, 8]
     let bytes              = Swag.makeSlice(cast([*] const u8, values.buffer), 32)
     let source             = expect gpu.createBuffer(BufferDesc{size: 32, usage: .Storage, deviceAddress: true}, bytes)

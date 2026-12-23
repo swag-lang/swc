@@ -32,6 +32,7 @@ glslangValidator (Khronos glslang 11 or later):
     glslangValidator -V --target-env vulkan1.3 -S frag  image-sparse.frag -o image-sparse.spv
     glslangValidator -G --target-env opengl    -S frag  image-rect.frag   -o image-rect.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  buffer-reference.comp -o buffer-reference.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  device-address.comp -o device-address.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  buffer-reference-fault.comp -o buffer-reference-fault.spv
     glslangValidator -V --target-env vulkan1.3 -S task  mesh-launch.task       -o mesh-launch.spv
     glslangValidator -V --target-env vulkan1.3 -S mesh  mesh-quads.mesh        -o mesh-quads.spv

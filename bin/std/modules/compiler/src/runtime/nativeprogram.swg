@@ -38,6 +38,7 @@ struct ProgramOptions
 struct CompiledProgram
 {
     public bytes:      Array!{u8}     // The file, empty when the sources have an error
+    public debugFile:  Array!{u8}     // Content of [[Compiler.NativeOptions.debugName]], or nothing
     public errorCount: u32            // Number of errors added to the sources
 }
 
@@ -182,7 +183,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         dropUnused(module, ref native, ref exports)
     }
 
-    result.bytes = try buildNative(module, native, options.workers)
+    result.bytes = try buildNative(module, native, options.workers, ref result.debugFile)
     return result
 }
 

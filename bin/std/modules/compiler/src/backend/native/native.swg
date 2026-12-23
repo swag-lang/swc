@@ -141,7 +141,13 @@ struct NativeOptions
     //
     // They are the ones that [[Compiler.IrInst.position]] counts from: the first byte of the first one
     // is zero, and one byte follows each of them. An instruction at position zero has no line of its own.
+    // Windows keeps this information in another file: [[Compiler.NativeOptions.debugName]] is needed too.
     public sources: [..] const NativeSource = []
+
+    // Name of the file that receives the debug information of a Windows program or library, such as `scene.pdb`.
+    //
+    // A debugger looks for it beside the program. An object has no debug information.
+    public debugName: string = ""
 
     // Lets a multiplication and the addition that follows round once instead of twice, except in the functions
     // with [[Compiler.IrFunction.isStrictFloat]]. It is faster, but the result depends on it.
@@ -171,6 +177,8 @@ struct NativeOptions
 // symbols have the same name, when an executable has no entry or imports a function from no library,
 // or when the program does not fit in two gigabytes.
 //
+// With [[Compiler.NativeOptions.debugName]], `debugFile` receives the content of the file of this name.
+//
 // At most `workers` threads take part, or one per processor when it is zero. The bytes do not depend on
 // their number.
 //
@@ -179,7 +187,7 @@ struct NativeOptions
 // let bytes   = try buildNative(ref module, options)
 // discard try File.writeAllBytes("program", bytes.toSlice())
 // ```
-func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u32)->Array!{u8} fail
+func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u32, debugFile: maybe *Array!{u8} = null)->Array!{u8} fail
 {
     try checkOptions(module, options)
 
@@ -194,7 +202,9 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
         finalize: options.finalize,
         isRelocatable: isRelocatable,
         hasUnwind: options.hasUnwind,
-        sources: options.sources}
+        sources: options.sources,
+        debugName: options.debugName,
+        debugFile: options.debugName.count and options.sources.count ? debugFile : null}
     let systemCalls = try collectSystemCalls(module, options)
     let isWindows   = options.format == .Pe
     let hasStart    = options.entry != NoValue or (isWindows and options.output == .SharedLibrary)

@@ -184,6 +184,9 @@ it, so discuss the contract before the code.
   what the setup leaves empty.
 - A shared library for Windows comes with a `.lib`, the archive that linkers of other languages read. It holds the
   three objects that end and describe the table of the imports, so no other tool has to know our file.
+- The debug information of a Windows program is in a `.pdb` beside it. A number links the two, and it comes from the
+  content of the `.pdb`: the same program always gives the same two files, and a debugger refuses the file of
+  another build.
 - Windows finds how to leave a function from its prologue: pushes, one move of the stack pointer, then the vector
   registers. The epilogue is read from its instructions, so it must stay `add rsp`, `pop`, `ret`.
 - A host function becomes an imported symbol. A Linux program that needs none is a static executable.

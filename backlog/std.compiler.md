@@ -123,7 +123,7 @@ in the `compiler.*` files.
 - Evidence: they also write PE executables, libraries and COFF objects, from any host. Under Wine 9, such programs
   print, read their arguments and stop on a trap, `longjmp` crosses their frames, and MinGW links the objects.
   A Windows executable has an icon, a version and a manifest, which the functions of Windows read there, and
-  MinGW and `lld-link` link C with the `.lib` of a shared library. A Windows program has no debug information.
+  MinGW and `lld-link` link C with the `.lib` of a shared library.
 - Evidence: `swcs suite -d bin/unittests/native` passes 1209 sources under Wine and 1205 on Linux. The only
   difference caused by Windows is a call of a foreign function at compile time.
 - Next: run the same suites on a real Windows.
@@ -136,8 +136,11 @@ in the `compiler.*` files.
 
 - Evidence: on Linux, gdb breaks on a source line or on a function, steps, and shows a source backtrace.
   It shows no variable, because the IR keeps neither their names nor their types.
-- Next: carry the variables of a function and their types from the semantic pass to `debug.swg`, then
-  write the CodeView equivalent.
+- Evidence: a Windows program built in `devmode` comes with a `.pdb`. Under Wine 9, `winedbg` breaks on a function,
+  steps and shows a source backtrace, and `llvm-pdbutil` reads the file of `swcs` without an error. Visual Studio
+  has not opened one. A COFF object has no debug information.
+- Next: open a program in Visual Studio. Carry the variables of a function and their types from the semantic pass to
+  `debug.swg` and `pdb.swg`. Then describe the COFF objects.
 - Done when: a debugger shows the variables of every type of the language on both hosts.
 - Related: std.compiler.010
 

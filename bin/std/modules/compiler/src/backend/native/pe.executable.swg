@@ -23,6 +23,7 @@ private enum Directory: u8
     Resources   = 2
     Exceptions  = 3
     Relocations = 5
+    Debug       = 6
     Addresses   = 12     // Slots that the loader fills with the addresses of the imports
 }
 
@@ -68,6 +69,7 @@ private struct ImageWriter
     data:        u64
     dataOffset:  u64     // Place of the module data in the file
     textOffset:  u64
+    identity:    u64     // Place in the file of the number of the debug information
 }
 
 // Writes an executable or a shared library for Windows.
@@ -124,6 +126,11 @@ private impl ImageWriter
             .writeExports()
         }
 
+        if program.debugFile
+        {
+            .writeDebugLink()
+        }
+
         let table = program.hasUnwind ? buildUnwind(code) : UnwindTable{}
         .align(4)
         let infos = .address()
@@ -152,6 +159,10 @@ private impl ImageWriter
         .writeRelocations()
         .relocate()
         .writeHeaders()
+        if let debugFile = program.debugFile
+        {
+            .writeDebugFile(debugFile)
+        }
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -370,6 +381,44 @@ private impl ImageWriter
         }
 
         .setDirectory(.Exports, start, .address() - start)
+    }
+
+    // Tells where the debug information is: the name of its file, and a number that must be the same there.
+    mtd writeDebugLink()
+    {
+        const EntrySize = 28_u64
+        const IsPdb     = 2_u32
+        const Mark      = "RSDS"
+
+        .align(4)
+        let start = .address()
+        let place = .bytes.count + EntrySize
+        let size  = Mark.count + #sizeof(DebugIdentity) + 4 + .program.debugName.count + 1
+        .bytes.addLittleEndian(0_u64)
+        .bytes.addLittleEndian(0_u32)
+        .bytes.addLittleEndian(IsPdb)
+        .bytes.addLittleEndian(cast(u32, size))
+        .bytes.addLittleEndian(cast(u32, start + EntrySize))
+        .bytes.addLittleEndian(cast(u32, place))
+        .bytes.add(cast([..] const u8, Mark))
+        .identity = .bytes.count
+        .zeros(#sizeof(DebugIdentity))
+        .bytes.addLittleEndian(DebugAge)
+        .name(.program.debugName)
+        .setDirectory(.Debug, start, EntrySize)
+    }
+
+    mtd writeDebugFile(debugFile: *Array!{u8})
+    {
+        var sections: Array!{DebugSection}
+        for ref it in .sections
+        {
+            sections.add(DebugSection{it.name, cast(u32, it.flags), cast(u32, it.address), cast(u32, it.size), cast(u32, it.offset), cast(u32, it.fileSize)})
+        }
+
+        var identity: DebugIdentity
+        deref debugFile = buildPdb(.program, sections.toSlice(), ref identity)
+        Memory.copy(.bytes.storage() + .identity, ref identity, #sizeof(DebugIdentity))
     }
 
     // Writes the table that finds the description of a frame, among those at `infos`, by the address of the function.

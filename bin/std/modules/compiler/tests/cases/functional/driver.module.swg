@@ -310,4 +310,9 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     let built = work.run("build -d m/src -ak shared-library -n lib -bc devmode --os windows -od o")
     let bytes = catch File.readAllBytes(Path.combine(work.directory, "o/lib.lib")) { Swag.panic(built.toString(), #curlocation) }
     Swag.require(Utf8.contains(bytes.toSlice(), cast([..] const u8, "\0addTwo\0")))
+
+    // Only a program for its author is described to a debugger.
+    Swag.require(work.has("o/lib.pdb"))
+    discard work.run("build -d m/src -ak shared-library -n fast -bc release --os windows -od o")
+    Swag.require(work.has("o/fast.dll") and not work.has("o/fast.pdb"))
 }

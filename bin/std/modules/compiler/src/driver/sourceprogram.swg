@@ -46,6 +46,7 @@ struct SourceProgram
         isReady:     bool                  // The second part has something to do
         made:        Array!{u8}            // Bytes of the file to write
         madeLibrary: Array!{u8}            // Bytes of the archive that goes with it, or nothing
+        madeDebug:   Array!{u8}            // Bytes of the debug information that goes with it, or nothing
         madeCount:   u64                   // Number of functions of the program it holds
         making:      Time.Stopwatch        // Time that this file takes
     }
@@ -847,6 +848,9 @@ impl SourceProgram
         case .Object:        native.output = .Object
         }
 
+        let debugName = isWindows and artifact != .Object ? String.join(.name, artifact == .Test ? ".test.pdb" : ".pdb") : String{}
+        native.debugName = debugName.toString()
+
         var icon: Array!{u8}
         if isWindows and native.output == .Executable and .config != null
         {
@@ -904,7 +908,8 @@ impl SourceProgram
             return false
         }
 
-        .made = #move program.bytes
+        .made      = #move program.bytes
+        .madeDebug = #move program.debugFile
         if isWindows and artifact == .SharedLibrary
         {
             var symbols: Array!{string}
@@ -953,9 +958,10 @@ impl SourceProgram
         let path  = Path.combine(outputDirectoryOf(.options), file)
         let bytes = #move .made
         let extra = #move .madeLibrary
+        let debug = #move .madeDebug
         if not writeProgram(path, bytes.toSlice(), artifact != .Object) or
-           not extra.isEmpty() and
-           not writeProgram(Path.combine(outputDirectoryOf(.options), String.join(.name, ".lib")), extra.toSlice(), false)
+           not writeBeside(path, ".lib", extra.toSlice()) or
+           not writeBeside(path, ".pdb", debug.toSlice())
         {
             .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write '%': the system refuses it", displayPath(.options.directory, path)))
             return {}
@@ -1109,6 +1115,18 @@ func writeProgram(path: string, bytes: [..] const u8, isProgram: bool)->bool
 
 // Returns the order in which the functions of a program run.
 private func entryOrder(isTest: bool)->[6] EntryKind => [.Need, .Run, .Init, isTest ? .Test : .Main, .Drop, .Stop]
+
+// Writes what goes with a program, under the same name with another extension, unless there is nothing.
+private func writeBeside(path, extension: string, bytes: [..] const u8)->bool
+{
+    if bytes.count == 0
+    {
+        return true
+    }
+
+    let name = String.join(Path.fileNameWithoutExtension(path) orelse "", extension)
+    return writeProgram(Path.combine(Path.directoryName(path) orelse "", name), bytes, false)
+}
 
 // Locates a position of a program in one of its sources.
 struct ProgramPlace

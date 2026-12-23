@@ -74,22 +74,14 @@ private struct Shape
     form: Form
 }
 
-private struct Place
-{
-    file:   u32     // From one, or zero for no source
-    line:   u32
-    column: u32
-}
-
 private const LineBase  = -5_s32
 private const LineRange = 14_s32
 
 private struct DebugWriter
 {
     program: *const Native.Program
+    places:  Native.SourcePlaces
     result:  DebugInfo
-    firsts:  Array!{u32}             // Position of the first byte of each source
-    lines:   Array!{Array!{u32}}     // Offset of each line of each source
 }
 
 // Describes the functions of a program and the lines of its sources.
@@ -98,15 +90,7 @@ private struct DebugWriter
 // integers that a user writes. The IR has no name for a variable, so nothing describes them.
 func buildDebugInfo(program: *const Native.Program)->DebugInfo
 {
-    var writer = DebugWriter{program: program}
-    var first  = 0_u32
-    for ref source in program.sources
-    {
-        writer.firsts.add(first)
-        writer.lines.add(indexLines(source.file))
-        first += cast(u32, source.file.count()) + 1
-    }
-
+    var writer = DebugWriter{program: program, places: Native.SourcePlaces.of(program)}
     writer.writeLines()
     writer.writeAbbreviations()
     writer.writeInfo()
@@ -115,90 +99,6 @@ func buildDebugInfo(program: *const Native.Program)->DebugInfo
 
 private impl DebugWriter
 {
-    mtd const placeOf(position: u32)->Place
-    {
-        // Returns the last value that is not above `wanted`.
-        func search(values: *const Array!{u32}, wanted: u32)->u32
-        {
-            var low  = 0_u64
-            var high = values.count
-            while high - low > 1
-            {
-                let middle = (low + high) / 2
-                if values[middle] <= wanted
-                {
-                    low = middle
-                }
-                else
-                {
-                    high = middle
-                }
-            }
-
-            return cast(u32, low)
-        }
-
-        if position == NoValue or .firsts.isEmpty()
-        {
-            return {}
-        }
-
-        let source = search(ref .firsts, position)
-        let offset = position - .firsts[source]
-        if offset > .program.sources[source].file.count()
-        {
-            return {}
-        }
-
-        let line = search(ref .lines[source], offset)
-        return Place{source + 1, line + 1, offset - .lines[source][line] + 1}
-    }
-
-    // Returns the rows of a function.
-    mtd const rowsOf(range: Native.Range)->[..] const Native.LineRow
-    {
-        let rows = ref .program.code.map.lines
-
-        func find(rows: *const Array!{Native.LineRow}, at: u32)->u64
-        {
-            var low  = 0_u64
-            var high = rows.count
-            while low < high
-            {
-                let middle = (low + high) / 2
-                if rows[middle].at < at
-                {
-                    low = middle + 1
-                }
-                else
-                {
-                    high = middle
-                }
-            }
-
-            return low
-        }
-
-        let first = find(rows, range.start)
-        let end   = find(rows, range.start + range.size)
-        return Swag.makeSlice(rows.storage() + first, end - first)
-    }
-
-    // Returns the place of the first row of a function that has one.
-    mtd const startOf(range: Native.Range)->Place
-    {
-        for ref row in .rowsOf(range)
-        {
-            let place = .placeOf(row.position)
-            if place.file
-            {
-                return place
-            }
-        }
-
-        return {}
-    }
-
     mtd writeLines()
     {
         const Version = 4_u16
@@ -231,7 +131,7 @@ private impl DebugWriter
     // Writes the lines of a function, unless none of its code comes from the sources.
     mtd writeSequence(range: Native.Range)
     {
-        if not .startOf(range).file
+        if not .places.startOf(range).file
         {
             return
         }
@@ -249,12 +149,12 @@ private impl DebugWriter
         .result.lineFields.add(DebugField{cast(u32, bytes.count), range.start, .Code})
         bytes.addLittleEndian(0_u64)
 
-        var last = Place{file: 1, line: 1}
+        var last = Native.Place{file: 1, line: 1}
         var at   = range.start
-        for ref row in .rowsOf(range)
+        for ref row in .places.rowsOf(range)
         {
             // Code without a source keeps the file, and has line zero.
-            var place = .placeOf(row.position)
+            var place = .places.placeOf(row.position)
             if not place.file
             {
                 place.file = last.file
@@ -372,7 +272,7 @@ private impl DebugWriter
         bytes.addLittleEndian(cast(u32, code.text.count))
         for range, i in code.functions
         {
-            let place = .startOf(range)
+            let place = .places.startOf(range)
             bytes.add(place.file ? 3_u8 : 2_u8)
             text(bytes, .program.module.functions[i].name.toString())
             .field(.Code, range.start)

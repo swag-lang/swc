@@ -5,11 +5,10 @@ using Core
 // States why a compiled program stopped before its function returned.
 enum JitStop: u8
 {
-    None              // It did not: the function returned
-    Trap              // It ran a [[Compiler.IrOp.Trap]], or divided an integer by zero
+    None     // It did not: the function returned
+    Trap     // It ran a [[Compiler.IrOp.Trap]], divided an integer by zero, or used memory that it does not own
     StackOverflow     // It used more stack than [[Compiler.JitOptions.stackSize]]
-    BadAddress        // It used memory that it does not own, with [[Compiler.JitOptions.guardsMemory]]
-    Host              // The host asked for it with [[Compiler.JitProgram.stop]]
+    Host     // The host asked for it with [[Compiler.JitProgram.stop]]
 }
 
 // Reports where a compiled program stopped, and why.
@@ -18,7 +17,7 @@ struct JitTrap
     public reason:   JitStop     // Why it stopped
     public code:     IrTrap      // What went wrong; only meaningful for a `Trap` and a `Host` stop
     public function: u32         // Index of the function in the module, zero for a `Host` stop
-    public position: u32         // Byte offset in the source, zero except for a `Trap` and a `BadAddress`
+    public position: u32         // Byte offset in the source, zero except for a `Trap`
 }
 
 // Selects how a module is compiled.
@@ -34,12 +33,6 @@ struct JitOptions
     // It is faster, and more precise, but the result differs from the one of the same program run
     // elsewhere. A function with [[Compiler.IrFunction.isStrictFloat]] is not concerned.
     public contractFloats: bool
-
-    // Stops the program when it uses memory that it does not own, where the system would stop the process.
-    //
-    // This receives the faults of the whole process until the program is dropped, and gives back those that do
-    // not come from the program. One program at a time has it: it changes nothing for the others.
-    public guardsMemory: bool
 
     // Largest number of threads that compile, or zero for one per processor. The code does not depend on it.
     public workers: u32 = 1
@@ -74,24 +67,23 @@ struct JitProgram
 {
     private
     {
-        memory:    ExecutableMemory
-        context:   maybe *X64.Context
-        entries:   Array!{u32}     // Offset of the entry of each function
-        sites:     Array!{X64.TrapSite}
-        dataSize:  u64
-        codeSize:  u64
-        lines:     Array!{Native.LineRow}
-        isOpen:    bool     // It calls foreign functions, which can start other threads
-        isGuarded: bool     // The [[FaultGuard]] watches it
-        second:    u32      // Place of the second part, or zero
-        later:     maybe *JitImage     // Second part, once it is there
+        memory:   ExecutableMemory
+        context:  maybe *X64.Context
+        entries:  Array!{u32}     // Offset of the entry of each function
+        sites:    Array!{X64.TrapSite}
+        faults:   Array!{Faults.FaultMap}     // One for each part, at an address that does not change
+        dataSize: u64
+        codeSize: u64
+        isOpen:   bool     // It calls foreign functions, which can start other threads
+        second:   u32      // Place of the second part, or zero
+        later:    maybe *JitImage     // Second part, once it is there
     }
 }
 
 // Every trap, by number.
-private const TrapCodes: [11] IrTrap = [
+private const TrapCodes: [12] IrTrap = [
     .Unreachable, .Assert, .Bounds, .DivideByZero, .Overflow, .NullAddress, .InvalidCast, .Domain, .WrongCase,
-    .Breakpoint, .Uncaught]
+    .Breakpoint, .Uncaught, .BadAddress]
 
 // Marks a stop asked by the host, above the numbers of the trap sites.
 private const HostStop = 0x8000_0000_u32
@@ -110,9 +102,9 @@ impl JitProgram
     // Keeps the memory when other threads can still run the program: one that stopped did not wait for them.
     mtd opDrop()
     {
-        if .isGuarded
+        for ref map in .faults
         {
-            FaultGuard.leave()
+            Faults.forget(map)
         }
 
         let context = .context
@@ -157,40 +149,9 @@ impl JitProgram
             return JitTrap{.Host, TrapCodes[pending & 0xFF], 0, 0}
         }
 
-        if pending == X64.FaultStop
-        {
-            return .placeOfFault(context.fault)
-        }
-
         let later = .later
         let site  = pending <= .sites.count or later == null ? .sites[pending - 1] : later.sites[pending - 1]
         return JitTrap{site.reason == .StackOverflow ? .StackOverflow : .Trap, TrapCodes[site.code], site.function, site.position}
-    }
-
-    // Describes a stop at an offset of the code.
-    private mtd const placeOfFault(offset: u32)->JitTrap
-    {
-        var result = JitTrap{reason: .BadAddress, code: .NullAddress}
-        for entry, i in .entries where entry <= offset
-        {
-            result.function = cast(u32, i)
-        }
-
-        for ref line in .lines where line.at <= offset
-        {
-            result.position = line.position
-        }
-
-        let later = .later
-        if later != null and offset >= .second
-        {
-            for ref line in later.lines where line.at <= offset - .second
-            {
-                result.position = line.position
-            }
-        }
-
-        return result
     }
 
     // Stops the program as soon as the running host function returns to it.
@@ -262,14 +223,9 @@ impl JitProgram
         result.isOpen   = image.isOpen
         result.entries  = image.entries
         result.sites    = image.sites
-        result.lines    = image.lines
         result.second   = image.second
-        if image.guardsMemory
-        {
-            let start = cast(u64, pages)
-            result.isGuarded = FaultGuard.enter({start + layout.data, start, start + image.code.count, start + image.unwind})
-        }
-
+        result.faults.reserve(2)
+        result.watch(image, cast(u64, pages), ref result.sites)
         return result
     }
 
@@ -324,10 +280,14 @@ impl JitProgram
         .codeSize += size
         .later    = image
         .isOpen   = .isOpen or image.isOpen
-        if .isGuarded
-        {
-            FaultGuard.extend(cast(u64, pages) + image.code.count)
-        }
+        .watch(image, cast(u64, pages), ref image.sites)
+    }
+
+    // Lets the program stop on the faults of an image whose code is at `code`. `sites` must not move.
+    private mtd watch(image: *const JitImage, code: u64, sites: *Array!{X64.TrapSite})
+    {
+        .faults.add(Faults.FaultMap{image.lines, code, image.first, image.end, image.routine, image.site, ref sites[image.site - 1], image.entries, cast(u64, .context)})
+        Faults.remember(ref .faults[.faults.count - 1])
     }
 
     // Makes the program call function `index` of the second part instead of the one of a slot.

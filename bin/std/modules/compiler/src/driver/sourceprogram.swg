@@ -370,6 +370,7 @@ impl SourceProgram
             tellsAdded: true,
             isFile: isBuild,
             canStop: true,
+            guardsTests: isTest,
             context: isBuild ? 0 : context}
     }
 

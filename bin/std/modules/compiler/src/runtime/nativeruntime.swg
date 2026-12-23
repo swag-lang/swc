@@ -6,6 +6,8 @@ using Core
 struct NativeRuntime
 {
     public trap:    u32     // Value of [[Compiler.NativeOptions.trap]]
+    public fault:   u32     // Value of [[Compiler.NativeOptions.fault]]
+    public release: u32     // Function that gives the faults back to the system, or [[Compiler.NoValue]]
     public imports: Array!{NativeImport}     // Origin of each host function, for [[Compiler.NativeOptions.imports]]
 }
 
@@ -16,12 +18,13 @@ struct NativeRuntime
 //
 // The trap function writes the place and the reason on the error output, as
 // `source.swg:12:5: error: integer overflow`, then ends the process with code 102. The places come from
-// `sources`, the ones given to [[Compiler.lowerSources]]; without them, only the reason is written.
+// `sources`, the ones given to [[Compiler.lowerSources]]; without them, only the reason is written. With
+// `stopsOnFaults`, an address that the process does not have stops the program in the same way.
 //
 // Call it before [[Compiler.optimizeModule]]. The functions of the module and their data keep their
 // index and their place, and the new ones follow. A host that supplies its own functions sets
 // [[Compiler.IrHostFunction.address]] instead, or gives its own imports, and does not call it.
-func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = [], system = Swag.TargetOs.Linux)->NativeRuntime
+func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = [], system = Swag.TargetOs.Linux, stopsOnFaults = false)->NativeRuntime
 {
     let runtime = lowerRuntime(system)
     var result: #returntype
@@ -53,6 +56,8 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
     }
 
     let report = linker.require(linker.findFunction("Stop.report"))
+    result.fault   = stopsOnFaults ? linker.require(linker.findFunction("Fault.handle")) : NoValue
+    result.release = stopsOnFaults ? linker.require(linker.findFunction("Fault.release")) : NoValue
     linker.copyFunctions()
     for ref function in module.functions
     {
@@ -66,8 +71,8 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
         }
     }
 
-    // The numbers of `write`, `exit_group`, `open`, `read`, `close`, `mmap` and `munmap`, in the order of the hosts.
-    for number in [1_u32, 231, 2, 0, 3, 9, 11] where system == .Linux
+    // The numbers of `write`, `exit_group`, `open`, `read`, `close`, `mmap`, `munmap` and `rt_sigaction`, in the order of the hosts.
+    for number in [1_u32, 231, 2, 0, 3, 9, 11, 13] where system == .Linux
     {
         result.imports.add(NativeImport{systemCall: number})
     }
@@ -151,6 +156,7 @@ private impl Linker
         module.hosts.add(.runtime.hosts.toSlice())
         module.data.resize((module.data.count + 15) & ~15_u64)
         let data = module.data.count
+        module.values.add(data)
         module.data.add(.runtime.data.toSlice())
 
         var copies: Array!{IrFunction}
@@ -196,6 +202,7 @@ private func addTrapFunction(module: *IrModule, report: u32, sources: [..] const
     {
         module.data.resize((module.data.count + 15) & ~15_u64)
         table = module.data.count + 1
+        module.values.add(table - 1)
         module.data.add(Semantic.packSources(module, sources).toSlice())
     }
 

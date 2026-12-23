@@ -79,6 +79,7 @@ private struct Fact
     spare:  u32 = NoValue     // Another one, that never changes
     next:   u32 = NoValue     // Next fact of the same bucket
     stored: u32 = NoValue     // Number of the content, for a load whose place was just written
+    equal:  u32 = NoValue     // Constant that the branches taken so far imply
 }
 
 private enum UndoKind: u8
@@ -87,6 +88,7 @@ private enum UndoKind: u8
     Holder      // `index` is a number, as below
     Spare
     Known
+    Equal
     Bucket     // `index` is a bucket
     Memory     // The content of the memory
 }
@@ -225,6 +227,7 @@ private impl ValueNumbering
             case .Holder:  .facts[it.index].holder = it.old
             case .Spare:   .facts[it.index].spare = it.old
             case .Known:   .facts[it.index].known = cast(u8, it.old)
+            case .Equal:   .facts[it.index].equal = it.old
             case .Bucket:  .buckets[it.index] = it.old
             case .Memory:  .memory = it.old
             }
@@ -304,6 +307,11 @@ private impl ValueNumbering
         if fact.op == .Const
         {
             return {true, fact.imm}
+        }
+
+        if fact.equal != NoValue
+        {
+            return {true, .facts[fact.equal].imm}
         }
 
         return fact.known != 0 ? Folded{true, fact.known - 1} : Folded{}
@@ -446,9 +454,58 @@ private impl ValueNumbering
         let last = .code[from.first + from.count - 1]
         if last.op == .Branch and last.a != last.b
         {
-            let condition = .numberOf(last.dst)
-            deref append(ref .undo) = Undo{.Known, condition, .facts[condition].known}
-            .facts[condition].known = last.a == block ? 2 : 1
+            .learn(.numberOf(last.dst), last.a == block, 0)
+        }
+    }
+
+    // Records what the value of a condition tells about the numbers it comes from.
+    mtd learn(condition: u32, isTrue: bool, depth: u32)
+    {
+        const MaxDepth = 4_u32
+        let fact = .facts[condition]
+        if fact.op == .Const or fact.known != 0 or depth == MaxDepth
+        {
+            return
+        }
+
+        .undo.add(Undo{.Known, condition, fact.known})
+        .facts[condition].known = isTrue ? 2 : 1
+        switch fact.op
+        {
+        case .Eq, .Ne:
+            // The operands of a commutative operation are sorted by number.
+            let isLeft   = .facts[fact.a].op == .Const
+            let constant = isLeft ? fact.a : fact.b
+            let other    = isLeft ? fact.b : fact.a
+            if .facts[constant].op != .Const or .facts[other].op == .Const
+            {
+                break
+            }
+
+            let isEqual = (fact.op == .Eq) == isTrue
+            let bits    = .facts[constant].imm
+            if .facts[other].isBool
+            {
+                if bits <= 1
+                {
+                    .learn(other, (bits == 1) == isEqual, depth + 1)
+                }
+            }
+            else if isEqual and .facts[other].equal == NoValue
+            {
+                .undo.add(Undo{.Equal, other, NoValue})
+                .facts[other].equal = constant
+            }
+
+        case .And, .Or:
+            if (fact.op == .And) == isTrue and .facts[fact.a].isBool and .facts[fact.b].isBool
+            {
+                .learn(fact.a, isTrue, depth + 1)
+                .learn(fact.b, isTrue, depth + 1)
+            }
+
+        default:
+            break
         }
     }
 
@@ -526,6 +583,10 @@ private impl ValueNumbering
         case .MemEqual:
             .visitMemEqual(inst)
 
+        case .LoadThread:
+            .emit(deref inst)
+            .defineUnknown(inst.dst)
+
         case .Call, .CallHost:
             .visitCall(inst)
 
@@ -543,7 +604,7 @@ private impl ValueNumbering
         }
     }
 
-    // Compares one scalar when the bytes make one.
+    // Compares one or two scalars when these hold the bytes.
     mtd visitMemEqual(inst: *IrInst)
     {
         let size = .constantOf(.numberOf(cast(u32, inst.imm)))
@@ -553,17 +614,23 @@ private impl ValueNumbering
             return
         }
 
-        if size.isKnown and size.bits <= 8 and Math.isPowerOf2(size.bits)
+        if size.isKnown and size.bits <= 16
         {
             const Types = [IrType.I8, .I16, .I32, .I64]
-            let type  = Types[Math.trailingZeros(size.bits)]
-            var left  = IrInst{op: .Load, type: type, dst: .function!.addValue(type), a: inst.a}
-            var right = IrInst{op: .Load, type: type, dst: .function.addValue(type), a: inst.b}
-            .current.add(NoValue)
-            .current.add(NoValue)
-            .visitLoad(ref left)
-            .visitLoad(ref right)
-            var equal = IrInst{op: .Eq, type: type, dst: inst.dst, a: left.dst, b: right.dst}
+            let type  = Types[Swag.min(63 - Math.leadingZeros(size.bits), 3)]
+            let left  = .loadPart(inst.a, type, 0)
+            let right = .loadPart(inst.b, type, 0)
+            var equal = IrInst{op: .Eq, type: type, dst: inst.dst, a: left, b: right}
+            let rest  = size.bits - sizeOf(type)
+            if rest != 0
+            {
+                // The second scalar can start inside the first one.
+                let first  = .computed({op: .Xor, type: type, a: left, b: right})
+                let second = .computed({op: .Xor, type: type, a: .loadPart(inst.a, type, rest), b: .loadPart(inst.b, type, rest)})
+                equal.a = .computed({op: .Or, type: type, a: first, b: second})
+                equal.b = .computed({op: .Const, type: type})
+            }
+
             .visit(ref equal)
             return
         }
@@ -571,6 +638,21 @@ private impl ValueNumbering
         .emit(deref inst)
         .unreadCount = 0
         .defineUnknown(inst.dst)
+    }
+
+    mtd loadPart(address: u32, type: IrType, offset: u64)->u32
+    {
+        return .computed({op: .Load, type: type, a: address, imm: offset})
+    }
+
+    // Visits `inst`, which writes a new value, and returns this value.
+    mtd computed(inst: IrInst)->u32
+    {
+        var added = inst
+        added.dst = .function!.addValue(inst.type)
+        .current.add(NoValue)
+        .visit(ref added)
+        return added.dst
     }
 
     mtd forgetMemory()
@@ -732,8 +814,10 @@ private impl ValueNumbering
             return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), .numberOf(cast(u32, inst.imm)))
 
         default:
-            let b = traits & .ReadsB ? .numberOf(inst.b) : 0
-            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), b)
+            // A float that must be rounded is not the same as one that the backend can leave exact.
+            let b       = traits & .ReadsB ? .numberOf(inst.b) : 0
+            let rounded = isRounded(inst) ? RoundedFloat : 0
+            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), b, rounded)
         }
     }
 
@@ -819,7 +903,16 @@ private impl ValueNumbering
         .simplifyAddress(inst)
         let address = .splitAddress(inst.a, inst.imm)
         let base    = ref .facts[address.base]
-        if isVector(inst.type) and base.op == .GlobalAddress and base.a == 1 and inst.imm == 0
+        let isFixed = base.op == .GlobalAddress and base.a == 1
+        if isFixed and not isVector(inst.type) and .hasData(address.offset, sizeOf(inst.type))
+        {
+            var bits = 0_u64
+            Swag.memcpy(cast(*u8, ref bits), .module!.data.storage() + address.offset, sizeOf(inst.type))
+            .define(inst.dst, .numberOfConstant(inst.type, bits))
+            return
+        }
+
+        if isFixed and isVector(inst.type) and inst.imm == 0 and .hasData(address.offset, sizeOf(inst.type))
         {
             // What a constant holds does not depend on the memory.
             var constant = constantVector(ref .module!.data, inst.a, address.offset, inst.type)
@@ -878,6 +971,9 @@ private impl ValueNumbering
             .unreadCount += 1
         }
     }
+
+    // The data of a module that runs in the compiler can be elsewhere.
+    mtd hasData(offset, size: u64)->bool => offset < .module!.data.count and size <= .module.data.count - offset
 
     mtd canMaterialize(number: u32)->bool => .facts[number].op == .Const or .holderOf(number) != NoValue
 

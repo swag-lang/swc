@@ -7,21 +7,23 @@ using Core
 // Another process of the same machine can load it too, when no constant of the module is an address.
 struct JitImage
 {
-    layout:       X64.Layout
-    code:         Array!{u8}
-    pool:         Array!{u64}          // Constants, with the places of the addresses of the host functions
-    data:         Array!{u8}           // Data of the module before it runs, without its long runs of zeros
-    blocks:       Array!{JitBlock}     // Places of `data` in the module
-    dataSize:     u64                  // Size of the data in the module
-    links:        Array!{JitLink}
-    entries:      Array!{u32}     // Offset of the entry of each function
-    sites:        Array!{X64.TrapSite}
-    lines:        Array!{Native.LineRow}     // Where the code comes from, for a program that guards its memory
-    unwind:       u32     // Offset of [[X64.Routine.Unwind]]
-    stackSize:    u64
-    guardsMemory: bool
-    isOpen:       bool     // It calls foreign functions, which can start other threads
-    second:       u32      // Place of the second part of a program that starts without it, or zero
+    layout:    X64.Layout
+    code:      Array!{u8}
+    pool:      Array!{u64}          // Constants, with the places of the addresses of the host functions
+    data:      Array!{u8}           // Data of the module before it runs, without its long runs of zeros
+    blocks:    Array!{JitBlock}     // Places of `data` in the module
+    dataSize:  u64                  // Size of the data in the module
+    links:     Array!{JitLink}
+    entries:   Array!{u32}     // Offset of the entry of each function
+    sites:     Array!{X64.TrapSite}
+    lines:     Array!{Native.LineRow}     // Where the code comes from
+    first:     u32     // Range of the functions
+    end:       u32
+    routine:   u32     // Offset of the routine that stops the program
+    site:      u32     // Number of the trap site that receives the place of a fault
+    stackSize: u64
+    isOpen:    bool     // It calls foreign functions, which can start other threads
+    second:    u32      // Place of the second part of a program that starts without it, or zero
 }
 
 // Asks for a program that starts before all of its functions are compiled.
@@ -74,7 +76,7 @@ impl JitImage
     // With `split`, some functions can come later. With `outer`, the result is what comes, for [[JitProgram.extend]].
     func make(module: *const IrModule, options: JitOptions, abi: X64.Abi = X64.abiOf(#os == Swag.TargetOs.Windows ? .Windows : .SystemV), split: maybe *const JitSplit = null, outer: maybe *const JitPlaces = null)->JitImage fail
     {
-        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats, hasPlaces: options.guardsMemory, split: split, outer: outer}
+        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats, hasPlaces: true, split: split, outer: outer}
         for ref host in module.hosts
         {
             emitter.isOpen = emitter.isOpen or host.library.length != 0 or host.isIndirect or host.isWindows
@@ -89,6 +91,10 @@ impl JitImage
 
         X64.emitFunctions(ref emitter, options.workers)
 
+        // The last site is for the faults of the processor.
+        let end  = emitter.asm.size()
+        let site = cast(u32, emitter.sites.count + 1)
+        emitter.sites.add(X64.TrapSite{.Trap, 0, 0, 0})
         emitter.asm.finish()
         var result: #returntype
         result.layout = try X64.layOut(ref emitter, ExecutableMemory.pageSize())
@@ -128,12 +134,14 @@ impl JitImage
         }
 
         result.addData(module.data.toSlice())
-        result.code         = #move emitter.asm.code
-        result.pool         = #move emitter.pool
-        result.sites        = #move emitter.sites
-        result.lines        = #move emitter.map.lines
-        result.unwind       = emitter.routines[cast(u8, X64.Routine.Unwind)]
-        result.guardsMemory = options.guardsMemory
+        result.code    = #move emitter.asm.code
+        result.pool    = #move emitter.pool
+        result.sites   = #move emitter.sites
+        result.lines   = #move emitter.map.lines
+        result.first   = module.functions.count ? emitter.functions[0] : end
+        result.end     = end
+        result.routine = emitter.routines[cast(u8, module.trapped != NoValue ? X64.Routine.Raise : X64.Routine.Trap)]
+        result.site    = site
         return result
     }
 

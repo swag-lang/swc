@@ -981,7 +981,8 @@
            #main
            {
                var p = P{4}
-               let q: maybe *P = ref p
+               var q: maybe *P = ref p
+               if p.x == 9 { q = null }
                Swag.print(p.get())
                if q { Swag.print(q.get()) }
            }"""

@@ -32,8 +32,8 @@ enum SectionType: u32
     Dynamic        = 6
     Zeros          = 8     // Nothing in the file
     DynamicSymbols = 11
-    NeededVersions = 0x6FFF_FFFE
-    SymbolVersions = 0x6FFF_FFFF
+    VersionNeeds   = 0x6FFF_FFFE     // Versions that a library must have
+    SymbolVersions = 0x6FFF_FFFF     // Version of each symbol of the loader
 }
 
 // Tells what the program can do with a section.

@@ -66,7 +66,7 @@ impl NativeRun
             return {}
         }
 
-        var program = catch JitProgram.compile(module, {stackSize: 1024 * 1024, guardsMemory: true})
+        var program = catch JitProgram.compile(module, {stackSize: 1024 * 1024})
         {
             .why = "the system does not give the memory of its code"
             return {}

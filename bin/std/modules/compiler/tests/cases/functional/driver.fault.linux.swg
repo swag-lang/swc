@@ -19,5 +19,5 @@ using Core
         }
         """)
     let actual = work.run("run -f a.swg -s")
-    Swag.require(Utf8.startsWith(cast([..] const u8, actual), "a.swg:9:18-19: error[safety_err_runtime]: the program uses memory"), actual.toString())
+    Swag.require(Utf8.startsWith(cast([..] const u8, actual), "a.swg:9:18-19: error[safety_err_runtime]: value is null"), actual.toString())
 }

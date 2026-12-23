@@ -662,6 +662,9 @@ private impl Decoder
         case .TrailingZeros:
             .emit(type == .I32 ? .TrailingZeros32 : .TrailingZeros64, d, inst.a)
 
+        case .LoadThread:
+            .emitConstant(d, 0)
+
         case .SwapBytes:
             .emit(type == .I32 ? .SwapBytes32 : .SwapBytes64, d, inst.a)
 

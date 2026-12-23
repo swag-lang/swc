@@ -111,6 +111,8 @@ struct Program
     library:         Library                            // Sources of the runtime that something needed
     isFile:          bool                               // The program does not run inside the compiler
     canStop:         bool                               // Nobody wants the result once the task that makes it is cancelled
+    guardsTests:     bool                               // The program only runs its tests when its arguments ask for them
+    testGuard:       u32 = NoValue                      // Function that tells it
     hasTests:        bool                               // `#test` functions are checked and written
     testFiles:       Array!{String}                     // Texts of which the path of the tests to keep holds one, or nothing for all
     testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
@@ -469,13 +471,18 @@ impl Program
             return value.bits != 0 ? "true" : "false"
 
         case .F32:
-            return Format.toString("%", cast(f32, value.toFloat()))
+            return floatText(value.toFloat(), true)
 
         case .F64, .FloatLiteral:
-            return Format.toString("%", value.toFloat())
+            return floatText(value.toFloat(), false)
 
         case .Null:
             return "null"
+
+        case .Rune, .CharacterLiteral:
+            var text: String
+            text.append(cast(rune, cast(u32, value.bits)))
+            return text
 
         case .S8, .S16, .S32, .S64, .IntegerLiteral:
             let wide = WideInteger.fromBits(value.bits, kind != .IntegerLiteral or .isNegative(value))

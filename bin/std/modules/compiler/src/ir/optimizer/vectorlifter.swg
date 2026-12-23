@@ -24,7 +24,7 @@ impl VectorLifter
     mtd run(module: *const IrModule, function: *IrFunction)->bool
     {
         var isFound = false
-        for ref inst in function.code where .isLifted(inst)
+        for ref inst in function.code where (inst.op == .Vector or inst.op == .MemCopy) and .isLifted(inst)
         {
             isFound = true
             break

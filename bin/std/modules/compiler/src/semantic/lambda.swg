@@ -177,6 +177,7 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: 
             return false
         }
 
+        writeContract(body, node, 0)
         let value = readCapture(body, node, renamed == NoToken, ref item)
         if value.isError()
         {
@@ -379,6 +380,10 @@ private func readParam(body: *Body, node, typeNode: NodeId, given: TypeId)->Para
     else if given != Native.Invalid
     {
         param.type = given
+    }
+    else if isCallerLocation(body.program, body.unit, param.init)
+    {
+        param.type = locationType(body.program)
     }
     else if param.init != 0
     {

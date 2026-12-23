@@ -172,7 +172,8 @@ impl RuntimeFiles
         let system          = program.system
         let files: func||() = func|me, options|() { me.parse(options) }
         .reading.spawn(files)
-        let names: func||() = func|me, system|() { me.note(system) }
+        let hasTests        = program.hasTests
+        let names: func||() = func|me, system, hasTests|() { me.note(system, hasTests) }
         .naming.spawn(names)
     }
 
@@ -189,7 +190,7 @@ impl RuntimeFiles
         .parse(libraryOptions(program))
     }
 
-    private mtd note(system: Swag.TargetOs) { noteRuntimeNames(ref .names, system) }
+    private mtd note(system: Swag.TargetOs, hasTests: bool) { noteRuntimeNames(ref .names, system, hasTests) }
 
     private mtd parse(options: LexOptions)
     {
@@ -269,13 +270,13 @@ func isRuntimeName(program: *Program, name: string)->bool
     }
     else if runtime.names.count == 0
     {
-        noteRuntimeNames(ref runtime.names, program.system)
+        noteRuntimeNames(ref runtime.names, program.system, program.hasTests)
     }
 
     return runtime.names.contains(name)
 }
 
-private func noteRuntimeNames(names: *HashSet!{string}, system: Swag.TargetOs)
+private func noteRuntimeNames(names: *HashSet!{string}, system: Swag.TargetOs, hasTests: bool)
 {
     noteNames(names, ContextSource)
     noteNames(names, BuildSource)
@@ -289,6 +290,11 @@ private func noteRuntimeNames(names: *HashSet!{string}, system: Swag.TargetOs)
     }
 
     for source in LinuxSources where system != .Windows
+    {
+        noteNames(names, source)
+    }
+
+    for source in RuntimeTestSources where hasTests
     {
         noteNames(names, source)
     }
@@ -334,7 +340,7 @@ private func noteName(names: *HashSet!{string}, line: string)
         return
     }
 
-    for word in ["struct ", "enum ", "interface ", "func ", "alias ", "const ", "namespace "]
+    for word in ["struct ", "enum ", "interface ", "func ", "alias ", "const ", "var ", "namespace "]
     {
         if not Utf8.startsWith(line, word)
         {

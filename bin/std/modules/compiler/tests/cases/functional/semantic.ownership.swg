@@ -353,8 +353,7 @@
             discard h(#move b)
             discard r(b) }"""
     let expected =
-        """5:8 sema_err_unused_parameter: unused parameter 'a'; [help] name it '_', or keep the name with 'discard a'
-           6:20 sema_err_cannot_copy_nocopy: cannot copy a value of non-copyable type 'A'; [help] transfer ownership with '#move', or remove '#[Swag.NoCopy]' from the type
+        """6:20 sema_err_cannot_copy_nocopy: cannot copy a value of non-copyable type 'A'; [help] transfer ownership with '#move', or remove '#[Swag.NoCopy]' from the type
            9:12 sema_err_move_arg_not_copyable: cannot copy a value of non-copyable type 'A' into a '#move' parameter; [help] pass the value with '#move'
            10:12 sema_err_fwd_not_copyable: cannot copy a value of non-copyable type 'A' into a '#fwd' parameter; [help] pass the value with '#move'"""
     expectMessages(source, expected)

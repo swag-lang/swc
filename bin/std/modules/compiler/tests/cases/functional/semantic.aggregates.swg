@@ -1299,3 +1299,21 @@
 6:20 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
     expectMessages(source, expected)
 }
+
+// The elements that a slice views have a place of their own, even in a field that is built where it stays.
+#test
+{
+    let source =
+        """struct Info { name: string, list: [..] const string, last: u64 }
+           #[Swag.NoInline]
+           func give(k: u32)->string => k == 0 ? "zero" : "one"
+           #main
+           {
+               let t   = give(1)
+               let one = Info{give(0), [t], 7}
+               let two = Info{give(0), [give(0), t], 7}
+               let all: [..] const string = [give(1), give(0), t]
+               Swag.print(one.name, one.list.count, one.list[0], one.last, two.list[1], two.last, all.count, all[2])
+           }"""
+    expectOutput(source, "zero1one7one73one")
+}

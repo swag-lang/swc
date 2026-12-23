@@ -77,9 +77,9 @@ func resolveType(body: *Body, node: NodeId)->TypeId
 
     case .SliceType:
         let element = resolveType(body, tree.slot(node, 0))
-        if element == Native.Void
+        if isVoid(types, element)
         {
-            body.report(.SemaErrBadSliceElementType, tree.slot(node, 0), {"type", "void"})
+            body.report(.SemaErrBadSliceElementType, tree.slot(node, 0), {"type", body.program.typeName(element)})
             return Native.Invalid
         }
 
@@ -88,6 +88,12 @@ func resolveType(body: *Body, node: NodeId)->TypeId
     case .TypedVariadicType:
         let element = resolveType(body, tree.child(node, Slot.TypedVariadicType.Type))
         completeType(body.program, element)
+        if isVoid(types, element)
+        {
+            body.report(.SemaErrBadVariadicElementType, tree.child(node, Slot.TypedVariadicType.Type), {"type", body.program.typeName(element)})
+            return Native.Invalid
+        }
+
         return element == Native.Invalid ? element : types.variadicOf(element)
 
     case .VariadicType:
@@ -99,13 +105,16 @@ func resolveType(body: *Body, node: NodeId)->TypeId
             return body.returnType
         }
 
-        if body.function != NoValue and not body.isInferring
+        if body.function == NoValue
         {
-            // The type of the result was refused where it is written.
-            return Native.Invalid
+            body.report(.SemaErrReturntypeOutsideFunction, node)
+        }
+        else if body.isInferring or body.program.function(body.function).isInferred
+        {
+            body.report(.SemaErrReturntypeUnknownReturnType, node)
         }
 
-        discard body.unsupported(node, "'#returntype' here")
+        // Otherwise the type of the result was refused where it is written.
         return Native.Invalid
 
     case .ArrayType:
@@ -197,12 +206,30 @@ private func resolveQualified(body: *Body, node: NodeId)->TypeId
     if isConst ? isView or kind == .Array : TypeTable.acceptsMaybe(kind)
     {
         // The type that a strict alias stands for changes, and it is no longer this alias.
-        let isPlain = isConst and types.get(inner).strict != 0 and (kind == .Pointer or kind == .BlockPointer or kind == .Slice)
+        let isPlain = types.get(inner).strict != 0 and (not isConst or kind == .Array or kind == .Pointer or kind == .BlockPointer or kind == .Slice)
         return types.withFlags(isPlain ? types.plainOf(inner) : inner, isConst ? .Const : .Maybe)
     }
 
     let word = isConst ? "const" : "maybe"
     body.report(.SemaErrBadTypeQualifier, node, {"tok", word}, {"type", body.program.typeName(inner)})
+    return Native.Invalid
+}
+
+private func isVoid(types: *const TypeTable, type: TypeId)->bool
+{
+    return types.plainOf(type) == Native.Void
+}
+
+// Resolves the type of what is kept in memory, which `void` cannot be.
+func resolveStorage(body: *Body, node: NodeId)->TypeId
+{
+    let type = resolveType(body, node)
+    if not isVoid(ref body.program.types, type)
+    {
+        return type
+    }
+
+    body.report(.SemaErrBadStorageType, node, {"type", body.program.typeName(type)})
     return Native.Invalid
 }
 
@@ -217,9 +244,9 @@ private func resolveArray(body: *Body, node: NodeId)->TypeId
         return element
     }
 
-    if element == Native.Void
+    if isVoid(types, element)
     {
-        body.report(.SemaErrBadArrayElementType, tree.child(node, Slot.ArrayType.Element), {"type", "void"})
+        body.report(.SemaErrBadArrayElementType, tree.child(node, Slot.ArrayType.Element), {"type", body.program.typeName(element)})
         return Native.Invalid
     }
 
@@ -228,7 +255,7 @@ private func resolveArray(body: *Body, node: NodeId)->TypeId
     {
         if node != body.openNode
         {
-            return body.unsupported(node, "an array without a size here").type
+            return types.arrayOf(element, 1, .Unsized)
         }
 
         return types.arrayOf(element, OpenCount)
@@ -261,6 +288,13 @@ private func resolveArray(body: *Body, node: NodeId)->TypeId
 private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u64
 {
     let program  = outer.program
+    if isTooLarge(outer, node)
+    {
+        let text = program.tokenText(outer.unit, outer.tree().node(node).token)
+        outer.report(.SemaErrLiteralTooBig, node, {"value", text})
+        return 0
+    }
+
     let hasNames = not isLiteral(outer.tree().kindOf(node))
     var inner    = hasNames ? openConstant(outer) : Body.forConstants(program, outer.unit, outer.parent)
     let body     = ref inner
@@ -495,7 +529,23 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
         let typeNode = isParam ? tree.child(child, Slot.LambdaParam.Type) : child
         let init     = isParam ? tree.child(child, Slot.LambdaParam.Default) : 0_u32
         let isNamed  = isParam and tree.node(child).flags & NodeFlag.LambdaParamNamed != 0
-        params.add(typeNode != 0 ? resolveType(body, typeNode) : settle(body, valueOfType(body, evaluate(body, init)), init).type)
+        if typeNode != 0
+        {
+            params.add(resolveType(body, typeNode))
+            if init != 0 and params.back() != Native.Invalid and not isCallerLocation(body.program, body.unit, init) and body.kindOf(params.back()) != .Code
+            {
+                discard evaluateConstant(body, init, params.back(), 0)
+            }
+        }
+        else if isCallerLocation(body.program, body.unit, init)
+        {
+            params.add(locationType(body.program))
+        }
+        else
+        {
+            params.add(settle(body, valueOfType(body, evaluate(body, init)), init).type)
+        }
+
         completeSignature(body.program, params.back())
         names.add(isNamed ? parameterName(body, tree.node(child).token) : 0)
         defaults.add(init)

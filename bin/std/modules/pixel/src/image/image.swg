@@ -52,6 +52,9 @@ struct Image
             #[Core.Serialization.Key("alphaMode")]
             alphaMode: AlphaMode     // Relationship between stored RGB and alpha samples.
 
+            #[Core.Serialization.Key("colorEncoding")]
+            colorEncoding: ColorEncoding     // What the color samples measure, as [[Pixel.Image.setColorEncoding]] states.
+
             #[Core.Serialization.Key("bitsPerPixel")]
             bitsPerPixel: u8     // Number of bits per pixel.
 
@@ -361,7 +364,8 @@ impl Image
            .width <= 0 or
            .height <= 0 or
            not .pixelFormat.isPacked() or
-           (not .pixelFormat.hasAlpha() and .alphaMode != .Straight)
+           (not .pixelFormat.hasAlpha() and .alphaMode != .Straight) or
+           (.colorEncoding == .Linear and not .pixelFormat.isFloat())
         {
             return false
         }
@@ -430,6 +434,14 @@ impl Image
     {
         var result: #returntype
         result.init(width, height, pixelFormat, alphaMode)
+        return result
+    }
+
+    // Allocates an image with the pixel format, alpha mode and color encoding of this one.
+    internal mtd const createSimilar(width, height: s32)->Image
+    {
+        var result: #returntype = create(width, height, .pixelFormat, alphaMode: me.alphaMode)
+        result.colorEncoding = .colorEncoding
         return result
     }
 
@@ -533,12 +545,14 @@ impl Image
            newPixelFormat == .workingBuffer.pixelFormat and
            newAlphaMode == .workingBuffer.alphaMode
         {
+            .workingBuffer.colorEncoding = .colorEncoding
             return
         }
 
         .freeWorkingBuffer()
-        .workingBuffer       = Memory.new!{Image}()
-        deref .workingBuffer = Image.create(newWidth, newHeight, newPixelFormat, alphaMode: newAlphaMode)
+        .workingBuffer               = Memory.new!{Image}()
+        deref .workingBuffer         = Image.create(newWidth, newHeight, newPixelFormat, alphaMode: newAlphaMode)
+        .workingBuffer.colorEncoding = .colorEncoding
     }
 
     // Returns the allocated working image.
@@ -576,6 +590,7 @@ impl Image
         let wb = unwrap .workingBuffer
         swap(ref .pixelFormat, ref wb.pixelFormat)
         swap(ref .alphaMode, ref wb.alphaMode)
+        swap(ref .colorEncoding, ref wb.colorEncoding)
         swap(ref .pixels, ref wb.pixels)
         swap(ref .width, ref wb.width)
         swap(ref .height, ref wb.height)
@@ -826,7 +841,11 @@ impl Image
         let x      = Math.clamp(pixX, 0, .width - 1)
         let y      = .height - Math.clamp(pixY, 0, .height - 1) - 1
         let source = .pixels.storage() + cast(u64, y) * cast(u64, .rowStride) + cast(u64, x) * .bytesPerPixel
-        let value  = readLogicalPixelValue(source, .pixelFormat, .alphaMode)
+        var value  = readLogicalPixelValue(source, .pixelFormat, .alphaMode)
+        if .colorEncoding == .Linear
+        {
+            value = encodeLight(value, .RGBA8)
+        }
 
         with var result: #returntype
         {
@@ -842,6 +861,7 @@ impl Image
     // Returns the color at a top-left pixel coordinate, clamped to the image bounds.
     //
     // Pixels of any format and alpha association are returned as straight-alpha 8-bit colors.
+    // Linear light is clipped at one and encoded as sRGB.
     mtd const pixelColor(pixX, pixY: s32)->Color
     {
         Swag.assert(.isValid(), "image is invalid")

@@ -12,15 +12,11 @@ struct Context
     pending:    u32     // Index of the trap that stopped the program plus one, or zero
     running:    u32     // Number of calls that other threads make
     owner:      u64     // Thread that calls the program, or zero
-    fault:      u32     // Offset in the code of what used memory that the program does not own, for a [[FaultStop]]
-    padding:    [20] u8
+    padding:    [24] u8
     threads:    [128] u64     // Stack pointers of the calls that other threads make, or zero
 }
 
 #assert(#sizeof(Context) == 64 + ThreadEntries * 8)
-
-// Value of `pending` for a program that used memory that it does not own, above the numbers of the trap sites.
-const FaultStop = 0x4000_0000_u32
 
 // States why compiled code stopped before returning.
 enum StopReason: u8
@@ -182,11 +178,11 @@ struct Emitter
         flags:      FlagTest     // What the last comparison written left in the flags
         zeroReg:    Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
         zeroEnd:    u32
-        carryAt:    u32          // Sum or difference whose carry the flags tell, up to offset `carryEnd` of the code
+        carryAt:    u32     // Sum or difference whose carry the flags tell, up to offset `carryEnd` of the code
         carryEnd:   u32
-        isSum:      bool         // The instruction being written leaves the carry of its sum or difference
-        current:    u32          // Index of that instruction
-        lowDone:    u32          // Product that the instruction before it has written, or `NoValue`
+        isSum:      bool     // The instruction being written leaves the carry of its sum or difference
+        current:    u32      // Index of that instruction
+        lowDone:    u32      // Product that the instruction before it has written, or `NoValue`
         zeroSize:   u8
     }
 }
@@ -1545,7 +1541,7 @@ private impl Emitter
         else if hasCarry and .carryEnd != .asm.size() and .body.keepsFlags(inst)
         {
             // What it was computed from must stay too.
-            let sum = ref .body.insts[.carryAt]
+            let sum    = ref .body.insts[.carryAt]
             let isLost = inst.dst != NoValue and (inst.dst == sum.dst or inst.dst == sum.a or inst.dst == sum.b)
             .carryEnd = isLost ? 0_u32 : .asm.size()
         }
@@ -1565,7 +1561,10 @@ private impl Emitter
 
     mtd const testsCarry(inst, sum: *const Inst)->bool
     {
-        if inst.op != .LtU or inst.form != .None or inst.type != sum.type or inst.flags & (.MemA | .MemB)
+        if inst.op != .LtU or
+           inst.form != .None or
+           inst.type != sum.type or
+           inst.flags & (.MemA | .MemB)
         {
             return false
         }
@@ -1574,7 +1573,11 @@ private impl Emitter
         let isSwapped = inst.flags & .Swapped != .Zero
         if inst.flags & .ImmB
         {
-            return not isSwapped and sum.op == .Add and inst.a == sum.dst and sum.flags & .ImmB != .Zero and inst.imm == sum.imm
+            return not isSwapped and
+                   sum.op == .Add and
+                   inst.a == sum.dst and
+                   sum.flags & .ImmB != .Zero and
+                   inst.imm == sum.imm
         }
 
         let less = isSwapped ? inst.b : inst.a
@@ -1877,6 +1880,11 @@ private impl Emitter
         case .Packed:
             .emitPackedValue(inst)
 
+        case .LoadThread:
+            let target = .intTarget(inst.dst)
+            .asm.loadThread(target, .registerOf(inst.a, R11))
+            .storePlace(inst.dst, target)
+
         case .Prefetch:
             .asm.rm(0, 0x118, 0, 1, Mem{base: .registerOf(inst.a, R11)})
 
@@ -2094,7 +2102,7 @@ private impl Emitter
         let left  = .regOf(inst.a)
         let place = .allocator.places[inst.dst]
         .isSum = (what == .Add or what == .Sub) and inst.type >= .I32
-        let same  = place == .allocator.places[inst.a] and not .body.values[inst.a].remat
+        let same = place == .allocator.places[inst.a] and not .body.values[inst.a].remat
         if inst.flags & .ImmB
         {
             let imm = cast(s32, cast #bit(s64, inst.imm))
@@ -2142,7 +2150,12 @@ private impl Emitter
             return
         }
 
-        if what == .Add and dst != NoReg and left != NoReg and right.reg != NoReg and not same and not .wantsCarry(inst, .current)
+        if what == .Add and
+           dst != NoReg and
+           left != NoReg and
+           right.reg != NoReg and
+           not same and
+           not .wantsCarry(inst, .current)
         {
             .isSum = false
             .asm.lea(wide, dst, Mem{base: left, index: right.reg})
@@ -2174,9 +2187,15 @@ private impl Emitter
         var low    = target
         if at + 1 < .body.insts.count
         {
-            let next    = ref .body.insts[at + 1]
-            let isProduct = next.op == .Mul and next.type == .I64 and next.flags == inst.flags and next.dst != NoValue
-            if isProduct and (next.a == inst.a and next.b == inst.b or next.a == inst.b and next.b == inst.a) and not isMemory and .regOf(next.dst) != target
+            let next      = ref .body.insts[at + 1]
+            let isProduct = next.op == .Mul and
+                            next.type == .I64 and
+                            next.flags == inst.flags and
+                            next.dst != NoValue
+            if isProduct and
+               (next.a == inst.a and next.b == inst.b or next.a == inst.b and next.b == inst.a) and
+               not isMemory and
+               .regOf(next.dst) != target
             {
                 low      = .regOf(next.dst) != NoReg ? .regOf(next.dst) : R11
                 .lowDone = at + 1
@@ -2790,7 +2809,10 @@ private impl Emitter
     mtd emitTruth(inst: *const Inst)
     {
         let dst = .regOf(inst.dst)
-        if dst != NoReg and not .readsPlace(inst, dst) and not (traits(inst.op) & .Float) and not .isCarryTest(inst)
+        if dst != NoReg and
+           not .readsPlace(inst, dst) and
+           not (traits(inst.op) & .Float) and
+           not .isCarryTest(inst)
         {
             .asm.movImm(dst, 0)
             .flags = .emitCompare(inst)
@@ -3443,6 +3465,7 @@ private impl Emitter
         case .MemCopy:                                                 return inst.imm > MaxInlineBytes ? 24 : 6 + cast(u32, inst.imm)
         case .MemZero:                                                 return inst.imm > MaxInlineBytes ? 24 : 8 + cast(u32, inst.imm / 2)
         case .MemEqual:                                                return 20
+        case .LoadThread:                                              return 5
         case .DivS, .DivU, .RemS, .RemU:                               return 16
         case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:        return 20
         case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU, .EqF, .NeF, .LtF, .LeF: return (inst.flags & .Fused) ? 0 : 10

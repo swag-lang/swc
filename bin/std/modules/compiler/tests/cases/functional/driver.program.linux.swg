@@ -38,6 +38,96 @@ using Core
     Swag.require(File.exists(Path.combine(work.directory, "out/lib.o")))
 }
 
+// `Swag.mulAdd` rounds twice in every configuration: alone, next to the same sum written with operators, in a loop
+// on arrays, on vectors, and in a constant. A strict function does too once its caller holds a copy of it.
+#test
+{
+    const Program = """
+        const Exact = Swag.mulAdd(1.0_f64 + 1.0 / 134217728.0, 1.0_f64 + 1.0 / 134217728.0, -1.0_f64 - 1.0 / 67108864.0)
+
+        #[Swag.NoInline]
+        func alone(a, b, c: f64)->f64 => Swag.mulAdd(a, b, c)
+
+        #[Swag.NoInline]
+        func both(a, b, c: f64)->f64
+        {
+            let twice = Swag.mulAdd(a, b, c)
+            let once  = a * b + c
+            return once * 4.0 + twice * 2.0
+        }
+
+        // The last number is a product too, which the call receives rounded.
+        #[Swag.NoInline]
+        func nested(a, b, c: f64)->f64 => Swag.mulAdd(c, 1.0, a * b)
+
+        #[Swag.NoInline]
+        func many(target: [*] f64, a, b, c: [*] const f64, count: u64)
+        {
+            for i in count
+            {
+                target[i] = Swag.mulAdd(a[i], b[i], c[i])
+            }
+        }
+
+        #[Swag.NoInline]
+        func lanes(a, b, c: #simd [4] f64)->#simd [4] f64 => Swag.mulAdd(a, b, c)
+
+        #[Swag.StrictFloat, Swag.Inline]
+        func strict(a, b, c: f64)->f64 => a * b + c
+
+        #[Swag.NoInline]
+        func copied(a, b, c: f64)->f64
+        {
+            var sum = 0.0_f64
+            for 3
+            {
+                sum += strict(a, b, c)
+            }
+
+            return sum
+        }
+
+        var g_X = 1.0_f64 + 1.0 / 134217728.0
+        var g_Y = -1.0_f64 - 1.0 / 67108864.0
+
+        #main
+        {
+            let rest = 1.0_f64 / 18014398509481984.0
+            var a, c, sums: [37] f64
+            for i in 37
+            {
+                a[i] = g_X
+                c[i] = g_Y
+            }
+
+            many(ref sums, ref a, ref a, ref c, 37)
+            var isRounded = true
+            for value in sums
+            {
+                isRounded = isRounded and value == 0.0
+            }
+
+            let x: #simd [4] f64 = [g_X, g_X, g_X, g_X]
+            let y: #simd [4] f64 = [g_Y, g_Y, g_Y, g_Y]
+            let lane = lanes(x, x, y)
+            Swag.print(Exact == 0.0, " ", alone(g_X, g_X, g_Y) == 0.0, " ", isRounded, " ", lane[0] == 0.0 and lane[3] == 0.0, " ")
+            Swag.print(nested(g_X, g_X, g_Y) == 0.0, " ", copied(g_X, g_X, g_Y) == 0.0, " ", both(g_X, g_X, g_Y) / rest, "\\n")
+        }
+        """
+
+    var work: DriverWorkspace
+    work.add("file.swg", Program)
+    for configuration in ["devmode", "release-safe", "release"]
+    {
+        let built = work.run(Format.toString("build -f file.swg -bc % -od out", configuration))
+        Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+        let process = expect Env.runProcess(Path.combine(work.directory, "out", "file"))
+        Swag.require(process.exitCode() == 0)
+        let output = process.standardOutput()
+        Swag.require(output == (configuration == "release" ? "true true true true true true 4.0\n" : "true true true true true true 0.0\n"), output)
+    }
+}
+
 // An executable of `release` rounds a product and a sum once, except under `Swag.StrictFloat`, which the
 // declarations inside a function or a file inherit. The other configurations, and `run`, round twice.
 #test

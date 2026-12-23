@@ -503,6 +503,7 @@ private func lowerStaticIf(body: *Body, node: NodeId)
 // Lowers the statements that a compile-time condition selects, if there are some.
 private func lowerChosen(body: *Body, branch: NodeId)
 {
+    keepContracts(body)
     let tree = body.tree()
     if tree.kindOf(branch) == .EmbeddedBlock
     {
@@ -944,6 +945,11 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         return
     }
 
+    if node != valueNode
+    {
+        returnContract(body, valueNode)
+    }
+
     let inMemory = body.resultAddress != NoValue
     let place    = Operand.place(type, body.resultAddress)
     if inMemory and body.isAggregate(type)
@@ -1257,6 +1263,10 @@ private func lowerWith(body: *Body, node: NodeId)
         {
             let name = body.program.names.get(body.program.symbols[subject.first].name)
             subject = body.reject(.SemaErrWithScopeSubject, what, {"sym", name})
+        }
+        else if subject.kind == .Type
+        {
+            subject = body.reject(.SemaErrWithScopeSubject, what, {"sym", body.program.typeName(subject.type)})
         }
         else if not subject.isError() and not subject.isValue()
         {

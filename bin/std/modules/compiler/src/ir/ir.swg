@@ -47,7 +47,7 @@ enum IrOp: u8
     AddF               // d = a + b, float
     SubF               // d = a - b, float
     MulF               // d = a * b, float
-    DivF               // d = a / b, float
+    DivF               // d = a / b, float; [[Compiler.RoundedFloat]] in `imm` forbids to compute any of the four with another one
     NegF               // d = -a, float
     SqrtF              // d = square root of a
     MulAddF            // d = a * b + value `imm`, float, rounded once
@@ -79,9 +79,10 @@ enum IrOp: u8
     Prefetch           // brings the memory at a closer, whatever the address; changes nothing
     Breakpoint         // stops in the debugger, or ends the program when there is none
     Load               // d: T = memory at a + imm (signed offset)
+    LoadThread         // d: I64 = memory of the running thread, at a from the address the system keeps for it; zero in an interpreter
     Store              // memory at a + imm = b, of type T
     SlotAddress        // d = address of stack slot a, plus imm
-    GlobalAddress      // d = address of byte imm of the module data; `detail` is one when they never change, which can be left out
+    GlobalAddress      // d = address of byte imm of the module data; `detail` is one when what is there never changes and holds no address, which can be left out
     FuncAddress        // d = address of function a of the module
     HostAddress        // d = address of host function a of the module
     MemCopy            // copies imm bytes from b to a; the ranges do not overlap, and `detail` is one when they hold a vector
@@ -120,10 +121,15 @@ enum IrTrap: u8
     WrongCase        // A tagged union does not hold the case that was read
     Breakpoint       // A `Swag.breakpoint` was reached, where no debugger looks
     Uncaught         // Nothing handled an error
+    BadAddress       // An address that the process does not have was used
 }
 
 // Refers to a value of a function, a register that can be written several times.
 alias IrValue = u32
+
+// Tells, in the `imm` of a sum, a difference, a product or a quotient of floats, that its result is rounded, and
+// that its operands are, even where the options of the backend allow a product and a sum to be rounded once.
+const RoundedFloat = 1_u64
 
 // Stands for a value that is absent, such as the result of a call to a function without one.
 const NoValue = Swag.U32.Max
@@ -269,6 +275,7 @@ struct IrModule
     public relocations: Array!{IrRelocation}       // Addresses to write in `data`
     public distances:   Array!{u64}                // Offsets in `data` of the 4-byte distances from their own end to other data
     public variables:   Array!{IrVariable}         // The ones that can move in `data`, in the order of their offsets
+    public values:      Array!{u64}                // Where each value of `data` starts, in ascending order, or nothing when this is not known
     public interpreted: u64                        // Offset plus one in `data` of the word that is one when an interpreter runs the module, or zero
 
     // Function that a trap calls with its number and its position, or `NoValue`. The trap stops the program when

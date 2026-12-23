@@ -171,14 +171,15 @@ func checkLifetimeFunction(program: *Program, index: u32)
 {
     let info   = deref program.function(index)
     let symbol = deref ref program.symbols[info.symbol]
+    let self   = program.names.intern("me")
     let name   = program.names.get(symbol.name)
     if info.receiver == Native.Invalid or not isLifetimeName(name) or info.isInferred and info.returnType == Native.Invalid
     {
         return
     }
 
-    let isRight = info.isMethod and
-                  info.paramCount == 1 and
+    let isRight = info.paramCount == 1 and
+                  (info.isMethod or program.params[info.firstParam].name == self) and
                   info.returnType == Native.Void and
                   not info.isFallible and
                   info.generic == 0
@@ -922,13 +923,23 @@ func evaluateGiven(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
            : evaluateValue(body, node, expected)
 }
 
+// Returns the first modifier of a set as it is written.
+func wordOfModifier(modifiers: u16)->string
+{
+    return modifiers & NodeModifier.Wrap != 0
+           ? "#wrap"
+           : modifiers & NodeModifier.Promote != 0
+             ? "#prom"
+             : modifiers & NodeModifier.Bit != 0 ? "#bit" : modifiers & NodeModifier.UnConst != 0 ? "#unconst" : "this modifier"
+}
+
 // Evaluates a value written after the modifiers of an assignment or of an initial value.
 func evaluateWith(body: *Body, node: NodeId, expected: TypeId, modifiers: u16)->Operand
 {
     const Transfers = NodeModifier.Move | NodeModifier.Relocate
     if modifiers & ~(Transfers | NodeModifier.NoDrop) != 0
     {
-        return body.unsupported(node, "this modifier")
+        return body.reject(.SemaErrModifierUnsupported, node, {"what", wordOfModifier(modifiers & ~(Transfers | NodeModifier.NoDrop))}, {"tok", "="})
     }
 
     if modifiers & NodeModifier.Relocate != 0 and modifiers != NodeModifier.Relocate
@@ -969,6 +980,14 @@ private func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole =
     if not isWhole and value.flags & .Temporary and value.kind == .Place and value.local == 0
     {
         return body.reject(.SemaErrTakeAddressNotLvalue, node)
+    }
+
+    let isPointed = TypeTable.isAddress(body.kindOf(value.type)) and body.kindOf(value.type) != .Function
+    let isShared  = body.expansion != 0 or body.function != NoValue and body.program.function(body.function).bindings != 0
+    if isPointed and not isWhole and not isShared and expected != Native.Invalid and (value.local != 0 or value.kind == .Place)
+    {
+        // Either the pointer or what it points to could be what moves.
+        return body.reject(.SemaErrUnaryOperandType, node, {"tok", "#move"}, {"type", body.program.typeName(value.type)})
     }
 
     if value.kind != .Place or not body.isAggregate(value.type)

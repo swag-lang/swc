@@ -166,6 +166,7 @@ private struct ResultReader
     native:  maybe *NativeRun      // Ran it as machine code
     image:   *const Image          // What it ran
     start:   u64                   // Address of the module data
+    keeps:   bool                  // The variables of what ran still hold their values
     room:    u64 = ResultLimit     // Bytes that can still be added
 }
 
@@ -295,7 +296,19 @@ func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
     body.readsGlobals = true
     if outer.tree().kindOf(node) == .CompilerRunExpr
     {
-        let value  = settle(ref body, evaluateValue(ref body, inner, expected), inner)
+        var given = evaluate(ref body, inner, expected)
+        if given.kind == .Nothing
+        {
+            closeConstant(outer, ref body)
+            return outer.reject(.SemaErrRunExprVoid, inner)
+        }
+
+        if not given.isValue() and not given.isError()
+        {
+            given = rejectNonValue(ref body, given, inner)
+        }
+
+        let value  = settle(ref body, given, inner)
         let result = requireKnown(ref body, value, inner)
         closeConstant(outer, ref body)
         return result
@@ -320,10 +333,11 @@ func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
     let value = emitCall(ref body, .Call, targetOf(program, index), [], type, {}, node)
     if type == Native.Void
     {
-        return body.reject(.SemaErrNotValueExpr, node)
+        return body.reject(.SemaErrRunExprVoid, node)
     }
 
     // The program itself never runs the block.
+    body.runsBlock = true
     let result  = requireKnown(ref body, value, node)
     let builder = ref body.builder
     builder.start("#run", .Void)
@@ -528,7 +542,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, node) : reportStop(body, result, node)
     }
 
-    var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress())}
+    var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock}
     let offset = program.addData(record.size, record.align)
     interpreter.touch(moved, record.size)
     if not reader.read(value.type, reader.start + moved, offset)
@@ -623,15 +637,14 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
 
     switch trap.reason
     {
-    case .None:          break
-    case .Trap:          return reportTrap(body, trap.code, trap.position, node)
+    case .None: break
+    case .Trap: return reportTrap(body, trap.code, trap.position, node)
     case .Host where memory.hasPanic: return reportPanic(body, memory, node)
-    case .Host:          return reportStop(body, {status: .HostMissing, position: NoValue}, node)
+    case .Host: return reportStop(body, {status: .HostMissing, position: NoValue}, node)
     case .StackOverflow: return reportStop(body, {status: .StackOverflow, position: trap.position}, node)
-    case .BadAddress:    return reportStop(body, {status: .BadAddress, position: trap.position}, node)
     }
 
-    var reader = ResultReader{program, interpreter, ref native, image, cast(u64, native.dataAddress(0))}
+    var reader = ResultReader{program, interpreter, ref native, image, cast(u64, native.dataAddress(0)), body.runsBlock}
     let offset = program.addData(record.size, record.align)
     return reader.read(value.type, reader.start + image.place, offset)
            ? body.loadData(value.type, offset)
@@ -1214,6 +1227,7 @@ func trapText(trap: IrTrap)->string
     case .Domain:       return "argument is outside the accepted domain"
     case .WrongCase:    return "cannot access the payload because a different tagged-union case is active"
     case .Uncaught:     return "uncaught runtime error"
+    case .BadAddress:   return "memory access violation"
     case .Breakpoint:   return "a breakpoint was reached without a debugger"
     }
 }
@@ -1232,9 +1246,16 @@ func trapMessage(trap: IrTrap)->DiagnosticId
 // Reports a trap at the token where the evaluation stopped, or at the expression that asked for it.
 private func reportTrap(body: *Body, trap: IrTrap, position: u32, node: NodeId)->Operand
 {
-    let id    = trapMessage(trap)
-    let place = stopPlace(body.program, position)
-    if place.token != NoToken
+    let place   = stopPlace(body.program, position)
+    let isCheck = trap == .Assert and
+                  place.token != NoToken and
+                  body.program.tokenText(place.unit, place.token) == "check"
+    let id: DiagnosticId = isCheck ? .SemaErrCheckFailed : trapMessage(trap)
+    if isCheck
+    {
+        body.program.reportToken(place.unit, id, place.token)
+    }
+    else if place.token != NoToken
     {
         body.program.reportToken(place.unit, id, place.token, {"because", trapText(trap)})
     }
@@ -1418,6 +1439,12 @@ impl ResultReader
             return true
         }
 
+        // Tells whether what the evaluation reached can be copied. The memory of a function that returned cannot.
+        mtd canRead(address, size: u64)->bool
+        {
+            return .keeps and not .native ? .run.readable(address, size) != null : .isAllowed(address, size)
+        }
+
         // Copies a string or a slice with its elements.
         mtd readView(element: TypeId, source, target: u64, isText: bool)->bool
         {
@@ -1442,7 +1469,7 @@ impl ResultReader
                 // The memory that the evaluation allocated goes away with it: what it holds is copied too.
                 let limit = .image.size
                 let isOwn = offset <= limit and count * size <= limit - offset
-                if not isOwn and not .isAllowed(address, count * size)
+                if not isOwn and not .canRead(address, count * size)
                 {
                     return false
                 }

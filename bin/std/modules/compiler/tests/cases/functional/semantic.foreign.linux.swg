@@ -128,7 +128,8 @@ using Core
         #main
         {
             var value = 1_s32
-            let place: maybe *void = ref value
+            var place: maybe *void = ref value
+            if value == 9 { place = null }
             Swag.print(distance(-5), " ", upper(97), " ", cast(s64, place) != -1)
         }
         """, "5 65 true")

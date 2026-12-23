@@ -61,8 +61,8 @@ private enum DynamicTag: u64
     Versions     = 0x6FFF_FFF0     // Version of each symbol
     RelativeRela = 0x6FFF_FFF9     // Number of relocations that need no symbol, which come first
     Flags        = 0x6FFF_FFFB
-    Needs        = 0x6FFF_FFFE     // Versions that the libraries must have
-    NeedCount    = 0x6FFF_FFFF
+    VersionNeeds = 0x6FFF_FFFE
+    NeedCount    = 0x6FFF_FFFF     // Number of libraries that must have some versions
 }
 
 private struct ImageWriter
@@ -116,36 +116,6 @@ func writeImage(program: *const Native.Program)->Array!{u8} fail
     image.bytes.reserve(size - module.data.count + filledSize(module))
     image.write()
     return #move image.bytes
-}
-
-// The library of the system keeps two incompatible sets of these functions. Without a version, the loader takes the
-// older one, which refuses the clock of an event.
-private const VersionedLibrary = "libc.so.6"
-private const NeededVersion    = "GLIBC_2.3.2"
-
-private func isVersioned(it: *const Native.Import)->bool
-{
-    switch it.symbol
-    {
-    case "pthread_cond_init", "pthread_cond_destroy", "pthread_cond_wait",
-         "pthread_cond_timedwait", "pthread_cond_signal", "pthread_cond_broadcast":
-        return it.library == VersionedLibrary
-
-    default: return false
-    }
-}
-
-private func hashOf(name: string)->u32
-{
-    var hash = 0_u32
-    for byte in cast([..] const u8, name)
-    {
-        hash = (hash << 4) + #wrap byte
-        let high = hash & 0xF000_0000
-        hash = (hash ^ (high >> 24)) & ~high
-    }
-
-    return hash
 }
 
 private impl ImageWriter
@@ -320,9 +290,20 @@ private impl ImageWriter
             discard names.add(symbol)
         }
 
+        var versions: VersionTable
+        var origin:   u32
+        versions.find(program, symbols.count)
         for library in program.libraries
         {
-            .addDynamic(.Needed, names.add(library))
+            let place = names.add(library)
+            origin = library == LibraryC ? place : origin
+            .addDynamic(.Needed, place)
+        }
+
+        var places: Array!{u32}
+        for name in versions.names
+        {
+            places.add(names.add(name))
         }
 
         if program.name.count
@@ -330,22 +311,30 @@ private impl ImageWriter
             .addDynamic(.Name, names.add(program.name))
         }
 
-        var versioned = false
-        for ref it in program.imports
-        {
-            versioned = versioned or isVersioned(it)
-        }
-
-        let library = versioned ? cast(u32, names.add(VersionedLibrary)) : 0
-        let version = versioned ? cast(u32, names.add(NeededVersion)) : 0
         start = .size()
         .names(ref names)
         discard .endLoaded(Section{name: ".dynstr", type: .Strings, flags: .Allocated}, start)
         .addDynamic(.Strings, .base + start)
         .addDynamic(.StringsBytes, .size() - start)
-        if versioned
+
+        if places.count
         {
-            .writeVersions(library, version, symbols.count, table)
+            .align(8)
+            start = .size()
+            for number in versions.symbols
+            {
+                .bytes.addLittleEndian(number)
+            }
+
+            discard .endLoaded(Section{name: ".gnu.version", type: .SymbolVersions, flags: .Allocated, link: table, align: 2, entry: 2}, start)
+            .addDynamic(.Versions, .base + start)
+
+            .align(8)
+            start = .size()
+            .bytes.add(versions.needs(origin, places.toSlice()).toSlice())
+            discard .endLoaded(Section{name: ".gnu.version_r", type: .VersionNeeds, flags: .Allocated, link: table + 1, info: 1, align: 8}, start)
+            .addDynamic(.VersionNeeds, .base + start)
+            .addDynamic(.NeedCount, 1)
         }
 
         let relativeCount = program.isRelocatable ? program.module.relocations.count : 0
@@ -374,44 +363,6 @@ private impl ImageWriter
                 .addDynamic(.Flags, PositionIndependent)
             }
         }
-    }
-
-    // Writes the version of each symbol. `library` and `version` are the places of the two names.
-    mtd writeVersions(library, version: u32, symbolCount: u64, table: u32)
-    {
-        const AnyVersion = 1_u16
-        const Needed     = 2_u16
-        const HeadSize   = 16_u32
-        var versions: Array!{u8}
-        versions.addLittleEndian(0_u16)
-        for i in symbolCount
-        {
-            let isNeeded = i < .program.imports.count and isVersioned(ref .program.imports[i])
-            versions.addLittleEndian(isNeeded ? Needed : AnyVersion)
-        }
-
-        .align(8)
-        var start = .size()
-        .bytes.add(versions.toSlice())
-        discard .endLoaded(Section{name: ".gnu.version", type: .SymbolVersions, flags: .Allocated, link: table, align: 2, entry: 2}, start)
-        .addDynamic(.Versions, .base + start)
-
-        // One library, with one version.
-        .align(8)
-        start = .size()
-        .bytes.addLittleEndian(1_u16)
-        .bytes.addLittleEndian(1_u16)
-        .bytes.addLittleEndian(library)
-        .bytes.addLittleEndian(HeadSize)
-        .bytes.addLittleEndian(0_u32)
-        .bytes.addLittleEndian(hashOf(NeededVersion))
-        .bytes.addLittleEndian(0_u16)
-        .bytes.addLittleEndian(Needed)
-        .bytes.addLittleEndian(version)
-        .bytes.addLittleEndian(0_u32)
-        discard .endLoaded(Section{name: ".gnu.version_r", type: .NeededVersions, flags: .Allocated, link: table + 1, info: 1, align: 8}, start)
-        .addDynamic(.Needs, .base + start)
-        .addDynamic(.NeedCount, 1)
     }
 
     // Writes the table that finds a symbol by its name. Symbol zero is the empty one.

@@ -110,6 +110,8 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
         return value
     }
 
+    writeContract(body, operand, 0)
+
     // What holds the address can change the place without being seen.
     forgetPath(body, value.path)
     if value.kind == .Functions
@@ -616,6 +618,14 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
 
     if isVector(program, left.type) or isVector(program, right.type)
     {
+        if modifiers & (NodeModifier.Wrap | NodeModifier.Promote) != 0
+        {
+            let what = modifiers & NodeModifier.Wrap != 0 ? "#wrap" : "#prom"
+            let type = isVector(program, left.type) ? left.type : right.type
+            program.reportToken(body.unit, .SemaErrModifierOnlyInteger, body.tree().node(node).token + 1, {"tok", what}, {"type", program.typeName(type)})
+            return Operand.error()
+        }
+
         return applyVector(body, operator, left, right, node, leftNode, rightNode)
     }
 
@@ -628,7 +638,7 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
         return offsetPointer(body, operator, left, right, node, leftNode, rightNode)
     }
 
-    if rightKind == .BlockPointer and
+    if (rightKind == .BlockPointer or rightKind == .Pointer) and
        operator == .SymPlus and
        (TypeTable.isInteger(leftKind) or leftKind == .IntegerLiteral)
     {
@@ -1552,8 +1562,10 @@ private func compareNumbers(body: *Body, operator: TokenKind, left, right: Opera
     else
     {
         var type = body.kindOf(a.type) == .Bool ? Native.Bool : promote(program, a.type, b.type)
-        if type == Native.Invalid
+        let isWritten = body.tree().kindOf(leftNode) == .SuffixLiteral and body.tree().kindOf(rightNode) == .SuffixLiteral
+        if type == Native.Invalid and not isWritten
         {
+            // Two values that say their types are compared as such, even when both are known.
             type = promoteKnown(program, a, b)
         }
 

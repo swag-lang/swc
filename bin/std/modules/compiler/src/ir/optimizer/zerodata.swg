@@ -119,7 +119,7 @@ func moveZeros(module: *IrModule)
 }
 
 // Returns the offsets that the distances of the module data lead to.
-private func readDistances(module: *const IrModule)->Array!{u64}
+internal func readDistances(module: *const IrModule)->Array!{u64}
 {
     var result: Array!{u64}
     for offset in module.distances
@@ -137,7 +137,7 @@ private func readDistances(module: *const IrModule)->Array!{u64}
 }
 
 // Writes the distances again, once their own places and what they lead to have moved.
-private func writeDistances(module: *IrModule, targets: [..] const u64)
+internal func writeDistances(module: *IrModule, targets: [..] const u64)
 {
     for offset, i in module.distances
     {

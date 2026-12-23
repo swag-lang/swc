@@ -257,6 +257,26 @@ private impl ImageView
         }
     }
 
+    // Uploads the pixels of the still image again.
+    mtd refreshUploadedImage()
+    {
+        let renderer = .app().renderer
+        if .uploadedTexture.pixelFormat == .image.pixelFormat
+        {
+            if not renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
+            {
+                renderer.removeTexture(ref .uploadedTexture)
+            }
+
+            return
+        }
+
+        // The texture of a linear image holds encoded colors in another format, so it is made anew.
+        let uploaded = renderer.addImage(.image)
+        renderer.removeTexture(ref .uploadedTexture)
+        .uploadedTexture = uploaded
+    }
+
     mtd updateUploadedFrame()
     {
         var filtered: Image
@@ -888,11 +908,8 @@ impl ImageView
 
         .resetFittedPreview()
         Memory.copy(.image.pixels.storage(), image.pixels.storage(), .image.byteCount)
-        if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
-        {
-            .app().renderer.removeTexture(ref .uploadedTexture)
-        }
-
+        .image.setColorEncoding(image.colorEncoding)
+        .refreshUploadedImage()
         .invalidate()
     }
 
@@ -1029,11 +1046,7 @@ impl ImageView
 
         .resetFittedPreview()
         swap(ref .image, image)
-        if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
-        {
-            .app().renderer.removeTexture(ref .uploadedTexture)
-        }
-
+        .refreshUploadedImage()
         .invalidate()
     }
 

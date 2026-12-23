@@ -329,7 +329,8 @@ private func roundedProduct(b: *IrBuilder)->u32
     return b.emit(.MulF, .F64, .F64, 0, 1, RoundedFloat)
 }
 
-// A product and a sum keep their two roundings, unless the options say otherwise.
+// A product and a sum keep their two roundings until `contractFloats` joins them, which leaves `a * b - c`, the marked
+// operations and the strict functions.
 #test
 {
     #[Swag.CallingConvention(.C)]
@@ -366,30 +367,35 @@ private func roundedProduct(b: *IrBuilder)->u32
         b.ret(.F64, b.binary(.SubF, .F64, sums[isFirst ? 1 : 0], b.binary(.MulF, .F64, sums[isFirst ? 0 : 1], b.float64(3.0))))
     }
 
-    let x    = 1.0_f64 + 1.0 / 134217728.0
-    let y    = -1.0_f64 - 1.0 / 67108864.0
-    let rest = 1.0_f64 / 18014398509481984.0
+    let x      = 1.0_f64 + 1.0 / 134217728.0
+    let y      = -1.0_f64 - 1.0 / 67108864.0
+    let rest   = 1.0_f64 / 18014398509481984.0
+    var joined = b.module
+    var strict = b.module
+    for i in joined.functions.count
+    {
+        contractFloats(ref joined.functions[i])
+        strict.functions[i].isStrictFloat = true
+        contractFloats(ref strict.functions[i])
+    }
+
     for level in [OptimizationLevel.None, .Fast, .Full]
     {
         optimizeModule(ref b.module, level)
+        optimizeModule(ref joined, level)
+        optimizeModule(ref strict, level)
         let exact    = expect JitProgram.compile(ref b.module)
-        let contract = expect JitProgram.compile(ref b.module, JitOptions{contractFloats: true})
+        let contract = expect JitProgram.compile(ref joined)
         for i in 9_u32
         {
             Swag.require(cast(Ternary, exact.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
-            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 5 or i == 6 ? 0.0 : rest))
+            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 2 or i == 5 or i == 6 ? 0.0 : rest))
         }
 
         Swag.require(cast(Ternary, contract.address(5))(x, x, y) == 0.0)
 
-        // A strict function does as if nothing was allowed.
-        var strict = b.module
-        for ref function in strict.functions
-        {
-            function.isStrictFloat = true
-        }
-
-        let program = expect JitProgram.compile(ref strict, JitOptions{contractFloats: true})
+        // The function that asks for one rounding is the only one with something left.
+        let program = expect JitProgram.compile(ref strict)
         for i in 9_u32
         {
             Swag.require(cast(Ternary, program.address(i))(x, x, y) == (i == 4 ? rest : 0.0))

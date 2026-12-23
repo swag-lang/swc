@@ -76,7 +76,7 @@ impl JitImage
     // With `split`, some functions can come later. With `outer`, the result is what comes, for [[JitProgram.extend]].
     func make(module: *const IrModule, options: JitOptions, abi: X64.Abi = X64.abiOf(#os == Swag.TargetOs.Windows ? .Windows : .SystemV), split: maybe *const JitSplit = null, outer: maybe *const JitPlaces = null)->JitImage fail
     {
-        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats, hasPlaces: true, split: split, outer: outer}
+        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, hasPlaces: true, split: split, outer: outer}
         for ref host in module.hosts
         {
             emitter.isOpen = emitter.isOpen or host.library.length != 0 or host.isIndirect or host.isWindows

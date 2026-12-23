@@ -93,35 +93,80 @@ private func computeInteger(op: IrVector, type: IrType, a, b: u64)->u64
     let ones = maskOf(type)
     switch op
     {
-    case .Add:          return a + #wrap b
-    case .Sub:          return a - #wrap b
-    case .Mul:          return a * #wrap b
-    case .MulHighU:     return (a * b) >> 16
-    case .MulHighS:     return cast #bit(u64, (x * y) >> 16)
-    case .MulHighRound: return cast #bit(u64, (x * y + 0x4000) >> 15)
-    case .AddSatU:      return Math.min(a + b, ones)
-    case .SubSatU:      return a > b ? a - b : 0
-    case .AddSatS:      return clampTo(x + y, type, true)
-    case .SubSatS:      return clampTo(x - y, type, true)
-    case .AverageU:     return (a + b + 1) >> 1
-    case .MinU:         return Math.min(a, b)
-    case .MaxU:         return Math.max(a, b)
-    case .MinS:         return x < y ? a : b
-    case .MaxS:         return x > y ? a : b
-    case .And:          return a & b
-    case .Or:           return a | b
-    case .Xor:          return a ^ b
-    case .AndNot:       return ~a & b
-    case .Eq:           return a == b ? ones : 0
-    case .Gt:           return x > y ? ones : 0
+    case .Add:
+        return a + #wrap b
+
+    case .Sub:
+        return a - #wrap b
+
+    case .Mul:
+        return a * #wrap b
+
+    case .MulHighU:
+        return (a * b) >> 16
+
+    case .MulHighS:
+        return cast #bit(u64, (x * y) >> 16)
+
+    case .MulHighRound:
+        return cast #bit(u64, (x * y + 0x4000) >> 15)
+
+    case .AddSatU:
+        return Math.min(a + b, ones)
+
+    case .SubSatU:
+        return a > b ? a - b : 0
+
+    case .AddSatS:
+        return clampTo(x + y, type, true)
+
+    case .SubSatS:
+        return clampTo(x - y, type, true)
+
+    case .AverageU:
+        return (a + b + 1) >> 1
+
+    case .MinU:
+        return Math.min(a, b)
+
+    case .MaxU:
+        return Math.max(a, b)
+
+    case .MinS:
+        return x < y ? a : b
+
+    case .MaxS:
+        return x > y ? a : b
+
+    case .And:
+        return a & b
+
+    case .Or:
+        return a | b
+
+    case .Xor:
+        return a ^ b
+
+    case .AndNot:
+        return ~a & b
+
+    case .Eq:
+        return a == b ? ones : 0
+
+    case .Gt:
+        return x > y ? ones : 0
+
     case .MulAdd52Low, .MulAdd52High:
         const Low = (1_u64 << 52) - 1
         var high: u64
         let low = Swag.mulWide(a & Low, b & Low, ref high)
         return op == .MulAdd52Low ? low & Low : high << 12 | low >> 52
 
-    case .Abs:          return x < 0 ? 0 - #wrap a : a
-    default:            unreachable
+    case .Abs:
+        return x < 0 ? 0 - #wrap a : a
+
+    default:
+        unreachable
     }
 }
 
@@ -409,11 +454,13 @@ private impl Lanes
                 return
             }
 
+            // The opposite of a float only changes its sign.
+            let sign = op == .MulAdd and selector == NegatedProduct ? 1_u64 << (sizeOf(type) * 8 - 1) : 0
             for i in count
             {
                 let a   = .a(type, i)
                 let b   = .b(type, i)
-                let old = read(ref .target[0], type, i)
+                let old = read(ref .target[0], type, i) ^ sign
                 if op == .MulAdd52Low or op == .MulAdd52High
                 {
                     .write(type, i, old + #wrap computeInteger(op, type, a, b))

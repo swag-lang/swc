@@ -22,25 +22,25 @@ private func traitsOf(op: IrOp)->OpTrait
     switch op
     {
     case .Add, .Mul, .MulHigh, .And, .Or, .Xor: return .Commutes | .Pure | .TwoOperands
-    case .Sub, .Shl, .ShrS, .ShrU:             return .Pure | .TwoOperands
-    case .DivS, .DivU, .RemS, .RemU:           return .TwoOperands
-    case .AddF, .MulF:                         return .Commutes | .Pure | .TwoOperands | .Float
-    case .SubF, .DivF:                         return .Pure | .TwoOperands | .Float
-    case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:     return .Pure | .TwoOperands | .Compare
-    case .EqF, .NeF, .LtF, .LeF:               return .Pure | .TwoOperands | .Compare | .Float
-    case .Select:                              return .Pure | .TwoOperands
-    case .Const, .SlotAddress, .GlobalAddress: return .Pure | .Address
-    case .FuncAddress, .HostAddress:           return .Pure | .Address
-    case .Store, .MemCopy, .MemZero:           return .Writes
-    case .Call, .CallHost, .CallIndirect:      return .Writes
-    case .Prefetch, .Breakpoint, .AtomicLoad:  return .Writes
-    case .AtomicStore, .AtomicAdd, .AtomicAnd: return .Writes | .TwoOperands
-    case .AtomicOr, .AtomicXor:                return .Writes | .TwoOperands
-    case .AtomicExchange, .AtomicCompare:      return .Writes | .TwoOperands
-    case .Vector:                              return .Writes | .TwoOperands
-    case .MemEqual, .LoadThread:               return .Zero
-    case .Nop, .Jump, .Branch, .Return, .Trap: return .Zero
-    default:                                   return .Pure
+    case .Sub, .Shl, .ShrS, .ShrU:              return .Pure | .TwoOperands
+    case .DivS, .DivU, .RemS, .RemU:            return .TwoOperands
+    case .AddF, .MulF:                          return .Commutes | .Pure | .TwoOperands | .Float
+    case .SubF, .DivF:                          return .Pure | .TwoOperands | .Float
+    case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:      return .Pure | .TwoOperands | .Compare
+    case .EqF, .NeF, .LtF, .LeF:                return .Pure | .TwoOperands | .Compare | .Float
+    case .Select:                               return .Pure | .TwoOperands
+    case .Const, .SlotAddress, .GlobalAddress:  return .Pure | .Address
+    case .FuncAddress, .HostAddress:            return .Pure | .Address
+    case .Store, .MemCopy, .MemZero:            return .Writes
+    case .Call, .CallHost, .CallIndirect:       return .Writes
+    case .Prefetch, .Breakpoint, .AtomicLoad:   return .Writes
+    case .AtomicStore, .AtomicAdd, .AtomicAnd:  return .Writes | .TwoOperands
+    case .AtomicOr, .AtomicXor:                 return .Writes | .TwoOperands
+    case .AtomicExchange, .AtomicCompare:       return .Writes | .TwoOperands
+    case .Vector:                               return .Writes | .TwoOperands
+    case .MemEqual, .LoadThread:                return .Zero
+    case .Nop, .Jump, .Branch, .Return, .Trap:  return .Zero
+    default:                                    return .Pure
     }
 }
 
@@ -115,8 +115,6 @@ enum InstForm: u8
     Leave         // Part of a vector loop: forgets the high half of the vector registers
     Pack          // Does the work of several stores on vectors, with the operations of [[PackOp]]
     MulAdd        // `a * c + b`, rounded once; with flag `MemB`, `c` is an address
-    MulSub        // `a * c - b`
-    NegMulAdd     // `b - a * c`
     Mask          // `Eq` and `Ne`: compares `a & b` with zero
     Carry         // `Eq` and `Ne`: compares with zero the last bit that the shift before threw away
     SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
@@ -238,10 +236,9 @@ struct Body
     tables:       Array!{JumpTable}
     tableEntries: Array!{u32}     // Blocks that the tables lead to
 
-    contractFloats: bool     // A product and a sum can be rounded once instead of twice
-    hasVectors:     bool     // Some values are vectors
-    hasWide:        bool     // Some of them have 32 bytes
-    wideBlocks:     Array!{bool}     // The blocks where the high half of a vector register can be in use, if any
+    hasVectors: bool             // Some values are vectors
+    hasWide:    bool             // Some of them have 32 bytes
+    wideBlocks: Array!{bool}     // The blocks where the high half of a vector register can be in use, if any
 
     private
     {
@@ -718,8 +715,6 @@ private impl Body
             .values[copy.a].uses += 1
 
         case .MulAddF:
-
-            // The same instruction as a product and a sum that were contracted.
             copy.op              = .AddF
             copy.form            = .MulAdd
             copy.b               = cast(u32, inst.imm)
@@ -748,10 +743,10 @@ private impl Body
 
         case .Packed:
             let op = vectorOpOf(inst.detail)
-            copy.form            = .Packed
-            copy.b               = isUnary(op) ? NoValue : inst.b
-            copy.c               = readsTarget(op) ? cast(u32, inst.imm) : NoValue
-            copy.imm             = inst.detail
+            copy.form = .Packed
+            copy.b    = isUnary(op) ? NoValue : inst.b
+            copy.c    = readsTarget(op) ? cast(u32, inst.imm) : NoValue
+            copy.imm  = inst.detail
             .values[copy.a].uses += 1
             for value in [copy.b, copy.c] where value != NoValue
             {
@@ -1124,10 +1119,7 @@ private impl Body
             inst.c  = .addAddress(Address{kind: .Data, disp: cast #bit(s64, inst.imm)})
 
         case .Packed:
-            if not .contractFloats or not .contractPacked(inst)
-            {
-                .simplifyPacked(inst)
-            }
+            .simplifyPacked(inst)
 
         case .Load:
             inst.c = .foldAddress(inst.a, cast #bit(s64, inst.imm))
@@ -1182,7 +1174,7 @@ private impl Body
             {
                 .foldFactor(inst, inst.type)
             }
-            else if not .contractFloats or inst.imm == RoundedFloat or not .contract(inst)
+            else
             {
                 .foldLoads(inst)
             }
@@ -1753,60 +1745,6 @@ private impl Body
             inst.c     = address
             inst.flags |= .MemB
         }
-    }
-
-    // Makes a sum compute one of its operands, a product, without rounding it.
-    mtd contract(inst: *Inst)->bool
-    {
-        if inst.a == inst.b
-        {
-            return false
-        }
-
-        for isFirst in [false, true]
-        {
-            let value = isFirst ? inst.a : inst.b
-            let info  = ref .values[value]
-            let def   = .onlyDef(value)
-            if .values[isFirst ? inst.b : inst.a].defs > 1
-            {
-                // A total waits for its last value: adding to it takes less time than a fused operation.
-                continue
-            }
-
-            if not def or
-               def.op != .MulF or
-               def.imm == RoundedFloat or
-               info.uses != 1 or
-               info.lastDef <= .first or
-               not .isStable(def.a, info.lastDef)
-            {
-                continue
-            }
-
-            let isMemory = def.flags & .MemB
-            if isMemory ? .lastWrite > info.lastDef or not .isAddressStable(def.c, info.lastDef)
-               : not .isStable(def.b, info.lastDef)
-            {
-                continue
-            }
-
-            inst.form = inst.op == .AddF ? .MulAdd : isFirst ? .MulSub : .NegMulAdd
-            inst.b    = isFirst ? inst.b : inst.a
-            inst.a    = def.a
-            inst.c    = isMemory ? def.c : def.b
-            if isMemory
-            {
-                inst.flags |= .MemB
-            }
-
-            deref def = Inst{op: .Nop, dst: NoValue}
-            info.defs = 0
-            info.uses = 0
-            return true
-        }
-
-        return false
     }
 
     // Reads an operand of `inst` from memory instead of loading it first.

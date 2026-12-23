@@ -3,11 +3,6 @@
 
 using Core
 
-// What the selector of a [[IrVector.MulAdd]] of the body tells about its product and the operand `b`.
-private const PackedSum        = 0_u8     // The product plus `b`
-private const PackedDifference = 1_u8     // The product minus `b`
-private const PackedNegated    = 2_u8     // `b` minus the product
-
 // Folding.
 impl Body
 {
@@ -69,64 +64,6 @@ impl Body
             swap(ref inst.a, ref inst.b)
             .foldPacked(inst, false, packedSecond(detail))
         }
-    }
-
-    // Makes a sum of lanes compute one of its operands, a product, without rounding it.
-    //
-    // The result is `c * a + b`, which the selector turns into `c * a - b` or `b - c * a`. With flag `MemB`, `c` is
-    // the address of the factor.
-    mtd contractPacked(inst: *Inst)->bool
-    {
-        let detail = cast(u32, inst.imm)
-        let op     = vectorOpOf(detail)
-        let lane   = packedLane(detail)
-        if op != .Add and op != .Sub or not canRoundLanes(detail, lane) or selectorOf(detail) == RoundedLanes or inst.a == inst.b
-        {
-            return false
-        }
-
-        let product = packedDetail(.Mul, lane, isWideVector(detail))
-        for isFirst in [false, true]
-        {
-            let value = isFirst ? inst.a : inst.b
-            let other = isFirst ? inst.b : inst.a
-            let info  = ref .values[value]
-            let def   = .onlyDef(value)
-            if .values[other].defs > 1 or
-               not def or
-               def.op != .Packed or
-               cast(u32, def.imm) != product or
-               info.uses != 1 or
-               info.lastDef <= .first or
-               not .isStable(def.a, info.lastDef)
-            {
-                continue
-            }
-
-            let isMemory = def.flags & .MemB
-            if isMemory ? .lastWrite > info.lastDef or not .isAddressStable(def.c, info.lastDef)
-               : not .isStable(def.b, info.lastDef)
-            {
-                continue
-            }
-
-            let selector: u8 = op == .Add ? PackedSum : isFirst ? PackedDifference : PackedNegated
-            inst.imm = packedDetail(.MulAdd, lane, isWideVector(detail), selector)
-            inst.b   = other
-            inst.a   = isMemory ? def.a : def.b
-            inst.c   = isMemory ? def.c : def.a
-            if isMemory
-            {
-                inst.flags |= .MemB
-            }
-
-            deref def = Inst{op: .Nop, dst: NoValue}
-            info.defs = 0
-            info.uses = 0
-            return true
-        }
-
-        return false
     }
 
     private mtd foldPacked(inst: *Inst, isFirst: bool, type: IrType)
@@ -203,7 +140,7 @@ impl Emitter
         let op      = vectorOpOf(detail)
         let lane    = packedLane(detail)
         let isWide  = isWideVector(detail)
-        let form    = formOf(op, lane == .V128 ? .I64 : lane)
+        let form    = formOf(op, lane == .V128 ? .I64 : lane, selectorOf(detail))
         let trail   = trailOf(op, lane, selectorOf(detail))
         let scratch = .abi.floatScratch
         if isSha(op)
@@ -305,12 +242,12 @@ impl Emitter
         .storePlace(inst.dst, target)
     }
 
-    // `dst = c * a + b` or what the selector tells, in the form that writes the operand `dst` already holds.
+    // `dst = c * a + b`, in the form that writes the operand `dst` already holds.
     private mtd emitVectorMulAdd(inst: *const Inst, form: PackedForm, isWide: bool)
     {
         let scratch = .abi.floatScratch
         let target  = .floatTarget(inst.dst)
-        let opcode  = form.opcode + 2 * selectorOf(cast(u32, inst.imm))
+        let opcode  = form.opcode
         let inPlace = target != scratch and target == .regOf(inst.b) and not .body.values[inst.b].remat
         if inst.flags & .MemB
         {

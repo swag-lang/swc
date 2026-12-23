@@ -21,7 +21,7 @@ private const AddOpcodes:   [4] u8 = [0xFC, 0xFD, 0xFE, 0xD4]
 private const SplatOpcodes: [4] u8 = [0x78, 0x79, 0x58, 0x59]
 
 // Returns the form of an operation on lanes of type `type`.
-func formOf(op: IrVector, type: IrType)->PackedForm
+func formOf(op: IrVector, type: IrType, selector: u8)->PackedForm
 {
     let size    = sizeLog2(type)
     let isFloat = isFloat(type)
@@ -78,7 +78,7 @@ func formOf(op: IrVector, type: IrType)->PackedForm
     case .TruncToInt:       return form(0x5B, .Op0F, .PF3)
     case .SignMask:         return size == 0 ? form(0xD7) : form(0x50, .Op0F, size == 3 ? .P66 : .None)
     case .Select:           return form(0x4C, .Op0F3A)
-    case .MulAdd:           return form(0xA8, .Op0F38, .P66, type == .F64)
+    case .MulAdd:           return form(selector == NegatedProduct ? 0xAC : 0xA8, .Op0F38, .P66, type == .F64)
     case .MulCarryless:     return form(0x44, .Op0F3A)
     case .AesEncrypt:       return form(0xDC, .Op0F38)
     case .AesEncryptLast:   return form(0xDD, .Op0F38)
@@ -126,7 +126,7 @@ impl Emitter
         let detail  = cast(u32, inst.imm)
         let op      = vectorOpOf(detail)
         let isWide  = isWideVector(detail)
-        let form    = formOf(op, inst.type)
+        let form    = formOf(op, inst.type, selectorOf(detail))
         let trail   = trailOf(op, inst.type, selectorOf(detail))
         let scratch = .abi.floatScratch
         if op == .CpuId or op == .ReadXcr0

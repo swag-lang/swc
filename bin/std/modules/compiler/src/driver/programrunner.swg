@@ -66,11 +66,10 @@ struct ProgramStop
     isLimit:  bool     // The program is right, and asks for what this engine does not have
 }
 
-// Commands run on the main thread, whose stack has 8 MB on Linux. The JIT can round a product and the sum that follows
-// once when `contractFloats` is set.
-func engineOptions(workers: u32, contractFloats: bool)->JitOptions
+// Commands run on the main thread, whose stack has 8 MB on Linux.
+func engineOptions(workers: u32)->JitOptions
 {
-    return {stackSize: 7 * 1024 * 1024, contractFloats: contractFloats, workers: workers}
+    return {stackSize: 7 * 1024 * 1024, workers: workers}
 }
 
 // Runs the functions of a program in the process of the driver.
@@ -189,8 +188,7 @@ impl ProgramRunner
     // Loads a module, whose host functions it chooses, and returns why it cannot.
     //
     // `printed` is the context of the program. It must not move, and is of no use to two programs at once.
-    // `contractFloats` lets the JIT round a product and the sum that follows once.
-    mtd load(module: *IrModule, engine: Engine, printed: *Printed, workers = 1_u32, contractFloats = false)->String
+    mtd load(module: *IrModule, engine: Engine, printed: *Printed, workers = 1_u32)->String
     {
         .printed = printed
         printed.releaseMemory()
@@ -217,7 +215,7 @@ impl ProgramRunner
         .isCompiled = engine == .Jit
         if .isCompiled
         {
-            var compiled = catch JitProgram.compile(module, engineOptions(workers, contractFloats))
+            var compiled = catch JitProgram.compile(module, engineOptions(workers))
             {
                 return "the system does not give the memory of the program"
             }

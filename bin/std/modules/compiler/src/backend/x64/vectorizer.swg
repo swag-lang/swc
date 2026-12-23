@@ -261,16 +261,8 @@ func isCommutative(code: VectorCode, type: IrType)->bool
     return code.opcode == PairSumWords and code.map == .Op0F
 }
 
-// Returns the opcode of a fused operation on vectors, `dst = a * dst + b`. The scalar one is next.
-func mulAddCodeOf(form: InstForm)->u16
-{
-    switch form
-    {
-    case .MulSub:    return 0xAA
-    case .NegMulAdd: return 0xAC
-    default:         return 0xA8
-    }
-}
+// Opcode of a fused operation on vectors, `dst = a * dst + b`. The scalar one is next.
+const MulAddCode = 0xA8_u16
 
 func greatestSigned(type: IrType)->u64 => zeroExtend(type, Swag.U64.Max) >> 1
 
@@ -367,15 +359,15 @@ private struct ExtendGuard
 // Holds the neighbor elements that a loop writes one by one at each iteration.
 private struct Weave
 {
-    group:   u32
-    stride:  u32     // Elements
-    type:    IrType
-    count:   u32     // Those found
-    first:   u32                 // Instruction that writes the first one
-    disps:   [MaxFields] s64     // Offset of each from the address of the group
-    places:  [MaxFields] u32     // Address of each
-    values:  [MaxFields] u32     // Value that each takes, or `NoValue` for `imm`
-    imms:    [MaxFields] u64
+    group:  u32
+    stride: u32     // Elements
+    type:   IrType
+    count:  u32                 // Those found
+    first:  u32                 // Instruction that writes the first one
+    disps:  [MaxFields] s64     // Offset of each from the address of the group
+    places: [MaxFields] u32     // Address of each
+    values: [MaxFields] u32     // Value that each takes, or `NoValue` for `imm`
+    imms:   [MaxFields] u64
 }
 
 // Tells what a value carried from one iteration to the next holds in the end.
@@ -1937,7 +1929,7 @@ private impl Vectorizer
     // Writes the neighbor elements of `weave`, joined in lanes of type `lanes`.
     mtd writeWeave(weave: *const Weave, lanes: IrType)->bool
     {
-        let bits = 8_u32 << sizeLog2(weave.type)
+        let bits  = 8_u32 << sizeLog2(weave.type)
         var least = 0_u32
         for i in 1 until weave.stride where weave.disps[i] < weave.disps[least]
         {
@@ -1976,7 +1968,7 @@ private impl Vectorizer
 
         let constants = joined == NoValue or number != 0 ? .constantOp(lanes, number) : NoValue
         joined = joined == NoValue ? constants : constants == NoValue ? joined : .binaryOp(.Or, lanes, joined, constants)
-        let store  = VectorOp{shape: .Store, type: lanes, from: lanes, a: joined, imm: weave.stride == 3 ? 3_u64 : 0}
+        let store = VectorOp{shape: .Store, type: lanes, from: lanes, a: joined, imm: weave.stride == 3 ? 3_u64 : 0}
         return .accessOp(store, weave.places[least], weave.first) != NoValue
     }
 
@@ -2357,7 +2349,7 @@ private impl Vectorizer
         let a      = .operand(inst.a, inst.type, at)
         let b      = (inst.flags & .MemB) ? .loadOp(inst.c, inst.type, at) : .operand(inst.c, inst.type, at)
         let addend = .operand(inst.b, inst.type, at)
-        let code   = VectorCode{.P66, .Op0F38, mulAddCodeOf(inst.form)}
+        let code   = VectorCode{.P66, .Op0F38, MulAddCode}
         return a != NoValue and
                b != NoValue and
                addend != NoValue and
@@ -4063,7 +4055,10 @@ private impl Vectorizer
         {
             // Only one operand can be in memory.
             let op = ref ops[i]
-            if op.shape == .Binary and ops[op.a].isPooled and not ops[op.b].isPooled and isCommutative(op.code, op.type)
+            if op.shape == .Binary and
+               ops[op.a].isPooled and
+               not ops[op.b].isPooled and
+               isCommutative(op.code, op.type)
             {
                 exchange(ref op.a, ref op.b)
             }
@@ -4072,10 +4067,10 @@ private impl Vectorizer
             switch op.shape
             {
             case .Binary, .Compare: pooled = op.b
-            case .Blend:            pooled = op.a
-            case .Store:            pooled = op.from != op.type ? op.b : NoValue
-            case .Widen:            pooled = op.isInterleaved ? op.b : NoValue
-            default:                break
+            case .Blend: pooled = op.a
+            case .Store: pooled = op.from != op.type ? op.b : NoValue
+            case .Widen: pooled = op.isInterleaved ? op.b : NoValue
+            default:     break
             }
 
             var isMet: bool

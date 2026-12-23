@@ -722,7 +722,7 @@ private impl Packer
         {
         case .AddF, .SubF, .MulF, .DivF, .Add, .Sub, .And, .Or, .Xor, .Mul:
             op.shape = kind.form == .None ? .Binary : .MulAdd
-            op.code  = kind.form == .None ? vectorCodeOf(kind.op, type) : VectorCode{.P66, .Op0F38, mulAddCodeOf(kind.form)}
+            op.code  = kind.form == .None ? vectorCodeOf(kind.op, type) : VectorCode{.P66, .Op0F38, MulAddCode}
 
         case .SqrtF:
             op.shape = .Unary

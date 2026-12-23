@@ -60,9 +60,9 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
 // Holds what the threads that optimize a module share.
 internal struct OptimizationPlan
 {
-    calls:      CallOrder     // Calls of the module before any is replaced
-    links:      CallOrder     // The same, with the functions whose address is taken
-    copies:     CycleCopies       // First code of functions that call each other
+    calls:      CallOrder       // Calls of the module before any is replaced
+    links:      CallOrder       // The same, with the functions whose address is taken
+    copies:     CycleCopies     // First code of functions that call each other
     kept:       KeptFunctions
     signatures: Signatures
     queue:      FunctionQueue
@@ -91,36 +91,36 @@ internal impl OptimizationPlan
 // Runs the passes on one function after the other, and keeps their memory in between.
 internal struct Optimizer
 {
-    plan:       maybe *OptimizationPlan
-    alone:      OptimizationPlan     // Used when no other thread takes part
-    lifter:     VectorLifter
-    evaluator:  CallEvaluator
-    inliner:    Inliner
-    indirects:  IndirectResolver
-    graph:      FlowGraph
-    cfg:        CfgSimplifier
-    slots:      SlotPromoter
-    forwarder:  SlotForwarder
-    zeros:      ZeroTrimmer
-    webs:       WebRenamer
-    numbers:    ValueNumbering
-    deadCode:   DeadCodeEliminator
-    recursion:  RecursionRemover
-    tests:      ConditionMerger
-    ifs:        IfConverter
-    closer:     LoopCloser
-    rotator:    LoopRotator
-    unroller:   LoopUnroller
-    indices:    IndexSimplifier
-    mover:      LoopInvariantMover
-    carrier:    LoadForwarder
-    copies:     CopyCoalescer
-    storer:     StoreCarrier
-    sinker:     AddressSinker
-    ranges:     RangeSplitter
-    threader:   JumpThreader
-    divisions:  DivisionMerger
-    reducer:    StrengthReducer
+    plan:      maybe *OptimizationPlan
+    alone:     OptimizationPlan     // Used when no other thread takes part
+    lifter:    VectorLifter
+    evaluator: CallEvaluator
+    inliner:   Inliner
+    indirects: IndirectResolver
+    graph:     FlowGraph
+    cfg:       CfgSimplifier
+    slots:     SlotPromoter
+    forwarder: SlotForwarder
+    zeros:     ZeroTrimmer
+    webs:      WebRenamer
+    numbers:   ValueNumbering
+    deadCode:  DeadCodeEliminator
+    recursion: RecursionRemover
+    tests:     ConditionMerger
+    ifs:       IfConverter
+    closer:    LoopCloser
+    rotator:   LoopRotator
+    unroller:  LoopUnroller
+    indices:   IndexSimplifier
+    mover:     LoopInvariantMover
+    carrier:   LoadForwarder
+    copies:    CopyCoalescer
+    storer:    StoreCarrier
+    sinker:    AddressSinker
+    ranges:    RangeSplitter
+    threader:  JumpThreader
+    divisions: DivisionMerger
+    reducer:   StrengthReducer
 
     arguments: Array!{IrValue}
 }
@@ -138,7 +138,7 @@ internal impl Optimizer
     mtd run(module: *IrModule, level: OptimizationLevel, plan: *OptimizationPlan)
     {
         .plan = plan
-        .evaluator.start(module, ref plan.kept, ref plan.links)
+        .evaluator.start(ref plan.kept, ref plan.links)
         var function = plan.queue.next(NoValue)
         while function != NoValue
         {

@@ -47,7 +47,7 @@ enum IrOp: u8
     AddF               // d = a + b, float
     SubF               // d = a - b, float
     MulF               // d = a * b, float
-    DivF               // d = a / b, float; [[Compiler.RoundedFloat]] in `imm` forbids to compute any of the four with another one
+    DivF               // d = a / b, float; [[Compiler.contractFloats]] leaves alone those of the four with [[Compiler.RoundedFloat]] in `imm`
     NegF               // d = -a, float
     SqrtF              // d = square root of a
     FloorF             // d = greatest whole number that is not above a
@@ -133,7 +133,7 @@ enum IrTrap: u8
 alias IrValue = u32
 
 // Tells, in the `imm` of a sum, a difference, a product or a quotient of floats, that its result is rounded, and
-// that its operands are, even where the options of the backend allow a product and a sum to be rounded once.
+// that its operands are, even where [[Compiler.contractFloats]] rounds a product and a sum once.
 const RoundedFloat = 1_u64
 
 // Stands for a value that is absent, such as the result of a call to a function without one.
@@ -188,7 +188,7 @@ struct IrFunction
     public hasNewResult:  bool                // The first parameter is the address of a result that no other parameter is an address in
     public words:         [2] IrType          // Registers of the structure that it returns to C, as `I64` or `F64`, or `Void`. It then returns the address of these words
     public isWindows:     bool                // Its parameters are where the x64 convention of Windows puts them, and it keeps the registers that this one does
-    public isStrictFloat: bool                // Floats round after each operation, whatever the options of the backend allow
+    public isStrictFloat: bool                // Floats round after each operation: [[Compiler.contractFloats]] leaves the function as it is
 }
 
 impl IrFunction
@@ -268,10 +268,10 @@ struct IrRelocation
 // [[Compiler.placeData]] relies on. The byte after the value is one of them, for the address of its end.
 struct IrVariable
 {
-    public offset:     u64      // Index of its first byte in [[Compiler.IrModule.data]]
-    public size:       u64      // Number of bytes, with the one after it
-    public align:      u32 = 64 // Power of two that its place is a multiple of
-    public isConstant: bool     // The program never writes it, and does not tell it from an equal one without addresses
+    public offset:     u64          // Index of its first byte in [[Compiler.IrModule.data]]
+    public size:       u64          // Number of bytes, with the one after it
+    public align:      u32 = 64     // Power of two that its place is a multiple of
+    public isConstant: bool         // The program never writes it, and does not tell it from an equal one without addresses
 }
 
 // Holds the code and the data of one program.

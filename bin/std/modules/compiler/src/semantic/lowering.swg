@@ -19,29 +19,30 @@ struct SafetyOptions
 // Configures [[Compiler.lowerSources]].
 struct LoweringOptions
 {
-    public safety:        SafetyOptions                             // Mistakes the code detects
-    public otherSafety:   SafetyOptions                             // The same for the code of the imported modules
-    public system:        Swag.TargetOs             = #os           // Value of `#os`
-    public hasTests:      bool                      = true          // Check the `#test` functions; they are left out without it
-    public needsStart:    bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`
-    public modules:       [..] const LoweringModule = []            // Modules of the sources, or nothing for sources without a name
-    public testFiles:     [..] const String         = []            // Texts of which the path of the tests to keep holds one, or nothing for all
-    public testTags:      [..] const String         = []            // Tags of the tests to keep, or of those to leave out after `!`
-    public hasNoSandbox:  bool                                      // The arguments of the program do not ask to isolate it
-    public isDevmode:     bool                                      // The allocator of the program looks for its mistakes
-    public configuration: string                    = "devmode"     // Value of `#cfg`
-    public config:        maybe *const Swag.Build.Config            // What `Swag.compiler` gives at the start, or null for the default one
-    public tags:          [..] const CompilerTag    = []            // What `#hastag` and `#gettag` find, besides what the compiler gives
-    public isSetup:       bool                                      // The source is the `module.swg` of a module, which can import others
-    public target:        Swag.TargetOs             = #os           // Value of `#os` in a setup, whose own code runs on `system`
-    public skipsValues:   bool                                      // Leave out the analysis of the values, which only finds more mistakes
-    public workers:       u32                                       // Largest number of threads, or zero for one per processor
-    public isFile:        bool                                      // The program has a process of its own, or shares one that expects it
-    public guardsTests:   bool                                      // A file that holds tests only runs them with the argument `swag.test`, and runs `#main` without it
-    public isRuntime:     bool                                      // The sources are those of the runtime, which declare all that others find in it
-    public tellsAdded:    bool                                      // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
-    public canStop:       bool                                      // Give up when the task of the caller is cancelled: the result then has an error and no code
-    public context:       u64                                       // First argument given to the host functions behind `Swag.print`
+    public safety:          SafetyOptions                             // Mistakes the code detects
+    public otherSafety:     SafetyOptions                             // The same for the code of the imported modules
+    public system:          Swag.TargetOs             = #os           // Value of `#os`
+    public hasTests:        bool                      = true          // Check the `#test` functions; they are left out without it
+    public needsStart:      bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`
+    public modules:         [..] const LoweringModule = []            // Modules of the sources, or nothing for sources without a name
+    public testFiles:       [..] const String         = []            // Texts of which the path of the tests to keep holds one, or nothing for all
+    public testTags:        [..] const String         = []            // Tags of the tests to keep, or of those to leave out after `!`
+    public hasNoSandbox:    bool                                      // The arguments of the program do not ask to isolate it
+    public isDevmode:       bool                                      // The allocator of the program looks for its mistakes
+    public contractsFloats: bool                                      // Round once a product and the sum that uses it, as [[Compiler.contractFloats]] does
+    public configuration:   string                    = "devmode"     // Value of `#cfg`
+    public config:          maybe *const Swag.Build.Config            // What `Swag.compiler` gives at the start, or null for the default one
+    public tags:            [..] const CompilerTag    = []            // What `#hastag` and `#gettag` find, besides what the compiler gives
+    public isSetup:         bool                                      // The source is the `module.swg` of a module, which can import others
+    public target:          Swag.TargetOs             = #os           // Value of `#os` in a setup, whose own code runs on `system`
+    public skipsValues:     bool                                      // Leave out the analysis of the values, which only finds more mistakes
+    public workers:         u32                                       // Largest number of threads, or zero for one per processor
+    public isFile:          bool                                      // The program has a process of its own, or shares one that expects it
+    public guardsTests:     bool                                      // A file that holds tests only runs them with the argument `swag.test`, and runs `#main` without it
+    public isRuntime:       bool                                      // The sources are those of the runtime, which declare all that others find in it
+    public tellsAdded:      bool                                      // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
+    public canStop:         bool                                      // Give up when the task of the caller is cancelled: the result then has an error and no code
+    public context:         u64                                       // First argument given to the host functions behind `Swag.print`
 }
 
 // Gives one parsed source to [[Compiler.lowerSources]].
@@ -468,16 +469,17 @@ internal impl Lowering
         program.hasTests    = options.hasTests
         program.testFiles.add(options.testFiles)
         program.testTags.add(options.testTags)
-        program.isFile        = options.isFile
-        program.canStop       = options.canStop
-        program.guardsTests   = options.isFile and options.guardsTests and not options.isRuntime
-        program.isSetup       = options.isSetup
-        program.config        = cast(u64, options.config)
-        program.target        = options.target
-        program.tags          = tagsOf(options)
-        program.hasRuntime    = options.isRuntime
-        program.isDevmode     = options.isDevmode
-        program.configuration = options.configuration
+        program.isFile          = options.isFile
+        program.canStop         = options.canStop
+        program.guardsTests     = options.isFile and options.guardsTests and not options.isRuntime
+        program.isSetup         = options.isSetup
+        program.config          = cast(u64, options.config)
+        program.target          = options.target
+        program.tags            = tagsOf(options)
+        program.hasRuntime      = options.isRuntime
+        program.isDevmode       = options.isDevmode
+        program.contractsFloats = options.contractsFloats
+        program.configuration   = options.configuration
 
         // The limits come first, so that declaring them again is an error in the source that does it.
         var base = 0_u32

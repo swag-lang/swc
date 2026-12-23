@@ -118,25 +118,24 @@ const FirstHost = 4_u32
 // with the host. With `isNative` it stands alone, and [[generateNative]] describes what it needs.
 struct Emitter
 {
-    module:         *const IrModule
-    abi:            Abi
-    asm:            Assembler
-    pool:           Array!{u64}     // Constants, 16-byte aligned
-    isPart:         bool            // The constants are only listed in `requests`, for whoever joins the parts
-    requests:       Array!{PoolRequest}
-    sites:          Array!{TrapSite}
-    functions:      Array!{u32}                       // Offset of the body of each function
-    sizes:          Array!{u32}                       // Bytes of the body of each function
-    split:          maybe *const JitSplit  = null     // How the program finds the functions that come later
-    outer:          maybe *const JitPlaces = null     // Where the first part of the program is, for the second one
-    routines:       [5] u32                           // Offset of each [[Routine]]
-    checkStack:     bool
-    contractFloats: bool     // A product and a sum can be rounded once instead of twice
-    isNative:       bool
-    hasPlaces:      bool               // Records in `map` where the code comes from
-    isOpen:         bool               // Code for this process that foreign functions can call on other threads
-    trap:           u32 = NoValue      // Function that native code calls to stop, if any
-    map:            Native.CodeMap     // Describes native code to a debugger, and the lines of any code
+    module:     *const IrModule
+    abi:        Abi
+    asm:        Assembler
+    pool:       Array!{u64}     // Constants, 16-byte aligned
+    isPart:     bool            // The constants are only listed in `requests`, for whoever joins the parts
+    requests:   Array!{PoolRequest}
+    sites:      Array!{TrapSite}
+    functions:  Array!{u32}                       // Offset of the body of each function
+    sizes:      Array!{u32}                       // Bytes of the body of each function
+    split:      maybe *const JitSplit  = null     // How the program finds the functions that come later
+    outer:      maybe *const JitPlaces = null     // Where the first part of the program is, for the second one
+    routines:   [5] u32                           // Offset of each [[Routine]]
+    checkStack: bool
+    isNative:   bool
+    hasPlaces:  bool               // Records in `map` where the code comes from
+    isOpen:     bool               // Code for this process that foreign functions can call on other threads
+    trap:       u32 = NoValue      // Function that native code calls to stop, if any
+    map:        Native.CodeMap     // Describes native code to a debugger, and the lines of any code
 
     private
     {
@@ -235,7 +234,6 @@ impl Emitter
     mtd prepare(index: u32)
     {
         .function = index
-        .body.contractFloats = .contractFloats and not .module.functions[index].isStrictFloat
         .body.build(.module, index)
         let entry = .ownAbi()
         .allocator.run(ref .body, ref .abi, ref entry)
@@ -2616,7 +2614,7 @@ private impl Emitter
     {
         let double  = inst.type == .F64
         let scratch = .abi.floatScratch
-        let opcode  = cast(u8, mulAddCodeOf(inst.form)) + 1
+        let opcode  = cast(u8, MulAddCode) + 1
         let dst     = .regOf(inst.dst)
         let factor  = (inst.flags & .MemB) ? memOperand(.addressOf(inst.c)) : .source(inst.c, scratch + 1)
         var a       = .source(inst.a, scratch + 1)

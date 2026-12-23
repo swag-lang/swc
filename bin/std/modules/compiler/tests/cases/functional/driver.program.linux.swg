@@ -134,12 +134,12 @@ using Core
         let process = expect Env.runProcess(Path.combine(work.directory, "out", "file"))
         Swag.require(process.exitCode() == 0)
         let output = process.standardOutput()
-        Swag.require(output == (configuration == "release" ? "true true true true true true 4.0 true 1.0\n" : "true true true true true true 0.0 true 0.0\n"), output)
+        Swag.require(output == (configuration != "devmode" ? "true true true true true true 4.0 true 1.0\n" : "true true true true true true 0.0 true 0.0\n"), output)
     }
 }
 
-// An executable of `release` rounds a product and a sum once, except under `Swag.StrictFloat`, which the
-// declarations inside a function or a file inherit. The other configurations, and `run`, round twice.
+// `release` and `release-safe` round a product and a sum once, except under `Swag.StrictFloat`, which the declarations
+// inside a function or a file inherit. An executable, `run` and what runs at compile time give the same numbers.
 #test
 {
     const Functions = """
@@ -174,9 +174,11 @@ using Core
         var g_X = 1.0_f64 + 1.0 / 134217728.0
         var g_Y = -1.0_f64 - 1.0 / 67108864.0
 
+        const Early = #run free(1.0_f64 + 1.0 / 134217728.0, 1.0_f64 + 1.0 / 134217728.0, -1.0_f64 - 1.0 / 67108864.0)
+
         #main
         {
-            Swag.print(free(g_X, g_X, g_Y) != 0.0, " ", strict(g_X, g_X, g_Y) != 0.0, " ")
+            Swag.print(Early != 0.0, " ", free(g_X, g_X, g_Y) != 0.0, " ", strict(g_X, g_X, g_Y) != 0.0, " ")
             Swag.print(inside(g_X, g_X, g_Y) != 0.0, " ", outer(g_X, g_X, g_Y) != 0.0, " ", small(g_X, g_X, g_Y) != 0.0, "\\n")
         }
         """
@@ -188,13 +190,13 @@ using Core
     {
         for name in ["free", "file"]
         {
-            let isOnce = configuration == "release" and name == "free"
-            work.require(Format.toString("run -f %.swg -s -bc %", name, configuration), "false false false false false\nexit 0\n")
+            let expected = configuration != "devmode" and name == "free" ? "true true false false false false\n" : "false false false false false false\n"
+            work.require(Format.toString("run -f %.swg -s -bc %", name, configuration), Format.toString("%exit 0\n", expected))
             let built = work.run(Format.toString("build -f %.swg -bc % -od out", name, configuration))
             Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
             let process = expect Env.runProcess(Path.combine(work.directory, "out", name))
             Swag.require(process.exitCode() == 0)
-            Swag.require(process.standardOutput() == (isOnce ? "true false false false false\n" : "false false false false false\n"), process.standardOutput())
+            Swag.require(process.standardOutput() == expected, process.standardOutput())
         }
     }
 }

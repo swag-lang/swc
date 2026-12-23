@@ -178,8 +178,8 @@ struct Inliner
         code:      Array!{IrInst}
         blocks:    Array!{IrBlock}
         chosen:    Array!{maybe *IrFunction}     // Code that replaces each call, in order, or null
-        loopEdges: Array!{s32}      // Loops that start less those that end before each block
-        original:  IrFunction       // Copy of a function that is inserted in itself
+        loopEdges: Array!{s32}     // Loops that start less those that end before each block
+        original:  IrFunction      // Copy of a function that is inserted in itself
         liveness:  CallLiveness
         total:     RecursionTotal
         shared:    u32 = NoValue     // Value of the callee that is one of the caller too
@@ -675,21 +675,6 @@ private impl Inliner
                 case .Branch:
                     inst.a += firstBlock
                     inst.b += firstBlock
-
-                case .AddF, .SubF, .MulF, .DivF:
-
-                    // The floats of a strict function stay rounded in a caller that is not.
-                    if callee.isStrictFloat and not function.isStrictFloat
-                    {
-                        inst.imm = RoundedFloat
-                    }
-
-                case .Vector, .Packed:
-                    let lane = inst.op == .Vector ? inst.type : packedLane(inst.detail)
-                    if callee.isStrictFloat and not function.isStrictFloat and canRoundLanes(inst.detail, lane)
-                    {
-                        inst.detail |= cast(u32, RoundedLanes) << 8
-                    }
 
                 default:
                     break

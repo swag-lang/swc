@@ -149,10 +149,6 @@ struct NativeOptions
     // A debugger looks for it beside the program. An object has no debug information.
     public debugName: string = ""
 
-    // Lets a multiplication and the addition that follows round once instead of twice, except in the functions
-    // with [[Compiler.IrFunction.isStrictFloat]]. It is faster, but the result depends on it.
-    public contractFloats: bool
-
     // Tell how to leave each function, for the exceptions of other languages, for `backtrace` and for a
     // debugger.
     public hasUnwind: bool = true
@@ -208,7 +204,7 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
     let systemCalls = try collectSystemCalls(module, options)
     let isWindows   = options.format == .Pe
     let hasStart    = options.entry != NoValue or (isWindows and options.output == .SharedLibrary)
-    program.code         = try X64.generateNative(module, X64.abiOf(isWindows ? .Windows : .SystemV), options.trap, hasStart ? ref start : null, systemCalls.toSlice(), options.contractFloats, workers, options.fault)
+    program.code         = try X64.generateNative(module, X64.abiOf(isWindows ? .Windows : .SystemV), options.trap, hasStart ? ref start : null, systemCalls.toSlice(), workers, options.fault)
     program.constantSize = options.constantSize
     program.hasSymbols   = options.hasSymbols
     program.hasWindow    = options.hasWindow

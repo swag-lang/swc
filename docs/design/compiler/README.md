@@ -190,11 +190,14 @@ it, so discuss the contract before the code.
 - Windows finds how to leave a function from its prologue: pushes, one move of the stack pointer, then the vector
   registers. The epilogue is read from its instructions, so it must stay `add rsp`, `pop`, `ret`.
 - A host function becomes an imported symbol. A Linux program that needs none is a static executable.
-- `contractFloats` rounds a product and the sum that follows once instead of twice. The library leaves it
-  off. The driver sets it for what it builds in `release`, as `swc` does, so a release executable can
-  differ in the last digit from the interpreter, the JIT, `run`, and the code run at compile time. A function
-  under `Swag.StrictFloat` always rounds twice, and the inliner never copies its products and sums in a
-  caller that is not strict.
+- `contractFloats` rounds a product and the sum that uses it once instead of twice. It works on each function as the
+  sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
+  a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it
+  with `backend.math.fma`, which `release` and `release-safe` set, as with `swc`.
+- `swc` merges when its allocator leaves the operands in the right registers, so of two equal lines one can be
+  merged and not the other. We copy the part that a rule can state: never `a * b - c`, a product read twice, a
+  total that a loop adds to unless it is a vector, or a function under `Swag.StrictFloat`. Golden images made by `swc` can
+  differ from ours by one level in a few pixels.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.

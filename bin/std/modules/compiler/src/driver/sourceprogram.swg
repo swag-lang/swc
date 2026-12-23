@@ -381,6 +381,7 @@ impl SourceProgram
             workers: .options.workers,
             hasNoSandbox: .options.command == .Run and not .options.asksSandbox(),
             isDevmode: .options.configuration != .Release,
+            contractsFloats: .config ? .config.backend.math.fma : contractsFloats(.options.configuration),
             configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,
             system: .options.os,
@@ -544,7 +545,7 @@ impl SourceProgram
     private mtd const makeImage(image: *ScriptImage, program: *const LoweredProgram, workers: u32)->bool
     {
         let module = ref program.module
-        image.code = catch JitImage.make(module, engineOptions(workers, .contractsInMemory()))
+        image.code = catch JitImage.make(module, engineOptions(workers))
         {
             return false
         }
@@ -582,9 +583,6 @@ impl SourceProgram
     }
 
     // Reads the sources of a program that was compiled earlier, to find a place in them.
-    // Returns whether the JIT can round a product and the sum that follows once.
-    mtd const contractsInMemory()->bool => .config != null and .config.backend.math.fma
-
     private mtd readPlaces()
     {
         if not .sources.isEmpty()
@@ -651,7 +649,7 @@ impl SourceProgram
         }
 
         var runner: ProgramRunner
-        let reason = runner.load(ref .lowered.module, engine, ref .printed, .options.workers, .contractsInMemory())
+        let reason = runner.load(ref .lowered.module, engine, ref .printed, .options.workers)
         if reason.length
         {
             .writer.error("cmd_err_program_not_loaded", reason)
@@ -919,9 +917,8 @@ impl SourceProgram
             }
         }
 
-        let file      = .fileNameOf(artifact)
-        let contracts = .config ? .config.backend.math.fma : contractsFloats(.options.configuration)
-        var native    = NativeOptions{format: isWindows ? .Pe : .Elf, contractFloats: contracts}
+        let file   = .fileNameOf(artifact)
+        var native = NativeOptions{format: isWindows ? .Pe : .Elf}
         native.libraryName = isWindows and artifact == .SharedLibrary ? file.toString() : ""
         switch artifact
         {
@@ -1321,11 +1318,8 @@ func safetyOf(configuration: BuildConfiguration, isTest: bool)->SafetyOptions
 // Returns the optimizations of a configuration.
 func levelOf(configuration: BuildConfiguration)->OptimizationLevel => configuration == .DevMode ? .Fast : .Full
 
-// Tells whether the executables and libraries of a configuration can round a product and a sum once.
-//
-// The setup of a module decides for its own ones. The programs without a setup that the driver runs itself never do:
-// they give the results of the interpreter.
-func contractsFloats(configuration: BuildConfiguration)->bool => configuration == .Release
+// Tells whether a program without a setup rounds a product and a sum once. A setup decides for its module.
+func contractsFloats(configuration: BuildConfiguration)->bool => configuration != .DevMode
 
 // Tells why a program stopped, where it did.
 func reportStop(writer: *RecordWriter, directory: string, sources: [..] const LoweringSource, stop: ProgramStop)

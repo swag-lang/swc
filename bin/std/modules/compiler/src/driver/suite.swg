@@ -292,16 +292,15 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
 
         let space   = spaceOf(options, paths[index].toString())
         let modules = [LoweringModule{space: space.toString()}]
-        lowered = lowerSources(
-            sources.toSlice(),
-            {
-                safety: safetyOf(options.configuration, true),
-                isDevmode: options.configuration != .Release,
-                configuration: configurationName(options.configuration),
-                needsStart: true,
-                modules: space.length ? cast([..] const LoweringModule, modules) : [],
-                context: cast(u64, ref printed),
-                workers: 1})
+        lowered = lowerSources(sources.toSlice(), {
+            safety: safetyOf(options.configuration, true),
+            isDevmode: options.configuration != .Release,
+            contractsFloats: contractsFloats(options.configuration),
+            configuration: configurationName(options.configuration),
+            needsStart: true,
+            modules: space.length ? cast([..] const LoweringModule, modules) : [],
+            context: cast(u64, ref printed),
+            workers: 1})
     }
 
     // What is not supported hides or causes the other errors, so it is looked for first.
@@ -368,9 +367,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         keepWholeTests(ref lowered)
     }
 
-    if unit.diagnostics.hasErrors() and not isPartRun or
-       options.stage != .All or
-       isOnlyChecked(options, paths[index].toString())
+    if unit.diagnostics.hasErrors() and not isPartRun or options.stage != .All or isOnlyChecked(options, paths[index].toString())
     {
         return {}
     }
@@ -584,11 +581,14 @@ private func runFile(options: *const Options, sources: [..] const LoweringSource
 {
     // The sources already take every thread.
     let choices = ProgramOptions{
-        lowering: {safety: safetyOf(options.configuration, isTest), configuration: configurationName(options.configuration)},
+        lowering: {
+            safety: safetyOf(options.configuration, isTest),
+            configuration: configurationName(options.configuration),
+            contractsFloats: contractsFloats(options.configuration)},
         level: levelOf(options.configuration),
         isTest: isTest,
         workers: 1,
-        native: {output: .Executable, contractFloats: contractsFloats(options.configuration)}}
+        native: {output: .Executable}}
     let program = catch compileProgram(sources, choices)
     {
         return "the program cannot be built"

@@ -38,10 +38,9 @@ private func buildLoop(module: *IrModule, stride: s64, body: func(b: *IrWriter, 
 }
 
 // Returns whether the machine code of the loop works on vectors.
-private func isVectorized(module: *const IrModule, contractFloats = false)->bool
+private func isVectorized(module: *const IrModule)->bool
 {
     var body: X64.Body
-    body.contractFloats = contractFloats
     body.build(module, 0)
     return body.vectorLoops.count != 0
 }
@@ -73,8 +72,8 @@ private func isVectorized(module: *const IrModule, contractFloats = false)->bool
     Swag.require(loops == 2)
 }
 
-// Fused operations, in one direction and the other, with a rounding less only when the options allow it and
-// neither the product nor the sum is marked.
+// Fused operations, in one direction and the other, with a rounding less only after `contractFloats`, which
+// leaves `a * b - c` and the marked operations.
 #test
 {
     func write(b: *IrWriter, offset: u32, op: IrOp, isFirst: bool, marks = 0_u64)
@@ -111,10 +110,15 @@ private func isVectorized(module: *const IrModule, contractFloats = false)->bool
         default: buildLoop(ref module, 4, func(b, offset) { write(b, offset, .AddF, false, 2) })
         }
 
-        for contractFloats in [false, true]
+        for isJoined in [false, true]
         {
-            Swag.require(isVectorized(ref module, contractFloats))
-            let program = expect JitProgram.compile(ref module, JitOptions{contractFloats: contractFloats})
+            if isJoined
+            {
+                contractFloats(ref module.functions[0])
+            }
+
+            Swag.require(isVectorized(ref module))
+            let program = expect JitProgram.compile(ref module)
             var out, a, b: [Count] f32
             for i in Count
             {
@@ -124,7 +128,7 @@ private func isVectorized(module: *const IrModule, contractFloats = false)->bool
             }
 
             cast(Loop, program.address(0))(ref out, ref a, ref b, Count)
-            let isFused = k == 0 or (contractFloats and k < 4)
+            let isFused = k == 0 or (isJoined and (k == 1 or k == 3))
             for value in out
             {
                 Swag.require(value == (not isFused ? 0.0 : k == 3 ? -rest : rest))

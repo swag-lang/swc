@@ -61,7 +61,7 @@ enum IrVector: u8
     RotateRight        // t = a with each lane turned right by `selector` bits, which are fewer than it has; 32 or 64 bits
     SignMask           // The 32-bit integer at t has the sign of each lane of a; 8, 32 or 64 bits
     Select             // Each byte of t is the one of a when its high bit was set, and the one of b otherwise
-    MulAdd             // t = t * a + b, floats, rounded once
+    MulAdd             // t = t * a + b, floats, rounded once; `b - t * a` with [[Compiler.NegatedProduct]]
     MulAdd52Low        // t = t + the low 52 bits of the product of the low 52 bits of a and of b, on 64 bits
     MulAdd52High       // The same with the high 52 bits of the product
     MulCarryless       // The product without carry of the 64 bits of a and of b that bits 0 and 4 of `selector` tell
@@ -84,13 +84,13 @@ enum IrVector: u8
     Constant         // Only on values: the vector at address a, in data that never changes
 }
 
-// The selector of an `Add`, a `Sub` or a `Mul` of floats that the backend cannot compute with another one.
+// The selector of an `Add`, a `Sub` or a `Mul` of floats that [[Compiler.contractFloats]] leaves alone.
 //
 // It does for the lanes of a vector what [[Compiler.RoundedFloat]] does for a float.
 const RoundedLanes = 1_u8
 
-// Tells whether `detail` has an operation on lanes of floats `type` that [[Compiler.RoundedLanes]] can mark.
-func canRoundLanes(detail: u32, type: IrType)->bool => vectorOpOf(detail) <= .Mul and (type == .F32 or type == .F64)
+// The selector of a `MulAdd` that computes `b - t * a`.
+const NegatedProduct = 1_u8
 
 // Returns what [[Compiler.IrInst.detail]] holds for an operation of [[Compiler.IrOp.Vector]].
 //

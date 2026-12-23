@@ -30,9 +30,9 @@ struct ProcessStart
 //
 // At most `workers` threads take part, or one per processor when it is zero. The result does not depend
 // on their number.
-func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe *const ProcessStart, systemCalls: [..] const u32, contractFloats = false, workers = 0_u32, fault = NoValue)->Native.Code fail
+func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe *const ProcessStart, systemCalls: [..] const u32, workers = 0_u32, fault = NoValue)->Native.Code fail
 {
-    var emitter = Emitter{module: module, abi: abi, isNative: true, hasPlaces: true, trap: trap, contractFloats: contractFloats}
+    var emitter = Emitter{module: module, abi: abi, isNative: true, hasPlaces: true, trap: trap}
     var result: #returntype
     emitter.begin()
     result.trap = Native.Range{0, emitter.asm.size()}

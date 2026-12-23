@@ -370,6 +370,12 @@ func lowerFunction(program: *Program, index: u32)
         writeThreadWord(ref body.builder.target)
     }
 
+    // What runs at compile time takes its code from there too, and gives the same numbers.
+    if program.contractsFloats
+    {
+        contractFloats(ref body.builder.target)
+    }
+
     deref ref program.module.functions[target] = #move body.builder.target
     keepMarks(program, target, ref body.builder.marks)
 

@@ -4,15 +4,17 @@
 {
     let source =
         """struct MyError { using base: Swag.BaseError }
+           var buf: [4] u8
            func f1() fail
            {
-               var buf: [4] u8 = [65, 66, 67, 68]
+               buf = [65, 66, 67, 68]
                fail MyError{{Swag.makeString(ref buf[0], 4)}}
            }
            func clobber()->u64 { var b: [64] u64
             for i in 64 { b[i] = 0x7070707070707070_u64 }
             var s = 0_u64
             for i in 64 { s ^= b[i] }
+            buf = [0, 0, 0, 0]
             return s }
            #main
            {
@@ -39,8 +41,9 @@
 #test
 {
     let source =
-        """func f1() fail { var buf: [3] u8 = [65, 66, 67]; fail Swag.makeString(ref buf[0], 3) }
-           #main { try f1() }"""
+        """func f1() fail { buf = [65, 66, 67]; fail Swag.makeString(ref buf[0], 3) }
+           #main { try f1() }
+           var buf: [3] u8"""
     expectTrap(source, .Uncaught, 2, 15)
 }
 
@@ -69,9 +72,10 @@
 {
     let source =
         """struct E2 { a: string; b: maybe string; c: string }
-           func f1(s: string) fail { var buf: [3] u8 = [65, 66, 67]; fail E2{Swag.makeString(ref buf[0], 3), null, s} }
+           var buf: [3] u8
+           func f1(s: string) fail { buf = [65, 66, 67]; fail E2{Swag.makeString(ref buf[0], 3), null, s} }
            func f2(s: string) fail { defer #fail { Swag.print("x") }
-             catch f1(s) as e { fail e } }
+             catch f1(s) as e { buf = [0, 0, 0]; fail e } }
            #main { catch f2("abc") as e { if e is E2 as m { Swag.print(m.a, m.b == null, m.c) } }
            }"""
     expectOutput(source, "xABCtrueabc")

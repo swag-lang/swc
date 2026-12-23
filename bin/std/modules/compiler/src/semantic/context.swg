@@ -644,9 +644,11 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
             return context
         }
 
-        return program.hasRuntime
-               ? callLibrary(body, "__useContext", [context], node)
-               : callLibrary(body, "__setContext", [host, context], node)
+        let result = program.hasRuntime
+                     ? callLibrary(body, "__useContext", [context], node)
+                     : callLibrary(body, "__setContext", [host, context], node)
+        body.builder.markContext(body.scalar(context))
+        return result
 
     case .CompilerError, .CompilerWarning:
         let text  = convert(body, values[0], Native.String, list[0])

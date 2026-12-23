@@ -457,6 +457,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     if not options.skipsValues
     {
         Semantic.reportValues(ref program, options.workers)
+        Semantic.reportViews(ref program)
     }
 
     if program.library.contextUnit != 0

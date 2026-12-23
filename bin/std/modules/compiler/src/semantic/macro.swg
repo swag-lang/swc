@@ -164,6 +164,7 @@ func enterExpansion(body: *Body, index: u32)
     body.propagates        = next.propagates
     body.program.instance  = next.instance
     body.program.expansion = next.number
+    body.builder.markExpansion(next.number)
 }
 
 // Makes the names declared from now on hide those met since there were `resume` of them.
@@ -727,6 +728,11 @@ private func placeOfResult(body: *Body, type: TypeId, destination: Operand)->Ope
     let isGiven = destination.kind == .Place and destination.type == type and destination.flags & .Loose
     var result  = isGiven ? destination : body.addStorage(type)
     result.flags = .Temporary | .Loose
+    if not isGiven
+    {
+        nameResult(body, result)
+    }
+
     return result
 }
 
@@ -1170,6 +1176,7 @@ func openCapture(body: *Body, info: FunctionInfo)
 
     // An error in the code of a macro tells where the macro was called.
     program.expansion  = known.number
+    body.builder.markExpansion(known.number)
     body.expansions[0] = Expansion{
         function: body.function,
         unit: body.unit,

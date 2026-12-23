@@ -289,6 +289,14 @@ enum DiagnosticId: u16
     SanityErrNullCall
     SanityErrUseAfterMove
     SanityErrWriteAfterMove
+    SanityErrBorrowEscape
+    SanityErrBorrowScopeEscape
+    SanityErrBorrowTemporary
+    SanityErrBorrowMaterialized
+    SanityErrContextEscape
+    SemaNoteBorrowSourceDeclaredHere
+    SemaNoteBorrowTemporaryHere
+    SemaNoteBorrowDestinationDeclaredHere
     SanityNoteMoveOrigin
     SemaNoteBorrowTakenHere
     SemaErrAssertFailed
@@ -863,6 +871,14 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SanityErrNullCall,                           "sanity_err_null_call",                              .Error,   "cannot call a null function pointer; [help] handle the null case before calling, or assign a function on this path"},
     {.SanityErrUseAfterMove,                       "sanity_err_use_after_move",                         .Error,   "cannot read a moved-from value; [help] assign the value before reading it"},
     {.SanityErrWriteAfterMove,                     "sanity_err_write_after_move",                       .Error,   "cannot write through a pointer into moved-from storage; [help] rebind the pointer before writing through it"},
+    {.SanityErrBorrowEscape,                       "sanity_err_borrow_escape",                          .Error,   "borrowed data from local variable '{sym}' escapes through {what}; [help] copy the data or keep '{sym}' alive longer"},
+    {.SanityErrBorrowScopeEscape,                  "sanity_err_borrow_scope_escape",                    .Error,   "destination '{value}' outlives the storage it borrows from '{sym}'; [help] declare '{sym}' in a scope that outlives '{value}', or copy the data"},
+    {.SanityErrBorrowTemporary,                    "sanity_err_borrow_temporary",                       .Error,   "borrowed data from a temporary value escapes through {what}; [help] keep the owner in a scope that outlives the borrow, or return or store an owned copy"},
+    {.SanityErrBorrowMaterialized,                 "sanity_err_borrow_materialized",                    .Error,   "borrowed data backed by function-local storage escapes through {what}; [help] copy the data into caller-owned storage"},
+    {.SanityErrContextEscape,                      "sanity_err_context_escape",                         .Error,   "'Swag.setContext' stores a pointer to local variable '{sym}' beyond its frame; [help] save the previous context, then restore it with 'defer Swag.setContext(prev)'"},
+    {.SemaNoteBorrowSourceDeclaredHere,            "sema_note_borrow_source_declared_here",             .Note,    "borrow source '{sym}' is declared here"},
+    {.SemaNoteBorrowTemporaryHere,                 "sema_note_borrow_temporary_here",                   .Note,    "the temporary value is created here"},
+    {.SemaNoteBorrowDestinationDeclaredHere,       "sema_note_borrow_destination_declared_here",        .Note,    "destination '{value}' is declared here"},
     {.SanityNoteMoveOrigin,                        "sanity_note_move_origin",                           .Note,    "move of '{sym}' originates here"},
     {.SemaNoteBorrowTakenHere,                     "sema_note_borrow_taken_here",                       .Note,    "'{sym}' takes its view here"},
     {.SemaErrAssertFailed,                         "sema_err_assert_failed",                            .Error,   "assertion does not hold"},

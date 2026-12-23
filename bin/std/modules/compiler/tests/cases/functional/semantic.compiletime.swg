@@ -122,7 +122,9 @@
            const A = f()
            #main { Swag.print(A) }"""
     let expected =
-        """3:11 sema_err_constant_storage_not_static: cannot materialize this compile-time value because it points outside static storage; [help] copy the needed data into a fixed-size array in '#run'"""
+        """3:11 sema_err_constant_storage_not_static: cannot materialize this compile-time value because it points outside static storage; [help] copy the needed data into a fixed-size array in '#run'
+           2:2 sanity_err_borrow_escape: borrowed data from local variable 'b' escapes through a return value; [help] copy the data or keep 'b' alive longer
+           1:24 sema_note_borrow_source_declared_here: borrow source 'b' is declared here"""
     expectMessages(source, expected)
 }
 

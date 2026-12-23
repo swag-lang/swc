@@ -15,7 +15,7 @@ func reportValues(program: *Program, workers = 0_u32)
     // Threads take longer to start than a small program to judge.
     const MinParallelSize = 20_000_u64
     var waiting: Array!{u32}
-    var size    = 0_u64
+    var size = 0_u64
     for i in program.functions.count where startJudging(program, cast(u32, i))
     {
         let target = program.function(cast(u32, i)).target
@@ -119,12 +119,12 @@ private func reportFindings(program: *Program, findings: *const Array!{ValueFind
             program.reportToken(place.unit, finding.id, place.token, {"sym", finding.name}, {"what", finding.what})
             if finding.view != NoValue
             {
-                noteAt(program, .SemaNoteBorrowTakenHere, marks.views[finding.view].position, marks.views[finding.view].name)
+                noteAt(program, .SemaNoteBorrowTakenHere, marks.views[finding.view].position, program.names.get(marks.views[finding.view].name))
             }
 
             if finding.move != NoValue
             {
-                noteAt(program, .SanityNoteMoveOrigin, marks.moves[finding.move].position, marks.moves[finding.move].name)
+                noteAt(program, .SanityNoteMoveOrigin, marks.moves[finding.move].position, program.names.get(marks.moves[finding.move].name))
             }
         }
     }

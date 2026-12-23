@@ -237,13 +237,15 @@ private func expectEverywhere(source, expected: string)
             k: s32
         }
 
+        // Every worker writes the same text here.
+        var g_Text: [40] u8
+
         #[Swag.NoInline]
         func work() fail
         {
-            var text: [40] u8
             let source = "the text of the worker"
-            for c, i in source { text[i] = c }
-            fail Bad{{Swag.makeString(ref text[0], source.count)}, 7}
+            for c, i in source { g_Text[i] = c }
+            fail Bad{{Swag.makeString(ref g_Text[0], source.count)}, 7}
         }
 
         #main
@@ -256,6 +258,7 @@ private func expectEverywhere(source, expected: string)
 
             var saved: Swag.Error
             catch work() as e { saved.capture(e) }
+            g_Text[0] = 'x'
             catch { fail Bad{{"another one"}, 1} }
             let error = saved.value()
             Swag.print((expect cast(Bad, error)).message, "\n")

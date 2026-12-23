@@ -54,6 +54,10 @@ struct HtmlStyleResolver
     customValues: Array!{String}
     candidates:   Array!{u32}
     entries:      Array!{HtmlCascadeEntry}
+
+    // Work running on a worker looks for a cancellation request between elements.
+    cancellable: bool
+    stopped:     bool
 }
 
 impl HtmlStyleResolver
@@ -760,6 +764,16 @@ impl HtmlStyleResolver
     // Computes the style of one element and of every descendant.
     private mtd resolveElement(element: u32, parentStyle: HtmlComputedStyle, isDocumentRoot = false)
     {
+        if .cancellable and .styles.count & 255 == 0
+        {
+            .stopped = .stopped or Swag.isCancelled()
+        }
+
+        if .stopped
+        {
+            return
+        }
+
         var style = HtmlComputedStyle.inherited(parentStyle)
 
         var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: ref parentStyle, fonts: ref .sheet.fonts}

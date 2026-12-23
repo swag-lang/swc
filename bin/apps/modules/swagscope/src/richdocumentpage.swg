@@ -53,7 +53,7 @@ impl IWnd for RichDocumentPage
             return
         }
 
-        with .view = HtmlView.createText(me, .document.html, .styleFor(ref .document))
+        with .view = HtmlView.createText(me, .document.html, .styleFor(ref .document), progressive: true)
         {
             .dockStyle = .Center
         }
@@ -68,6 +68,9 @@ impl IWnd for RichDocumentPage
                 page.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
             }
         }
+
+        // A long document opens on its beginning; its end tells the host the reading is complete.
+        .view.sigDocumentChanged += func|page = me|(_) { page.services.loadingChanged(page) }
 
         .outline?.bindHtml(.view)
         .status.hide()
@@ -133,7 +136,10 @@ impl RichDocumentPage
 
         result.applyLayout()
         result.load.start(host.fileName(), ref T.load, result)
-        host.setLifecycle(Viewer.loadLifecycle(result))
+
+        var lifecycle = Viewer.loadLifecycle(result)
+        lifecycle.isLoading = func|page = result|()->bool => page.load.isPending() or (page.view != null and page.view.isLoading())
+        host.setLifecycle(lifecycle)
         return result
     }
 }

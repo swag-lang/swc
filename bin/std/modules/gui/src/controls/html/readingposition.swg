@@ -39,6 +39,10 @@ impl HtmlReadingPosition
     mtd const isAtStart()->bool => .hasValue and .atStart
 }
 
+// The most an inline item reaches past the line that holds it, whose height an author can set
+// smaller than the text.
+private const HtmlLineOverhang = 400.0_f32
+
 impl HtmlView
 {
     // Returns the current local source path, or an empty string for in-memory content.
@@ -76,14 +80,18 @@ impl HtmlView
         let bottom = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].bottom : .scroll.scrollPosition().y + .scroll.view.paddedClientRect().height
         var best   = Swag.F32.Inf
         var left   = Swag.F32.Inf
-        for box, index in .layout.boxes
+        for ref box, index in .layout.boxes
         {
-            if not .isRootReadingBox(cast(u32, index))
+            // Lines are in order, so most boxes of a long document are out of view at a glance.
+            if box.lines.isEmpty() or
+               box.lines[0].top - HtmlLineOverhang >= bottom or
+               box.lines[box.lines.count - 1].top + box.lines[box.lines.count - 1].height + HtmlLineOverhang <= line or
+               not .isRootReadingBox(cast(u32, index))
             {
                 continue
             }
 
-            for item in box.items
+            for ref item in box.items
             {
                 if item.kind != .Text or
                    not item.visible or
@@ -129,7 +137,7 @@ impl HtmlView
     // an invalid position. Fixed/sticky content and independent scroll regions are excluded.
     // Streaming documents can capture text that has already been laid out.
     // The document origin is retained exactly, including leading margins.
-    private mtd const readingPageTop()->f32 => .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y
+    mtd const readingPageTop()->f32 => .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y
 
     private mtd const pageAtPosition(position: HtmlReadingPosition)->u64
     {
@@ -138,13 +146,13 @@ impl HtmlView
             return 0
         }
 
-        for box in .layout.boxes
+        for ref box in .layout.boxes
         {
-            for item in box.items where item.kind == .Text and
-                                        item.node != HtmlNoNode and
-                                        item.sourceStart <= position.textOffset and
-                                        item.sourceEnd > position.textOffset and
-                                        .document.constNode(item.node).sourceOffset == position.sourceOffset
+            for ref item in box.items where item.kind == .Text and
+                                            item.node != HtmlNoNode and
+                                            item.sourceStart <= position.textOffset and
+                                            item.sourceEnd > position.textOffset and
+                                            .document.constNode(item.node).sourceOffset == position.sourceOffset
             {
                 return .layout.pageAt(item.y)
             }
@@ -211,6 +219,13 @@ impl HtmlView
             return false
         }
 
+        // A layout still being worked out is about to replace this one.
+        if .preparation and not .preparation.disposing
+        {
+            .pendingPosition = position
+            return true
+        }
+
         if position.atStart
         {
             if .horizontalPagination
@@ -238,18 +253,18 @@ impl HtmlView
             return false
         }
 
-        for box, index in .layout.boxes
+        for ref box, index in .layout.boxes
         {
-            if not .isRootReadingBox(cast(u32, index))
+            if not box.items.count or not .isRootReadingBox(cast(u32, index))
             {
                 continue
             }
 
-            for item in box.items where item.kind == .Text and
-                                        item.visible and
-                                        item.node == node and
-                                        item.sourceStart <= position.textOffset and
-                                        item.sourceEnd > position.textOffset
+            for ref item in box.items where item.node == node and
+                                            item.kind == .Text and
+                                            item.visible and
+                                            item.sourceStart <= position.textOffset and
+                                            item.sourceEnd > position.textOffset
             {
                 if not .layout.constStyle(item.style).visible
                 {

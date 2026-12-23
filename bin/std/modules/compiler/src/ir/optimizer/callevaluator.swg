@@ -95,6 +95,13 @@ impl CallEvaluator
         reset(ref .contracts, module.functions.count, Answer.Unknown)
     }
 
+    // Knows of one more function at the end of the module.
+    mtd addFunction()
+    {
+        .simpleOf.add(NoValue)
+        .contracts.add(.Unknown)
+    }
+
     // Keeps the code of function `index` as it is now, to run it whatever it becomes.
     //
     // Levels of a recursion put in one call repeat what separate calls would have remembered.

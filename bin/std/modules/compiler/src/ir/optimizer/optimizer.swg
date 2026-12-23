@@ -20,7 +20,8 @@ enum OptimizationLevel: u8
 // renumbered.
 //
 // A small function can be copied in its callers. What it does then belongs to the caller, at the
-// position of the call, which is where a trap is reported.
+// position of the call, which is where a trap is reported. The part of a function that is rarely run can
+// become one more function, after the others, with the same name.
 //
 // ```swag
 // optimizeModule(ref module, .Full)
@@ -44,6 +45,7 @@ internal struct Optimizer
     parameters: ParameterPropagator
     evaluator:  CallEvaluator
     inliner:    Inliner
+    splitter:   FunctionSplitter
     graph:      FlowGraph
     cfg:        CfgSimplifier
     slots:      SlotPromoter
@@ -86,6 +88,10 @@ internal impl Optimizer
         for function in .calls.order
         {
             .optimizeFunction(module, function, level)
+            if level == .Full
+            {
+                .splitFunction(module, function)
+            }
         }
     }
 
@@ -187,6 +193,31 @@ internal impl Optimizer
 
         .deadCode.run(function)
         .deadCode.compact(function)
+    }
+
+    // Leaves in function `index` what its callers can hold.
+    mtd splitFunction(module: *IrModule, index: u32)
+    {
+        // The only caller of a function can hold all of it, and a cycle has no order.
+        if .calls.isRecursive[index] or .calls.callersOf(index) < 2 or module.functions[index].code.count <= MaxCalleeSize
+        {
+            return
+        }
+
+        .graph.build(ref module.functions[index])
+        if not .splitter.run(module, index, ref .graph)
+        {
+            return
+        }
+
+        .calls.addPart(module)
+        .evaluator.addFunction()
+        for function in [ref module.functions[index], module.functions.backPtr()]
+        {
+            discard .cfg.run(function)
+            .deadCode.run(function)
+            .deadCode.compact(function)
+        }
     }
 
     // Turns recursive calls into loops, then puts several levels of the other ones in one call.

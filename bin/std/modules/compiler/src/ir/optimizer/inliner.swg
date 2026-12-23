@@ -7,6 +7,7 @@ struct CallOrder
 {
     order:       Array!{u32}
     isRecursive: Array!{bool}
+    isLate:      Array!{bool}     // The functions that come after one of their callers without being recursive
 
     private
     {
@@ -30,6 +31,9 @@ private struct Visit
 impl CallOrder
 {
     // Reads the direct calls of `module`, and orders its functions as Tarjan does.
+    //
+    // No caller holds the code of a function with [[Compiler.IrFunction.isKept]], so a call to it makes no
+    // cycle. These functions come first, but one can follow another one that calls it.
     mtd build(module: *const IrModule)
     {
         let count = module.functions.count
@@ -51,19 +55,45 @@ impl CallOrder
         .open.clear()
         .visits.clear()
         reset(ref .isRecursive, count, false)
+        reset(ref .isLate, count, false)
         reset(ref .number, count, NoValue)
         reset(ref .low, count, 0)
         reset(ref .isOpen, count, false)
 
         var clock = 0_u32
-        for i in cast(u32, count) where .number[i] == NoValue
+        for isKept in [true, false]
         {
-            .enter(i, ref clock)
-            while .visits.count != 0
+            for i in cast(u32, count) where .number[i] == NoValue and (module.functions[i].isKept or not isKept)
             {
-                .advance(ref clock)
+                .enter(i, ref clock)
+                while .visits.count != 0
+                {
+                    .advance(module, ref clock)
+                }
             }
         }
+    }
+}
+
+impl CallOrder
+{
+    // Returns how many calls to `function` the module had at the start.
+    #[Swag.Inline]
+    mtd const callersOf(function: u32)->u32 => .callers[function]
+
+    // Adds the last function of `module`, a part of another one.
+    mtd addPart(module: *const IrModule)
+    {
+        for ref inst in module.functions.backPtr().code where inst.op == .Call
+        {
+            .calls.add(inst.a)
+        }
+
+        // Nothing tells how many copies of its call there will be.
+        .callers.add(2)
+        .firstCall.add(cast(u32, .calls.count))
+        .isRecursive.add(false)
+        .isLate.add(false)
     }
 }
 
@@ -80,7 +110,7 @@ private impl CallOrder
     }
 
     // Follows one call of the function being visited, or ends its visit.
-    mtd advance(clock: *u32)
+    mtd advance(module: *const IrModule, clock: *u32)
     {
         let visit    = .visits.backPtr()
         let function = visit.function
@@ -88,7 +118,11 @@ private impl CallOrder
         {
             let callee = .calls[visit.call]
             visit.call += 1
-            if .number[callee] == NoValue
+            if callee != function and module.functions[callee].isKept
+            {
+                .isLate[callee] = .isLate[callee] or .number[callee] == NoValue or .isOpen[callee]
+            }
+            else if .number[callee] == NoValue
             {
                 .enter(callee, clock)
             }
@@ -162,10 +196,10 @@ struct Inliner
     }
 }
 
-private const MaxCalleeSize   = 24      // Instructions
+const MaxCalleeSize           = 24      // Instructions
 private const MaxLoopSize     = 48      // Instructions of a function called in a loop
 private const MaxOnlySize     = 400     // Instructions of a function called in one place
-private const MaxCalleeSlots  = 128     // Bytes of stack variables
+const MaxCalleeSlots          = 128     // Bytes of stack variables
 private const MaxInlinedSize  = 400     // Instructions of a function that asks to be copied
 const MaxUnfoldedSize         = 160     // Instructions of a function that holds copies of itself
 private const KeptRegisters   = 6       // Registers that keep their value during a call
@@ -404,7 +438,7 @@ private impl Inliner
                 {
                     count += cast(u32, callee.blocks.count) + 1
                     found = true
-                    if depth > 0 and calls.firstCall[target] != calls.firstCall[target + 1]
+                    if depth > 0 and holdsCall(callee)
                     {
                         .bringsCalls = true
                     }
@@ -539,6 +573,16 @@ private impl Inliner
             .code.backPtr().position = call.position
         }
     }
+}
+
+private func holdsCall(function: *const IrFunction)->bool
+{
+    for ref inst in function.code where inst.op == .Call
+    {
+        return true
+    }
+
+    return false
 }
 
 private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call and inst.a == index

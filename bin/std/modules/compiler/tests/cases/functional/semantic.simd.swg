@@ -35,6 +35,33 @@
     expectOutput(source, "641616 33092.50000000\n15161718 24 #simd [4] s32\n16 2\n")
 }
 
+// Gives each variable lanes of its own, when one constant fills them.
+#test
+{
+    let source =
+        #raw """alias Four = #simd [4] s32
+           #[Swag.NoInline] func change(lanes: *Four) { deref lanes += 1_s32 }
+           #[Swag.NoInline]
+           func fresh()->s32
+           {
+               var lanes = Swag.vecSplat(5_s32)
+               let first = lanes[0]
+               change(ref lanes)
+               lanes[1] = 9
+               return first * 100 + lanes[0] * 10 + lanes[1]
+           }
+           #main
+           {
+               Swag.print(fresh(), " ", fresh(), "\n")
+               var wide = Swag.vecSplatWide(-511_s16)
+               let kept = Swag.vecSplatWide(-511_s16)
+               wide /= -255_s16
+               wide /= 2_s16
+               Swag.print(wide[0], " ", wide[15], " ", kept[0], "\n")
+           }"""
+    expectOutput(source, "569 569\n1 1 -511\n")
+}
+
 // Applies every operator, on lanes that wrap.
 #test
 {

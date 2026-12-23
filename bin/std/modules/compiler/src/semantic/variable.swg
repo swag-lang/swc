@@ -373,7 +373,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     {
         let isOwned  = value.flags & .Owned or lifetime == .Zero
         let isResult = name == body.returnedName and place.kind != .Place
-        let isBuilt  = value.kind == .Place and value.flags & .Temporary and isOwned and not isResult
+        let isBuilt  = value.kind == .Place and value.flags & (.Temporary | .Let) == .Temporary and isOwned and not isResult
         held = isBuilt ? value : place.kind == .Place ? place : variableStorage(body, name, type)
         if not isBuilt or value.flags & .Owned
         {

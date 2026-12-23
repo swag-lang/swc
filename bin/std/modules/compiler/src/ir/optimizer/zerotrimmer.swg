@@ -286,17 +286,41 @@ private impl ZeroTrimmer
     }
 }
 
-// Tells whether `function` can clear a variable, before anything is built.
-func hasMemZero(function: *IrFunction)->bool
+// Tells whether a write can follow a clearing in `function`, before anything is built.
+func hasZeroToTrim(function: *IrFunction)->bool
 {
     if function.slots.count == 0
     {
         return false
     }
 
-    for ref inst in function.code where inst.op == .MemZero
+    var steps = 0_u32     // Instructions left to visit after the last clearing
+    for ref inst in function.code
     {
-        return true
+        if inst.op == .MemZero
+        {
+            if steps != 0
+            {
+                return true
+            }
+
+            steps = MaxSteps + 1
+        }
+        else if steps == 0
+        {
+            continue
+        }
+
+        steps -= 1
+        if inst.op == .Store or inst.op == .MemCopy
+        {
+            return true
+        }
+
+        if traitsOf(inst) & (.Effect | .Ends) and inst.op != .MemZero
+        {
+            steps = 0
+        }
     }
 
     return false

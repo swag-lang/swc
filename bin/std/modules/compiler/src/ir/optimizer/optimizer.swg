@@ -20,8 +20,7 @@ enum OptimizationLevel: u8
 // renumbered.
 //
 // A small function can be copied in its callers. What it does then belongs to the caller, at the
-// position of the call, which is where a trap is reported. The part of a function that is rarely run can
-// become one more function, after the others, with the same name.
+// position of the call, which is where a trap is reported.
 //
 // ```swag
 // optimizeModule(ref module, .Full)
@@ -31,8 +30,7 @@ enum OptimizationLevel: u8
 // on their number.
 //
 // `isDone` tells the functions that were optimized before and stay as they are, or is empty. What they can
-// call must be among them. When it is not empty, the module keeps its number of functions; without it, a part
-// of a long function can become a new one, after all the others.
+// call must be among them.
 func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32, isDone: [..] const bool = [])
 {
     // Threads take longer to start than a small module to optimize.
@@ -49,15 +47,14 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
     }
 
     var plan: OptimizationPlan
-    plan.isDone = isDone
     plan.start(module, level)
+    plan.isDone = isDone
     let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
     Driver.forEachIndex(count, count, func|ref plan, module, level|(_: u64)
     {
         var optimizer: Optimizer
         optimizer.run(module, level, ref plan)
     })
-    plan.finish(module)
 }
 
 // Holds what the threads that optimize a module share.
@@ -68,8 +65,6 @@ internal struct OptimizationPlan
     kept:       KeptFunctions
     signatures: Signatures
     queue:      FunctionQueue
-    partOf:     Array!{u32}     // Place in the module of the part that each function can lose, or `NoValue`
-    count:      u32             // Functions of the module before these places
     isDone:     [..] const bool = []     // Functions that stay as they are, or nothing
 }
 
@@ -85,78 +80,9 @@ internal impl OptimizationPlan
         }
 
         .links.build(module, hasAddresses: true)
-        .queue.start(module, ref .calls, ref .links)
-        .signatures.start(module)
-        .reserveParts(module, level)
         .kept.start(module)
-    }
-
-    // Removes the places that were not used from the end of the module.
-    mtd finish(module: *IrModule)
-    {
-        var newIndex: Array!{u32}
-        var count = .count
-        for i in .count until cast(u32, module.functions.count)
-        {
-            newIndex.add(count)
-            if module.functions[i].code.isEmpty()
-            {
-                continue
-            }
-
-            if i != count
-            {
-                swap(ref module.functions[i], ref module.functions[count])
-            }
-
-            count += 1
-        }
-
-        module.functions.resize(count)
-        if count == .count
-        {
-            return
-        }
-
-        for ref function in module.functions
-        {
-            for ref inst in function.code where inst.op == .Call and inst.a >= .count
-            {
-                inst.a = newIndex[inst.a - .count]
-            }
-        }
-    }
-}
-
-private impl OptimizationPlan
-{
-    // Adds an empty function for each part that [[Compiler.FunctionSplitter]] can make, since the threads
-    // read the list of the functions.
-    mtd reserveParts(module: *IrModule, level: OptimizationLevel)
-    {
-        .count = cast(u32, module.functions.count)
-        reset(ref .partOf, .count, NoValue)
-        if level != .Full or .isDone.count != 0
-        {
-            return
-        }
-
-        var count = .count
-        for ref function, i in module.functions
-        {
-            // The only caller of a function can hold all of it, and a cycle has no order.
-            if .calls.isRecursive[i] or .calls.callersOf(cast(u32, i)) < 2 or not canSplit(function)
-            {
-                continue
-            }
-
-            .partOf[i] = count
-            count      += 1
-            .calls.addPart(cast(u32, i))
-            .links.addPart(cast(u32, i))
-        }
-
-        module.functions.resize(count)
+        .signatures.start(module)
+        .queue.start(module, ref .calls, ref .links)
     }
 }
 
@@ -168,7 +94,6 @@ internal struct Optimizer
     lifter:     VectorLifter
     evaluator:  CallEvaluator
     inliner:    Inliner
-    splitter:   FunctionSplitter
     indirects:  IndirectResolver
     graph:      FlowGraph
     cfg:        CfgSimplifier
@@ -205,7 +130,6 @@ internal impl Optimizer
     {
         .alone.start(module, level)
         .run(module, level, ref .alone)
-        .alone.finish(module)
     }
 
     // Improves the functions that `plan` gives to this thread.
@@ -219,7 +143,6 @@ internal impl Optimizer
             if plan.isDone.count == 0 or not plan.isDone[function]
             {
                 .optimizeFunction(module, function, level)
-                .splitFunction(module, function)
             }
 
             function = plan.queue.next(function)
@@ -285,13 +208,9 @@ internal impl Optimizer
 
         if level == .Full and .threadJumps(module, function)
         {
+            // The paths that write to the source of a copy can be apart from the ones that read the copy now.
             changed = true
-        }
-
-        // The paths that write to the source of a copy can be apart from the ones that read the copy now.
-        if level == .Full and changed and .forwardSlots(module, function)
-        {
-            changed = true
+            discard .forwardSlots(module, function)
         }
 
         if level == .Full and .rotateLoops(function)
@@ -316,7 +235,7 @@ internal impl Optimizer
         }
 
         .graph.build(function)
-        if level == .Full and hasMemZero(function) and .zeros.run(function, ref .graph)
+        if level == .Full and hasZeroToTrim(function) and .zeros.run(function, ref .graph)
         {
             .graph.forgetValues()
         }
@@ -335,31 +254,6 @@ internal impl Optimizer
 
         .deadCode.run(function)
         .deadCode.compact(function)
-    }
-
-    // Leaves in function `index` what its callers can hold.
-    mtd splitFunction(module: *IrModule, index: u32)
-    {
-        let place = .plan!.partOf[index]
-        if place == NoValue or module.functions[index].code.count <= MaxCalleeSize
-        {
-            return
-        }
-
-        .graph.forgetValues()
-        .graph.build(ref module.functions[index])
-        if not .splitter.run(module, index, place, ref .graph)
-        {
-            return
-        }
-
-        for part in [index, place]
-        {
-            let function = ref module.functions[part]
-            discard .cfg.run(function)
-            .deadCode.run(function)
-            .deadCode.compact(function)
-        }
     }
 
     // Copies the functions that are called through a variable, once their address is known.

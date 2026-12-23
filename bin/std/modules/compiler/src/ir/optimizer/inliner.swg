@@ -86,23 +86,6 @@ impl CallOrder
     mtd const callsOf(function: u32)->[..] const u32 => .calls.toSlice()[.firstCall[function] until .firstCall[function + 1]]
 }
 
-impl CallOrder
-{
-    // Returns how many calls to `function` the module had at the start.
-    #[Swag.Inline]
-    mtd const callersOf(function: u32)->u32 => .callers[function]
-
-    // Adds a function that can become a part of `function`, and belongs to the same cycle.
-    mtd addPart(function: u32)
-    {
-        // Nothing tells how many copies of its call there will be.
-        .callers.add(2)
-        .isRecursive.add(false)
-        .isLate.add(false)
-        .cycleOf.add(.cycleOf[function])
-    }
-}
-
 private impl CallOrder
 {
     mtd enter(function: u32, clock: *u32)
@@ -209,10 +192,10 @@ struct Inliner
     }
 }
 
-const MaxCalleeSize           = 24      // Instructions
+private const MaxCalleeSize   = 24      // Instructions
 private const MaxLoopSize     = 48      // Instructions of a function called in a loop
 private const MaxOnlySize     = 400     // Instructions of a function called in one place
-const MaxCalleeSlots          = 128     // Bytes of stack variables
+private const MaxCalleeSlots  = 128     // Bytes of stack variables
 private const MaxInlinedSize  = 400     // Instructions of a function that asks to be copied
 const MaxUnfoldedSize         = 160     // Instructions of a function that holds copies of itself
 private const KeptRegisters   = 6       // Registers that keep their value during a call
@@ -487,7 +470,7 @@ private impl Inliner
                 {
                     count += cast(u32, callee.blocks.count) + 1
                     found = true
-                    if depth > 0 and holdsCall(callee)
+                    if depth > 0 and calls.firstCall[target] != calls.firstCall[target + 1]
                     {
                         .bringsCalls = true
                     }
@@ -701,16 +684,6 @@ private impl Inliner
             added.position = call.position
         }
     }
-}
-
-private func holdsCall(function: *const IrFunction)->bool
-{
-    for ref inst in function.code where inst.op == .Call
-    {
-        return true
-    }
-
-    return false
 }
 
 private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call and inst.a == index

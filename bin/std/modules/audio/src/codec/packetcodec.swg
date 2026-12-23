@@ -56,6 +56,9 @@ public impl PacketDecoder
     // Selects the MPEG Layer III packet decoder.
     func mp3()->PacketDecoder => {.Mp3, ref Mp3.packetCodec}
 
+    // Selects the Apple Lossless packet decoder.
+    func alac()->PacketDecoder => {.Alac, func(_) => Alac.packetCodec()}
+
     // Selects the MPEG Layer II packet decoder.
     func mp2()->PacketDecoder => {.Mp2, func(_) => Mp2.packetCodec()}
 }

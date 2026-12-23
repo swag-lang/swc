@@ -687,3 +687,115 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     compareLfe!{64, 8}(Dts.LfeFir64)
     compareLfe!{128, 4}(Dts.LfeFir128)
 }
+
+private func requireDtsReference(sound: *const SoundFile, fixture: string)
+{
+    let samples   = expect audioDecodeSoundPcm16(sound)
+    let reference = expect File.readAllBytes(audioGetTestFixturePath(fixture))
+    Swag.require(reference.count == samples.count * #sizeof(s16))
+    let wanted = cast([*] const s16, reference.storage())
+    for sample, index in samples
+    {
+        Swag.require(Math.abs(cast(s32, sample) - cast(s32, wanted[index])) <= 1)
+    }
+}
+
+// A joint channel plays the upper bands of an earlier one with its own gains.
+#test
+{
+    let sound = expect SoundFile.load(audioGetTestFixturePath("dts-joint-48000.dts"))
+    Swag.require(sound.numChannels() == 2 and sound.packetCount() == 3)
+    requireDtsReference(ref sound, "dts-joint-48000.pcm")
+}
+
+// DTS-ES: the XCh extension of the core frames adds the center surround channel, whose sound leaves the side
+// pair. Damaged data leaves it silent, and the core as it is.
+#test
+{
+    const Channels = 7
+    let path  = audioGetTestFixturePath("dts-6.1-48000.dts")
+    let sound = expect SoundFile.load(path)
+    Swag.require(sound.numChannels() == Channels and sound.speakerChannelMask() == 0x070F)
+    Swag.require(sound.packetCount() == 8 and sound.sampleFrameCount() == 8 * 512)
+    requireDtsReference(ref sound, "dts-6.1-48000.pcm")
+
+    // A container can count the channels of the core.
+    let named = expect SoundFile.openPacketStream(path, .Dts, 48_000, 6, 8 * 512, sound.packets.toSlice(), [], {speakerMask: 0x3F})
+    Swag.require(named.numChannels() == Channels and named.speakerChannelMask() == 0x070F)
+
+    var bytes  = expect File.readAllBytes(path)
+    let broken = audioTempPath("dts-surround", "dts")
+    defer discard catch File.delete(broken)
+    let first = expect sound.packet(0)
+    let last  = expect sound.packet(7)
+    Memory.clear(bytes.storage() + last.sourceOffset + 1024, 4)
+    Swag.require(first.byteSize > 1024)
+    expect File.writeAllBytes(broken, bytes.toSlice())
+    let damaged = expect SoundFile.load(broken)
+    let actual  = expect audioDecodeSoundPcm16(ref damaged)
+    let samples = expect audioDecodeSoundPcm16(ref sound)
+    const Changed = 7 * 512 * Channels
+    Swag.require(Slice.equals(actual.toSlice()[until Changed], samples.toSlice()[until Changed]))
+    for frame in 512
+    {
+        for channel in 4
+        {
+            Swag.require(actual[Changed + frame * Channels + channel] == samples[Changed + frame * Channels + channel])
+        }
+    }
+
+    // The filter still holds the channel at the start of the frame. Nothing of it is left at the end.
+    Swag.require(not actual[actual.count - Channels + 4])
+}
+
+// A `.dtshd` file holds the stream in one of its chunks, with extension substreams between the core frames.
+#test
+{
+    let source = expect SoundFile.load(audioGetTestFixturePath("dts-stereo-44100.dts"))
+    let coded  = expect File.readAllBytes(source.path)
+    var stream: Array!{u8}
+    for packet in source.packets
+    {
+        stream.add(coded.toSlice()[packet.sourceOffset until packet.sourceOffset + packet.byteSize])
+
+        // Sizes of eight and sixteen bits, then of twelve and twenty.
+        let isWide = packet.sourceOffset != 0
+        let fields = isWide ? (1_u64 << 37) | (15_u64 << 25) | (23_u64 << 5) : (15_u64 << 29) | (23_u64 << 13)
+        stream.add([0x64_u8, 0x58, 0x20, 0x25])
+        for index in 6
+        {
+            stream.add(Math.byteAt(fields, 5 - index))
+        }
+
+        stream.resize(stream.count + 14)
+    }
+
+    let path = audioTempPath("dts-chunks", "dtshd")
+    defer discard catch File.delete(path)
+    for cut in [0_u64, 100]
+    {
+        var bytes: Array!{u8}
+        bytes.add(cast([..] const u8, "DTSHDHDR"))
+        bytes.add([0_u8, 0, 0, 0, 0, 0, 0, 4, 1, 2, 3, 4])
+        bytes.add(cast([..] const u8, "STRMDATA"))
+        bytes.add([0_u8, 0, 0, 0, 0, Math.byteAt(stream.count, 2), Math.byteAt(stream.count, 1), Math.byteAt(stream.count, 0)])
+        bytes.add(stream.toSlice()[until stream.count - cut])
+        if not cut
+        {
+            bytes.add(cast([..] const u8, "BLACKOUT"))
+            bytes.add([0_u8, 0, 0, 0, 0, 0, 0, 1, 7])
+        }
+
+        expect File.writeAllBytes(path, bytes.toSlice())
+        let sound = expect SoundFile.load(path)
+        Swag.require(sound.isIncomplete() == (cut != 0))
+        Swag.require(sound.packetCount() == source.packetCount() - (cut ? 1 : 0))
+        let samples = expect audioDecodeSoundPcm16(ref sound)
+        let wanted  = expect audioDecodeSoundPcm16(ref source)
+        Swag.require(Slice.equals(samples.toSlice(), wanted.toSlice()[until samples.count]))
+    }
+
+    // Only extension substreams, as a lossless stream without a core has them.
+    expect File.writeAllBytes(path, stream.toSlice()[(expect source.packet(0)).byteSize until])
+    requireError(try SoundFile.load(path), UnsupportedFormatError, "DTS-HD sound without a core is not supported")
+}

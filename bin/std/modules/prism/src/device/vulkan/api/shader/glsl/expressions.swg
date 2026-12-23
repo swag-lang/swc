@@ -344,9 +344,9 @@ impl Body
         let headBlock  = .block
         let rightLabel = .code.newId()
         let mergeLabel = .code.newId()
-        let condition  = op == .AndAnd ? left.id : .emit(.LogicalNot, TypeBool, left.id)
+        let isAnd      = op == .AndAnd
         .emitVoid(.SelectionMerge, [mergeLabel, 0])
-        .terminate(.BranchConditional, [condition, rightLabel, mergeLabel])
+        .terminate(.BranchConditional, [left.id, isAnd ? rightLabel : mergeLabel, isAnd ? mergeLabel : rightLabel])
         .openBlock(rightLabel, isLive, true)
 
         let rightAt = .code.code.words.count

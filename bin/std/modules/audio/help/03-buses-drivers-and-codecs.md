@@ -32,7 +32,7 @@ implementations with [[Audio.registerCodec]] during initialization. Codecs opera
 caller-owned buffers and report both consumed input bytes and produced output
 bytes.
 
-The built-in packet codecs decode AAC-LC, AC-3, the common independent E-AC-3 profile, DTS Core,
+The built-in packet codecs decode AAC-LC, AC-3, E-AC-3, DTS Core,
 FLAC, MPEG Layers II and III, Vorbis, Opus, and the Microsoft and IMA ADPCM variants of WAVE without calling
 an operating-system media decoder. Layer III covers all three MPEG
 versions at every sampling frequency, Layer II the two standard ones, and a `.mp3` file opens through [[Audio.SoundFile.load]],
@@ -50,6 +50,6 @@ VQ-coded highest bands, as the format permits for a constrained decoder. Four-ta
 retains its history across consecutive Core frames.
 FLAC is lossless, and a sixteen-bit stream up
 to eight channels therefore reaches the mixer as the exact samples that were encoded; a deeper
-stream is scaled down to the sixteen bits every packet codec here produces. E-AC-3 streams using
-dependent substreams, Adaptive Hybrid Transform, enhanced coupling, spectral extension, or
-transient processing fail explicitly instead of producing approximate PCM.
+stream is scaled down to the sixteen bits every packet codec here produces. An E-AC-3 sound
+plays with the channels of its dependent substreams, up to eight. One that needs enhanced coupling fails
+when it opens.

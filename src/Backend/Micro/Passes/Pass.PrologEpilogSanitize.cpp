@@ -420,12 +420,15 @@ namespace
         MicroInstrRef              frameRef   = MicroInstrRef::invalid();
         uint64_t                   frameSize  = 0;
         bool                       inEntryRun = true;
+        size_t                     numUnused  = 0;
         SmallVector<MicroInstrRef> rets;
-        const auto                 markUsed = [&saves](const MicroReg reg) {
+        const auto                 markUsed = [&](const MicroReg reg) {
             for (Save& save : saves)
             {
-                if (save.reg == reg)
-                    save.used = true;
+                if (save.used || save.reg != reg)
+                    continue;
+                save.used = true;
+                --numUnused;
             }
         };
 
@@ -457,7 +460,12 @@ namespace
                 if (saves.empty() || frameRef.isInvalid())
                     return false;
                 inEntryRun = false;
+                numUnused  = saves.size();
             }
+
+            // Every save is needed: the rest of the function cannot free one.
+            if (!numUnused)
+                return false;
 
             if (inst.op == MicroInstrOpcode::Ret)
             {
@@ -629,6 +637,11 @@ namespace
             }
 
             if (inst.op == MicroInstrOpcode::Push || isStackAdjustWithOp(inst, ops, stackPointer, MicroOp::Subtract, immediate))
+                return false;
+
+            // Any access through the stack pointer keeps the whole frame, and most frames have one early.
+            const MicroInstrDef& def = MicroInstr::info(inst.op);
+            if (ops && def.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && ops[def.memBaseOperandIndex].reg == stackPointer)
                 return false;
         }
 

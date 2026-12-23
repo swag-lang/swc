@@ -305,13 +305,13 @@ namespace
     {
         auto& storage  = *context.instructions;
         auto& operands = *context.operands;
-        if (!context.builder->hasLabelReferences())
+        if (!context.builder->mayHaveLoop())
             return false;
 
-        const auto&          conv = CallConv::get(context.callConvKind);
-        FlatKeySet           indexedDefinitions;
-        MicroSsaState        localSsa;
-        const MicroSsaState* ssa = nullptr;
+        const auto&                  conv = CallConv::get(context.callConvKind);
+        FlatKeySet                   indexedDefinitions;
+        std::optional<MicroSsaState> localSsa;
+        const MicroSsaState*         ssa = nullptr;
         for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
         {
             if (it->op == MicroInstrOpcode::LoadAddrAmcRegMem)
@@ -337,7 +337,7 @@ namespace
             if (!cfg.hasLoop() || !cfg.hasExactFlow() || entry == MicroControlFlowGraph::K_NO_INDEX)
                 return false;
             if (!ssa)
-                ssa = MicroSsaState::ensureFor(context, localSsa);
+                ssa = MicroSsaState::ensureFor(context, context.ssaState ? *context.ssaState : localSsa.emplace());
             if (!ssa || !ssa->isValid())
                 return false;
 

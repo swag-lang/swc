@@ -405,8 +405,9 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
     if (wideLoads.empty())
         return Result::Continue;
 
-    MicroSsaState        localSsa;
-    const MicroSsaState* ssa = MicroSsaState::ensureFor(context, localSsa);
+    std::optional<MicroSsaState> localSsa;
+    MicroSsaState&               ssaScratch = context.ssaState ? *context.ssaState : localSsa.emplace();
+    const MicroSsaState*         ssa        = MicroSsaState::ensureFor(context, ssaScratch);
     if (!ssa)
         return Result::Continue;
 

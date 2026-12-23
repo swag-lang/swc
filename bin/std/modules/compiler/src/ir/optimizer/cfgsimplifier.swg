@@ -154,7 +154,7 @@ private impl CfgSimplifier
         .predecessorCount[block] += 1
         if .predecessorCount[block] == 1
         {
-            .stack.add(block)
+            deref append(ref .stack) = block
         }
     }
 
@@ -213,7 +213,7 @@ private impl CfgSimplifier
         .order.add(0)
         for block in .blockAt where block != NoValue and block != 0
         {
-            .order.add(block)
+            deref append(ref .order) = block
         }
     }
 
@@ -266,7 +266,7 @@ private impl CfgSimplifier
                 last.b = .newIndex[last.b]
             }
 
-            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+            deref append(ref .blocks) = IrBlock{first, cast(u32, .code.count) - first}
         }
 
         swap(ref function.code, ref .code)

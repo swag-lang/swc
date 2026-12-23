@@ -792,7 +792,7 @@ private impl ConditionMerger
                 }
                 else
                 {
-                    .code.add(inst)
+                    deref append(ref .code) = inst
                 }
             }
 

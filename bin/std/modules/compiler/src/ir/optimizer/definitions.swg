@@ -264,8 +264,8 @@ impl MergePlacer
             return
         }
 
-        .definitionHead[variable] = cast(u32, .definitions.count)
-        .definitions.add(Merge{block, head})
+        .definitionHead[variable]      = cast(u32, .definitions.count)
+        deref append(ref .definitions) = Merge{block, head}
     }
 
     // States that `block` reads the value that `variable` has when it starts.
@@ -274,8 +274,8 @@ impl MergePlacer
         let head = .readHead[variable]
         if head == NoValue or .reads[head].value != block
         {
-            .readHead[variable] = cast(u32, .reads.count)
-            .reads.add(Merge{block, head})
+            .readHead[variable]      = cast(u32, .reads.count)
+            deref append(ref .reads) = Merge{block, head}
         }
     }
 
@@ -293,8 +293,8 @@ impl MergePlacer
             {
                 let block = .definitions[definition].value
                 .queued[block] = variable
-                .work.add(block)
-                definition = .definitions[definition].next
+                deref append(ref .work) = block
+                definition     = .definitions[definition].next
             }
 
             // A merge that nothing needs only takes some room, so the search can give up.
@@ -307,12 +307,12 @@ impl MergePlacer
                     if .placed[target] != variable and (not isPruned or .live[target] == variable)
                     {
                         .placed[target] = variable
-                        .merges.add(Merge{variable, .head[target]})
-                        .head[target] = cast(u32, .merges.count - 1)
+                        deref append(ref .merges) = Merge{variable, .head[target]}
+                        .head[target]   = cast(u32, .merges.count - 1)
                         if .queued[target] != variable
                         {
-                            .queued[target] = variable
-                            .work.add(target)
+                            .queued[target]         = variable
+                            deref append(ref .work) = target
                         }
                     }
                 }
@@ -334,9 +334,9 @@ impl MergePlacer
         while read != NoValue
         {
             .live[.reads[read].value] = variable
-            .work.add(.reads[read].value)
-            read   = .reads[read].next
-            visits += VisitsForRead
+            deref append(ref .work)   = .reads[read].value
+            read                      = .reads[read].next
+            visits                    += VisitsForRead
         }
 
         while .work.count > first
@@ -353,7 +353,7 @@ impl MergePlacer
                 if .live[block] != variable and .queued[block] != variable
                 {
                     .live[block] = variable
-                    .work.add(block)
+                    deref append(ref .work) = block
                 }
             }
         }

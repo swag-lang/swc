@@ -129,8 +129,8 @@ private impl IndexSimplifier
     {
         let value = cast(u32, function.values.count)
         function.values.add(inst.type)
-        .code.add(inst)
-        .code.backPtr().dst = value
+        deref append(ref .code) = inst
+        .code.backPtr().dst     = value
         return value
     }
 
@@ -443,7 +443,7 @@ private impl IndexSimplifier
             }
             else
             {
-                .code.add(inst)
+                deref append(ref .code) = inst
                 if writesValue(ref inst) and
                    .isExtended[inst.dst] and
                    .canSplit(graph, ref inst) and
@@ -604,7 +604,7 @@ private impl IndexSimplifier
                 }
             }
 
-            .code.add(copy)
+            deref append(ref .code) = copy
             if writesValue(ref inst) and .wideOf(inst.dst) != NoValue
             {
                 .code.add(IrInst{.ExtendU, .I64, .wide[inst.dst], inst.dst, NoValue, inst.position, 0})
@@ -694,7 +694,7 @@ private impl IndexSimplifier
                 found  = found or copy.a != inst.a
             }
 
-            .code.add(copy)
+            deref append(ref .code) = copy
         }
 
         return found

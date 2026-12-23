@@ -390,7 +390,7 @@ private impl SlotForwarder
                 let slot = inst.op == .MemCopy ? .roots[inst.a] : NoValue
                 if slot == NoValue or .states[slot].copy != at
                 {
-                    .code.add(inst)
+                    deref append(ref .code) = inst
                 }
             }
 

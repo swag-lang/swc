@@ -475,8 +475,9 @@ private impl SlotPromoter
 
     mtd emit(inst: IrInst)
     {
-        .code.add(inst)
-        .code.backPtr().position = .position
+        let added = append(ref .code)
+        deref added    = inst
+        added.position = .position
     }
 
     // Copies a value to another one of the same size.

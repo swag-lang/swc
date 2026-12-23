@@ -369,7 +369,7 @@ private impl LoopInvariantMover
                 var at = .firstMoved[loop]
                 while at != NoValue
                 {
-                    .code.add(.moved[at].inst)
+                    deref append(ref .code) = .moved[at].inst
                     at = .moved[at].next
                 }
 
@@ -380,7 +380,7 @@ private impl LoopInvariantMover
 
             for at in block.first until block.first + block.count where function.code[at].op != .Nop
             {
-                .code.add(function.code[at])
+                deref append(ref .code) = function.code[at]
             }
 
             let last = .code.backPtr()

@@ -112,7 +112,7 @@ private impl WebRenamer
 
                 if touches
                 {
-                    .touching.add(at)
+                    deref append(ref .touching) = at
                 }
             }
         }
@@ -150,14 +150,14 @@ private impl WebRenamer
     mtd addVersion(variable: u32)->u32
     {
         let index = cast(u32, .versions.count)
-        .versions.add(Version{variable, index})
+        deref append(ref .versions) = Version{variable, index}
         return index
     }
 
     mtd define(variable, version: u32)
     {
-        .saved.add(Merge{variable, .current[variable]})
-        .current[variable] = version
+        deref append(ref .saved) = Merge{variable, .current[variable]}
+        .current[variable]       = version
     }
 
     mtd restore(mark: u32)

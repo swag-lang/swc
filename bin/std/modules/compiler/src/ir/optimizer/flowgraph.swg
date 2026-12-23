@@ -247,7 +247,7 @@ impl FlowGraph
                     }
 
                     .frontierHead[at] = cast(u32, .frontier.count)
-                    .frontier.add(Merge{block, head})
+                    deref append(ref .frontier) = Merge{block, head}
                     at = .dominator[at]
                 }
             }
@@ -453,7 +453,7 @@ private impl FlowGraph
         .stack.clear()
         while .ancestor[at] >= firstDone
         {
-            .stack.add(at)
+            deref append(ref .stack) = at
             at = .ancestor[at]
         }
 
@@ -591,7 +591,7 @@ impl TreeWalk
 
         if not .leaves
         {
-            .stack.add(Merge{.block, .mark})
+            deref append(ref .stack) = Merge{.block, .mark}
             let child = graph.firstChild[.block]
             if child != NoValue
             {

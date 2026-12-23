@@ -759,6 +759,9 @@ impl Machine
         case Ins.Img:
             .checkImage(mod, lane, rec)
 
+        case Ins.RayQuery:
+            .checkRay(mod, lane, rec)
+
         default:
             if ins >= Ins.IAdd and ins <= Ins.SMulExt
             {

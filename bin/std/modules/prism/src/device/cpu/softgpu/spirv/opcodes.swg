@@ -334,6 +334,24 @@ enum SpvOp: u32
     AtomicFAddEXT                      = 6035
     AtomicFMinEXT                      = 5614
     AtomicFMaxEXT                      = 5615
+
+    RayQueryGetRayTMinKHR                         = 6016
+    RayQueryGetRayFlagsKHR                        = 6017
+    RayQueryGetIntersectionTKHR                   = 6018
+    RayQueryGetIntersectionInstanceCustomIndexKHR = 6019
+    RayQueryGetIntersectionInstanceIdKHR          = 6020
+    RayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR = 6021
+    RayQueryGetIntersectionGeometryIndexKHR       = 6022
+    RayQueryGetIntersectionPrimitiveIndexKHR      = 6023
+    RayQueryGetIntersectionBarycentricsKHR        = 6024
+    RayQueryGetIntersectionFrontFaceKHR           = 6025
+    RayQueryGetIntersectionCandidateAABBOpaqueKHR = 6026
+    RayQueryGetIntersectionObjectRayDirectionKHR  = 6027
+    RayQueryGetIntersectionObjectRayOriginKHR     = 6028
+    RayQueryGetWorldRayDirectionKHR               = 6029
+    RayQueryGetWorldRayOriginKHR                  = 6030
+    RayQueryGetIntersectionObjectToWorldKHR       = 6031
+    RayQueryGetIntersectionWorldToObjectKHR       = 6032
 }
 
 // Storage classes of a pointer type.

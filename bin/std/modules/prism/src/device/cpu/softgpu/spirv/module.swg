@@ -13,18 +13,18 @@ public struct Module
 {
     public entryPoints: Array!{EntryPoint}     // The entry points, in declaration order.
 
-    code:        Array!{u32}
-    moves:       Array!{u32}
-    template:    Array!{u32}
-    sharedWords: u32
-    sideEffects: bool     // Some instruction writes memory that other invocations can see.
-    types:       Array!{TypeInfo}
-    members:     Array!{MemberInfo}
-    resources:   Array!{ResourceVar}
-    functions:   Array!{FunctionInfo}
-    machine:     Machine
-    tangled:     bool     // The module uses subgroups, see subgroups.swg.
-    loops:       Array!{LoopInfo}     // Loops of a module that uses subgroups.
+    code:         Array!{u32}
+    moves:        Array!{u32}
+    template:     Array!{u32}
+    sharedWords:  u32
+    sideEffects:  bool     // Some instruction writes memory that other invocations can see.
+    types:        Array!{TypeInfo}
+    members:      Array!{MemberInfo}
+    resources:    Array!{ResourceVar}
+    functions:    Array!{FunctionInfo}
+    machine:      Machine
+    tangled:      bool                 // The module uses subgroups, see subgroups.swg.
+    loops:        Array!{LoopInfo}     // Loops of a module that uses subgroups.
 
     // Only for a checked module, see checks.swg.
     checked:     bool
@@ -43,8 +43,9 @@ public impl Module
     // Parsing fails with a message that names the unsupported opcode, capability or feature, so a
     // module never fails while it runs. Only the instructions of GLSL 4.50 shaders compiled for
     // Vulkan are decoded: integers of 8 to 64 bits and floats of 16 to 64 bits, their vectors,
-    // matrices, arrays and structs, the Shader capability, the GLSL.std.450 extended instructions and
-    // the subgroup operations, on subgroups of 4 invocations.
+    // matrices, arrays and structs, the Shader capability, the GLSL.std.450 extended instructions,
+    // the subgroup operations, on subgroups of 4 invocations, and the ray queries of
+    // `GL_EXT_ray_query`.
     //
     // A `checked` module reports the undefined operations that it runs in
     // [[Prism.SoftGpu.Spirv.Module.faults]]. Its results are the same, and it runs several times slower.

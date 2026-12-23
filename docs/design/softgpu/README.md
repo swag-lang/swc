@@ -12,6 +12,9 @@ floating-point operations.
 - `Prism.SoftGpu.Spirv` owns SPIR-V parsing, entry-point metadata, instruction execution and bindings.
 - `Prism.SoftGpu.Raster` owns clipping, primitive setup, rasterization, interpolation, depth/stencil tests
   and color merging.
+- `Prism.SoftGpu.Ray` owns acceleration structures, their update and the traversal of ray queries. It
+  does not choose the splits of its hierarchies: the client passes a builder, which for the CPU
+  device is that of Prism's traced scene.
 
 ## Math ownership
 
@@ -47,6 +50,23 @@ releases the invocations that are the furthest behind first. Helper invocations 
 taking part, except in shuffles, broadcasts and quad operations that read them. The rules are in
 `softgpu/spirv/subgroups.swg`.
 
+## Ray queries
+
+The closest hit of a query depends on neither the hierarchy nor the processor, nor on the optimizer:
+`softgpu/ray` and `softgpu/spirv/rayquery.swg` are strict about floats, and use products of two 32-bit
+floats in 64 bits, which are exact.
+
+- The triangle test is that of Woop, Benthin and Wald (2013). A ray exactly on an edge passes beside
+  it, always on the same side, so a ray through an edge or a vertex that triangles share hits one of
+  them. One exactly on the outline of a mesh may miss it.
+- Hierarchy boxes are tested with a margin above the rounding of the triangle test.
+- Of two triangles at the same distance, the first of the scene is hit: by instance, geometry, then
+  primitive. Only the order of the candidates that a shader sees depends on the hierarchy.
+- An instance whose transform has no inverse, and a primitive that is not finite or lies beyond 1e18,
+  are never hit.
+- A front face has its vertices clockwise from the origin of the ray, in a left-handed space of the
+  object, as in Direct3D 12 and the Vulkan drivers. The transform of the instance does not change it.
+
 ## Undefined operations
 
 A GPU may give any result for an operation that SPIR-V leaves undefined, so a CPU picture that rests
@@ -59,6 +79,9 @@ gives the same results as an unchecked one:
 - a math function outside its domain;
 - a derivative, or an implicit level of detail, that some lanes of the quad do not reach. A lane that
   `discard` ended does not reach it, a helper lane does;
+- a ray query used before its initialization, a confirmed or generated hit without the candidate for it
+  or outside the ray, a property of an intersection that is not there, a ray that is not valid, flags
+  that exclude each other, and an acceleration structure that was not built;
 - a branch, an address, a write or an output that depends on a variable never set. The machine keeps
   one mask for each word of its memory, whose bits have no value, and carries it through every
   instruction. Copying such a word, or computing with it, is not a fault.

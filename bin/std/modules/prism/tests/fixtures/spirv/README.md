@@ -43,6 +43,9 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     spirv-as --target-env vulkan1.3 split.spvasm           -o split.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
     glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  rayquery.comp      -o rayquery.spv
+    glslangValidator -V --target-env vulkan1.3 -S frag  rayquery-quad.frag -o rayquery-quad.spv
+    glslangValidator -g -V --target-env vulkan1.3 -S comp  rayquery-faults.comp -o rayquery-faults.spv
 
 The `image-*` fixtures exercise image instructions with small integer texels so the expected values
 are exact. [Image instruction tests](../../cases/functional/softgpu/spirv.image.swg)
@@ -84,8 +87,14 @@ floats. `split.spvasm` holds the forms of modf and frexp that write through a po
 The `faults` fixtures run undefined operations, each alone and behind a guard. They keep their debug
 information, so a fault has its line. [Fault tests](../../cases/functional/softgpu/spirv.faults.swg)
 
-Known rejections: ray query compute shaders (capability RayQueryKHR) and mesh/task stages. On types
-that are not 32-bit wide: inputs and outputs of 16 bits (StorageInputOutput16), workgroup blocks with
-8 or 16-bit members, atomics on 8 and 16 bits, a switch on 64 bits, images, bit field and bit scan
-functions, and any float rounding but to nearest even with subnormals. For subgroups: a cluster of
-more than 4 invocations, and the older ballot and vote extensions.
+The `rayquery` fixtures trace triangles and boxes. `rayquery` writes every property of a query,
+`rayquery-quad` traces from the helper lanes too, and `rayquery-faults` misuses a query, each time
+alone and behind a guard. [Ray query tests](../../cases/functional/softgpu/spirv.rayquery.swg)
+
+Known rejections: the vertex positions of a hit triangle (`GL_EXT_ray_tracing_position_fetch`), the
+stages of ray tracing pipelines, and mesh/task stages.
+
+On types that are not 32-bit wide: inputs and outputs of 16 bits (StorageInputOutput16), workgroup
+blocks with 8 or 16-bit members, atomics on 8 and 16 bits, a switch on 64 bits, images, bit field and
+bit scan functions, and any float rounding but to nearest even with subnormals. For subgroups: a
+cluster of more than 4 invocations, and the older ballot and vote extensions.

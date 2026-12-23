@@ -39,6 +39,9 @@ struct TestBindings
     boundSampler: maybe *SoftGpu.Image.Sampler
     boundLevel:   u32
     empty:        Array!{u8}
+
+    // The scene bound to every acceleration structure descriptor, and at the device address one.
+    scene: maybe *const SoftGpu.Ray.TopLevel
 }
 
 impl TestBindings
@@ -166,6 +169,10 @@ impl SoftGpu.Spirv.IBindings for TestBindings
 
         return .boundSampler
     }
+
+    mtd impl accelerationStructure(_, _, _: u32)->maybe *const SoftGpu.Ray.TopLevel => .scene
+
+    mtd impl accelerationStructureAt(address: u64)->maybe *const SoftGpu.Ray.TopLevel => address == 1 ? .scene : null
 
     mtd impl pushConstants()->[..] const u8
     {

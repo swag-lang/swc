@@ -19,6 +19,8 @@ enum TypeKind: u8
     Sampler
     SampledImage
     Function
+    AccelerationStructure
+    RayQuery
 }
 
 // Marks an absent location, built-in or index in the decoded tables.
@@ -77,6 +79,7 @@ enum ResourceKind: u8
     Image      // Sampled or storage image.
     Sampler
     SampledImage     // A combined image sampler.
+    AccelerationStructure
 }
 
 // A descriptor variable of the module.
@@ -153,12 +156,13 @@ public struct InterfaceVariable
 // Kind of a descriptor that a shader reads or writes.
 public enum DescriptorKind
 {
-    UniformBuffer            // Uniform buffer block.
-    StorageBuffer            // Storage buffer block.
-    SampledImage             // Image that is sampled or fetched, without a sampler.
-    StorageImage             // Image that is read and written without a sampler.
-    Sampler                  // Sampler state.
-    CombinedImageSampler     // Image and sampler bound together.
+    UniformBuffer             // Uniform buffer block.
+    StorageBuffer             // Storage buffer block.
+    SampledImage              // Image that is sampled or fetched, without a sampler.
+    StorageImage              // Image that is read and written without a sampler.
+    Sampler                   // Sampler state.
+    CombinedImageSampler      // Image and sampler bound together.
+    AccelerationStructure     // Top level acceleration structure that ray queries trace.
 }
 
 // Dimensionality of an image descriptor.

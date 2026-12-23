@@ -217,8 +217,11 @@ impl CpuDevice
             }
 
             // Extended instructions, the atomics and the image pointers they use: nothing a stage may
-            // rely on running once, or in a given order.
-            if opcode >= 4000 or
+            // rely on running once, or in a given order. A ray query only changes its own variable.
+            let ray = SoftGpu.Spirv.isRayOp(opcode) or
+                      opcode == cast(u32, SoftGpu.Spirv.SpvOp.TypeRayQueryKHR) or
+                      opcode == cast(u32, SoftGpu.Spirv.SpvOp.TypeAccelerationStructureKHR)
+            if (opcode >= 4000 and not ray) or
                (opcode >= 227 and opcode <= 242) or
                opcode == 318 or
                opcode == 319 or

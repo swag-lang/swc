@@ -34,6 +34,16 @@ interface IBindings
     // A shader that samples through a null sampler gets zeros.
     mtd sampler(set: u32, binding: u32, index: u32)->maybe *Image.Sampler
 
+    // Returns the scene bound to an acceleration structure descriptor, or null when none is bound or
+    // when it was never built.
+    //
+    // A ray traced in a null scene hits nothing.
+    mtd accelerationStructure(set: u32, binding: u32, index: u32)->maybe *const Ray.TopLevel
+
+    // Returns the scene at a device address, which a shader turned into an acceleration structure, or
+    // null when the address names none that was built.
+    mtd accelerationStructureAt(address: u64)->maybe *const Ray.TopLevel
+
     // Returns the bytes of the push constant block of the draw or dispatch being run.
     mtd pushConstants()->[..] const u8
 }

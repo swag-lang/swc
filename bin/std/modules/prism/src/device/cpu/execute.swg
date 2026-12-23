@@ -425,7 +425,7 @@ impl CpuEncoder
                 try .validateBarriers(command)
 
             case .BuildAccelerationStructure:
-                fail Errors.BadParameterError{"the CPU device has no acceleration structures"}
+                discard try device.structure(command.structure)
 
             case .DrawMeshTasks, .DrawMeshTasksIndirect, .DrawMeshTasksIndirectCount:
                 fail Errors.BadParameterError{"the CPU device has no mesh shaders"}
@@ -447,7 +447,7 @@ impl CpuEncoder
             case .Buffer:  discard try device.buffer(barrier.buffer)
             case .Texture: discard try device.texture(barrier.texture)
             case .Target:  discard try device.target(barrier.target)
-            default:       fail Errors.BadParameterError{"the CPU device has no acceleration structures"}
+            case .AccelerationStructure: discard try device.structure(barrier.structure)
             }
         }
     }
@@ -621,7 +621,8 @@ impl CpuEncoder
             try device.generateMips(texture)
 
         case .BuildAccelerationStructure:
-            fail Errors.BadParameterError{"the CPU device has no acceleration structures"}
+            try .requireOutsidePass("an acceleration structure is built inside a pass")
+            try device.buildStructure(command.structure, command.count, command.keep)
 
         case .DrawMeshTasks, .DrawMeshTasksIndirect, .DrawMeshTasksIndirectCount:
             fail Errors.BadParameterError{"the CPU device has no mesh shaders"}

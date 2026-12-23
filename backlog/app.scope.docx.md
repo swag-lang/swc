@@ -23,12 +23,10 @@ lives in `app.scope.viewers.003`.
   direction, Writer gives the inserted sheet the incoming paper size. It selects the running
   header and footer on some first pages after an insert. Parity follows Scope's projected pages,
   including authored run breaks and paragraph page-before settings. Continuous sections can
-  occupy separate boxes, and pages emitted before a later section's trailing properties can use
-  the preceding geometry.
+  occupy separate boxes.
   Multi-column sections remain simplified.
   [Published report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx).
-- Next: read the geometry of later sections before emitting their hard-break pages. Compare actual
-  nested-table page splits in Word-authored files before modeling intra-row pagination.
+- Next: compare actual nested-table page splits in Word-authored files before modeling intra-row pagination.
   Add fixtures for column breaks.
 - Done when: the affected pages preserve section geometry and the supported nested breaks,
   with a specific notice for unsupported layout.
@@ -50,16 +48,14 @@ lives in `app.scope.viewers.003`.
   and continuation rule follow the measured reference.
 - Related: app.scope.docx.001, app.scope.viewers.009
 
-### app.scope.docx.003 — DOCX comments are detached from their text ranges
+### app.scope.docx.003 — Compare comment threads saved by Word
 
-- Evidence: classic comment authors and escaped text appear once in first-reference order. Inline
-  references open their comment, and a return link targets the start of a comment range. Range
-  spans, overlapping/cross-paragraph ranges and threaded replies are not fully represented.
-- Next: add fixtures for overlapping and cross-paragraph ranges, comments in table cells, and
-  threaded replies; preserve each supported range and explicitly disclose unsupported reply forms.
-- Done when: each supported classic comment is anchored to its authored text range, its marker opens
-  the comment and the comment returns to that range; missing references and unsupported ranges or
-  replies have focused tests and visible notices.
+- Evidence: comment ranges are tinted, across paragraphs, in cells and where they overlap, and replies
+  stand under their comment with its date and resolved state (`docx/layout/comments.docx`). The threads
+  were written by a script, and formatting beyond bold, italic, underline, strike and script is
+  dropped from comment text.
+- Next: compare a thread saved by Word 365 with its own rendering.
+- Done when: such a thread keeps its ranges, order, authors and formatting, or names what it drops.
 - Related: app.scope.viewers.009
 
 ### app.scope.docx.004 — Complex DOCX tables and drawings lose structure
@@ -98,7 +94,7 @@ lives in `app.scope.viewers.003`.
   without a grid shares its width equally between the columns of each row whatever its percentage
   `w:tcW` says (a table without a width takes the text width), as Writer does. Every cell of a row
   takes the largest top margin that one of its cells declares in `w:tcMar`, so the texts of the row
-  start at the same height (`docx/table-margins.docx`). Tables of later sections and nested tables
+  start at the same height (`docx/table-margins.docx`). Nested tables
   still leave a percentage to the canvas. Writer moves some autofit tables left by their left
   cell margin, which Scope does not: in probes the table keeps its left edge on the text margin with
   default margins, a `w:tblCellMar` or `w:tcMar` left margin, a `w:tblW` of 6000 or 9360 twips or a
@@ -107,8 +103,8 @@ lives in `app.scope.viewers.003`.
   with `w:tblW` 9360 together with an explicit `w:tblInd` of 0. The rule that picks them is not
   known.
   Striped and crossed `w:shd` patterns are painted as a
-  half-coverage blend and disclosed; LibreOffice shows horizontal stripes closer to a 35 percent mix. Floating drawings,
-  text boxes, shapes, charts and embedded objects still differ from Writer. A probe with a
+  half-coverage blend and disclosed; LibreOffice shows horizontal stripes closer to a 35 percent mix.
+  A probe with a
   behind-text `wp:anchor` rectangle (25 percent `#4472C4`, two text-box paragraphs, text insets) has
   LibreOffice drawing the translucent rectangle at the paragraph origin, with both names over the
   normal body text flow.
@@ -117,14 +113,12 @@ lives in `app.scope.viewers.003`.
   (page-relative left alignment, a paragraph-relative offset of -175895 EMU, 50 percent `#FF0000`,
   a table in `w:txbxContent` indented by `w:tblInd`), with a VML `mc:Fallback`. Scope reads the
   `wps` choice: an anchored `rect` becomes an absolutely positioned box carrying its fill and
-  opacity, outline, insets and the paragraphs of its text box (a table of the text box is read
-  cell by cell at its indent, and a row of several cells is disclosed), and the VML fallback is
-  skipped, so the WG3 names appear once with no omission notice. Positions follow `relativeFrom`
-  page, margin and paragraph with an offset or a left, right or center alignment; other anchors
-  (`column`, `character`, a bottom or center alignment of the box itself, and justified or
-  distributed text inside the box) are
-  approximated and disclosed. Other `wps` geometries, inline shapes, groups (`wpg`), charts and
-  embedded objects keep an omission notice.
+  opacity, outline, insets and the content of its text box, tables included, and the VML fallback is
+  skipped, so the WG3 names appear once with no omission notice. Preset shapes, lines, groups,
+  connectors, up to eight charts, VML text boxes and rules are drawn, inline or anchored, with square
+  and top-and-bottom wrapping (`docx/layout/`). Tight wrapping is drawn as a rectangle and floating
+  tables stay in the flow, with a notice. SmartArt, VML groups, WordArt and EMF and WMF previews keep
+  an omission notice.
   The 18F team charter’s final row in the “Our roles” table stores a 41.62 pt minimum height as
   the fractional twips `832.3828125`, which Scope read as no height at all and now reads as a
   55.47 px minimum. At 96 dpi that row measures 75 px in Writer.
@@ -136,11 +130,8 @@ lives in `app.scope.viewers.003`.
   [18F team charter](https://github.com/18F/handbook/blob/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e/downloads/TEMPLATE_Team_charter.docx).
 - Next: Find what moves the autofit tables of the probes left (`docx/table-margins.docx` M11, the
   `docx/table-width-gaps.docx` table G13 and an explicit `w:tblInd` with a text-width `w:tblW`) and
-  resolve percentages in later sections. Compare the team charter's last row with Writer's 75 px. Read fractional twips in the
-  other measures that Word writes (`w:tcW`). Compare the WG4 cover with Writer. Extend anchored
-  drawings to inline shapes, other preset geometries, `wpg` groups, `column` and `character`
-  anchors, justified and distributed text anchors, and wrapping around the shape (`wp:wrapSquare`). Identify unsupported
-  charts and embedded objects at their authored locations.
+  compare the team charter's last row with Writer's 75 px. Compare the WG4 cover with Writer. Add tight
+  wrapping, floating tables, documents with more than eight charts and EMF and WMF pictures.
 - Done when: supported tables retain row/cell order, spans, widths, alignment and paint. Shared and
   outer edges follow border precedence. Supported inline and anchored drawings remain at their
   authored text locations, and unsupported structures have a visible local notice. Both report
@@ -258,10 +249,10 @@ lives in `app.scope.viewers.003`.
   padding the reader gives the list), header and footer paragraphs with stops and footnotes take the same
   ruler (`docx/tab-leaders.docx`). LibreOffice 24.2 draws no rule for a bar stop and treats it as a left
   stop; Scope follows the Open XML definition. A paragraph holds at most eight stops, a bar included, the
-  margin of a bidirectional paragraph is not mirrored, the header and footnote rulers use the 709-twip
-  default grid whatever the settings part says, and the tabs of endnotes, comments and the margin tabs
-  (`w:ptab`) of headers still advance by a fixed em space.
-- Next: give endnotes, comments and the settings' default stop to every ruler, take the list
+  margin of a bidirectional paragraph is not mirrored, and the tabs of endnotes and comments still
+  advance by a fixed em space. Body margin tabs are placed at the center or right of the text width;
+  Writer 24.2 draws them as ordinary tabs.
+- Next: give endnotes and comments the ruler, take the list
   indent from the numbering level in place of the reader's estimate, and compare the protocol with
   Writer.
 - Done when: the protocol's five values share the saved left alignment on the real document,
@@ -278,20 +269,6 @@ lives in `app.scope.viewers.003`.
 - Done when: later body content and unrelated images do not delay the first page. Section
   geometry, navigation, search and print remain revision-consistent, with bounded cancellation.
 - Related: app.scope.docx.001, app.scope.viewers.004, app.scope.viewers.009
-
-### app.scope.docx.012 — Text boxes, tabs and paragraph gaps may lose DOCX structure
-
-- Evidence: four leads from reading the source, none reproduced yet. In `docx/reader.swg`, a `w:tab`
-  inside a run appears to close the run, so its later text would lose bold, color and size. A text box
-  is written as a `div` inside the paragraph's `p`, which the HTML parser closes, so text after the
-  box would lose its paragraph style. `bookmarkStart` and `commentRangeStart` are read only inside a
-  paragraph, so an anchor placed between two paragraphs is dropped. In `docx/tablepaint.swg`,
-  `scanTableShapes` counts the tables of text boxes and the reader may not, so a later table could take
-  the borders and regions of another.
-- Next: reproduce each lead with a small generated document compared with LibreOffice, then fix
-  those that hold.
-- Done when: each lead is either refuted, or fixed and held by a focused test.
-- Related: app.scope.docx.003, app.scope.docx.004, app.scope.docx.010
 
 ### app.scope.docx.014 — Match the finer layout of Word equations
 

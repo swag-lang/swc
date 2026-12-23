@@ -93,6 +93,7 @@ struct Interval
     active:    u32 = NoValue     // Next value of the same register
     lastDef:   u32               // Last instruction that writes it, plus one
     merged:    u32 = NoValue     // Value whose place it shares
+    member:    u32 = NoValue     // Next value of those that share a place, from their owner on
     hintReg:   Reg = NoReg
     atEntry:   bool     // A parameter read before it is written
     isShared:  bool     // Another value has the same place
@@ -844,6 +845,14 @@ private impl Allocator
         let from = ref .intervals[other]
         from.merged   = owner
         into.isShared = true
+        var last = other
+        while .intervals[last].member != NoValue
+        {
+            last = .intervals[last].member
+        }
+
+        .intervals[last].member = into.member
+        into.member             = other
         into.cost   += from.cost
         into.end    = Math.max(into.end, from.end)
         if into.hintReg == NoReg
@@ -854,7 +863,7 @@ private impl Allocator
         // Interleave the ranges, joining the ones that touch.
         var a    = into.range
         var b    = from.range
-        var last = NoValue
+        last = NoValue
         while a != NoValue or b != NoValue
         {
             let isFirst = b == NoValue or (a != NoValue and .ranges[a].from <= .ranges[b].from)

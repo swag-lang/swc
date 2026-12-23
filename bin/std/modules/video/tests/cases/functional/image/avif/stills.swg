@@ -117,7 +117,8 @@ func decodeError(bytes: [..] const u8)->String
         else if property.kind == Heif.ColorId
         {
             changed[property.data + 7] = 16
-            Swag.require(decodeError(changed.toSlice()) == "HEIF image uses an HDR transfer function")
+            let image = expect Image.decode("photo.avif", changed.toSlice())
+            Swag.require(image.pixelFormat == .RGBF16)
         }
     }
 

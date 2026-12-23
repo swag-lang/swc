@@ -169,6 +169,9 @@ struct Emitter
         flags:      FlagTest     // What the last comparison written left in the flags
         zeroReg:    Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
         zeroEnd:    u32
+        heldValue:  u32          // Value just written to the stack from `heldReg`, up to offset `heldEnd` of the code
+        heldReg:    Reg
+        heldEnd:    u32
         carryAt:    u32          // Sum or difference whose carry the flags tell, up to offset `carryEnd` of the code
         carryEnd:   u32
         isSum:      bool         // The instruction being written leaves the carry of its sum or difference
@@ -606,6 +609,7 @@ private impl Emitter
             .labels[i] = .asm.size()
             .zeroEnd   = 0
             .carryEnd  = 0
+            .heldEnd   = 0
             .lowDone   = NoValue
             .enterRegion(cast(u32, i))
             .moveLocals(cast(u32, i), false)
@@ -1335,6 +1339,11 @@ private impl Emitter
         {
             .recompute(dst, value)
         }
+        else if .heldEnd == .asm.size() and .heldValue == value and isXmm(.heldReg) == isXmm(dst)
+        {
+            // Reading back what the last instruction wrote waits for the memory.
+            .moveReg2(dst, .heldReg, .typeOf(value))
+        }
         else
         {
             .loadOperand(dst, .source(value, dst), .typeOf(value))
@@ -1365,6 +1374,13 @@ private impl Emitter
         else
         {
             .asm.store(.typeOf(value) == .I64 ? 3 : 2, .homeOf(place), src)
+        }
+
+        if place >= 32
+        {
+            .heldValue = value
+            .heldReg   = src
+            .heldEnd   = .asm.size()
         }
     }
 

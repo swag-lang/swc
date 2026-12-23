@@ -464,7 +464,18 @@ private func lowerChosen(body: *Body, branch: NodeId)
     if tree.kindOf(branch) == .EmbeddedBlock
     {
         // The names it declares belong to the block around.
+        let start = body.sectionStart
+        body.sectionStart = body.locals.count
         lowerList(body, tree.childList(branch, Slot.EmbeddedBlock.Children))
+        for i in body.sectionStart until body.locals.count where body.locals[i].name != 0
+        {
+            for j in body.scopeStart until body.sectionStart where body.locals[j].name == body.locals[i].name
+            {
+                body.locals[i].isMany = true
+            }
+        }
+
+        body.sectionStart = start
         return
     }
 

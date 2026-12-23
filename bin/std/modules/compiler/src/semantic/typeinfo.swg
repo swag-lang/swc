@@ -632,6 +632,7 @@ private func writeDistance(program: *Program, offset, target: u64)
 {
     program.writeData(offset, 4, target - #wrap (offset + 4))
     program.module.distances.add(offset)
+    program.dataMap.noteDistance(offset)
 }
 
 // Returns whether a value of a type must always be given.
@@ -684,6 +685,7 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
     const Hooks: [?] LifetimeFlags = [.Drop, .PostCopy, .PostMove]
     let isRecord = types.kindOf(type) == .Record
     let lifetime = not isRecord and hasLifetime(program, type) ? lifetimeOf(program, type) : .Zero
+
     // A record has no functions of its own: only its flags tell that those of its fields must run.
     for hook, i in Hooks where lifetime & hook
     {
@@ -1295,7 +1297,7 @@ func lowerMakeAny(body: *Body, value, type: Operand, node, typeNode: NodeId)->Op
     if known.isValue() and isInfoPointer(program, known.type)
     {
         // The descriptions that others refer to are declared nullable.
-        known        = requireValue(body, known, typeNode)
+        known       = requireValue(body, known, typeNode)
         known.flags |= .Checked
     }
 

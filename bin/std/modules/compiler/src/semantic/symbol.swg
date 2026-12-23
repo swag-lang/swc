@@ -116,4 +116,5 @@ struct FunctionInfo
     generic:        u32               // Generic declaration plus one, or zero for a function that can be called
     bindings:       u32               // Generic instance plus one, or zero
     attributes:     Attributes        // What its attributes change
+    version:        u64               // What was known when it was last written, for one that looks for a type in all the others
 }

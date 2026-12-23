@@ -792,3 +792,24 @@
            #main { var s: Server; Swag.print(s.first.count, " ", s.second.count, " ", #typeof(s.second).name) }"""
     expectOutput(source, "3 5 Encoder!{s32, 5}")
 }
+
+// A function of a scope that lends its names is found when the type arguments of the closest one are not.
+#test
+{
+    let source =
+        """struct List!{T} { count: u64 }
+           func swap!{T}(a, b: *List!{T}) { let t = a.count; a.count = b.count; b.count = t }
+           namespace Lib { func swap!{T}(a, b: *T) { let t = deref a; deref a = deref b; deref b = t } }
+           using Lib
+           #main
+           {
+               var a, b = 1_u32
+               a = 5
+               swap(ref a, ref b)
+               var f, g: List!{s32}
+               f.count = 7
+               swap(ref f, ref g)
+               Swag.print(a, b, f.count, g.count)
+           }"""
+    expectOutput(source, "1507")
+}

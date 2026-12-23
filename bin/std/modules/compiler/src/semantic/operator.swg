@@ -368,8 +368,7 @@ func settleBeside(body: *Body, value, peer: Operand, node: NodeId)->Operand
     if isLoose(value)
     {
         let isKept = peerKind == .IntegerLiteral
-        let isWide = TypeTable.isInteger(peerKind) and bitWidth(peerKind) >= 32
-        return isKept ? value : isWide ? convert(body, value, peer.type, node) : settle(body, value, node)
+        return isKept ? value : TypeTable.isInteger(peerKind) ? convert(body, value, peer.type, node) : settle(body, value, node)
     }
 
     if value.kind != .Constant or value.isError() or peer.isError()
@@ -440,7 +439,7 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
     let rightNode = tree.child(node, Slot.BinaryExpr.Right)
     let kind      = body.kindOf(expected)
     let hint      = kind == .Enum ? expected : 0_u32
-    var left      = evaluateValue(body, leftNode, TypeTable.isNumeric(kind) and reachesChoice(tree, leftNode) ? expected : hint)
+    var left      = evaluateValue(body, leftNode, TypeTable.isNumeric(kind) and reachesChoice(body, leftNode) ? expected : hint)
     keepLeftVector(body, ref left, leftNode, rightNode)
 
     let isEnum = not left.isError() and body.kindOf(left.type) == .Enum
@@ -449,7 +448,7 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
     let isLoose = not left.isError() and
                   TypeTable.isNumeric(body.kindOf(left.type)) and
                   not TypeTable.isLiteral(body.kindOf(left.type)) and
-                  isLooseChoice(tree, rightNode)
+                  isLooseChoice(body, rightNode)
 
     // A literal without a type beside a struct is one of the same type.
     let isBare = not left.isError() and
@@ -462,31 +461,48 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
         return applyToLiteral(body, left, operator, node, rightNode)
     }
 
-    let isReached = TypeTable.isNumeric(kind) and reachesChoice(tree, rightNode)
+    let isReached = TypeTable.isNumeric(kind) and reachesChoice(body, rightNode)
     let other     = isEnum or isLoose or isBare ? left.type : isReached ? expected : hint
     let right     = evaluateValue(body, rightNode, other)
     return applyBinary(body, body.operatorOf(node), tree.node(node).modifiers, left, right, node, leftNode, rightNode)
 }
 
 // Returns whether the expected type of an expression decides that of literals between which a condition chooses.
-private func reachesChoice(tree: *const SyntaxTree, node: NodeId)->bool
+private func reachesChoice(body: *const Body, node: NodeId)->bool
 {
+    let tree  = body.tree()
     let inner = insideParens(tree, node)
-    return tree.kindOf(inner) == .BinaryExpr or isLooseChoice(tree, inner)
+    return tree.kindOf(inner) == .BinaryExpr or isLooseChoice(body, inner)
 }
 
 // Returns whether an expression chooses between literals, which have no type of their own.
-private func isLooseChoice(tree: *const SyntaxTree, node: NodeId)->bool
+private func isLooseChoice(body: *const Body, node: NodeId)->bool
 {
-    func isLoose(tree: *const SyntaxTree, node: NodeId)->bool
+    let tree = body.tree()
+
+    func isLoose(body: *const Body, node: NodeId)->bool
     {
+        let tree = body.tree()
         switch tree.kindOf(node)
         {
-        case .ParenExpr, .UnaryExpr: return isLoose(tree, tree.slot(node, 0))
-        case .BinaryExpr:            return isLoose(tree, tree.slot(node, 0)) and isLoose(tree, tree.slot(node, 1))
-        case .ConditionalExpr:       return isLoose(tree, tree.slot(node, 1)) and isLoose(tree, tree.slot(node, 2))
-        case .IntegerLiteral, .FloatLiteral, .HexaLiteral, .BinaryLiteral: return true
-        default: return false
+        case .ParenExpr, .UnaryExpr:
+            return isLoose(body, tree.slot(node, 0))
+
+        case .BinaryExpr:
+
+            // What a literal is shifted by does not give it a type.
+            let operator = body.operatorOf(node)
+            let isShift  = operator == .SymLowerLower or operator == .SymGreaterGreater
+            return isLoose(body, tree.slot(node, 0)) and (isShift or isLoose(body, tree.slot(node, 1)))
+
+        case .ConditionalExpr:
+            return isLoose(body, tree.slot(node, 1)) and isLoose(body, tree.slot(node, 2))
+
+        case .IntegerLiteral, .FloatLiteral, .HexaLiteral, .BinaryLiteral:
+            return true
+
+        default:
+            return false
         }
     }
 
@@ -496,7 +512,7 @@ private func isLooseChoice(tree: *const SyntaxTree, node: NodeId)->bool
         inner = tree.slot(inner, 0)
     }
 
-    return tree.kindOf(inner) == .ConditionalExpr and isLoose(tree, inner)
+    return tree.kindOf(inner) == .ConditionalExpr and isLoose(body, inner)
 }
 
 // Applies an arithmetic or bitwise operator, `=` excluded, to two values.
@@ -1086,9 +1102,8 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
     if left.kind == .Type and right.kind == .Type and isEquality
     {
         // The description of a type does not depend on whether its values can be null.
-        let isInfo = left.first != 0 or right.first != 0
-        let first  = program.types.unnamed(isInfo ? program.types.withoutFlags(left.type, .Maybe) : left.type)
-        let second = program.types.unnamed(isInfo ? program.types.withoutFlags(right.type, .Maybe) : right.type)
+        let first  = program.types.unnamed(program.types.withoutFlags(left.type, .Maybe))
+        let second = program.types.unnamed(program.types.withoutFlags(right.type, .Maybe))
         return Operand.boolean((first == second) == isSame)
     }
 

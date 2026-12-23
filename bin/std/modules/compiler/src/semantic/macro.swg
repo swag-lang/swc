@@ -660,9 +660,9 @@ private func evaluateResult(body: *Body, info: FunctionInfo, node: NodeId, desti
     let previous = openEnum(body, isInferred ? 0 : info.returnType)
     var value    = evaluateGiven(body, node, isInferred ? 0 : info.returnType)
     body.bareEnum = previous
-    value = isInferred
-            ? settle(body, value, node)
-            : convert(body, value, info.returnType, node, {role: .Return, callee: program.symbols[info.symbol].name})
+    value         = isInferred
+                    ? settle(body, value, node)
+                    : convert(body, value, info.returnType, node, {role: .Return, callee: program.symbols[info.symbol].name})
     if value.isError() or not value.isValue()
     {
         return value

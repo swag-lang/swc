@@ -415,7 +415,7 @@ private func planToInteger(program: *Program, value: Operand, target: TypeId, ex
 
     if isLoose(value)
     {
-        return explicit or program.types.bitsOf(target) >= 32 ? plan(.Integer) : refuse()
+        return plan(.Integer)
     }
 
     if isIntegerLike(source)
@@ -514,10 +514,13 @@ private func planToSlice(program: *Program, value: Operand, target: TypeId, cont
         return result.element == Native.U8 and not isWritable ? plan(.Retype) : refuse()
 
     case .Pointer, .BlockPointer:
+
         // The address of something unknown is said to be the one of a slice.
         if source.element != Native.Void or
            not explicit or
-           source.flags & .Maybe and not (value.flags & .Checked) and not (result.flags & .Maybe)
+           source.flags & .Maybe and
+           not (value.flags & .Checked) and
+           not (result.flags & .Maybe)
         {
             return refuse()
         }
@@ -1125,7 +1128,8 @@ private func convertConstantInteger(body: *Body, value: Operand, target: TypeId,
     let program = body.program
     let kind    = integerTarget(program, target)
     let wide    = program.wideOf(value)
-    if not wide.fits(kind) and not context.wraps
+    let store   = program.types.storageKind(target)
+    if not wide.fits(kind) and not context.wraps and not (isAddressKind(store) and wide.fits(.S64))
     {
         return rejectOverflow(body, value, target, node, context)
     }
@@ -1138,6 +1142,9 @@ private func convertConstantInteger(body: *Body, value: Operand, target: TypeId,
 
     return result
 }
+
+// Returns whether the values of a kind are addresses, which any 64 bits can stand for.
+private func isAddressKind(kind: TypeKind)->bool => kind == .Pointer or kind == .BlockPointer
 
 private func isMember(program: *Program, type: TypeId, bits: u64)->bool
 {

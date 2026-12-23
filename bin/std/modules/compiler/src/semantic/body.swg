@@ -18,6 +18,7 @@ struct Local
     isUnset:    bool                         // Declared without a value that its type needs
     isOuter:    bool                         // Belongs to the function around, which this one cannot reach
     isExpanded: bool                         // Parameter of a macro or of a mixin
+    isMany:     bool                         // Selected code declares another one of the same name in the same block
     isFresh:    bool                         // Nothing can have given a value to its `late` fields yet
     jumpCount:  u32                          // Number of statements that can be left around the declaration
     isOwner:    bool                         // Its value ends with its block, and can leave with the function
@@ -72,76 +73,77 @@ struct Deferred
 // the instructions that compute it are already written when it is returned.
 struct Body
 {
-    program:        *Program                // Whole program
-    unit:           u32                     // Source that holds the code
-    function:       u32     = NoValue       // Function record, or `NoValue` for a constant expression
-    parent:         SymbolId                // Innermost scope of declarations
-    isFunction:     bool                    // It is the code of a function, not an expression
-    hadErrors:      u32                     // Number of errors before the function
-    receiver:       TypeId                  // Type whose `impl` holds the code, or `Invalid`
-    returnType:     TypeId                  // Type of the result
-    isInferring:    bool                    // The first returned value gives the return type
-    openNode:       NodeId                  // Array type whose initial value gives the size, or zero
-    isConstant:     bool                    // Only compile-time values are accepted
-    isLooking:      bool                    // The value of the expression is not needed, only its type
-    isPattern:      bool                    // The signature is that of a generic function, whose types are not known
-    readsGlobals:   bool                    // The code runs at compile time, with the variables of the program
-    outerCount:     u64                     // Names of the function around a constant expression, which come first
-    owner:          TypeId                  // Enum whose values are being computed, or `Invalid`
-    bareEnum:       TypeId                  // Enum whose members can be written without a dot, or `Invalid`
-    looseFloat:     TypeId                  // Type of a choice between float literals, or `Invalid` for the usual one
-    reproven:       Array!{u32}             // Paths that the code of a macro or of a mixin proved
-    isRefused:      bool                    // Something that decides where the code goes was refused
-    startErrors:    u32                     // Errors of the program before this code
-    isDiscardable:  bool                    // The last function called allows its result to be ignored
-    checks:         SafetyChecks            // Mistakes the code detects
-    isNative:       bool                    // The function types follow the C convention
-    warnings:       WarningLevels           // Levels that the attributes around give to the warnings
-    isStrictFloat:  bool                    // `Swag.StrictFloat` holds around, which the declarations inherit
-    resultAddress:  IrValue = NoValue       // Where to write a result that lives in memory
-    errorAddress:   IrValue = NoValue       // Where to write the error of a function that can fail
-    errors:         Array!{ErrorTarget}     // What handles errors around the current position, the innermost one last
-    errorStart:     u64                     // First of them the current code can reach
-    failures:       u64                     // Number of operations that can fail met so far
-    acceptsFailure: bool                    // A word around the expression tells that it can fail
-    isAssuming:     bool                    // This word is `assume`
-    propagates:     bool                    // Every failure goes to the caller, as `Swag.Propagate` asks
-    isDiscarding:   bool                    // The result of the next expression is ignored
-    builder:        FunctionBuilder         // Instructions
-    locals:         Array!{Local}           // Names in scope
-    jumps:          Array!{JumpScope}       // Statements that can be left
-    defers:         Array!{Deferred}        // Statements to run when their block is left
-    addressed:      Array!{NameId}          // Names whose address is taken
-    asksPlace:      bool                    // The next element is needed where it is rather than as a value
-    onAbsent:       u32                     // Block to go to when the value before `?.` is null
-    boxed:          Array!{NameId}          // Names in registers that an `any` refers to, which need an address
-    qualified:      Operand                 // Value before the `.Interface` just read, or nothing
-    subjects:       Array!{Operand}         // Values that a leading dot refers to, the innermost one last
-    paths:          Array!{AccessPath}      // Places about which something was proven
+    program:        *Program                     // Whole program
+    unit:           u32                          // Source that holds the code
+    function:       u32            = NoValue     // Function record, or `NoValue` for a constant expression
+    parent:         SymbolId                     // Innermost scope of declarations
+    isFunction:     bool                         // It is the code of a function, not an expression
+    hadErrors:      u32                          // Number of errors before the function
+    receiver:       TypeId                       // Type whose `impl` holds the code, or `Invalid`
+    returnType:     TypeId                       // Type of the result
+    isInferring:    bool                         // The first returned value gives the return type
+    openNode:       NodeId                       // Array type whose initial value gives the size, or zero
+    isConstant:     bool                         // Only compile-time values are accepted
+    isLooking:      bool                         // The value of the expression is not needed, only its type
+    isPattern:      bool                         // The signature is that of a generic function, whose types are not known
+    readsGlobals:   bool                         // The code runs at compile time, with the variables of the program
+    outerCount:     u64                          // Names of the function around a constant expression, which come first
+    owner:          TypeId                       // Enum whose values are being computed, or `Invalid`
+    bareEnum:       TypeId                       // Enum whose members can be written without a dot, or `Invalid`
+    looseFloat:     TypeId                       // Type of a choice between float literals, or `Invalid` for the usual one
+    reproven:       Array!{u32}                  // Paths that the code of a macro or of a mixin proved
+    isRefused:      bool                         // Something that decides where the code goes was refused
+    startErrors:    u32                          // Errors of the program before this code
+    isDiscardable:  bool                         // The last function called allows its result to be ignored
+    checks:         SafetyChecks                 // Mistakes the code detects
+    isNative:       bool                         // The function types follow the C convention
+    warnings:       WarningLevels                // Levels that the attributes around give to the warnings
+    isStrictFloat:  bool                         // `Swag.StrictFloat` holds around, which the declarations inherit
+    resultAddress:  IrValue        = NoValue     // Where to write a result that lives in memory
+    errorAddress:   IrValue        = NoValue     // Where to write the error of a function that can fail
+    errors:         Array!{ErrorTarget}          // What handles errors around the current position, the innermost one last
+    errorStart:     u64                          // First of them the current code can reach
+    failures:       u64                          // Number of operations that can fail met so far
+    acceptsFailure: bool                         // A word around the expression tells that it can fail
+    isAssuming:     bool                         // This word is `assume`
+    propagates:     bool                         // Every failure goes to the caller, as `Swag.Propagate` asks
+    isDiscarding:   bool                         // The result of the next expression is ignored
+    builder:        FunctionBuilder              // Instructions
+    locals:         Array!{Local}                // Names in scope
+    jumps:          Array!{JumpScope}            // Statements that can be left
+    defers:         Array!{Deferred}             // Statements to run when their block is left
+    addressed:      Array!{NameId}               // Names whose address is taken
+    asksPlace:      bool                         // The next element is needed where it is rather than as a value
+    onAbsent:       u32                          // Block to go to when the value before `?.` is null
+    boxed:          Array!{NameId}               // Names in registers that an `any` refers to, which need an address
+    qualified:      Operand                      // Value before the `.Interface` just read, or nothing
+    subjects:       Array!{Operand}              // Values that a leading dot refers to, the innermost one last
+    paths:          Array!{AccessPath}           // Places about which something was proven
     caseTests:      Array!{CaseTest}             // What was told about tagged unions, in the order of the code
     nullTested:     NodeId                       // Call whose result is only compared with `null`
     asserted:       AssertedMember               // Member of a tagged union that `!` or `unwrap` applies to
-    checked:        Array!{u32}             // Paths that are proven not to be null here
-    slotNode:       NodeId                  // Expression whose place is asked for, whether it has a value or not
-    keepsParts:     bool                    // The values built by the next condition live until the end of the statement
-    lendsLets:      bool                    // The arrays declared with `let` need a place, since something can write in one
-    statements:     [..] const u32 = []       // Statements of the current block
-    returnedName:   NameId                  // Variable that every `return` names, or zero
-    destination:    Operand                 // Place the next expression can build its result in
-    views:          Array!{NameView}        // Names that the code lowered away from its place cannot see
-    view:           u32                     // View of the current code plus one, or zero when it sees every name
-    expansions:     Array!{Expansion}       // Macros expanded so far, after the function itself
-    expansion:      u32                     // Macro that holds the current code, or zero for the function itself
-    codes:          Array!{CodeValue}       // Code given to them
-    sites:          Array!{CodeSite}        // Places of the statements that replace `break` and `continue`
-    trailing:       NodeId                  // Block given to the next call to `trailingCall`, or zero
-    trailingCall:   NodeId                  // Call that the block follows
-    captured:       u64                     // Number of names that belong to the function around, which come first
-    takesCode:      bool                    // The signature is that of a macro, which can receive code
-    scopeStart:     u64                     // First name of the current block
-    jumpStart:      u64                     // First statement the current code can leave
-    isDeferring:    bool                    // The body of a `defer` is being lowered
-    before:         NodeId                  // Node that precedes the current statement
+    checked:        Array!{u32}                  // Paths that are proven not to be null here
+    slotNode:       NodeId                       // Expression whose place is asked for, whether it has a value or not
+    keepsParts:     bool                         // The values built by the next condition live until the end of the statement
+    lendsLets:      bool                         // The arrays declared with `let` need a place, since something can write in one
+    statements:     [..] const u32 = []          // Statements of the current block
+    returnedName:   NameId                       // Variable that every `return` names, or zero
+    destination:    Operand                      // Place the next expression can build its result in
+    views:          Array!{NameView}             // Names that the code lowered away from its place cannot see
+    view:           u32                          // View of the current code plus one, or zero when it sees every name
+    expansions:     Array!{Expansion}            // Macros expanded so far, after the function itself
+    expansion:      u32                          // Macro that holds the current code, or zero for the function itself
+    codes:          Array!{CodeValue}            // Code given to them
+    sites:          Array!{CodeSite}             // Places of the statements that replace `break` and `continue`
+    trailing:       NodeId                       // Block given to the next call to `trailingCall`, or zero
+    trailingCall:   NodeId                       // Call that the block follows
+    captured:       u64                          // Number of names that belong to the function around, which come first
+    takesCode:      bool                         // The signature is that of a macro, which can receive code
+    scopeStart:     u64                          // First name of the current block
+    sectionStart:   u64                          // First name of the code that the closest compile-time condition selects
+    jumpStart:      u64                          // First statement the current code can leave
+    isDeferring:    bool                         // The body of a `defer` is being lowered
+    before:         NodeId                       // Node that precedes the current statement
 }
 
 impl Body
@@ -254,7 +256,8 @@ impl Body
     {
         if name != 0
         {
-            for i in .scopeStart until .locals.count
+            // Selected code can declare again a name of the block around, which cannot be used after it.
+            for i in Math.max(.scopeStart, .sectionStart) until .locals.count
             {
                 let known = ref .locals[i]
                 if known.name != name

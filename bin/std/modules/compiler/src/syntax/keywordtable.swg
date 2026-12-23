@@ -67,7 +67,8 @@ private func buildKeywordTable()->KeywordTable
     }
 
     // A linear congruential walk from a seed known to succeed early.
-    var state = 0x9E37_79B9_7F4A_7C15_u64
+    // Look for another seed when new words make it long: this one takes 126 turns.
+    var state = 691_u64
     for
     {
         state            = state * #wrap 6364136223846793005 + #wrap 1442695040888963407

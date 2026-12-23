@@ -31,7 +31,13 @@ func lowerSwitch(body: *Body, node: NodeId)
     state.value = Operand.nothing()
     if valueNode != 0
     {
-        state.value = body.detach(settle(body, evaluateValue(body, valueNode), valueNode))
+        state.value = body.detach(settle(body, valueOfType(body, evaluate(body, valueNode)), valueNode))
+        if isInfoPointer(program, state.value.type) and not program.types.allowsNull(state.value.type)
+        {
+            // The sections can be for types of any kind.
+            state.value = convert(body, state.value, infoPointer(program), valueNode)
+        }
+
         followCase(body, ref state, valueNode)
         if state.value.isValue() and not isSwitchable(body, state.value.type)
         {

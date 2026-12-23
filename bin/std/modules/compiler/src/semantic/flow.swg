@@ -137,10 +137,14 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
 // Looks in the code given to a macro, whose names are those of its caller.
 private func codeChangesPlace(body: *Body, code: CodeValue, place: *const WrittenPlace, depth: u32)->bool
 {
-    let site = siteOf(body)
+    // The code sees its own names, not those that were met since: the macro that receives it can use the same ones.
+    let site  = siteOf(body)
+    let views = body.views.count
     enterSite(body, ref code.site)
+    openView(body, code.site.resume, code.site.view)
     let result = changesPlace(body, code.node, place, depth) or changesPlace(body, code.condition, place, depth)
     enterSite(body, ref site)
+    body.views.resize(views)
     return result
 }
 
@@ -241,7 +245,7 @@ private func compareNames(program: *const Program, place: *const WrittenPlace, s
     {
         given.names.add(order[0])
         given.holders.add(Native.Invalid)
-        order.removeAt(0)
+        order.removeAtOrdered(0)
     }
 
     discard addFields(program, start == 0 ? place.root : start < place.holders.count ? place.holders[start] : Native.Invalid, order.toSlice(), ref given)

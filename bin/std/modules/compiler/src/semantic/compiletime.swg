@@ -18,9 +18,13 @@ private const ResultLimit = 64_u64 * 1024 * 1024
 // Holds the part of the program that one evaluation runs.
 private struct Image
 {
-    module:   IrModule        // Functions it needs, and a copy of the module data
+    module:   IrModule        // Functions it needs, and the addresses in the data that they reach
     sources:  Array!{u32}     // Function of the program each one comes from
-    places:   HashTable!{u32, u32}     // The opposite
+    versions: Array!{u64}     // Version of each one when it was copied
+    places:   HashTable!{u32, u32}     // Place of each function of the program
+    reached:  ReachedData     // Data that the functions reach
+    place:    u64             // Where the first function writes the result
+    size:     u64             // Bytes of its data, with the result
     dataSize: u64             // Bytes of the module data that belong to the program
     isPlain:  bool            // The result holds no address of a function
 }
@@ -216,7 +220,9 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     body.builder.leave()
     body.builder.finish()
     image.dataSize = program.module.data.count
+    image.place    = place
     image.sources.add(NoValue)
+    image.versions.add(0)
     image.module.functions.add(#move body.builder.target)
     body.builder.start("", .Void)
     let kind = program.types.storageKind(value.type)
@@ -233,10 +239,12 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
         inst.imm = moved + (inst.imm - place)
     }
 
-    copyModuleData(program, ref image, moved + record.size)
-    markCompiler(program, ref image.module)
+    image.place = moved
+    image.size  = moved + record.size
+    takeModuleData(program, ref image)
     var interpreter: Interpreter
-    let check = interpreter.load(ref image.module)
+    let data  = InterpreterData{program.module.data.toSlice(), image.size, image.reached.parts.toSlice()}
+    let check = interpreter.loadParts(ref image.module, data)
     if not check.isValid()
     {
         // The code that uses a declaration already reported is not complete.
@@ -255,7 +263,7 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     {
         // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again.
         optimizeModule(ref image.module, .Full)
-        discard interpreter.load(ref image.module)
+        discard interpreter.loadParts(ref image.module, data)
         memory.release()
         interpreter.forbidMemory()
         bindHosts(program, ref interpreter)
@@ -312,6 +320,7 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
     var i       = 0_u64
     var needed  = Swag.U64.Max
     var isPlain = image.isPlain
+    var known   = 0_u64
     while i < image.module.functions.count
     {
         for j in image.module.functions[i].code.count
@@ -345,18 +354,24 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
                 return false
             }
 
-            // Data can hold the address of any function.
+            // The data that it reaches can hold the address of a function. Writing one can add to this data.
             needed = Math.min(needed, i)
-            for j in program.module.relocations.count
+            while image.module.functions.count == i and known != program.module.data.count + program.module.relocations.count
             {
-                let relocation = program.module.relocations[j]
-                if relocation.isFunction and
-                   isIncludable(program, cast(u32, relocation.target)) and
-                   include(body, image, cast(u32, relocation.target), node) == NoValue
+                known = program.module.data.count + program.module.relocations.count
+                reachData(program, ref image.reached, image.module.functions.toSlice(), image.sources.toSlice(), image.place)
+                for ref relocation in image.reached.addresses where relocation.isFunction
                 {
-                    return false
+                    if isIncludable(program, cast(u32, relocation.target)) and
+                       include(body, image, cast(u32, relocation.target), node) == NoValue
+                    {
+                        return false
+                    }
                 }
             }
+
+            // The new functions can reach more.
+            known = image.module.functions.count == i ? known : 0
         }
     }
 
@@ -377,12 +392,18 @@ private func updateLate(body: *Body, image: *Image, node: NodeId)->bool
         }
 
         let index = program.owners[target]
-        if program.function(index).kind != .View and program.texts != index + 1
+        if not looksForTypes(program, index)
         {
             continue
         }
 
         writeFunction(program, index)
+        if image.versions[i] == program.function(index).version
+        {
+            continue
+        }
+
+        image.versions[i]         = program.function(index).version
         image.module.functions[i] = #copy program.module.functions[target]
         for j in image.module.functions[i].code.count
         {
@@ -463,18 +484,20 @@ private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
     let place = cast(u32, image.module.functions.count)
     image.places.add(target, place)
     image.sources.add(target)
+    image.versions.add(info.version)
     image.module.functions.add(#copy program.module.functions[target])
     return place
 }
 
-private func copyModuleData(program: *Program, image: *Image, size: u64)
+// Gives an image the data that its functions reach, with the addresses that it holds.
+private func takeModuleData(program: *Program, image: *Image)
 {
     image.module.hosts       = program.module.hosts
-    image.module.data        = program.module.data
     image.module.interpreted = program.module.interpreted
     image.dataSize           = program.module.data.count
-    image.module.data.resize(size)
-    for ref relocation in program.module.relocations
+    reachData(program, ref image.reached, image.module.functions.toSlice(), image.sources.toSlice(), image.place)
+    image.reached.parts.add(IrVariable{image.place, image.size - image.place})
+    for ref relocation in image.reached.addresses
     {
         var copy = deref relocation
         if copy.isFunction
@@ -744,7 +767,7 @@ impl ResultReader
             var place  = 0_u64
             if count != 0
             {
-                let limit = .image.module.data.count
+                let limit = .image.size
                 if size == 0 or
                    offset > limit or
                    count > (limit - offset) / size or

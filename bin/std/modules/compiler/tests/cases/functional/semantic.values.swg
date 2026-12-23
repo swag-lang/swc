@@ -818,3 +818,50 @@
            17:11 sema_err_late_read_never_set: 'late' field 'item' of 't' is read here, but no path assigns it first; [help] assign the field before this read, or compare it with null"""
     expectMessages(source, expected)
 }
+
+// In `?:`, an integer literal takes the type of the other arm.
+#test
+{
+    let source =
+        """func test(w: bool, k: u8)
+           {
+               let a = w ? 0x80_u8 : 0
+               let b = w ? 1 : 2_s16
+               let c = w ? k : 7
+               let d = w ? 0 : not w ? 2 : 1
+               Swag.print(#stringof(#typeof(a)), #stringof(#typeof(b)), #stringof(#typeof(c)), " ", a, " ", b, " ", c, " ", d, " ")
+           }
+           #main { test(true, 3); test(false, 3) }"""
+    expectOutput(source, "u8s16u8 128 1 3 0 u8s16u8 0 2 7 2 ")
+}
+
+// A literal that a variable shifts takes the type of what is around.
+#test
+{
+    let source =
+        """#[Swag.NoInline]
+           func test(k: u8, n: u64)
+           {
+               let a: u64 = 1 << (k * 33)
+               let b     = n + (1 << (k * 33))
+               let c     = (1 << (k + 40)) - 1 + n
+               let d     = 1 << k
+               let e     = k | (1 << k)
+               Swag.print(a, " ", b, " ", c, " ", #stringof(#typeof(d)), #stringof(#typeof(e)), " ")
+               Swag.print(n > (1 << k), (1 << k) < n, " ", cast #wrap (u8, 1 << (k * 9)))
+           }
+           #main { test(1, 5) }"""
+    expectOutput(source, "8589934592 8589934597 2199023255556 s32u8 truetrue 0")
+}
+
+// A named constant adapts to the sign of what is beside it when its value allows.
+#test
+{
+    let source =
+        """const A: s32 = 5
+           const B: u64 = 7
+           #[Swag.NoInline]
+           func test(n: u64) { Swag.print(n < Swag.S32.Max, n + Swag.S8.Max, " ", A < B, A + B, #stringof(#typeof(A + B))) }
+           #main { test(1) }"""
+    expectOutput(source, "true128 true12s64")
+}

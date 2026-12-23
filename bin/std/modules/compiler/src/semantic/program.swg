@@ -34,20 +34,22 @@ struct Postponed
     state:  ResolveState     // Whether it was applied
 }
 
-// Lends the names of a scope to another one, for the code of one source.
+// Lends the names of a scope to another one, for the code of a module or of one source.
 struct Using
 {
-    place: SymbolId     // Scope that receives the names
-    unit:  u32          // Source that can use them there
-    from:  SymbolId     // Namespace, struct or enum that has them
+    place:     SymbolId     // Scope that receives the names
+    unit:      u32          // Source that has the declaration
+    from:      SymbolId     // Namespace, struct or enum that has them
+    isPrivate: bool         // Only this source can use them there
 }
 
 // Holds a `using` declaration whose targets are not known yet.
 struct WaitingUsing
 {
-    unit:  u32          // Source
-    place: SymbolId     // Scope that receives the names
-    node:  NodeId       // Declaration
+    unit:      u32          // Source
+    place:     SymbolId     // Scope that receives the names
+    node:      NodeId       // Declaration
+    isPrivate: bool         // The rest of the module does not receive them
 }
 
 // Holds what the declarations of a list inherit.
@@ -82,6 +84,7 @@ struct Program
     context:         u64                                // First argument of the printing functions
     checks:          SafetyChecks                       // Checks to generate, unless a source changes them
     module:          IrModule                           // Result
+    dataMap:         DataMap                            // Where the values and the addresses of its data are
     owners:          Array!{u32}                        // Record of each function of the module
     steps:           s64                                // Instructions that compile-time evaluations can still run
     depth:           u32                                // Weight of the expressions and declarations under way
@@ -223,10 +226,11 @@ impl Program
         .literals.clear()
         .literalData.clear()
         .owners.clear()
-        .steps     = TotalSteps
-        .module    = {}
-        .errors    = 0
-        .depth     = 0
+        .steps  = TotalSteps
+        .module = {}
+        .dataMap.clear()
+        .errors = 0
+        .depth  = 0
         .withheld.clear()
         .isPartial = false
         .isTooDeep = false
@@ -240,6 +244,7 @@ impl Program
 
         // Offset zero is never used, so that no constant has the address of the module data.
         .module.data.resize(16)
+        .dataMap.starts.add(0)
     }
 
     // --------------------------------------------------------------------------------------------
@@ -602,12 +607,14 @@ impl Program
         {
             let offset = Memory.align(.module.data.count, cast(u32, align))
             .module.data.resize(offset + size)
+            .dataMap.starts.add(offset)
             return offset
         }
 
         let start = Memory.align(.module.data.count + 1, cast(u32, Math.max(align, CacheLine)))
         .module.data.resize(start + size + 1)
         .module.variables.add(IrVariable{start, size + 1})
+        .dataMap.starts.add(start)
         return start
     }
 
@@ -644,6 +651,7 @@ impl Program
 
         .module.relocations.add({offset, isFunction, target})
         .relocated.add(offset, cast(u32, .module.relocations.count))
+        .dataMap.noteAddress(offset)
     }
 
     // Forgets the addresses that a plain value of `size` bytes replaces at `offset`. Returns false when it

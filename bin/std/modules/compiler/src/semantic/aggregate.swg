@@ -158,7 +158,7 @@ func initialize(body: *Body, target: Operand)
     let record  = deref body.typeOf(target.type)
     if record.kind == .Struct or record.kind == .Record
     {
-        let source = program.types.structOf(target.type).defaultValue
+        let source = defaultOf(body, target.type)
         if source != NoValue
         {
             body.store(target, Operand.data(target.type, source))
@@ -178,7 +178,7 @@ func initialize(body: *Body, target: Operand)
 }
 
 // Returns whether the default value of a type is not all zeros.
-private func holdsDefaults(body: *Body, type: TypeId)->bool
+func holdsDefaults(body: *Body, type: TypeId)->bool
 {
     let record = body.typeOf(type)
     if record.kind == .Array
@@ -186,8 +186,7 @@ private func holdsDefaults(body: *Body, type: TypeId)->bool
         return holdsDefaults(body, record.element)
     }
 
-    return (record.kind == .Struct or record.kind == .Record) and
-           body.program.types.structOf(type).defaultValue != NoValue
+    return (record.kind == .Struct or record.kind == .Record) and defaultOf(body, type) != NoValue
 }
 
 func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
@@ -460,8 +459,8 @@ private func fitsElement(body: *Body, node: NodeId, type: TypeId)->bool
     let kind = body.kindOf(type)
     switch body.tree().kindOf(node)
     {
-    case .StructLiteral:        return fitsStruct(body, node, type)
-    case .ArrayLiteral:         return kind == .Array or kind == .Slice
+    case .StructLiteral: return fitsStruct(body, node, type)
+    case .ArrayLiteral:  return kind == .Array or kind == .Slice
     case .AutoMemberAccessExpr where not isAroundMember(body, node): return kind == .Enum or kind == .Struct
     default: break
     }
@@ -562,6 +561,29 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
     return writer.finish(body)
 }
 
+// Returns the type of the elements of an array of any number of dimensions.
+private func leafOf(program: *Program, type: TypeId)->TypeId
+{
+    var result = type
+    while program.types.kindOf(result) == .Array
+    {
+        result = program.types.get(result).element
+    }
+
+    return result
+}
+
+// Returns whether one of the elements of a literal is an array literal.
+private func holdsArrays(body: *Body, children: [..] const u32)->bool
+{
+    for child in children where body.tree().kindOf(child) == .ArrayLiteral
+    {
+        return true
+    }
+
+    return false
+}
+
 private func buildArray(body: *Body, node: NodeId, children: [..] const u32, expected: TypeId)->Operand
 {
     let program = body.program
@@ -587,6 +609,18 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
 
     if isArray and wanted.count != OpenCount
     {
+        let leaf = leafOf(program, expected)
+        if children.count > wanted.count and
+           children.count * types.sizeOf(leaf) == types.sizeOf(expected) and
+           not holdsArrays(body, children)
+        {
+            // The elements of an array of several dimensions can follow each other.
+            body.destination = {}
+            var flat = buildArray(body, node, children, types.arrayOf(leaf, children.count))
+            flat.type = flat.isError() ? flat.type : expected
+            return flat
+        }
+
         if children.count > wanted.count
         {
             let source = Format.toString("[%] %", children.count, program.typeName(element).toString())
@@ -681,8 +715,7 @@ func elementOfLiteral(body: *Body, node: NodeId, least: *Operand)->Operand
     {
         switch body.tree().kindOf(insideParens(body.tree(), child))
         {
-        case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr:
-            return Operand.nothing()
+        case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr: return Operand.nothing()
         default: break
         }
     }
@@ -690,7 +723,7 @@ func elementOfLiteral(body: *Body, node: NodeId, least: *Operand)->Operand
     let wasLooking = body.isLooking
     let tried      = beginAttempt(body.program)
     body.isLooking = true
-    var first: Operand
+    var first:    Operand
     var literals: Array!{Operand}
     let type = commonElement(body, list, ref first, ref literals)
     body.isLooking = wasLooking

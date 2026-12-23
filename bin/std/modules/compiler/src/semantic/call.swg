@@ -553,7 +553,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
-    let hasGenerics = narrowFitting(body, site, ref fitting)
+    let hasGenerics = narrowFitting(body, site, ref fitting, second != 0)
     if hasGenerics and evaluateArguments(body, site) == false
     {
         return Operand.error()
@@ -705,8 +705,9 @@ private func markCode(body: *Body, site: *CallSite, functions: [..] const u32)->
 // Replaces the generic functions by the instance that the call asks for, and removes those that
 // refuse it. Returns whether one of them is generic or has constraints.
 //
-// A function that is alone is left as it is: calling it tells what is wrong.
-private func narrowFitting(body: *Body, site: *CallSite, fitting: *Array!{u32})->bool
+// A function that is alone is left as it is, unless `hasOthers` tells that another scope lends some:
+// calling it tells what is wrong.
+private func narrowFitting(body: *Body, site: *CallSite, fitting: *Array!{u32}, hasOthers: bool)->bool
 {
     let program = body.program
     var isOpen  = false
@@ -715,7 +716,7 @@ private func narrowFitting(body: *Body, site: *CallSite, fitting: *Array!{u32})-
         isOpen = isOpen or program.function(index).generic != 0 or program.function(index).hasConstraints
     }
 
-    if not isOpen or fitting.count < 2 or not evaluateArguments(body, site)
+    if not isOpen or fitting.count < 2 and not hasOthers or not evaluateArguments(body, site)
     {
         return isOpen
     }
@@ -837,7 +838,7 @@ private func canTake(body: *Body, site: *CallSite, first: SymbolId)->bool
     let program = body.program
     var order:   Array!{u32}
     var fitting: Array!{u32}
-    var symbol = first
+    var symbol  = first
     while symbol != 0
     {
         let item = deref ref program.symbols[symbol]
@@ -968,6 +969,21 @@ private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, typ
     return accepts(body.program, argument.value, type, {role: .Argument, isOpen: isOpen})
 }
 
+// Returns whether `.Name` names something in an enum or in a struct.
+private func hasShortName(body: *Body, node: NodeId, type: TypeId)->bool
+{
+    let program = body.program
+    let name    = body.nameOf(body.tree().child(node, Slot.AutoMemberAccessExpr.Name))
+    completeType(program, type)
+    if body.kindOf(type) == .Enum and enumValue(program, type, name).kind != .Nothing
+    {
+        return true
+    }
+
+    let symbol = body.kindOf(type) == .Enum ? program.types.enumOf(type).symbol : program.types.structOf(type).symbol
+    return symbol != 0 and (findVisible(program, body.unit, symbol, name) != 0 or findLent(program, body.unit, symbol, name).symbol != 0)
+}
+
 private func switchContextual(body: *Body, node: NodeId, type: TypeId)->bool
 {
     let kind = body.kindOf(type)
@@ -978,7 +994,7 @@ private func switchContextual(body: *Body, node: NodeId, type: TypeId)->bool
 
     switch body.tree().kindOf(node)
     {
-    case .AutoMemberAccessExpr: return kind == .Enum or kind == .Struct
+    case .AutoMemberAccessExpr: return (kind == .Enum or kind == .Struct) and hasShortName(body, node, type)
     case .BinaryExpr:           return kind == .Enum
     case .StructLiteral:        return fitsStruct(body, node, type)
     case .ArrayLiteral:         return kind == .Array or kind == .Slice

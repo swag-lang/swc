@@ -16,9 +16,30 @@ func addImplementation(program: *Program, owner: SymbolId, unit: u32)
 func isInsideType(body: *Body, owner: SymbolId)->bool
 {
     let program = body.program
-    return program.symbols[owner].unit == body.unit or
-           not isOfOther(body, owner) and
-           program.implementers.contains(cast(u64, owner) << 32 | body.unit)
+    return program.symbols[owner].unit == body.unit or not isOfOther(body, owner) and isImplementer(program, owner, body.unit)
+}
+
+// Returns whether a source holds an `impl` of the declaration `owner` of a type.
+func isImplementer(program: *const Program, owner: SymbolId, unit: u32)->bool
+{
+    return program.implementers.contains(cast(u64, owner) << 32 | unit)
+}
+
+// Refuses a member that a type does not have, or that it does not show to the code.
+func rejectMember(body: *Body, what: string, type: TypeId, name: NameId, node: NodeId)->Operand
+{
+    let program = body.program
+    let text    = program.names.get(name)
+    let owner   = body.kindOf(type) == .Struct
+                  ? program.types.structOf(type).symbol
+                  : body.kindOf(type) == .Enum ? program.types.enumOf(type).symbol : 0_u32
+    let hidden = owner == 0 or isOfOther(body, owner) ? 0_u32 : program.find(owner, name)
+    if hidden != 0 and program.symbols[hidden].isPrivate and program.symbols[hidden].kind == .Function
+    {
+        return body.reject(.SemaErrMethodPrivate, node, {"sym", text}, {"type", program.typeName(type)})
+    }
+
+    return body.reject(unknownMemberOf(body, type), node, {"what", what}, {"type", program.typeName(type)}, {"sym", text})
 }
 
 // Returns whether a source can use a private declaration of another one, which is a member of a type that both of
@@ -28,8 +49,7 @@ func sharesHidden(program: *const Program, unit: u32, id: SymbolId)->bool
     let symbol = ref program.symbols[id]
     let owner  = ref program.symbols[symbol.parent]
     let kind   = owner.kind
-    if kind != .Struct and kind != .Enum and kind != .Implementation or
-       program.units[unit].module != program.units[symbol.unit].module
+    if kind != .Struct and kind != .Enum and kind != .Implementation or program.units[unit].module != program.units[symbol.unit].module
     {
         return false
     }

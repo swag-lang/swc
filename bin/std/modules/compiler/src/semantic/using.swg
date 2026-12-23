@@ -107,7 +107,7 @@ func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Foun
     {
         // The other sources of the module lend to the same scope.
         let item = program.usings[i]
-        if item.place != place
+        if item.place != place or not isLentTo(program, item, unit)
         {
             continue
         }
@@ -131,9 +131,9 @@ func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Foun
             continue
         }
 
-        if hasValue ? result.owner == type : found == result.symbol or found == result.other
+        // Two scopes can lend the same declaration.
+        if hasValue ? result.owner == type : result.symbol == found or result.other == found
         {
-            // Two sources lend the same scope.
             continue
         }
 
@@ -287,17 +287,28 @@ private func applyUsing(program: *Program, item: WaitingUsing, isLast: bool)->bo
             continue
         }
 
-        addUsing(program, {item.place, item.unit, from})
+        addUsing(program, {item.place, item.unit, from, item.isPrivate})
     }
 
     return true
 }
 
+// Returns whether the code of a source can use the names that a scope lends.
+//
+// A module shares those of its namespaces, as it shares what they declare.
+private func isLentTo(program: *const Program, item: Using, unit: u32)->bool
+{
+    return item.unit == unit or
+           not item.isPrivate and
+           program.units[item.unit].module == program.units[unit].module
+}
+
 private func addUsing(program: *Program, item: Using)
 {
     for ref known in program.usings where known.place == item.place and
-                                          known.unit == item.unit and
-                                          known.from == item.from
+                                          known.from == item.from and
+                                          isLentTo(program, known, item.unit) and
+                                          (known.unit == item.unit or not known.isPrivate)
     {
         return
     }

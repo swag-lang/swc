@@ -1095,3 +1095,47 @@
         """, "0 129 24 8 16")
     expectOutput("struct S { value: union { a: s32; b: u8; } }\n#main { let s: S = {{258}}; Swag.print(s.value.b) }", "2")
 }
+
+// The fields of an unnamed struct and of a tuple start with the default values of their types.
+#test
+{
+    let source =
+        """struct Item { id: u64 = 3 }
+           struct Holder { inner: struct { list: [2] Item, n: s32 }, pair: (Item, bool), mix: union { n: u32, item: Item } }
+           #main
+           {
+               var a: Holder
+               var b: [2] Holder
+               var c: (s32, Item)
+               var d: struct { item: Item }
+               Swag.print(a.inner.list[1].id, a.pair.item0.id, a.mix.n, b[1].inner.list[0].id, c.item1.id, c.item0, d.item.id)
+               let e = Holder{pair: ({5}, true)}
+               Swag.print(e.inner.list[0].id, e.pair.item0.id)
+           }"""
+    expectOutput(source, "333330335")
+}
+
+// A value that can be null becomes a struct whose only field accepts null.
+#test
+{
+    let source =
+        """struct Base { message: maybe string }
+           struct Failure { using base: Base; code: u64 }
+           func text(isKnown: bool)->maybe string => isKnown ? "known" : null
+           #main
+           {
+               let a = Failure{text(true), 1}
+               let b = Failure{text(false), code: 2}
+               Swag.print(a.message orelse "none", " ", b.message orelse "none")
+           }"""
+    expectOutput(source, "known none")
+}
+
+// The elements of an array of several dimensions can follow each other.
+#test
+{
+    let source =
+        """const Table: [2, 3] u32 = [1, 2, 3, 4, 5, 6]
+           #main { Swag.print(Table[0][2], Table[1][0], Table[1, 2]) }"""
+    expectOutput(source, "346")
+}

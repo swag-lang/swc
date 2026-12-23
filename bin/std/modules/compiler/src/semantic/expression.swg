@@ -228,7 +228,9 @@ private func evaluateNumber(body: *Body, node: NodeId, expected: TypeId)->Operan
         {
             // Any whole number written in base ten can be the value of a float.
             var float = 0.0_f64
-            if TypeTable.isFloat(body.kindOf(expected)) and not isBased(text) and parseFloat(text, ref float)
+            if TypeTable.isFloat(body.kindOf(expected)) and
+               not isBased(text) and
+               parseFloat(text, ref float)
             {
                 return Operand.float(Native.FloatLiteral, float)
             }
@@ -331,6 +333,11 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
     let local = body.findLocal(name)
     if local != 0
     {
+        if body.locals[local - 1].isMany
+        {
+            return body.reject(.SemaErrAmbiguousSymbol, node, {"what", "variable name"}, {"sym", body.program.names.get(name)})
+        }
+
         let value = useLocal(body, local, node)
         return value.isError() or requireAssigned(body, local, 0, node) ? value : Operand.error()
     }
@@ -484,7 +491,11 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
         return symbol.type == Native.Invalid ? Operand.error() : Operand.typeName(symbol.type)
 
     case .Constant:
-        return symbol.state == .Done ? symbol.value : Operand.error()
+
+        // The value of a constant adapts, whatever gave it its type.
+        var value = symbol.value
+        value.flags &= ~.Suffixed
+        return symbol.state == .Done ? value : Operand.error()
 
     case .Global:
         if symbol.state != .Done or symbol.value.type == Native.Invalid
@@ -803,7 +814,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         }
 
         let what = kind == .Struct ? "struct" : "type"
-        return body.reject(unknownMemberOf(body, subject.type), node, {"what", what}, {"type", program.typeName(subject.type)}, {"sym", text})
+        return rejectMember(body, what, subject.type, name, node)
     }
 
     return body.reject(.SemaErrUnknownSymbol, node, {"what", "type"}, {"type", program.typeName(left.type)}, {"sym", text})
@@ -1028,7 +1039,7 @@ private func typeMember(body: *Body, type: TypeId, node: NodeId)->Operand
     }
 
     let what = kind == .Enum ? "enum" : kind == .Struct ? "struct" : kind == .Interface ? "interface" : "type"
-    return body.reject(unknownMemberOf(body, type), node, {"what", what}, {"type", program.typeName(type)}, {"sym", text})
+    return rejectMember(body, what, type, name, node)
 }
 
 // Returns a value of an enum, or `Nothing` when it has none of this name.
@@ -1939,7 +1950,13 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
                      not other.isError() and
                      types.allowsNull(other.type) and
                      not (other.flags & .Checked)
-    let type = isNullable ? value.type : plain
+    var type = isNullable ? value.type : plain
+    if types.get(other.type).flags & .Const and types.withoutFlags(other.type, .Const | .Maybe) == types.withoutFlags(type, .Const | .Maybe)
+    {
+        // What one side forbids to write, the result does too.
+        type = types.withFlags(type, .Const)
+    }
+
     body.store(result, convert(body, other, type, right))
     finishTemporaries(body, mark)
     builder.begin(after)
@@ -2027,7 +2044,8 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     builder.begin(onElse)
     applyFacts(body, tree.child(node, Slot.ConditionalExpr.Condition), false)
     let isBare = tree.kindOf(elseNode) == .ArrayLiteral and tree.listOf(elseNode, 0).count != 0
-    let hint   = expected != 0 or left.isError() or isBare ? expected : left.type
+    let isOpen = left.isError() or isBare or TypeTable.isLiteral(types.kindOf(left.type))
+    let hint   = expected != 0 or isOpen ? expected : left.type
     var right  = proven(body, body.detach(evaluateGivenItem(body, elseNode, hint)))
     body.isConstant = wasConstant
     mergeFacts(body, passed)
@@ -2144,6 +2162,11 @@ private func joinRole(body: *Body, type: TypeId)->CastContext
 
 private func rejectArms(body: *Body, left, right: Operand, node: NodeId)->Operand
 {
+    if left.isError() or right.isError()
+    {
+        return Operand.error()
+    }
+
     let first  = body.program.typeName(left.type)
     let second = body.program.typeName(right.type)
     return body.reject(.SemaErrConditionalBranchTypes, node, {"left", first}, {"right", second})
@@ -2157,6 +2180,20 @@ private func commonType(body: *Body, left, right: *Operand, leftNode, rightNode:
     let program = body.program
     if TypeTable.isNumeric(body.kindOf(left.type)) and TypeTable.isNumeric(body.kindOf(right.type))
     {
+        // An integer literal takes the type of the other arm, even when that one is a constant.
+        if left.type == Native.IntegerLiteral and
+           TypeTable.isInteger(body.kindOf(right.type)) and
+           right.type != Native.IntegerLiteral
+        {
+            deref left = convert(body, deref left, right.type, leftNode)
+        }
+        else if right.type == Native.IntegerLiteral and
+                TypeTable.isInteger(body.kindOf(left.type)) and
+                left.type != Native.IntegerLiteral
+        {
+            deref right = convert(body, deref right, left.type, rightNode)
+        }
+
         deref left  = settleBeside(body, deref left, deref right, leftNode)
         deref right = settleBeside(body, deref right, deref left, rightNode)
         if left.isError() or right.isError()
@@ -2222,8 +2259,8 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     let word     = body.operatorOf(node)
     switch word
     {
-    case .CompilerSizeOf, .CompilerAlignOf, .CompilerTypeOf,
-         .CompilerDeclType, .CompilerNameOf, .CompilerFullNameOf, .CompilerIsConstExpr:
+    case .CompilerSizeOf, .CompilerAlignOf, .CompilerTypeOf, .CompilerDeclType,
+         .CompilerNameOf, .CompilerFullNameOf, .CompilerIsConstExpr:
         break
 
     case .CompilerInject:
@@ -2255,6 +2292,9 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
 
     case .CompilerDefined:
         return isDefined(body, argument)
+
+    case .CompilerInclude:
+        return includeFile(body, argument)
 
     case .CompilerOffsetOf:
         return offsetOf(body, argument)
@@ -2442,6 +2482,35 @@ private func readTag(body: *Body, node: NodeId)->Operand
 
     let value = program.dataText(name) == "Swag.Endian" ? program.stringOperand("little") : Operand.boolean(true)
     return convert(body, value, type, node)
+}
+
+// Evaluates `#include`, the bytes of a file whose path starts at the directory of the source.
+private func includeFile(body: *Body, argument: NodeId)->Operand
+{
+    let program = body.program
+    let value   = evaluateConstant(body, argument, Native.Invalid, 0)
+    let given   = convert(body, value, Native.String, argument)
+    if given.isError()
+    {
+        return given
+    }
+
+    let text = program.dataText(given)
+    let path = Path.isRooted(text)
+               ? String.from(text)
+               : Path.combine(Path.directoryName(program.units[body.unit].source.path.toString()), text)
+    let bytes = catch File.readAllBytes(path)
+    {
+        return body.reject(.SemaErrCompilerError, argument, {"because", Format.toString("cannot read file '%'", path)})
+    }
+
+    let start = program.addData(bytes.count, 16)
+    if bytes.count != 0
+    {
+        Memory.copy(ref program.module.data[start], ref bytes[0], bytes.count)
+    }
+
+    return Operand.data(program.types.arrayOf(Native.U8, bytes.count), start)
 }
 
 private func hasTag(body: *Body, argument: NodeId)->Operand
@@ -2769,6 +2838,16 @@ private func evaluateCompilerLiteral(body: *Body, node: NodeId)->Operand
 
     case .CompilerArch:
         return namedConstant(body, node, "TargetArch", "X86_64")
+
+    // The compiler that builds this one tells them, so that both agree.
+    case .CompilerSwcVersion:
+        return Operand.constant(Native.IntegerLiteral, #swcversion)
+
+    case .CompilerSwcRevision:
+        return Operand.constant(Native.IntegerLiteral, #swcrevision)
+
+    case .CompilerSwcBuildNum:
+        return Operand.constant(Native.IntegerLiteral, #swcbuildnum)
 
     case .CompilerFile:
         return program.stringOperand(program.units[body.unit].source.path.toString())

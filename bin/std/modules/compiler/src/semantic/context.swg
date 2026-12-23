@@ -535,20 +535,17 @@ impl CompilerMemory
     }
 }
 
-// Tells the program that the compiler runs it.
-func markCompiler(program: *Program, image: *IrModule)
+// Returns where the module data holds a variable of [[ContextText]], or `U64.Max` when nothing uses it.
+func contextPlace(program: *Program, name: string)->u64
 {
     if program.library.contextUnit == 0
     {
-        return
+        return Swag.U64.Max
     }
 
     let space  = program.find(RootSymbol, program.names.intern("Swag"))
-    let symbol = ref program.symbols[program.find(space, program.names.intern("__isCompiler"))]
-    if symbol.state == .Done
-    {
-        image.data[symbol.value.bits] = 1
-    }
+    let symbol = ref program.symbols[program.find(space, program.names.intern(name))]
+    return symbol.state == .Done ? symbol.value.bits : Swag.U64.Max
 }
 
 // Gives the interpreter the functions of [[ContextHostText]].
@@ -561,9 +558,14 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
         return
     }
 
-    let space  = program.find(RootSymbol, program.names.intern("Swag"))
-    let symbol = ref program.symbols[program.find(space, program.names.intern("__messageKind"))]
-    let kindAt = symbol.state == .Done ? symbol.value.bits : Swag.U64.Max
+    let kindAt = contextPlace(program, "__messageKind")
+    let markAt = contextPlace(program, "__isCompiler")
+    if markAt != Swag.U64.Max
+    {
+        // Tells the program that the compiler runs it.
+        deref cast(*u8, interpreter.dataAddress(markAt)) = 1
+    }
+
     for ref host, i in program.module.hosts
     {
         let index = cast(u32, i)

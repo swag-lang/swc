@@ -37,7 +37,6 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | IR | `src/ir/ir.swg` | `IrModule` | Data exists, lowering, verifier and optimizer planned |
 | Interpreter | none | A result, from an `IrModule` | Planned |
 | x64 JIT | none | Executable memory, from an `IrModule` | Planned |
-| Engine | none | The host's view: compile a text, bind host functions, call | Planned |
 
 The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
 it runs on every target, and a program that behaves differently in the two shows a defect of one.
@@ -127,8 +126,8 @@ The lexer also differs in its results, where the C++ lexer has a defect:
 - Errors in the compiled text are diagnostics. The `fail` of Swag is for what the host asked and the
   machine refused, such as reading a file.
 - A script reaches the host only through the functions that the host declares. This is a boundary of
-  names, not a sandbox: a script that writes through an address can write anywhere. Planned with the
-  engine, with limits on the time and the memory of a script.
+  names, not a sandbox: a script that writes through an address can write anywhere.
+- No layer exists only for embedding. A host combines the same layers as the compiler.
 
 ## The road to self-hosting
 

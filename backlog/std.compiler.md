@@ -176,16 +176,6 @@ in the `compiler.*` files.
   code returns to the host.
 - Related: std.compiler.010
 
-### std.compiler.018 — Keep a script inside the limits its host gives
-
-- Evidence: a script calls only the functions its host declares, but it can loop forever, fill the
-  stack, or write to any address.
-- Next: add a budget of steps to the interpreter and a cancellation check on the backward jumps of
-  the JIT, both off by default.
-- Done when: a host can stop an endless script and an endless recursion in both executors and use the
-  engine again, and the documentation states that memory is not isolated.
-- Related: std.compiler.008, std.compiler.016
-
 ### std.compiler.019 — Build the compiler with itself
 
 - Next: write the command-line program over this module, with the options and the output records of

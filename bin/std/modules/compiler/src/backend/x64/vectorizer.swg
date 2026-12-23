@@ -904,8 +904,8 @@ private impl Vectorizer
         case .Narrow:
             return Math.min(a, most)
 
-        case .Pick:
-            return zeroExtend(op.from, Swag.U64.Max)
+        case .Load, .Pick:
+            return op.isSigned and op.type != op.from ? most : zeroExtend(op.from, Swag.U64.Max)
 
         case .Blend:
             return Math.max(a, b)
@@ -1739,8 +1739,7 @@ private impl Vectorizer
                 return .setVector(inst.dst, .extendLow(index, from, inst.type, isSigned))
             }
 
-            .body().vectorOps[index].type     = inst.type
-            .body().vectorOps[index].isSigned = isSigned
+            .extendLoad(index, inst.type, isSigned)
             return .setVector(inst.dst, index)
         }
 
@@ -1772,9 +1771,17 @@ private impl Vectorizer
             return false
         }
 
-        op.type     = inst.type
-        op.isSigned = isSigned
+        .extendLoad(fact.index, inst.type, isSigned)
         return .setVector(inst.dst, fact.index)
+    }
+
+    // Makes load `index` extend what it reads to `type`, which changes the values its lanes can hold.
+    mtd extendLoad(index: u32, type: IrType, isSigned: bool)
+    {
+        let op = ref .body().vectorOps[index]
+        op.type     = type
+        op.isSigned = isSigned
+        op.max      = .greatestOf(deref op)
     }
 
     // Extends the low bits of `index`, those of type `from`, to type `type`.

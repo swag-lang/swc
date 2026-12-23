@@ -125,6 +125,62 @@ private func encodingOf(compression: string, bits: u16)->SoundFileEncoding fail
     }
 }
 
+// Returns whether the chunks from `offset` on have names and end exactly where the form does.
+private func chunksFit(file: *File.FileStream, offset, formEnd: u64)->bool fail
+{
+    // A form holds a handful of chunks. The limit bounds the reads a hostile one asks for.
+    const MaxChunks = 1024
+    var position = offset
+    for MaxChunks
+    {
+        if position == formEnd
+        {
+            return true
+        }
+
+        var header: [8] u8
+        if position > formEnd or
+           formEnd - position < header.count or
+           not (try file.readExactAt(position, header))
+        {
+            return false
+        }
+
+        for letter in header[until 4] where letter < ' ' or letter > '~'
+        {
+            return false
+        }
+
+        let size = cast(u64, Math.readBigEndian!{u32}(header, 4))
+        position += header.count + size + (size & 1)
+    }
+
+    return false
+}
+
+// Returns where the chunk after the sound chunk starts.
+//
+// GarageBand leaves out the byte that pads a sound chunk of odd length. The chunks after it then
+// make sense without that byte only, which is the sole case where it is not skipped.
+internal func soundChunkEnd(file: *File.FileStream, payloadAt, size: u64)->u64 fail
+{
+    let packedEnd = payloadAt + size
+    let paddedEnd = packedEnd + (size & 1)
+    var form: [8] u8
+    if packedEnd == paddedEnd or not (try file.readExactAt(0, form))
+    {
+        return paddedEnd
+    }
+
+    let formEnd = 8 + cast(u64, Math.readBigEndian!{u32}(form, 4))
+    if formEnd > try file.size() or (try chunksFit(file, paddedEnd, formEnd))
+    {
+        return paddedEnd
+    }
+
+    return (try chunksFit(file, packedEnd, formEnd)) ? packedEnd : paddedEnd
+}
+
 func openFile(path: string, preloadData: bool)->SoundFile fail
 {
     var source = try ByteSource.openFile(path, .ReadWrite)
@@ -170,6 +226,12 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
         let available = formEnd - payloadAt
         var size      = cast(u64, Math.readBigEndian!{u32}(header, 4))
         var padded    = size + (size & 1)
+        if kind == "SSND" and size & 1
+        {
+            var file = try File.open(path, .Open, .Read, .ReadWrite)
+            padded = (try soundChunkEnd(ref file, payloadAt, size)) - payloadAt
+        }
+
         if padded > available
         {
             if cut and seenSound

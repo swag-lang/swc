@@ -39,11 +39,17 @@ struct Panel
     using wnd: Wnd
 
     presentation:      Presentation
+    decoding:          Viewer.BackgroundLoad!{Array!{DecodedSlide}}     // The deferred slides being read.
+    requested:         Array!{u64}     // The slides that `decoding` reads, in that order.
+    decodingStale:     u32             // Set when the reader moved on, so the worker stops after its slide.
+    decodedBytes:      u64
+    cache:             SlideCache
     drawingMode:       bool
     load:              Viewer.BackgroundLoad!{Presentation}
     earlySlideVisible: bool
     services:          Viewer.HostServices
     view:              maybe *HtmlView
+    fittedView:        bool     // `view` keeps the proportions of a slide.
     slide:             u64 = Swag.U64.Max
     textMode:          bool
     notesMode:         bool
@@ -79,6 +85,18 @@ private impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .decoding.claim(evt)
+        {
+            if .receiveSlides()
+            {
+                .buildSlide()
+                .services.loadingChanged(me)
+            }
+
+            .requestSlides()
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
@@ -114,6 +132,12 @@ private impl IWnd for Panel
             headings.clear()
         }
 
+        .decodedBytes = 0
+        for ref page in .presentation.slides where not page.deferred
+        {
+            .decodedBytes += page.contentBytes()
+        }
+
         .outline.publish(headings.toSlice())
         .clearPreviews()
         .navigation.pageCount   = .presentation.slides.count
@@ -141,9 +165,9 @@ private impl IWnd for Panel
         if evt.kind == .LanguageChanged
         {
             .translateNavigation(.pageCollectionName(), texts().ui_Titles)
-            if .notesMode and .slide < .presentation.slides.count
+            if .notesMode
             {
-                .buildSlide()
+                .rebuildSlide()
             }
             else
             {
@@ -165,7 +189,21 @@ private impl Panel
     mtd const pageReadTextName()->string   => .drawingMode ? texts().ui_ReadPageText : texts().ui_ReadText
     mtd const documentName()->string       => .drawingMode ? texts().ui_Drawing : texts().ui_Name
 
-    internal mtd retire()->bool => .load.retire()
+    internal mtd retire()->bool
+    {
+        let opened  = .load.retire()
+        let decoded = .decoding.retire()
+        return opened and decoded
+    }
+
+    // Whether the open slide still waits for its content.
+    internal mtd isLoading()->bool
+    {
+        return .load.isPending() or
+               (.decoding.isPending() and
+                .slide < .presentation.slides.count and
+                .presentation.slides[.slide].deferred)
+    }
 
     mtd refreshNavigation()
     {
@@ -213,13 +251,26 @@ private impl Panel
         }
 
         .slide = index
-        .buildSlide()
+        if .presentation.slides[index].deferred
+        {
+            // The previous slide stays on screen until the worker has read this one.
+            Atomic.set(ref .decodingStale, 1)
+            .refreshNavigation()
+            .services.loadingChanged(me)
+        }
+        else
+        {
+            .buildSlide()
+        }
+
         .outline.markReading(index)
         .navigation.currentPage = index
         if .gallery.isVisible()
         {
             .gallery.revealCurrentPage()
         }
+
+        .requestSlides()
     }
 
     internal mtd turn(direction: s32)
@@ -247,10 +298,7 @@ private impl Panel
 
         .textMode  = enabled
         .notesMode = false
-        if .slide < .presentation.slides.count
-        {
-            .buildSlide()
-        }
+        .rebuildSlide()
     }
 
     internal mtd showNotes()
@@ -262,7 +310,13 @@ private impl Panel
 
         .notesMode = true
         .textMode  = false
-        if .slide < .presentation.slides.count
+        .rebuildSlide()
+    }
+
+    // Shows the open slide again in the current reading mode, once its content is there.
+    mtd rebuildSlide()
+    {
+        if .slide < .presentation.slides.count and not .presentation.slides[.slide].deferred
         {
             .buildSlide()
         }
@@ -275,7 +329,18 @@ private impl Panel
         let page  = ref .presentation.slides[.slide]
         var source: String
         var style = HtmlStyle.theme()
-        if .notesMode
+        .fittedView = false
+        if not page.failure.isEmpty()
+        {
+            source = "<html><body><h1>"
+            Package.appendHtmlEscaped(ref source, page.title.isEmpty() ? Format.toString(.pageTitle(), .slide + 1) : page.title)
+            source += "</h1><p>"
+            Package.appendHtmlEscaped(ref source, page.failure)
+            source += "</p></body></html>"
+            style.maxContentWidth = 680
+            style.bodyFontSize    = 18
+        }
+        else if .notesMode
         {
             source = "<html><body><h1>"
             Package.appendHtmlEscaped(ref source, page.title.isEmpty() ? Format.toString(.pageTitle(), .slide + 1) : page.title)
@@ -305,7 +370,8 @@ private impl Panel
         }
         else
         {
-            source = page.canvasHtml(.presentation.width, .presentation.height)
+            .fittedView       = true
+            source            = page.canvasHtml(.presentation.width, .presentation.height)
             style.followTheme = false
         }
 
@@ -333,7 +399,7 @@ private impl Panel
         let roomWidth  = Math.max(area.width - 2 * inset, 1)
         let roomHeight = Math.max(area.height - top - inset, 1)
         var bounds     = Math.Rectangle{inset, top, roomWidth, roomHeight}
-        if not .notesMode and not .textMode and .presentation.slides[.slide].usesFittedCanvas()
+        if .fittedView
         {
             let scale = Math.min(roomWidth / .presentation.width, roomHeight / .presentation.height)
             bounds.width  = Math.round(.presentation.width * scale)
@@ -564,6 +630,7 @@ func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentat
 
     view.load.start(readPresentation, view)
     var lifecycle = Viewer.loadLifecycle(view)
+    lifecycle.isLoading = func|view|()->bool => view.isLoading()
     lifecycle.needsLoadingOverlay = func|view|()->bool => view.load.isPending() and not view.earlySlideVisible
     lifecycle.readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.load.isPending() ? Viewer.LoadingProgress{phase: .IndexingDocument} : Viewer.LoadingProgress{}
 

@@ -13,6 +13,8 @@ struct SlidePage
     backgroundHtml:              String
     themeBackgroundHtml:         SharedBytes
     hidden:                      bool
+    deferred:                    bool       // Only the title and the visibility are known; the content is read on demand.
+    failure:                     String     // Why the content of this slide could not be read.
     simplified:                  bool
     fittedWithOmissions:         bool
     omittedImages:               u64
@@ -42,6 +44,57 @@ func slideImageCatalog(parts: *const Package.PartReader, path: string)->Package.
 
 impl SlidePage
 {
+    // Returns what a deck keeps of a slide whose content is not in memory.
+    mtd const outline()->SlidePage
+    {
+        return {title: .title, hidden: .hidden, deferred: true}
+    }
+
+    // Returns how much memory the slide's markup and pictures take. A background shared by several
+    // slides belongs to none of them.
+    mtd const contentBytes()->u64
+    {
+        var bytes = #sizeof(SlidePage) + .notesHtml.count + .backgroundHtml.count
+        for ref shape in .shapes
+        {
+            bytes += #sizeof(SlideShape) +
+                     shape.html.count +
+                     shape.readingTextHtml.count +
+                     shape.plainText.count +
+                     shape.fillLayers.count +
+                     shape.strokeHtml.count +
+                     shape.fillImage.count +
+                     shape.calloutImage.count +
+                     shape.patternTile.count +
+                     shape.customOutline.count
+        }
+
+        return bytes
+    }
+
+    // Names the slide after its title shape, or after its first text without one.
+    mtd readTitle()
+    {
+        for shape in .shapes where not shape.plainText.isEmpty()
+        {
+            if .title.isEmpty() or shape.isTitle()
+            {
+                .title = shape.plainText
+                .title.trim()
+                let end = Utf8.indexOf(.title, '\n'_rune)
+                if end != Swag.U64.Max
+                {
+                    .title = .title.toString()[0 until end]
+                }
+            }
+
+            if shape.isTitle()
+            {
+                break
+            }
+        }
+    }
+
     // Marks the canvas as incomplete and records why.
     private mtd simplify(omissions: u32)
     {
@@ -551,25 +604,7 @@ impl SlidePage
             fail Errors.OverflowError{texts().err_TooLarge}
         }
 
-        for shape in result.shapes where not shape.plainText.isEmpty()
-        {
-            if result.title.isEmpty() or shape.isTitle()
-            {
-                result.title = shape.plainText
-                result.title.trim()
-                let end = Utf8.indexOf(result.title, '\n'_rune)
-                if end != Swag.U64.Max
-                {
-                    result.title = result.title.toString()[0 until end]
-                }
-            }
-
-            if shape.isTitle()
-            {
-                break
-            }
-        }
-
+        result.readTitle()
         return result
     }
 

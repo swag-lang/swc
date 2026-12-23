@@ -5,7 +5,7 @@ using Core, Pixel, Gui, Viewers
 // Every multi-image codec reaches the same viewer navigation, including unequal image dimensions.
 #test
 {
-    for name in ["webp/imageset-animation.webp", "apng/imageset-animation.apng", "gif/imageset-animation.gif", "tiff/imageset-pages-raw.tiff", "ico/imageset-icons.ico", "dds/imageset-array.dds", "ktx2/imageset-array.ktx2", "exr/imageset-parts.exr", "psd/imageset-layers-0.psd"]
+    for name in ["webp/imageset-animation.webp", "apng/imageset-animation.apng", "gif/imageset-animation.gif", "tiff/imageset-pages-raw.tiff", "ico/imageset-icons.ico", "icns/generated-icons.icns", "dds/imageset-array.dds", "ktx2/imageset-array.ktx2", "exr/imageset-parts.exr", "psd/imageset-layers-0.psd"]
     {
         let fileName = scopeTestFixturePath(name)
         var host: Testing.HeadlessHost

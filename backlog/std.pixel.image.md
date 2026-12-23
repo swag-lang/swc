@@ -434,11 +434,8 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.091 — Choose which remaining image formats to read
 
-- Evidence: no decoder claims these formats of the FATE and Pillow sets: Apple icons (ICNS), IFF ILBM,
+- Evidence: no decoder claims these formats of the FATE and Pillow sets: IFF ILBM,
   JPEG-LS (`.jls`, used in medical imaging and refused by name), JPEG XS, Autodesk FLI and FLC, Windows metafiles (WMF and EMF), Alias PIX, PICtor, FlashPix, X-Face,
   and the SPIDER, MSP, IM, FTEX and WAL files Pillow reads.
-- Decision: which ones to read. ICNS is the only one still produced by current software, and most of
-  its large entries are PNG or JPEG 2000 streams that Pixel already decodes. Metafiles are the pictures
-  Office documents embed.
-- Next: read ICNS entries as sizes of one image, as ICO entries are, then decide on the others.
+- Decision: which ones to read. Metafiles are the pictures Office documents embed.
 - Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.

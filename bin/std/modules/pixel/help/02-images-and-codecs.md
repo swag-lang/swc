@@ -321,6 +321,7 @@ for index in reader.info.frames.count
 | WebP | VP8 and VP8L animation frames, alpha, frame rectangles, durations, and loops |
 | TIFF | Pages in the linked directory chain of classic TIFF and BigTIFF files |
 | ICO/CUR | Every PNG or supported DIB entry; the largest entry is the representative |
+| ICNS | Every icon of 1 to 32 bits per pixel with its mask, PNG or JPEG 2000; the largest icon is the representative |
 | DDS/KTX2/KTX/PVR | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
 | ASTC | Slices of a texture file with two-dimensional blocks |
 | OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels |

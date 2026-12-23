@@ -237,3 +237,12 @@ column `x` and row `y` is `(1024 + 7*x + 31*y + ((13*x*x + 97*y) & 63) + s) & 16
 when the remainder of `x*y` by 211 is 17, and zero otherwise. The file is 14,680 bytes with SHA-256
 `6ca433fa1d276b84bade822b8c5844cceb8052ee4eca2da9f30d5812e88b8e28`.
 It uses the same license as this repository.
+
+### Apple icon container
+
+`icns/generated-icons.icns` holds procedural icons that a separate Python program wrote: one- and
+four-bit icons, eight-bit ones in the system palette, 24-bit planes with and without runs, an ARGB
+icon, a PNG written by Pillow and a JPEG 2000 file written by OpenJPEG. The masks are a diamond of
+one bit and diagonal ramps of eight. A table of contents and a property list must be skipped. The
+file is 36,164 bytes with SHA-256 `ad04fa648a00f16c2edca63871eeda33c1157998fec81f5bc600300e6ad67a40`.
+It uses the same license as this repository.

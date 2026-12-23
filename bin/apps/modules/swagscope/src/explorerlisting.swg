@@ -349,7 +349,7 @@ func sortExplorerEntries(entries: [..] ExplorerEntry,
 
 // The extensions whose content a cell of the mixed board draws, compared without case.
 private const ProbeCodeExtensions     = [".swg", ".swgs", ".c", ".cpp", ".h", ".hpp", ".cs", ".js", ".ts", ".py", ".rs", ".go", ".java", ".json", ".xml", ".css", ".sh", ".lua", ".toml", ".yaml", ".yml", ".ini", ".cfg", ".conf", ".properties", ".txt"]
-private const ProbeImageExtensions    = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tga", ".webp", ".qoi", ".ico"]
+private const ProbeImageExtensions    = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tga", ".webp", ".qoi", ".ico", ".icns"]
 private const ProbeMarkdownExtensions = [".md", ".markdown"]
 private const ProbeFontExtensions     = [".ttf", ".otf"]
 private const ProbeOfficeExtensions   = [".docx", ".docm", ".dotx", ".dotm", ".xlsx", ".xlsm", ".xltx", ".xltm", ".pptx", ".odt", ".ods", ".odp", ".odg"]

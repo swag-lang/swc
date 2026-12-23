@@ -5561,7 +5561,10 @@ impl ExplorerGrid
 
         let kind = entry.previewReader.isEmpty() ? .explorer.window.index.plugins[index].key.toString() :
                    entry.previewReader.toString()
-        if kind == "image" and (Path.hasExtension(entry.viewerFileName(), ".ico") or Path.hasExtension(entry.viewerFileName(), ".cur"))
+        if kind == "image" and
+           (Path.hasExtension(entry.viewerFileName(), ".ico") or
+            Path.hasExtension(entry.viewerFileName(), ".icns") or
+            Path.hasExtension(entry.viewerFileName(), ".cur"))
         {
             return .Icon
         }

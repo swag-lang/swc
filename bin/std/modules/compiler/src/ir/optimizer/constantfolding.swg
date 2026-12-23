@@ -92,6 +92,17 @@ func foldBinary(op: IrOp, type: IrType, a, b: u64)->Folded
     }
 }
 
+// Computes `a * b + c`, rounded once, on the bits of three constants.
+func foldMulAdd(type: IrType, a, b, c: u64)->Folded
+{
+    if type == .F32
+    {
+        return knownFloat(Swag.fusedMulAdd(float32Of(a), float32Of(b), float32Of(c)))
+    }
+
+    return knownFloat(Swag.fusedMulAdd(cast #bit (f64, a), cast #bit (f64, b), cast #bit (f64, c)))
+}
+
 private func foldDivision(op: IrOp, type: IrType, a, b: u64)->Folded
 {
     if b == 0

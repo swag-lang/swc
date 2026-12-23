@@ -98,6 +98,10 @@ enum ByteOp: u8
     LtF64
     LeF64
 
+    // Floats: d = a * b + the `a` of the next word, rounded once
+    MulAddF32
+    MulAddF64
+
     Select     // d = the `a` of the next word ? a : b
 
     // Conversions: d = a, integers having 64 bits

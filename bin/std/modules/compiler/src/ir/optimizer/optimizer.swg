@@ -51,6 +51,7 @@ internal struct Optimizer
     webs:     WebRenamer
     numbers:  ValueNumbering
     deadCode: DeadCodeEliminator
+    ifs:      IfConverter
     rotator:  LoopRotator
     mover:    LoopInvariantMover
     copies:   CopyCoalescer
@@ -74,6 +75,11 @@ internal impl Optimizer
         .numberValues(module, function)
 
         var changed = .cfg.run(function)
+        if level == .Full and .convertBranches(function)
+        {
+            changed = true
+        }
+
         if level == .Full and .rotateLoops(function)
         {
             changed = true
@@ -94,6 +100,26 @@ internal impl Optimizer
         .copies.run(function, ref .graph)
         .deadCode.run(function)
         .deadCode.compact(function)
+    }
+
+    // Converting a branch can make a short side of the one around it.
+    mtd convertBranches(function: *IrFunction)->bool
+    {
+        const MaxRounds = 3
+        var changed = false
+        for MaxRounds
+        {
+            .graph.build(function)
+            if not .ifs.run(function, ref .graph)
+            {
+                break
+            }
+
+            discard .cfg.run(function)
+            changed = true
+        }
+
+        return changed
     }
 
     mtd rotateLoops(function: *IrFunction)->bool

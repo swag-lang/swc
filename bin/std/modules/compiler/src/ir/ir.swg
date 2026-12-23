@@ -44,6 +44,7 @@ enum IrOp: u8
     DivF              // d = a / b, float
     NegF              // d = -a, float
     SqrtF             // d = square root of a
+    MulAddF           // d = a * b + value `imm`, float, rounded once
     Eq                // d: I8 = a == b; `T` is the type of the operands, as for every comparison
     Ne                // d: I8 = a != b
     LtS               // d: I8 = a < b, signed

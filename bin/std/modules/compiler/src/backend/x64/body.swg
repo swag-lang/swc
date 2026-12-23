@@ -90,6 +90,20 @@ enum InstFlags: u8
     Invert  = 0x10     // `Branch` and `Select`: the condition is the opposite
     Swapped = 0x20     // A comparison whose operands were exchanged
     NonZero = 0x40     // A division whose divisor is known not to be zero
+    Vector  = 0x80     // A `Nop` that stands for part `form` of vector loop `a`
+}
+
+// Tells what an instruction does when no IR operation says it.
+enum InstForm: u8
+{
+    None          // What its operation says
+    Setup         // Part of a vector loop: fills the registers that keep a value through the loop
+    Step          // Part of a vector loop: runs the operations once
+    Total         // Part of a vector loop: reduces accumulator `position` to a scalar
+    Leave         // Part of a vector loop: forgets the high half of the vector registers
+    MulAdd        // `a * c + b`, rounded once; with flag `MemB`, `c` is an address
+    MulSub        // `a * c - b`
+    NegMulAdd     // `b - a * c`
 }
 
 // Holds one instruction being compiled.
@@ -99,11 +113,13 @@ enum InstFlags: u8
 // - `Load`, `Store`, `MemZero` and `SlotAddress` work on address `c`, and `MemCopy` reads from
 //   address `a`. `Store` keeps `imm` for its value.
 // - `Branch` and `Select` test `c`, a value or a fused comparison.
+// - A part of a vector loop reads `imm` values from argument `b`, like a call.
 struct Inst
 {
     op:       IrOp
     type:     IrType
     flags:    InstFlags
+    form:     InstForm
     dst:      u32
     a:        u32
     b:        u32
@@ -137,7 +153,8 @@ struct Block
     end:          u32
     depth:        u32     // Number of loops around it
     predecessors: u32
-    from:         u32     // One of its predecessors
+    from:         u32      // One of its predecessors
+    isLoop:       bool     // A loop without another inside starts there
 }
 
 // Holds what is known of one value. Positions count instructions from one; zero is the entry.
@@ -145,12 +162,14 @@ struct ValueInfo
 {
     type:    IrType
     isParam: bool
+    isKept:  bool     // An address or a constant to hold in a register rather than compute again
     remat:   bool     // Holds no register: it is computed again where it is used
     dirty:   bool     // The register may hold rubbish above the type
     defs:    u32      // Number of instructions that write it, plus one for a parameter
     uses:    u32      // Number of operands that read it
     lastDef: u32
     lastRef: u32
+    depth:   u32     // Number of loops around its last definition
 }
 
 // Collects the values an instruction reads.
@@ -185,17 +204,25 @@ struct Body
     arguments: Array!{u32}
     values:    Array!{ValueInfo}
 
+    vectorOps:   Array!{VectorOp}
+    vectorLoops: Array!{VectorLoop}
+
+    contractFloats: bool     // A product and a sum can be rounded once instead of twice
+
     private
     {
-        order:     Array!{u32}     // IR block at each position of the layout
-        placed:    Array!{u32}     // Position of each IR block in the layout, plus one
-        pending:   Array!{u32}
-        blockAt:   Array!{u32}
-        first:     u32      // First instruction of the block being optimized
-        lastWrite: u32      // Position of the last instruction that may write memory
-        function:  u32      // Index of the function
-        sum:       u32      // What the calls turned into loops add to the result, if any
-        isLoop:    bool     // Some calls of the function to itself are jumps to its start
+        vectorizer: Vectorizer
+        order:      Array!{u32}     // IR block at each position of the layout
+        placed:     Array!{u32}     // Position of each IR block in the layout, plus one
+        pending:    Array!{u32}
+        blockAt:    Array!{u32}
+        first:      u32      // First instruction of the block being optimized
+        depth:      u32      // Number of loops around it
+        dataBase:   u32      // Value that the last address in the module data comes from
+        lastWrite:  u32      // Position of the last instruction that may write memory
+        function:   u32      // Index of the function
+        sum:        u32      // What the calls turned into loops add to the result, if any
+        isLoop:     bool     // Some calls of the function to itself are jumps to its start
     }
 }
 
@@ -211,6 +238,8 @@ impl Body
         .addresses.clear()
         .arguments.clear()
         .values.clear()
+        .vectorOps.clear()
+        .vectorLoops.clear()
         .lastWrite = 0
 
         .arguments.add(function.arguments.toSlice())
@@ -238,6 +267,8 @@ impl Body
             .optimizeBlock(cast(u32, i))
         }
 
+        .vectorizer.run(me)
+        .findInnerLoops()
         .markRecomputed()
         .removeUnused()
         .findDirty()
@@ -284,6 +315,22 @@ impl Body
             }
 
         default:
+            if inst.form != .None
+            {
+                uses.add(inst.a)
+                uses.add(inst.b)
+                if isMemory
+                {
+                    .addressUses(inst.c, uses)
+                }
+                else
+                {
+                    uses.add(inst.c)
+                }
+
+                return
+            }
+
             if not (inst.flags & .MemA)
             {
                 uses.add(inst.a)
@@ -553,7 +600,7 @@ private impl Body
         .insts.add(Inst{op: .Jump, dst: NoValue, a: 1})
     }
 
-    mtd addTemporary(type: IrType)->u32
+    internal mtd addTemporary(type: IrType)->u32
     {
         .values.add(ValueInfo{type: type})
         return cast(u32, .values.count - 1)
@@ -561,7 +608,7 @@ private impl Body
 
     mtd copyInst(function: *const IrFunction, inst: *const IrInst)
     {
-        var copy = Inst{inst.op, inst.type, .Zero, inst.dst, inst.a, inst.b, NoValue, inst.position, inst.imm}
+        var copy = Inst{inst.op, inst.type, .Zero, .None, inst.dst, inst.a, inst.b, NoValue, inst.position, inst.imm}
         switch inst.op
         {
         case .Jump:
@@ -594,6 +641,17 @@ private impl Body
         case .MemZero:
             copy.dst = NoValue
             .values[copy.a].uses += 1
+
+        case .MulAddF:
+
+            // The same instruction as a product and a sum that were contracted.
+            copy.op              = .AddF
+            copy.form            = .MulAdd
+            copy.b               = cast(u32, inst.imm)
+            copy.c               = inst.b
+            .values[copy.a].uses += 1
+            .values[copy.b].uses += 1
+            .values[copy.c].uses += 1
 
         case .Select:
             copy.c = cast(u32, inst.imm)
@@ -657,6 +715,29 @@ private impl Body
         }
     }
 
+    mtd findInnerLoops()
+    {
+        // A loop that holds another one ends after it and starts before it.
+        var latest = 0_u32
+        for i in .blocks.count
+        {
+            let last = ref .insts[.blocks[i].end - 1]
+            if last.op != .Jump and last.op != .Branch
+            {
+                continue
+            }
+
+            for target in [last.a, last.op == .Branch ? last.b : last.a]
+            {
+                if target <= i and target >= latest and .blocks[target].depth
+                {
+                    .blocks[target].isLoop = true
+                    latest = target
+                }
+            }
+        }
+    }
+
     mtd addEdge(from, target: u32)
     {
         .blocks[target].predecessors += 1
@@ -678,6 +759,7 @@ private impl Body
     {
         let block = .blocks[index]
         .first = block.first
+        .depth = block.depth
         for i in block.first until block.end
         {
             let inst = ref .insts[i]
@@ -689,7 +771,12 @@ private impl Body
             .collectUses(inst, ref uses)
             for k in uses.count
             {
-                .values[uses.items[k]].lastRef = i + 1
+                let info = ref .values[uses.items[k]]
+                info.lastRef = i + 1
+                if info.depth < block.depth and .deservesRegister(inst, uses.items[k])
+                {
+                    info.isKept = true
+                }
             }
 
             switch inst.op
@@ -714,13 +801,36 @@ private impl Body
                 let info = ref .values[inst.dst]
                 info.lastDef = i + 1
                 info.lastRef = i + 1
+                info.depth   = block.depth
             }
+        }
+    }
+
+    // Returns whether `value` is a constant that `inst`, in a loop, cannot hold itself.
+    mtd deservesRegister(inst: *const Inst, value: u32)->bool
+    {
+        let def = .onlyDef(value)
+        if not def or def.op != .Const
+        {
+            return false
+        }
+
+        if not isFloat(def.type)
+        {
+            return not fits32(signExtend(def.type, def.imm))
+        }
+
+        switch inst.op
+        {
+        case .LtF, .LeF:   return def.imm != 0
+        case .SubF, .DivF: return def.imm != 0 and value == inst.a
+        default:           return false
         }
     }
 
     // Returns the only instruction that computes `value`, or null when there are several or none yet.
     #[Swag.Inline]
-    mtd onlyDef(value: u32)->maybe *Inst
+    internal mtd onlyDef(value: u32)->maybe *Inst
     {
         let info = ref .values[value]
         return info.defs == 1 and info.lastDef ? ref .insts[info.lastDef - 1] : null
@@ -753,7 +863,7 @@ private impl Body
         return since > .first and info.lastDef < since
     }
 
-    mtd const isRecomputable(inst: *const Inst)->bool
+    internal mtd const isRecomputable(inst: *const Inst)->bool
     {
         if inst.op == .SlotAddress and inst.c != NoValue
         {
@@ -771,7 +881,7 @@ private impl Body
     }
 
     // Reads the constant `value` holds, if it is one.
-    mtd constantOf(value: u32, bits: *u64)->bool
+    internal mtd constantOf(value: u32, bits: *u64)->bool
     {
         let def = .onlyDef(value)
         if not def or def.op != .Const
@@ -878,6 +988,11 @@ private impl Body
             {
                 .forward(ref inst.b)
             }
+
+            if inst.form != .None
+            {
+                .forward(ref inst.c)
+            }
         }
     }
 
@@ -919,7 +1034,17 @@ private impl Body
                 .simplifyCopy(inst)
             }
 
-        case .AddF, .SubF, .MulF, .DivF, .EqF, .NeF:
+        case .AddF, .SubF:
+            if inst.form != .None
+            {
+                .foldFactor(inst)
+            }
+            else if not .contractFloats or not .contract(inst)
+            {
+                .foldLoads(inst)
+            }
+
+        case .MulF, .DivF, .EqF, .NeF:
             .foldLoads(inst)
 
         case .LtF, .LeF:
@@ -952,7 +1077,7 @@ private impl Body
         }
     }
 
-    mtd addAddress(address: Address)->u32
+    internal mtd addAddress(address: Address)->u32
     {
         .addresses.add(address)
         return cast(u32, .addresses.count - 1)
@@ -1184,6 +1309,7 @@ private impl Body
             return
         }
 
+        .keepBase(ref address)
         let index = .useAddress(address)
         .release(inst.a)
         if not hasImm
@@ -1203,11 +1329,30 @@ private impl Body
         if fits32(disp)
         {
             .flatten(ref address, isMemory: true)
+            .keepBase(ref address)
         }
 
         let index = .useAddress(address)
         .release(value)
         return index
+    }
+
+    // Takes the start of an array of the module data from a register when a loop indexes it: an
+    // instruction cannot add an index to an address relative to itself.
+    mtd keepBase(address: *Address)
+    {
+        if address.kind != .Data or
+           address.index == NoValue or
+           .dataBase == NoValue or
+           .values[.dataBase].depth >= .depth
+        {
+            return
+        }
+
+        address.kind = .Value
+        address.base = .dataBase
+        address.disp -= .addresses[.definition(.dataBase).c].disp
+        .values[.dataBase].isKept = true
     }
 
     mtd useAddress(address: Address)->u32
@@ -1267,6 +1412,11 @@ private impl Body
             if hasIndex and (address.index != NoValue or (uses > 1 and not (isMemory and uses <= 2)))
             {
                 return false
+            }
+
+            if inner.kind == .Data
+            {
+                .dataBase = hasIndex ? NoValue : address.base
             }
 
             address.kind = inner.kind
@@ -1384,6 +1534,75 @@ private impl Body
 
         default:
             break
+        }
+
+        return false
+    }
+
+    // Reads a factor of a fused operation from memory instead of loading it first.
+    mtd foldFactor(inst: *Inst)
+    {
+        if inst.a == inst.c or inst.b == inst.c
+        {
+            return
+        }
+
+        let address = .foldLoad(inst.c, inst.type)
+        if address != NoValue
+        {
+            inst.c     = address
+            inst.flags |= .MemB
+        }
+    }
+
+    // Makes a sum compute one of its operands, a product, without rounding it.
+    mtd contract(inst: *Inst)->bool
+    {
+        if inst.a == inst.b
+        {
+            return false
+        }
+
+        for isFirst in [false, true]
+        {
+            let value = isFirst ? inst.a : inst.b
+            let info  = ref .values[value]
+            let def   = .onlyDef(value)
+            if .values[isFirst ? inst.b : inst.a].defs > 1
+            {
+                // A total waits for its last value: adding to it takes less time than a fused operation.
+                continue
+            }
+
+            if not def or
+               def.op != .MulF or
+               info.uses != 1 or
+               info.lastDef <= .first or
+               not .isStable(def.a, info.lastDef)
+            {
+                continue
+            }
+
+            let isMemory = def.flags & .MemB
+            if isMemory ? .lastWrite > info.lastDef or not .isAddressStable(def.c, info.lastDef)
+               : not .isStable(def.b, info.lastDef)
+            {
+                continue
+            }
+
+            inst.form = inst.op == .AddF ? .MulAdd : isFirst ? .MulSub : .NegMulAdd
+            inst.b    = isFirst ? inst.b : inst.a
+            inst.a    = def.a
+            inst.c    = isMemory ? def.c : def.b
+            if isMemory
+            {
+                inst.flags |= .MemB
+            }
+
+            deref def = Inst{op: .Nop, dst: NoValue}
+            info.defs = 0
+            info.uses = 0
+            return true
         }
 
         return false
@@ -1706,7 +1925,7 @@ private impl Body
             }
 
             let info = ref .values[inst.dst]
-            if info.defs == 1 and .isRecomputable(inst)
+            if info.defs == 1 and not info.isKept and .isRecomputable(inst)
             {
                 info.remat   = true
                 info.lastDef = cast(u32, i) + 1

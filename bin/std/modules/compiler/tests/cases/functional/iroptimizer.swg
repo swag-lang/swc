@@ -415,17 +415,11 @@ using Core
                             b0:
                                 v1 = Const.I64 0
                                 v2 = LtS.I64 v0, v1
-                                Branch v2, b1, b2
-                            b1:
                                 v3 = Neg.I64 v0
-                                Jump b3
-                            b2:
-                                v3 = Copy.I64 v0
-                                Jump b3
-                            b3:
-                                v4 = Call.I64 small(v3)
-                                v5 = Call.I64 fib(v4)
-                                Return.I64 v5
+                                v4 = Select.I64 v2 ? v3 : v0
+                                v5 = Call.I64 small(v4)
+                                v6 = Call.I64 fib(v5)
+                                Return.I64 v6
                         }
                         """
     requireFunction(ref module, 0, Expected)
@@ -463,6 +457,108 @@ using Core
     Swag.require(runOnce(ref module, 0, [7]).value == 0)
     let result = runOnce(ref module, 2, [1, 0])
     Swag.require(result.status == .Trapped and result.trap == .DivideByZero and result.position == 77)
+}
+
+// Writes `if a < b { side }`, where `side` gives a new value to a variable that holds `a`.
+func addShortBranch(module: *IrModule, name: string, op: IrOp)
+{
+    var b      = IrWriter.start(module, name, .I64, [.I64, .I64])
+    let result = b.value(.I64)
+    let side   = b.addBlock()
+    let after  = b.addBlock()
+    b.copy(result, 0)
+    b.branch(b.op(.LtS, .I64, 0, 1), side, after)
+    b.begin(side)
+    b.copy(result, b.op(op, .I64, 1, 0))
+    b.jump(after)
+    b.begin(after)
+    b.ret(result)
+}
+
+#test
+{
+    // A short side becomes a selection, unless it reads memory or can trap.
+    var module: IrModule
+    addShortBranch(ref module, "sum", .Add)
+    addShortBranch(ref module, "load", .Load)
+    addShortBranch(ref module, "divide", .DivS)
+    var fast = module
+    optimizeModule(ref fast, .Fast)
+    Swag.require(countOf(ref fast, 0, .Select) == 0)
+
+    optimizeModule(ref module)
+    const Expected = """func sum(v0: I64, v1: I64)->I64
+                        {
+                            b0:
+                                v2 = LtS.I64 v0, v1
+                                v3 = Add.I64 v1, v0
+                                v4 = Select.I64 v2 ? v3 : v0
+                                Return.I64 v4
+                        }
+                        """
+    requireFunction(ref module, 0, Expected)
+    Swag.require(countOf(ref module, 1, .Select) == 0)
+    Swag.require(countOf(ref module, 2, .Select) == 0)
+    Swag.require(runOnce(ref module, 0, [1, 2]).value == 3)
+    Swag.require(runOnce(ref module, 0, [2, 1]).value == 2)
+    Swag.require(runOnce(ref module, 2, [0, 5]).status == .Trapped)
+    Swag.require(runOnce(ref module, 2, [5, 0]).value == 5)
+}
+
+#test
+{
+    // Both sides exchange two variables: each selection reads what they were before.
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "exchange", .I64, [.I64, .I64])
+    let x     = b.value(.I64)
+    let y     = b.value(.I64)
+    let yes   = b.addBlock()
+    let no    = b.addBlock()
+    let after = b.addBlock()
+    b.copy(x, 0)
+    b.copy(y, 1)
+    b.branch(b.op(.LtS, .I64, 0, 1), yes, no)
+    b.begin(yes)
+    let saved = b.value(.I64)
+    b.copy(saved, x)
+    b.copy(x, y)
+    b.copy(y, saved)
+    b.jump(after)
+    b.begin(no)
+    b.copy(x, b.op(.Add, .I64, x, y))
+    b.jump(after)
+    b.begin(after)
+    b.ret(b.op(.Sub, .I64, x, y))
+
+    optimizeModule(ref module)
+    Swag.require(module.functions[0].blocks.count == 1)
+    Swag.require(runOnce(ref module, 0, [3, 10]).value == 7)
+    Swag.require(runOnce(ref module, 0, [10, 3]).value == 10)
+}
+
+#test
+{
+    // A long chain of branches ends, and still counts right.
+    const Length = 2000
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "chain", .I64, [.I64])
+    let count = b.value(.I64)
+    b.copy(count, b.integer(.I64, 0))
+    for i in Length
+    {
+        let side = b.addBlock()
+        let next = b.addBlock()
+        b.branch(b.op(.LtS, .I64, b.integer(.I64, cast(s64, i)), 0), side, next)
+        b.begin(side)
+        b.copy(count, b.op(.Add, .I64, count, b.integer(.I64, 1)))
+        b.jump(next)
+        b.begin(next)
+    }
+
+    b.ret(count)
+    optimizeModule(ref module)
+    Swag.require(module.functions[0].blocks.count == 1)
+    Swag.require(runOnce(ref module, 0, [700]).value == 700)
 }
 
 #test

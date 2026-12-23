@@ -867,6 +867,16 @@ private impl Interpreter
             case .LeF64:
                 registers[inst.d] = one(asF64(registers[inst.a]) <= asF64(registers[inst.b]))
 
+            case .MulAddF32:
+                let addend = asF32(registers[inst[1].a])
+                registers[inst.d] = bitsOf(Swag.fusedMulAdd(asF32(registers[inst.a]), asF32(registers[inst.b]), addend))
+                inst += 1
+
+            case .MulAddF64:
+                let addend = asF64(registers[inst[1].a])
+                registers[inst.d] = bitsOf(Swag.fusedMulAdd(asF64(registers[inst.a]), asF64(registers[inst.b]), addend))
+                inst += 1
+
             case .Select:
                 registers[inst.d] = registers[registers[inst[1].a] != 0 ? inst.a : inst.b]
                 inst += 1

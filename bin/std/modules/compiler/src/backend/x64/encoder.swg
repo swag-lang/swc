@@ -86,6 +86,23 @@ enum FixupKind: u8
     CodeSize     // Not a displacement: the size of the code
 }
 
+// Names the prefixes a VEX prefix stands for, with their numbers there.
+enum VexPrefix: u8
+{
+    None = 0
+    P66  = 1
+    PF3  = 2
+    PF2  = 3
+}
+
+// Names the opcode maps, with their numbers in a VEX prefix.
+enum VexMap: u8
+{
+    Op0F   = 1
+    Op0F38 = 2
+    Op0F3A = 3
+}
+
 // Asks for a 32-bit displacement to be made relative to the end of its instruction.
 //
 // The bytes at `at` hold the addend.
@@ -208,6 +225,42 @@ impl Assembler
         }
     }
 
+    // Fills with instructions that do nothing up to a multiple of 32 bytes: a loop that starts there
+    // takes fewer fetches.
+    mtd alignLoop()
+    {
+        const Longest = 11_u32
+        const Forms: [9] [9] u8 = [
+            [0x90, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0x66, 0x90, 0, 0, 0, 0, 0, 0, 0],
+            [0x0F, 0x1F, 0, 0, 0, 0, 0, 0, 0],
+            [0x0F, 0x1F, 0x40, 0, 0, 0, 0, 0, 0],
+            [0x0F, 0x1F, 0x44, 0, 0, 0, 0, 0, 0],
+            [0x66, 0x0F, 0x1F, 0x44, 0, 0, 0, 0, 0],
+            [0x0F, 0x1F, 0x80, 0, 0, 0, 0, 0, 0],
+            [0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0, 0],
+            [0x66, 0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0]]
+
+        .need(32)
+        var count = (0 - #wrap .size()) & 31
+        while count
+        {
+            // Each prefix adds a byte to the longest form, `nop word [rax + rax + 0]`.
+            let size = Math.min(count, Longest)
+            count -= size
+            for size > 9 ? size - 9 : 0
+            {
+                .byte(0x66)
+            }
+
+            let form = Math.min(size, 9)
+            for i in form
+            {
+                .byte(Forms[form - 1][i])
+            }
+        }
+    }
+
     // Stops with an invalid instruction.
     mtd undefined()
     {
@@ -258,33 +311,43 @@ impl Assembler
     // `trail` counts the immediate bytes the caller writes after it.
     mtd rm(prefix: u8, opcode: u32, rex: u8, reg: Reg, mem: Mem, trail: u8 = 0)
     {
+        let high = ((reg & 8) >> 1) | highBits(mem)
+        .head(prefix, opcode, (rex or high) ? rex | 0x40 | high : 0)
+        .memory(reg, mem, trail)
+    }
+
+    // Returns the high bits of the registers of `mem`, where a REX prefix holds them.
+    func highBits(mem: Mem)->u8
+    {
+        var high = 0_u8
+        if mem.base != NoReg
+        {
+            high |= (mem.base & 8) >> 3
+        }
+
+        if mem.index != NoReg
+        {
+            high |= (mem.index & 8) >> 2
+        }
+
+        return high
+    }
+
+    // Writes the bytes that follow an opcode whose operands are the field `reg` and `mem`.
+    private mtd memory(reg: Reg, mem: Mem, trail: u8)
+    {
         let field = (reg & 7) << 3
-        let highR = (reg & 8) >> 1
         if mem.fix != .None
         {
-            .head(prefix, opcode, (rex or highR) ? rex | 0x40 | highR : 0)
             .byte(field | 5)
             .fixups.add(Fixup{.size(), mem.target, trail, mem.fix})
             .dword(cast #bit(u32, mem.disp))
             return
         }
 
+        // Without a base, the displacement always takes four bytes.
         let base     = mem.base
         let hasIndex = mem.index != NoReg
-        var high     = highR
-        if base != NoReg
-        {
-            high |= (base & 8) >> 3
-        }
-
-        if hasIndex
-        {
-            high |= (mem.index & 8) >> 2
-        }
-
-        .head(prefix, opcode, (rex or high) ? rex | 0x40 | high : 0)
-
-        // Without a base, the displacement always takes four bytes.
         if base == NoReg
         {
             let index = hasIndex ? (mem.index & 7) : 4_u8
@@ -625,6 +688,13 @@ impl Assembler
         .op(double ? 0xF2 : 0xF3, 0x100 | opcode, 0, dst, src)
     }
 
+    // Writes `dst = a op b` on scalar floats. The bits of `dst` above the float come from `a`, so
+    // that the instruction does not wait for what `dst` held.
+    mtd scalar(double: bool, opcode: u8, dst, a: Reg, b: Operand)
+    {
+        .vex(false, double ? .PF2 : .PF3, .Op0F, opcode, dst, a, b)
+    }
+
     // `dst = src`, one float.
     mtd movFloat(double: bool, dst: Reg, src: Operand)
     {
@@ -654,4 +724,44 @@ impl Assembler
     // Moves sixteen bytes that need no alignment.
     mtd loadVector(dst: Reg, mem: Mem) { .rm(0, 0x110, 0, dst, mem) }
     mtd storeVector(mem: Mem, src: Reg) { .rm(0, 0x111, 0, src, mem) }
+
+    // Writes an instruction on vectors of 32 bytes, or of 16 unless `wide`: `dst = src1 op src2`.
+    //
+    // `src1` is [[NoReg]] when the instruction reads one operand. A store has its source in `dst`.
+    mtd vex(wide: bool, prefix: VexPrefix, map: VexMap, opcode: u8, dst, src1: Reg, src2: Operand, trail: u8 = 0, w = false)
+    {
+        // The prefix holds every register bit inverted.
+        let high   = ((dst & 8) >> 1) | (src2.reg != NoReg ? (src2.reg & 8) >> 3 : highBits(src2.mem))
+        let first  = src1 == NoReg ? 15_u8 : ~src1 & 15
+        let fields = (first << 3) | (wide ? 4_u8 : 0) | cast(u8, prefix)
+        if map == .Op0F and not (high & 3) and not w
+        {
+            .byte(0xC5)
+            .byte((high & 4 ? 0_u8 : 0x80) | fields)
+        }
+        else
+        {
+            .byte(0xC4)
+            .byte((~high & 7) << 5 | cast(u8, map))
+            .byte((w ? 0x80_u8 : 0) | fields)
+        }
+
+        .byte(opcode)
+        if src2.reg != NoReg
+        {
+            .byte(0xC0 | ((dst & 7) << 3) | (src2.reg & 7))
+        }
+        else
+        {
+            .memory(dst, src2.mem, trail)
+        }
+    }
+
+    // Clears the high half of every vector register, which older instructions would have to keep.
+    mtd clearHighVectors()
+    {
+        .byte(0xC5)
+        .byte(0xF8)
+        .byte(0x77)
+    }
 }

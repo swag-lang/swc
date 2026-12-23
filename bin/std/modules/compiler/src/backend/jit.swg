@@ -27,6 +27,12 @@ struct JitOptions
     //
     // Keep it below what the calling thread has left: past it, the system stops the process.
     public stackSize: u64 = 512 * 1024
+
+    // Lets a multiplication and the addition that follows round once instead of twice.
+    //
+    // It is faster, and more precise, but the result differs from the one of the same program run
+    // elsewhere.
+    public contractFloats: bool
 }
 
 // Holds a module compiled to machine code, in memory it owns.
@@ -140,7 +146,7 @@ impl JitProgram
             }
         }
 
-        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0}
+        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats}
         emitter.begin()
         for i in module.functions.count
         {

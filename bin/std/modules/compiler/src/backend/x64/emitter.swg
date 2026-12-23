@@ -93,17 +93,18 @@ struct MoveList
 // with the host. With `isNative` it stands alone, and [[generateNative]] describes what it needs.
 struct Emitter
 {
-    module:     *const IrModule
-    abi:        Abi
-    asm:        Assembler
-    pool:       Array!{u64}     // Constants, 16-byte aligned
-    sites:      Array!{TrapSite}
-    functions:  Array!{u32}     // Offset of the body of each function
-    routines:   [3] u32         // Offset of each [[Routine]]
-    checkStack: bool
-    isNative:   bool
-    trap:       u32 = NoValue      // Function that native code calls to stop, if any
-    map:        Native.CodeMap     // Describes native code to a debugger
+    module:         *const IrModule
+    abi:            Abi
+    asm:            Assembler
+    pool:           Array!{u64}     // Constants, 16-byte aligned
+    sites:          Array!{TrapSite}
+    functions:      Array!{u32}     // Offset of the body of each function
+    routines:       [3] u32         // Offset of each [[Routine]]
+    checkStack:     bool
+    contractFloats: bool     // A product and a sum can be rounded once instead of twice
+    isNative:       bool
+    trap:           u32 = NoValue      // Function that native code calls to stop, if any
+    map:            Native.CodeMap     // Describes native code to a debugger
 
     private
     {
@@ -158,6 +159,7 @@ impl Emitter
     mtd emit(index: u32)
     {
         .function = index
+        .body.contractFloats = .contractFloats
         .body.build(.module, index)
         .allocator.run(ref .body, ref .abi)
         .emitStub()
@@ -400,7 +402,12 @@ private impl Emitter
         for i in .body.blocks.count
         {
             let block = .body.blocks[i]
-            .block     = cast(u32, i)
+            .block = cast(u32, i)
+            if block.isLoop
+            {
+                .asm.alignLoop()
+            }
+
             .labels[i] = .asm.size()
             for k in block.first until block.end
             {
@@ -1051,7 +1058,17 @@ private impl Emitter
 {
     mtd emitInst(inst: *const Inst, at: u32)
     {
-        if inst.op == .Nop or ((inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select)
+        if inst.op == .Nop
+        {
+            if inst.flags & .Vector
+            {
+                .emitVector(inst)
+            }
+
+            return
+        }
+
+        if (inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select
         {
             return
         }
@@ -1126,7 +1143,7 @@ private impl Emitter
         case .Not:
             .emitUnary(inst, 2)
 
-        case .AddF:
+        case .AddF, .MulAddF:
             .emitFloat(inst, 0x58)
 
         case .MulF:
@@ -1143,7 +1160,7 @@ private impl Emitter
 
         case .SqrtF:
             let target = .floatTarget(inst.dst)
-            .asm.sse(inst.type == .F64, 0x51, target, .source(inst.a, R11))
+            .emitUnaryFloat(inst.type == .F64, 0x51, target, inst.a)
             .storePlace(inst.dst, target)
 
         case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU, .EqF, .NeF, .LtF, .LeF:
@@ -1175,7 +1192,7 @@ private impl Emitter
             }
             else
             {
-                .asm.sse(inst.type == .F32, 0x5A, target, .source(inst.a, R11))
+                .emitUnaryFloat(inst.type == .F32, 0x5A, target, inst.a)
             }
 
             .storePlace(inst.dst, target)
@@ -1502,6 +1519,20 @@ private impl Emitter
             .stopIf(.Equal, .Trap, cast(u8, IrTrap.DivideByZero), inst.position)
         }
 
+        // Dividing 32-bit integers takes a fraction of the time, and most are.
+        var isShort = 0_u32
+        if wide
+        {
+            asm.mov(true, R10, Rax)
+            asm.alu(.Or, true, R10, divisor)
+            asm.shiftImm(.Shr, true, regOperand(R10), 32)
+            let isLong = asm.skipIf(.NotEqual)
+            asm.movImm(Rdx, 0)
+            asm.unary(6, false, divisor)
+            isShort = asm.skip()
+            asm.bind(isLong)
+        }
+
         if not isSigned
         {
             asm.movImm(Rdx, 0)
@@ -1532,6 +1563,11 @@ private impl Emitter
             {
                 asm.bind(done)
             }
+        }
+
+        if isShort
+        {
+            asm.bind(isShort)
         }
 
         .storePlace(inst.dst, isQuotient ? Rax : Rdx)
@@ -1706,22 +1742,83 @@ private impl Emitter
         .storePlace(inst.dst, R10)
     }
 
-    mtd emitFloat(inst: *const Inst, opcode: u32)
+    // Writes a fused operation, which has to replace one of its operands.
+    mtd emitMulAdd(inst: *const Inst)
     {
         let double  = inst.type == .F64
+        let scratch = .abi.floatScratch
+        let opcode  = cast(u8, mulAddCodeOf(inst.form)) + 1
         let dst     = .regOf(inst.dst)
-        let right   = .second(inst)
-        let same    = dst != NoReg and .regOf(inst.a) == dst and not .body.values[inst.a].remat
-        let isTaken = dst != NoReg and right.reg == dst and not same
-        if isTaken and (traits(inst.op) & .Commutes)
+        let factor  = (inst.flags & .MemB) ? memOperand(.addressOf(inst.c)) : .source(inst.c, scratch + 1)
+        var a       = .source(inst.a, scratch + 1)
+        let b       = .source(inst.b, scratch)
+        if dst != NoReg and a.reg == dst and factor.reg != NoReg
         {
-            .asm.sse(double, opcode, dst, .source(inst.a, .abi.floatScratch))
+            // dst = factor * dst + b
+            .asm.vex(false, .P66, .Op0F38, opcode, dst, factor.reg, b, w: double)
             return
         }
 
-        let target = isTaken ? .abi.floatScratch : .floatTarget(inst.dst)
-        .load(target, inst.a)
-        .asm.sse(double, opcode, target, right)
+        if dst != NoReg and factor.reg == dst and a.reg != NoReg
+        {
+            .asm.vex(false, .P66, .Op0F38, opcode, dst, a.reg, b, w: double)
+            return
+        }
+
+        // target = a * factor + target
+        let isTaken = dst != NoReg and b.reg != dst and (a.reg == dst or factor.reg == dst)
+        let target  = isTaken or dst == NoReg ? scratch : dst
+        if a.reg == NoReg
+        {
+            .asm.movFloat(double, scratch + 1, a)
+            a = regOperand(scratch + 1)
+        }
+
+        .asm.movFloat(double, target, b)
+        .asm.vex(false, .P66, .Op0F38, opcode + 0x10, target, a.reg, factor, w: double)
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitUnaryFloat(double: bool, opcode: u8, target: Reg, value: u32)
+    {
+        var reg = .body.values[value].remat ? NoReg : .regOf(value)
+        if reg == NoReg
+        {
+            .load(target, value)
+            reg = target
+        }
+
+        .asm.scalar(double, opcode, target, reg, regOperand(reg))
+    }
+
+    mtd emitFloat(inst: *const Inst, opcode: u8)
+    {
+        if inst.form != .None
+        {
+            .emitMulAdd(inst)
+            return
+        }
+
+        let double  = inst.type == .F64
+        let scratch = .abi.floatScratch
+        let target  = .floatTarget(inst.dst)
+        let right   = .second(inst)
+        var left    = .source(inst.a, scratch)
+        if left.reg == NoReg and right.reg != NoReg and (traits(inst.op) & .Commutes)
+        {
+            .asm.scalar(double, opcode, target, right.reg, left)
+        }
+        else
+        {
+            if left.reg == NoReg
+            {
+                .asm.movFloat(double, scratch, left)
+                left = regOperand(scratch)
+            }
+
+            .asm.scalar(double, opcode, target, left.reg, right)
+        }
+
         .storePlace(inst.dst, target)
     }
 
@@ -2780,4 +2877,239 @@ func signedMagic(divisor: u64, bits: u32)->Magic
 
     let factor = (q2 + #wrap 1) & mask
     return {(isNegative ? 0 - #wrap factor : factor) & mask, cast(u8, p - bits), false}
+}
+
+// Vector loops.
+private impl Emitter
+{
+    mtd emitVector(inst: *const Inst)
+    {
+        let loop  = ref .body.vectorLoops[inst.a]
+        let count = loop.end - loop.first
+        .asm.need((count + 2) * 4 * MaxCopies * MaxInstruction)
+        switch inst.form
+        {
+        case .Setup:
+            for i in loop.first until loop.end
+            {
+                .emitVectorSetup(ref .body.vectorOps[i], loop.copies)
+            }
+
+        case .Step:
+            for i in loop.first until loop.end
+            {
+                .emitVectorStep(ref .body.vectorOps[i], loop.copies)
+            }
+
+        case .Total:
+            for i in loop.first until loop.end
+            {
+                let op = ref .body.vectorOps[i]
+                if op.shape == .Accumulator and op.imm == inst.position
+                {
+                    .emitVectorTotal(op, loop.copies, inst.dst)
+                }
+            }
+
+        case .Leave:
+            .asm.clearHighVectors()
+
+        default:
+            break
+        }
+    }
+
+    // Fills the registers of an operation whose result lives through the loop.
+    mtd emitVectorSetup(op: *const VectorOp, copies: u32)
+    {
+        let asm = ref .asm
+        let dst = op.regs[0]
+        switch op.shape
+        {
+        case .Constant:
+            if op.imm == Swag.U64.Max
+            {
+                asm.vex(true, .P66, .Op0F, 0x76, dst, dst, regOperand(dst))
+            }
+            else if op.imm
+            {
+                asm.vex(true, .P66, .Op0F38, 0x59, dst, NoReg, memOperand(.poolMem(op.imm)))
+            }
+            else
+            {
+                .clearVector(dst)
+            }
+
+        case .Broadcast:
+            .broadcast(dst, op.address, op.type)
+
+        case .Accumulator:
+            for c in copies
+            {
+                let reg = op.regs[c]
+                if not op.isSplit
+                {
+                    if c
+                    {
+                        asm.vex(true, .None, .Op0F, 0x28, reg, NoReg, regOperand(dst))
+                    }
+                    else
+                    {
+                        .broadcast(reg, op.address, op.type)
+                    }
+                }
+                else if c
+                {
+                    .clearVector(reg)
+                }
+                else
+                {
+                    let isWide = op.type == .I64
+                    .loadExtended(R10, op.address, false)
+                    asm.vex(false, .P66, .Op0F, 0x6E, reg, NoReg, regOperand(R10), w: isWide)
+                }
+            }
+
+        default:
+            break
+        }
+    }
+
+    mtd clearVector(reg: Reg)
+    {
+        .asm.vex(false, .None, .Op0F, 0x57, reg, reg, regOperand(reg))
+    }
+
+    // Puts scalar `value` in every lane of `dst`.
+    mtd broadcast(dst: Reg, value: u32, type: IrType)
+    {
+        const Opcodes: [4] u8 = [0x78, 0x79, 0x58, 0x59]
+
+        let size = sizeLog2(type)
+        var from = .source(value, R10)
+        if from.reg != NoReg and not isXmm(from.reg)
+        {
+            .asm.vex(false, .P66, .Op0F, 0x6E, dst, NoReg, from, w: size == 3)
+            from = regOperand(dst)
+        }
+
+        .asm.vex(true, .P66, .Op0F38, Opcodes[size], dst, NoReg, from)
+    }
+
+    mtd emitVectorStep(op: *const VectorOp, copies: u32)
+    {
+        let asm = ref .asm
+        let ops = .body.vectorOps.storage()
+        var mem: Mem
+        if op.shape == .Load or op.shape == .Store
+        {
+            mem = .addressOf(op.address)
+        }
+
+        for c in copies
+        {
+            let dst = op.regs[c]
+            let a   = op.a == NoValue ? NoReg : ops[op.a].regs[c]
+            switch op.shape
+            {
+            case .Constant, .Broadcast, .Accumulator:
+                return
+
+            case .Load:
+                .emitVectorLoad(op, dst, mem)
+                mem.disp += cast(s32, VectorBytes >> (sizeLog2(op.type) - sizeLog2(op.from)))
+
+            case .Store:
+                asm.vex(true, .None, .Op0F, 0x11, a, NoReg, memOperand(mem))
+                mem.disp += cast(s32, VectorBytes)
+
+            case .Unary:
+                asm.vex(true, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, NoReg, regOperand(a))
+
+            case .Binary, .Accumulate:
+                asm.vex(true, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].regs[c]))
+
+            case .MulAdd:
+                .emitVectorMulAdd(op, dst, a, ops[op.b].regs[c], ops[op.c].regs[c])
+
+            case .Compare:
+                asm.vex(true, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].regs[c]))
+                asm.byte(cast(u8, op.imm))
+
+            case .Shift:
+                asm.vex(true, op.code.prefix, op.code.map, cast(u8, op.code.opcode), cast(u8, op.b), dst, regOperand(a))
+                asm.byte(cast(u8, op.imm))
+
+            case .Blend:
+                asm.vex(true, .P66, .Op0F3A, 0x4C, dst, ops[op.b].regs[c], regOperand(a))
+                asm.byte((ops[op.c].regs[c] - FirstXmm) << 4)
+            }
+        }
+    }
+
+    // Computes `a * b + c`, in place of one of them when `dst` holds it.
+    mtd emitVectorMulAdd(op: *const VectorOp, dst, a, b, c: Reg)
+    {
+        let asm    = ref .asm
+        let opcode = cast(u8, op.code.opcode)
+        let double = op.type == .F64
+        if dst != c and (dst == a or dst == b)
+        {
+            asm.vex(true, .P66, .Op0F38, opcode, dst, dst == a ? b : a, regOperand(c), w: double)
+            return
+        }
+
+        if dst != c
+        {
+            asm.vex(true, .None, .Op0F, 0x28, dst, NoReg, regOperand(c))
+        }
+
+        asm.vex(true, .P66, .Op0F38, opcode + 0x10, dst, a, regOperand(b), w: double)
+    }
+
+    mtd emitVectorLoad(op: *const VectorOp, dst: Reg, mem: Mem)
+    {
+        if op.type == op.from
+        {
+            .asm.vex(true, .None, .Op0F, 0x10, dst, NoReg, memOperand(mem))
+            return
+        }
+
+        // 0x20 to 0x25: a byte to 2, 4 and 8 bytes, two bytes to 4 and 8, four bytes to 8.
+        const Starts: [3] u8 = [0x20, 0x23, 0x25]
+
+        let from   = sizeLog2(op.from)
+        let opcode = Starts[from] + (sizeLog2(op.type) - from - 1) + (op.isSigned ? 0_u8 : 0x10)
+        .asm.vex(true, .P66, .Op0F38, opcode, dst, NoReg, memOperand(mem))
+    }
+
+    // Merges the partial results of accumulator `op` in `value`.
+    mtd emitVectorTotal(op: *const VectorOp, copies, value: u32)
+    {
+        let asm  = ref .asm
+        let dst  = op.regs[0]
+        let code = op.code
+        for c in 1 until copies
+        {
+            asm.vex(true, code.prefix, code.map, cast(u8, code.opcode), dst, dst, regOperand(op.regs[c]))
+        }
+
+        // Fold the vector in two until one lane is left.
+        let other = op.regs[1]
+        asm.vex(true, .P66, .Op0F3A, 0x39, dst, NoReg, regOperand(other))
+        asm.byte(1)
+        asm.vex(false, code.prefix, code.map, cast(u8, code.opcode), dst, dst, regOperand(other))
+        var bytes = 8_u8
+        while bytes >= (1_u8 << sizeLog2(op.type))
+        {
+            asm.vex(false, .P66, .Op0F, 0x73, 3, other, regOperand(dst))
+            asm.byte(bytes)
+            asm.vex(false, code.prefix, code.map, cast(u8, code.opcode), dst, dst, regOperand(other))
+            bytes >>= 1
+        }
+
+        let target = .intTarget(value)
+        asm.vex(false, .P66, .Op0F, 0x7E, dst, NoReg, regOperand(target), w: op.type == .I64)
+        .storePlace(value, target)
+    }
 }

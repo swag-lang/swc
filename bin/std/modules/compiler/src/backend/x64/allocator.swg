@@ -66,6 +66,8 @@ private struct Interval
     hintValue: u32 = NoValue     // Value whose register is preferred
     next:      u32 = NoValue     // Next value that starts at the same instruction
     active:    u32 = NoValue     // Next value of the same register
+    lastDef:   u32               // Last instruction that writes it, plus one
+    merged:    u32 = NoValue     // Value whose place it shares
     hintReg:   Reg = NoReg
     atEntry:   bool     // A parameter read before it is written
 }
@@ -90,6 +92,7 @@ struct Allocator
         written:   Array!{u64}
         starts:    Array!{u32}     // First value that starts at each instruction
         slotEnds:  Array!{u32}
+        previous:  Array!{u32}     // For each instruction, the one before that writes the same value, plus one
         spilled:   Array!{u32}
         heads:     [32] u32     // Values that hold each register
         words:     u32          // Size of a live set
@@ -106,8 +109,10 @@ impl Allocator
         .solveLiveness(body)
         .buildRanges(body, abi)
         .hintParameters(body, abi)
+        .mergeCopies(body)
         .scan(body, abi)
         .assignSlots(body, abi)
+        .placeMerged()
     }
 
     // Returns whether parameter `value` is read before it is written.
@@ -179,7 +184,7 @@ private impl Allocator
             for i in block.first until block.end
             {
                 let inst = ref body.insts[i]
-                if inst.op == .Nop or .isSkipped(inst)
+                if .isSkipped(inst)
                 {
                     continue
                 }
@@ -191,7 +196,10 @@ private impl Allocator
                     .noteReference(uses.items[u], k, false)
                 }
 
-                if inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+                if inst.op == .Call or
+                   inst.op == .CallHost or
+                   inst.op == .CallIndirect or
+                   inst.op == .Nop
                 {
                     for a in cast(u32, inst.imm) where not values[body.arguments[inst.b + a]].remat
                     {
@@ -204,7 +212,7 @@ private impl Allocator
                     .noteReference(inst.dst, k, true)
                 }
 
-                let mask = clobbersOf(inst, abi)
+                let mask = clobbersOf(body, inst, abi)
                 if mask
                 {
                     .clobbers.add(Clobber{i * 4 + 2, mask})
@@ -214,17 +222,25 @@ private impl Allocator
         }
     }
 
-    // Returns whether `inst` is computed where its result is used.
+    // Returns whether `inst` writes no code where it stands.
     #[Swag.Inline]
     mtd const isSkipped(inst: *const Inst)->bool
     {
+        if inst.op == .Nop
+        {
+            return not (inst.flags & .Vector)
+        }
+
         return (inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select
     }
 
-    func clobbersOf(inst: *const Inst, abi: *const Abi)->u32
+    func clobbersOf(body: *const Body, inst: *const Inst, abi: *const Abi)->u32
     {
         switch inst.op
         {
+        case .Nop:
+            return body.vectorLoops[inst.a].clobbers
+
         case .Call, .CallHost, .CallIndirect:
             return abi.callerSaved
 
@@ -390,7 +406,7 @@ private impl Allocator
             {
                 i -= 1
                 let inst = ref body.insts[i]
-                if inst.op == .Nop or .isSkipped(inst)
+                if .isSkipped(inst)
                 {
                     continue
                 }
@@ -418,7 +434,8 @@ private impl Allocator
                 switch inst.op
                 {
                 case .Call, .CallHost, .CallIndirect: .addArguments(body, inst, abi, from, i, cost)
-                default: .hint(inst)
+                case .Nop: .addVectorArguments(body, inst, from, i, cost)
+                default:   .hint(inst)
                 }
             }
         }
@@ -456,6 +473,20 @@ private impl Allocator
         }
     }
 
+    // Keeps what a part of a vector loop reads away from the registers it works in.
+    mtd addVectorArguments(body: *const Body, inst: *const Inst, from, at: u32, cost: f32)
+    {
+        for i in cast(u32, inst.imm)
+        {
+            let value = body.arguments[inst.b + i]
+            if not body.values[value].remat
+            {
+                .addRange(value, from, at * 4 + 3)
+                .intervals[value].cost += cost
+            }
+        }
+    }
+
     // Records the registers that would spare a move around `inst`.
     mtd hint(inst: *const Inst)
     {
@@ -483,7 +514,7 @@ private impl Allocator
 
         case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not,
              .AddF, .SubF, .MulF, .DivF, .NegF, .Select:
-            .intervals[inst.dst].hintValue = inst.a
+            .intervals[inst.dst].hintValue = inst.form == .None ? inst.a : inst.b
 
         case .Shl, .ShrS, .ShrU:
             .intervals[inst.dst].hintValue = inst.a
@@ -518,6 +549,204 @@ private impl Allocator
     }
 }
 
+// Values that share a place.
+private impl Allocator
+{
+    // Gives one place to a value and to its copy when both are in use, as long as they are equal.
+    //
+    // Truncating an integer also keeps the register, and so does extending one whose register is
+    // already clear above its type. Clearing it would change the values it was truncated from.
+    mtd mergeCopies(body: *const Body)
+    {
+        var isReady = false
+        for ref inst, i in body.insts
+        {
+            switch inst.op
+            {
+            case .Copy, .Truncate, .ExtendU: break
+            default: continue
+            }
+
+            if body.values[inst.a].remat or (inst.op == .ExtendU and body.values[inst.a].dirty)
+            {
+                continue
+            }
+
+            let source = .ownerOf(inst.a)
+            let target = .ownerOf(inst.dst)
+            if source == target or
+               .intervals[source].range == NoValue or
+               .intervals[target].range == NoValue or
+               not .overlaps(ref .intervals[source], ref .intervals[target])
+            {
+                continue
+            }
+
+            if not isReady
+            {
+                isReady = true
+                .linkDefinitions(body)
+            }
+
+            let at = cast(u32, i)
+            if not .interferes(source, target, at) and not .interferes(target, source, at)
+            {
+                // A parameter stays the owner: the caller may have left it on the stack.
+                let isParam = body.values[source].isParam
+                .merge(isParam ? source : target, isParam ? target : source)
+            }
+        }
+    }
+
+    mtd const ownerOf(value: u32)->u32
+    {
+        var owner = value
+        while .intervals[owner].merged != NoValue
+        {
+            owner = .intervals[owner].merged
+        }
+
+        return owner
+    }
+
+    mtd linkDefinitions(body: *const Body)
+    {
+        .previous.clear()
+        .previous.resize(body.insts.count)
+        for ref inst, i in body.insts where inst.dst != NoValue and not .isSkipped(inst)
+        {
+            let interval = ref .intervals[inst.dst]
+            .previous[i]     = interval.lastDef
+            interval.lastDef = cast(u32, i) + 1
+        }
+    }
+
+    // Returns whether an instruction other than `copy` writes `value` while `other` is in use.
+    mtd const interferes(value, other, copy: u32)->bool
+    {
+        const MaxDefinitions = 16
+
+        // The call writes the parameters.
+        if .intervals[value].atEntry and .isLive(other, 0)
+        {
+            return true
+        }
+
+        var at = .intervals[value].lastDef
+        for MaxDefinitions
+        {
+            if not at
+            {
+                return false
+            }
+
+            if at - 1 != copy and .isLive(other, (at - 1) * 4 + 3)
+            {
+                return true
+            }
+
+            at = .previous[at - 1]
+        }
+
+        return true
+    }
+
+    // Returns whether `value` is in use at `position`, or may be.
+    mtd const isLive(value, position: u32)->bool
+    {
+        const MaxRanges = 64
+
+        var index = .intervals[value].range
+        for MaxRanges
+        {
+            if index == NoValue or .ranges[index].from > position
+            {
+                return false
+            }
+
+            if position < .ranges[index].end
+            {
+                return true
+            }
+
+            index = .ranges[index].next
+        }
+
+        return true
+    }
+
+    // Makes `owner` live wherever `other` does.
+    mtd merge(owner, other: u32)
+    {
+        let into = ref .intervals[owner]
+        let from = ref .intervals[other]
+        from.merged = owner
+        into.cost   += from.cost
+        into.end    = Math.max(into.end, from.end)
+        if into.hintReg == NoReg
+        {
+            into.hintReg = from.hintReg
+        }
+
+        // Interleave the ranges, joining the ones that touch.
+        var a    = into.range
+        var b    = from.range
+        var last = NoValue
+        while a != NoValue or b != NoValue
+        {
+            let isFirst = b == NoValue or (a != NoValue and .ranges[a].from <= .ranges[b].from)
+            let next    = isFirst ? a : b
+            if isFirst
+            {
+                a = .ranges[a].next
+            }
+            else
+            {
+                b = .ranges[b].next
+            }
+
+            if last != NoValue and .ranges[next].from <= .ranges[last].end
+            {
+                .ranges[last].end = Math.max(.ranges[last].end, .ranges[next].end)
+                continue
+            }
+
+            if last == NoValue
+            {
+                into.range = next
+            }
+            else
+            {
+                .ranges[last].next = next
+            }
+
+            .ranges[next].next = NoValue
+            last = next
+        }
+
+        // Both lists of definitions follow each other.
+        var at = from.lastDef
+        if at
+        {
+            while .previous[at - 1]
+            {
+                at = .previous[at - 1]
+            }
+
+            .previous[at - 1] = into.lastDef
+            into.lastDef      = from.lastDef
+        }
+    }
+
+    mtd placeMerged()
+    {
+        for i in .intervals.count where .intervals[i].merged != NoValue
+        {
+            .places[i] = .places[.ownerOf(cast(u32, i))]
+        }
+    }
+}
+
 // The scan itself.
 private impl Allocator
 {
@@ -531,7 +760,7 @@ private impl Allocator
         {
             i -= 1
             let interval = ref .intervals[i]
-            if interval.range != NoValue
+            if interval.range != NoValue and interval.merged == NoValue
             {
                 let start = ref .starts[.ranges[interval.range].from / 4]
                 interval.next = deref start
@@ -600,7 +829,7 @@ private impl Allocator
         var result: [3] Reg = [interval.hintReg, NoReg, NoReg]
         if interval.hintValue != NoValue
         {
-            let place = .places[interval.hintValue]
+            let place = .places[.ownerOf(interval.hintValue)]
             if place < 32
             {
                 result[1] = cast(u8, place)

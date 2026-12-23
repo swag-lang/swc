@@ -128,3 +128,22 @@ func messageAfter(change: func(function: *IrFunction))->String
     module.relocations[0] = {0, true, 1}
     Swag.require(verifyModule(ref module).message == "relocation 0 has target 1, which must be below 1")
 }
+
+#test
+{
+    // The addend of a fused operation is a value of its type too.
+    func check(type: IrType, a, addend: u32)->String
+    {
+        var module: IrModule
+        var b = IrWriter.start(ref module, "fused", .Void, [.F32, .F64, .I32])
+        discard b.op(.MulAddF, type, a, a, addend)
+        b.emit({op: .Return, dst: NoValue})
+        return verifyModule(ref module).message
+    }
+
+    Swag.require(check(.F32, 0, 0) == "")
+    Swag.require(check(.F64, 1, 1) == "")
+    Swag.require(check(.F32, 0, 1) == "function 0 `fused`, block 0, instruction 0 (MulAddF): imm is value 1 of type F64, not F32")
+    Swag.require(check(.F32, 0, 99) == "function 0 `fused`, block 0, instruction 0 (MulAddF): operand imm is 99, there are 4 values")
+    Swag.require(check(.I32, 2, 2) == "function 0 `fused`, block 0, instruction 0 (MulAddF): works on floats, not on I32")
+}

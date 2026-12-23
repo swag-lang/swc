@@ -598,8 +598,8 @@ private impl ValueNumbering
             let imm   = inst.op == .SlotAddress or inst.op == .GlobalAddress ? inst.imm : 0
             return .numberOfExpression(inst.op, .I64, .I64, index, 0, imm)
 
-        case .Select:
-            return .numberOfExpression(.Select, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), .numberOf(cast(u32, inst.imm)))
+        case .Select, .MulAddF:
+            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), .numberOf(cast(u32, inst.imm)))
 
         default:
             let b = traits & .ReadsB ? .numberOf(inst.b) : 0
@@ -773,6 +773,11 @@ private impl ValueNumbering
             return .simplifySelect(inst)
         }
 
+        if inst.op == .MulAddF
+        {
+            return .simplifyMulAdd(inst)
+        }
+
         if traits & .ReadsB
         {
             return .simplifyBinary(inst)
@@ -816,6 +821,20 @@ private impl ValueNumbering
         }
 
         return NoValue
+    }
+
+    mtd simplifyMulAdd(inst: *IrInst)->u32
+    {
+        let a = .constantOf(.numberOf(inst.a))
+        let b = .constantOf(.numberOf(inst.b))
+        let c = .constantOf(.numberOf(cast(u32, inst.imm)))
+        if not a.isKnown or not b.isKnown or not c.isKnown
+        {
+            return NoValue
+        }
+
+        let folded = foldMulAdd(inst.type, a.bits, b.bits, c.bits)
+        return folded.isKnown ? .numberOfConstant(inst.type, folded.bits) : NoValue
     }
 
     // Returns a value that holds a constant.

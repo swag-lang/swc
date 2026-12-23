@@ -330,7 +330,11 @@ impl IrRandomizer
 
         default:
             let float = .dice.pick(FloatTypes)
-            if .dice.chance(80)
+            if .dice.chance(20)
+            {
+                .keep(b.op(.MulAddF, float, .operand(float), .operand(float), .operand(float)))
+            }
+            else if .dice.chance(80)
             {
                 .keep(b.op(.dice.pick(Float), float, .operand(float), .operand(float)))
             }

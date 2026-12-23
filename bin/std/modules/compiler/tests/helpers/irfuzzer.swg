@@ -254,7 +254,7 @@ impl IrFuzzer
         let type  = FuzzTypes[.random(4)]
         let float = FuzzTypes[4 + .random(2)]
         .budget -= 1
-        switch .random(22)
+        switch .random(23)
         {
         case 0 to 5:
             let left = .pick(type)
@@ -280,6 +280,11 @@ impl IrFuzzer
         case 9, 10:
             let left = .pick(float)
             .keep(b.binary(FloatOps[.random(4)], float, left, .pick(float)))
+
+        case 22:
+            let left  = .pick(float)
+            let right = .pick(float)
+            .keep(b.emit(.MulAddF, float, float, left, right, .pick(float)))
 
         case 11:
             .keep(b.unary(.random(3) ? .NegF : .SqrtF, float, .pick(float)))
@@ -425,14 +430,18 @@ func checkFuzz(seed: u64, size: u32 = 60)->bool
 }
 
 // Does the same for the last function of a module, which takes four `I64` and returns one.
-func checkModule(module: *const IrModule)->bool
+func checkModule(module: *const IrModule)->bool => checkModule(module, module)
+
+// Runs the last function of `module` in every variant and returns whether each does what
+// interpreting `reference` does.
+func checkModule(module, reference: *const IrModule)->bool
 {
     let main = cast(u32, module.functions.count - 1)
     var wanted: [FuzzInputs.count] u64
     var traps:  [FuzzInputs.count] u32
     for i in FuzzInputs.count
     {
-        var interpreter = IrInterpreter{module: module}
+        var interpreter = IrInterpreter{module: reference}
         wanted[i] = interpreter.run(main, inputsOf(i))
         traps[i]  = interpreter.trap
         if traps[i] == GaveUp

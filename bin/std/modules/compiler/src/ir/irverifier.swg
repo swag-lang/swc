@@ -328,6 +328,11 @@ private impl IrVerifier
         case .AddF, .SubF, .MulF, .DivF:
             return .requireFloat(type) and .checkBinary(inst, type)
 
+        case .MulAddF:
+            return .requireFloat(type) and
+                   .checkBinary(inst, type) and
+                   .require("imm", cast(u32, inst.imm), type)
+
         case .Neg, .Not:
             return .requireInteger(type) and .require("dst", inst.dst, type) and .require("a", inst.a, type)
 

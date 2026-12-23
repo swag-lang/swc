@@ -121,6 +121,9 @@ private func appendInstruction(buffer: *ConcatBuffer, module: *const IrModule, f
         appendAddress(buffer, inst)
         Format.append(buffer, ", v%", inst.b)
 
+    case .MulAddF:
+        Format.append(buffer, " v% * v% + v%", inst.a, inst.b, inst.imm)
+
     case .Select:
         Format.append(buffer, " v% ? v% : v%", inst.imm, inst.a, inst.b)
 

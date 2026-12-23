@@ -144,3 +144,48 @@ private const Integers: [..] const IrType = [.I8, .I16, .I32, .I64]
     Swag.require(not foldUnary(.FloatToIntU, .I8, .F64, cast #bit (u64, -1.0_f64)).isKnown)
     Swag.require(foldUnary(.FloatToIntS, .I8, .F64, cast #bit (u64, -128.0_f64)).bits == 0x80)
 }
+
+#test
+{
+    // A fused operation folds to what the program computes, with a single rounding.
+    for type in [IrType.F32, IrType.F64]
+    {
+        var module: IrModule
+        var builder = IrWriter.start(ref module, "fused", type, [type, type, type])
+        builder.ret(builder.op(.MulAddF, type, 0, 1, 2))
+        var interpreter: Interpreter
+        requireLoaded(ref interpreter, ref module)
+        for a in Doubles
+        {
+            for b in Doubles
+            {
+                for c in Doubles
+                {
+                    var bits: [3] u64 = [cast #bit (u64, a), cast #bit (u64, b), cast #bit (u64, c)]
+                    if type == .F32
+                    {
+                        bits = [cast #bit (u32, cast(f32, Swag.min(a, 1.0e30))),
+                                cast #bit (u32, cast(f32, Swag.min(b, 1.0e30))),
+                                cast #bit (u32, cast(f32, Swag.min(c, 1.0e30)))]
+                    }
+
+                    let folded = foldMulAdd(type, bits[0], bits[1], bits[2])
+                    let run    = interpreter.call(0, bits)
+                    Swag.require(run.isFinished())
+                    Swag.require(not folded.isKnown or run.value == folded.bits)
+                }
+            }
+        }
+    }
+
+    // The part of the product that a rounding would lose is all that is left.
+    let x = cast #bit (u32, 1.0_f32 + 1.0 / 4096.0)
+    let y = cast #bit (u32, -1.0_f32 - 1.0 / 2048.0)
+    Swag.require(foldMulAdd(.F32, x, x, y).bits == cast #bit (u32, 1.0_f32 / 16777216.0))
+    let u = cast #bit (u64, 1.0_f64 + 1.0 / 134217728.0)
+    let v = cast #bit (u64, -1.0_f64 - 1.0 / 67108864.0)
+    Swag.require(foldMulAdd(.F64, u, u, v).bits == cast #bit (u64, 1.0_f64 / 18014398509481984.0))
+
+    let infinite = cast #bit (u64, Swag.F64.Inf)
+    Swag.require(not foldMulAdd(.F64, 0, infinite, 0).isKnown)
+}

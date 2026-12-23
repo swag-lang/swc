@@ -127,6 +127,13 @@ impl IrInterpreter
                     values[inst.dst] = clip(function.values[inst.dst], result)
                 }
 
+            case .MulAddF:
+                let a = values[inst.a]
+                let b = values[inst.b]
+                let c = values[inst.imm]
+                values[inst.dst] = type == .F32 ? cast #bit(u32, Swag.fusedMulAdd(asF32(a), asF32(b), asF32(c)))
+                                   : cast #bit(u64, Swag.fusedMulAdd(asF64(a), asF64(b), asF64(c)))
+
             case .Select:
                 values[inst.dst] = values[inst.imm] ? values[inst.a] : values[inst.b]
 

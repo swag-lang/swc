@@ -12,6 +12,7 @@
     b.store(.I32, slot, b.op(.Truncate, .I32, wide))
     b.store(.F32, 0, b.op(.MulF, .F32, 1, b.float32(0.5)), 12)
     discard b.op(.Select, .I64, 0, wide, b.integer(.I8, -1))
+    discard b.op(.MulAddF, .F32, 1, 1, 1)
     b.emit({op: .MemZero, dst: NoValue, a: 0, imm: 32})
     b.trap(.Bounds)
 
@@ -49,6 +50,7 @@
                                 Store.F32 [v0 + 12], v6
                                 v7 = Const.I8 -1
                                 v8 = Select.I64 v7 ? v0 : v3
+                                v9 = MulAddF.F32 v1 * v1 + v1
                                 MemZero [v0], 32 bytes
                                 Trap Bounds
                         }

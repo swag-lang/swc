@@ -1,0 +1,301 @@
+#global internal
+
+using Core
+
+// Replaces short branches by selections.
+//
+// `if c { x = a }` runs as `x = c ? a : x`, and both sides of an `else` the same way. A jump that
+// goes either way at random costs more than the few instructions it avoids, and a loop without jumps
+// inside can work on several elements at once. Only what is cheap and has no effect moves: neither
+// loads, divisions nor calls.
+struct IfConverter
+{
+    private
+    {
+        kinds:       Array!{Conversion}     // What to do with each block that branches
+        definitions: Array!{u32}            // Number of instructions that write each value
+        renamed:     Array!{u32}            // Value that stands for each variable on one side
+        yes:         Array!{Result}
+        no:          Array!{Result}
+        code:        Array!{IrInst}
+        blocks:      Array!{IrBlock}
+    }
+}
+
+private enum Conversion: u8
+{
+    None
+    Yes     // Only the way taken when the condition holds has code
+    No
+    Both
+    Returns     // Both ways return a value
+}
+
+// Tells that one side gives `value` to `variable`.
+private struct Result
+{
+    variable: u32
+    value:    u32
+}
+
+private const MaxComputed = 4_u32
+private const MaxResults  = 2_u32
+
+impl IfConverter
+{
+    // Converts the branches of `function`, and tells whether there was one. `graph` must be built.
+    // The blocks that nothing reaches any more stay.
+    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    {
+        reset(ref .kinds, function.blocks.count, Conversion.None)
+        var found = false
+        for block in cast(u32, function.blocks.count) where function.terminatorOf(block).op == .Branch
+        {
+            if not found
+            {
+                .countDefinitions(function)
+            }
+
+            .kinds[block] = .conversionOf(function, graph, block)
+            found         = found or .kinds[block] != .None
+        }
+
+        if found
+        {
+            reset(ref .renamed, function.values.count, NoValue)
+            .rebuild(function)
+        }
+
+        return found
+    }
+}
+
+private impl IfConverter
+{
+    mtd countDefinitions(function: *IrFunction)
+    {
+        reset(ref .definitions, function.values.count, 0)
+        for i in function.paramCount
+        {
+            .definitions[i] = 1
+        }
+
+        for ref inst in function.code where writesValue(inst)
+        {
+            .definitions[inst.dst] += 1
+        }
+    }
+
+    mtd conversionOf(function: *IrFunction, graph: *const FlowGraph, block: u32)->Conversion
+    {
+        let last = deref function.terminatorOf(block)
+        let kind = .shapeOf(function, graph, block, last)
+        if kind == .None
+        {
+            return .None
+        }
+
+        // Weigh what would always run.
+        var computed: u32
+        var results:  u32
+        var hasFloat = kind == .Returns and isFloat(function.returnType)
+        for side in 2
+        {
+            if kind == (side == 0 ? Conversion.No : .Yes)
+            {
+                continue
+            }
+
+            let it = function.blocks[side == 0 ? last.a : last.b]
+            for at in it.first until it.first + it.count - 1
+            {
+                let inst = ref function.code[at]
+                if inst.op == .Nop
+                {
+                    continue
+                }
+
+                if inst.dst == last.dst
+                {
+                    return .None
+                }
+
+                if inst.op != .Copy and inst.op != .Const
+                {
+                    computed += 1
+                }
+
+                if .definitions[inst.dst] > 1
+                {
+                    results  += 1
+                    hasFloat = hasFloat or isFloat(function.values[inst.dst])
+                }
+            }
+        }
+
+        // The machine has no conditional move of floats: only the choice between two values is short.
+        let limit = kind == .Both or kind == .Returns ? MaxResults * 2 : MaxResults
+        return computed <= (hasFloat ? 0_u32 : MaxComputed) and results <= limit ? kind : Conversion.None
+    }
+
+    mtd shapeOf(function: *IrFunction, graph: *const FlowGraph, block: u32, last: IrInst)->Conversion
+    {
+        let yes = .isSide(function, graph, block, last.a)
+        let no  = .isSide(function, graph, block, last.b)
+        let a   = function.terminatorOf(last.a)
+        let b   = function.terminatorOf(last.b)
+        if yes and no and a.op == b.op and (a.op == .Return ? a.type != .Void : a.a == b.a)
+        {
+            return a.op == .Return ? .Returns : .Both
+        }
+
+        if yes and a.op == .Jump and a.a == last.b
+        {
+            return .Yes
+        }
+
+        return no and b.op == .Jump and b.a == last.a ? .No : Conversion.None
+    }
+
+    // Tells whether `side` only computes a few things after `block`, and then goes on or returns.
+    mtd isSide(function: *IrFunction, graph: *const FlowGraph, block, side: u32)->bool
+    {
+        const MaxSize = 10_u32
+
+        let it   = function.blocks[side]
+        let last = function.terminatorOf(side).op
+        if side == block or
+           it.count > MaxSize or
+           (last != .Jump and last != .Return) or
+           graph.predecessorsOf(side).count != 1
+        {
+            return false
+        }
+
+        for at in it.first until it.first + it.count - 1
+        {
+            let inst   = ref function.code[at]
+            let traits = traitsOf(inst.op)
+            if traits & (.Effect | .LoadsMemory | .Divides) or inst.op == .SqrtF or inst.op == .DivF
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Writes the code again, each converted block followed by its sides.
+    mtd rebuild(function: *IrFunction)
+    {
+        .code.clear()
+        .blocks.clear()
+        for ref block, i in function.blocks
+        {
+            let first = cast(u32, .code.count)
+            let kind  = .kinds[i]
+            let last  = function.code[block.first + block.count - 1]
+            .code.add(rangeOf(ref function.code, block.first, kind == .None ? block.count : block.count - 1))
+            if kind != .None
+            {
+                .yes.clear()
+                .no.clear()
+                let join = kind == .No ? last.a : function.terminatorOf(last.a).a
+                let a    = kind == .No ? NoValue : .copySide(function, last.a, ref .yes)
+                let b    = kind == .Yes ? NoValue : .copySide(function, last.b, ref .no)
+                if kind == .Returns
+                {
+                    let result = function.addValue(function.returnType)
+                    .select(function, last, result, a, b)
+                    .code.add(IrInst{op: .Return, type: function.returnType, dst: NoValue, a: result, position: last.position})
+                    .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+                    continue
+                }
+
+                .writeResults(function, last)
+                .code.add(IrInst{op: .Jump, dst: NoValue, a: join, position: last.position})
+            }
+
+            .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+        }
+
+        swap(ref function.code, ref .code)
+        swap(ref function.blocks, ref .blocks)
+    }
+
+    // Copies the code of `side`, where each variable it writes becomes a value of its own. Returns
+    // the value that the side returns, if any.
+    mtd copySide(function: *IrFunction, side: u32, results: *Array!{Result})->u32
+    {
+        let it = function.blocks[side]
+        for at in it.first until it.first + it.count - 1 where function.code[at].op != .Nop
+        {
+            var inst = function.code[at]
+            visitReads(function, ref inst)
+            {
+                if deref operand < .renamed.count and .renamed[deref operand] != NoValue
+                {
+                    deref operand = .renamed[deref operand]
+                }
+            }
+
+            let variable = inst.dst
+            if .definitions[variable] > 1
+            {
+                inst.dst = function.addValue(function.values[variable])
+                if .renamed[variable] == NoValue
+                {
+                    results.add(Result{variable, inst.dst})
+                }
+
+                .renamed[variable] = inst.dst
+            }
+
+            .code.add(inst)
+        }
+
+        let last     = function.code[it.first + it.count - 1]
+        let isReturn = last.op == .Return
+        let returned = isReturn and last.a < .renamed.count and .renamed[last.a] != NoValue ? .renamed[last.a] : last.a
+        for ref result in results
+        {
+            result.value = .renamed[result.variable]
+            .renamed[result.variable] = NoValue
+        }
+
+        return isReturn ? returned : NoValue
+    }
+
+    // Gives each variable the value of the side that `branch` would have taken.
+    mtd writeResults(function: *IrFunction, branch: IrInst)
+    {
+        for result in .yes
+        {
+            var other = result.variable
+            for ref it in .no where it.variable == result.variable
+            {
+                other       = it.value
+                it.variable = NoValue
+            }
+
+            .select(function, branch, result.variable, result.value, other)
+        }
+
+        for result in .no where result.variable != NoValue
+        {
+            .select(function, branch, result.variable, result.variable, result.value)
+        }
+    }
+
+    mtd select(function: *IrFunction, branch: IrInst, variable, yes, no: u32)
+    {
+        .code.add(IrInst{
+            op: .Select,
+            type: function.values[variable],
+            dst: variable,
+            a: yes,
+            b: no,
+            position: branch.position,
+            imm: branch.dst})
+    }
+}

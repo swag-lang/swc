@@ -203,7 +203,7 @@ private impl Decoder
             }
 
             // One of these reads becomes a constant of the instruction.
-            if not (traits & .ReadsB) or inst.op == .Store or inst.op == .MemCopy or inst.op == .Select
+            if not (traits & .ReadsB) or inst.op == .Store or inst.op == .MemCopy or traits & .ReadsImm
             {
                 continue
             }
@@ -573,6 +573,10 @@ private impl Decoder
 
         case .SqrtF:
             .emit(type == .F32 ? .SqrtF32 : .SqrtF64, d, inst.a)
+
+        case .MulAddF:
+            .emit(type == .F32 ? .MulAddF32 : .MulAddF64, d, inst.a, inst.b)
+            .emit(.Move, 0, cast(u32, inst.imm))
 
         case .EqF:
             .emit(type == .F32 ? .EqF32 : .EqF64, d, inst.a, inst.b)

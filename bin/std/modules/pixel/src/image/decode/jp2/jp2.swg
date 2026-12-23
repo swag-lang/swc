@@ -413,12 +413,14 @@ internal impl TileData
 
         if not part.parameters.isEmpty()
         {
-            if .seen
+            // Only the first tile part can replace the parameters. Some encoders repeat them later.
+            var parameters = try part.parameters.resolve(.parametersOf(stream), stream.geometry.count)
+            if .seen and not parameters.isSame(.parametersOf(stream))
             {
                 fail InvalidFormatError{"JPEG 2000 coding parameters are missing from the first tile part"}
             }
 
-            .parameters    = try part.parameters.resolve(ref stream.parameters, stream.geometry.count)
+            .parameters    = #move parameters
             .hasParameters = true
         }
 
@@ -472,16 +474,8 @@ internal func readTileParts(stream: *const Stream)->Array!{TileData} fail
 
     // The main header holds one run of packet headers per tile part, in the order of the file.
     var packetHeaders = Cursor{stream.packetHeaders.toSlice()}
-    while input.remaining()
+    while input.isAtTilePart()
     {
-        // Some encoders leave out the end marker, and others write padding after it.
-        let start = input.offset
-        if (try input.marker()) == 0xFFD9
-        {
-            break
-        }
-
-        input.offset = start
         var part = try readTilePart(ref input, stream)
         if stream.hasPacketHeaders
         {
@@ -739,13 +733,12 @@ private func decodeAtResolution(stream: *const Stream, options: DecodeOptions, r
     var planes: [4] OutputPlane
     for c in stream.channelCount
     {
-        let column = stream.paletteColumns[c]
-        planes[c].precision = column == DirectChannel ? stream.geometry.precisions[stream.channels[c]] :
-                              stream.palette.precision[column]
+        planes[c].precision = stream.precisionOf(c)
     }
 
-    let format = try outputFormat(planes[until stream.channelCount])
-    if width > cast(u32, Swag.S32.Max) / (format.bitsPerPixel() / 8)
+    let samples = try outputFormat(planes[until stream.channelCount])
+    let format  = displayFormat(samples, stream.colors)
+    if width > cast(u32, Swag.S32.Max) / (samples.bitsPerPixel() / 8)
     {
         fail UnsupportedFormatError{"JPEG 2000 decoded row is too large"}
     }
@@ -763,6 +756,14 @@ private func decodeAtResolution(stream: *const Stream, options: DecodeOptions, r
     if not options.decodePixels
     {
         return #move image
+    }
+
+    if samples != format
+    {
+        // The components have more channels than their colors.
+        var metadata = #move image.metadata
+        image = Image.describe(cast(s32, width), cast(s32, height), samples)
+        image.metadata = #move metadata
     }
 
     let parts = try readTileParts(stream)
@@ -792,6 +793,7 @@ private func decodeAtResolution(stream: *const Stream, options: DecodeOptions, r
         try reconstructTiles(ref image, stream, parts.toSlice(), reduction)
     }
 
+    convertColors(ref image, stream)
     return #move image
 }
 

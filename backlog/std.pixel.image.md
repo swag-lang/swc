@@ -476,15 +476,3 @@ ships; history lives in Git, not here.
   Office documents embed.
 - Next: read ICNS entries as sizes of one image, as ICO entries are, then decide on the others.
 - Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
-
-### std.pixel.image.092 — Read the JPEG 2000 files that OpenJPEG tolerates or maps to other colors
-
-- Evidence: every stream of the ISO/IEC 15444-4 set decodes, and the files of the OpenJPEG regression set that
-  decode match OpenJPEG. These valid or slightly damaged files of that set are refused:
-  - color spaces e-sYCC and CIELab (`issue236-ESYCC-CDEF`, `issue559-eci-090-CIELab`), CMYK (`issue208`),
-    and four components without a channel definition (`orb-blue10-lin-jp2`, `p0_05`), which only
-    `Jp2.decodeIndependentComponents` reads;
-  - trailing bytes in a tile part (`issue134`), and a damaged box after the codestream (`issue254`).
-- Next: convert the e-sYCC and CIELab spaces, then stop reading boxes after the codestream.
-- Done when: each file above decodes as OpenJPEG does, or its refusal states what is wrong with it.
-- Related: std.pixel.image.059

@@ -433,9 +433,31 @@ func matchArguments(body: *Body, site: *const CallSite, function: u32, order: *A
     var isOk     = isOpen or site.arguments.count <= params.count
     var position = 0_u64
     var hasNames: bool
-    for ref argument, i in site.arguments
+
+    // Most calls only have arguments without a name, each one for the parameter at its place.
+    while not isOpen and position < site.arguments.count and position < params.count
     {
-        var index = position
+        let argument = ref site.arguments[position]
+        if argument.name != 0 or argument.isTrailing
+        {
+            break
+        }
+
+        let param = ref params[position]
+        if param.uses != 0
+        {
+            isOk = isOk and not lacksName(body.program, argument, param)
+        }
+
+        order[position] = cast(u32, position)
+        position        += 1
+    }
+
+    let placed = position
+    for i in placed until site.arguments.count
+    {
+        let argument = ref site.arguments[i]
+        var index    = position
         if argument.name != 0
         {
             index = params.count
@@ -475,8 +497,9 @@ func matchArguments(body: *Body, site: *const CallSite, function: u32, order: *A
         isOk         = isOk and not lacksName(body.program, argument, ref params[index])
     }
 
-    for ref param, i in params
+    for i in placed until params.count
     {
+        let param = ref params[i]
         isOk = isOk and (order[i] != NoValue or param.init != 0 or param.isVariadic)
     }
 

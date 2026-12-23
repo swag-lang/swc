@@ -128,8 +128,14 @@ impl SyntaxTree
     #[Swag.NoInline]
     mtd add(kind: AstKind, token: TokenId, a = 0_u32, b = 0_u32, flags = 0_u8, modifiers = 0_u16)->NodeId
     {
-        let id = cast(u32, .nodes.count)
-        deref .nodes.emplaceAddress() = SyntaxNode{kind, flags, modifiers, token, a, b}
+        let id   = cast(u32, .nodes.count)
+        let node = ref .nodes.emplaceAddress()[0]
+        node.kind      = kind
+        node.flags     = flags
+        node.modifiers = modifiers
+        node.token     = token
+        node.a         = a
+        node.b         = b
         return id
     }
 

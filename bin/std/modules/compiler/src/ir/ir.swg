@@ -50,6 +50,10 @@ enum IrOp: u8
     DivF               // d = a / b, float; [[Compiler.RoundedFloat]] in `imm` forbids to compute any of the four with another one
     NegF               // d = -a, float
     SqrtF              // d = square root of a
+    FloorF             // d = greatest whole number that is not above a
+    CeilF              // d = smallest whole number that is not below a
+    TruncF             // d = whole part of a
+    RoundF             // d = nearest whole number, away from zero when there are two
     MulAddF            // d = a * b + value `imm`, float, rounded once
     Eq                 // d: I8 = a == b; `T` is the type of the operands, as for every comparison
     Ne                 // d: I8 = a != b

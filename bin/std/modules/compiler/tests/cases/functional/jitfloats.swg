@@ -187,7 +187,7 @@ func bitsOf(b: *IrBuilder, type: IrType, value: IrValue)
     var b: IrBuilder
     for type in [IrType.F32, IrType.F64]
     {
-        for op in [IrOp.NegF, IrOp.SqrtF]
+        for op in [IrOp.NegF, .SqrtF, .FloorF, .CeilF, .TruncF, .RoundF]
         {
             discard b.begin("unary", type == .F64 ? .I64 : .I32, [type])
             bitsOf(ref b, type, b.unary(op, type, 0))

@@ -115,3 +115,44 @@ private func countValues(function: *const IrFunction, type: IrType)->u32
         }
     }
 }
+
+// A float that a call replaces on another path covers this call all the same, so the loop has its copy.
+#test
+{
+    var module: IrModule
+    var b = IrWriter.start(ref module, "work", .F64, [.F64])
+    b.ret(b.op(.AddF, .F64, 0, 0))
+    module.functions[0].isKept = true
+
+    b = IrWriter.start(ref module, "loops", .F64, [.I64, .F64])
+    let rare = b.addBlock()
+    let loop = b.addBlock()
+    let end  = b.addBlock()
+    let i    = b.value(.I64)
+    let sum  = b.value(.F64)
+    b.copy(sum, 1)
+    b.copy(i, b.integer(.I64, 0))
+    b.branch(b.op(.Eq, .I64, 0, b.integer(.I64, 3)), rare, loop)
+    b.begin(rare)
+    b.copy(sum, b.call(.Call, .F64, 0, [sum]))
+    b.jump(loop)
+    b.begin(loop)
+    b.copy(sum, b.op(.AddF, .F64, b.op(.MulF, .F64, sum, 1), 1))
+    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, i, 0), loop, end)
+    b.begin(end)
+    b.ret(sum)
+
+    let original = module
+    let function = ref module.functions[1]
+    var graph:  FlowGraph
+    var ranges: RangeSplitter
+    graph.build(function)
+    graph.findLoops()
+    Swag.require(ranges.run(function, ref graph) and verifyModule(ref module).isValid())
+    for count in 1_u64 until 6
+    {
+        let seed = cast #bit(u64, 1.125_f64)
+        Swag.require(runOnce(ref module, 1, [count, seed]).value == runOnce(ref original, 1, [count, seed]).value)
+    }
+}

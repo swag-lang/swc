@@ -79,12 +79,20 @@ enum ByteOp: u8
     DivF32
     NegF32
     SqrtF32
+    FloorF32
+    CeilF32
+    TruncF32
+    RoundF32
     AddF64
     SubF64
     MulF64
     DivF64
     NegF64
     SqrtF64
+    FloorF64
+    CeilF64
+    TruncF64
+    RoundF64
 
     // Comparisons: d = 1 or 0
     Eq

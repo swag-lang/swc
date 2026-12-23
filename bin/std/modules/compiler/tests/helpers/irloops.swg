@@ -663,7 +663,7 @@ private impl IrLoopWriter
             if isFloat
             {
                 // The sign of a NaN stays as it is, since an operation on two of them returns either one.
-                .values.add(.hasNegate ? .select(b.op(.EqF, .type, x, x), b.op(.NegF, .type, x), x) : b.op(.SqrtF, .type, x))
+                .values.add(.hasNegate ? .select(b.op(.EqF, .type, x, x), b.op(.NegF, .type, x), x) : b.op(.dice.pick([IrOp.SqrtF, .FloorF, .CeilF, .TruncF, .RoundF]), .type, x))
             }
             else
             {

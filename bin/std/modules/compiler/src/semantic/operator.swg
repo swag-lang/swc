@@ -484,7 +484,19 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
     if modifiers & ~accepted != 0
     {
         let what = modifiers & NodeModifier.Wrap != 0 ? "#wrap" : modifiers & NodeModifier.Promote != 0 ? "#prom" : "this modifier"
-        return body.reject(.SemaErrModifierUnsupported, node, {"what", what}, {"tok", operator.spelling()})
+        return body.rejectToken(.SemaErrModifierUnsupported, node, {"what", what}, {"tok", operator.spelling()})
+    }
+
+    let isFloating = TypeTable.isFloat(leftKind) or
+                     leftKind == .FloatLiteral or
+                     TypeTable.isFloat(rightKind) or
+                     rightKind == .FloatLiteral
+    if modifiers != 0 and isFloating
+    {
+        // The modifier follows the operator.
+        let what = modifiers & NodeModifier.Wrap != 0 and program.tokenKind(body.unit, body.tree().node(node).token + 1) != .ModifierPromote ? "#wrap" : "#prom"
+        program.reportToken(body.unit, .SemaErrModifierOnlyInteger, body.tree().node(node).token + 1, {"tok", what}, {"type", program.typeName(left.type)})
+        return Operand.error()
     }
 
     if isShift
@@ -520,11 +532,6 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
     if isFloat and (isBitwise or operator == .SymPercent)
     {
         return rejectOperands(body, left, right, node, leftNode, rightNode)
-    }
-
-    if modifiers & NodeModifier.Wrap != 0 and isFloat
-    {
-        return body.reject(.SemaErrModifierOnlyInteger, node, {"tok", "#wrap"}, {"type", program.typeName(type)})
     }
 
     // Both conversions only widen: the common type holds every value of each side.
@@ -861,7 +868,7 @@ private func offsetPointer(body: *Body, operator: TokenKind, left, right: Operan
     }
 
     let builder = ref body.builder
-    let size    = Math.max(body.sizeOf(record.element), 1)
+    let size    = Math.max(strideOf(body, record.element, node), 1)
     let kind    = body.kindOf(right.type)
     if TypeTable.isAddress(kind) and
        operator == .SymMinus and

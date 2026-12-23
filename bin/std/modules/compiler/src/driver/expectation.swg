@@ -13,12 +13,11 @@ struct Expectation
 {
     public
     {
-        severity:  DiagnosticSeverity     // Severity of the message
-        isWarning: bool       // The message is a warning, which nothing reports yet
-        start:     u32        // Byte offset of the comment word
-        length:    u32        // Byte length of the comment word
-        text:      String     // Part of the identifier or of the text of the message
-        isMet:     bool       // A message has matched
+        severity: DiagnosticSeverity     // Severity of the message
+        start:    u32        // Byte offset of the comment word
+        length:   u32        // Byte length of the comment word
+        text:     String     // Part of the identifier or of the text of the message
+        isMet:    bool       // A message has matched
     }
 
     private lines: Array!{LineRange}     // Lines that the message can be on, or nothing for any of them
@@ -156,7 +155,7 @@ impl ExpectationList
             case "error":   expected.severity = .Error
             case "note":    expected.severity = .Note
             case "help":    expected.severity = .Help
-            case "warning": expected.isWarning = true
+            case "warning": expected.severity = .Warning
             default:        continue
             }
 
@@ -182,7 +181,7 @@ private impl Expectation
 {
     mtd const accepts(item: *const Diagnostic, line: u32)->bool
     {
-        if .isWarning or .severity != item.severity
+        if .severity != item.severity
         {
             return false
         }

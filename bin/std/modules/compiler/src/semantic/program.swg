@@ -65,6 +65,7 @@ struct Program
     postponed:     Array!{Postponed}        // Declarations that need the others to be known
     usings:        Array!{Using}            // Scopes whose names can be used from another one
     waitingUsings: Array!{WaitingUsing}     // `using` declarations whose targets are not known yet
+    hasTests:      bool                     // `#test` functions are checked and written
     system:        Swag.TargetOs            // System the program is made for
     runtimeHosts:  [RuntimeCall] u32        // Place of each one in the hosts plus one
     context:       u64                      // First argument of the printing functions
@@ -120,7 +121,7 @@ impl Program
         .relocated.clear()
         .equalities.clear()
         .views.clear()
-        .texts     = 0
+        .texts = 0
         .literals.clear()
         .literalData.clear()
         .owners.clear()
@@ -242,11 +243,19 @@ impl Program
         .isPartial = .isPartial or id == .SemaErrNotSupported
 
         // The same code can be looked at more than once, such as the body of a `defer`.
-        let list = ref .units[unit].syntax.diagnostics
-        for ref known in list.items where known.id == id and known.start == start and known.length == length
+        let list    = ref .units[unit].syntax.diagnostics
+        var isKnown = false
+        var first   = 0_u64
+        for ref known, i in list.items where known.id == id and known.start == start and known.length == length
         {
-            .errors += known.severity == .Error ? 1 : 0
-            return
+            if known.severity != .Note
+            {
+                .errors += known.severity == .Error ? 1 : 0
+                return
+            }
+
+            isKnown = true
+            first   = i
         }
 
         var values: Array!{DiagnosticArgument}
@@ -258,6 +267,12 @@ impl Program
 
         let count = list.errorCount
         list.report(id, start, length, values.toSlice())
+        if isKnown and list.items.back().message == list.items[first].message
+        {
+            // A note is only repeated when it says something else.
+            discard list.items.popBack()
+        }
+
         .errors += list.errorCount - count
     }
 

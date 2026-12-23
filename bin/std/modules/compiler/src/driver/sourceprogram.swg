@@ -143,7 +143,7 @@ impl SourceProgram
         }
 
         .printed.write = .writer.output
-        .lowered       = lowerSources(.sources.toSlice(), {safety: safetyOf(.options.configuration), context: cast(u64, ref .printed)})
+        .lowered       = lowerSources(.sources.toSlice(), {safety: safetyOf(.options.configuration), hasTests: .options.command == .Test, context: cast(u64, ref .printed)})
     }
 
     // Writes the diagnostics that are new and that no source expects.
@@ -162,7 +162,8 @@ impl SourceProgram
                 if not .expected[i].meet(file, items)
                 {
                     appendDiagnostic(ref text, .options.directory, file, items)
-                    .writer.errorCount += items[0].severity == .Error ? 1 : 0
+                    .writer.errorCount   += items[0].severity == .Error ? 1 : 0
+                    .writer.warningCount += items[0].severity == .Warning ? 1 : 0
                 }
 
                 first = next
@@ -184,7 +185,7 @@ impl SourceProgram
 
         for i in .set.files.count
         {
-            for ref item in .expected[i].items where not item.isMet
+            for ref item in .expected[i].items where not item.isMet and not .set.units[i].tokens.skipped
             {
                 var text: String
                 appendError(ref text,

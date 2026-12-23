@@ -139,8 +139,9 @@ private func measureSource(options: *const Options, path: string, index: u64, st
     var first = 0_u64
     while first < list.items.count
     {
-        let next = nextDiagnostic(list, first)
-        if not expected.meet(ref file, list.items[first until next])
+        let next  = nextDiagnostic(list, first)
+        let isMet = expected.meet(ref file, list.items[first until next])
+        if not isMet and list.items[first].severity == .Error
         {
             return describe(.Rejected, ref file, list.items[first])
         }
@@ -148,14 +149,10 @@ private func measureSource(options: *const Options, path: string, index: u64, st
         first = next
     }
 
-    for ref item in expected.items where not item.isMet
+    // The semantic layer leaves out a source whose `#global if` needs the program to be known.
+    for ref item in expected.items where not item.isMet and not unit.tokens.skipped
     {
         let cause = Format.toString("expected '%' did not come", item.text)
-        if item.isWarning
-        {
-            return {.Refused, placed(ref file, item.start, item.length, cause), "warnings are not supported yet by this compiler", 0}
-        }
-
         if isMissingId(item.text)
         {
             return {.Refused, placed(ref file, item.start, item.length, cause), "a message that this compiler does not have", 0}

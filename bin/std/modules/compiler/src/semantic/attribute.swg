@@ -45,11 +45,12 @@ enum AttributeFlags: u8
 // Holds the attributes of a declaration.
 struct Attributes
 {
-    flags:  AttributeFlags     // What the declaration alone receives
-    checks: SafetyChecks       // Checks of its code, which the declarations inside inherit
-    align:  u32                // Least alignment, or zero
-    pack:   u32                // Largest alignment of the fields, or zero
-    shares: NameId             // Field whose place a field takes, or zero
+    flags:    AttributeFlags     // What the declaration alone receives
+    checks:   SafetyChecks       // Checks of its code, which the declarations inside inherit
+    align:    u32                // Least alignment, or zero
+    pack:     u32                // Largest alignment of the fields, or zero
+    shares:   NameId             // Field whose place a field takes, or zero
+    warnings: WarningLevels      // Levels of the warnings, which the declarations inside inherit
 }
 
 // Names what an attribute can be written in front of.
@@ -78,10 +79,12 @@ private enum AttributeEffect: u8
 {
     None            // Nothing: it guides the optimizer, the documentation, or a check made elsewhere
     Flag            // Sets a flag
+    Switch          // Nothing, but takes a `bool`
     Safety          // Changes the checks
     Align           // Sets the least alignment
     Pack            // Sets the largest alignment of the fields
     Offset          // Places a field over another one
+    Warning         // Changes the level of a warning
     Convention      // Chooses how the machine code is called
     Unsupported     // Has a meaning that this compiler does not implement
 }
@@ -114,9 +117,9 @@ private const KnownAttributes: [?] KnownAttribute =
         {"FullInit", .Function, .None},
         {"TestTag", .Function, .None},
         {"Incomplete", .Enum | .File, .Flag, .Open},
-        {"Optimize", .Function | .File | .Block, .None},
+        {"Optimize", .Function | .File | .Block, .Switch},
         {"StrictFloat", .Function | .File | .Block, .None},
-        {"Warning", .All, .None},
+        {"Warning", .All, .Warning},
         {"Sanity", .All, .None},
         {"NoDoc", .All, .None},
         {"Opaque", .Struct, .None},
@@ -260,8 +263,20 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
     case .Flag:
         result.flags |= known.flag
 
+    case .Switch:
+        if list.count == 1
+        {
+            var body    = Body.forConstants(program, unit, RootSymbol)
+            let value   = evaluateValue(ref body, list[0], Native.Bool)
+            let context = CastContext{role: .Argument, name: program.names.intern("level"), callee: program.names.intern(text), index: 1}
+            discard convert(ref body, value, Native.Bool, list[0], context)
+        }
+
     case .Safety:
         isRead = readSafety(program, unit, list, result)
+
+    case .Warning:
+        isRead = readWarning(program, unit, list, result)
 
     case .Convention:
         isRead = list.count == 1 and program.tokenText(unit, lastToken(program, unit, list[0])) == "Swag"
@@ -347,6 +362,29 @@ private func readSafety(program: *Program, unit: u32, list: [..] const u32, resu
     }
 
     result.checks = isEnabled ? result.checks | what : result.checks & ~what
+    return true
+}
+
+// Reads `Swag.Warning("name|name", level)`, likewise.
+private func readWarning(program: *Program, unit: u32, list: [..] const u32, result: *Attributes)->bool
+{
+    let tree = program.treeOf(unit)
+    if list.count != 2 or tree.kindOf(list[0]) != .StringLiteral
+    {
+        return false
+    }
+
+    var level: WarningLevel
+    switch program.tokenText(unit, lastToken(program, unit, list[1]))
+    {
+    case "Disable": level = .Disable
+    case "Warning": level = .Warning
+    case "Error":   level = .Error
+    default:        return false
+    }
+
+    let quoted = program.tokenText(unit, tree.node(list[0]).token)
+    setWarnings(ref result.warnings, quoted[1 until quoted.count - 1], level)
     return true
 }
 

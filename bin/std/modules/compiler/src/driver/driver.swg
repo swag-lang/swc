@@ -41,9 +41,10 @@ func run(options: *const Options, writer: *RecordWriter)->s32
         let name         = commandName(options.command)
         let title        = Format.toString("% %", name, scopeName(options))
         let errors       = writer.errorCount ? countText(writer.errorCount, "error") : String{}
+        let warnings     = writer.warningCount ? countText(writer.warningCount, "warning") : String{}
         let hasCode      = options.command != .Syntax and options.command != .Sema and options.command != .Format
         let shownOptions = hasCode ? configurationName(options.configuration) : ""
-        writer.stage("command", outcome, [title.toString(), shownOptions, errors.toString()], watch.elapsedMicroseconds())
+        writer.stage("command", outcome, [title.toString(), shownOptions, errors.toString(), warnings.toString()], watch.elapsedMicroseconds())
     }
 
     return exit

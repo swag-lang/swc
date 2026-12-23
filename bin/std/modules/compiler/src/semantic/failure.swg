@@ -262,8 +262,12 @@ private func viewsElements(program: *const Program, type: TypeId)->bool
     let record = program.types.get(type)
     switch record.kind
     {
-    case .Slice, .Any: return true
-    case .Array:       return viewsElements(program, record.element)
+    case .Slice, .Any:
+        return true
+
+    case .Array:
+        return viewsElements(program, record.element)
+
     case .Struct, .Record:
         let layout = program.types.structOf(type)
         for i in layout.fieldCount
@@ -276,7 +280,8 @@ private func viewsElements(program: *const Program, type: TypeId)->bool
 
         return false
 
-    default: return false
+    default:
+        return false
     }
 }
 
@@ -309,7 +314,8 @@ private func textsOf(program: *const Program, type: TypeId, offset: u64)->u64
             result |= textsOf(program, field.type, offset + field.offset)
         }
 
-    default: break
+    default:
+        break
     }
 
     return result
@@ -387,6 +393,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
         name: tree.child(node, Slot.ErrorManagementExpr.ErrorName)}
     if guard.word == .KwdTry
     {
+        warnRedundantTry(body, node)
         return evaluateTry(body, guard, node, expected)
     }
 
@@ -546,6 +553,10 @@ func lowerGuarded(body: *Body, node: NodeId)
     let onFail    = isTry ? 0_u32 : builder.addBlock()
     let after     = isTry ? 0_u32 : builder.addBlock()
     let state     = isTry ? NoValue : enterGuard(body, guard, onFail)
+    if isTry
+    {
+        warnRedundantTry(body, node)
+    }
 
     // Each call of a block tells by itself that it can fail.
     body.acceptsFailure = tree.kindOf(guard.operand) != .EmbeddedBlock

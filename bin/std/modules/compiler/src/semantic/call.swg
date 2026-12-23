@@ -320,6 +320,18 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
         {
             resolveSignature(program, item.index)
             candidates.add(item.index)
+
+            // Choosing between overloads needs the types of all of them.
+            let info    = program.function(item.index)
+            let isAlone = symbol == first and item.next == 0
+            if info.isInferred and
+               info.bodyState == .Running and
+               not isAlone and
+               info.returnType == Native.Invalid
+            {
+                discard returnTypeOf(body, item.index, site.node)
+                return Operand.error()
+            }
         }
 
         symbol = item.next
@@ -620,22 +632,98 @@ private func isExact(body: *Body, value: Operand, type: TypeId)->bool
     return record.kind == .Pointer and record.element == value.type
 }
 
+// Tells why each candidate cannot take the arguments: first those that a type stops, then the others.
 private func noteCandidates(body: *Body, site: *const CallSite, candidates: [..] const u32)
 {
     let program = body.program
+    var others: Array!{u32}
+    var order:  Array!{u32}
     for index in candidates
     {
-        let info = deref program.function(index)
-        if info.unit != body.unit or info.symbol == 0
+        if program.function(index).symbol == 0
         {
             continue
         }
 
-        let symbol = deref ref program.symbols[info.symbol]
-        let given  = countText(site.arguments.count - (site.hasReceiver ? 1_u64 : 0_u64))
-        var reason = Format.toString("its parameters do not accept %", given.toString())
-        program.reportToken(symbol.unit, .SemaNoteOverloadCandidateFailed, symbol.token, {"sym", program.names.get(symbol.name)}, {"what", reason})
+        if not matchArguments(body, site, index, ref order) or not noteMismatch(body, site, index, ref order)
+        {
+            others.add(index)
+        }
     }
+
+    for index in others
+    {
+        let info   = deref program.function(index)
+        let params = program.paramsOf(index)
+        let given  = site.arguments.count - (site.hasReceiver ? 1_u64 : 0_u64)
+        let wanted = cast(u64, info.paramCount) - (site.hasReceiver and info.isMethod ? 1_u64 : 0_u64)
+        if given <= wanted
+        {
+            continue
+        }
+
+        var name = String.from("func(")
+        for ref param, i in params
+        {
+            name.appendFormat("%%: %", i ? ", " : "", program.names.get(param.name), program.typeName(param.type))
+        }
+
+        name.append(")")
+        if info.returnType != Native.Void and info.returnType != Native.Invalid
+        {
+            name.appendFormat("->%", program.typeName(info.returnType))
+        }
+
+        let node   = site.arguments[site.arguments.count - given + wanted].node
+        let reason = Format.toString("accepts %, found %", countText(wanted).toString(), given)
+        body.report(.SemaNoteOverloadCandidateFailed, node, {"sym", name}, {"what", reason})
+    }
+}
+
+// Tells which argument a candidate refuses. Returns false when none is.
+private func noteMismatch(body: *Body, site: *const CallSite, index: u32, order: *const Array!{u32})->bool
+{
+    let program = body.program
+    let info    = deref program.function(index)
+    for i in info.paramCount
+    {
+        let param = deref ref program.params[info.firstParam + i]
+        let place = order[i]
+        if place == NoValue or param.isVariadic or param.type == Native.Invalid
+        {
+            continue
+        }
+
+        let argument = ref site.arguments[place]
+        if argument.node == 0 or
+           not argument.isEvaluated or
+           accepts(program, argument.value, param.type, {role: .Argument})
+        {
+            continue
+        }
+
+        let name   = program.names.get(param.name)
+        let number = place + (site.hasReceiver ? 0_u32 : 1_u32)
+        let source = program.typeName(argument.value.type)
+        let target = program.typeName(param.type)
+        var reason = Format.toString("parameter '%' needs '%', but argument % has type '%'", name, target, number, source)
+        if body.kindOf(argument.value.type) == .Struct and body.kindOf(param.type) == .Struct
+        {
+            let first  = program.types.structOf(argument.value.type).fieldCount
+            let second = program.types.structOf(param.type).fieldCount
+            reason = Format.toString("parameter '%' cannot accept argument %: cannot cast from '%' to '%'", name, number, source, target)
+            if first != second
+            {
+                reason.appendFormat("; source provides % %, destination needs %", first, first == 1 ? "field" : "fields", second)
+            }
+        }
+
+        let callee = program.names.get(program.symbols[info.symbol].name)
+        body.report(.SemaNoteOverloadCandidateFailed, argument.node, {"sym", callee}, {"what", reason})
+        return true
+    }
+
+    return false
 }
 
 private func countText(count: u64)->String
@@ -865,6 +953,20 @@ private func defaultArgument(program: *Program, info: FunctionInfo, param: Param
     var body = Body.forConstants(program, info.unit, info.container)
     body.receiver = info.receiver
     return requireKnown(ref body, evaluateInitial(ref body, param.init, param.type, param.name), param.init)
+}
+
+// Checks the default values of the parameters of a function, which no call may use.
+func checkDefaults(program: *Program, info: FunctionInfo)
+{
+    for i in info.paramCount
+    {
+        var param = deref ref program.params[info.firstParam + i]
+        if param.init != 0 and param.type != Native.Invalid
+        {
+            param.name = 0
+            discard defaultArgument(program, info, param)
+        }
+    }
 }
 
 // Returns the type of the result of a function, lowering its body first when that tells it.

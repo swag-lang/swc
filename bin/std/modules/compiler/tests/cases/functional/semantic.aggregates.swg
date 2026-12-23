@@ -1057,3 +1057,22 @@
            #main { Swag.print(A + C, " ", low(ref B), " ", low(ref D)) }"""
     expectOutput(source, "2 0 0")
 }
+
+// The bytes between the fields of a struct are zero, whatever the memory held before.
+#test
+{
+    let source =
+        """struct S { a: u8; b: u32; c: u8 }
+           func fill(x: u8)->u64 { var a: [64] u8; for i in 64 { a[i] = x }; var s = 0_u64; for v in a { s += v }; return s }
+           func make(x: u8)->S { return {x, x, x} }
+           func look(x: u8)->u64
+           {
+               let v = make(x)
+               let p = cast([*] const u8, ref v)
+               var s = 0_u64
+               for i in 12 { s += p[i] }
+               return s
+           }
+           #main { Swag.print(fill(255), " ", look(1)) }"""
+    expectOutput(source, "16320 3")
+}

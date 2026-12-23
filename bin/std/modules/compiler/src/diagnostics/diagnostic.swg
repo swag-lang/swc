@@ -5,14 +5,15 @@ using Core
 // States how much a diagnostic matters.
 enum DiagnosticSeverity: u8
 {
-    Error     // The source is wrong and the compilation fails
-    Note      // Points at another place that explains the error
-    Help      // Suggests a change
+    Error       // The source is wrong and the compilation fails
+    Warning     // The source is accepted, and is likely not what was meant
+    Note        // Points at another place that explains the error
+    Help        // Suggests a change
 }
 
 // Reports one fact about a source, at a byte range of its text.
 //
-// Notes and helps directly follow the error they belong to.
+// Notes and helps directly follow the error or the warning they belong to.
 struct Diagnostic
 {
     public id:       DiagnosticId                // Which message this is
@@ -185,6 +186,13 @@ impl DiagnosticList
     {
         let item = .items.backPtr()
         item.edits.add(DiagnosticEdit{item.start, length, text})
+    }
+
+    // Makes an error of the last message, a warning.
+    mtd promoteLast()
+    {
+        .items.backPtr().severity = .Error
+        .errorCount += 1
     }
 
     // Turns the last message, a note, into a place of the message before it.

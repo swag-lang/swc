@@ -52,7 +52,7 @@ private func requireMessage(id: DiagnosticId, args: [..] const DiagnosticArgumen
     {
         Swag.require(template.name == template.id.name(), template.name)
         Swag.require(template.text.count != 0, template.name)
-        let part = template.severity == .Error ? "_err_" : template.severity == .Note ? "_note_" : "_help_"
+        let part = template.severity == .Error ? "_err_" : template.severity == .Note ? "_note_" : template.severity == .Warning ? "_warn_" : "_help_"
         Swag.require(Utf8.contains(template.name, part), template.name)
     }
 

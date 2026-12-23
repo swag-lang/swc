@@ -29,6 +29,10 @@ private impl AggregateWriter
         {
             initialize(body, .place)
         }
+        else
+        {
+            clearPadding(body, .place)
+        }
 
         for i in .values.count
         {
@@ -98,6 +102,35 @@ private impl AggregateWriter
         }
 
         return Operand.data(.type, offset)
+    }
+}
+
+// Clears the bytes that no field of a struct holds, before its fields are written.
+private func clearPadding(body: *Body, target: Operand)
+{
+    let types  = ref body.program.types
+    let record = deref types.get(target.type)
+    if record.kind != .Struct and record.kind != .Record
+    {
+        return
+    }
+
+    let layout = deref types.structOf(target.type)
+    var end    = 0_u64
+    for i in layout.firstField until layout.firstField + layout.fieldCount
+    {
+        let field = deref ref types.fields[i]
+        if field.offset > end
+        {
+            body.builder.clearMemory(target.first, target.bits + end, field.offset - end)
+        }
+
+        end = Math.max(end, field.offset + body.sizeOf(field.type))
+    }
+
+    if record.size > end
+    {
+        body.builder.clearMemory(target.first, target.bits + end, record.size - end)
     }
 }
 

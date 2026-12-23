@@ -407,7 +407,7 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
             let type = types.pointerTo(element, byRef and isMutable ? .Zero : .Const)
             var held = variableStorage(body, name, type)
             body.store(held, Operand.value(type, address))
-            held.flags = held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
+            held.flags = .Let
             discard body.declareLocal(name, names[0], held)
         }
         else

@@ -624,8 +624,8 @@
            #main { Swag.print(f(true)) }"""
     let expected =
         """3:20 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
-           1:6 sema_note_overload_candidate_failed: candidate 'f' stops here: its parameters do not accept 1 argument
-           2:6 sema_note_overload_candidate_failed: candidate 'f' stops here: its parameters do not accept 1 argument"""
+           3:22 sema_note_overload_candidate_failed: candidate 'f' stops here: parameter 'x' needs 's32', but argument 1 has type 'bool'
+           3:22 sema_note_overload_candidate_failed: candidate 'f' stops here: parameter 'x' needs 'string', but argument 1 has type 'bool'"""
     expectMessages(source, expected)
 }
 

@@ -15,20 +15,20 @@ private const ResultLimit = 64_u64 * 1024 * 1024
 // Holds the part of the program that one evaluation runs.
 private struct Image
 {
-    module:   IrModule                 // Functions it needs, and a copy of the module data
-    sources:  Array!{u32}              // Function of the program each one comes from
+    module:   IrModule        // Functions it needs, and a copy of the module data
+    sources:  Array!{u32}     // Function of the program each one comes from
     places:   HashTable!{u32, u32}     // The opposite
-    dataSize: u64                      // Bytes of the module data that belong to the program
+    dataSize: u64             // Bytes of the module data that belong to the program
 }
 
 // Reads the result of an evaluation from the memory of the interpreter.
 private struct ResultReader
 {
-    program: *Program             // Receives the constants
-    run:     *Interpreter         // Ran the evaluation
-    image:   *const Image         // What it ran
-    start:   u64                  // Address of the module data
-    room:    u64 = ResultLimit    // Bytes that can still be added
+    program: *Program              // Receives the constants
+    run:     *Interpreter          // Ran the evaluation
+    image:   *const Image          // What it ran
+    start:   u64                   // Address of the module data
+    room:    u64 = ResultLimit     // Bytes that can still be added
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -68,15 +68,16 @@ func requireKnown(body: *Body, value: Operand, node: NodeId)->Operand
 func openConstant(outer: *Body)->Body
 {
     var body = Body.forConstants(outer.program, outer.unit, outer.parent)
-    body.receiver    = outer.receiver
-    body.returnType  = outer.returnType
-    body.owner       = outer.owner
-    body.checks      = outer.checks
-    body.subjects    = outer.subjects
-    body.openNode    = outer.openNode
-    body.before      = outer.before
-    body.hiddenFirst = outer.hiddenFirst
-    body.hiddenLast  = outer.hiddenLast
+    body.receiver     = outer.receiver
+    body.returnType   = outer.returnType
+    body.owner        = outer.owner
+    body.checks       = outer.checks
+    body.warnings     = outer.warnings
+    body.subjects     = outer.subjects
+    body.openNode     = outer.openNode
+    body.before       = outer.before
+    body.hiddenFirst  = outer.hiddenFirst
+    body.hiddenLast   = outer.hiddenLast
     body.readsGlobals = outer.readsGlobals
     for ref known in outer.locals
     {
@@ -141,7 +142,7 @@ func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
         unit: outer.unit,
         node: node,
         before: node,
-        attributes: {checks: outer.checks}})
+        attributes: {checks: outer.checks, warnings: outer.warnings}})
     let hadErrors = program.errors
     let type      = returnTypeOf(ref body, index, node)
     if program.errors != hadErrors or type == Native.Invalid
@@ -563,7 +564,10 @@ impl ResultReader
             if count != 0
             {
                 let limit = .image.module.data.count
-                if size == 0 or offset > limit or count > (limit - offset) / size or count * size > .room
+                if size == 0 or
+                   offset > limit or
+                   count > (limit - offset) / size or
+                   count * size > .room
                 {
                     return false
                 }

@@ -314,6 +314,15 @@ func markAssigned(body: *Body, path: u32)
     }
 }
 
+// Forgets what was proven not to be null, and keeps which places have a value.
+func forgetProofs(body: *Body)
+{
+    for i in reversed(body.checked.count) where body.paths[body.checked[i] - 1].name != AssignedName
+    {
+        body.checked.removeAt(i)
+    }
+}
+
 private func isAssigned(body: *const Body, path: u32)->bool
 {
     let mark = path == 0 ? 0 : findPath(body, path, AssignedName)

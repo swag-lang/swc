@@ -150,7 +150,7 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
     case .Bool:
         let isNumber = TypeTable.isNumeric(source.kind)
         let canTest  = explicit and types.allowsNull(value.type)
-        return isNumber or canTest ? plan(.ToBool) : refuse()
+        return isNumber and context.role != .Return or canTest ? plan(.ToBool) : refuse()
 
     case .Rune, .S8, .S16, .S32, .S64, .U8, .U16, .U32, .U64:
         return planToInteger(program, value, target, explicit)
@@ -287,7 +287,9 @@ private func planFromEnum(program: *const Program, value: Operand, target: TypeI
 {
     let layout = program.types.enumOf(value.type)
     let result = program.types.kindOf(target)
-    if result == .Bool and (layout.isFlags or context.role == .Explicit and layout.underlying == Native.Bool)
+    if result == .Bool and
+       context.role != .Return and
+       (layout.isFlags or context.role == .Explicit and layout.underlying == Native.Bool)
     {
         return plan(layout.isFlags ? .ToBool : .Retype)
     }
@@ -734,6 +736,20 @@ private func convertConstant(body: *Body, value: Operand, target: TypeId, step: 
 {
     let source = body.program.types.storageKind(value.type)
     var result = Operand.constant(target, value.bits)
+    if step != .Integer and body.program.types.kindOf(target) == .Enum and not context.bits
+    {
+        // The value itself is converted first, then looked for.
+        let plain = convert(body, value, body.typeOf(target).element, node, context)
+        if plain.isError() or isMember(body.program, target, plain.bits)
+        {
+            result.kind = plain.kind
+            result.bits = plain.bits
+            return result
+        }
+
+        return reportCast(body, .SemaErrCannotCast, value, target, node, context)
+    }
+
     switch step
     {
     case .Integer:

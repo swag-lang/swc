@@ -18,9 +18,10 @@ struct SafetyOptions
 // Configures [[Compiler.lowerSources]].
 struct LoweringOptions
 {
-    public safety:  SafetyOptions           // Mistakes the code detects
-    public system:  Swag.TargetOs = #os     // Value of `#os`
-    public context: u64     // First argument given to the host functions behind `Swag.print`
+    public safety:   SafetyOptions           // Mistakes the code detects
+    public system:   Swag.TargetOs = #os     // Value of `#os`
+    public hasTests: bool = true             // Check the `#test` functions; they are left out without it
+    public context:  u64                     // First argument given to the host functions behind `Swag.print`
 }
 
 // Gives one parsed source to [[Compiler.lowerSources]].
@@ -250,9 +251,10 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     var program: Semantic.Program
     var result:  LoweredProgram
     program.clear()
-    program.checks  = Semantic.checksOf(options.safety)
-    program.context = options.context
-    program.system  = options.system
+    program.checks   = Semantic.checksOf(options.safety)
+    program.context  = options.context
+    program.system   = options.system
+    program.hasTests = options.hasTests
 
     // The limits come first, so that declaring them again is an error in the source that does it.
     var base = 0_u32

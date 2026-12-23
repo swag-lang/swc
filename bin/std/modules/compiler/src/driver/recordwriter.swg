@@ -53,8 +53,9 @@ impl RecordWriter
         {
             let next = nextDiagnostic(list, first)
             appendDiagnostic(ref text, .root, file, list.items[first until next])
-            .errorCount += list.items[first].severity == .Error ? 1 : 0
-            first       = next
+            .errorCount   += list.items[first].severity == .Error ? 1 : 0
+            .warningCount += list.items[first].severity == .Warning ? 1 : 0
+            first         = next
         }
 
         .write(text)
@@ -122,7 +123,7 @@ impl RecordWriter
 func nextDiagnostic(list: *const DiagnosticList, first: u64)->u64
 {
     var next = first + 1
-    while next < list.items.count and list.items[next].severity != .Error
+    while next < list.items.count and list.items[next].severity > .Warning
     {
         next += 1
     }
@@ -161,9 +162,10 @@ func appendDiagnostic(text: *String, root: string, file: *SourceFile, items: [..
             appendRange(target, file, item.start, item.length, path)
             switch part.severity
             {
-            case .Error: target.appendFormat(": error[%]: ", item.id.name())
-            case .Note:  target.append(": note: ")
-            case .Help:  break
+            case .Error:   target.appendFormat(": error[%]: ", item.id.name())
+            case .Warning: target.appendFormat(": warning[%]: ", item.id.name())
+            case .Note:    target.append(": note: ")
+            case .Help:    break
             }
 
             appendAscii(target, part.text)

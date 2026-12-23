@@ -139,7 +139,10 @@ func lowerFunction(program: *Program, index: u32)
         receiver: info.receiver,
         returnType: info.returnType,
         checks: info.attributes.checks,
+        warnings: info.attributes.warnings,
         before: info.before}
+
+    checkDefaults(program, info)
 
     // Without a declared type, a choice between float literals is the widest one.
     body.looseFloat = info.isInferred ? Native.F64 : Native.Invalid

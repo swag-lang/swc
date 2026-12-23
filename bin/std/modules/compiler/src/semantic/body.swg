@@ -64,6 +64,7 @@ struct Body
     looseFloat:     TypeId                  // Type of a choice between float literals, or `Invalid` for the usual one
     isDiscardable:  bool                    // The last function called allows its result to be ignored
     checks:         SafetyChecks            // Mistakes the code detects
+    warnings:       WarningLevels           // Levels that the attributes around give to the warnings
     resultAddress:  IrValue = NoValue       // Where to write a result that lives in memory
     errorAddress:   IrValue = NoValue       // Where to write the error of a function that can fail
     errors:         Array!{ErrorTarget}     // What handles errors around the current position, the innermost one last

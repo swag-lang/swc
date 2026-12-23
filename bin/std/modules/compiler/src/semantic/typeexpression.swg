@@ -390,7 +390,26 @@ func evaluateStaticCondition(body: *Body, node: NodeId)->bool
 func checkCompilerDiagnostic(body: *Body, node: NodeId)
 {
     let list = body.tree().childList(node, Slot.CompilerDiagnostic.Children)
-    if body.operatorOf(node) != .CompilerAssert or list.count == 0
+    let word = body.operatorOf(node)
+    if (word == .CompilerWarning or word == .CompilerError) and list.count != 0
+    {
+        var text: String
+        if not joinText(body, list, ref text)
+        {
+            return
+        }
+
+        if word == .CompilerError
+        {
+            discard body.rejectToken(.SemaErrCompilerError, node, {"because", text})
+            return
+        }
+
+        discard warnToken(body, .SemaWarnCompilerWarning, node, {"because", text})
+        return
+    }
+
+    if word != .CompilerAssert or list.count == 0
     {
         discard body.unsupported(node, "this compiler instruction")
         return

@@ -128,6 +128,7 @@ struct StructLayout
     pack:         u32               // Largest alignment of the fields, or zero
     defaultValue: u32 = NoValue     // Offset of the default value in the module data, or `NoValue` for zeros
     state:        ResolveState      // Whether the fields are known
+    isUnset:      bool              // Its default value is being computed
 }
 
 // Holds one value of an enum.

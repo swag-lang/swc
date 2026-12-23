@@ -253,7 +253,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         let content = tree.child(node, Slot.StructDecl.Body)
         if content != 0
         {
-            collectMembers(program, unit, id, tree.childList(content, Slot.AggregateBody.Children), node, {traits.isPrivate, {checks: traits.attributes.checks}})
+            collectMembers(program, unit, id, tree.childList(content, Slot.AggregateBody.Children), node, {traits.isPrivate, {checks: traits.attributes.checks, warnings: traits.attributes.warnings}})
         }
 
     case .EnumDecl:
@@ -529,6 +529,9 @@ private func collectEntry(program: *Program, item: Symbol, before: NodeId)
     var kind: FunctionKind
     switch program.tokenKind(item.unit, program.treeOf(item.unit).node(item.node).token)
     {
+    case .CompilerFuncTest where not program.hasTests:
+        return
+
     case .CompilerFuncTest:
         kind = .Test
 
@@ -595,7 +598,8 @@ private func applyStatement(program: *Program, item: Postponed)
 {
     let tree = program.treeOf(item.unit)
     var body = Body.forConstants(program, item.unit, item.parent)
-    body.checks = item.traits.attributes.checks
+    body.checks   = item.traits.attributes.checks
+    body.warnings = item.traits.attributes.warnings
     if tree.kindOf(item.node) == .CompilerDiagnostic
     {
         checkCompilerDiagnostic(ref body, item.node)
@@ -631,6 +635,7 @@ private func applyFile(body: *Body, item: Postponed)
         if tree.child(child, Slot.CompilerGlobal.Mode) == mode and
            not evaluateStaticCondition(body, tree.child(child, Slot.CompilerGlobal.What))
         {
+            body.program.units[item.unit].syntax.tokens.skipped = true
             return
         }
     }
@@ -907,7 +912,9 @@ private func resolveStruct(program: *Program, index: u32)
         program.types.structs[index].state = .Done
     }
 
+    program.types.structs[index].isUnset = true
     buildDefault(ref body, index)
+    program.types.structs[index].isUnset = false
 }
 
 // Returns whether a value of `type` holds a struct whose size is being computed.
@@ -1037,7 +1044,7 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
         case .AttributeList:
             var next = model
             let what = tree.child(child, Slot.AttributeList.Body)
-            let base = Attributes{checks: body.checks, align: model.align}
+            let base = Attributes{checks: body.checks, align: model.align, warnings: body.warnings}
             let read = readAttributes(program, body.unit, child, .Field, base)
             next.align  = read.align
             next.shares = sharedField(body, fields, child, read.shares)

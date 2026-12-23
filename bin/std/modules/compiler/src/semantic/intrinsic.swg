@@ -60,8 +60,8 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .Min, .Max: return lowerExtreme(body, node, list, values[0], values[1], kind == .Max)
     case .Abs:       return lowerAbs(body, node, values[0])
 
-    case .Sqrt, .Floor, .Ceil, .Round, .Trunc, .Pow, .Sin, .Cos, .Tan, .ASin, .ACos,
-         .ATan, .ATan2, .Sinh, .Cosh, .Tanh, .Exp, .Exp2, .Log, .Log2, .Log10, .MulAdd, .FusedMulAdd:
+    case .Sqrt, .Floor, .Ceil, .Round, .Trunc, .Pow, .Sin, .Cos, .Tan, .ASin, .ACos, .ATan,
+         .ATan2, .Sinh, .Cosh, .Tanh, .Exp, .Exp2, .Log, .Log2, .Log10, .MulAdd, .FusedMulAdd:
         return lowerMath(body, kind, node, list, ref values)
 
     case .MakeSlice, .MakeString:   return lowerView(body, kind, node, list, ref values)
@@ -102,9 +102,13 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
 
 private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequired: bool)->Operand
 {
+    if not isRequired
+    {
+        warnAssertInTest(body, node)
+    }
+
     let builder = ref body.builder
     let isKept  = isRequired or body.has(.Assert)
-    let mark    = builder.mark()
     let passed  = builder.addBlock()
     let failed  = builder.addBlock()
     if list.count > 1
@@ -116,17 +120,16 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
     if list.count != 0
     {
         discard lowerCondition(body, list[0], passed, failed)
-        if not isKept
-        {
-            // The condition is checked, and does not run.
-            builder.rewind(mark)
-            return Operand.nothing()
-        }
     }
 
     beginAfter(builder, failed)
     body.locate(node)
-    if not builder.isDead
+    if not isKept
+    {
+        // The condition still runs, and nothing depends on it.
+        builder.jump(passed)
+    }
+    else if not builder.isDead
     {
         builder.trap(.Assert)
     }

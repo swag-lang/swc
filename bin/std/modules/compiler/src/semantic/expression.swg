@@ -275,10 +275,24 @@ func findSymbol(body: *Body, name: NameId)->SymbolId => findName(body, name).sym
 // Returns the first declaration of `name` in one scope that the source `unit` can see, or zero.
 func findVisible(program: *const Program, unit: u32, parent: SymbolId, name: NameId)->SymbolId
 {
-    var result = program.find(parent, name)
-    while result != 0 and program.symbols[result].isPrivate and program.symbols[result].unit != unit
+    // What the source keeps for itself comes before what the others declare. The functions of one name are all
+    // candidates of a call, which starts at the first one.
+    var result = 0_u32
+    var item   = program.find(parent, name)
+    while item != 0
     {
-        result = program.symbols[result].next
+        let symbol = ref program.symbols[item]
+        if symbol.unit == unit and symbol.isPrivate and symbol.kind != .Function
+        {
+            return item
+        }
+
+        if result == 0 and (symbol.unit == unit or not symbol.isPrivate)
+        {
+            result = item
+        }
+
+        item = symbol.next
     }
 
     return result
@@ -815,6 +829,25 @@ private func evaluateIndexList(body: *Body, node: NodeId)->Operand
     return item
 }
 
+// Returns the distance between two values of type `type` side by side, or reports that it depends on itself.
+func strideOf(body: *Body, type: TypeId, node: NodeId)->u64
+{
+    let program = body.program
+    if program.types.kindOf(type) == .Struct
+    {
+        let layout = deref program.types.structOf(type)
+        if layout.state == .Running or layout.isUnset
+        {
+            body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(layout.name)})
+            return 1
+        }
+
+        completeType(program, type)
+    }
+
+    return body.sizeOf(type)
+}
+
 // Returns one element of an array, a slice, a string or a block pointer.
 private func elementOf(body: *Body, value: Operand, indexNode, node: NodeId)->Operand
 {
@@ -858,7 +891,7 @@ private func elementOf(body: *Body, value: Operand, indexNode, node: NodeId)->Op
     }
 
     let element    = record.kind == .String ? Native.U8 : record.element
-    let size       = body.sizeOf(element)
+    let size       = strideOf(body, element, node)
     let isPointer  = record.kind == .BlockPointer
     let isKnown    = offset.kind == .Constant
     let knownCount = record.kind == .Array ? record.count : value.count
@@ -1634,35 +1667,44 @@ private func evaluateStringOf(body: *Body, node: NodeId)->Operand
     }
 
     var text: String
-    for child in body.tree().childList(node, Slot.CompilerCall.Children)
+    let children = body.tree().childList(node, Slot.CompilerCall.Children)
+    return joinText(body, children, ref text) ? program.stringOperand(text.toString()) : Operand.error()
+}
+
+// Adds the text of types and constants to `text`. Returns false after an error.
+func joinText(body: *Body, children: [..] const u32, text: *String)->bool
+{
+    let program = body.program
+    for child in children
     {
         let mark  = body.builder.mark()
         let value = evaluate(body, child)
         body.builder.rewind(mark)
         if value.isError()
         {
-            return value
+            return false
         }
 
         if value.kind == .Type
         {
-            text += program.typeName(value.type).toString()
+            text.append(program.typeName(value.type).toString())
         }
         else if body.kindOf(value.type) == .String and value.kind == .Data
         {
-            text += program.dataText(value)
+            text.append(program.dataText(value))
         }
         else if value.kind == .Constant
         {
-            text += program.constantText(value).toString()
+            text.append(program.constantText(value).toString())
         }
         else
         {
-            return body.unsupported(child, "the text of this expression")
+            discard body.unsupported(child, "the text of this expression")
+            return false
         }
     }
 
-    return program.stringOperand(text.toString())
+    return true
 }
 
 private func nameOfExpression(body: *Body, node: NodeId)->Operand

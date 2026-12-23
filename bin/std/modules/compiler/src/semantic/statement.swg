@@ -163,10 +163,15 @@ func lowerBlock(body: *Body, children: [..] const u32)
 
 private func lowerList(body: *Body, children: [..] const u32)
 {
-    for child in children
+    for child, i in children
     {
+        let wasDead = body.builder.isDead
         lowerStatement(body, child)
         body.before = child
+        if body.builder.isDead and not wasDead and i + 1 < children.count
+        {
+            warnUnreachable(body, child, children[i + 1])
+        }
     }
 }
 
@@ -233,12 +238,16 @@ private func lowerAttributed(body: *Body, node: NodeId)
         break
     }
 
-    let checks  = body.checks
-    let isLocal = tree.kindOf(what) == .SingleVarDecl or tree.kindOf(what) == .MultiVarDecl
-    let target  = isLocal ? AttributeTarget.Local : .Block
-    body.checks = readAttributes(body.program, body.unit, node, target, {checks: checks}).checks
+    let checks   = body.checks
+    let warnings = body.warnings
+    let isLocal  = tree.kindOf(what) == .SingleVarDecl or tree.kindOf(what) == .MultiVarDecl
+    let target   = isLocal ? AttributeTarget.Local : .Block
+    let read     = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings})
+    body.checks   = read.checks
+    body.warnings = read.warnings
     lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
-    body.checks = checks
+    body.checks   = checks
+    body.warnings = warnings
 }
 
 // Declares a function, a type or an alias inside a body.
@@ -265,7 +274,7 @@ private func lowerDeclaration(body: *Body, node: NodeId)
 
     let parent = blockSymbol(body)
     let first  = program.symbols.count
-    collectAll(program, body.unit, parent, [node], body.before, {attributes: {checks: body.checks}})
+    collectAll(program, body.unit, parent, [node], body.before, {attributes: {checks: body.checks, warnings: body.warnings}})
     flushPostponed(program)
     for i in first until program.symbols.count
     {
@@ -735,6 +744,8 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
             continue
         }
 
+        // What was proven around the statement is not known in it.
+        forgetProofs(body)
         body.hiddenFirst = item.localCount
         body.hiddenLast  = locals
         body.scopeStart  = locals

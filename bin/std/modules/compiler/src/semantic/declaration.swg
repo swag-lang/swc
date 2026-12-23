@@ -1401,6 +1401,10 @@ private func layoutStruct(program: *Program, index: u32)
         .isDynamic  = symbol.attributes.flags & .DynCast != .Zero
         .tag        = tag
         .firstCase  = cast(u32, program.types.cases.count)
+        for ref field in fields
+        {
+            .isLending = .isLending or field.isUsing
+        }
     }
 
     program.types.fields.add(fields.toSlice())

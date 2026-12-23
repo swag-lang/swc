@@ -226,6 +226,7 @@ impl SourceProgram
             isDevmode: .options.configuration != .Release,
             configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,
+            workers: .options.workers,
             isFile: isBuild,
             context: isBuild ? 0 : context}
     }

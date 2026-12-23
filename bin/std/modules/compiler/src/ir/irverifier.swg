@@ -33,28 +33,24 @@ impl IrVerification
 //     Core.Console.println(check.message)
 // }
 // ```
-func verifyModule(module: *const IrModule)->IrVerification => verifyParts(module, module.data.count)
-
-// Checks a module as [[Compiler.verifyModule]] does, when its `dataCount` bytes of data are somewhere else.
-//
-// `isKnown` tells the functions that need no check, or is empty.
-internal func verifyParts(module: *const IrModule, dataCount: u64, isKnown: [..] const bool = [])->IrVerification
+func verifyModule(module: *const IrModule)->IrVerification
 {
-    var result = IrVerification{message: moduleDefect(module, dataCount)}
-    for i in module.functions.count where result.isValid() and (isKnown.count == 0 or not isKnown[i])
+    var result = IrVerification{message: moduleDefect(module, module.data.count)}
+    for i in module.functions.count where result.isValid()
     {
-        result = verifyCode(module, cast(u32, i), dataCount)
+        result = verifyFunction(module, cast(u32, i))
     }
 
     return result
 }
 
 // Checks function `index` of `module`: its blocks, its instructions, their operands and their types.
-func verifyFunction(module: *const IrModule, index: u32)->IrVerification => verifyCode(module, index, module.data.count)
+func verifyFunction(module: *const IrModule, index: u32)->IrVerification => verifyCode(module, ref module.functions[index], index, module.data.count)
 
-private func verifyCode(module: *const IrModule, index: u32, dataCount: u64)->IrVerification
+// Checks a function that calls those of `module`, for `dataCount` bytes of data. Messages name it `index`.
+internal func verifyCode(module: *const IrModule, function: *const IrFunction, index: u32, dataCount: u64)->IrVerification
 {
-    var verifier = IrVerifier{module, ref module.functions[index], index, dataCount}
+    var verifier = IrVerifier{module, function, index, dataCount}
     discard verifier.checkDeclarations() and verifier.checkLayout() and verifier.checkCode()
     return #move verifier.result
 }

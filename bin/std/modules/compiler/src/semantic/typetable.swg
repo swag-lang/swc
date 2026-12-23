@@ -148,6 +148,7 @@ struct StructLayout
     type:          TypeId            // Its type
     firstField:    u32               // First field in [[Compiler.Semantic.TypeTable.fields]]
     fieldCount:    u32               // Number of fields
+    isLending:     bool              // One of them is lent with `using`
     align:         u32               // Least alignment asked for, or zero
     pack:          u32               // Largest alignment of the fields, or zero
     defaultValue:  u32 = NoValue     // Offset of the default value in the module data, or `NoValue` for zeros

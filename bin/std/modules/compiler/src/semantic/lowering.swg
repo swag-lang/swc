@@ -27,6 +27,7 @@ struct LoweringOptions
     public isDevmode:     bool                               // The allocator of the program looks for its mistakes
     public configuration: string        = "devmode"          // Value of `#cfg`
     public skipsValues:   bool                               // Leave out the analysis of the values, which only finds more mistakes
+    public workers:       u32                                // Largest number of threads, or zero for one per processor
     public isFile:        bool                               // The program has a process of its own, or shares one that expects it
     public isRuntime:     bool                               // The sources are those of the runtime, which declare all that others find in it
     public context:       u64                                // First argument given to the host functions behind `Swag.print`
@@ -337,7 +338,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     Semantic.lowerProgram(ref program)
     if not options.skipsValues
     {
-        Semantic.reportValues(ref program)
+        Semantic.reportValues(ref program, options.workers)
     }
 
     if program.library.contextUnit != 0

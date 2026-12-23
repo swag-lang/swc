@@ -338,6 +338,24 @@ namespace
         SWC_UNREACHABLE();
     }
 
+    // Elements of a constant-size array whose lifecycle calls are written out one after the other.
+    constexpr uint32_t K_MAX_UNROLLED_LIFECYCLES = 4;
+
+    SpecOpKind lifecycleSpecOp(const CodeGenLifecycleKind lifecycleKind)
+    {
+        switch (lifecycleKind)
+        {
+            case CodeGenLifecycleKind::Drop:
+                return SpecOpKind::OpDrop;
+            case CodeGenLifecycleKind::PostCopy:
+                return SpecOpKind::OpPostCopy;
+            case CodeGenLifecycleKind::PostMove:
+                return SpecOpKind::OpPostMove;
+        }
+
+        SWC_UNREACHABLE();
+    }
+
     const SymbolFunction* resolveDirectLifecycleFunction(const TypeInfo& typeInfo, const CodeGenLifecycleKind lifecycleKind)
     {
         if (!typeInfo.isStruct())
@@ -509,6 +527,12 @@ namespace
             // An imported complete wrapper already includes the hidden fields.
             return codeGen.emitLifecycleAction(*effectiveLifecycle, addressReg);
         }
+
+        // The checks of an open borrow report the place that ends the value, so they need the
+        // expansion there. The body of the wrapper is that expansion.
+        const SymbolFunction* sharedWrapper = SemaSpecOp::sharedLifecycleWrapper(codeGen.ctx(), typeInfo.payloadSymStruct(), lifecycleSpecOp(lifecycleKind));
+        if (sharedWrapper && sharedWrapper != &codeGen.function() && sharedWrapper->isSemaCompleted() && !CodeGenSafety::hasValueBorrowSafety(codeGen))
+            return codeGen.emitLifecycleAction(*sharedWrapper, addressReg);
 
         const SymbolFunction* directLifecycle = resolveDirectLifecycleFunction(typeInfo, lifecycleKind);
         const auto&           fields          = typeInfo.payloadSymStruct().fields();
@@ -1636,28 +1660,6 @@ Result CodeGen::flushTemporaryDrops(const AstNodeRef rootRef)
     return Result::Continue;
 }
 
-Result CodeGen::emitLifecycleAction(const SymbolFunction& calledFunction, const MicroReg addressReg, const uint32_t sizeOf, const uint32_t count)
-{
-    if (!count)
-        return Result::Continue;
-
-    if (count == 1)
-        return emitLifecycleAction(calledFunction, addressReg);
-
-    SWC_ASSERT(sizeOf != 0);
-
-    const MicroReg cursorReg = nextVirtualIntRegister();
-    builder().emitLoadRegReg(cursorReg, addressReg, MicroOpBits::B64);
-    for (uint32_t i = 0; i < count; i++)
-    {
-        SWC_RESULT(emitLifecycleAction(calledFunction, cursorReg));
-        if (i + 1 != count)
-            builder().emitOpBinaryRegImm(cursorReg, ApInt(sizeOf, 64), MicroOp::Add, MicroOpBits::B64);
-    }
-
-    return Result::Continue;
-}
-
 Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecycleKind, const MicroReg addressReg, const uint32_t count)
 {
     if (!count)
@@ -1670,6 +1672,14 @@ Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecyc
     SWC_ASSERT(normalizedTypeRef.isValid());
     if (normalizedTypeRef.isInvalid())
         return Result::Continue;
+
+    // Past a few elements the calls dominate the loop around them, and the copies only add size.
+    if (count > K_MAX_UNROLLED_LIFECYCLES)
+    {
+        const MicroReg countReg = nextVirtualIntRegister();
+        builder().emitLoadRegImm(countReg, ApInt(count, 64), MicroOpBits::B64);
+        return emitLifecycle(typeRef, lifecycleKind, addressReg, countReg);
+    }
 
     const uint64_t sizeOf = lifecycleElementSize(*this, normalizedTypeRef);
 
@@ -2222,7 +2232,7 @@ Result CodeGen::emitDeferredActionsDownTo(size_t stopScopeIndex)
     return emitDeferredActionsFrom(deferScopes_.size() - 1, deferScopes_.back().actions.size(), stopScopeIndex, true);
 }
 
-Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::* ownerField, AstNodeRef ownerRef)
+Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::*ownerField, AstNodeRef ownerRef)
 {
     ownerRef = resolvedNodeRef(ownerRef);
     if (ownerRef.isInvalid())

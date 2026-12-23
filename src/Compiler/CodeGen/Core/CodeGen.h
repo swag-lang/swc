@@ -492,7 +492,6 @@ public:
     bool   hasLifecycle(TypeRef typeRef, LifecycleKind lifecycleKind) const;
     bool   tryBuildLifecycleAction(TypeRef typeRef, LifecycleKind lifecycleKind, const SymbolFunction*& outFunction, uint32_t& outSizeOf, uint32_t& outCount) const;
     Result emitLifecycleAction(const SymbolFunction& calledFunction, MicroReg addressReg);
-    Result emitLifecycleAction(const SymbolFunction& calledFunction, MicroReg addressReg, uint32_t sizeOf, uint32_t count);
     Result emitLifecycle(TypeRef typeRef, LifecycleKind lifecycleKind, MicroReg addressReg);
     Result emitLifecycle(TypeRef typeRef, LifecycleKind lifecycleKind, MicroReg addressReg, uint32_t count);
     Result emitLifecycle(TypeRef typeRef, LifecycleKind lifecycleKind, MicroReg addressReg, MicroReg countReg);

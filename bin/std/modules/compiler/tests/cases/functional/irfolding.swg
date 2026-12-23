@@ -229,3 +229,97 @@ private const Integers: [..] const IrType = [.I8, .I16, .I32, .I64]
         }
     }
 }
+
+// Optimizes `x op constant`, and tells whether the operation is another one now. The result must not change.
+private func isRewritten(op: IrOp, type: IrType, constant: u64, isFirst = false)->bool
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "rewritten", .I64, [.I64, .I64, .I64, .I64])
+    let small = b.op(.Truncate, .I32, 0)
+    let x     = type == .F64 ? b.op(.BitCast, .F64, 0) : b.op(.BitCast, .F32, small)
+    let c     = b.op(.Const, type, imm: constant)
+    let y     = b.op(op, type, isFirst ? c : x, isFirst ? x : c)
+
+    // The bits of a number that is not one depend on the machine.
+    let isNumber = b.op(.EqF, type, y, y)
+    let bits     = type == .F64 ? b.op(.BitCast, .I64, y) : b.op(.ExtendU, .I64, b.op(.BitCast, .I32, y))
+    b.ret(b.op(.Select, .I64, bits, b.integer(.I64, 1), isNumber))
+    let source = module
+    optimizeModule(ref module, .Full)
+    const Floats: [7] u64 = [0x3FF8_0000_0000_0000, 0xFE37_E43C_8800_759C, 0x0010_0000_0000_0001, 0x406C_CCCD, 0x0080_0001,
+                             0x7F7F_FFFF, 0x7FEF_FFFF_FFFF_FFFF]
+    for i in Samples.count + Floats.count
+    {
+        let value  = i < Samples.count ? Samples[i] : Floats[i - Samples.count]
+        var before = IrInterpreter{module: ref source}
+        var after  = IrInterpreter{module: ref module}
+        Swag.require(before.run(0, [value, 0, 0, 0]) == after.run(0, [value, 0, 0, 0]))
+    }
+
+    for ref inst in module.functions[0].code where inst.op == op
+    {
+        return false
+    }
+
+    return true
+}
+
+#test
+{
+    // Twice a number is a sum, and dividing by a power of two is multiplying, as long as both are exact.
+    Swag.require(isRewritten(.MulF, .F64, cast #bit (u64, 2.0_f64)))
+    Swag.require(isRewritten(.MulF, .F64, cast #bit (u64, 2.0_f64), true))
+    Swag.require(isRewritten(.MulF, .F32, cast #bit (u32, 2.0_f32)))
+    Swag.require(not isRewritten(.MulF, .F64, cast #bit (u64, -2.0_f64)))
+    Swag.require(isRewritten(.DivF, .F64, cast #bit (u64, 8.0_f64)))
+    Swag.require(isRewritten(.DivF, .F64, cast #bit (u64, -0.25_f64)))
+    Swag.require(isRewritten(.DivF, .F32, cast #bit (u32, 1024.0_f32)))
+    Swag.require(not isRewritten(.DivF, .F64, cast #bit (u64, 3.0_f64)))
+    Swag.require(not isRewritten(.DivF, .F64, 0))
+    Swag.require(not isRewritten(.DivF, .F64, cast #bit (u64, 8.0_f64), true))
+
+    // The inverse of the smallest numbers is infinite, and that of the greatest ones is not exact.
+    for exponent in [0x001_u64, 0x7FD, 0x7FE, 0x7FF]
+    {
+        Swag.require(not isRewritten(.DivF, .F64, exponent << 52))
+    }
+
+    Swag.require(isRewritten(.DivF, .F64, 0x002_u64 << 52) and isRewritten(.DivF, .F64, 0x7FC_u64 << 52))
+}
+
+// A variable that gets the same constant on two ways is this constant.
+#test
+{
+    for other in [5_s64, 6]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "ways", .I64, [.I64])
+        let x     = b.value(.I64)
+        let left  = b.addBlock()
+        let right = b.addBlock()
+        let done  = b.addBlock()
+        b.branch(b.op(.LtS, .I64, 0, b.integer(.I64, 9)), left, right)
+        b.begin(left)
+        b.copy(b.value(.I64), 0)
+        b.emit({op: .Const, type: .I64, dst: x, imm: 5})
+        b.jump(done)
+        b.begin(right)
+        b.emit({op: .Const, type: .I64, dst: x, imm: cast(u64, other)})
+        b.jump(done)
+        b.begin(done)
+        b.ret(b.op(.Mul, .I64, x, x))
+        optimizeModule(ref module, .Fast)
+        var isFolded: bool
+        for ref inst in module.functions[0].code where inst.op == .Const and inst.imm == 25
+        {
+            isFolded = true
+        }
+
+        Swag.require(isFolded == (other == 5))
+        for value in [1_u64, 20]
+        {
+            var run = IrInterpreter{module: ref module}
+            Swag.require(run.run(0, [value]) == (value < 9 or other == 5 ? 25 : 36))
+        }
+    }
+}

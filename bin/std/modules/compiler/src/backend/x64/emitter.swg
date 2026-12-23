@@ -4368,7 +4368,7 @@ private impl Emitter
         {
         case .I32:
             asm.vex(not .isHalfStep, .None, .Op0F, 0xC6, dst, first, second)
-            asm.byte(0x88)
+            asm.byte(op.offset ? 0xDD : 0x88)
 
         case .I16:
             if op.isSigned

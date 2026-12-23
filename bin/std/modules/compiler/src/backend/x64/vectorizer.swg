@@ -30,7 +30,7 @@ enum VectorShape: u8
     MulAdd          // `code` on the product of `a` and `b`, and on `c`
     Blend           // The lanes of `a` where mask `c` is set, those of `b` elsewhere
     Widen           // The lanes of `a`, extended to twice their size
-    Narrow          // The low half of the lanes of `a`
+    Narrow          // The low half of the lanes of `a`, or the high half of lanes of 64 bits when `offset` is not zero
     Accumulate      // `code` on accumulator `a` and `b`
     Keep            // Accumulator `a` takes the lanes of `b` where mask `c` is set
 }
@@ -1633,7 +1633,98 @@ private impl Vectorizer
     // Does the same, but elements apart from each other can come in larger lanes.
     mtd wideLoadOp(address: u32, type: IrType, at: u32)->u32
     {
+        if sizeLog2(type) == 2 and .fields == 1 and .mask == NoValue and .addressStep(address, at) == 8
+        {
+            return .halfOfPair(address, at)
+        }
+
         return .accessOp(VectorOp{shape: .Load, type: type, from: type}, address, at)
+    }
+
+    // Returns the operation that reads one element of four bytes in two, as a half of lanes of eight bytes.
+    mtd halfOfPair(address: u32, at: u32)->u32
+    {
+        // The other half can come from an element that the loop reads too.
+        let known = .body().addresses[address]
+        var other = NoValue
+        var isHigh: bool
+        for i in .first until .end - 1
+        {
+            let inst = ref .body().insts[i]
+            if .isFlat or
+               (inst.op != .Load and not (inst.flags & (.MemA | .MemB))) or
+               sizeLog2(inst.type) != 2
+            {
+                continue
+            }
+
+            let from   = .body().addresses[inst.c]
+            let isNear = from.kind == known.kind and
+                         from.base == known.base and
+                         from.index == known.index and
+                         from.scale == known.scale
+            if isNear and from.disp == known.disp - 4
+            {
+                other  = inst.c
+                isHigh = true
+            }
+            else if isNear and from.disp == known.disp + 4 and not isHigh
+            {
+                other = inst.c
+            }
+        }
+
+        // Without it, the last iteration would read past the end.
+        .needsScalar = .needsScalar or other == NoValue
+        let index = isHigh ? other : address
+        var pair  = .pairAt(.body().addresses[index])
+        if pair == NoValue
+        {
+            pair = .accessOp(VectorOp{shape: .Load, type: .I64, from: .I64}, index, at)
+        }
+
+        if pair == NoValue
+        {
+            return NoValue
+        }
+
+        .body().vectorOps[pair].isRead = true
+        return .addOp(VectorOp{shape: .Narrow, type: .I32, offset: isHigh ? 4_u8 : 0, a: pair})
+    }
+
+    // Returns the operation that has read eight bytes at `address`, when nothing was written since.
+    mtd pairAt(address: Address)->u32
+    {
+        var i = cast(u32, .body().vectorOps.count)
+        while i > .firstOp
+        {
+            i -= 1
+            let op = ref .body().vectorOps[i]
+            if op.shape == .Store
+            {
+                break
+            }
+
+            if op.shape != .Load or op.from != .I64
+            {
+                continue
+            }
+
+            for access in .accesses where access.op == i
+            {
+                let group = .groups[access.group].address
+                if group.kind == address.kind and
+                   group.base == address.base and
+                   group.index == address.index and
+                   group.scale == address.scale and
+                   group.disp + access.disp == address.disp
+                {
+                    return i
+                }
+            }
+        }
+
+        return NoValue
     }
 
     // Makes memory operation `op` work on the lanes that the current condition selects.
@@ -2082,6 +2173,7 @@ private impl Vectorizer
             if other.shape == op.shape and
                other.a == op.a and
                other.type == op.type and
+               other.offset == op.offset and
                other.isSigned == op.isSigned
             {
                 return i

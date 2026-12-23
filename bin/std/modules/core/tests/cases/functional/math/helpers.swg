@@ -16,6 +16,12 @@ using Swag
     Swag.require(Math.max(5, 2, -1) == 5)
     Swag.require(Math.min(5, 2, -1, 9) == -1)
     Swag.require(Math.max(5, 2, -1, 9) == 9)
+
+    // Every order of three values, and a repeated one.
+    for order in [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1], [2, 2, 5], [5, 2, 2], [2, -7, 2]]
+    {
+        Swag.require(Math.median(order[0], order[1], order[2]) == 2)
+    }
 }
 
 #test

@@ -19,6 +19,8 @@ enum TypedFamily: u32
     Repack          // `[d, a, source bits, source lanes, destination bits, destination lanes]`.
     ExtractWide     // `[d, v, index, n]`: a component of 64 bits.
     InsertWide      // `[d, v, c, index, n]`: a component of 64 bits.
+    LoopCount       // `[slot, loops]`: counts an iteration, and clears the counters of the loops inside.
+    LoopReset       // `[slot, loops]`: clears the counters of the loops of a function.
 }
 
 // Position of the first operand of an `Ins.Typed` instruction, after its family.
@@ -486,6 +488,13 @@ func execTyped(mem: [*] u32, rec: [*] u32)
         {
             set64(mem, args[0] + index * 2, get64(mem, args[2]))
         }
+
+    case TypedFamily.LoopCount:
+        mem[args[0]] += 1
+        Memory.clear(mem + args[0] + 1, args[1] * 4)
+
+    case TypedFamily.LoopReset:
+        Memory.clear(mem + args[0], args[1] * 4)
 
     default:
         break

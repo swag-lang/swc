@@ -199,4 +199,7 @@ enum Ins: u32
 
     // 8, 16 and 64-bit types, see typed.swg: `[op, length, family, ...]`.
     Typed
+
+    // A subgroup operation, see subgroups.swg. The lanes of its subgroup execute it together.
+    Subgroup
 }

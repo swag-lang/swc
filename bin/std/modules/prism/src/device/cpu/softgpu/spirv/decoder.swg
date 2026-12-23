@@ -188,6 +188,8 @@ struct Decoder
     curSite:     u32 = NoValue     // Its site in a checked module, once a check names it.
     curLine:     u32
     curFile:     u32 = NoValue
+    firstLoop:   u32      // Position in `Module.loops` of the first loop of the function being emitted.
+    loopSlots:   u32      // Counters of its loops.
     typed:       bool     // The module declares types of 8, 16 or 64 bits, see typed.swg.
 }
 
@@ -686,7 +688,9 @@ impl Decoder
             info.imageMs      = .word(at, 6)
             info.imageSampled = .word(at, 7)
             info.imageFormat  = .word(at, 8)
-            if info.sampledType != NoValue and .typeOf(info.sampledType).kind != .Void and .typeOf(info.sampledType).elemBytes != 4
+            if info.sampledType != NoValue and
+               .typeOf(info.sampledType).kind != .Void and
+               .typeOf(info.sampledType).elemBytes != 4
             {
                 fail reject("unsupported image whose texels are not 32-bit wide")
             }
@@ -968,6 +972,9 @@ impl Decoder
             let cap = .word(at, 1)
             switch cap
             {
+            case 61, 62, 63, 64, 65, 66, 67, 68, 6026:
+                .mod.tangled = true
+
             case 2, 3, 4, 5, 6, 9, 10, 4429, 4430, 4436, 4472, 5283, 5345:
                 var message = String.from("unsupported SPIR-V capability ")
                 message += Format.toString("%", cap)
@@ -1193,6 +1200,11 @@ func producesValue(opcode: u32)->bool
     }
 
     if opcode == 227 or (opcode >= 229 and opcode <= 242)
+    {
+        return true
+    }
+
+    if (opcode >= 333 and opcode <= 366) or opcode == 4431
     {
         return true
     }
@@ -2033,6 +2045,7 @@ impl Decoder
         .mod.functions[index].entryPc = cast(u32, .mod.code.count)
         .mergeStack.clear()
         .patches.clear()
+        .beginLoops(at)
 
         var pos = at + (.words[at] >> 16)
         while true
@@ -2080,6 +2093,8 @@ impl Decoder
         {
             .mod.code[patch.at] = .ids[patch.label].index
         }
+
+        try .endLoops()
     }
 
     // Records how the values of a function are used, so that a value that only copies words of
@@ -2634,6 +2649,12 @@ impl Decoder
             return
         }
 
+        let grouped = try .emitSubgroup(at, len, opcode)
+        if grouped
+        {
+            return
+        }
+
         let wide = try .emitWideInstruction(at, len, opcode)
         if wide
         {
@@ -2688,6 +2709,11 @@ impl Decoder
             while .mergeStack.count > 0 and .mergeStack.back() == label
             {
                 .mergeStack.removeBack()
+            }
+
+            if .mod.tangled
+            {
+                .enterLoopBlock(at)
             }
 
         case SpvOp.SelectionMerge:

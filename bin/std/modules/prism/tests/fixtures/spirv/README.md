@@ -25,6 +25,11 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -g -V --target-env vulkan1.3 -S comp  narrow-faults.comp  -o narrow-faults.spv
     spirv-as --target-env vulkan1.3 narrow-switch.spvasm   -o narrow-switch.spv
     spirv-as --target-env spv1.6    narrow-refused.spvasm  -o narrow-refused.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  subgroups.comp         -o subgroups.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  subgroups-flow.comp    -o subgroups-flow.spv
+    glslangValidator -V --target-env vulkan1.3 -S frag  subgroups.frag         -o subgroups-frag.spv
+    glslangValidator -g -V --target-env vulkan1.3 -S comp  subgroups-faults.comp  -o subgroups-faults.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  subgroups-refused.comp -o subgroups-refused.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
     glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
 
@@ -48,6 +53,10 @@ The `narrow` fixtures cover 8 and 16-bit integers: every operation, the byte off
 buffer, a switch, and what a checked module reports. The two `.spvasm` ones hold what GLSL cannot
 write. The expected words come from a reference with integers of any size.
 [Narrow integer tests](../../cases/functional/softgpu/spirv.narrow.swg)
+
+The `subgroups` fixtures cover every subgroup operation on whole and partial subgroups, in divergent
+control flow and in a quad with helpers, with a subgroup of 4 invocations.
+[Subgroup tests](../../cases/functional/softgpu/spirv.subgroups.swg)
 
 The `faults` fixtures run undefined operations, each alone and behind a guard. They keep their debug
 information, so a fault has its line. [Fault tests](../../cases/functional/softgpu/spirv.faults.swg)

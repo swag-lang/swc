@@ -23,6 +23,8 @@ public struct Module
     resources:   Array!{ResourceVar}
     functions:   Array!{FunctionInfo}
     machine:     Machine
+    tangled:     bool     // The module uses subgroups, see subgroups.swg.
+    loops:       Array!{LoopInfo}     // Loops of a module that uses subgroups.
 
     // Only for a checked module, see checks.swg.
     checked:     bool
@@ -136,6 +138,11 @@ impl Machine
                 break
             }
 
+            if mod.tangled
+            {
+                best = .selectTangle(mod)
+            }
+
             if mod.checked
             {
                 .checkQuad(mod, best)
@@ -166,6 +173,10 @@ impl Machine
                     }
                 }
 
+            case Ins.Subgroup:
+                length = SubgroupLen
+                .execSubgroups(mod, best)
+
             default:
                 break
             }
@@ -178,6 +189,11 @@ impl Machine
                     lane.pc      = best + length
                     lane.blocked = false
                 }
+            }
+
+            if mod.tangled
+            {
+                .unpark()
             }
         }
     }
@@ -293,7 +309,7 @@ public impl Module
                     case SpvBuiltIn.NumWorkgroups:        value = [groupCounts[0], groupCounts[1], groupCounts[2], 0]
                     case SpvBuiltIn.LocalInvocationIndex: value = [li, 0, 0, 0]
                     case SpvBuiltIn.WorkgroupSize:        value = [size[0], size[1], size[2], 0]
-                    default: break
+                    default: subgroupBuiltIn(leaf.builtIn, li, invocations, value.buffer)
                     }
 
                     .setLeaf(lane, leaf, value.buffer)
@@ -328,7 +344,7 @@ public impl Module
                 continue
             }
 
-            var value: [1] u32
+            var value: [4] u32
             switch cast(SpvBuiltIn, leaf.builtIn)
             {
             case SpvBuiltIn.VertexIndex, SpvBuiltIn.VertexId:     value[0] = inputs.vertexIndex
@@ -337,7 +353,7 @@ public impl Module
             case SpvBuiltIn.BaseInstance:                         value[0] = inputs.baseInstance
             case SpvBuiltIn.DrawIndex:                            value[0] = inputs.drawIndex
             case SpvBuiltIn.ViewIndex:                            value[0] = inputs.viewIndex
-            default: break
+            default: subgroupBuiltIn(leaf.builtIn, 0, 1, value.buffer)
             }
 
             .setLeaf(lane, leaf, value.buffer)
@@ -463,7 +479,7 @@ public impl Module
                     value[0] = inputs.viewportIndex
 
                 default:
-                    break
+                    subgroupBuiltIn(leaf.builtIn, cast(u32, l), 4, value.buffer)
                 }
 
                 .setLeaf(lane, leaf, value.buffer)

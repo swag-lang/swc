@@ -7,14 +7,98 @@ using Swag, Core
 //
 // The result of a conversion does not depend on the build configuration: a float that does not
 // hold the value rounds to nearest even, an integer takes the integral part, and saturates where SPIR-V
-// leaves the result undefined, with zero for NaN.
+// leaves the result undefined, with zero for NaN. A NaN becomes the one of `QuietNaN`.
 
-// Returns component `i` of the kind `kind` at `at`, a float, without loss.
-func readFloat(mem: [*] u32, at: u32, kind: ScalarKind, i: u32)->f64
+// Quiet NaN of each float width, the only one that a rounded result holds.
+const QuietNaN16 = 0x7E00_u32
+const QuietNaN32 = 0x7FC0_0000_u32
+const QuietNaN64 = 0x7FF8_0000_0000_0000_u64
+
+// Returns whether a component is a float.
+func isFloatKind(kind: ScalarKind)->bool => kind >= .F16 and kind <= .F64
+
+// Rounds a 32-bit float to the bits of the nearest 16-bit one, ties to even.
+func toHalf(value: f32)->u32 => Math.isNaN(value) ? QuietNaN16 : Image.floatToHalf(value)
+
+// Rounds a 64-bit float to the bits of the nearest 32-bit one, ties to even.
+func toSingle(value: f64)->u32 => Math.isNaN(value) ? QuietNaN32 : cast #bit (u32, cast(f32, value))
+
+// Rounds a 64-bit float to the bits of the nearest 16-bit one, ties to even.
+//
+// Rounding to 32 bits first could land on a tie that the value is not on, and then round the wrong
+// way. The intermediate value is therefore cut towards zero, and its last bit set when the cut lost
+// something: it lies on the same side of every tie as the value.
+func doubleToHalf(value: f64)->u32
 {
-    discard kind
-    return cast(f64, asF32(mem)[at + i])
+    if Math.isNaN(value)
+    {
+        return QuietNaN16
+    }
+
+    let nearest = cast(f32, value)
+    let back    = cast(f64, nearest)
+    if back == value or not Math.isFinite(nearest)
+    {
+        return toHalf(nearest)
+    }
+
+    var bits = cast #bit (u32, nearest)
+    if Math.abs(back) > Math.abs(value)
+    {
+        bits -= 1
+    }
+
+    return toHalf(cast #bit (f32, bits | 1))
 }
+
+// Returns the bits of `value` rounded to the float kind `kind`.
+func floatBits(value: f64, kind: ScalarKind)->u64
+{
+    switch kind
+    {
+    case .F16: return doubleToHalf(value)
+    case .F64: return Math.isNaN(value) ? QuietNaN64 : cast #bit (u64, value)
+    default:   return toSingle(value)
+    }
+}
+
+// Returns the value of the bits of a float of the kind `kind`, without loss.
+func bitsFloat(bits: u64, kind: ScalarKind)->f64
+{
+    let word = cast(u32, bits & 0xFFFF_FFFF)
+    switch kind
+    {
+    case .F16: return cast(f64, Image.halfToFloat(word))
+    case .F64: return cast #bit (f64, bits)
+    default:   return cast(f64, cast #bit (f32, word))
+    }
+}
+
+// Returns the bits of the positive infinity of the float kind `kind`.
+func infinityBits(kind: ScalarKind)->u64
+{
+    switch kind
+    {
+    case .F16: return 0x7C00
+    case .F64: return 0x7FF0_0000_0000_0000
+    default:   return 0x7F80_0000
+    }
+}
+
+// Returns the bits of component `i` of the kind `kind` at `at`, with the sign of an integer extended.
+func readScalar(mem: [*] u32, at: u32, kind: ScalarKind, i: u32)->u64
+{
+    return kind == .F64 ? get64(mem, at + i * 2) : readInteger(mem, at, kind, i)
+}
+
+// Writes the bits of component `i` of the kind `kind` at `at`.
+func writeScalar(mem: [*] u32, at: u32, kind: ScalarKind, i: u32, bits: u64)
+{
+    writeInteger(mem, at, kind, i, bits)
+}
+
+// Returns component `i` of the float kind `kind` at `at`, without loss.
+func readFloat(mem: [*] u32, at: u32, kind: ScalarKind, i: u32)->f64 => bitsFloat(readScalar(mem, at, kind, i), kind)
 
 // Returns whether the integral part of `value` is an integer of the kind `kind`.
 func fitsInteger(value: f64, kind: ScalarKind)->bool
@@ -52,27 +136,37 @@ func floatToInteger(value: f64, kind: ScalarKind)->u64
     return cast(u64, value)
 }
 
-// Converts `lanes` components of the kind `from` at `a` to the kind `to` at `d`.
+// Returns the bits of the float of the kind `kind` that is the nearest to an integer of the kind `source`.
+func integerToFloat(value: u64, source, kind: ScalarKind)->u64
+{
+    let signed = isSignedKind(source)
+    let whole  = cast #bit (s64, value)
+    if kind == .F64
+    {
+        return cast #bit (u64, signed ? cast(f64, whole) : cast(f64, value))
+    }
+
+    // An integer that 32 bits round overflows 16 bits either way.
+    let nearest = signed ? cast(f32, whole) : cast(f32, value)
+    return kind == .F16 ? toHalf(nearest) : cast #bit (u32, nearest)
+}
+
+// Converts `lanes` components of the kind `source` at `a` to the kind `target` at `d`.
 func execConvert(mem: [*] u32, source, target: ScalarKind, d, a, lanes: u32)
 {
     for i in lanes
     {
-        if isIntegerKind(source)
+        var bits = readScalar(mem, a, source, i)
+        if isFloatKind(source)
         {
-            let value = readInteger(mem, a, source, i)
-            if isIntegerKind(target)
-            {
-                writeInteger(mem, d, target, i, value)
-            }
-            else
-            {
-                asF32(mem)[d + i] = isSignedKind(source) ? cast(f32, cast #bit (s64, value)) : cast(f32, value)
-            }
-
-            continue
+            let value = bitsFloat(bits, source)
+            bits = isIntegerKind(target) ? floatToInteger(value, target) : floatBits(value, target)
+        }
+        else if isFloatKind(target)
+        {
+            bits = integerToFloat(bits, source, target)
         }
 
-        let value = readFloat(mem, a, source, i)
-        writeInteger(mem, d, target, i, floatToInteger(value, target))
+        writeScalar(mem, d, target, i, bits)
     }
 }

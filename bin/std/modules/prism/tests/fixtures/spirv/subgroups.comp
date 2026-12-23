@@ -1,0 +1,80 @@
+#version 460
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_vote : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_shuffle_relative : require
+#extension GL_KHR_shader_subgroup_clustered : require
+#extension GL_KHR_shader_subgroup_quad : require
+#extension GL_KHR_shader_subgroup_rotate : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_subgroup_extended_types_int8 : require
+#extension GL_EXT_shader_subgroup_extended_types_int16 : require
+#extension GL_EXT_shader_subgroup_extended_types_int64 : require
+// Every subgroup operation, in groups of 6 invocations: a subgroup of 4, then a partial one of 2.
+layout(local_size_x = 6) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uint v[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+const uint PerInvocation = 114u;
+uint at;
+void put(uint v) { outb.r[at++] = v; }
+void put(bool v) { put(v ? 1u : 0u); }
+void put(int v) { put(uint(v)); }
+void put(float v) { put(floatBitsToUint(v)); }
+void put(uvec2 v) { put(v.x); put(v.y); }
+
+// The operations that every arithmetic one has, with a cluster of 2.
+#define FOUR(name, v) \
+    put(subgroup##name(v)); put(subgroupInclusive##name(v)); put(subgroupExclusive##name(v)); \
+    put(subgroupClustered##name(v, 2))
+
+void main()
+{
+    at = gl_GlobalInvocationID.x * PerInvocation;
+    uint  u = inb.v[gl_GlobalInvocationID.x];
+    int   s = int(u);
+    float f = float(s % 1000) * 0.5;
+    bool  b = (u & 1u) != 0u;
+
+    put(gl_SubgroupSize); put(gl_NumSubgroups); put(gl_SubgroupID); put(gl_SubgroupInvocationID);
+    put(gl_SubgroupEqMask.x); put(gl_SubgroupGeMask.x); put(gl_SubgroupGtMask.x);
+    put(gl_SubgroupLeMask.x); put(gl_SubgroupLtMask.x); put(gl_SubgroupLtMask.w);
+
+    put(subgroupElect()); put(subgroupAll(b)); put(subgroupAny(b));
+    put(subgroupAllEqual(u)); put(subgroupAllEqual(u >> 16)); put(subgroupAllEqual(f * 0.0));
+    put(subgroupBroadcast(u, 1)); put(subgroupBroadcastFirst(uvec2(u, ~u)));
+
+    uvec4 ballot = subgroupBallot(b);
+    put(ballot.x); put(ballot.y | ballot.z | ballot.w);
+    put(subgroupInverseBallot(uvec4(6u))); put(subgroupBallotBitExtract(ballot, u & 3u));
+    put(subgroupBallotBitCount(ballot)); put(subgroupBallotInclusiveBitCount(ballot));
+    put(subgroupBallotExclusiveBitCount(ballot)); put(subgroupBallotBitCount(uvec4(~0u)));
+    put(subgroupBallotFindLSB(uvec4(0xF6u))); put(subgroupBallotFindMSB(uvec4(0xF6u)));
+
+    FOUR(Add, u); FOUR(Mul, u | 1u); FOUR(Min, u); FOUR(Max, u); FOUR(Min, s); FOUR(Max, s);
+    FOUR(And, u); FOUR(Or, u); FOUR(Xor, u); FOUR(And, b); FOUR(Or, b); FOUR(Xor, b);
+    FOUR(Add, f); FOUR(Mul, f); FOUR(Min, f); FOUR(Max, f);
+    put(subgroupAdd(uvec2(u, 1u)));
+
+    uint8_t  n = uint8_t(u);
+    int16_t  h = int16_t(u);
+    uint64_t w = uint64_t(u) << 20;
+    put(uint(subgroupInclusiveAdd(n))); put(uint(subgroupMin(n)));
+    put(int(subgroupExclusiveMin(h))); put(int(subgroupMax(h)));
+    put(unpack32(subgroupAdd(w))); put(unpack32(subgroupExclusiveMax(int64_t(w))));
+
+    uint last = gl_SubgroupID == 0u ? 3u : 1u;
+    put(subgroupShuffle(u, last - gl_SubgroupInvocationID)); put(subgroupShuffleXor(u, 1u));
+    put(gl_SubgroupInvocationID >= 1u ? 1u : 0u);
+    uint up = subgroupShuffleUp(u, 1u), down = subgroupShuffleDown(u, 1u);
+    put(gl_SubgroupInvocationID >= 1u ? up : 0u);
+    put(gl_SubgroupInvocationID < last ? down : 0u);
+    uint turn = subgroupRotate(u, 3u), pair = subgroupClusteredRotate(u, 1u, 2u);
+    put(gl_SubgroupID == 0u ? turn : 0u); put(pair);
+
+    uint corner = subgroupQuadBroadcast(u, 1u), across = subgroupQuadSwapHorizontal(u);
+    uint below = subgroupQuadSwapVertical(u), diagonal = subgroupQuadSwapDiagonal(u);
+    put(corner); put(across);
+    put(gl_SubgroupID == 0u ? below : 0u); put(gl_SubgroupID == 0u ? diagonal : 0u);
+}

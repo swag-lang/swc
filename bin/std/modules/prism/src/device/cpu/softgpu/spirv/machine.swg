@@ -22,6 +22,7 @@ struct Lane
     blocked:   bool            // Waiting at a synchronization instruction.
     helper:    bool            // Executes without effects on memory and outputs.
     discarded: bool
+    parked:    bool     // Waiting while the lanes of another iteration or call execute, see subgroups.swg.
     retPc:     [MaxCallDepth] u32
     retDst:    [MaxCallDepth] u32
 
@@ -3042,7 +3043,7 @@ impl Machine
 
                 return LaneDone
 
-            case Ins.Barrier, Ins.Deriv:
+            case Ins.Barrier, Ins.Deriv, Ins.Subgroup:
                 var ln = 0_u32
                 while ln < cnt
                 {

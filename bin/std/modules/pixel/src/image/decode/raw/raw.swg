@@ -58,6 +58,7 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 // Canon EOS 40D develops a calibrated sRAW preview at its stored dimensions.
 // Panasonic DC-S5 can develop half-resolution previews from its format 7 sensor.
 // Fujifilm XF10 RAF and Sony α7 III ARW can develop half-resolution previews when no stored JPEG is usable.
+// Fujifilm X-Trans RAF develops one pixel for each 3x3 cell of the sensor.
 // Sony ZV-E1 can develop a half-resolution preview using the camera calibration and tiled Bayer data.
 // Sony α7S and DSC-R1 can develop half-resolution previews using their private camera calibration.
 // Sony α7R III can develop a calibrated half-resolution preview from an uncompressed Bayer strip.

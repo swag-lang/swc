@@ -1,10 +1,8 @@
 # French strings of the Swag Scope video viewer. A key omitted here keeps its English value.
 
-ui_TipPlay       Lire (Espace)
-ui_TipPause      Mettre en pause (Espace)
+ui_TipPlay       Lire
+ui_TipPause      Mettre en pause
 ui_TipStop       Arrêter
-ui_TipBackward   Reculer de 10 secondes (Gauche) · Ctrl Gauche : image précédente
-ui_TipForward    Avancer de 10 secondes (Droite) · Ctrl Droite : image suivante
 ui_TipSeek       Rechercher une image
 cmd_Subtitles    Sous-titres…
 cmd_AudioTrack   Piste audio…
@@ -13,7 +11,7 @@ cmd_Speed        Vitesse…
 cmd_LoadSubtitles Charger des sous-titres…
 cmd_GoToTime      Aller à une position…
 cmd_GoToFrame     Aller à l’image…
-ui_TipTime        Aller à une position… (Ctrl G)
+ui_TipTime        Aller à une position…
 cmd_CopyFrame     Copier l'image affichée
 cmd_InspectFrame  Inspecter l’image affichée…
 ui_FrameRank      Image % dans l’ordre d’affichage
@@ -77,7 +75,6 @@ ui_FrameSaveFailed Impossible d'enregistrer l'image.
 ui_FrameSaved     Image enregistrée.
 ui_FramePng       Image PNG
 hint_Pause       lire ou mettre en pause
-hint_Arrows      ← →
 hint_Seek        10 secondes
 ui_TipTracks     Audio et sous-titres
 ui_TipOptions    Options de lecture

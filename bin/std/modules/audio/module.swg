@@ -2,9 +2,9 @@
 Audio streams decoded sound through a process-wide audio engine. It loads PCM, floating-point,
 G.711 A-law and mu-law, and ADPCM WAVE, also past 4 GiB as RF64,
 and the AC-3 or DTS frames that a PCM WAVE file can hold in place of samples. It also reads `.aiff`, `.caf`, `.flac`, `.mp3`, `.mp2`, `.aac`, `.latm`, `.loas`,
-`.ac3`, `.eac3`, `.dts`, `.dtshd`, `.ogg`, `.oga`, and `.opus` files directly.
+`.ac3`, `.eac3`, `.dts`, `.dtshd`, `.ogg`, `.oga`, `.opus`, and `.mka` files directly.
 The Ogg reader plays Vorbis, Opus, and FLAC. The Core Audio one plays PCM, AAC, ALAC, IMA ADPCM, Opus, Dolby and
-MPEG Layers II and III.
+MPEG Layers II and III. A Matroska sound file plays its default track.
 [[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
 Container readers can expose indexed AAC-LC, HE-AAC, AC-3, E-AC-3, DTS Core, FLAC, ALAC, MPEG Layers II and III,
 QuickTime IMA ADPCM, DVD linear PCM, Vorbis, and Opus access units without copying their media payload,

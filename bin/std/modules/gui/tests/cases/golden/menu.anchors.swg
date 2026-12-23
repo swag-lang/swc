@@ -35,7 +35,7 @@ func anchoredContextGolden(golden: string, withIcon: bool, withText: bool, light
     popup.addItem("Illustrations", "illustrations", host.theme.icon(.Folder, 16))
     popup.addItem("Documents", "documents", host.theme.icon(.Folder, 16), checked: true)
     popup.addSeparator()
-    popup.addItem("New folder…", "new", rightName: "Ctrl N")
+    popup.addItem("New folder…", "new", shortcut: "Ctrl N")
 
     var captured: bool
     host.app.sigFrame += func|host = ref host, popup, button, golden, withText, captured = ref captured|(_)

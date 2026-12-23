@@ -117,7 +117,6 @@ impl Body
         .reset()
     }
 
-    // Forgets what the previous function left, even unfinished by an error.
     // Counts one more level of recursion, that weighs `weight`. The parser takes at most 600 KB of
     // stack, which the smallest thread that compiles has.
     #[Swag.Inline]
@@ -131,6 +130,7 @@ impl Body
         }
     }
 
+    // Forgets what the previous function left, even unfinished by an error.
     private mtd reset()
     {
         .scopeBegin = 0

@@ -402,7 +402,7 @@ using Swag, Core
     {
         for ref entry in section.entries where entry.id == ActionMoveSel.Right
         {
-            found = entry.detail == nudge.shortcut and not entry.disabled
+            found = entry.shortcut == nudge.shortcut and not entry.disabled
         }
     }
 
@@ -424,7 +424,7 @@ using Swag, Core
     {
         for ref entry in section.entries where entry.id == ActionTimeline.TrimStart
         {
-            found = entry.detail == Input.formatKeyShortcut(.Shift, .I) and not entry.disabled
+            found = entry.shortcut == Input.formatKeyShortcut(.Shift, .I) and not entry.disabled
         }
     }
 

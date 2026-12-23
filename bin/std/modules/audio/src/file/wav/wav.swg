@@ -247,6 +247,21 @@ private func encodingOf(tag, bitsPerSample: u32)->SoundFileEncoding fail
     }
 }
 
+// Returns the encoding of a `WAVEFORMAT` description of `formatTag` with `bitsPerSample`, which
+// containers other than WAVE carry too, or [[Audio.SoundFileEncoding.Unknown]].
+//
+// `formatTag` 0x50 is MPEG Layers I and II and 0x55 is Layer III, whose files state either one:
+// [[Audio.mpegAudioEncoding]] tells from the first frame.
+public func formatEncoding(formatTag, bitsPerSample: u32)->SoundFileEncoding
+{
+    switch formatTag
+    {
+    case 0x50: return .Mp2
+    case 0x55: return .Mp3
+    default:   return catch encodingOf(formatTag, bitsPerSample) orelse .Unknown
+    }
+}
+
 // Returns the classic format tag an extensible subformat stands for.
 private func subformatTag(subformat: [..] const u8)->u16 fail
 {

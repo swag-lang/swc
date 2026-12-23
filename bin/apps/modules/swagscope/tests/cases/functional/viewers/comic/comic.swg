@@ -254,11 +254,11 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
                 else if entry.title == Comic.texts().ui_Next
                 {
                     result.nextDisabled = entry.disabled
-                    result.nextKey      = entry.detail
+                    result.nextKey      = entry.shortcut
                 }
                 else if entry.title == Comic.texts().ui_RightToLeft
                 {
-                    Swag.require(entry.detail.isEmpty(), "no key toggles the reading direction")
+                    Swag.require(entry.shortcut.isEmpty(), "no key toggles the reading direction")
                 }
             }
         }
@@ -296,7 +296,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
         {
             for ref entry in section!.entries where entry.title == name
             {
-                Swag.require(entry.disabled == disabled and entry.detail == Input.formatKeyShortcut(.Control, key))
+                Swag.require(entry.disabled == disabled and entry.shortcut == Input.formatKeyShortcut(.Control, key))
                 return
             }
         }

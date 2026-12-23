@@ -281,11 +281,10 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 ### std.audio.034 — Choose which remaining audio formats to read
 
 - Evidence: `SoundFile` refuses these formats of the FATE suite by their extension: WavPack, Monkey's Audio,
-  TTA, TAK, Shorten, MPEG-4 ALS, MLP and TrueHD, Musepack, Windows Media Audio, QOA, Matroska audio
-  (`.mka`) and Wave64 (`.w64`). TrueHD also occurs in the transport streams of std.video.048.
-- Decision: which of them the module reads. WavPack and Monkey's Audio are the lossless formats found
-  in music collections, `.mka` needs only an entry point to the Matroska reader, and Wave64 is a WAVE
-  file with 64-bit sizes, like RF64, which `Wav` reads.
-- Next: decide the list, then give each chosen format its own entry with a FATE fixture.
-- Done when: every format above has an entry, a reader, or a refusal that names it.
+  TTA, TAK, Shorten, MPEG-4 ALS, MLP and TrueHD, Musepack, Windows Media Audio, QOA and Wave64 (`.w64`).
+  TrueHD also occurs in the transport streams of std.video.048.
+- Decision: the module reads WavPack, Monkey's Audio and Matroska audio (`.mka`), and leaves the other
+  formats out. `.mka` files are read.
+- Next: read WavPack, then Monkey's Audio.
+- Done when: WavPack and Monkey's Audio files play.
 - Related: std.audio.025, std.video.048

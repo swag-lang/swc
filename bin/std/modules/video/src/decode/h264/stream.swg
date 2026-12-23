@@ -113,7 +113,7 @@ impl AvcStream
     mtd replaceFrames(frames: #move Array!{SampleEntry}) fail
     {
         .lanes.wait()
-        .releasePending()
+        me.IPictureTrack.releasePending()
         .clearLanes()
         for ref decoder in .decoders
         {
@@ -217,14 +217,14 @@ impl AvcStream
         }
 
         let mutableRank = Math.min(.nextRank, .sampleAtRank.count)
-        if mutableRank and frames[cast(u64, order[0])].presentationTime < .presentationTimeAtRank(mutableRank - 1)
+        if mutableRank and frames[cast(u64, order[0])].presentationTime < me.IPictureTrack.presentationTimeAtRank(mutableRank - 1)
         {
             fail InvalidFormatError{"H.264 container chunk overlaps pictures already presented"}
         }
 
         let firstNewTimestamp = frames[cast(u64, order[0])].presentationTime
         var insertionRank     = mutableRank
-        while insertionRank < first and .presentationTimeAtRank(insertionRank) <= firstNewTimestamp
+        while insertionRank < first and me.IPictureTrack.presentationTimeAtRank(insertionRank) <= firstNewTimestamp
         {
             insertionRank += 1
         }
@@ -248,7 +248,7 @@ impl AvcStream
         var newRank = 0_u64
         while oldRank < first or newRank < order.count
         {
-            let useOld = newRank >= order.count or (oldRank < first and .presentationTimeAtRank(oldRank) <= frames[cast(u64, order[newRank])].presentationTime)
+            let useOld = newRank >= order.count or (oldRank < first and me.IPictureTrack.presentationTimeAtRank(oldRank) <= frames[cast(u64, order[newRank])].presentationTime)
             if useOld
             {
                 merged.add(.sampleAtRank[oldRank])
@@ -264,7 +264,7 @@ impl AvcStream
         if restart
         {
             .lanes.wait()
-            .releasePending()
+            me.IPictureTrack.releasePending()
             .clearLanes()
             for ref decoder in .decoders
             {
@@ -323,102 +323,9 @@ impl AvcStream
     mtd opDrop()
     {
         .lanes.wait()
-        .releasePending()
+        me.IPictureTrack.releasePending()
         .clearLanes()
         .lanes.shutdown()
-    }
-
-    // Returns the first display rank at or after `rank` whose sample starts a clean decode.
-    // Returns the stream length when no sync sample remains past `rank`.
-    mtd const syncRankAt(rank: u64)->u64
-    {
-        var scan = rank
-        while scan < .frames.count
-        {
-            if .syncFlags[cast(u64, .sampleAtRank[scan])] != 0
-            {
-                return scan
-            }
-
-            scan += 1
-        }
-
-        return .frames.count
-    }
-
-    // Returns the container presentation timestamp of one display-order picture.
-    mtd const presentationTimeAtRank(rank: u64)->s64
-    {
-        Swag.assert(rank < .sampleAtRank.count)
-        return .frames[cast(u64, .sampleAtRank[rank])].presentationTime
-    }
-
-    // Positions the stream so the next decoded frame has display rank `rank`.
-    mtd seekTo(rank: u64)
-    {
-        // The position a stream starts at is an assumption until it is worked out here, and a
-        // stream clipped in the middle of a group does not start where it says it does.
-        if rank == .nextRank and .positioned
-        {
-            return
-        }
-
-        .lanes.wait()
-        var wanted = rank
-        var sample = cast(u64, .sampleAtRank[wanted])
-        var sync   = sample
-
-        // A leading picture follows its sync sample in the stream and precedes it on screen. Its
-        // references lie before that sample, so its decode starts at the one before.
-        let isLeading = .frames[sample].needsBeforeSync
-        while sync > 0 and (.syncFlags[sync] == 0 or (isLeading and .rankOfSample[sync] > wanted))
-        {
-            sync -= 1
-        }
-
-        // A stream that begins in the middle of a group holds no picture standing on its own
-        // before its first sync point: the pictures ahead of it were cut away with the file they
-        // came from, and the earliest one this stream can answer with is that sync point itself.
-        if .syncFlags[sync] == 0
-        {
-            let first = .syncRankAt(wanted)
-            if first < .frames.count
-            {
-                wanted = first
-                sample = cast(u64, .sampleAtRank[wanted])
-                sync   = sample
-            }
-        }
-
-        var alreadyPending = false
-        for entry in .pending where entry.rank == wanted
-        {
-            alreadyPending = true
-            break
-        }
-
-        if wanted < .nextRank or (not alreadyPending and sync > .nextDecode)
-        {
-            .releasePending()
-            .clearLanes()
-            for ref decoder in .decoders
-            {
-                decoder.restart()
-            }
-
-            .nextDecode  = sync
-            .startSample = sync
-            .reachedEnd  = false
-        }
-        else
-        {
-            .releasePendingBelow(wanted)
-        }
-
-        .skipBefore  = wanted
-        .decodeLimit = sample + 1
-        .nextRank    = wanted
-        .positioned  = true
     }
 
     // Releases every pending frame whose display rank precedes `rank`.
@@ -493,7 +400,7 @@ impl AvcStream
 
         .syncFlags[0] = 0
         .positioned   = false
-        .seekTo(.nextRank)
+        me.IPictureTrack.seekTo(.nextRank)
         .lanes.free(lane)
         return true
     }
@@ -790,25 +697,118 @@ impl AvcStream
             }
         }
     }
+}
 
-    // Decodes the frame with the current display rank and converts it to RGB.
-    mtd decodeNext(source: *ByteSource, target: *Image) fail
+internal impl IPictureTrack for AvcStream
+{
+    mtd impl replace(frames, _: [..] const SampleEntry) fail
     {
-        let frame = try .nextDisplayFrame(source)
-        frame.toRgb(target)
-        .decoders[0].releaseFrame(frame)
+        var owned: Array!{SampleEntry}
+        owned.add(frames)
+        try .replaceFrames(#move owned)
     }
 
-    // Decodes the frame with the current display rank and hands over its planes unconverted.
-    mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    mtd impl append(frames, _: [..] const SampleEntry) fail => try .appendFrames(frames)
+
+    mtd const impl frameCount()->u64 => .frames.count
+
+    mtd const impl sampleIndexAtRank(rank: u64)->u32 => .sampleAtRank[rank]
+
+    // Returns the container presentation timestamp of one display-order picture.
+    mtd const impl presentationTimeAtRank(rank: u64)->s64
     {
-        let frame = try .nextDisplayFrame(source)
-        frame.copyPlanes(target)
-        .decoders[0].releaseFrame(frame)
+        Swag.assert(rank < .sampleAtRank.count)
+        return .frames[cast(u64, .sampleAtRank[rank])].presentationTime
+    }
+
+    // Returns the first display rank at or after `rank` whose sample starts a clean decode.
+    // Returns the stream length when no sync sample remains past `rank`.
+    mtd const impl syncRankAt(rank: u64)->u64
+    {
+        var scan = rank
+        while scan < .frames.count
+        {
+            if .syncFlags[cast(u64, .sampleAtRank[scan])] != 0
+            {
+                return scan
+            }
+
+            scan += 1
+        }
+
+        return .frames.count
+    }
+
+    // Positions the stream so the next decoded frame has display rank `rank`.
+    mtd impl seekTo(rank: u64)
+    {
+        // The position a stream starts at is an assumption until it is worked out here, and a
+        // stream clipped in the middle of a group does not start where it says it does.
+        if rank == .nextRank and .positioned
+        {
+            return
+        }
+
+        .lanes.wait()
+        var wanted = rank
+        var sample = cast(u64, .sampleAtRank[wanted])
+        var sync   = sample
+
+        // A leading picture follows its sync sample in the stream and precedes it on screen. Its
+        // references lie before that sample, so its decode starts at the one before.
+        let isLeading = .frames[sample].needsBeforeSync
+        while sync > 0 and (.syncFlags[sync] == 0 or (isLeading and .rankOfSample[sync] > wanted))
+        {
+            sync -= 1
+        }
+
+        // A stream that begins in the middle of a group holds no picture standing on its own
+        // before its first sync point: the pictures ahead of it were cut away with the file they
+        // came from, and the earliest one this stream can answer with is that sync point itself.
+        if .syncFlags[sync] == 0
+        {
+            let first = .syncRankAt(wanted)
+            if first < .frames.count
+            {
+                wanted = first
+                sample = cast(u64, .sampleAtRank[wanted])
+                sync   = sample
+            }
+        }
+
+        var alreadyPending = false
+        for entry in .pending where entry.rank == wanted
+        {
+            alreadyPending = true
+            break
+        }
+
+        if wanted < .nextRank or (not alreadyPending and sync > .nextDecode)
+        {
+            .releasePending()
+            .clearLanes()
+            for ref decoder in .decoders
+            {
+                decoder.restart()
+            }
+
+            .nextDecode  = sync
+            .startSample = sync
+            .reachedEnd  = false
+        }
+        else
+        {
+            .releasePendingBelow(wanted)
+        }
+
+        .skipBefore  = wanted
+        .decodeLimit = sample + 1
+        .nextRank    = wanted
+        .positioned  = true
     }
 
     // Releases every frame waiting for display.
-    mtd releasePending()
+    mtd impl releasePending()
     {
         for entry in .pending
         {
@@ -816,5 +816,26 @@ impl AvcStream
         }
 
         .pending.clear()
+    }
+}
+
+internal impl IPictureDecoder for AvcStream
+{
+    mtd const impl geometry()->PictureGeometry => {.width, .height, .sampleAspectWidth, .sampleAspectHeight}
+
+    // Decodes the frame with the current display rank and hands over its planes unconverted.
+    mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    {
+        let frame = try .nextDisplayFrame(source)
+        frame.copyPlanes(target)
+        .decoders[0].releaseFrame(frame)
+    }
+
+    // Decodes the frame with the current display rank and converts it to RGB.
+    mtd impl decodeNext(source: *ByteSource, target: *Image) fail
+    {
+        let frame = try .nextDisplayFrame(source)
+        frame.toRgb(target)
+        .decoders[0].releaseFrame(frame)
     }
 }

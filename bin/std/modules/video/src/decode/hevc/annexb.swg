@@ -565,15 +565,15 @@ impl IDecoder for AnnexBReader
             fail BadParameterError{"H.265 Annex B frame index exceeds the frame count"}
         }
 
-        .stream.seekTo(index)
+        .stream.IPictureTrack.seekTo(index)
     }
 
-    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .stream.decodeNext(source, target)
-    mtd impl syncFrameAt(index: u64)->u64 => .stream.syncRankAt(index)
+    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .stream.IPictureDecoder.decodeNext(source, target)
+    mtd impl syncFrameAt(index: u64)->u64 => .stream.IPictureTrack.syncRankAt(index)
 }
 
 impl IPlanarDecoder for AnnexBReader
 {
     mtd impl hasPlanarFrames()->bool => true
-    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .stream.decodeNextPlanes(source, target)
+    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .stream.IPictureDecoder.decodeNextPlanes(source, target)
 }

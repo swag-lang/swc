@@ -309,7 +309,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
             expect stream.appendFrames(following.toSlice())
         }
 
-        expect stream.decodeNext(ref source, ref frame)
+        expect stream.IPictureDecoder.decodeNext(ref source, ref frame)
         videoAssertReferenceFrame(frame, reference.toSlice(), index, 96, 64)
     }
 }
@@ -329,7 +329,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
     var decoder:  Mp4.Decoder
     let idecoder: IDecoder = ref decoder
     discard expect idecoder.open(ref source)
-    Swag.require(decoder.video.sampleAspectWidth == 1 and decoder.video.sampleAspectHeight == 1)
+    Swag.require(decoder.video.geometry().sampleAspectWidth == 1 and decoder.video.geometry().sampleAspectHeight == 1)
 
     var expectedSync = cast(u64, decoder.video.hevc.sampleAtRank[47])
     while expectedSync > 0 and decoder.video.hevc.syncFlags[expectedSync] == 0
@@ -337,7 +337,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
         expectedSync -= 1
     }
 
-    decoder.video.hevc.seekTo(47)
+    decoder.video.hevc.IPictureTrack.seekTo(47)
     Swag.require(expectedSync > 0 and decoder.video.hevc.nextDecode == expectedSync)
 
     let reference = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-main.yuv").toString())
@@ -362,7 +362,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
     requireError(try idecoder.decodeFrame(ref source, ref frame), Errors.InvalidFormatError)
 
     decoder.video.hevc.frames[0].offset = offset
-    decoder.video.hevc.seekTo(47)
+    decoder.video.hevc.IPictureTrack.seekTo(47)
     expect idecoder.decodeFrame(ref source, ref frame)
     Swag.require(frame.width == 96 and frame.height == 64)
 }
@@ -386,7 +386,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
     var frame: Image
     requireError(try idecoder.decodeFrame(ref damaged, ref frame), Errors.InvalidFormatError)
 
-    stream.seekTo(47)
+    stream.IPictureTrack.seekTo(47)
     expect idecoder.decodeFrame(ref source, ref frame)
     Swag.require(frame.width == 96 and frame.height == 64)
 }

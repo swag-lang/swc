@@ -186,8 +186,8 @@ impl StreamIndex
     }
 
     mtd const endInSeconds()->f64            => cast(f64, .end - .start) / cast(f64, Mpeg2.TimesPerSecond)
-    mtd const syncRankAt(rank: u64)->u64     => .video.syncRankAt(rank)
-    mtd const frameTimestamp(rank: u64)->f64 => cast(f64, .video.presentationTimeAtRank(rank) - .start) / cast(f64, Mpeg2.TimesPerSecond)
+    mtd const syncRankAt(rank: u64)->u64     => .video.IPictureTrack.syncRankAt(rank)
+    mtd const frameTimestamp(rank: u64)->f64 => cast(f64, .video.IPictureTrack.presentationTimeAtRank(rank) - .start) / cast(f64, Mpeg2.TimesPerSecond)
 
     mtd const frameAtTime(seconds: f64)->u64
     {
@@ -208,7 +208,7 @@ impl StreamIndex
         while low < high
         {
             let middle = low + (high - low) / 2
-            if cast(f64, .video.presentationTimeAtRank(middle)) <= time
+            if cast(f64, .video.IPictureTrack.presentationTimeAtRank(middle)) <= time
             {
                 low = middle + 1
             }
@@ -244,13 +244,13 @@ impl IDecoder for Decoder
     mtd impl seekFrame(_: *ByteSource, index: u64) fail
     {
         let stream = try .index.select(index)
-        stream.video.seekTo(index)
+        stream.video.IPictureTrack.seekTo(index)
     }
 
     mtd impl decodeFrame(source: *ByteSource, target: *Image) fail
     {
         let stream = .index.decoding()
-        try stream.video.decodeNext(stream.pictureSource(source), target)
+        try stream.video.IPictureDecoder.decodeNext(stream.pictureSource(source), target)
     }
 
     mtd impl syncFrameAt(index: u64)->u64 => .index.syncRankAt(index)
@@ -271,7 +271,7 @@ impl IPlanarDecoder for Decoder
     mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let stream = .index.decoding()
-        try stream.video.decodeNextPlanes(stream.pictureSource(source), target)
+        try stream.video.IPictureDecoder.decodeNextPlanes(stream.pictureSource(source), target)
     }
 }
 

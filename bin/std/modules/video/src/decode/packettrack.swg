@@ -47,6 +47,7 @@ struct PacketTrack
     payload:        Array!{u8}
     next:           u64
     decodedThrough: u64 = Swag.U64.Max
+    isIntraOnly:    bool     // Every picture decodes alone, whatever the container marked.
 }
 
 impl PacketTrack
@@ -120,26 +121,6 @@ impl PacketTrack
         }
     }
 
-    mtd const presentationTimeAtRank(rank: u64)->s64
-        => rank < .displayed.count ? .samples[.displayed[rank]].presentationTime : 0
-
-    // Returns the first display rank at or after `rank` whose group starts a clean decode.
-    mtd const syncRankAt(rank: u64)->u64
-    {
-        var at = rank
-        while at < .displayed.count and not .samples[.displayed[at]].startsDecodableGroup()
-        {
-            at += 1
-        }
-
-        return Math.min(at, .displayed.count)
-    }
-
-    mtd seekTo(rank: u64)
-    {
-        .next = rank
-    }
-
     // Requires the next decode to start at a key packet.
     mtd forgetHistory()
     {
@@ -207,5 +188,38 @@ impl PacketTrack
 
         try readStoredFrame(source, sample, .prefix.toSlice(), ref .payload)
         return .payload.toSlice()
+    }
+}
+
+internal impl IPictureTrack for PacketTrack
+{
+    mtd impl replace(frames, undisplayed: [..] const SampleEntry) fail => try .replaceFrames(frames, undisplayed)
+
+    mtd impl append(frames, undisplayed: [..] const SampleEntry) fail => try .appendFrames(frames, undisplayed)
+
+    mtd const impl frameCount()->u64 => .displayed.count
+
+    mtd const impl sampleIndexAtRank(rank: u64)->u32 => cast(u32, .displayed[rank])
+
+    mtd const impl presentationTimeAtRank(rank: u64)->s64
+        => rank < .displayed.count ? .samples[.displayed[rank]].presentationTime : 0
+
+    // Returns the first display rank at or after `rank` whose group starts a clean decode.
+    mtd const impl syncRankAt(rank: u64)->u64
+    {
+        var at = rank
+        while at < .displayed.count and
+              not .isIntraOnly and
+              not .samples[.displayed[at]].startsDecodableGroup()
+        {
+            at += 1
+        }
+
+        return Math.min(at, .displayed.count)
+    }
+
+    mtd impl seekTo(rank: u64)
+    {
+        .next = rank
     }
 }

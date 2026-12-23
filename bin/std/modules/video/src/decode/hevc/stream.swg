@@ -156,7 +156,7 @@ impl HevcStream
     mtd replaceFrames(frames: #move Array!{SampleEntry}) fail
     {
         .lanes.wait()
-        .releasePending()
+        me.IPictureTrack.releasePending()
         .clearLanes()
         for lane in HevcMaxFrameThreads
         {
@@ -305,90 +305,12 @@ impl HevcStream
     mtd opDrop()
     {
         .lanes.wait()
-        .releasePending()
+        me.IPictureTrack.releasePending()
         .clearLanes()
         .lanes.shutdown()
     }
 
     mtd const isSyncRank(rank: u64)->bool => .syncFlags[cast(u64, .sampleAtRank[rank])] != 0
-
-    // Returns the first display rank at or after `rank` whose sample starts a clean decode.
-    mtd const syncRankAt(rank: u64)->u64
-    {
-        var scan = rank
-        while scan < .sampleAtRank.count
-        {
-            if .isSyncRank(scan)
-            {
-                return scan
-            }
-
-            scan += 1
-        }
-
-        return .sampleAtRank.count
-    }
-
-    // Returns the container presentation timestamp of one display-order picture.
-    mtd const presentationTimeAtRank(rank: u64)->s64
-    {
-        Swag.assert(rank < .sampleAtRank.count)
-        return .frames[cast(u64, .sampleAtRank[rank])].presentationTime
-    }
-
-    // Positions the stream so the next decoded frame has display rank `rank`.
-    mtd seekTo(rank: u64)
-    {
-        if rank == .nextRank
-        {
-            return
-        }
-
-        .lanes.wait()
-        let sample = cast(u64, .sampleAtRank[rank])
-        var sync   = sample
-
-        // A leading picture sorts before its own access point. Start at an
-        // earlier point so a seek preserves every intervening display rank.
-        while sync > 0 and (.syncFlags[sync] == 0 or .rankOfSample[sync] > rank)
-        {
-            sync -= 1
-        }
-
-        var alreadyPending = false
-        for entry in .pending where entry.rank == rank
-        {
-            alreadyPending = true
-            break
-        }
-
-        // Advancing within the current decode window keeps every reference picture already
-        // reconstructed. Restart only for a backward seek, or when the requested picture needs
-        // a clean decode point beyond the samples currently queued.
-        if rank < .nextRank or (not alreadyPending and sync > .nextDecode)
-        {
-            .releasePending()
-            .clearLanes()
-            for lane in HevcMaxFrameThreads
-            {
-                .decoders[lane].reset()
-                discard catch .configure(ref .decoders[lane])
-                .laneSetEpoch[lane] = 0
-            }
-
-            // Leading pictures left out after one access point are shown when decoding starts earlier.
-            .dropped.clear()
-            .nextDecode = sync
-        }
-        else
-        {
-            .releasePendingBelow(rank)
-        }
-
-        .skipBefore  = rank
-        .decodeLimit = sample + 1
-        .nextRank    = rank
-    }
 
     // Releases every pending picture whose display rank precedes `rank`.
     mtd releasePendingBelow(rank: u64)
@@ -407,17 +329,6 @@ impl HevcStream
         }
     }
 
-    // Releases every picture waiting for display.
-    mtd releasePending()
-    {
-        for entry in .pending
-        {
-            .release(unwrap entry.frame)
-        }
-
-        .pending.clear()
-    }
-
     // A caller asking for one picture needs its references but has no later pictures to prefetch.
     mtd limitDecodeToNextPicture()
     {
@@ -433,22 +344,6 @@ impl HevcStream
     {
         frame.outputNeeded = false
         Atomic.exchange(ref frame.heldByCaller, 0)
-    }
-
-    // Decodes the picture with the current display rank and hands over its planes unconverted.
-    mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
-    {
-        let frame = try .nextDisplayFrame(source)
-        frame.writePlanar(target)
-        .release(frame)
-    }
-
-    // Decodes the picture with the current display rank and converts it to packed colour.
-    mtd decodeNext(source: *ByteSource, target: *Image) fail
-    {
-        var planes: PlanarFrame
-        try .decodeNextPlanes(source, ref planes)
-        planes.view().convertToRgb(target)
     }
 
     // Decodes until the picture of the current display rank is available.
@@ -841,4 +736,124 @@ impl HevcStream
 
         return length
     }
+}
+
+internal impl IPictureTrack for HevcStream
+{
+    mtd impl replace(frames, _: [..] const SampleEntry) fail
+    {
+        var owned: Array!{SampleEntry}
+        owned.add(frames)
+        try .replaceFrames(#move owned)
+    }
+
+    mtd impl append(frames, _: [..] const SampleEntry) fail => try .appendFrames(frames)
+
+    mtd const impl frameCount()->u64 => .frames.count
+
+    mtd const impl sampleIndexAtRank(rank: u64)->u32 => .sampleAtRank[rank]
+
+    // Returns the container presentation timestamp of one display-order picture.
+    mtd const impl presentationTimeAtRank(rank: u64)->s64
+    {
+        Swag.assert(rank < .sampleAtRank.count)
+        return .frames[cast(u64, .sampleAtRank[rank])].presentationTime
+    }
+
+    // Returns the first display rank at or after `rank` whose sample starts a clean decode.
+    mtd const impl syncRankAt(rank: u64)->u64
+    {
+        var scan = rank
+        while scan < .sampleAtRank.count
+        {
+            if .isSyncRank(scan)
+            {
+                return scan
+            }
+
+            scan += 1
+        }
+
+        return .sampleAtRank.count
+    }
+
+    // Positions the stream so the next decoded frame has display rank `rank`.
+    mtd impl seekTo(rank: u64)
+    {
+        if rank == .nextRank
+        {
+            return
+        }
+
+        .lanes.wait()
+        let sample = cast(u64, .sampleAtRank[rank])
+        var sync   = sample
+
+        // A leading picture sorts before its own access point. Start at an
+        // earlier point so a seek preserves every intervening display rank.
+        while sync > 0 and (.syncFlags[sync] == 0 or .rankOfSample[sync] > rank)
+        {
+            sync -= 1
+        }
+
+        var alreadyPending = false
+        for entry in .pending where entry.rank == rank
+        {
+            alreadyPending = true
+            break
+        }
+
+        // Advancing within the current decode window keeps every reference picture already
+        // reconstructed. Restart only for a backward seek, or when the requested picture needs
+        // a clean decode point beyond the samples currently queued.
+        if rank < .nextRank or (not alreadyPending and sync > .nextDecode)
+        {
+            .releasePending()
+            .clearLanes()
+            for lane in HevcMaxFrameThreads
+            {
+                .decoders[lane].reset()
+                discard catch .configure(ref .decoders[lane])
+                .laneSetEpoch[lane] = 0
+            }
+
+            // Leading pictures left out after one access point are shown when decoding starts earlier.
+            .dropped.clear()
+            .nextDecode = sync
+        }
+        else
+        {
+            .releasePendingBelow(rank)
+        }
+
+        .skipBefore  = rank
+        .decodeLimit = sample + 1
+        .nextRank    = rank
+    }
+
+    // Releases every picture waiting for display.
+    mtd impl releasePending()
+    {
+        for entry in .pending
+        {
+            .release(unwrap entry.frame)
+        }
+
+        .pending.clear()
+    }
+}
+
+internal impl IPictureDecoder for HevcStream
+{
+    mtd const impl geometry()->PictureGeometry => {.width, .height, .sampleAspectWidth, .sampleAspectHeight}
+
+    // Decodes the picture with the current display rank and hands over its planes unconverted.
+    mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    {
+        let frame = try .nextDisplayFrame(source)
+        frame.writePlanar(target)
+        .release(frame)
+    }
+
+    mtd impl decodeNext(source: *ByteSource, target: *Image) fail { try decodeThroughPlanes(me, source, target) }
 }

@@ -151,11 +151,8 @@ namespace InstructionCombine
     // after the other.
     bool tryUseOffsetRelatedIndex(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref))
-            return false;
-
         const MicroInstrOperand* load = inst.ops(*ctx.operands);
-        if (!load || !load[2].reg.isVirtualInt() || load[0].reg == load[2].reg ||
+        if (!load[2].reg.isVirtualInt() || load[0].reg == load[2].reg ||
             !isAmcScale(load[5].valueU64) ||
             load[6].valueU64 > INT32_MAX)
             return false;
@@ -221,16 +218,11 @@ namespace InstructionCombine
 
     bool tryFoldMemoryAddressing(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref))
-            return false;
-
         MemLayout layout;
         if (!memoryLayoutFor(layout, inst.op))
             return false;
 
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         const MicroReg baseReg = ops[layout.baseIdx].reg;
         const uint64_t baseOff = ops[layout.offIdx].valueU64;
@@ -294,9 +286,6 @@ namespace InstructionCombine
     // other consumers remain; DCE sweeps it once the last one is folded.
     bool tryFoldLeaConstIntoAmcIndex(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref))
-            return false;
-
         AmcLayout layout;
         if (!amcLayoutFor(layout, inst.op))
             return false;
@@ -304,8 +293,6 @@ namespace InstructionCombine
             return false;
 
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         const MicroReg index = ops[layout.indexIdx].reg;
         if (!index.isVirtualInt())
@@ -417,7 +404,7 @@ namespace InstructionCombine
                     continue;
                 if (!ctx.areCpuFlagsDeadAfter(ref))
                     return false;
-                if (!ctx.claimAll({ref, def.instRef, copyRef.isValid() ? copyRef : ref}))
+                if (!ctx.claimAll({ref, def.instRef, copyRef}))
                     continue;
                 MicroInstrOperand combined[8] = {};
                 combined[0]                   = ops[0];
@@ -499,11 +486,8 @@ namespace InstructionCombine
     // address, where the machine has one instruction that does all of it.
     bool tryFoldShiftAddIntoScaledAddress(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref))
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[3].microOp != MicroOp::Add)
+        if (ops[3].microOp != MicroOp::Add)
             return false;
 
         const MicroReg dst = ops[0].reg;
@@ -550,11 +534,8 @@ namespace InstructionCombine
     // followed by an add, shortening the dependency chain of decimal parsers.
     bool tryFoldMultiplyAddIntoScaledAddress(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref))
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[2].opBits != MicroOpBits::B64 || ops[3].microOp != MicroOp::Add)
+        if (ops[2].opBits != MicroOpBits::B64 || ops[3].microOp != MicroOp::Add)
             return false;
         const MicroReg dst = ops[0].reg;
         const MicroReg src = ops[1].reg;
@@ -720,11 +701,11 @@ namespace InstructionCombine
     // value the numbering shares between them, and each access is one lea.
     bool trySplitWideAddressScale(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref) || inst.numOperands > Action::K_MAX_OPS)
+        if (inst.numOperands > Action::K_MAX_OPS)
             return false;
 
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[3].opBits != MicroOpBits::B64 || ops[4].opBits != MicroOpBits::B64)
+        if (ops[3].opBits != MicroOpBits::B64 || ops[4].opBits != MicroOpBits::B64)
             return false;
 
         const MicroReg index = ops[2].reg;
@@ -807,11 +788,11 @@ namespace InstructionCombine
     // scale is split, which is why this waits for it instead of peeling at the split.
     bool tryPeelScaledIndexConstant(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref) || inst.numOperands > Action::K_MAX_OPS)
+        if (inst.numOperands > Action::K_MAX_OPS)
             return false;
 
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[3].opBits != MicroOpBits::B64 || ops[4].opBits != MicroOpBits::B64 || ops[5].valueU64 != 8)
+        if (ops[3].opBits != MicroOpBits::B64 || ops[4].opBits != MicroOpBits::B64 || ops[5].valueU64 != 8)
             return false;
 
         const MicroReg scaled = ops[2].reg;
@@ -926,11 +907,11 @@ namespace InstructionCombine
     // their displacements, which is what lets the numbering keep a single copy of it.
     bool tryFoldAddressOperandConstant(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref) || inst.numOperands > Action::K_MAX_OPS)
+        if (inst.numOperands > Action::K_MAX_OPS)
             return false;
 
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[3].opBits != MicroOpBits::B64 || ops[4].opBits != MicroOpBits::B64 || ops[1].reg == ops[2].reg)
+        if (ops[3].opBits != MicroOpBits::B64 || ops[4].opBits != MicroOpBits::B64 || ops[1].reg == ops[2].reg)
             return false;
 
         for (uint32_t side = 0; side < 2; ++side)
@@ -1062,12 +1043,8 @@ namespace InstructionCombine
     // scalar square roots read their explicit inputs before writing the destination.
     bool tryFoldPureResultCopy(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref))
-            return false;
-        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
-        const bool sqrt = inst.op == MicroInstrOpcode::OpBinaryRegReg;
+        const MicroInstrOperand* ops  = inst.ops(*ctx.operands);
+        const bool               sqrt = inst.op == MicroInstrOpcode::OpBinaryRegReg;
         if (sqrt && ops[3].microOp != MicroOp::FloatSqrt)
             return false;
         const bool        address = inst.op == MicroInstrOpcode::LoadAddrAmcRegMem;
@@ -1085,8 +1062,7 @@ namespace InstructionCombine
         if (!copyOps || copyOps[1].reg != ops[0].reg || !copyOps[0].reg.isVirtual() ||
             !copyOps[0].reg.isSameClass(ops[0].reg) || copyOps[2].opBits != bits)
             return false;
-        if (ctx.builder &&
-            (ctx.builder->shouldPreserveVirtualCopy(copyOps[0].reg) || ctx.builder->shouldPreserveVirtualCopy(copyOps[1].reg)))
+        if (ctx.builder->shouldPreserveVirtualCopy(copyOps[0].reg) || ctx.builder->shouldPreserveVirtualCopy(copyOps[1].reg))
             return false;
         if (!valueHasSingleUse(*ctx.ssa, ops[0].reg, ref))
             return false;
@@ -1129,9 +1105,6 @@ namespace InstructionCombine
     // the last one is folded.
     bool tryFoldLeaConstIntoMemBase(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref))
-            return false;
-
         MemLayout layout;
         if (!memoryLayoutFor(layout, inst.op))
             return false;
@@ -1139,8 +1112,6 @@ namespace InstructionCombine
             return false;
 
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops)
-            return false;
 
         const MicroReg base = ops[layout.baseIdx].reg;
         if (!base.isVirtualInt())
@@ -1189,11 +1160,8 @@ namespace InstructionCombine
     // recognize the shift or multiply feeding `b` and keep the scale.
     bool tryFoldCopyAddIntoAddress(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (!ctx.ssa || ctx.isClaimed(ref))
-            return false;
-
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[2].opBits != MicroOpBits::B64 || ops[3].microOp != MicroOp::Add)
+        if (ops[2].opBits != MicroOpBits::B64 || ops[3].microOp != MicroOp::Add)
             return false;
 
         const MicroReg dst   = ops[0].reg;
@@ -1337,11 +1305,8 @@ namespace InstructionCombine
     // carried by that operation's RIP-relative displacement.
     bool tryFoldGlobalMemoryOp(Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa || !ctx.builder)
-            return false;
-
         const MicroInstrOperand* loadOps = inst.ops(*ctx.operands);
-        if (!loadOps || !loadOps[0].reg.isVirtualInt() || loadOps[1].opBits != MicroOpBits::B64)
+        if (!loadOps[0].reg.isVirtualInt() || loadOps[1].opBits != MicroOpBits::B64)
             return false;
 
         const size_t* relocationIndex = ctx.relocated.find(ref.get());
@@ -1438,7 +1403,7 @@ namespace InstructionCombine
     // reads and writes the same global bytes.
     bool tryFoldGlobalUnaryMemoryOp(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || !ctx.ssa || !ctx.builder)
+        if (ctx.isClaimed(loadRef))
             return false;
 
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);

@@ -66,14 +66,14 @@ namespace
     void foldByteStringConstant(Sema& sema, CastRequest& castRequest, std::span<const std::byte> bytes)
     {
         const std::string_view view{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), ConstantValue::makeString(sema.ctx(), view)));
+        castRequest.setConstantFoldingResult(sema, ConstantValue::makeString(sema.ctx(), view));
     }
 
     void setCStringPointerConstant(Sema& sema, CastRequest& castRequest, TypeRef dstTypeRef, const TypeInfo& dstType, uint64_t ptrValue)
     {
         ConstantValue ptrCst = ConstantValue::makeBlockPointer(sema.ctx(), sema.typeMgr().typeU8(), ptrValue, dstType.flags());
         ptrCst.setTypeRef(dstTypeRef);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), ptrCst));
+        castRequest.setConstantFoldingResult(sema, ptrCst);
     }
 
     void setAnyPointerConstant(Sema& sema, CastRequest& castRequest, TypeRef dstTypeRef, const TypeInfo& dstType, uint64_t ptrValue)
@@ -89,7 +89,7 @@ namespace
             ptrCst = ConstantValue::makeValuePointer(sema.ctx(), dstPointeeTypeRef, ptrValue, dstType.flags());
 
         ptrCst.setTypeRef(dstTypeRef);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), ptrCst));
+        castRequest.setConstantFoldingResult(sema, ptrCst);
     }
 
     // Return the literal element to rewrite, or invalid when no literal is available.
@@ -1022,7 +1022,7 @@ Result Cast::castToFunction(Sema& sema, CastRequest& castRequest, TypeRef srcTyp
             const ConstantValue& srcCst = sema.cstMgr().get(castRequest.constantFoldingSrc());
             ConstantValue        fnCst  = ConstantValue::makeValuePointer(sema.ctx(), sema.typeMgr().typeVoid(), pointerValueFromPointerLikeConstant(srcCst), TypeInfoFlagsE::Const);
             fnCst.setTypeRef(dstTypeRef);
-            castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), fnCst));
+            castRequest.setConstantFoldingResult(sema, fnCst);
         }
 
         return Result::Continue;

@@ -36,6 +36,7 @@ struct HeaderFooterReader
     cellsInRow:            u32
     defaultTabStop:        s32 = 709     // The distance between the default tab stops past the ruler, in twips.
     limited:               bool
+    equation:              EquationReader
 }
 
 // Word commonly saves the decimal page number with its formatting switches.
@@ -228,6 +229,26 @@ impl HeaderFooterReader
         var roots = 0
         while scan.next(ref token)
         {
+            if reader.equation.active()
+            {
+                if reader.equation.read(ref token)
+                {
+                    reader.appendField(reader.equation.html())
+                    reader.limited = reader.limited or reader.equation.limited
+                }
+
+                continue
+            }
+
+            if reader.inParagraph and
+               not reader.inParagraphProperties and
+               not reader.inRunProperties and
+               opensEquation(ref token)
+            {
+                reader.equation.begin(ref token)
+                continue
+            }
+
             if token.kind == .Start
             {
                 if roots == 0

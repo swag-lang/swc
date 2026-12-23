@@ -446,6 +446,17 @@ void MicroBuilder::invalidateControlFlowGraph()
     hasControlFlowGraph_ = false;
 }
 
+// False only when no jump goes backward. The answer comes from the graph an earlier reader built,
+// and stays conservative rather than building one.
+bool MicroBuilder::mayHaveLoop() const
+{
+    if (!hasLabelReferences())
+        return false;
+    if (!hasControlFlowGraph_ || controlFlowGraphStorageRevision_ != instructions_.revision())
+        return true;
+    return controlFlowGraph_.hasLoop();
+}
+
 void MicroBuilder::emitPush(MicroReg reg)
 {
     emit(MicroInstrOpcode::Push, reg);
@@ -987,6 +998,17 @@ const Runtime::BuildCfgBackendOptimizer& MicroPassContext::optimizer() const
 {
     static constexpr Runtime::BuildCfgBackendOptimizer defaults{};
     return builder ? builder->backendBuildCfg().optimizer : defaults;
+}
+
+bool MicroPassContext::hasCompiler() const
+{
+    return taskContext && taskContext->hasCompiler();
+}
+
+void MicroPassContext::observeBudget(const std::string_view name, const uint64_t work, const uint64_t limit, const bool stopped) const
+{
+    if (optimizerStats)
+        optimizerStats->observeBudget(name, work, limit, stopped, stopped ? std::string_view{builder->printSymbolName()} : std::string_view{});
 }
 
 Result MicroBuilder::runPasses(const MicroPassManager& passes, Encoder* encoder, MicroPassContext& context)

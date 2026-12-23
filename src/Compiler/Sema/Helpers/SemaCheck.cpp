@@ -1092,9 +1092,7 @@ Result SemaCheck::isAssignable(Sema& sema, AstNodeRef leftExprRef, const SemaNod
                 auto diag = SemaError::report(sema, capture ? DiagnosticId::sema_err_assign_to_capture : DiagnosticId::sema_err_assign_to_let, leftExprRef);
                 SemaError::setReportArguments(sema, diag, leftView.sym());
 
-                diag.addNote(capture ? DiagnosticId::sema_note_capture_declared_here : DiagnosticId::sema_note_let_variable_declared_here);
-                diag.last().addArgument(Diagnostic::ARG_SYM, leftView.sym()->name(sema.ctx()));
-                diag.last().addSpan(leftView.sym()->codeRange(sema.ctx()));
+                SemaError::addSymbolNote(sema.ctx(), diag, capture ? DiagnosticId::sema_note_capture_declared_here : DiagnosticId::sema_note_let_variable_declared_here, *leftView.sym());
                 diag.report(sema.ctx());
 
                 return Result::Error;
@@ -1106,9 +1104,7 @@ Result SemaCheck::isAssignable(Sema& sema, AstNodeRef leftExprRef, const SemaNod
             auto diag = SemaError::report(sema, DiagnosticId::sema_err_assign_to_const, leftExprRef);
             SemaError::setReportArguments(sema, diag, leftView.sym());
 
-            diag.addNote(DiagnosticId::sema_note_constant_declared_here);
-            diag.last().addArgument(Diagnostic::ARG_SYM, leftView.sym()->name(sema.ctx()));
-            diag.last().addSpan(leftView.sym()->codeRange(sema.ctx()));
+            SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_constant_declared_here, *leftView.sym());
             diag.report(sema.ctx());
 
             return Result::Error;
@@ -1589,8 +1585,14 @@ Result SemaCheck::unusedVariables(Sema& sema, const SymbolFunction& sym)
         if (!local || local->hasExtraFlag(SymbolVariableFlagsE::Parameter))
             continue;
 
+        // A referenced local has nothing to report; its name was collected above.
+        if (local->isReferenced())
+            continue;
+
         // A local with opDrop is a guard: its scoped lifetime is its use.
-        const bool guard = sema.typeMgr().hasLifecycleOperator(sema.ctx(), local->typeRef(), &SymbolStruct::opDrop);
+        const auto isGuard = [&] {
+            return sema.typeMgr().hasLifecycleOperator(sema.ctx(), local->typeRef(), &SymbolStruct::opDrop);
+        };
 
         // Callee locals count here only when this body supplied their names
         // through a caller alias or injected code.
@@ -1599,7 +1601,7 @@ Result SemaCheck::unusedVariables(Sema& sema, const SymbolFunction& sym)
             const SourceCodeRef& aliasRef = local->callerNameRef();
             if (aliasRef.isValid())
             {
-                if (local->isReferenced() || guard || std::ranges::find(usedAliasNames, aliasRef) != usedAliasNames.end() || std::ranges::find(reportedAliasNames, aliasRef) != reportedAliasNames.end())
+                if (std::ranges::find(usedAliasNames, aliasRef) != usedAliasNames.end() || std::ranges::find(reportedAliasNames, aliasRef) != reportedAliasNames.end() || isGuard())
                     continue;
 
                 auto diag = SemaError::report(sema, DiagnosticId::sema_err_unused_variable, aliasRef);
@@ -1619,7 +1621,7 @@ Result SemaCheck::unusedVariables(Sema& sema, const SymbolFunction& sym)
                 continue;
         }
 
-        if (guard || !isReportedUnused(sema, *local))
+        if (!isReportedUnused(sema, *local) || isGuard())
             continue;
 
         SemaError::report(sema, DiagnosticId::sema_err_unused_variable, *local).report(sema.ctx());

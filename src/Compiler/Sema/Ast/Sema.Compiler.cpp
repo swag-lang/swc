@@ -785,14 +785,9 @@ Result AstCompilerLiteral::semaPostNode(Sema& sema)
 
         case TokenId::CompilerOs:
         {
-            TypeRef typeRef = TypeRef::invalid();
-            SWC_RESULT(sema.waitPredefined(IdentifierManager::PredefinedName::TargetOs, typeRef, codeRef()));
-
-            const ConstantRef   valueCst     = sema.cstMgr().addS32(ctx, static_cast<int32_t>(sema.ctx().cmdLine().targetOs));
-            const ConstantValue enumValue    = ConstantValue::makeEnumValue(ctx, valueCst, typeRef);
-            const ConstantRef   enumValueRef = sema.cstMgr().addConstant(ctx, enumValue);
-
-            sema.setConstant(sema.curNodeRef(), enumValueRef);
+            ConstantRef cstRef = ConstantRef::invalid();
+            SWC_RESULT(SemaHelpers::makePredefinedEnumConstant(sema, cstRef, IdentifierManager::PredefinedName::TargetOs, static_cast<int32_t>(sema.ctx().cmdLine().targetOs), codeRef()));
+            sema.setConstant(sema.curNodeRef(), cstRef);
             break;
         }
 
@@ -821,14 +816,9 @@ Result AstCompilerLiteral::semaPostNode(Sema& sema)
 
         case TokenId::CompilerArch:
         {
-            TypeRef typeRef = TypeRef::invalid();
-            SWC_RESULT(sema.waitPredefined(IdentifierManager::PredefinedName::TargetArch, typeRef, codeRef()));
-
-            const ConstantRef   valueCst     = sema.cstMgr().addS32(ctx, static_cast<int32_t>(sema.ctx().cmdLine().targetArch));
-            const ConstantValue enumValue    = ConstantValue::makeEnumValue(ctx, valueCst, typeRef);
-            const ConstantRef   enumValueRef = sema.cstMgr().addConstant(ctx, enumValue);
-
-            sema.setConstant(sema.curNodeRef(), enumValueRef);
+            ConstantRef cstRef = ConstantRef::invalid();
+            SWC_RESULT(SemaHelpers::makePredefinedEnumConstant(sema, cstRef, IdentifierManager::PredefinedName::TargetArch, static_cast<int32_t>(sema.ctx().cmdLine().targetArch), codeRef()));
+            sema.setConstant(sema.curNodeRef(), cstRef);
             break;
         }
 
@@ -848,27 +838,17 @@ Result AstCompilerLiteral::semaPostNode(Sema& sema)
 
         case TokenId::CompilerCommand:
         {
-            TypeRef typeRef = TypeRef::invalid();
-            SWC_RESULT(sema.waitPredefined(IdentifierManager::PredefinedName::CompilerCommand, typeRef, codeRef()));
-
-            const ConstantRef   valueCst     = sema.cstMgr().addS32(ctx, static_cast<int32_t>(compilerCommandFromKind(sema.ctx().cmdLine().command)));
-            const ConstantValue enumValue    = ConstantValue::makeEnumValue(ctx, valueCst, typeRef);
-            const ConstantRef   enumValueRef = sema.cstMgr().addConstant(ctx, enumValue);
-
-            sema.setConstant(sema.curNodeRef(), enumValueRef);
+            ConstantRef cstRef = ConstantRef::invalid();
+            SWC_RESULT(SemaHelpers::makePredefinedEnumConstant(sema, cstRef, IdentifierManager::PredefinedName::CompilerCommand, static_cast<int32_t>(compilerCommandFromKind(sema.ctx().cmdLine().command)), codeRef()));
+            sema.setConstant(sema.curNodeRef(), cstRef);
             break;
         }
 
         case TokenId::CompilerSwagOs:
         {
-            TypeRef typeRef = TypeRef::invalid();
-            SWC_RESULT(sema.waitPredefined(IdentifierManager::PredefinedName::TargetOs, typeRef, codeRef()));
-
-            const ConstantRef   valueCst     = sema.cstMgr().addS32(ctx, static_cast<int32_t>(hostTargetOs()));
-            const ConstantValue enumValue    = ConstantValue::makeEnumValue(ctx, valueCst, typeRef);
-            const ConstantRef   enumValueRef = sema.cstMgr().addConstant(ctx, enumValue);
-
-            sema.setConstant(sema.curNodeRef(), enumValueRef);
+            ConstantRef cstRef = ConstantRef::invalid();
+            SWC_RESULT(SemaHelpers::makePredefinedEnumConstant(sema, cstRef, IdentifierManager::PredefinedName::TargetOs, static_cast<int32_t>(hostTargetOs()), codeRef()));
+            sema.setConstant(sema.curNodeRef(), cstRef);
             break;
         }
 

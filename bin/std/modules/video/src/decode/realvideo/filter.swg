@@ -109,13 +109,13 @@ private func filterPackedEdge!{Vertical: bool}(source: [*] u8, stride, dither, l
             let centre  = 26 * (p0 + q0)
             let firstP  = (25 * (p2 + q1) + 26 * p1 + centre + ditherP) >> 7
             let firstQ  = (25 * (p1 + q2) + 26 * q1 + centre + ditherQ) >> 7
-            let innerP  = Simd.select(clamp, Math.max(Math.min(firstP, p0 + limit), p0 - limit), firstP)
-            let innerQ  = Simd.select(clamp, Math.max(Math.min(firstQ, q0 + limit), q0 - limit), firstQ)
+            let innerP  = Simd.select(clamp, Math.clamp(firstP, p0 - limit, p0 + limit), firstP)
+            let innerQ  = Simd.select(clamp, Math.clamp(firstQ, q0 - limit, q0 + limit), firstQ)
 
             let secondP = (25 * (p3 + q0) + 26 * (p2 + p1 + innerP) + ditherP) >> 7
             let secondQ = (25 * (p0 + q3) + 26 * (q2 + q1 + innerQ) + ditherQ) >> 7
-            let outerP  = Simd.select(clamp, Math.max(Math.min(secondP, p1 + limit), p1 - limit), secondP)
-            let outerQ  = Simd.select(clamp, Math.max(Math.min(secondQ, q1 + limit), q1 - limit), secondQ)
+            let outerP  = Simd.select(clamp, Math.clamp(secondP, p1 - limit, p1 + limit), secondP)
+            let outerQ  = Simd.select(clamp, Math.clamp(secondQ, q1 - limit, q1 + limit), secondQ)
 
             let newP0 = Simd.select(active, innerP, p0)
             let newQ0 = Simd.select(active, innerQ, q0)
@@ -170,7 +170,7 @@ private func filterPackedEdge!{Vertical: bool}(source: [*] u8, stride, dither, l
     let limit      = Simd.splat(cast(s16, amount))
     let bound      = Simd.splat(cast(s16, beta))
     let weighted   = (delta << 2) + (both ? p1 - q1 : zero)
-    let adjustment = Math.max(Math.min((weighted + 4) >> 3, limit), -limit)
+    let adjustment = Math.clamp((weighted + 4) >> 3, -limit, limit)
     let shift      = Simd.select(allowed, adjustment, zero)
     let resultP    = p0 + shift
     let resultQ    = q0 - shift
@@ -187,7 +187,7 @@ private func filterPackedEdge!{Vertical: bool}(source: [*] u8, stride, dither, l
         let reach     = p1 - loadEdgeSamples!{Vertical, 1}(source, stride, left, right)
         let active    = allowed & (Math.abs(reach) <= bound)
         let limitLeft = Simd.splat(cast(s16, (both ? limitP : limitP >> 1)))
-        let variation = Math.max(Math.min((p1 - p0 + reach - adjustment) >> 1, limitLeft), -limitLeft)
+        let variation = Math.clamp((p1 - p0 + reach - adjustment) >> 1, -limitLeft, limitLeft)
         let result    = p1 - Simd.select(active, variation, zero)
         #static if Vertical
         {
@@ -204,7 +204,7 @@ private func filterPackedEdge!{Vertical: bool}(source: [*] u8, stride, dither, l
         let reach      = q1 - loadEdgeSamples!{Vertical, 6}(source, stride, left, right)
         let active     = allowed & (Math.abs(reach) <= bound)
         let limitRight = Simd.splat(cast(s16, (both ? limitQ : limitQ >> 1)))
-        let variation  = Math.max(Math.min((q1 - q0 + reach + adjustment) >> 1, limitRight), -limitRight)
+        let variation  = Math.clamp((q1 - q0 + reach + adjustment) >> 1, -limitRight, limitRight)
         let result     = q1 - Simd.select(active, variation, zero)
         #static if Vertical
         {

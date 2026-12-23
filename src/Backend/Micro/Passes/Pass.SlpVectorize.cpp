@@ -2395,7 +2395,7 @@ namespace
 
         // Build the seed groups: complete 16-byte chunks of candidates.
         VectorPlan             plan;
-        const bool             canLoadMask = fn.context->builder && fn.context->taskContext && fn.context->taskContext->hasCompiler();
+        const bool             canLoadMask = fn.context->hasCompiler();
         TreeBudgetStop         budgetStop;
         TreeBuilder            builder(scan, plan, *fn.context, fn.encoder && fn.encoder->supportsNonDestructiveFloatBinary(), canLoadMask, fn.remarks ? &budgetStop : nullptr);
         std::vector<SeedGroup> vectorized;
@@ -3044,7 +3044,7 @@ namespace
     Result runSlp(MicroPassContext& context, LaneShape shape, SlpDefinitionScan& scan, bool& outChanged, const SlpRemarks* remarks)
     {
         outChanged = false;
-        if (!context.builder || !context.instructions || !context.operands || !context.encoder)
+        if (!context.encoder)
             return Result::Continue;
 
         const Runtime::BuildCfgBackend& backendCfg = context.builder->backendBuildCfg();
@@ -3123,7 +3123,7 @@ Result MicroSlpVectorizePass::run(MicroPassContext& context)
 {
     const bool                exposedScalarValues = SlpVectorize::exposeScalarValues(context);
     std::optional<SlpRemarks> remarks;
-    if (context.taskContext && context.taskContext->hasCompiler() && context.builder)
+    if (context.hasCompiler())
     {
         if (auto* report = context.taskContext->compiler().optimizerRemarks())
         {
@@ -3136,14 +3136,16 @@ Result MicroSlpVectorizePass::run(MicroPassContext& context)
     SlpDefinitionScan scan;
     bool              rewrote = false;
     SWC_RESULT(runSlp(context, {4}, scan, rewrote, remarks ? &*remarks : nullptr));
-    // The first width may have changed the instruction stream. Keep its shared
-    // scalar snapshot intact and build the second width's analysis locally.
-    // The definition scan still describes the stream unless that width rewrote it.
-    if (rewrote)
-        scan.valid = false;
+    // The definition scan and the shared scalar snapshot still describe the stream
+    // unless the first width rewrote it. The snapshot stays intact in that case, and
+    // the second width builds its analysis locally.
     MicroPassContext doubleContext = context;
-    doubleContext.ssaState         = nullptr;
-    doubleContext.passChanged      = false;
+    if (rewrote)
+    {
+        scan.valid             = false;
+        doubleContext.ssaState = nullptr;
+    }
+    doubleContext.passChanged = false;
     SWC_RESULT(runSlp(doubleContext, {8}, scan, rewrote, remarks ? &*remarks : nullptr));
     SlpVectorize::packRoots(context);
     context.passChanged = exposedScalarValues || context.passChanged || doubleContext.passChanged;

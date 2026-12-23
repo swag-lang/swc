@@ -329,7 +329,7 @@ public:
     SemaNodeView curView(EnumFlags<SemaNodeViewPartE> part) { return view(curNodeRef(), part); }
 
     const CodeGenLoweringPayload* loweringPayload(AstNodeRef nodeRef) const;
-    const SymbolVariable*         runtimeStorageSymbol(AstNodeRef nodeRef) const;
+    SymbolVariable*         runtimeStorageSymbol(AstNodeRef nodeRef) const;
     TypeRef                       transparentPayloadTypeRef();
     void                          appendResolvedCallArguments(AstNodeRef nodeRef, SmallVector<ResolvedCallArgument>& out) const;
 
@@ -549,7 +549,6 @@ public:
     Result emitNodeNow(AstNodeRef nodeRef, bool isOperand = false);
     void   invalidateNodePayloadRegs(AstNodeRef nodeRef);
 
-    bool               containsDeferredActions(AstNodeRef nodeRef);
     CodeGenDeferScope& lifetimeDeferScope();
     bool               currentInstructionBlocksFallthrough() const;
     bool               inDeferredEmission() const { return deferredEmitDepth_ != 0; }
@@ -676,7 +675,6 @@ private:
     uint32_t deferredEmitDepth_                = 0;
     uint32_t currentDeferredAddressGeneration_ = 0;
     uint32_t nextDeferredAddressGeneration_    = 1;
-    bool     hasDeferredStatements_            = false;
 
     uint32_t                              globalsToDropScratchOffset_ = 0;
     uint32_t                              globalsToDropScratchSize_   = 0;

@@ -246,7 +246,7 @@ namespace InstructionCombine
                     return false;
                 if (reg == ctx.stackPointer)
                     return true;
-                if (!reg.isVirtualInt() || !ctx.ssa)
+                if (!reg.isVirtualInt())
                     return false;
 
                 const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
@@ -289,7 +289,7 @@ namespace InstructionCombine
         {
             for (uint32_t depth = 0; depth < K_MAX_COPY_CHAIN; ++depth)
             {
-                if (!reg.isVirtualInt() || !ctx.ssa)
+                if (!reg.isVirtualInt())
                     return false;
 
                 const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
@@ -417,12 +417,9 @@ namespace InstructionCombine
 
     bool Context::claimAll(std::span<const MicroInstrRef> refs, bool allowRelocated)
     {
-        for (const MicroInstrRef ref : refs)
-            if (isClaimed(ref) || (!allowRelocated && isRelocated(ref)))
-                return false;
-        for (const MicroInstrRef ref : refs)
-            claimed.insert(ref.get());
-        return true;
+        if (!allowRelocated && std::ranges::any_of(refs, [&](const MicroInstrRef ref) { return isRelocated(ref); }))
+            return false;
+        return RewriteQueue::claimAll(refs);
     }
 
     bool Context::claimLaneRewrite(MicroInstrRef rewrittenRef, MicroInstrRef sourceDef)

@@ -34,6 +34,7 @@ struct Texts
     ui_LinkOmitted:             string = "[Link not followed]"
     ui_FieldNoResult:           string = "[Field result not saved]"
     ui_FieldsSimplified:        string = " · some fields have no saved result"
+    ui_EquationsSimplified:     string = " · some equations simplified"
     ui_ChangesTitle:            string = "Tracked changes"
     ui_ChangeInserted:          string = "Inserted"
     ui_ChangeDeleted:           string = "Deleted"

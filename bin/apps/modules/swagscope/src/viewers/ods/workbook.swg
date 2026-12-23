@@ -62,6 +62,8 @@ private struct Reader
     noteField:        u32     // 1 while reading the author, 2 while reading a paragraph.
     chartColumns:     u32
     rowHasChart:      bool
+    rules:            RuleReader
+    validation:       String     // The validation of the current cell.
 }
 
 private impl Reader
@@ -156,6 +158,7 @@ private impl Reader
     mtd beginCell(token: *const Package.Token) fail
     {
         .cellRepeat = try repeatCount(token, "number-columns-repeated", 16384)
+        .validation = token.attribute("content-validation-name") orelse ""
         if .columnIndex > 16384 - .cellRepeat
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
@@ -181,11 +184,13 @@ private impl Reader
                         .kind == "percentage" or
                         .kind == "date" or
                         .kind == "time"
-        .spanColumns = try repeatCount(token, "number-columns-spanned", 16384)
-        .spanRows    = try repeatCount(token, "number-rows-spanned", 1_048_576)
-        .paragraphs  = 0
-        .inParagraph = false
-        .cellPresent = true
+        .cell.boolean = .kind == "boolean"
+        .cell.error   = token.attribute("calcext:value-type") == "error"
+        .spanColumns  = try repeatCount(token, "number-columns-spanned", 16384)
+        .spanRows     = try repeatCount(token, "number-rows-spanned", 1_048_576)
+        .paragraphs   = 0
+        .inParagraph  = false
+        .cellPresent  = true
     }
 
     mtd finishCell() fail
@@ -209,6 +214,17 @@ private impl Reader
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
 
+        // The rules compare the saved value; the cell keeps the text that the file shows for it.
+        if .cell.numeric
+        {
+            .cell.number = catch StrConv.toF64(spreadsheetSerial(.kind, .value)) orelse Swag.F64.NaN
+        }
+        else if .cell.boolean
+        {
+            .cell.number = .value == "true" or .value == "1" ? 1 : 0
+        }
+
+        .noteRules()
         let look    = .styles.cells.look(.cell.style)
         let content = not .cellText.isEmpty() or not .cellFormula.isEmpty() or .spanColumns > 1 or .spanRows > 1
         let paint   = look.fill != 0 or look.hasBorder()
@@ -310,6 +326,25 @@ private impl Reader
 
         .columnIndex += .cellRepeat
         .cellPresent = false
+    }
+
+    // Keeps the validation and the conditional style of the current cells, blank ones included.
+    mtd noteRules()
+    {
+        if not .inheritColumns
+        {
+            .rules.noteCells({.rowIndex, .columnIndex}, .rowRepeat, .cellRepeat, .cell.style, .validation)
+            return
+        }
+
+        .rules.noteCells({.rowIndex, .columnIndex}, .rowRepeat, .cellRepeat, Swag.U32.Max, .validation)
+        if .styles.hasConditions
+        {
+            for column in .columnIndex until Math.min(.columnIndex + .cellRepeat, 512)
+            {
+                .rules.noteCells({.rowIndex, column}, .rowRepeat, 1, .columnDefaults[column], "")
+            }
+        }
     }
 
     mtd finishRow() fail
@@ -438,6 +473,7 @@ private impl Reader
             .workbook.hiddenSheets += 1
         }
 
+        .rules.finishSheet(.sheet.name)
         .workbook.sheets.add(#move .sheet)
         if .workbook.sheets.count > 200
         {
@@ -482,6 +518,44 @@ private impl Reader
 
         .sheet.simplifiedStyles = .sheet.simplifiedStyles or .drawings.limited
         .drawings.limited       = false
+    }
+
+    // Reads one element that states rules, choices, names or sparklines, and advances the scanner past it.
+    mtd readRules(scan: *Package.Scanner, first: *const Package.Token, onSheet: bool)->bool
+    {
+        if first.isElement("named-expressions")
+        {
+            .rules.readNames(drawingSource(scan, first), onSheet ? .workbook.sheets.count : Swag.U64.Max)
+            return true
+        }
+
+        if not onSheet
+        {
+            if first.isElement("content-validations")
+            {
+                .rules.readValidations(drawingSource(scan, first))
+                return true
+            }
+
+            return false
+        }
+
+        if first.isElement("conditional-formats")
+        {
+            .rules.readFormats(drawingSource(scan, first), .sheet.name)
+            return true
+        }
+
+        if first.isElement("sparkline-groups")
+        {
+            // A sparkline can stand in a cell that the sheet saves as blank.
+            let needed = .rules.readSparklines(drawingSource(scan, first), .sheet.name)
+            .chartColumns   = Math.max(.chartColumns, needed.columns)
+            .sheet.rowCount = Math.max(.sheet.rowCount, needed.rows)
+            return true
+        }
+
+        return false
     }
 
     mtd read(source: string)->Xlsx.Workbook fail
@@ -541,6 +615,11 @@ private impl Reader
                         depth -= 1
                         continue
                     }
+                    else if row == Swag.U64.Max and .readRules(ref scan, ref token, onSheet: table != Swag.U64.Max)
+                    {
+                        depth -= 1
+                        continue
+                    }
                     else if token.isElement("annotation") or
                             token.isElement("scripts") or
                             token.isElement("tracked-changes") or
@@ -558,8 +637,9 @@ private impl Reader
                             .note         = {}
                             .note.address = {.rowIndex, .columnIndex}
                         }
-                        else if table != Swag.U64.Max
+                        else if table != Swag.U64.Max and not token.empty
                         {
+                            // Calc writes an empty `forms` element for a sheet without controls.
                             .sheet.simplifiedStyles = true
                         }
                     }
@@ -720,6 +800,7 @@ private impl Reader
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
+        .rules.bind(ref .workbook)
         return #move .workbook
     }
 }
@@ -737,9 +818,10 @@ func load(fileName: string)->Xlsx.Workbook fail
     styles.finish()
     var drawings = DrawingReader{common: common, content: source}
     var reader: Reader
-    reader.styles   = ref styles
-    reader.drawings = ref drawings
-    reader.parts    = ref parts
+    reader.styles       = ref styles
+    reader.rules.styles = ref styles
+    reader.drawings     = ref drawings
+    reader.parts        = ref parts
     var result = try reader.read(source)
     result.styles = #move styles.cells
     readViewSettings(ref result, try parts.text("settings.xml", required: false, limit: 2 * 1024 * 1024))

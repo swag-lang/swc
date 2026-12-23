@@ -9,6 +9,10 @@ using Swag
 #[ConstExpr, Inline]
 func clamp!{T}(x, low, up: T)->T => Swag.max(Swag.min(x, up), low)
 
+// Returns the middle one of `x`, `y`, and `z`.
+#[ConstExpr, Inline]
+func median!{T}(x, y, z: T)->T => Swag.max(Swag.min(x, y), Swag.min(Swag.max(x, y), z))
+
 #[ConstExpr, Inline]
 {
     // Returns the smaller of `x` and `y`.

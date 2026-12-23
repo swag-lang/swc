@@ -260,8 +260,7 @@ void MicroRegisterAllocationPass::coalesceLocalCopies() const
             continue;
         if (!dstReg.isSameClass(srcReg))
             continue;
-        if (context_->builder &&
-            (context_->builder->shouldPreserveVirtualCopy(dstReg) || context_->builder->shouldPreserveVirtualCopy(srcReg)))
+        if ((context_->builder->shouldPreserveVirtualCopy(dstReg) || context_->builder->shouldPreserveVirtualCopy(srcReg)))
             continue;
         // A partial integer copy does not make the registers equal: a 32-bit
         // move clears the upper half of the destination, a narrower one keeps
@@ -394,7 +393,7 @@ namespace
 // of the pass is stale.
 bool MicroRegisterAllocationPass::commuteCopiesTowardDyingOperand() const
 {
-    if (!context_->isFirstAllocationSweep || !context_->builder || !context_->builder->backendBuildCfg().optimizes())
+    if (!context_->isFirstAllocationSweep || !context_->builder->backendBuildCfg().optimizes())
         return false;
 
     const auto     instrRefs = controlFlowGraph_->instructionRefs();
@@ -502,7 +501,7 @@ bool MicroRegisterAllocationPass::commuteCopiesTowardDyingOperand() const
 // is stale.
 bool MicroRegisterAllocationPass::computeIntoCopyDestination() const
 {
-    if (!context_->isFirstAllocationSweep || !context_->builder || !context_->builder->backendBuildCfg().optimizes())
+    if (!context_->isFirstAllocationSweep || !context_->builder->backendBuildCfg().optimizes())
         return false;
 
     constexpr uint32_t   maxDistance = MicroOptimizationLimits::RegisterAllocation::K_COPY_DESTINATION_DISTANCE;
@@ -5032,34 +5031,29 @@ namespace
     bool foldLocalStackBaseIntoStackPointer(MicroPassContext& context)
     {
         const MicroReg base = context.debugStackBaseVirtualReg;
-        if (!base.isValid() || !base.isVirtual() || context.keepLocalStackBase || !context.instructions || !context.operands)
+        if (!base.isValid() || !base.isVirtual() || context.keepLocalStackBase)
             return false;
 
         MicroStorage&        storage  = *context.instructions;
         MicroOperandStorage& operands = *context.operands;
         const MicroReg       stack    = CallConv::get(context.callConvKind).stackPointer;
 
-        std::vector<MicroInstrRef> refs;
-        refs.reserve(storage.count());
-        for (auto it = storage.view().begin(); it != storage.view().end(); ++it)
-            refs.push_back(it.current);
+        const auto view  = storage.view();
+        const auto endIt = view.end();
 
         // The frame release before a return: stack-pointer additions and pops up to the return.
-        size_t     cachedReleaseBegin = refs.size();
-        size_t     cachedReturnIndex  = refs.size();
-        const auto releasesFrame      = [&](size_t index) {
-            if (index >= cachedReleaseBegin && index < cachedReturnIndex)
+        // Once one is recognized, everything up to that return belongs to it.
+        bool       releasing     = false;
+        const auto releasesFrame = [&](auto cursor) {
+            if (releasing)
                 return true;
 
-            for (size_t cursor = index; cursor < refs.size(); ++cursor)
+            for (; cursor != endIt; ++cursor)
             {
-                const MicroInstr* inst = storage.ptr(refs[cursor]);
-                if (!inst)
-                    return false;
+                const MicroInstr* inst = &*cursor;
                 if (inst->op == MicroInstrOpcode::Ret)
                 {
-                    cachedReleaseBegin = index;
-                    cachedReturnIndex  = cursor;
+                    releasing = true;
                     return true;
                 }
                 if (inst->op == MicroInstrOpcode::Pop)
@@ -5086,11 +5080,10 @@ namespace
         std::vector<BaseUse> uses;
         MicroInstrUseDef     useDef;
         bool                 formsOtherAddress = false;
-        for (size_t index = 0; index < refs.size(); ++index)
+        for (auto it = view.begin(); it != endIt; ++it)
         {
-            MicroInstr* inst = storage.ptr(refs[index]);
-            if (!inst)
-                return false;
+            MicroInstr* inst = &*it;
+            releasing &= inst->op != MicroInstrOpcode::Ret;
             inst->collectUseDef(useDef, operands, context.encoder);
             bool defsBase  = false;
             bool defsStack = false;
@@ -5111,13 +5104,13 @@ namespace
                     distance = ops[3].valueU64;
                 else
                     return false;
-                defRef = refs[index];
+                defRef = it.current;
                 continue;
             }
             if (defsStack)
             {
                 // Before the copy, the frame allocation; after it, only the release.
-                if (defRef.isValid() && !releasesFrame(index))
+                if (defRef.isValid() && !releasesFrame(it))
                     return false;
                 continue;
             }
@@ -5142,7 +5135,7 @@ namespace
                 if (operand.mode != MicroInstrRegMode::Use)
                     return false;
 
-                BaseUse use{.ref = refs[index], .regIdx = static_cast<uint8_t>(operand.index)};
+                BaseUse use{.ref = it.current, .regIdx = static_cast<uint8_t>(operand.index)};
                 if (distance)
                 {
                     MicroPassHelpers::AmcLayout layout;
@@ -5273,8 +5266,7 @@ Result MicroRegisterAllocationPass::run(MicroPassContext& context)
         if (!analyze())
             return Result::Continue;
     }
-    if (context.optimizerStats)
-        context.optimizerStats->observeBudget("register-join-rounds", rounds, K_MAX_JOIN_ROUNDS, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+    context.observeBudget("register-join-rounds", rounds, K_MAX_JOIN_ROUNDS, stopped);
     setupPools();
 
     // The gated interval path replaces everything below when it

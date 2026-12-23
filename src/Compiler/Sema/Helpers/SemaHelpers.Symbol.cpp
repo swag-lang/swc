@@ -234,6 +234,17 @@ void SemaHelpers::pushConstExprRequirement(Sema& sema, AstNodeRef childRef)
     sema.pushFramePopOnPostChild(std::move(frame), childRef);
 }
 
+Result SemaHelpers::makePredefinedEnumConstant(Sema& sema, ConstantRef& outCstRef, IdentifierManager::PredefinedName enumName, int32_t value, const SourceCodeRef& codeRef)
+{
+    TypeRef typeRef = TypeRef::invalid();
+    SWC_RESULT(sema.waitPredefined(enumName, typeRef, codeRef));
+
+    const TaskContext& ctx      = sema.ctx();
+    const ConstantRef  valueCst = sema.cstMgr().addS32(ctx, value);
+    outCstRef                   = sema.cstMgr().addConstant(ctx, ConstantValue::makeEnumValue(ctx, valueCst, typeRef));
+    return Result::Continue;
+}
+
 Result SemaHelpers::appendConstantText(Sema& sema, std::span<const AstNodeRef> parts, Utf8& outText)
 {
     for (const AstNodeRef partRef : parts)
@@ -1282,8 +1293,9 @@ namespace
             return Result::Continue;
 
         MatchContext lookUpCxt;
-        lookUpCxt.codeRef       = SourceCodeRef{node.srcViewRef(), tokNameRef};
-        lookUpCxt.noWaitOnEmpty = true;
+        lookUpCxt.codeRef              = SourceCodeRef{node.srcViewRef(), tokNameRef};
+        lookUpCxt.noWaitOnEmpty        = true;
+        lookUpCxt.keepOutrankedSymbols = true;
         SWC_RESULT(Match::match(sema, lookUpCxt, idRef));
 
         SmallVector<const Symbol*> callableSymbols;
@@ -1795,6 +1807,14 @@ Result SemaHelpers::resolveMemberAccess(Sema& sema, AstNodeRef memberRef, AstMem
         SWC_RESULT(interfaceMemberReadsBase(sema, node, nodeLeftView, idRef, tokNameRef, readsBase));
         if (!readsBase)
             return memberInterface(sema, memberRef, node, nodeLeftView, idRef, tokNameRef, allowOverloadSet);
+    }
+
+    if (nodeLeftView.type()->isAggregateStruct() && !nodeLeftView.hasConstant())
+    {
+        // An untyped number has no slot in a runtime record. Give it its default type before a
+        // field is read, as a declaration without a type does.
+        const TypeRef concreteTypeRef = SemaHelpers::deduceConcretizedAggregateLiteralType(sema, nodeLeftView.typeRef(), ConstantRef::invalid());
+        SWC_RESULT(Cast::castIfNeeded(sema, nodeLeftView, concreteTypeRef, CastKind::Implicit));
     }
 
     if (nodeLeftView.type()->isAggregateStruct())

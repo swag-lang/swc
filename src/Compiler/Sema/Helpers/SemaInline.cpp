@@ -288,9 +288,7 @@ namespace
 
                         if (localBoundary->decl())
                         {
-                            diag.addNote(DiagnosticId::sema_note_function_declared_here);
-                            diag.last().addArgument(Diagnostic::ARG_SYM, localBoundary->name(sema.ctx()));
-                            diag.last().addSpan(localBoundary->codeRange(sema.ctx()));
+                            SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_function_declared_here, *localBoundary);
                         }
 
                         if (symVar.decl())
@@ -443,10 +441,11 @@ namespace
         appendLoadedGenericBindings(sema, fn, outBindings, SemaGeneric::Internal::loadOwnerStructGenericArgs);
     }
 
+    // A null target is the function itself, outside every expansion.
     bool directInlineContextOverrideTarget(const Sema& sema, const SemaInlinePayload*& outTarget, AstNodeRef nodeRef)
     {
         const auto* overridePayload = sema.inlineContextOverride<SemaInlineContextOverride>(nodeRef);
-        if (!overridePayload || !overridePayload->targetInlinePayload)
+        if (!overridePayload)
             return false;
 
         outTarget = overridePayload->targetInlinePayload;
@@ -586,33 +585,49 @@ namespace
         return resolvedRef;
     }
 
-    AstNodeRef castInlinedValueSourceRef(Sema& sema, const AstCastExpr& castNode)
+    // A cast around an expanded call reads the call again, so that its clone expands on its own.
+    // The implicit casts met on the way are left out: the clone is converted to the parameter type.
+    // A cast written in the source changes the value, by its type or by a modifier such as '#bit',
+    // and stays around the call.
+    AstNodeRef castInlinedValueSourceRef(Sema& sema, AstNodeRef castRef, uint32_t depth = 0)
     {
-        AstNodeRef exprRef = castNode.nodeExprRef;
-        for (uint32_t depth = 0; depth < 8 && exprRef.isValid(); ++depth)
+        constexpr uint32_t MAX_NESTED_CASTS = 8;
+
+        const AstCastExpr& castNode = sema.node(castRef).cast<AstCastExpr>();
+        const AstNodeRef   exprRef  = castNode.nodeExprRef;
+        if (exprRef.isInvalid() || depth == MAX_NESTED_CASTS)
+            return AstNodeRef::invalid();
+
+        AstNodeRef sourceRef = AstNodeRef::invalid();
+        if (const auto* inlinePayload = SemaInline::expansionPayload(sema, exprRef))
         {
-            const AstNode& exprNode = sema.node(exprRef);
-            if (const auto* inlinePayload = SemaInline::expansionPayload(sema, exprRef))
-            {
-                if (inlinePayload->callRef.isValid())
-                    return inlinePayload->callRef;
-                return AstNodeRef::invalid();
-            }
-
-            if (SemaReexpandExpr::isReexpandableExpr(exprNode))
-            {
-                const AstNodeRef resolvedRef = sema.resolvedNodeRef(exprRef);
-                if (resolvedRef.isValid() && resolvedRef != exprRef && SemaInline::expansionPayload(sema, resolvedRef))
-                    return exprRef;
-            }
-
-            const auto* nestedCast = exprNode.safeCast<AstCastExpr>();
-            if (!nestedCast)
-                break;
-            exprRef = nestedCast->nodeExprRef;
+            sourceRef = inlinePayload->callRef;
+        }
+        else if (SemaReexpandExpr::isReexpandableExpr(sema.node(exprRef)))
+        {
+            const AstNodeRef resolvedRef = sema.resolvedNodeRef(exprRef);
+            if (resolvedRef.isValid() && resolvedRef != exprRef && SemaInline::expansionPayload(sema, resolvedRef))
+                sourceRef = exprRef;
+        }
+        else if (sema.node(exprRef).is(AstNodeId::CastExpr))
+        {
+            sourceRef = castInlinedValueSourceRef(sema, exprRef, depth + 1);
         }
 
-        return AstNodeRef::invalid();
+        if (sourceRef.isInvalid() || castNode.nodeTypeRef.isInvalid())
+            return sourceRef;
+        if (sourceRef == exprRef)
+            return castRef;
+
+        auto [sourceCastRef, sourceCastPtr] = sema.ast().makeNode<AstNodeId::CastExpr>(castNode.tokRef());
+        sourceCastPtr->setCodeRef(castNode.codeRef());
+        sourceCastPtr->flags()       = castNode.flags();
+        sourceCastPtr->modifierFlags = castNode.modifierFlags;
+        sourceCastPtr->nodeTypeRef   = castNode.nodeTypeRef;
+        sourceCastPtr->nodeExprRef   = sourceRef;
+        sema.setType(sourceCastRef, sema.viewType(castRef).typeRef());
+        sema.setIsValue(*sourceCastPtr);
+        return sourceCastRef;
     }
 
     AstNodeRef referenceBindingArgumentRef(Sema& sema, AstNodeRef argRef)
@@ -755,9 +770,9 @@ namespace
             const AstNodeRef resolvedArgRef = bindingResolvedArgumentRef(sema, param, context.resolvedArgs, paramIndex, argRef);
             if (resolvedArgRef.isValid())
             {
-                if (const auto* castNode = sema.node(resolvedArgRef).safeCast<AstCastExpr>())
+                if (sema.node(resolvedArgRef).is(AstNodeId::CastExpr))
                 {
-                    const AstNodeRef inlinedSourceRef = castInlinedValueSourceRef(sema, *castNode);
+                    const AstNodeRef inlinedSourceRef = castInlinedValueSourceRef(sema, resolvedArgRef);
                     if (inlinedSourceRef.isValid() && param.typeRef().isValid())
                         argValueRef = Cast::createCastNode(sema, param.typeRef(), inlinedSourceRef);
                     else
@@ -1652,26 +1667,7 @@ namespace
 
     bool inlineReceiverContainsIndex(Sema& sema, AstNodeRef exprRef)
     {
-        if (exprRef.isInvalid())
-            return false;
-
-        SmallVector<AstNodeRef> worklist;
-        worklist.push_back(exprRef);
-        while (!worklist.empty())
-        {
-            const AstNodeRef nodeRef = worklist.back();
-            worklist.pop_back();
-            if (nodeRef.isInvalid())
-                continue;
-
-            const AstNode& node = sema.node(nodeRef);
-            if (node.is(AstNodeId::IndexExpr) || node.is(AstNodeId::IndexListExpr))
-                return true;
-
-            node.collectChildrenFromAst(worklist, sema.ast());
-        }
-
-        return false;
+        return !Ast::visit(sema.ast(), exprRef, [](AstNodeRef, const AstNode& node) { return node.is(AstNodeId::IndexExpr) || node.is(AstNodeId::IndexListExpr) ? Ast::VisitResult::Stop : Ast::VisitResult::Continue; });
     }
 
     Result materializeInlineReceiverBinding(Sema& sema, SmallVector<SemaClone::ParamBinding>& ioBindings, SmallVector<AstNodeRef>& outStatements, bool narrowedReceiver)
@@ -2768,9 +2764,18 @@ namespace
 
         if (context.ufcsArg.isValid())
         {
-            const AstNodeRef ufcsRef = bindingArgumentRef(sema, *params[0], context.ufcsArg);
+            AstNodeRef ufcsRef = bindingArgumentRef(sema, *params[0], context.ufcsArg);
             if (numFixed > 0)
             {
+                // A conversion of an expanded call holds an expansion that belongs to its place.
+                // Bind the call again, as any other argument does.
+                if (sema.node(ufcsRef).is(AstNodeId::CastExpr) && !params[0]->type(sema.ctx()).isReference())
+                {
+                    const AstNodeRef inlinedSourceRef = castInlinedValueSourceRef(sema, ufcsRef);
+                    if (inlinedSourceRef.isValid() && params[0]->typeRef().isValid())
+                        ufcsRef = Cast::createCastNode(sema, params[0]->typeRef(), inlinedSourceRef);
+                }
+
                 assignInlineBindingExpr(sema, bound[0], *params[0], ufcsRef);
                 // UFCS receivers are consumed through implicit `.member` accesses, so clone-time
                 // identifier scans cannot see every use of `me`, and the use counts driving the

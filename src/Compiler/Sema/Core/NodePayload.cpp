@@ -195,11 +195,10 @@ namespace
     // Aligned node refs make shard counts poor filters. Per-node bits record
     // which tables ever held an entry; refs outside this AST still need a lookup.
     constexpr uint8_t SIDE_TABLE_LOWERING        = 1 << 0;
-    constexpr uint8_t SIDE_TABLE_INLINE          = 1 << 1;
-    constexpr uint8_t SIDE_TABLE_INLINE_OVERRIDE = 1 << 2;
-    constexpr uint8_t SIDE_TABLE_SEMA            = 1 << 3;
-    constexpr uint8_t SIDE_TABLE_CALL_ARGS       = 1 << 4;
-    constexpr uint8_t SIDE_TABLE_CONST_ASSIGN    = 1 << 5;
+    constexpr uint8_t SIDE_TABLE_INLINE_OVERRIDE = 1 << 1;
+    constexpr uint8_t SIDE_TABLE_SEMA            = 1 << 2;
+    constexpr uint8_t SIDE_TABLE_CALL_ARGS       = 1 << 3;
+    constexpr uint8_t SIDE_TABLE_CONST_ASSIGN    = 1 << 4;
 
     void markSideTable(Ast& ast, AstNodeRef nodeRef, uint8_t table)
     {
@@ -223,7 +222,6 @@ struct NodePayload::Shard
     PagedStore store{PagedStore::K_DEFAULT_PAGE_SIZE, PagedStore::ReverseLookup::Disabled};
 
     SharedPayloadTable loweringPayloads;
-    SharedPayloadTable inlinePayloads;
     SharedPayloadTable inlineContextOverrides;
     SharedPayloadTable semaPayloads;
 
@@ -918,22 +916,25 @@ void NodePayload::setInlinePayload(AstNodeRef nodeRef, void* payload)
     SWC_ASSERT(nodeRef.isValid());
     SWC_ASSERT(payload);
 
-    const uint32_t shardIdx = nodeRef.get() % NODE_PAYLOAD_SHARD_NUM;
-    Shard*         shard    = ensureShard(shardIdx);
-    shard->inlinePayloads.set(nodeRef, payload, true);
-    markSideTable(ast(), nodeRef, SIDE_TABLE_INLINE);
+    AstNode& node = ast().node(nodeRef);
+    SWC_ASSERT(!node.inlineExpansion());
+
+    const std::scoped_lock lock(inlineExpansionsMutex_);
+    if (payload != lastInlineExpansion_)
+    {
+        lastInlineExpansionRef_ = inlineExpansions_.pushBack(payload) + 1;
+        lastInlineExpansion_    = payload;
+    }
+    node.setInlineExpansion(lastInlineExpansionRef_);
 }
 
 void* NodePayload::getInlinePayload(AstNodeRef nodeRef) const
 {
-    if (nodeRef.isInvalid())
+    if (!ast().hasNode(nodeRef))
         return nullptr;
 
-    const Shard* shard = tryGetShard(nodeRef.get() % NODE_PAYLOAD_SHARD_NUM);
-    if (!shard || !shard->inlinePayloads.hasTable() || !maySideTable(ast(), nodeRef, SIDE_TABLE_INLINE))
-        return nullptr;
-
-    return shard->inlinePayloads.find(nodeRef);
+    const uint32_t expansion = ast().node(nodeRef).inlineExpansion();
+    return expansion ? *inlineExpansions_.ptr<void*>(expansion - 1) : nullptr;
 }
 
 void NodePayload::setInlineContextOverride(AstNodeRef nodeRef, void* payload)
@@ -959,29 +960,20 @@ void* NodePayload::getInlineContextOverride(AstNodeRef nodeRef) const
     return shard->inlineContextOverrides.find(nodeRef);
 }
 
-// Visitor paths request both inline tables, so share their node and shard checks.
+// Visitor paths request both inline contexts, so share their node check.
 void NodePayload::getInlineContext(AstNodeRef nodeRef, void*& outPayload, void*& outOverride) const
 {
     outPayload  = nullptr;
     outOverride = nullptr;
 
-    if (nodeRef.isInvalid())
+    if (!ast().hasNode(nodeRef))
         return;
 
-    const Shard* shard = tryGetShard(nodeRef.get() % NODE_PAYLOAD_SHARD_NUM);
-    if (!shard)
-        return;
-
-    const bool anyPayload  = shard->inlinePayloads.hasTable();
-    const bool anyOverride = shard->inlineContextOverrides.hasTable();
-    if (!anyPayload && !anyOverride)
-        return;
-
-    const AstNode* node = ast().hasNode(nodeRef) ? &ast().node(nodeRef) : nullptr;
-    if (anyPayload && (!node || node->maySideTable(SIDE_TABLE_INLINE)))
-        outPayload = shard->inlinePayloads.find(nodeRef);
-    if (anyOverride && (!node || node->maySideTable(SIDE_TABLE_INLINE_OVERRIDE)))
-        outOverride = shard->inlineContextOverrides.find(nodeRef);
+    const AstNode& node = ast().node(nodeRef);
+    if (const uint32_t expansion = node.inlineExpansion())
+        outPayload = *inlineExpansions_.ptr<void*>(expansion - 1);
+    if (node.maySideTable(SIDE_TABLE_INLINE_OVERRIDE))
+        outOverride = getInlineContextOverride(nodeRef);
 }
 
 void NodePayload::setSemaPayload(AstNodeRef nodeRef, void* payload)

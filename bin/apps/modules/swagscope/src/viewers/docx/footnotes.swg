@@ -62,6 +62,7 @@ private struct FootnoteReader
     limited:                  bool
     hasSeparatorText:         bool
     hasContinuationLine:      bool
+    equation:                 EquationReader
 }
 
 private impl FootnoteReader
@@ -412,6 +413,27 @@ impl FootnoteCatalog
 
         while scan.next(ref token)
         {
+            if reader.equation.active()
+            {
+                if reader.equation.read(ref token)
+                {
+                    reader.appendInline(reader.equation.html())
+                    reader.limited = reader.limited or reader.equation.limited
+                }
+
+                continue
+            }
+
+            if reader.inFootnote and
+               reader.inParagraph and
+               not reader.inParagraphProperties and
+               not reader.inRunProperties and
+               opensEquation(ref token)
+            {
+                reader.equation.begin(ref token)
+                continue
+            }
+
             if token.kind == .Start
             {
                 if not sawRoot

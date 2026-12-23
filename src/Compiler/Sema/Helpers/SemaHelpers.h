@@ -221,6 +221,9 @@ namespace SemaHelpers
     void pushConstExprRequirement(Sema& sema, AstNodeRef childRef);
 
     // Concatenate constant parts using their printed forms for compiler directives.
+    // The value `value` of an enum the runtime declares. Waits until that enum is known.
+    Result makePredefinedEnumConstant(Sema& sema, ConstantRef& outCstRef, IdentifierManager::PredefinedName enumName, int32_t value, const SourceCodeRef& codeRef);
+
     Result appendConstantText(Sema& sema, std::span<const AstNodeRef> parts, Utf8& outText);
 
     IdentifierRef getUniqueIdentifier(Sema& sema, const std::string_view& name);

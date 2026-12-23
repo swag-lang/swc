@@ -1023,7 +1023,7 @@ private func chromaWeakDelta(p1, p0, q0, q1: Simd.S16x8, strengths: *const EdgeS
                     (Math.abs(p1 - p0) < Simd.splat(cast(s16, beta))) &
                     (Math.abs(q1 - q0) < Simd.splat(cast(s16, beta)))
     var delta = (((q0 - p0) << 2) + (p1 - q1) + 4) >> 3
-    delta = Math.max(Math.min(delta, limits), -limits)
+    delta = Math.clamp(delta, -limits, limits)
     return Simd.select(active, delta, Simd.splat(0_s16))
 }
 

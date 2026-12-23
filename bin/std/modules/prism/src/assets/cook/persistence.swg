@@ -11,55 +11,21 @@ enum PublicationState: u32
     Unqueued
 }
 
-struct PublicationStorage
-{
-    allocator:  maybe IAllocator
-    references: s64 = 1
-    state:      AtomicValue!{u32}
-}
-
 // Shares the outcome of the local write without keeping the pack bytes or the loader ticket.
 struct Publication
 {
-    storage: maybe *PublicationStorage
+    outcome: Shared!{AtomicValue!{u32}}
 }
 
 impl Publication
 {
-    func create()->Publication
-    {
-        let allocator = Swag.getContext().allocator
-        let storage   = Memory.new!{PublicationStorage}(allocator)
-        storage.allocator = allocator
-        var result: #returntype
-        result.storage = storage
-        return #move result
-    }
-
-    mtd opPostCopy()
-    {
-        if let storage = .storage
-        {
-            Atomic.add(ref storage.references, 1)
-        }
-    }
-
-    mtd opDrop()
-    {
-        if let storage = .storage where Atomic.add(ref storage.references, -1) == 1
-        {
-            let allocator = storage.allocator
-            Memory.delete(storage, allocator)
-        }
-
-        .storage = null
-    }
+    func create()->Publication => {Shared!{AtomicValue!{u32}}.create({})}
 
     mtd const state()->PublicationState
     {
-        if let storage = .storage
+        if let outcome = .outcome.get()
         {
-            let state = storage.state.loadAcquire()
+            let state = outcome.loadAcquire()
             if state == cast(u32, PublicationState.Pending)
             {
                 return .Pending
@@ -73,8 +39,8 @@ impl Publication
 
     mtd const finish(committed: bool)
     {
-        let storage = unwrap .storage
-        storage.state.storeRelease(cast(u32, committed ? PublicationState.Committed : PublicationState.Failed))
+        let outcome = unwrap .outcome.getMutable()
+        outcome.storeRelease(cast(u32, committed ? PublicationState.Committed : PublicationState.Failed))
     }
 }
 

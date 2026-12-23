@@ -321,9 +321,6 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
 {
     SWC_ASSERT(context.instructions != nullptr);
     SWC_ASSERT(context.operands != nullptr);
-    if (!context.builder)
-        return Result::Continue;
-
     MicroStorage&        storage  = *context.instructions;
     MicroOperandStorage& operands = *context.operands;
 

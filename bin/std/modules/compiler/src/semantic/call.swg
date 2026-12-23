@@ -659,14 +659,35 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
     }
 
     // The one that no other fits better. Two that nothing tells apart can both be worse than a third one.
-    var best     = accepted.count != 0 ? accepted[0] : NoValue
-    var unbeaten = 0_u32
+    var best      = accepted.count != 0 ? accepted[0] : NoValue
+    var unbeaten  = 0_u32
+    var strongest = NoValue
+    let isRanked  = accepted.count > 1 and hasRanks(body, site)
+    var ranks: Array!{u64}
+    var highest   = 0_u64
+    for index in accepted where isRanked
+    {
+        ranks.add(rankOf(body, site, index, ref order))
+        highest = Math.max(highest, ranks.back())
+    }
+
     for index, i in accepted
     {
-        var isBeaten = false
-        for other, j in accepted where not isBeaten and i != j
+        // What fits better than one function often does than the next ones.
+        var isBeaten = isRanked
+                       ? ranks[i] < highest
+                       : strongest != NoValue and compareFunctions(body, site, strongest, index) > 0
+        if not isRanked and not isBeaten
         {
-            isBeaten = compareFunctions(body, site, other, index) > 0
+            for other, j in accepted where i != j
+            {
+                if compareFunctions(body, site, other, index) > 0
+                {
+                    isBeaten  = true
+                    strongest = other
+                    break
+                }
+            }
         }
 
         if not isBeaten
@@ -1138,6 +1159,45 @@ func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
     let first  = fitOf(body, ref site.arguments[0], paramFor(body, left, ref leftOrder, 0))
     let second = fitOf(body, ref site.arguments[0], paramFor(body, right, ref rightOrder, 0))
     return first == second ? 0 : first > second ? 1 : -1
+}
+
+// Returns whether [[rankOf]] tells all that [[compareFunctions]] looks at: a literal is compared by pairs.
+private func hasRanks(body: *Body, site: *const CallSite)->bool
+{
+    const MaxArguments = 24_u64
+    if site.arguments.count > MaxArguments
+    {
+        return false
+    }
+
+    for ref argument in site.arguments
+    {
+        let given = body.kindOf(argument.value.type)
+        if TypeTable.isLiteral(given) and given != .FloatLiteral
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+// Returns a number that is higher for a function that fits a call better, as [[compareFunctions]] says.
+private func rankOf(body: *Body, site: *const CallSite, function: u32, order: *Array!{u32})->u64
+{
+    let program = body.program
+    let info    = program.function(function)
+    var result  = 0_u64
+    discard matchArguments(body, site, function, order)
+    for i in (site.hasReceiver ? 1_u64 : 0_u64) until site.arguments.count
+    {
+        result = result << 2 | fitOf(body, ref site.arguments[i], paramFor(body, function, order, i))
+    }
+
+    result = result << 1 | (usesDefaults(program, function, order) ? 0_u64 : 1_u64)
+    result = result << 1 | (info.bindings == 0 ? 1_u64 : 0_u64)
+    result = result << 1 | (info.isMethod == site.hasReceiver ? 1_u64 : 0_u64)
+    return result << 2 | (site.hasReceiver ? fitOf(body, ref site.arguments[0], paramFor(body, function, order, 0)) : 0_u32)
 }
 
 private func usesDefaults(program: *const Program, function: u32, order: *const Array!{u32})->bool

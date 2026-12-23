@@ -258,7 +258,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Done when: microphone, system sound or both can be recorded without starting a screen or
   video encoder. Pause, stop, recovery, seek and export preserve audible counts, and source-loss
   messages distinguish intentional silence from dropped input.
-- Related: app.capture.013, app.capture.038, app.capture.046, std.audio.020
+- Related: app.capture.013, app.capture.038, app.capture.046
 
 ### app.capture.044 — Export an irreversible redacted derivative
 

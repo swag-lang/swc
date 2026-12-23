@@ -208,7 +208,8 @@ struct Decoder
     isCuChromaQpOffsetCoded: bool
     isExactUnit:             bool     // The coding unit carries its samples without quantization.
     cuQpDeltaVal:            s32
-    ctbAddrTs:               u32
+    ctbAddrTs:               u32      // Next coding tree block to decode, in tile scan.
+    usesMissingReference:    bool     // A block of the picture refers to one the stream never sent.
     ctbAddrRs:               u32
     sliceIndex:              u32
 
@@ -976,30 +977,23 @@ impl Decoder
                     fail InvalidFormatError{"HEVC reference list modification is out of range"}
                 }
 
-                // A reference the stream names but the buffer never received is replaced by the
-                // nearest picture available, which keeps a stream that starts mid-sequence
-                // decodable instead of failing on its first predicted picture.
-                var frame = temp[list, source]
-                if not frame
+                // A picture can name a reference the buffer never received and not use it, as it does
+                // after a decode that starts in the middle of the stream. Only a block that
+                // predicts from it is wrong: see [[Decoder.usesMissingReference]].
+                let frame = temp[list, source]
+                if frame
                 {
-                    frame = .nearestReference(tempPoc[list, source])
-                }
+                    if frame.width != sps.width or
+                       frame.height != sps.height or
+                       frame.bitDepth != sps.bitDepthLuma
+                    {
+                        fail InvalidFormatError{"HEVC reference picture has different dimensions"}
+                    }
 
-                if not frame
-                {
-                    fail InvalidFormatError{"HEVC slice refers to a picture that was never decoded"}
-                }
-
-                if frame.width != sps.width or
-                   frame.height != sps.height or
-                   frame.bitDepth != sps.bitDepthLuma
-                {
-                    fail InvalidFormatError{"HEVC reference picture has different dimensions"}
-                }
-
-                if (not frame.chromaWidth) != monochrome
-                {
-                    fail UnsupportedFormatError{"HEVC reference picture has different color components"}
+                    if (not frame.chromaWidth) != monochrome
+                    {
+                        fail UnsupportedFormatError{"HEVC reference picture has different color components"}
+                    }
                 }
 
                 .refList.frames[list, index]   = frame
@@ -1009,29 +1003,5 @@ impl Decoder
 
             .refList.count[list] = header.numRefIdx[list]
         }
-    }
-
-    // Returns the decoded picture closest in order count to `poc`, for a missing reference.
-    private mtd nearestReference(poc: s32)->maybe *Frame
-    {
-        var best: maybe *Frame
-        var bestDistance = Swag.S32.Max
-        for index in .referenceCount
-        {
-            let frame = unwrap .references[index].frame
-            if frame == .current
-            {
-                continue
-            }
-
-            let distance = Math.abs(frame.poc - poc)
-            if distance < bestDistance
-            {
-                bestDistance = distance
-                best         = frame
-            }
-        }
-
-        return best
     }
 }

@@ -79,6 +79,15 @@ struct RefreshPoint
     ready:  u32
 }
 
+// The fields an access unit codes, as `Frame.structure` states them, or none when the parameter sets
+// do not allow any.
+struct CodedFields
+{
+    hasPicture: bool
+    fields:     u8
+    frameNum:   u32
+}
+
 // The frame number of a picture, which counts the reference pictures before it modulo `span`.
 struct PictureNumber
 {

@@ -2122,3 +2122,51 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     view.clearLoop()
     Swag.require(view.timeline.loopStart < 0 and not view.followLoop())
 }
+
+// Playback goes on after damaged pictures, and so does each way of moving through the film.
+#test
+{
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+
+    // The slice of the fourth picture is damaged, and the next key picture is the thirteenth.
+    var bytes = expect File.readAllBytes(videoMatroskaFixturePath())
+    Swag.require(bytes[6046] == 0x41)
+    bytes[6046] |= 0x80
+    let fileName = Gui.Testing.tempFilePath("scope-damaged-", ".mkv")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 360)
+    var result = openTestViewer(Film.viewerPlugin(), ref host.root, fileName)
+    let view   = assume cast(*Film.Panel, result.view)
+    view.autoPlayPending = false
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 0 and not view.hasFailure)
+
+    view.seekFrame(5)
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 12 and not view.hasFailure)
+
+    view.seekFrame(2)
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 2 and not view.hasFailure)
+
+    discard view.stepFrame(true)
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 12 and not view.hasFailure)
+
+    discard view.stepFrame(false)
+    waitForVideoFrame(view)
+    Swag.require(view.frameIndex == 2 and not view.hasFailure)
+
+    view.togglePlayback()
+    for 10_000 where view.frameIndex < 15
+    {
+        Threading.Thread.sleep(1_ms)
+        view.updatePlayback()
+    }
+
+    Swag.require(view.frameIndex >= 15 and not view.hasFailure)
+}

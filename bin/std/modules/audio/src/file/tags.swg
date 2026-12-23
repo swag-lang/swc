@@ -135,7 +135,7 @@ impl SoundTags
             return result
         }
 
-        if flags.has(.BroadcastWave) and head[until 4] == cast([..] const u8, "RIFF")
+        if flags.has(.BroadcastWave) and Wav.startsWithFileMarker(head)
         {
             result.broadcastWave = catch Wav.readBroadcastMetadata(ref file) orelse {}
             return result

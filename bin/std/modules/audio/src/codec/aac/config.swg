@@ -190,7 +190,7 @@ impl AudioConfig
         var result: #returntype
         for index in (used + 7) / 8
         {
-            result.add(cast(u8, bits >> (56 - 8 * index)))
+            result.add(cast(u8, (bits >> (56 - 8 * index)) & 0xFF))
         }
 
         return result

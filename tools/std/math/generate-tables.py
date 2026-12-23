@@ -255,6 +255,7 @@ def polynomials():
     arcsinh = direct(lambda x: m.asinh(x) - x, 3, mpf(-1) / 6)
     arctanh = direct(lambda x: m.atanh(x) - x, 3, mpf(1) / 3)
     exponential = direct(lambda x: m.exp(x) - 1 - x, 2, mpf(1) / 2)
+    growth = direct(lambda x: m.exp(x) - 1 - x - x * x / 2, 3, mpf(1) / 6)
     power_of_two = direct(lambda x: mpf(2) ** x - 1, 1, LN2)
     logarithm = direct(lambda x: m.log(1 + x) - x + x * x / 2, 3, mpf(1) / 3)
     steps = direct(lambda x: m.exp(x * LN2 / (1 << EXP_BITS)) - 1, 1, LN2 / (1 << EXP_BITS))
@@ -282,6 +283,8 @@ def polynomials():
     lines += fit('Exp', '(exp(x) - 1 - x) / x^2, within half a step of the table.', exponential, lambda x: x * x, -step, step, 4)
     lines += fit('Exp2', '(2^x - 1) / x, within half a step of the table.', power_of_two, u, -half_step, half_step, 5)
     lines += fit('Log', '(ln(1 + x) - x + x^2 / 2) / x^3, up to 0.00575.', logarithm, lambda x: x * x, -reduced, reduced, 6)
+    lines += fit('Growth', '(exp(x) - 1 - x - x^2 / 2) / x^3, up to 3 / 16.', growth, lambda x: x * x, -0.1875, 0.1875, 10)
+    lines += fit('Root', '1 / cbrt(x) from 1 to 2, roughly.', lambda x: 1 / m.cbrt(x), m.cbrt, 1, 2, 5)
     lines += ["    // The same functions, to the precision an 'f32' result needs.", '']
     lines += fit('SinF', '(sin(x) - x) / x^3 in x^2, within half a step of the table.', even(sine), u, 0, angle, 2)
     lines += fit('CosF', '(cos(x) - 1) / x^2 in x^2, within half a step of the table.', even(cosine), u, 0, angle, 2)
@@ -292,6 +295,7 @@ def polynomials():
     lines += fit('AsinhF', '(asinh(x) - x) / x^3 in x^2, up to 1 / 4.', even(arcsinh), u, 0, square(0.25), 5)
     lines += fit('AtanhF', '(atanh(x) - x) / x^3 in x^2, up to 1 / 4.', even(arctanh), u, 0, square(0.25), 5)
     lines += fit('ExpF', '(2^(x / 128) - 1) / x, up to 1 / 2.', steps, u, -0.501, 0.501, 3)
+    lines += fit('GrowthF', '(exp(x) - 1 - x) / x^2, up to 1 / 4.', exponential, u, -0.25, 0.25, 7)
     lines += fit('LogF', '(ln(1 + x) - x + x^2 / 2) / x^3, up to 0.00575.', logarithm, lambda x: x * x, -reduced, reduced, 3)
     return lines
 

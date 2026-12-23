@@ -33,6 +33,10 @@ func lowerVariables(body: *Body, node: NodeId)
         declareErrors(body, isOne ? cast([..] const u32, one) : tree.listOf(node, 0))
         return
     }
+    else if storage & NodeModifier.StoreTls != 0
+    {
+        rejectThreadLocal(body, node)
+    }
     else if storage != 0
     {
         discard body.unsupported(node, "this storage")
@@ -546,15 +550,32 @@ func lowerAssignment(body: *Body, node: NodeId)
         let hint  = targets[0].isValue() ? targets[0].type : Native.Invalid
         let given = isPlain ? evaluateWith(body, right, hint, modifiers) : evaluateValue(body, right, hint)
         var value = body.detach(settleMove(body, given, right))
-        value.flags &= ~(OperandFlags.Owned | .Temporary)
         body.locate(node)
+        if isPlain and
+           value.isValue() and
+           hint != Native.Invalid and
+           value.type != hint and
+           body.kindOf(hint) == .Struct
+        {
+            // One conversion serves every place of the same type, unless it cannot be copied.
+            var isSame = lifetimeOf(body.program, hint) & .Unique == .Zero
+            for ref target in targets
+            {
+                isSame = isSame and (not target.isValue() or target.type == hint)
+            }
+
+            value = isSame ? body.detach(convert(body, value, hint, right, {isGiven: true})) : value
+        }
+
+        value.flags &= ~(OperandFlags.Owned | .Temporary)
+
         for child, i in children where targets[i].isValue()
         {
             let target = targets[i]
             if isPlain
             {
                 write(body, target, value, child, right)
-                proveTarget(body, child, target, value)
+                proveTarget(body, child, target, value, child)
             }
             else
             {
@@ -574,7 +595,7 @@ func lowerAssignment(body: *Body, node: NodeId)
         let value = evaluateIndexed(body, left)
         if value.isError()
         {
-            discard evaluateValue(body, right)
+            discard evaluateQuietly(body, right)
             return
         }
 
@@ -599,7 +620,7 @@ func lowerAssignment(body: *Body, node: NodeId)
 
     if target.isError()
     {
-        discard evaluateValue(body, right)
+        discard evaluateQuietly(body, right)
         return
     }
 
@@ -611,10 +632,12 @@ func lowerAssignment(body: *Body, node: NodeId)
             return
         }
 
-        let value = evaluateWith(body, right, target.type, modifiers)
+        let previous = openEnum(body, target.type)
+        let value    = evaluateWith(body, right, target.type, modifiers)
+        body.bareEnum = previous
         body.locate(node)
         write(body, target, value, left, right, isDropped)
-        proveTarget(body, left, target, value)
+        proveTarget(body, left, target, value, right)
         return
     }
 
@@ -671,6 +694,7 @@ private func lowerCompound(body: *Body, operator: TokenKind, modifiers: u16, tar
     if not result.isError()
     {
         write(body, target, convert(body, result, target.type, node), left, node)
+        forgetFields(body, target.path)
     }
 }
 
@@ -681,25 +705,30 @@ private func assign(body: *Body, node: NodeId, value: Operand, valueNode: NodeId
     if not target.isError()
     {
         write(body, target, value, node, valueNode)
-        proveTarget(body, node, target, value)
+        proveTarget(body, node, target, value, valueNode)
     }
 }
 
 // Remembers what a plain assignment tells about the place it writes.
-private func proveTarget(body: *Body, node: NodeId, target, value: Operand)
+private func proveTarget(body: *Body, node: NodeId, target, value: Operand, valueNode: NodeId)
 {
     forgetPath(body, target.path)
-    let tree   = body.tree()
-    let isName = tree.kindOf(node) == .Identifier
-    let root   = isName ? node : tree.kindOf(node) == .MemberAccessExpr ? tree.slot(node, 0) : 0_u32
-    let local  = root != 0 and tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0_u32
-    if local != 0 and body.locals[local - 1].isUnset
+    if body.program.types.kindOf(target.type) == .Struct
     {
-        markAssigned(body, pathOf(body, node))
+        proveWritten(body, node, target, value, valueNode)
     }
 
-    if not value.isError() and
-       isPresent(body, value) and
+    // A variable, or one of its fields.
+    let path   = pathOf(body, node)
+    let parent = path == 0 ? 0_u32 : body.paths[path - 1].parent
+    let isNear = path != 0 and (parent == 0 or body.paths[parent - 1].parent == 0)
+    if isNear and body.locals[rootOf(body, path) - 1].isUnset
+    {
+        markAssigned(body, path)
+    }
+
+    // Nothing is concluded from a value that was refused.
+    if (value.isError() or isPresent(body, value)) and
        (target.flags & .Late or body.program.types.allowsNull(target.type))
     {
         addFact(body, node)

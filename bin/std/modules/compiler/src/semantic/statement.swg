@@ -101,7 +101,10 @@ private func lowerAlone(body: *Body, node: NodeId)
     case .CompilerIf:
         lowerStaticIf(body, node)
 
-    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
+    case .CompilerSwitch:
+        lowerChosen(body, chooseSection(body, node))
+
+    case .FunctionDecl, .StructDecl, .UnionDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
         lowerDeclaration(body, node)
 
     case .AttributeList:
@@ -139,8 +142,10 @@ private func lowerAlone(body: *Body, node: NodeId)
 
         collectRun(body, node)
 
-    case .UnionDecl,
-         .ParallelForStmt, .CompilerSwitch, .CompilerCodeBlock:
+    case .ParallelForStmt:
+        lowerParallelFor(body, node)
+
+    case .CompilerCodeBlock:
         discard body.unsupported(node, "this statement")
 
     default:
@@ -322,7 +327,7 @@ private func lowerAttributed(body: *Body, node: NodeId)
 
     switch tree.kindOf(what)
     {
-    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
+    case .FunctionDecl, .StructDecl, .UnionDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
         lowerDeclaration(body, node)
         return
 
@@ -335,7 +340,7 @@ private func lowerAttributed(body: *Body, node: NodeId)
     let isStrict = body.isStrictFloat
     let isLocal  = tree.kindOf(what) == .SingleVarDecl or tree.kindOf(what) == .MultiVarDecl
     let target   = isLocal ? AttributeTarget.Local : .Block
-    let read     = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings})
+    let read     = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings}, body.parent)
     body.checks   = read.checks
     body.warnings = read.warnings
     if read.flags & .StrictFloat
@@ -449,7 +454,13 @@ private func lowerStaticIf(body: *Body, node: NodeId)
 {
     let tree   = body.tree()
     let chosen = evaluateStaticCondition(body, tree.child(node, Slot.CompilerIf.Condition))
-    let branch = tree.child(node, chosen ? Slot.CompilerIf.Then : Slot.CompilerIf.Else)
+    lowerChosen(body, tree.child(node, chosen ? Slot.CompilerIf.Then : Slot.CompilerIf.Else))
+}
+
+// Lowers the statements that a compile-time condition selects, if there are some.
+private func lowerChosen(body: *Body, branch: NodeId)
+{
+    let tree = body.tree()
     if tree.kindOf(branch) == .EmbeddedBlock
     {
         // The names it declares belong to the block around.
@@ -666,6 +677,12 @@ private func lowerJump(body: *Body, node: NodeId)
             continue
         }
 
+        if i == 0 and kind == .BreakStmt and target.kind == .Loop and isPartition(body)
+        {
+            body.report(.SemaErrBreakLeavesParallelFor, node)
+            return
+        }
+
         runDefers(body, target.defers, false)
         body.builder.jump(kind == .ContinueStmt ? target.onContinue : target.onBreak)
         return
@@ -746,6 +763,12 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         return
     }
 
+    if isPartition(body)
+    {
+        body.report(.SemaErrReturnLeavesParallelFor, node)
+        return
+    }
+
     if body.isInferring
     {
         let value = valueNode == 0 ? Operand.nothing() : settle(body, evaluateValue(body, valueNode, type), valueNode)
@@ -754,9 +777,17 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         return
     }
 
+    if type == Native.Invalid and valueNode != 0
+    {
+        // The type of the result was refused.
+        discard evaluateQuietly(body, valueNode)
+        builder.isDead = true
+        return
+    }
+
     let info = deref program.function(body.function)
     let name = info.symbol != 0 ? program.names.get(program.symbols[info.symbol].name) : ""
-    if info.attributes.flags & .NoReturn
+    if info.attributes.flags & .NoReturn and node != valueNode
     {
         body.report(.SemaErrNoreturnReturn, node, {"sym", name})
         builder.trap(.Unreachable)
@@ -818,7 +849,9 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         body.destination.flags = .Temporary | .Loose
     }
 
-    var value = evaluateGiven(body, valueNode, type)
+    let previous = openEnum(body, type)
+    var value    = evaluateGiven(body, valueNode, type)
+    body.bareEnum    = previous
     body.destination = {}
     body.locate(node)
     value = convert(body, value, type, valueNode, {role: .Return, callee: info.symbol != 0 ? program.symbols[info.symbol].name : 0_u32})
@@ -829,6 +862,13 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         let ended   = leaving != 0 ? leaveWith(body, place, value, leaving) : Swag.U64.Max
         if leaving == 0
         {
+            // A `defer` still reads the variable, which then holds its default value.
+            let isOwner = value.local != 0 and value.kind == .Place and body.locals[value.local - 1].isOwner
+            if isOwner and lifetimeOf(program, type) & .Unique
+            {
+                value.flags |= .Moved
+            }
+
             discard give(body, place, value, valueNode)
         }
 
@@ -1022,6 +1062,7 @@ private func lowerWith(body: *Body, node: NodeId)
         local.isUsed  = true
         subject       = local.value
         subject.local = 0
+        subject.path  = addPath(body, 0, cast(u32, body.locals.count))
     }
 
     let mark = openScope(body)

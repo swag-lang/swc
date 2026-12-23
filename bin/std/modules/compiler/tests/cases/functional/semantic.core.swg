@@ -627,7 +627,8 @@
            func f(v: s32)->u64 => 2
            #main { Swag.print(f([.Off, .Fast])) }"""
     let expected =
-        """3:8 sema_err_unused_parameter: unused parameter 'v'; [help] name it '_', or keep the name with 'discard v'"""
+        """3:8 sema_err_unused_parameter: unused parameter 'v'; [help] name it '_', or keep the name with 'discard v'
+           4:23 sema_err_cannot_compute_auto_scope: cannot resolve an auto scope in this context; [help] qualify the name with its type or scope"""
     expectMessages(source, expected)
 }
 

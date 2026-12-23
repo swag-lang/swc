@@ -1223,7 +1223,7 @@
                a, b = 6
                Swag.print(a.x, " ", b.x, "\\n")
            }"""
-    expectOutput(source, "11 11\n")
+    expectOutput(source, "6 6\n")
 }
 
 #test

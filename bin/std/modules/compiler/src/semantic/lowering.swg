@@ -13,6 +13,7 @@ struct SafetyOptions
     public math:     bool = true     // Integer divisions by zero
     public nullness: bool = true     // `!` and `unwrap` applied to `null`
     public asserts:  bool = true     // `Swag.assert`; `Swag.require` always runs
+    public cases:    bool = true     // `!` and `unwrap` applied to a payload that is not the active one
 }
 
 // Configures [[Compiler.lowerSources]].
@@ -308,8 +309,8 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
-        case .Normal, .Host, .Foreign, .Drop, .Equal, .Preset,
-             .View, .Hook, .Globals, .Compute, .Prototype:
+        case .Normal, .Host, .Foreign, .Drop, .Equal, .Preset, .View,
+             .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
             break
         }
     }

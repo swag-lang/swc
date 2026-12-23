@@ -313,7 +313,16 @@ private impl Allocator
                 let second = (last.op == .Branch ? last.b : last.a) * words
                 for w in words
                 {
-                    let out = ins[first + w] | ins[second + w]
+                    var out = ins[first + w] | ins[second + w]
+                    if last.form == .Table
+                    {
+                        let table = body.tables[last.b]
+                        for i in table.entryCount
+                        {
+                            out |= ins[body.tableEntries[table.firstEntry + i] * words + w]
+                        }
+                    }
+
                     if out == outs[base + w]
                     {
                         continue

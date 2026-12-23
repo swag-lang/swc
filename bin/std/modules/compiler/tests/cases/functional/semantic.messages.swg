@@ -44,17 +44,17 @@
     let source =
         """union U
            {
-               a: s32
-               b: f32
+               a: string
+               b: u32
            }
 
+           const Mixed: U = {a: "x", b: 1}
            #main
            {
-               var u: U
-               u.a = 1
+               Swag.print(Mixed.b)
            }"""
     let expected =
-        """1:1 sema_err_not_supported: a union is not supported yet by this compiler"""
+        """7:30 sema_err_not_supported: a constant that replaces a part of an address is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 
@@ -172,9 +172,9 @@
 #test
 {
     let source =
-        """#main { parallel for i in 3 { discard i } }"""
+        """#main { Swag.breakpoint() }"""
     let expected =
-        """1:9 sema_err_not_supported: this statement is not supported yet by this compiler"""
+        """1:14 sema_err_not_supported: this intrinsic is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 

@@ -21,6 +21,7 @@ struct IndexSimplifier
         firstWriter: Array!{u32}
         isExtended:  Array!{bool}     // An extension reads the value, directly or through a sum
         wide:        Array!{u32}      // Its 64-bit form, or `NoValue`
+        isSigned:    Array!{bool}     // Something reads the counter as a signed number
         home:        Array!{u32}      // Innermost loop that changes the value, or `NoValue`
         replaced:    Array!{Replacement}
         terms:       Array!{Term}
@@ -65,9 +66,15 @@ impl IndexSimplifier
         }
 
         .prepare(function, graph)
-        let isWidened = .widenIndices(function, graph)
+        var isWidened = .widenIndices(function, graph)
         if isWidened
         {
+            .prepare(function, graph)
+        }
+
+        if .widenCounters(function, graph)
+        {
+            isWidened = true
             .prepare(function, graph)
         }
 
@@ -77,7 +84,7 @@ impl IndexSimplifier
 
 private impl IndexSimplifier
 {
-    mtd prepare(function: *IrFunction, graph: *const FlowGraph)
+    internal mtd prepare(function: *IrFunction, graph: *const FlowGraph)
     {
         .definitions.build(function, graph)
         reset(ref .firstWriter, function.values.count, NoValue)
@@ -196,14 +203,57 @@ private impl IndexSimplifier
         let b = .mostOf(function, graph, inst.b, steps - 1)
         switch inst.op
         {
-        case .Add: return a + b
+        case .Add:
+            let less = .decreaseOf(function, inst)
+            return not less ? a + b : .leastOf(function, graph, inst.a, steps - 1) >= less ? a - less : Unbounded
+
         case .Mul: return a * b
         default:   return b < 32 ? a << cast(u32, b) : Unbounded
         }
     }
 
+    // Returns what `inst`, a sum on 32 bits, takes away when its constant is a negative number, or zero.
+    mtd decreaseOf(function: *IrFunction, inst: *const IrInst)->u64
+    {
+        var bits: u64
+        return inst.op == .Add and .isConstant(function, inst.b, ref bits) and bits > Swag.S32.Max ? (1_u64 << 32) - bits : 0
+    }
+
+    // Returns a number that `value`, an integer, never goes below.
+    mtd leastOf(function: *IrFunction, graph: *const FlowGraph, value, steps: u32)->u64
+    {
+        var bits: u64
+        if .isConstant(function, value, ref bits)
+        {
+            return bits
+        }
+
+        // A counter only grows from its first value, which is written once before the loop.
+        if not steps or not .definitions.isVariable[value] or .mostOfCounter(function, graph, value, steps - 1) == Unbounded
+        {
+            return 0
+        }
+
+        let first = .firstWriter[value]
+        for at in [.writers[first].at, .writers[.writers[first].next].at]
+        {
+            let start = ref function.code[at]
+            if start.op == .Const
+            {
+                return start.imm & maskOf(start.type)
+            }
+
+            if start.op == .Copy and .isConstant(function, start.a, ref bits)
+            {
+                return bits
+            }
+        }
+
+        return 0
+    }
+
     // Returns the greatest value of a variable that a loop increases while it is below a limit.
-    mtd mostOfCounter(function: *IrFunction, graph: *const FlowGraph, value, steps: u32)->u64
+    internal mtd mostOfCounter(function: *IrFunction, graph: *const FlowGraph, value, steps: u32)->u64
     {
         // One instruction gives the first value, and another one makes it grow.
         let first = .firstWriter[value]
@@ -286,8 +336,9 @@ private impl IndexSimplifier
             most = .mostOf(function, graph, begin.a, steps)
         }
 
-        let limit = .mostOf(function, graph, test.b, steps)
+        // One that can be negative ends the loop then, which leaves the greatest signed number.
         let top   = maskOf(test.type) >> (isSigned ? 1_u32 : 0)
+        let limit = Swag.min(top, .mostOf(function, graph, test.b, steps))
         most = Swag.max(most, isStrict and limit ? limit - 1 : limit)
         return most <= top and growth <= top - most ? most + growth : Unbounded
     }
@@ -396,8 +447,9 @@ private impl IndexSimplifier
                    .canSplit(graph, ref inst) and
                    .mostOfResult(function, graph, ref inst, MaxSteps) <= cast(u64, Swag.U32.Max)
                 {
-                    let a = .widen(function, inst.a, inst.position)
-                    let b = .widen(function, inst.b, inst.position)
+                    let a    = .widen(function, inst.a, inst.position)
+                    let less = .decreaseOf(function, ref inst)
+                    let b    = less ? .constant(function, 0 - #wrap less, inst.position) : .widen(function, inst.b, inst.position)
                     .wide[inst.dst] = .emit(function, IrInst{inst.op, .I64, NoValue, a, b, inst.position, 0})
                     found = true
                 }
@@ -434,6 +486,187 @@ private func isExtension(function: *IrFunction, inst: *const IrInst)->bool
     return (inst.op == .ExtendU or inst.op == .ExtendS) and
            inst.type == .I64 and
            function.values[inst.a] == .I32
+}
+
+// Counters.
+private impl IndexSimplifier
+{
+    // Counts on 64 bits what loops count on 32 bits to compute addresses, when the counter cannot wrap.
+    //
+    // Nothing is left to extend then, and some processors add a constant for free, but only to 64 bits.
+    mtd widenCounters(function: *IrFunction, graph: *const FlowGraph)->bool
+    {
+        reset(ref .isExtended, function.values.count, false)
+        reset(ref .isSigned, function.values.count, false)
+        reset(ref .wide, function.values.count, NoValue)
+        for ref inst in function.code
+        {
+            if isExtension(function, inst)
+            {
+                .isExtended[inst.a] = true
+                .isSigned[inst.a]   = .isSigned[inst.a] or inst.op == .ExtendS
+            }
+            else if (inst.op == .LtS or inst.op == .LeS) and inst.type == .I32
+            {
+                .isSigned[inst.a] = true
+                .isSigned[inst.b] = true
+            }
+        }
+
+        var found: bool
+        for value in cast(u32, .isExtended.count) where .definitions.isVariable[value] and function.values[value] == .I32
+        {
+            // Another value can hold the sum, before the counter gets it.
+            let sum = .sumOf(function, value)
+            if not .isExtended[value] and (sum == NoValue or not .isExtended[sum])
+            {
+                continue
+            }
+
+            let isSigned = .isSigned[value] or sum != NoValue and .isSigned[sum]
+            let most     = .mostOfCounter(function, graph, value, MaxSteps)
+            if most > (isSigned ? cast(u64, Swag.S32.Max) : cast(u64, Swag.U32.Max))
+            {
+                continue
+            }
+
+            .wide[value] = function.addValue(.I64)
+            if sum != NoValue
+            {
+                .wide[sum] = function.addValue(.I64)
+            }
+
+            found = true
+        }
+
+        if found
+        {
+            .countWide(function, graph)
+        }
+
+        return found
+    }
+
+    // Returns the value that an instruction copies in the counter `value`, once it has grown.
+    mtd sumOf(function: *IrFunction, value: u32)->u32
+    {
+        var writer = .firstWriter[value]
+        for 2
+        {
+            if writer == NoValue
+            {
+                break
+            }
+
+            let inst = ref function.code[.writers[writer].at]
+            if inst.op == .Copy
+            {
+                let def = .definitionOf(function, inst.a)
+                if def and def.op == .Add and def.a == value
+                {
+                    return inst.a
+                }
+            }
+
+            writer = .writers[writer].next
+        }
+
+        return NoValue
+    }
+
+    mtd wideOf(value: u32)->u32 => value < .wide.count ? .wide[value] : NoValue
+
+    // Writes the counters that have a 64-bit form with it, and reads this form everywhere.
+    mtd countWide(function: *IrFunction, graph: *const FlowGraph)
+    {
+        .rewrite(function)
+        {
+            var copy = inst
+            if writesValue(ref inst) and .wideOf(inst.dst) != NoValue and .writeWide(function, ref inst)
+            {
+                continue
+            }
+
+            if isExtension(function, ref inst) and .wideOf(inst.a) != NoValue
+            {
+                copy = IrInst{.Copy, .I64, inst.dst, .wide[inst.a], NoValue, inst.position, 0}
+            }
+            else if not .compareWide(function, graph, ref copy, block)
+            {
+                visitReads(function, ref copy)
+                {
+                    if .wideOf(deref operand) != NoValue
+                    {
+                        deref operand = .emit(function, IrInst{.Truncate, .I32, NoValue, .wide[deref operand], NoValue, inst.position, 0})
+                    }
+                }
+            }
+
+            .code.add(copy)
+            if writesValue(ref inst) and .wideOf(inst.dst) != NoValue
+            {
+                .code.add(IrInst{.ExtendU, .I64, .wide[inst.dst], inst.dst, NoValue, inst.position, 0})
+            }
+        }
+    }
+
+    // Writes only the 64-bit form of what `inst` gives to a counter, and returns whether it can be.
+    mtd writeWide(function: *IrFunction, inst: *const IrInst)->bool
+    {
+        var result = IrInst{inst.op, .I64, .wide[inst.dst], NoValue, NoValue, inst.position, 0}
+        switch inst.op
+        {
+        case .Const:
+            result.imm = inst.imm & cast(u64, Swag.U32.Max)
+
+        case .Copy:
+            let known = .wideOf(inst.a)
+            result.op = known != NoValue ? .Copy : .ExtendU
+            result.a  = known != NoValue ? known : inst.a
+
+        case .Add:
+
+            // This is the step when the counter gets the result, at once or by this other name.
+            if inst.a != inst.dst and (.wideOf(inst.a) == NoValue or .definitions.isVariable[inst.dst])
+            {
+                return false
+            }
+
+            result.a = .wide[inst.a]
+            result.b = .widen(function, inst.b, inst.position)
+
+        default:
+            return false
+        }
+
+        .code.add(result)
+        return true
+    }
+
+    // Compares a counter on 64 bits with what its loop does not change. Returns whether `inst` is such a test.
+    mtd compareWide(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, block: u32)->bool
+    {
+        if not (traitsOf(inst.op) & .Compares) or inst.type != .I32 or .wideOf(inst.a) == NoValue or .wideOf(inst.b) != NoValue
+        {
+            return false
+        }
+
+        let at = .definitions.at[inst.b]
+        if .definitions.isVariable[inst.b] or
+           at != NoValue and
+           graph.loopOf[.definitions.block[inst.b]] == graph.loopOf[block] and
+           function.code[at].op != .Const
+        {
+            return false
+        }
+
+        // Both forms of the counter are the same, since it is not negative when a signed test reads it.
+        let extension = inst.op == .LtS or inst.op == .LeS ? IrOp.ExtendS : IrOp.ExtendU
+        inst.a    = .wide[inst.a]
+        inst.b    = .emit(function, IrInst{extension, .I64, NoValue, inst.b, NoValue, inst.position, 0})
+        inst.type = .I64
+        return true
+    }
 }
 
 // Addresses.

@@ -39,6 +39,7 @@ enum OperandFlags: u16
     Loose     = 0x800      // Destination that a call which fails can leave unfinished
     Late      = 0x1000     // Place of a `late` value, typed as `maybe` until something reads it
     Guarded   = 0x2000     // Field that only the code of its type can write
+    Lending   = 0x4000     // Field whose own fields are also reached from what holds it
 }
 
 // Holds the result of an expression.

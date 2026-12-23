@@ -36,6 +36,13 @@ impl ExecutableMemory
 {
     mtd opDrop() { .release() }
 
+    // Leaves the memory to the process, which keeps it until it ends.
+    mtd forget()
+    {
+        .pages = null
+        .size  = 0
+    }
+
     // Returns the size of a page.
     func pageSize()->u64
     {

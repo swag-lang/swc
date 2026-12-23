@@ -133,3 +133,18 @@ truetrue
            10:8 sema_err_simd_element_type: a '#simd' vector accepts u8, s8, u16, s16, u32, s32, u64, s64, f32 or f64 lanes, found 'bool'"""
     expectMessages(source, expected)
 }
+
+// Refuses a vector where the C convention has no rule for it.
+#test
+{
+    let source =
+        """#[Swag.Foreign("c", callconv: Swag.CallConv.C)]
+           func take(count: s32, v: #simd [4] s32);
+           #[Swag.Foreign("c", callconv: Swag.CallConv.C)]
+           func give()->#simd [4] f32;
+           #main { }"""
+    let expected =
+        """2:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] s32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'
+           4:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] f32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'"""
+    expectMessages(source, expected)
+}

@@ -166,6 +166,7 @@ enum DiagnosticId: u16
     SemaErrSimdLaneCount
     SemaErrSimdOperator
     SemaErrSimdScalarCast
+    SemaErrForeignSimdType
     SemaErrBitCastInvalidType
     SemaErrInvalidEnumType
     SemaErrInvalidEnumFlagsType
@@ -218,6 +219,8 @@ enum DiagnosticId: u16
     SemaErrMethodOutsideImpl
     SemaErrTokOutsideImpl
     SemaErrControlFlowLeavesDefer
+    SemaErrBreakLeavesParallelFor
+    SemaErrReturnLeavesParallelFor
     SemaErrBreakOutsideBreakable
     SemaErrBreakTargetsScope
     SemaErrContinueOutsideBreakable
@@ -225,6 +228,22 @@ enum DiagnosticId: u16
     SemaErrContinueInScope
     SemaErrOrelseNotNullableType
     SemaErrUnknownScopeName
+    SemaErrTaggedUnionTagNotEnum
+    SemaErrTaggedUnionTagFlags
+    SemaErrTaggedUnionTagNotInteger
+    SemaErrTaggedCaseOutsideTaggedUnion
+    SemaErrTaggedCaseOneMember
+    SemaErrTaggedCaseNotConst
+    SemaErrTaggedCaseDuplicate
+    SemaErrTaggedMemberWithoutCase
+    SemaErrTaggedPayloadUnproven
+    SemaErrTaggedCaseAlreadyProven
+    SemaErrTaggedCaseNoPayload
+    SemaErrTaggedCaseNeedsPayload
+    SemaErrTaggedUnionLiteral
+    SemaErrTaggedConstantCase
+    SemaErrTaggedIsSubject
+    SemaErrTaggedCaseScalarPayload
     SemaErrSwitchInvalidType
     SemaErrSwitchCaseNotConst
     SemaErrSwitchCaseDuplicate
@@ -264,6 +283,7 @@ enum DiagnosticId: u16
     SemaNoteOtherDefinition
     SemaNotePreviousCaseValue
     SemaNotePreviousDefaultCase
+    SemaNoteSwitchMissContinues
     SemaNoteSwitchMissingEnumValue
     SemaNoteCyclicInferredReturn
     SemaNoteConstantDeclaredHere
@@ -297,6 +317,7 @@ enum DiagnosticId: u16
     SemaErrPropagateNeedsFail
     SemaErrTryOutsideFallibleContext
     SemaErrCompilerError
+    SemaErrCompilerPanic
     SemaErrConstantStorageNotStatic
     SemaNoteNotConstant
     SemaWarnUnreachableCode
@@ -349,6 +370,8 @@ enum DiagnosticId: u16
     SemaErrInterfaceBaseNotEmbedded
     SemaErrCannotCastToInterface
     SemaErrAttributeInlineMacroMixinConflict
+    SemaErrAttributeInlineNoinlineConflict
+    SemaErrArgumentNeedsName
     SemaErrBlockAfterCallNotCode
     SemaErrCodeTypeRestricted
     SemaErrInjectBindingUnknown
@@ -383,6 +406,9 @@ enum DiagnosticId: u16
     SemaErrNoreturnReachesEnd
     SemaErrNoreturnReturn
     SemaErrNoreturnReturnType
+    SemaNoteFunctionContinues
+    SemaNoteLoopBreakContinues
+    SemaNoteConditionFalseContinues
     SemaErrRangeEmptyOpSlice
     SemaErrSpecOpUnknown
     SemaNoteSpecOpReserved
@@ -390,9 +416,22 @@ enum DiagnosticId: u16
     SemaErrInvalidLocation
     SemaErrBoolTestLateSlot
     SemaErrLateNotField
+    SemaErrTlsNotGlobal
+    SemaErrTlsGlobalWithDrop
     SemaErrLateWithInitializer
     SemaErrLateBadType
     SemaErrLateReadNeverSet
+    SemaErrNotAttribute
+    SemaErrAttributeRepeated
+    SemaErrInvalidAttributeParameterType
+    SemaErrOwnsNeedsPointer
+    SemaErrOwnsNeedsDrop
+    SemaErrOperatorAttributeInvalidOperator
+    SemaErrOperatorGenerationDuplicate
+    SemaErrOperatorGenerationFieldUnsupported
+    SemaNoteAttributeDeclaredUsage
+    SemaErrStaticSwitchCaseDuplicate
+    SemaErrStaticSwitchMultipleDefault
 }
 
 // Holds the English text of one message.
@@ -609,6 +648,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrSimdLaneCount,                        "sema_err_simd_lane_count",                          .Error,   "'{requested-type}' needs {value} lane values, found {count}"},
     {.SemaErrSimdOperator,                         "sema_err_simd_operator",                            .Error,   "'{type}' does not support operator '{tok}' on its lanes"},
     {.SemaErrSimdScalarCast,                       "sema_err_simd_scalar_cast",                         .Error,   "cannot cast from '{type}' to '{requested-type}', because filling every lane with one value copies it instead of converting it; [help] write 'Swag.vecSplat' to broadcast the scalar"},
+    {.SemaErrForeignSimdType,                      "sema_err_foreign_simd_type",                        .Error,   "a foreign function with a C calling convention does not accept the simd type '{type}'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'"},
     {.SemaErrBitCastInvalidType,                   "sema_err_bit_cast_invalid_type",                    .Error,   "cannot bit-cast from '{type}' to '{requested-type}'; bit casts accept numeric scalar pairs or a SIMD vector paired with an equally sized vector or typed array"},
     {.SemaErrInvalidEnumType,                      "sema_err_invalid_enum_type",                        .Error,   "type '{type}' cannot be used as an enum underlying type; [help] choose a supported scalar underlying type"},
     {.SemaErrInvalidEnumFlagsType,                 "sema_err_invalid_enum_flags_type",                  .Error,   "type '{type}' cannot be used as a flags enum underlying type; [help] use an unsigned integer type"},
@@ -680,6 +720,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrMethodOutsideImpl,                    "sema_err_method_outside_impl",                      .Error,   "method declaration is outside an implementation block; [help] declare it inside an 'impl <Type> { ... }' block"},
     {.SemaErrTokOutsideImpl,                       "sema_err_tok_outside_impl",                         .Error,   "'{tok}' can only be used inside an implementation block; [help] move it into an 'impl <Type> { ... }' block"},
     {.SemaErrControlFlowLeavesDefer,               "sema_err_control_flow_leaves_defer",                .Error,   "'{tok}' cannot leave a 'defer' body, which runs while its scope is already being left; [help] keep the deferred statement free of '{tok}', or move the decision before the 'defer'"},
+    {.SemaErrBreakLeavesParallelFor,               "sema_err_break_leaves_parallel_for",                .Error,   "'break' cannot leave a 'parallel for' body; [help] a partition that stops early skips indices the loop runs exactly once, so record each partition's result separately or synchronize shared writes, then select the result after the loop"},
+    {.SemaErrReturnLeavesParallelFor,              "sema_err_return_leaves_parallel_for",               .Error,   "'return' cannot leave a 'parallel for' body; [help] a 'return' here would end one partition and leave the others running, so collect per-index results or synchronize shared writes, then return after the loop"},
     {.SemaErrBreakOutsideBreakable,                "sema_err_break_outside_breakable",                  .Error,   "'break' is used outside a loop or a switch; [help] use 'break' inside a 'for' or 'while' body or a switch case, or 'break to <name>' inside a named 'scope'"},
     {.SemaErrBreakTargetsScope,                    "sema_err_break_targets_scope",                      .Error,   "cannot leave a 'scope' with a bare 'break'; [help] write 'break to {sym}'"},
     {.SemaErrBreakTargetsScope,                    "sema_err_break_targets_scope",                      .Error,   "cannot leave a 'scope' with a bare 'break'; [help] name it 'scope(<name>)', then write 'break to <name>'"},
@@ -688,6 +730,22 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrContinueInScope,                      "sema_err_continue_in_scope",                        .Error,   "cannot restart a 'scope' with 'continue'; [help] use a 'for' or 'while' loop when the block needs to repeat"},
     {.SemaErrOrelseNotNullableType,                "sema_err_orelse_not_nullable_type",                 .Error,   "'orelse' substitutes a missing value, but '{type}' can never be null; [help] write an explicit condition for the fallback, for example 'value != 0 ? value : fallback' for a number"},
     {.SemaErrUnknownScopeName,                     "sema_err_unknown_scope_name",                       .Error,   "cannot find an enclosing 'scope' named '{sym}'; [help] check the name, or add the matching enclosing scope"},
+    {.SemaErrTaggedUnionTagNotEnum,                "sema_err_tagged_union_tag_not_enum",                .Error,   "a tagged union needs an enum as its tag, found '{type}'"},
+    {.SemaErrTaggedUnionTagFlags,                  "sema_err_tagged_union_tag_flags",                   .Error,   "a tagged union needs mutually exclusive tag values, but '{type}' is a flags enum; [help] tag the union with an enum declared without '#[Swag.EnumFlags]'"},
+    {.SemaErrTaggedUnionTagNotInteger,             "sema_err_tagged_union_tag_not_integer",             .Error,   "a tagged union needs an enum backed by an integer type, found '{type}'"},
+    {.SemaErrTaggedCaseOutsideTaggedUnion,         "sema_err_tagged_case_outside_tagged_union",         .Error,   "'case' can only label a member of a tagged union; [help] give the union its tag type, as in 'union(Kind)'"},
+    {.SemaErrTaggedCaseOneMember,                  "sema_err_tagged_case_one_member",                   .Error,   "a 'case' label selects one member; [help] declare each member under its own 'case'"},
+    {.SemaErrTaggedCaseNotConst,                   "sema_err_tagged_case_not_const",                    .Error,   "a 'case' label needs a constant value of the tag '{type}'"},
+    {.SemaErrTaggedCaseDuplicate,                  "sema_err_tagged_case_duplicate",                    .Error,   "tag value '{value}' already selects a member of this union"},
+    {.SemaErrTaggedMemberWithoutCase,              "sema_err_tagged_member_without_case",               .Error,   "member '{sym}' of a tagged union needs a 'case' label naming the tag values that select it"},
+    {.SemaErrTaggedPayloadUnproven,                "sema_err_tagged_payload_unproven",                  .Error,   "access to payload '{sym}' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant"},
+    {.SemaErrTaggedCaseAlreadyProven,              "sema_err_tagged_case_already_proven",               .Error,   "'{tok}' asserts the active case of payload '{sym}', which is already proven here; [help] remove '{tok}'"},
+    {.SemaErrTaggedCaseNoPayload,                  "sema_err_tagged_case_no_payload",                   .Error,   "case '{value}' has no payload to initialize; [help] write the case without braces"},
+    {.SemaErrTaggedCaseNeedsPayload,               "sema_err_tagged_case_needs_payload",                .Error,   "case '{value}' needs a payload, because '{sym}' has no default value; [help] initialize it with braces after the case"},
+    {.SemaErrTaggedUnionLiteral,                   "sema_err_tagged_union_literal",                     .Error,   "a tagged union is built from one of its cases; [help] name the case with a leading dot, followed by its payload in braces when it has one"},
+    {.SemaErrTaggedConstantCase,                   "sema_err_tagged_constant_case",                     .Error,   "this constant tagged union holds case '{value}', so payload '{sym}' is not active"},
+    {.SemaErrTaggedIsSubject,                      "sema_err_tagged_is_subject",                        .Error,   "'is' followed by a leading-dot case needs a tagged union, found '{type}'"},
+    {.SemaErrTaggedCaseScalarPayload,              "sema_err_tagged_case_scalar_payload",               .Error,   "case '{value}' holds a single value in its braces, found {count}"},
     {.SemaErrSwitchInvalidType,                    "sema_err_switch_invalid_type",                      .Error,   "cannot switch on values of type '{type}'"},
     {.SemaErrSwitchCaseNotConst,                   "sema_err_switch_case_not_const",                    .Error,   "switch case value is not constant; [help] use a compile-time constant case value"},
     {.SemaErrSwitchDynamicCase,                    "sema_err_switch_dynamic_case",                      .Error,   "dynamic case needs a type, optionally followed by 'as <identifier>'"},
@@ -736,6 +794,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteOtherDefinition,                     "sema_note_other_definition",                        .Note,    "previous definition of '{tok}' is here"},
     {.SemaNotePreviousCaseValue,                   "sema_note_previous_case_value",                     .Note,    "previous case value is here"},
     {.SemaNotePreviousDefaultCase,                 "sema_note_previous_default_case",                   .Note,    "previous default case is here"},
+    {.SemaNoteSwitchMissContinues,                 "sema_note_switch_miss_continues",                   .Note,    "this switch does not guarantee a matching case, so control can reach the end of the function"},
     {.SemaNoteSwitchMissingEnumValue,              "sema_note_switch_missing_enum_value",               .Note,    "missing enum value '{value}'"},
     {.SemaNoteCyclicInferredReturn,                "sema_note_cyclic_inferred_return",                  .Note,    "the return type of '{tok}' is inferred from its expression body, which depends on '{tok}' itself; [help] declare the return type of '{tok}'"},
     {.SemaNoteConstantDeclaredHere,                "sema_note_constant_declared_here",                  .Note,    "constant '{sym}' is declared here"},
@@ -774,6 +833,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrTryOutsideFallibleContext,            "sema_err_try_outside_fallible_context",             .Error,   "'try' cannot propagate an error out of this '{what}' block; [help] use 'catch' to handle the error here, or 'expect' to stop on error"},
     {.SemaErrTryOutsideFallibleContext,            "sema_err_try_outside_fallible_context",             .Error,   "'try' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here with 'catch' or 'expect'"},
     {.SemaErrCompilerError,                        "sema_err_compiler_error",                           .Error,   "compile-time error: {because}"},
+    {.SemaErrCompilerPanic,                        "sema_err_compiler_panic",                           .Error,   "compiler panic: {because}"},
     {.SemaErrConstantStorageNotStatic,             "sema_err_constant_storage_not_static",              .Error,   "cannot materialize this compile-time value because it points outside static storage; [help] copy the needed data into a fixed-size array in '#run'"},
     {.SemaNoteNotConstant,                         "sema_note_not_constant",                            .Note,    "'{sym}' is not a compile-time constant (it is {a-sym-fam})"},
     {.SemaNoteNotConstant,                         "sema_note_not_constant",                            .Note,    "this subexpression is not a compile-time constant"},
@@ -834,6 +894,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrCannotCastToInterface,                "sema_err_cannot_cast_to_interface",                 .Error,   "argument {index} for call to '{sym}' cannot cast from '{type}' to interface '{requested-type}', because the struct does not implement it; [help] implement '{requested-type}' for '{type}', or use a different type"},
     {.SemaErrCannotCastToInterface,                "sema_err_cannot_cast_to_interface",                 .Error,   "cannot cast from '{type}' to interface '{requested-type}', because the struct does not implement it; [help] implement '{requested-type}' for '{type}', or use a different type"},
     {.SemaErrAttributeInlineMacroMixinConflict,    "sema_err_attribute_inline_macro_mixin_conflict",    .Error,   "'Swag.Inline', 'Swag.Macro', and 'Swag.Mixin' are mutually exclusive"},
+    {.SemaErrAttributeInlineNoinlineConflict,      "sema_err_attribute_inline_noinline_conflict",       .Error,   "'Swag.Inline' and 'Swag.NoInline' cannot be used together"},
+    {.SemaErrArgumentNeedsName,                    "sema_err_argument_needs_name",                      .Error,   "parameter '{value}' of '{sym}' needs a named argument; [help] write '{value}: <value>'"},
     {.SemaErrBlockAfterCallNotCode,                "sema_err_block_after_call_not_code",                .Error,   "cannot pass this block to the preceding call, because the call takes no trailing code block; [help] write 'scope { ... }' to open a scope"},
     {.SemaErrCodeTypeRestricted,                   "sema_err_code_type_restricted",                     .Error,   "type '{type}' can only be used as a parameter of a #[Swag.Macro] or #[Swag.Mixin] function; [help] move it to a macro or mixin parameter"},
     {.SemaErrInjectBindingUnknown,                 "sema_err_inject_binding_unknown",                   .Error,   "unknown '#inject' binding '{sym}': the injected code declares no matching '#code' parameter; [help] declare the parameter in the '#code(...)' signature, or fix the binding name"},
@@ -875,6 +937,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrNoreturnReturn,                       "sema_err_noreturn_return",                          .Error,   "'return' cannot leave function '{sym}', because it is marked '#[Swag.NoReturn]'; [help] call a terminating function here, or remove '#[Swag.NoReturn]' if callers can receive control again"},
     {.SemaErrNoreturnReturn,                       "sema_err_noreturn_return",                          .Error,   "'return' cannot leave a function marked '#[Swag.NoReturn]'; [help] call a terminating function here, or remove '#[Swag.NoReturn]' if callers can receive control again"},
     {.SemaErrNoreturnReturnType,                   "sema_err_noreturn_return_type",                     .Error,   "'#[Swag.NoReturn]' needs a function without a return type, found '{type}'; [help] remove the return type, since no caller ever receives a result"},
+    {.SemaNoteFunctionContinues,                   "sema_note_function_continues",                      .Note,    "the function can reach its end from here"},
+    {.SemaNoteLoopBreakContinues,                  "sema_note_loop_break_continues",                    .Note,    "taking this 'break' leaves the loop and can reach the end of the function"},
+    {.SemaNoteConditionFalseContinues,             "sema_note_condition_false_continues",               .Note,    "when this condition is false, the function can reach its end"},
     {.SemaErrRangeEmptyOpSlice,                    "sema_err_range_empty_op_slice",                     .Error,   "'opSlice' receives an inclusive upper bound and cannot represent the empty range {left} until {right}; [help] guard the empty case before slicing"},
     {.SemaErrSpecOpUnknown,                        "sema_err_spec_op_unknown",                          .Error,   "unknown operator overload '{tok}'"},
     {.SemaNoteSpecOpReserved,                      "sema_note_spec_op_reserved",                        .Note,    "function names starting with 'op' followed by an uppercase letter are reserved for operator overloading"},
@@ -882,6 +947,19 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrInvalidLocation,                      "sema_err_invalid_location",                         .Error,   "'#location' needs a symbol reference; [help] pass a variable, function, type, namespace, or enum value name"},
     {.SemaErrBoolTestLateSlot,                     "sema_err_bool_test_late_slot",                      .Error,   "a 'late' slot has type '{type}', which can never be null, so this condition does not ask whether the slot was set; [help] compare the slot with null"},
     {.SemaErrLateNotField,                         "sema_err_late_not_field",                           .Error,   "'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead"},
+    {.SemaErrTlsNotGlobal,                         "sema_err_tls_not_global",                           .Error,   "'tls' can only qualify a global variable; [help] move the declaration to global storage, or remove 'tls'"},
+    {.SemaErrTlsGlobalWithDrop,                    "sema_err_tls_global_with_drop",                     .Error,   "'tls' does not accept type '{type}', because its per-thread copy is released without running 'opDrop'; [help] store a type with no drop lifecycle, and manage the resource explicitly"},
     {.SemaErrLateWithInitializer,                  "sema_err_late_with_initializer",                    .Error,   "a 'late' field cannot have an initializer; [help] 'late' means the field starts unset and receives its value later: remove the initializer or the modifier"},
     {.SemaErrLateBadType,                          "sema_err_late_bad_type",                            .Error,   "'late' needs a non-null nullable-capable type, not '{type}'; [help] use a pointer, slice, string, interface or function type without 'maybe'"},
-    {.SemaErrLateReadNeverSet,                     "sema_err_late_read_never_set",                      .Error,   "'late' field '{value}' of '{sym}' is read here, but no path assigns it first; [help] assign the field before this read, or compare it with null"}]
+    {.SemaErrLateReadNeverSet,                     "sema_err_late_read_never_set",                      .Error,   "'late' field '{value}' of '{sym}' is read here, but no path assigns it first; [help] assign the field before this read, or compare it with null"},
+    {.SemaErrNotAttribute,                         "sema_err_not_attribute",                            .Error,   "'{sym}' cannot be used as an attribute; it is {a-sym-fam}"},
+    {.SemaErrAttributeRepeated,                    "sema_err_attribute_repeated",                       .Error,   "attribute '{sym}' is already applied here; [help] remove the repeated attribute"},
+    {.SemaErrInvalidAttributeParameterType,        "sema_err_invalid_attribute_parameter_type",         .Error,   "parameter type '{type}' is not allowed in an attribute; [help] use bool, char, string, integer, float, rune, enum, typeinfo, type, or a typed variadic of one of those"},
+    {.SemaErrOwnsNeedsPointer,                     "sema_err_owns_needs_pointer",                       .Error,   "'Swag.Owns' needs a pointer field, but '{sym}' has type '{type}'; [help] remove the attribute: a value field already lives and dies with its struct"},
+    {.SemaErrOwnsNeedsDrop,                        "sema_err_owns_needs_drop",                          .Error,   "'Swag.Owns' on '{sym}' needs an 'opDrop' in '{type}' to release what the field owns; [help] declare 'opDrop' and release the pointee there, or remove the attribute"},
+    {.SemaErrOperatorAttributeInvalidOperator,     "sema_err_operator_attribute_invalid_operator",      .Error,   "'Swag.Operators' cannot generate operator overload '{value}'; [help] generated operators are limited to 'opEquals' and 'opCompare'"},
+    {.SemaErrOperatorGenerationDuplicate,          "sema_err_operator_generation_duplicate",            .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because an overload is already declared"},
+    {.SemaErrOperatorGenerationFieldUnsupported,   "sema_err_operator_generation_field_unsupported",    .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because field '{sym}' does not support it"},
+    {.SemaNoteAttributeDeclaredUsage,              "sema_note_attribute_declared_usage",                .Note,    "the attribute declares what it accepts here"},
+    {.SemaErrStaticSwitchCaseDuplicate, "sema_err_static_switch_case_duplicate", .Error, "duplicate static case value '{value}'; [help] remove the duplicate case value"},
+    {.SemaErrStaticSwitchMultipleDefault, "sema_err_static_switch_multiple_default", .Error, "static switch has more than one 'default' section; [help] keep one 'default' section"}]

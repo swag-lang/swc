@@ -551,7 +551,7 @@ private func structInstance(body: *Body, index: u32, binding: *Binding, node: No
     }
 
     name.append("}")
-    let type = program.types.addStruct(program.names.intern(name.toString()), id)
+    let type = addStructType(program, program.names.intern(name.toString()), id)
     program.symbols[id].type = type
     program.instances[number - 1].type = type
     program.generics[index].instances.add(number - 1)
@@ -1321,7 +1321,7 @@ private func deduceValue(body: *Body, deduction: *Deduction, pattern: NodeId, va
     }
 
     let isLoose = TypeTable.isLiteral(body.kindOf(value.type))
-    return deduce(body.program, deduction, pattern, isLoose ? settle(body, value, node).type : value.type, isLoose)
+    return deduce(body.program, deduction, pattern, isLoose ? settle(body, value, node).type : provenType(body, value), isLoose)
 }
 
 // Matches a type with the pattern of a parameter. Another shape is no conflict: the call tells it.
@@ -1474,7 +1474,7 @@ private func deduceRecord(program: *Program, deduction: *Deduction, pattern: Nod
     var binding = openBinding(program, index)
     let decl    = deref ref program.generics[index]
     let tree    = program.treeOf(decl.unit)
-    let content = tree.child(decl.node, Slot.StructDecl.Body)
+    let content = membersOf(tree, decl.node)
     var inner   = Deduction{decl: index, unit: decl.unit, parent: decl.parent, binding: ref binding, source: 1}
     var names:    Array!{NameId}
     var patterns: Array!{NodeId}

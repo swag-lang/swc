@@ -111,6 +111,13 @@ impl SourceFile
         return {cast(u32, low + 1), offset - .lineStarts[low] + 1}
     }
 
+    // Returns the byte offset of a line and a column, or the size of the text when there is no such line.
+    mtd offsetOf(line, column: u32)->u32
+    {
+        discard .locationOf(0)
+        return line - #wrap 1 < .lineStarts.count ? .lineStarts[line - 1] + column - #wrap 1 : cast(u32, .count())
+    }
+
     // Records the start of every line; `\r\n`, `\r` and `\n` each end one.
     private mtd indexLines()
     {

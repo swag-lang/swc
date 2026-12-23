@@ -10,10 +10,13 @@ struct Context
     stackLimit: u64     // Lowest stack address the outermost call may use
     stackSize:  u64     // Stack the outermost call may use
     pending:    u32     // Index of the trap that stopped the program plus one, or zero
-    padding:    [36] u8
+    running:    u32     // Number of calls that other threads make
+    owner:      u64     // Thread that calls the program, or zero
+    padding:    [24] u8
+    threads:    [128] u64     // Stack pointers of the calls that other threads make, or zero
 }
 
-#assert(#sizeof(Context) == 64)
+#assert(#sizeof(Context) == 64 + ThreadEntries * 8)
 
 // States why compiled code stopped before returning.
 enum StopReason: u8
@@ -72,6 +75,13 @@ private struct BlockJump
     isShort: bool
 }
 
+// Holds the use of the address of a table, written after the function too.
+private struct TableUse
+{
+    end:   u32     // Offset just past the displacement
+    table: u32
+}
+
 // Holds a jump to code that stops the program, written after the function.
 private struct ColdJump
 {
@@ -103,6 +113,7 @@ struct Emitter
     checkStack:     bool
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
     isNative:       bool
+    isOpen:         bool     // Code for this process that foreign functions can call on other threads
     trap:           u32 = NoValue      // Function that native code calls to stop, if any
     map:            Native.CodeMap     // Describes native code to a debugger
 
@@ -113,6 +124,8 @@ struct Emitter
         labels:     Array!{u32}
         jumps:      Array!{BlockJump}
         cold:       Array!{ColdJump}
+        tableUses:  Array!{TableUse}
+        tableAt:    Array!{u32}     // Offset of each table
         slots:      Array!{s32}     // Offset of each stack slot
         function:   u32
         block:      u32      // Block being written
@@ -209,7 +222,7 @@ private impl Emitter
         let savedInts   = .abi.calleeSaved & 0xFFFF
         let savedFloats = .abi.calleeSaved >> 16
         let vectorBytes = cast(s32, Math.countOnes(savedFloats)) * 16
-        asm.need(1024)
+        asm.need(2048)
 
         // Save what the host expects to find unchanged, and link this call to the enclosing one.
         .routines[cast(u8, Routine.Enter)] = asm.size()
@@ -225,6 +238,12 @@ private impl Emitter
 
         asm.loadZero(3, R10, contextMem(EntryAt))
         asm.push(R10)
+        let isOther = .isOpen ? .skipUnlessOwner() : 0_u32
+        if .isOpen
+        {
+            asm.loadZero(3, R10, contextMem(EntryAt))
+        }
+
         asm.testSelf(3, R10)
         let nested = asm.skipIf(.NotEqual)
         asm.mov(true, R10, Rsp)
@@ -234,8 +253,59 @@ private impl Emitter
         asm.bind(nested)
         .moveVectors(savedFloats, vectorBytes, true)
         asm.store(3, contextMem(EntryAt), Rsp)
+        let saves = cast(s32, Math.countOnes(savedInts) + (Math.countOnes(savedInts) & 1)) * 8
+        .emitEnterCall(vectorBytes, saves)
 
-        // Pass the stack arguments again, the last one first.
+        let leave = asm.size()
+        asm.loadZero(3, Rsp, contextMem(EntryAt))
+        .moveVectors(savedFloats, vectorBytes, false)
+        asm.pop(R10)
+        asm.store(3, contextMem(EntryAt), R10)
+        if .isOpen
+        {
+            .emitRelease()
+        }
+
+        .emitRestore()
+
+        var leaveThread = 0_u32
+        if .isOpen
+        {
+            asm.bindFar(isOther)
+            .emitThreadEntry(savedFloats, vectorBytes, saves)
+            leaveThread = asm.size()
+            .emitThreadExit(savedFloats, vectorBytes)
+        }
+
+        // The first trap is the one to report.
+        .routines[cast(u8, Routine.Trap)] = asm.size()
+        asm.compareImm(2, memOperand(contextMem(PendingAt)), 0)
+        let known = asm.skipIf(.NotEqual)
+        asm.store(2, contextMem(PendingAt), Rax)
+        asm.bind(known)
+        .routines[cast(u8, Routine.Unwind)] = asm.size()
+        let isAway = .isOpen ? .skipOtherThread(R10) : 0_u32
+        asm.movImm(Rax, 0)
+        asm.clearFloat(Xmm0)
+        asm.byte(0xE9)
+        asm.dword(leave - #wrap (asm.size() + 4))
+        if not .isOpen
+        {
+            return
+        }
+
+        asm.bindFar(isAway)
+        .emitFindEntry()
+        asm.movImm(Rax, 0)
+        asm.clearFloat(Xmm0)
+        asm.byte(0xE9)
+        asm.dword(leaveThread - #wrap (asm.size() + 4))
+    }
+
+    // Passes the stack arguments again, the last one first, and calls the function in `rax`.
+    mtd emitEnterCall(vectorBytes, saves: s32)
+    {
+        let asm = ref .asm
         asm.testSelf(2, R11)
         let noStack = asm.skipIf(.Equal)
         asm.mov(true, R10, Rsp)
@@ -244,8 +314,7 @@ private impl Emitter
         let isEven = asm.skipIf(.Equal)
         asm.push(Rax)
         asm.bind(isEven)
-        let saves = cast(s32, Math.countOnes(savedInts) + (Math.countOnes(savedInts) & 1)) * 8
-        let loop  = asm.size()
+        let loop = asm.size()
         asm.rm(0, 0xFF, 0, 6, Mem{base: R10, index: R11, scale: 3, disp: vectorBytes + 8 + saves + 8 + cast(s32, .abi.shadow) - 8})
         asm.aluImm(.Sub, false, regOperand(R11), 1)
         asm.byte(0x75)
@@ -257,12 +326,13 @@ private impl Emitter
         }
 
         asm.callOperand(regOperand(Rax))
+    }
 
-        let leave = asm.size()
-        asm.loadZero(3, Rsp, contextMem(EntryAt))
-        .moveVectors(savedFloats, vectorBytes, false)
-        asm.pop(R10)
-        asm.store(3, contextMem(EntryAt), R10)
+    // Gives back the registers of the host and returns to it.
+    mtd emitRestore()
+    {
+        let asm       = ref .asm
+        let savedInts = .abi.calleeSaved & 0xFFFF
         if Math.countOnes(savedInts) & 1
         {
             asm.pop(R10)
@@ -278,18 +348,6 @@ private impl Emitter
         }
 
         asm.ret()
-
-        // The first trap is the one to report.
-        .routines[cast(u8, Routine.Trap)] = asm.size()
-        asm.compareImm(2, memOperand(contextMem(PendingAt)), 0)
-        let known = asm.skipIf(.NotEqual)
-        asm.store(2, contextMem(PendingAt), Rax)
-        asm.bind(known)
-        .routines[cast(u8, Routine.Unwind)] = asm.size()
-        asm.movImm(Rax, 0)
-        asm.clearFloat(Xmm0)
-        asm.byte(0xE9)
-        asm.dword(leave - #wrap (asm.size() + 4))
     }
 
     mtd moveVectors(mask: u32, bytes: s32, isSave: bool)
@@ -392,6 +450,7 @@ private impl Emitter
         .jumpsFit = true
         .jumps.clear()
         .cold.clear()
+        .tableUses.clear()
         .labels.clear()
         .labels.resize(.body.blocks.count)
         .labels.fill(NoLabel)
@@ -423,6 +482,7 @@ private impl Emitter
         }
 
         .emitCold()
+        .emitTables()
         .bindJumps()
     }
 
@@ -756,12 +816,43 @@ private impl Emitter
 
     mtd emitCold()
     {
-        .asm.need(.cold.count * 32)
+        .asm.need(.cold.count * 32 + 64)
         for jump in .cold
         {
             .patch(jump.end, .asm.size())
+            if .isOpen and .sites[jump.site - 1].reason == .StackOverflow
+            {
+                .emitThreadTest(jump.end)
+            }
+
             .noteLine(.sites[jump.site - 1].position)
             .emitStop(jump.site)
+        }
+    }
+
+    // Writes the distance from each table to its targets, after the code of the function.
+    mtd emitTables()
+    {
+        .tableAt.clear()
+        for table in .body.tables
+        {
+            .asm.need(table.entryCount * 4 + 4)
+            while .asm.size() & 3
+            {
+                .asm.byte(0xCC)
+            }
+
+            let start = .asm.size()
+            .tableAt.add(start)
+            for k in table.entryCount
+            {
+                .asm.dword(.labels[.body.tableEntries[table.firstEntry + k]] - #wrap start)
+            }
+        }
+
+        for use in .tableUses
+        {
+            .patch(use.end, .tableAt[use.table])
         }
     }
 
@@ -1324,7 +1415,14 @@ private impl Emitter
             .emitCall(inst)
 
         case .Jump:
-            .emitJump(inst.a, at)
+            if inst.form == .Table
+            {
+                .emitTableJump(inst, at)
+            }
+            else
+            {
+                .emitJump(inst.a, at)
+            }
 
         case .Branch:
             .emitBranch(inst, at)
@@ -2205,7 +2303,7 @@ private impl Emitter
 
     mtd emitJump(target: u32, at: u32)
     {
-        if target == .block + 1
+        if target == .block + #wrap 1
         {
             return
         }
@@ -2226,7 +2324,128 @@ private impl Emitter
             return
         }
 
+        if not .isCopying and .copyDispatch(target, at)
+        {
+            return
+        }
+
         .jumpTo(target, at)
+    }
+
+    // Writes in place the few instructions that lead from `target` to a jump through a table in a loop,
+    // and tells whether it did.
+    //
+    // An interpreter goes from one operation to the next without a jump between them, and the
+    // processor predicts the operation that follows each one apart.
+    mtd copyDispatch(target, at: u32)->bool
+    {
+        const MaxBlocks = 3_u64
+        const MaxInsts  = 16_u32
+        const MaxCopies = 64_u64
+
+        if not .body.tables.count or .tableUses.count >= MaxCopies
+        {
+            return false
+        }
+
+        var chain: [MaxBlocks] u32
+        var count = 0_u64
+        var insts = 0_u32
+        var block = target
+        while true
+        {
+            if count == MaxBlocks or not .body.blocks[block].depth
+            {
+                return false
+            }
+
+            let info = .body.blocks[block]
+            chain[count] = block
+            count += 1
+            insts += info.end - info.first
+            if insts > MaxInsts
+            {
+                return false
+            }
+
+            for i in info.first until info.end where isCall(.body.insts[i].op) or .body.insts[i].op == .MemCopy
+            {
+                return false
+            }
+
+            let last = ref .body.insts[info.end - 1]
+            if last.op == .Jump
+            {
+                if last.form == .Table
+                {
+                    break
+                }
+
+                block = last.a
+            }
+            else if last.op == .Branch
+            {
+                // The way that goes on in the loop is the one that ends it.
+                block = .body.blocks[last.a].depth > .body.blocks[last.b].depth ? last.a : last.b
+            }
+            else
+            {
+                return false
+            }
+        }
+
+        // Each block of the copy falls into the next one.
+        let current = .block
+        .isCopying = true
+        for i in count
+        {
+            let info = .body.blocks[chain[i]]
+            .block = i + 1 < count ? chain[i + 1] - #wrap 1 : current
+            for k in info.first until info.end
+            {
+                .emitInst(ref .body.insts[k], at)
+            }
+        }
+
+        .block     = current
+        .isCopying = false
+        return true
+    }
+
+    // Jumps where a table tells for an integer.
+    mtd emitTableJump(inst: *const Inst, at: u32)
+    {
+        let asm   = ref .asm
+        let table = .body.tables[inst.b]
+        let size  = sizeLog2(inst.type)
+        asm.need(128)
+        let value = .registerOf(inst.c, R10)
+        if table.first
+        {
+            asm.lea(size == 3, R10, Mem{base: value, disp: cast(s32, 0 - #wrap signExtend(inst.type, table.first))})
+        }
+
+        // The register can hold anything above the type.
+        let index = table.first ? R10 : value
+        if size < 2
+        {
+            asm.extend(false, size, false, R10, regOperand(index))
+        }
+        else if index != R10
+        {
+            asm.mov(size == 3, R10, index)
+        }
+
+        asm.aluImm(.Cmp, size == 3, regOperand(R10), cast(s32, table.entryCount))
+        .jumpIf(.AboveEqual, inst.a, at)
+
+        // The distance to the table is known at the end of the function.
+        asm.lea(true, R11, Mem{fix: .Data})
+        discard asm.fixups.popBack()
+        .tableUses.add({asm.size(), inst.b})
+        asm.extendDword(R10, memOperand(Mem{base: R11, index: R10, scale: 2}))
+        asm.alu(.Add, true, R10, regOperand(R11))
+        asm.rr(0, 0xFF, 0, 4, R10)
     }
 
     mtd emitBranch(inst: *const Inst, at: u32)
@@ -2240,7 +2459,7 @@ private impl Emitter
         var test = .emitCondition(inst)
         var yes  = inst.a
         var no   = inst.b
-        let next = .block + 1
+        let next = .block + #wrap 1
 
         // Fall into the next block, or else take a single jump to go around a loop.
         if yes == next or no != next and .isReturn(yes)

@@ -21,6 +21,7 @@ struct CodeValue
     node:      NodeId       // Block or expression
     condition: NodeId       // Condition that a loop puts before it, or zero
     binders:   u32          // List of the names the caller gives to its parameters, or zero
+    isLoop:    bool         // Body of a `for`, which sees only the parameters it names
     signature: NodeId       // `#code` type of the parameter that holds it, in the source of its macro
     result:    TypeId       // Type of its value, or `Void`
     site:      CodeSite     // Where it is written
@@ -330,6 +331,19 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
         let name  = binder != 0
                     ? program.nameOf(body.expansions[code.site.expansion].unit, binder)
                     : program.nameOf(body.unit, names[i])
+
+        // A name that the caller chooses hides the one that the macro would lend.
+        var isHidden = code.isLoop and binders.count != 0
+        for other in binders where binder == 0 and other != NoToken
+        {
+            isHidden = isHidden or program.nameOf(body.expansions[code.site.expansion].unit, other) == name
+        }
+
+        if binder == 0 and isHidden
+        {
+            continue
+        }
+
         declareNamed(body, name, binder != 0 ? binder : names[i], given[i], flags, Operand.nothing(), values[i])
         if binder == 0 and body.locals.count > count
         {
@@ -633,7 +647,9 @@ private func evaluateResult(body: *Body, info: FunctionInfo, node: NodeId, desti
         return Operand.nothing()
     }
 
-    var value = evaluateGiven(body, node, isInferred ? 0 : info.returnType)
+    let previous = openEnum(body, isInferred ? 0 : info.returnType)
+    var value    = evaluateGiven(body, node, isInferred ? 0 : info.returnType)
+    body.bareEnum = previous
     value = isInferred
             ? settle(body, value, node)
             : convert(body, value, info.returnType, node, {role: .Return, callee: program.symbols[info.symbol].name})
@@ -693,7 +709,11 @@ private func lowerExpansion(body: *Body, info: FunctionInfo, content: NodeId, de
         lowerStatement(body, content)
     }
 
-    if not builder.isDead and type != Native.Void and type != Native.Invalid
+    if not builder.isDead and
+       type != Native.Void and
+       type != Native.Invalid and
+       not body.isRefused and
+       program.errors == body.startErrors
     {
         let place = body.tree().child(info.node, Slot.FunctionDecl.ReturnType)
         let name  = program.names.get(program.symbols[info.symbol].name)
@@ -767,7 +787,9 @@ func leaveExpansion(body: *Body, node, valueNode: NodeId)
     }
     else
     {
-        let given = evaluateGiven(body, valueNode, type)
+        let previous = openEnum(body, type)
+        let given    = evaluateGiven(body, valueNode, type)
+        body.bareEnum = previous
         let value = convert(body, given, type, valueNode, {role: .Return, callee: program.symbols[info.symbol].name})
         if not value.isError() and known.result.kind == .Place
         {

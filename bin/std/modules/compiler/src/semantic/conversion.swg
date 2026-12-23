@@ -184,9 +184,11 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
                      source.kind != .Array and
                      result.count != OpenCount and
                      (context.role == .Initial or context.role == .Field)
+    let isPassed = context.isOpen and source.kind == .Any and result.kind == .Any
     if types.allowsNull(value.type) and
        not types.allowsNull(target) and
        not (value.flags & .Checked) and
+       not isPassed and
        value.kind != .Data and
        value.kind != .Function and
        result.kind != .Array and

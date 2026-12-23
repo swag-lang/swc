@@ -84,6 +84,14 @@ enum IrVector: u8
     Constant         // Only on values: the vector at address a, in data that never changes
 }
 
+// The selector of an `Add`, a `Sub` or a `Mul` of floats that the backend cannot compute with another one.
+//
+// It does for the lanes of a vector what [[Compiler.RoundedFloat]] does for a float.
+const RoundedLanes = 1_u8
+
+// Tells whether `detail` has an operation on lanes of floats `type` that [[Compiler.RoundedLanes]] can mark.
+func canRoundLanes(detail: u32, type: IrType)->bool => vectorOpOf(detail) <= .Mul and (type == .F32 or type == .F64)
+
 // Returns what [[Compiler.IrInst.detail]] holds for an operation of [[Compiler.IrOp.Vector]].
 //
 // `isWide` asks for 32 bytes.

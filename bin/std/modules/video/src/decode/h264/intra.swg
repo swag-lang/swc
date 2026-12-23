@@ -651,10 +651,10 @@ func intraPredict16x16(mode: u32, dst: [*] u8, stride: u64, hasLeft, hasTop: boo
         {
             let base = Simd.splat(a)
             a += v
-            let values0 = Math.max(Math.min((base + Offsets0 * h) >> 5, Simd.splat(255_s32)), Simd.splat(0_s32))
-            let values1 = Math.max(Math.min((base + Offsets1 * h) >> 5, Simd.splat(255_s32)), Simd.splat(0_s32))
-            let values2 = Math.max(Math.min((base + Offsets2 * h) >> 5, Simd.splat(255_s32)), Simd.splat(0_s32))
-            let values3 = Math.max(Math.min((base + Offsets3 * h) >> 5, Simd.splat(255_s32)), Simd.splat(0_s32))
+            let values0 = Math.clamp((base + Offsets0 * h) >> 5, Simd.splat(0_s32), Simd.splat(255_s32))
+            let values1 = Math.clamp((base + Offsets1 * h) >> 5, Simd.splat(0_s32), Simd.splat(255_s32))
+            let values2 = Math.clamp((base + Offsets2 * h) >> 5, Simd.splat(0_s32), Simd.splat(255_s32))
+            let values3 = Math.clamp((base + Offsets3 * h) >> 5, Simd.splat(0_s32), Simd.splat(255_s32))
             let low     = Simd.packUnsigned(values0, values1)
             let high    = Simd.packUnsigned(values2, values3)
             Simd.store(dst + row * stride, Simd.packUnsigned(cast #bit(Simd.S16x8, low), cast #bit(Simd.S16x8, high)))

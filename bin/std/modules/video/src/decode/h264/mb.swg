@@ -511,9 +511,7 @@ impl Slice
             return [c.mvX, c.mvY]
         }
 
-        let medianX = Math.max(Math.min(cast(s32, a.mvX), cast(s32, b.mvX)), Math.min(Math.max(cast(s32, a.mvX), cast(s32, b.mvX)), cast(s32, c.mvX)))
-        let medianY = Math.max(Math.min(cast(s32, a.mvY), cast(s32, b.mvY)), Math.min(Math.max(cast(s32, a.mvY), cast(s32, b.mvY)), cast(s32, c.mvY)))
-        return [cast(s16, medianX), cast(s16, medianY)]
+        return [Math.median(a.mvX, b.mvX, c.mvX), Math.median(a.mvY, b.mvY, c.mvY)]
     }
 
     // Stores the final motion of one partition into the picture grid and the parse state.

@@ -2,16 +2,6 @@
 
 using Swag
 
-func fillCity32Pattern(buffer: [..] u8)
-{
-    var i = 0_u64
-    while i < buffer.count
-    {
-        buffer[i] = cast(u8, ((i * 73 + 19) & 0xFF))
-        i         += 1
-    }
-}
-
 func assertCity32(buffer: [..] const u8, expected: u32)
 {
     Swag.require(Hash.City32.compute(buffer) == expected)
@@ -47,7 +37,7 @@ func assertCity32(buffer: [..] const u8, expected: u32)
     let offset = (1 + 4 - (base & 3)) & 3
     var data   = backing[offset to offset + 80]
     Swag.require((cast(u64, cast([*] const u8, data.buffer)) & 3) == 1)
-    fillCity32Pattern(data)
+    fillBytePattern(data, 73, 19)
 
     for length in expected.count
     {

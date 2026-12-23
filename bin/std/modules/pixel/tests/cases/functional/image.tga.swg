@@ -474,8 +474,8 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     Swag.require(Image.canSave("out.tga"))
     for extension in ["icb", "vda", "vst"]
     {
-        let name       = Format.toString("in.%", extension).toString()
-        let outputName = Format.toString("out.%", extension).toString()
+        let name       = Format.toString("in.%", extension)
+        let outputName = Format.toString("out.%", extension)
         Swag.require(Image.canLoad(name) and Image.canSave(outputName))
         let aliasBytes = expect source.encodeToBytes(outputName)
         Swag.require(aliasBytes.count == bytes.count)

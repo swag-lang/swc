@@ -25,7 +25,7 @@ private func storeQuad(line: [*] u16, offset: s64, value: Simd.S16x8) { cast([*]
 private func chromaDeblockDelta(p1, p0, q0, q1: Simd.S16x8, bound: Simd.S16x8)->Simd.S16x8
 {
     let zero = Simd.splat(0_s16)
-    return Math.max(Math.min((((q0 - p0) << 2) + p1 - q1 + Simd.splat(4_s16)) >> 3, bound), zero - bound)
+    return Math.clamp((((q0 - p0) << 2) + p1 - q1 + Simd.splat(4_s16)) >> 3, zero - bound, bound)
 }
 
 // Filters the two adjacent chroma samples of a horizontal edge. Each read
@@ -41,8 +41,8 @@ func filterChromaPair(line: [*] u16, stride: s64, tc, maximum: s32)
     let bound = Simd.splat(cast(s16, tc))
     let max   = Simd.splat(cast(s16, maximum))
     let delta = chromaDeblockDelta(p1, p0, q0, q1, bound)
-    let p     = Math.max(Math.min(p0 + delta, max), zero)
-    let q     = Math.max(Math.min(q0 - delta, max), zero)
+    let p     = Math.clamp(p0 + delta, zero, max)
+    let q     = Math.clamp(q0 - delta, zero, max)
     cast([*] u32, ref line[-stride])[0] = cast #bit(Simd.U32x4, p)[0]
     cast([*] u32, ref line[0])[0]       = cast #bit(Simd.U32x4, q)[0]
 }
@@ -64,8 +64,8 @@ func filterChromaVerticalPair(line: [*] u16, stride: s64, tc, maximum: s32)
     let bound  = Simd.splat(cast(s16, tc))
     let max    = Simd.splat(cast(s16, maximum))
     let delta  = chromaDeblockDelta(p1, p0, q0, q1, bound)
-    let p      = Math.max(Math.min(p0 + delta, max), zero)
-    let q      = Math.max(Math.min(q0 - delta, max), zero)
+    let p      = Math.clamp(p0 + delta, zero, max)
+    let q      = Math.clamp(q0 - delta, zero, max)
     let output = cast #bit(Simd.U32x4, Simd.interleaveLow(cast #bit(Simd.U16x8, p), cast #bit(Simd.U16x8, q)))
     cast([*] u32, line - 1)[0] = output[0]
     cast([*] u32, line + stride - 1)[0] = output[1]
@@ -74,7 +74,7 @@ func filterChromaVerticalPair(line: [*] u16, stride: s64, tc, maximum: s32)
 // Holds `value` within `limit` of what the sample was, which is what the strong filter is
 // allowed to move it by, clause 8.7.2.5.7.
 #[Swag.Inline]
-private func holdNear(original, value, limit: Simd.S16x8)->Simd.S16x8 => Math.max(Math.min(value, original + limit), original - limit)
+private func holdNear(original, value, limit: Simd.S16x8)->Simd.S16x8 => Math.clamp(value, original - limit, original + limit)
 
 // What the loop filters and later pictures need of one slice, long after the slice that carried it was parsed.
 struct SliceDeblock
@@ -698,22 +698,22 @@ impl Decoder
         // A line the filter would move too far is left alone, and that is the one decision the
         // clause makes per line rather than per segment.
         let active = Math.abs(delta) < Simd.splat(cast(s16, (tc * 10)))
-        delta = Math.max(Math.min(delta, bound), zeros - bound)
+        delta = Math.clamp(delta, zeros - bound, bound)
 
-        storeQuad(line, -crossStep, Simd.select(active, Math.max(Math.min(p0 + delta, maxima), zeros), p0))
-        storeQuad(line, 0, Simd.select(active, Math.max(Math.min(q0 - delta, maxima), zeros), q0))
+        storeQuad(line, -crossStep, Simd.select(active, Math.clamp(p0 + delta, zeros, maxima), p0))
+        storeQuad(line, 0, Simd.select(active, Math.clamp(q0 - delta, zeros, maxima), q0))
 
         let half = Simd.splat(cast(s16, (tc >> 1)))
         if filterP
         {
-            let move = Math.max(Math.min((((p2 + p0 + Simd.splat(1_s16)) >> 1) - p1 + delta) >> 1, half), zeros - half)
-            storeQuad(line, -2 * crossStep, Simd.select(active, Math.max(Math.min(p1 + move, maxima), zeros), p1))
+            let move = Math.clamp((((p2 + p0 + Simd.splat(1_s16)) >> 1) - p1 + delta) >> 1, zeros - half, half)
+            storeQuad(line, -2 * crossStep, Simd.select(active, Math.clamp(p1 + move, zeros, maxima), p1))
         }
 
         if filterQ
         {
-            let move = Math.max(Math.min((((q2 + q0 + Simd.splat(1_s16)) >> 1) - q1 - delta) >> 1, half), zeros - half)
-            storeQuad(line, crossStep, Simd.select(active, Math.max(Math.min(q1 + move, maxima), zeros), q1))
+            let move = Math.clamp((((q2 + q0 + Simd.splat(1_s16)) >> 1) - q1 - delta) >> 1, zeros - half, half)
+            storeQuad(line, crossStep, Simd.select(active, Math.clamp(q1 + move, zeros, maxima), q1))
         }
     }
 

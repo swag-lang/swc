@@ -862,6 +862,6 @@ impl SceneReader
         // two vertices per triangle.
         let indexRoom  = builder.options.maxIndices - Math.min(builder.indexCount, builder.options.maxIndices)
         let vertexRoom = builder.options.maxVertices - Math.min(builder.vertexCount, builder.options.maxVertices)
-        return Math.max(Math.min(Math.max(share, FairCurveTriangles), Math.min(indexRoom / 6, vertexRoom / 2)), 1_u64)
+        return Math.clamp(Math.max(share, FairCurveTriangles), 1_u64, Math.min(indexRoom / 6, vertexRoom / 2))
     }
 }

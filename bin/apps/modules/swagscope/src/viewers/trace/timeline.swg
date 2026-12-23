@@ -503,9 +503,7 @@ impl Timeline
         else if let index = .visibleRowAt(plot, position.y) where position.x < plot.x and index < .rows.count and .rows[index].row == NoIndex
         {
             let group = .tracks[.rows[index].track].group
-            let arg   = Format.toString("--group=%", group)
-            .sendCommandEvent(TraceCommands.SetGroupCollapsed, [arg.toString(), .groups[group].collapsed ?
-                                                                "--collapsed=false" : "--collapsed=true"])
+            .sendCommand!{GroupCollapseRequest}(TraceCommands.SetGroupCollapsed, {group: group, collapsed: not .groups[group].collapsed})
             return true
         }
         else if let track = .trackAt(position) where track != NoIndex

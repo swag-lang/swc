@@ -135,7 +135,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 
     let asyncTarget = Gui.Testing.tempFilePath("scope-pdf-export-worker-", ".png")
     defer discard catch File.delete(asyncTarget)
-    view.sendCommandEvent("scope.pdf.exportPage", ["--page=2", "--dpi", "300", "--path", asyncTarget.toString()])
+    view.sendCommandEvent("scope.pdf.exportPage", ["page: 2", "dpi:", "300", "path:", asyncTarget.toString()])
     Swag.require(view.pageExporting)
     view.pageExportTask.wait()
     view.finishPageExport()

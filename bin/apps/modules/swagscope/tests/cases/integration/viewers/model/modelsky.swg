@@ -53,7 +53,7 @@ func waitSky(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.
     let path = Testing.tempFilePath("red-sky-", ".exr")
     expect red.save(path)
     defer discard catch File.delete(path)
-    expect view.loadSkyCommand(["--file", path])
+    expect view.loadSkyCommand(["file:", path])
     waitSky(ref host, window, view, isBlue: false)
     Swag.require(Path.equals(view.skyPath, path))
 

@@ -329,7 +329,7 @@ impl SceneTabs
         for scene in .hidden
         {
             let icon   = .hasGlyph(scene) ? .glyph(scene) : Icon{}
-            let option = Format.toString("--tab=%", scene + 1)
+            let option = Format.toString("tab: %", scene + 1)
             menu.addItem(.label(scene), TabCommands.Select, icon: icon).setArguments([option.toString()])
         }
 
@@ -373,7 +373,7 @@ impl SceneTabs
 
         menu.addItems([TabCommands.New, TabCommands.NewGrid, TabCommands.OpenFile, TabCommands.OpenFolder])
         menu.addSeparator()
-        let tab = Format.toString("--tab=%", index + 1)
+        let tab = Format.toString("tab: %", index + 1)
         for id in [TabCommands.Close, TabCommands.CloseOthers]
         {
             let state = owner.sendComputeCommandStateEvent(id)
@@ -451,8 +451,7 @@ impl IWnd for SceneTabs
             let close = .closeRect(item.rect)
             if evt.button == .Middle or evt.button == .Left and .showsClose(index) and close.contains(point)
             {
-                let option = Format.toString("--tab=%", item.scene + 1)
-                .workspace.activeDocument().sendCommandEvent(TabCommands.Close, [option.toString()])
+                .workspace.activeDocument().sendCommand!{TabOptions}(TabCommands.Close, {tab: item.scene + 1})
             }
             else if evt.button == .Left and item.scene == .workspace.active
             {
@@ -461,8 +460,7 @@ impl IWnd for SceneTabs
             }
             else if evt.button == .Left
             {
-                let option = Format.toString("--tab=%", item.scene + 1)
-                .workspace.activeDocument().sendCommandEvent(TabCommands.Select, [option.toString()])
+                .workspace.activeDocument().sendCommand!{TabOptions}(TabCommands.Select, {tab: item.scene + 1})
             }
             else if evt.button == .Right
             {

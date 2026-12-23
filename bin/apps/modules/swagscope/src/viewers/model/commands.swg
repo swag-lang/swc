@@ -9,7 +9,7 @@ impl ModelCommands
 {
     const Options         = "scope.model.options"
     const RenderModes     = "scope.model.renderModes"       // Opens the menu of the render modes.
-    const RenderMode      = "scope.model.setRenderMode"     // Shows the quality level or the picture `--mode` names.
+    const RenderMode      = "scope.model.setRenderMode"     // Shows the quality level or the picture `mode:` names.
     const Reset           = "scope.model.resetOptions"
     const Recenter        = "scope.model.resetCamera"
     const Grid            = "scope.model.grid"
@@ -145,7 +145,7 @@ impl IActionUI for ModelCommands
             case .Animation:
                 evt.name         = "Set Model Animation"
                 evt.help         = "Play or pause the active model animation."
-                evt.argumentHelp = "Use --playing=true to play or --playing=false to pause."
+                evt.argumentHelp = "Use playing: true to play or playing: false to pause."
                 evt.argumentType = AnimationRequest
                 if view.clipNames.isEmpty()
                 {
@@ -157,13 +157,13 @@ impl IActionUI for ModelCommands
             case .RenderMode:
                 evt.name         = "Set Render Mode"
                 evt.help         = "Show the model at a quality level, or as one picture with no lighting but its own."
-                evt.argumentHelp = "Use --mode with low, medium, high, ultra, neutral, wireframe, or ao."
+                evt.argumentHelp = "Use mode: with low, medium, high, ultra, neutral, wireframe, or ao."
                 evt.argumentType = RenderModeRequest
 
             case .Diagnostic:
                 evt.name         = "Set Model Diagnostic"
                 evt.help         = "Select a diagnostic for the rendered model."
-                evt.argumentHelp = "Use --view with normal, shading-normals, roughness, ao, diffuse, reflections, reflection-hits, bent-normals, motion, probes, probe-state, probe-light, probe-depth, bvh, direct, or unshadowed."
+                evt.argumentHelp = "Use view: with normal, shading-normals, roughness, ao, diffuse, reflections, reflection-hits, bent-normals, motion, probes, probe-state, probe-light, probe-depth, bvh, direct, or unshadowed."
                 evt.argumentType = DiagnosticRequest
             }
 
@@ -257,7 +257,7 @@ func skyCommand(view: *ModelView, id: WndId)->Commands.Binding
     {
         return {
             spec: {name: id, title: strings.cmd_LoadSky, description: "Use a Radiance HDR or OpenEXR panorama to light the model.",
-                   argumentHelp: "Use --file with the panorama path, or omit it to choose a file.", argumentType: SkyRequest},
+                   argumentHelp: "Use file: with the panorama path, or omit it to choose a file.", argumentType: SkyRequest},
             disabled: not view.view or view.skyLoad.started,
             invoke: func|view|(_, arguments, _) fail { try view.loadSkyCommand(arguments) }}
     }

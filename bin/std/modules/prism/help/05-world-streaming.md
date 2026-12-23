@@ -328,7 +328,7 @@ priority order. Switching regions between calls preserves the assigned indices.
 
 [[Prism.WorldStreaming.reserveHlod]] moves potential table growth into loading.
 Use additional mesh and primitive counts across all planned mounts. Tools can
-run `prism.worldStreaming.reserveHlod --meshes=12000 --primitives=60000` on a
+run `prism.worldStreaming.reserveHlod meshes: 12000 primitives: 60000` on a
 registered controller. Without sufficient headroom, a step may grow the tables
 and move existing entries. Reservation leaves geometry on disk.
 

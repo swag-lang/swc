@@ -187,7 +187,7 @@ impl InPlaceEditWnd
         let kinds = results.addSection(appStrings().ui_MenuCapture)
         for kind in KindMedia
         {
-            let option = Format.toString("--kind=%", Reflection.enumName(CaptureMedia, ref kind, fullyQualified: false))
+            let option = Format.toString("kind: %", Reflection.enumName(CaptureMedia, ref kind, fullyQualified: false))
             let title  = kindName(kind)
             let icon   = kindIcon(.source, .theme(), kind)
             .addInPlaceChoice(kinds, results, ActionInPlace.Kind, option, title, icon, kind == g_CaptureMedia)
@@ -199,7 +199,7 @@ impl InPlaceEditWnd
             for tool in inPlaceEditTools()
             {
                 let mode   = tool.mode
-                let option = Format.toString("--tool=%", Reflection.enumName(InPlaceEditMode, ref mode, fullyQualified: false))
+                let option = Format.toString("tool: %", Reflection.enumName(InPlaceEditMode, ref mode, fullyQualified: false))
                 .addInPlaceChoice(tools, results, ActionInPlace.Tool, option, tool.tip, .source.icon(tool.icon), mode == .editMode)
             }
         }
@@ -297,9 +297,8 @@ impl InPlaceEditWnd
                 .userData   = enumToUserData(tool.mode)
                 .sigPressed += func|editor = me|(btn)
                 {
-                    let mode   = enumFromUserData!{InPlaceEditMode}(btn.userData)
-                    let option = Format.toString("--tool=%", Reflection.enumName(InPlaceEditMode, ref mode, fullyQualified: false))
-                    editor.sendCommandEvent(ActionInPlace.Tool, [option.toString()])
+                    let mode = enumFromUserData!{InPlaceEditMode}(btn.userData)
+                    editor.sendCommand!{InPlaceToolOptions}(ActionInPlace.Tool, {tool: mode})
                 }
             }
         }
@@ -321,8 +320,7 @@ impl InPlaceEditWnd
                 let popover = ColorPopover.open(assume cast(*IconButton, btn), appStrings().ui_PropColor, editor.toolColor(), ref editor.newMain.recentColors)
                 popover.sigColorChanged += func|editor, btn|(pop)
                 {
-                    let option = Format.toString("--argb=%", cast(u32, pop.color.argb))
-                    editor.sendCommandEvent(ActionInPlace.Color, [option.toString()])
+                    editor.sendCommand!{InPlaceColorOptions}(ActionInPlace.Color, {argb: cast(u32, pop.color.argb)})
                     btn.invalidate()
                 }
             }
@@ -375,7 +373,7 @@ impl InPlaceEditWnd
         {
             for media in KindMedia
             {
-                let option = Format.toString("--kind=%", Reflection.enumName(CaptureMedia, ref media, fullyQualified: false))
+                let option = Format.toString("kind: %", Reflection.enumName(CaptureMedia, ref media, fullyQualified: false))
                 let item   = .addItem(kindName(media), ActionInPlace.Kind, kindIcon(main, .theme(), media), checked: media == g_CaptureMedia)
                 item.setArguments([option.toString()])
             }
@@ -841,8 +839,7 @@ impl InPlaceEditWnd
                 .resize(.position.width, .themeMetrics().quiet_Height)
                 .sigCheckedChanged += func|editor = me|(_)
                 {
-                    let follow = editor.linkButton!.isChecked ? "--follow=true" : "--follow=false"
-                    editor.sendCommandEvent(ActionInPlace.FollowTarget, [follow])
+                    editor.sendCommand!{InPlaceTargetOptions}(ActionInPlace.FollowTarget, {follow: editor.linkButton!.isChecked})
                 }
             }
         }

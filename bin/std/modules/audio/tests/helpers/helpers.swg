@@ -109,3 +109,15 @@ func audioTonePower(samples: [*] const s16,
 
     return real * real + imaginary * imaginary
 }
+
+// Requires a sine of `amplitude`, from 0 to 1, in one channel of PCM16 at 48,000 Hz, within five percent.
+//
+// The measure takes a tenth of a second, so `frequency` is a multiple of ten hertz.
+func audioRequireTone(samples: [..] const s16, firstFrame, channels, channel: u64, frequency, amplitude: f64)
+{
+    const Frames = 4_800_u64
+    Swag.require((firstFrame + Frames) * channels <= samples.count)
+    let power  = audioTonePower(samples.buffer, firstFrame, Frames, channels, channel, frequency)
+    let actual = 2 * Math.sqrt(power) / cast(f64, Frames) / 32_768
+    Swag.require(Math.abs(actual - amplitude) < 0.05 * amplitude)
+}

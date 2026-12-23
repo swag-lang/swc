@@ -139,11 +139,11 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Ac3:                       return 6
-    case .Dts:                                         return 7
-    case .Eac3, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd: return 8
+    case .Ac3: return 6
+    case .Dts: return 7
+    case .AacLc, .AacLatm, .Eac3, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd: return 8
     case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2: return 2
-    default:                                           return 0
+    default:   return 0
     }
 }
 
@@ -766,8 +766,8 @@ impl SoundFile
     // `options` become those of the decoded sound. [[Audio.aacFormat]] tells them beforehand.
     //
     // `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
-    // voice seeking and playback positions remain local to this sound. AAC and AC-3
-    // support up to six channels; DTS supports up to seven; MP3, MP2, and ADPCM support up to two; E-AC-3, FLAC, ALAC, Vorbis, Opus,
+    // voice seeking and playback positions remain local to this sound. AC-3
+    // supports up to six channels; DTS supports up to seven; MP3, MP2, and ADPCM support up to two; AAC, E-AC-3, FLAC, ALAC, Vorbis, Opus,
     // and DVD linear PCM support up to eight.
     //
     // The packets of an E-AC-3 stream can hold dependent substreams after the frame that `channels`

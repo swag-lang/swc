@@ -611,3 +611,20 @@ Matroska files without a picture track.
 | `mp3-and-default-dts.mka` | `mp3-stereo-44100.mp3`, then `dts-stereo-44100.dts` as the default track | `55b7bc740fc29960769d65cbb4aa08e0f4ea64d882a678178200b0d0955ac268` |
 
 - License: that of the copied fixtures.
+
+`aac-7.1-48000.aac` contains 6,000 frames of eight sines, one in each channel, that FFmpeg 6.1.1 encoded. The ADTS
+headers state channel configuration 7, which FFmpeg uses for front, side and back pairs:
+
+```
+ffmpeg -f lavfi -i "aevalsrc=0.1*sin(2*PI*300*t)|0.2*sin(2*PI*400*t)|0.3*sin(2*PI*500*t)|0.3*sin(2*PI*60*t)|\
+0.1*sin(2*PI*700*t)|0.2*sin(2*PI*800*t)|0.3*sin(2*PI*900*t)|0.15*sin(2*PI*1100*t):s=48000:c=7.1" \
+  -af atrim=end_sample=6000 -c:a aac -b:a 256k -bitexact aac-7.1-48000.aac
+```
+
+`opus-4.0-48000.caf` contains 9,000 frames of four sines at 300, 440, 660 and 1,000 Hz. FFmpeg 6.1.1 encoded each as
+a mono stream of 32 kbit/s, and a script joined their packets as Apple's encoder does for channels without a
+place: the size of each in two bytes, then the packet.
+
+- `aac-7.1-48000.aac` SHA-256: `e3447e706acc6e0c79d161af92784f0ebb9dc7a3578d684e910fcdaa1b231227`
+- `opus-4.0-48000.caf` SHA-256: `1cfcf27c6037ecc08dd6589ce0240b88ccff4642c04c70178b8644701478ee6c`
+- License: same as this repository.

@@ -3276,7 +3276,7 @@ private impl Emitter
 
         let loop  = ref .body.vectorLoops[inst.a]
         let count = loop.end - loop.first
-        .asm.need((count + 2) * 4 * MaxCopies * MaxInstruction)
+        .asm.need((count + 2) * 8 * MaxVectors * MaxInstruction)
         switch inst.form
         {
         case .Setup:
@@ -3288,17 +3288,31 @@ private impl Emitter
         case .Step:
             for i in loop.first until loop.end
             {
-                .emitVectorStep(ref .body.vectorOps[i], loop.copies)
+                .emitVectorStep(ref .body.vectorOps[i], inst.position)
+            }
+
+            // Everything read the numbers of the iterations. The last step has no other after it.
+            let isLast = inst.position != loop.copies
+            for i in loop.first until loop.end where not isLast and .body.vectorOps[i].shape == .Index
+            {
+                let op   = ref .body.vectorOps[i]
+                let code = vectorCodeOf(.Add, op.type)
+                let step = regOperand(.body.vectorOps[op.b].regs[0])
+                for c in op.registers(loop.copies)
+                {
+                    .asm.vex(true, code.prefix, code.map, cast(u8, code.opcode), op.regs[c], op.regs[c], step)
+                }
             }
 
         case .Total:
-            for i in loop.first until loop.end
+            let op = ref .body.vectorOps[inst.position]
+            if op.b != NoValue
             {
-                let op = ref .body.vectorOps[i]
-                if op.shape == .Accumulator and op.imm == inst.position
-                {
-                    .emitVectorTotal(op, loop.copies, inst.dst)
-                }
+                .emitSearchTotal(loop, op, inst.dst)
+            }
+            else
+            {
+                .emitVectorTotal(op, loop.copies, inst.dst)
             }
 
         case .Leave:
@@ -3333,11 +3347,32 @@ private impl Emitter
         case .Broadcast:
             .broadcast(dst, op.address, op.type)
 
+        case .Index:
+
+            // The bytes 0, 1, 2 and so on, extended.
+            let lanes = VectorBytes >> sizeLog2(op.type)
+            for c in op.registers(copies)
+            {
+                let bytes = 0x0706_0504_0302_0100_u64 + #wrap repeatLane(.I8, c * lanes)
+                asm.vex(true, .P66, .Op0F38, op.type == .I64 ? 0x32 : 0x31, op.regs[c], NoReg, memOperand(.poolMem(bytes)))
+            }
+
         case .Accumulator:
-            for c in copies
+            for c in op.registers(copies)
             {
                 let reg = op.regs[c]
-                if not op.isSplit
+                if op.scalar == NoValue
+                {
+                    if op.isSplit
+                    {
+                        .clearVector(reg)
+                    }
+                    else
+                    {
+                        asm.vex(true, .P66, .Op0F, 0x76, reg, reg, regOperand(reg))
+                    }
+                }
+                else if not op.isSplit
                 {
                     if c
                     {
@@ -3398,18 +3433,40 @@ private impl Emitter
 
         if op.shape == .Store and op.from != op.type
         {
-            .emitNarrowStore(op, copies, mem)
+            .emitNarrowStore(op, op.registers(copies), mem)
             return
         }
 
-        for c in copies
+        for c in op.registers(copies)
         {
             let dst = op.regs[c]
-            let a   = op.a == NoValue ? NoReg : ops[op.a].regs[c]
+            let a   = op.a == NoValue or op.shape == .Widen or op.shape == .Narrow ? NoReg : ops[op.a].register(c)
             switch op.shape
             {
-            case .Constant, .Broadcast, .Accumulator:
+            case .Constant, .Broadcast, .Accumulator, .Index:
                 return
+
+            case .Widen:
+                if not (c & 1)
+                {
+                    .emitWiden(op, c)
+                }
+
+            case .Narrow:
+                .emitNarrow(op, c)
+
+            case .Accumulate:
+
+                // The operand can have fewer registers than the total, or the other way round.
+                let total = ref ops[op.a]
+                let into  = total.regs[c]
+                asm.vex(true, op.code.prefix, op.code.map, cast(u8, op.code.opcode), into, into, regOperand(ops[op.b].register(c)))
+
+            case .Keep:
+                let into = ops[op.a].regs[c]
+                let new  = ops[op.b].register(c)
+                asm.vex(true, .P66, .Op0F3A, 0x4C, into, op.isSigned ? new : into, regOperand(op.isSigned ? into : new))
+                asm.byte((ops[op.c].register(c) - FirstXmm) << 4)
 
             case .Load:
                 .emitVectorLoad(op, dst, mem)
@@ -3422,14 +3479,14 @@ private impl Emitter
             case .Unary:
                 asm.vex(true, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, NoReg, regOperand(a))
 
-            case .Binary, .Accumulate:
-                asm.vex(true, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].regs[c]))
+            case .Binary:
+                asm.vex(true, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].register(c)))
 
             case .MulHigh:
 
                 // The products of the even lanes, then of the odd ones.
                 let multiply = op.isSigned ? VectorCode{.P66, .Op0F38, 0x28} : VectorCode{.P66, .Op0F, 0xF4}
-                let factor   = regOperand(ops[op.b].regs[c])
+                let factor   = regOperand(ops[op.b].register(c))
                 asm.vex(true, multiply.prefix, multiply.map, cast(u8, multiply.opcode), op.temp, a, factor)
                 asm.vex(true, .P66, .Op0F, 0x73, 2, dst, regOperand(a))
                 asm.byte(32)
@@ -3440,10 +3497,10 @@ private impl Emitter
                 asm.byte(0x55)
 
             case .MulAdd:
-                .emitVectorMulAdd(op, dst, a, ops[op.b].regs[c], ops[op.c].regs[c])
+                .emitVectorMulAdd(op, dst, a, ops[op.b].register(c), ops[op.c].register(c))
 
             case .Compare:
-                asm.vex(true, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].regs[c]))
+                asm.vex(true, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].register(c)))
                 asm.byte(cast(u8, op.imm))
 
             case .Shift:
@@ -3451,8 +3508,8 @@ private impl Emitter
                 asm.byte(cast(u8, op.imm))
 
             case .Blend:
-                asm.vex(true, .P66, .Op0F3A, 0x4C, dst, ops[op.b].regs[c], regOperand(a))
-                asm.byte((ops[op.c].regs[c] - FirstXmm) << 4)
+                asm.vex(true, .P66, .Op0F3A, 0x4C, dst, ops[op.b].register(c), regOperand(a))
+                asm.byte((ops[op.c].register(c) - FirstXmm) << 4)
             }
         }
     }
@@ -3473,9 +3530,9 @@ private impl Emitter
         while c < copies
         {
             let isWide = c + 1 < copies
-            var a      = ops[op.a].regs[c]
-            var b      = isWide ? ops[op.a].regs[c + 1] : second
-            if not isLong
+            var a      = ops[op.a].register(c)
+            var b      = isWide ? ops[op.a].register(c + 1) : second
+            if op.b != NoValue
             {
                 let mask = ops[op.b].regs[0]
                 asm.vex(true, .P66, .Op0F, 0xDB, first, a, regOperand(mask))
@@ -3536,6 +3593,67 @@ private impl Emitter
         }
     }
 
+    // Extends one register to two, `c` and the next one.
+    mtd emitWiden(op: *const VectorOp, c: u32)
+    {
+        let asm  = ref .asm
+        let from = ref .body.vectorOps[op.a]
+        let a    = from.regs[c / 2]
+        let size = sizeLog2(from.type)
+        if op.isInterleaved
+        {
+            let high = regOperand(.body.vectorOps[op.b].register(c / 2))
+            asm.vex(true, .P66, .Op0F, 0x60 + size, op.regs[c], a, high)
+            asm.vex(true, .P66, .Op0F, 0x68 + size, op.regs[c + 1], a, high)
+            return
+        }
+
+        const Starts: [3] u8 = [0x20, 0x23, 0x25]
+
+        let opcode = Starts[size] + (op.isSigned or op.isMask ? 0_u8 : 0x10)
+        let high   = op.regs[c + 1]
+        .takeHighHalf(high, a)
+        asm.vex(true, .P66, .Op0F38, opcode, high, NoReg, regOperand(high))
+        asm.vex(true, .P66, .Op0F38, opcode, op.regs[c], NoReg, regOperand(a))
+    }
+
+    // Packs two registers in register `c`. Masks keep their sign, and other lanes fit without one.
+    mtd emitNarrow(op: *const VectorOp, c: u32)
+    {
+        const InOrder = 0xD8_u8     // Swaps the two middle quarters, since a vector packs each half apart
+
+        let asm    = ref .asm
+        let dst    = op.regs[c]
+        let from   = ref .body.vectorOps[op.a]
+        let first  = from.regs[c * 2]
+        let second = regOperand(from.regs[c * 2 + 1])
+        switch op.type
+        {
+        case .I32:
+            asm.vex(true, .None, .Op0F, 0xC6, dst, first, second)
+            asm.byte(0x88)
+
+        case .I16:
+            if op.isSigned
+            {
+                asm.vex(true, .P66, .Op0F, 0x6B, dst, first, second)
+            }
+            else
+            {
+                asm.vex(true, .P66, .Op0F38, 0x2B, dst, first, second)
+            }
+
+        default:
+            asm.vex(true, .P66, .Op0F, op.isSigned ? 0x63 : 0x67, dst, first, second)
+        }
+
+        if not op.isInterleaved
+        {
+            asm.vex(true, .P66, .Op0F3A, 0x00, dst, NoReg, regOperand(dst), w: true)
+            asm.byte(InOrder)
+        }
+    }
+
     mtd takeHighHalf(dst, source: Reg)
     {
         .asm.vex(true, .P66, .Op0F3A, 0x39, source, NoReg, regOperand(dst))
@@ -3584,7 +3702,7 @@ private impl Emitter
         let asm  = ref .asm
         let dst  = op.regs[0]
         let code = op.code
-        for c in 1 until copies
+        for c in 1 until op.registers(copies)
         {
             asm.vex(true, code.prefix, code.map, cast(u8, code.opcode), dst, dst, regOperand(op.regs[c]))
         }
@@ -3606,5 +3724,149 @@ private impl Emitter
         let target = .intTarget(value)
         asm.vex(false, .P66, .Op0F, 0x7E, dst, NoReg, regOperand(target), w: op.type == .I64)
         .storePlace(value, target)
+    }
+
+    // Ends a search, whose lanes each hold their best element and its iteration. `op` is one of its two
+    // accumulators, and tells which of the two results goes to `value`.
+    mtd emitSearchTotal(loop: *const VectorLoop, op: *const VectorOp, value: u32)
+    {
+        const Quarters: [2] u8 = [8, 4]
+
+        let asm      = ref .asm
+        let isIndex  = op.scalar == NoValue
+        let best     = isIndex ? ref .body.vectorOps[op.b] : op
+        let index    = isIndex ? op : ref .body.vectorOps[op.b]
+        let size     = sizeLog2(best.type)
+        let count    = best.registers(loop.copies)
+        let folds    = size == 3 ? 1_u32 : 2
+        let greatest = loop.spares[0]
+        let at       = loop.spares[1]
+        let lanes    = loop.spares[2]
+        let other    = loop.spares[3]
+
+        // Find the best element of all, and put it in every lane.
+        asm.vex(true, .None, .Op0F, 0x28, greatest, NoReg, regOperand(best.regs[0]))
+        for c in 1 until count
+        {
+            .emitBest(best, greatest, best.regs[c], lanes)
+        }
+
+        .takeHighHalf(other, greatest)
+        .emitBest(best, greatest, other, lanes)
+        for k in folds
+        {
+            asm.vex(true, .P66, .Op0F, 0x73, 3, other, regOperand(greatest))
+            asm.byte(Quarters[k])
+            .emitBest(best, greatest, other, lanes)
+        }
+
+        asm.vex(true, .P66, .Op0F38, 0x56 + size, greatest, NoReg, regOperand(greatest))
+
+        // Among the lanes that hold it, find the first iteration or the last one. The others count as
+        // minus one, which no other number hides. All numbers fit the low half of 64-bit lanes.
+        let pick = best.isLast ? 0x3D_u8 : 0x3B
+        for c in count
+        {
+            .emitEqualLanes(best.type, lanes, best.regs[c], greatest)
+            asm.vex(true, .P66, .Op0F, 0x76, other, other, regOperand(other))
+            asm.vex(true, .P66, .Op0F, 0xDF, lanes, lanes, regOperand(other))
+            asm.vex(true, .P66, .Op0F, 0xEB, lanes, lanes, regOperand(index.regs[c]))
+            if c
+            {
+                asm.vex(true, .P66, .Op0F38, pick, at, at, regOperand(lanes))
+            }
+            else
+            {
+                asm.vex(true, .None, .Op0F, 0x28, at, NoReg, regOperand(lanes))
+            }
+        }
+
+        .takeHighHalf(lanes, at)
+        asm.vex(false, .P66, .Op0F38, pick, at, at, regOperand(lanes))
+        for k in folds
+        {
+            asm.vex(false, .P66, .Op0F, 0x73, 3, lanes, regOperand(at))
+            asm.byte(Quarters[k])
+            asm.vex(false, .P66, .Op0F38, pick, at, at, regOperand(lanes))
+        }
+
+        if isIndex
+        {
+            let target = .intTarget(value)
+            asm.vex(false, .P66, .Op0F, 0x7E, at, NoReg, regOperand(target))
+            .storePlace(value, target)
+            return
+        }
+
+        // Take the element of this iteration, since two zeros can be equal and differ.
+        asm.vex(true, .P66, .Op0F38, 0x56 + size, at, NoReg, regOperand(at))
+        .clearVector(greatest)
+        for c in count
+        {
+            .emitEqualLanes(index.type, lanes, index.regs[c], at)
+            asm.vex(true, .P66, .Op0F, 0xDB, lanes, lanes, regOperand(best.regs[c]))
+            asm.vex(true, .P66, .Op0F, 0xEB, greatest, greatest, regOperand(lanes))
+        }
+
+        .takeHighHalf(other, greatest)
+        asm.vex(false, .P66, .Op0F, 0xEB, greatest, greatest, regOperand(other))
+        for k in folds
+        {
+            asm.vex(false, .P66, .Op0F, 0x73, 3, other, regOperand(greatest))
+            asm.byte(Quarters[k])
+            asm.vex(false, .P66, .Op0F, 0xEB, greatest, greatest, regOperand(other))
+        }
+
+        if isFloat(best.type)
+        {
+            // Older encodings are slow until the high halves are forgotten.
+            let place = .allocator.places[value]
+            if place < 32
+            {
+                asm.vex(false, .None, .Op0F, 0x28, cast(u8, place), NoReg, regOperand(greatest))
+            }
+            else if place != NoPlace
+            {
+                asm.vex(false, size == 3 ? .PF2 : .PF3, .Op0F, 0x11, greatest, NoReg, memOperand(.homeOf(place)))
+            }
+
+            return
+        }
+
+        let target = .intTarget(value)
+        asm.vex(false, .P66, .Op0F, 0x7E, greatest, NoReg, regOperand(target), w: size == 3)
+        .storePlace(value, target)
+    }
+
+    // Keeps in `dst` the better lanes of `dst` and `other`.
+    mtd emitBest(best: *const VectorOp, dst, other, scratch: Reg)
+    {
+        let code = best.code
+        if code.opcode
+        {
+            .asm.vex(true, code.prefix, code.map, cast(u8, code.opcode), dst, dst, regOperand(other))
+            return
+        }
+
+        // Signed 64-bit integers have a comparison only.
+        let first  = best.isMax ? other : dst
+        let second = best.isMax ? dst : other
+        .asm.vex(true, .P66, .Op0F38, 0x37, scratch, first, regOperand(second))
+        .asm.vex(true, .P66, .Op0F3A, 0x4C, dst, dst, regOperand(other))
+        .asm.byte((scratch - FirstXmm) << 4)
+    }
+
+    // Finds the lanes of `a` and `b` that are equal.
+    mtd emitEqualLanes(type: IrType, dst, a, b: Reg)
+    {
+        if isFloat(type)
+        {
+            .asm.vex(true, type == .F64 ? .P66 : .None, .Op0F, 0xC2, dst, a, regOperand(b))
+            .asm.byte(0)
+            return
+        }
+
+        let code = vectorCodeOf(.Eq, type)
+        .asm.vex(true, code.prefix, code.map, cast(u8, code.opcode), dst, a, regOperand(b))
     }
 }

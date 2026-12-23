@@ -2,8 +2,6 @@
 
 using Core, Core.Math
 
-func failed(error: Swag.Error)->bool => error.value() != null
-
 // Buffers round-trip their bytes, and a stale handle is rejected after its slot is reused.
 #test
 {

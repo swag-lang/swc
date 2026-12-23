@@ -34,16 +34,7 @@ impl Decoder
     // Rejects an interpolation of something else than an input that has a location.
     mtd checkInterpolant(pointer, result: u32) fail
     {
-        let ptr    = ref .ids[pointer]
-        var scalar = .ids[result].type
-        if .typeOf(scalar).kind == .Vector
-        {
-            scalar = .typeOf(scalar).elem
-        }
-
-        if .typeOf(ptr.type).storage != cast(u32, SpvStorage.Input) or
-           .typeOf(scalar).kind != .Float or
-           .typeOf(scalar).bits != 32
+        if .typeOf(.ids[pointer].type).storage != .Input or .valueKind(result) != .F32
         {
             fail reject("unsupported InterpolateAt instruction on a value that is not a 32-bit float input")
         }

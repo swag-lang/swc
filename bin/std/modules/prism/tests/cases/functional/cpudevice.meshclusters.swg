@@ -133,8 +133,7 @@ func requireShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
 // view of `size` pixels that `camera` sees.
 func compareClusters(path: ClusterPath, size: u32, camera: OrbitCamera)
 {
-    let cache  = Env.variable("PRISM_CPU_TEST_CACHE")
-    let device = expect CpuDevice.open({cacheDirectory: cache.toString(), checkShaders: true, meshShaders: true})
+    let device = expect openCpuTestDevice(meshShaders: true)
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: size, height: size})

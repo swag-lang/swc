@@ -47,6 +47,14 @@ fragment shader that reads them, as those of a vertex shader do, and do not sele
 - A texture is always resident, so a sparse instruction gives one residency code, which means resident.
 - A specialization constant keeps its default.
 
+## Invocation memory
+
+A lane has one memory for its constants, its variables and the results of its instructions. A lane
+that runs a module again gets back only its variables and the values that the lanes of a quad share,
+which are the only words that an invocation can read before it writes them. An instruction that reads
+a result in the memory of another lane must declare it with `Decoder.shareValue`, and a pointer never
+reaches a word outside the variables. See `softgpu/spirv/lanestart.swg`.
+
 ## Undefined operations
 
 A GPU may give any result for an operation that SPIR-V leaves undefined, so a CPU picture that rests

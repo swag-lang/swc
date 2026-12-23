@@ -101,24 +101,24 @@ in the `compiler.*` files.
 
 ### std.compiler.010 — Emit native objects and executables
 
-- Evidence: `buildNative` writes ELF objects, and static or dynamic executables without a linker. Of
-  the 365 sources of `bin/unittests` that the semantic pass accepted, 364 became executables that ended
-  without error, and the last one prints, which has no native implementation yet. There is no shared
-  library, no COFF, no unwind information and no position-independent executable.
-- Next: give the printing host functions a native implementation with std.compiler.009, then write
-  shared libraries, then COFF.
+- Evidence: `compileProgram` and `buildNative` write ELF objects, executables, position-independent
+  executables and shared libraries, with unwind tables, and no linker. The 365 sources of
+  `bin/unittests` that the semantic pass accepted at that time all ran as executables. Nothing writes
+  COFF. The constants of a compiled source stay writable, because `lowerSources` does not place them
+  first in the module data. The functions a program never calls are kept.
+- Next: write COFF objects, executables and libraries with their unwind information, on a Windows host.
+  Let `lowerSources` return the size of its constants.
 - Done when: `bin/unittests/native` passes from executables and shared libraries emitted on Linux and
   Windows.
 - Related: std.compiler.009, std.compiler.011
 
 ### std.compiler.011 — Describe programs to a debugger
 
-- Evidence: an IR instruction holds a source offset. Values and slots have no name, so a debugger
-  could show lines and no variables.
-- Next: emit DWARF line tables from the offsets, then add the names and scopes that variables need to
-  the IR.
-- Done when: gdb and the Visual Studio debugger stop on a line of an emitted program and show its
-  locals, and the `DebugInfo_*` expectations have an equivalent in this module.
+- Evidence: on Linux, gdb breaks on a source line or on a function, steps, and shows a source backtrace.
+  It shows no variable, because the IR keeps neither their names nor their types.
+- Next: carry the variables of a function and their types from the semantic pass to `debug.swg`, then
+  write the CodeView equivalent.
+- Done when: a debugger shows the variables of every type of the language on both hosts.
 - Related: std.compiler.010
 
 ### std.compiler.012 — Reach the generated code of the C++ backend

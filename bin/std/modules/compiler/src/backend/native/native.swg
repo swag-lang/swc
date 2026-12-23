@@ -91,7 +91,7 @@ struct NativeOptions
     // Name of a shared library for the programs linked with it, such as `libscene.so.1`, or none.
     public libraryName: string = ""
 
-    public loader:     string = "/lib64/ld-linux-x86-64.so.2"     // Program that loads the libraries of an executable
+    public loader: string = "/lib64/ld-linux-x86-64.so.2"     // Program that loads the libraries of an executable
     // Sources of the module, for a debugger to show their lines, or none for no debug information.
     //
     // They are the ones that [[Compiler.IrInst.position]] counts from: the first byte of the first one
@@ -102,7 +102,7 @@ struct NativeOptions
     // debugger.
     public hasUnwind: bool = true
 
-    public hasSymbols: bool   = true     // Name the private functions too, for debuggers; without it, an executable has no symbol table
+    public hasSymbols: bool = true     // Name the private functions too, for debuggers; without it, an executable has no symbol table
 }
 
 // Compiles `module` to the bytes of an object, an executable or a shared library, without any other tool.

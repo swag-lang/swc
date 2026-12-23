@@ -46,8 +46,8 @@ struct FrameRow
 // Tells which byte of the sources the code comes from, from a place of the code on.
 struct LineRow
 {
-    at:         u32
-    position:   u32      // [[Compiler.IrInst.position]], or `NoValue` for code without a source
+    at:          u32
+    position:    u32      // [[Compiler.IrInst.position]], or `NoValue` for code without a source
     isBodyStart: bool     // The function has saved the state of its caller
 }
 
@@ -58,6 +58,7 @@ struct CodeMap
 {
     frames: Array!{FrameRow}
     lines:  Array!{LineRow}
+    isOpen: bool     // The last line belongs to the function being written
 }
 
 impl CodeMap
@@ -66,14 +67,39 @@ impl CodeMap
     {
         .frames.clear()
         .lines.clear()
+        .isOpen = false
+    }
+
+    // Forgets the rows of the function being written.
+    mtd truncate(frameCount, lineCount: u64)
+    {
+        .frames.count = frameCount
+        .lines.count  = lineCount
+        .isOpen       = false
     }
 
     mtd addFrame(row: FrameRow) { .frames.add(row) }
 
+    // Forgets the rows at `end`, the end of a function: the next one can start there.
+    mtd endFunction(end: u32)
+    {
+        while .frames.count and .frames.back().at == end
+        {
+            discard .frames.popBack()
+        }
+
+        while .lines.count and .lines.back().at == end
+        {
+            discard .lines.popBack()
+        }
+
+        .isOpen = false
+    }
+
     // Adds a row, which replaces the last one when nothing was written since.
     mtd addLine(row: LineRow)
     {
-        if .lines.count
+        if .isOpen
         {
             let last = ref .lines[.lines.count - 1]
             if last.position == row.position and not row.isBodyStart
@@ -89,6 +115,7 @@ impl CodeMap
         }
 
         .lines.add(row)
+        .isOpen = true
     }
 }
 
@@ -131,19 +158,19 @@ struct Export
 // Holds everything a writer of one file format needs. The text belongs to the caller.
 struct Program
 {
-    module:       *const IrModule
-    code:         Code
-    imports:      Array!{Import}     // Only the ones that the code uses
-    exports:      Array!{Export}
-    libraries:    Array!{string}     // The library of each import, once each
-    constantSize: u64                // Bytes at the start of the module data that nothing writes
-    loader:       string             // Path of the dynamic loader
-    name:         string             // Name of the library for the programs that use it, or empty
-    output:       NativeOutput
-    initialize:   u32      // Function that runs when the library is loaded, or none
-    finalize:     u32      // Function that runs when it is unloaded, or none
+    module:        *const IrModule
+    code:          Code
+    imports:       Array!{Import}     // Only the ones that the code uses
+    exports:       Array!{Export}
+    libraries:     Array!{string}     // The library of each import, once each
+    constantSize:  u64                // Bytes at the start of the module data that nothing writes
+    loader:        string             // Path of the dynamic loader
+    name:          string             // Name of the library for the programs that use it, or empty
+    output:        NativeOutput
+    initialize:    u32      // Function that runs when the library is loaded, or none
+    finalize:      u32      // Function that runs when it is unloaded, or none
     isRelocatable: bool     // The file can be loaded at any address
-    hasUnwind:    bool     // Tell how to leave each function
-    sources:      [..] const NativeSource     // Where the lines of the debug information are; none for no information
-    hasSymbols:   bool     // Name the functions that are not exported too
+    hasUnwind:     bool     // Tell how to leave each function
+    sources:       [..] const NativeSource     // Where the lines of the debug information are; none for no information
+    hasSymbols:    bool     // Name the functions that are not exported too
 }

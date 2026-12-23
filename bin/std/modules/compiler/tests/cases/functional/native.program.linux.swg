@@ -64,8 +64,8 @@ func requireRefused(sources: [..] const LoweringSource, options: ProgramOptions,
 // A mistake ends the process with its place, in a program of several sources.
 #test
 {
-    let parsed  = ParsedSources.from(["#main\n{\n    Swag.print(\"start\")\n    check(3)\n}\n", "func check(x: s32)\n{\n    for i in x + 1\n    {\n        Swag.assert(i != x)\n    }\n}\n"])
-    let program = expect compileProgram(parsed.sources.toSlice(), {level: .Fast})
+    let parsed    = ParsedSources.from(["#main\n{\n    Swag.print(\"start\")\n    check(3)\n}\n", "func check(x: s32)\n{\n    for i in x + 1\n    {\n        Swag.assert(i != x)\n    }\n}\n"])
+    let program   = expect compileProgram(parsed.sources.toSlice(), {level: .Fast})
     let directory = ElfDirectory.create()
     let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
     Swag.require(process.exitCode() == 102)
@@ -76,13 +76,13 @@ func requireRefused(sources: [..] const LoweringSource, options: ProgramOptions,
 // The tests run in place of `#main`, and the functions of the host come from where the options say.
 #test
 {
-    let parsed = ParsedSources.from(["namespace Libc { func getpid()->s32; func mine()->s64; }", """
+    let parsed    = ParsedSources.from(["namespace Libc { func getpid()->s32; func mine()->s64; }", """
         #main { Swag.print("main") }
         #test { Swag.print("test ", Libc.getpid() == cast(s32, Libc.mine())) }
         #drop { Swag.print(" drop") }
         """], 1)
-    let hosts   = [Libc[0], HostOrigin{"Libc.mine", {systemCall: 39}}]
-    let program = expect compileProgram(parsed.sources.toSlice(), {isTest: true, hosts: hosts})
+    let hosts     = [Libc[0], HostOrigin{"Libc.mine", {systemCall: 39}}]
+    let program   = expect compileProgram(parsed.sources.toSlice(), {isTest: true, hosts: hosts})
     let directory = ElfDirectory.create()
     let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
     Swag.require(process.standardOutput() == "test true drop", process.standardOutput())

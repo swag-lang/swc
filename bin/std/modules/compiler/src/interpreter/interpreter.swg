@@ -1129,7 +1129,7 @@ private func floatToInteger(value: f64, size: u8, signed: bool)->u64
 {
     // A float below 2^63 converts through a signed number; NaN fails every comparison.
     let mask = Swag.U64.Max >> (64_u32 - size)
-    if value > -9223372036854775808.0 and value < 9223372036854775808.0
+    if value >= -9223372036854775808.0 and value < 9223372036854775808.0
     {
         return cast #bit (u64, cast(s64, value)) & mask
     }

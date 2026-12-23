@@ -37,7 +37,8 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
-| Native | `src/backend/native/` | ELF object or executable, from an `IrModule` | Exists for Linux on x86-64 |
+| Native | `src/backend/native/` | ELF object, executable or shared library, from an `IrModule` | Exists for Linux on x86-64 |
+| Runtime | `src/runtime/` | What a program needs without a host: printing and the report of a trap | Exists for Linux |
 
 The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
 it runs on every target, and a program that behaves differently in the two shows a defect of one.
@@ -106,6 +107,11 @@ it, so discuss the contract before the code.
 - A host function becomes an imported symbol. A program that needs none is a static executable.
 - A module states which bytes at the start of its data never change. Only an executable can protect
   them when the rest of the data changes.
+
+- Every change of the stack pointer and every source line is recorded while the code is emitted, and
+  becomes unwind tables and DWARF lines. A new way to move the stack pointer must call `noteFrame`.
+- The runtime is a Swag source lowered with the program. `compileProgram` adds it; a host that provides
+  its own functions leaves it out.
 
 ### Semantic
 

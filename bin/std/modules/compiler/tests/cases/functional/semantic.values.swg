@@ -554,3 +554,17 @@
     expectTrap(source, .Overflow, 5, 7)
     expectOutput(source, "-2147483648 144 255", {safety: {overflow: false, asserts: false}})
 }
+
+// The limits of the conversions between integers and floats, computed while the program runs.
+#test
+{
+    let source =
+        """#[Swag.NoInline] func whole(x: f64)->s64 => cast(s64, x)
+           #[Swag.NoInline] func half(x: u64)->f32 => cast(f32, x)
+           #main
+           {
+               let low = -9223372036854775808.0_f64
+               Swag.print(whole(low) == Swag.S64.Min, " ", cast #bit(u32, half(0x8000_0080_0000_0001_u64)))
+           }"""
+    expectOutput(source, "true 1593835520")
+}

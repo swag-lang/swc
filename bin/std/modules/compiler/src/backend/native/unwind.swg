@@ -29,15 +29,15 @@ private const WordSize = 8_s32
 
 private enum FrameOp: u8
 {
-    Nop             = 0x00
-    Advance1        = 0x02     // The place moves by a number of bytes on 8, 16 or 32 bits
-    Advance2        = 0x03
-    Advance4        = 0x04
-    Undefined       = 0x07     // A register is lost
-    DefineFrame     = 0x0C     // The top of the frame counts from another register
-    DefineOffset    = 0x0E     // The top of the frame is at another distance
-    Advance         = 0x40     // With the number of bytes in the low bits
-    Saved           = 0x80     // With the register in the low bits: it is in the frame
+    Nop          = 0x00
+    Advance1     = 0x02     // The place moves by a number of bytes on 8, 16 or 32 bits
+    Advance2     = 0x03
+    Advance4     = 0x04
+    Undefined    = 0x07     // A register is lost
+    DefineFrame  = 0x0C     // The top of the frame counts from another register
+    DefineOffset = 0x0E     // The top of the frame is at another distance
+    Advance      = 0x40     // With the number of bytes in the low bits
+    Saved        = 0x80     // With the register in the low bits: it is in the frame
 }
 
 // Writes an unsigned number with seven bits per byte, the low ones first.

@@ -57,14 +57,14 @@ private enum Form: u8
 
 private enum LineOp: u8
 {
-    Extended       = 0x00
-    Copy           = 0x01
-    AdvancePlace   = 0x02
-    AdvanceLine    = 0x03
-    SetFile        = 0x04
-    SetColumn      = 0x05
-    EndPrologue    = 0x0A
-    First          = 0x0D     // The next ones move the place and the line together
+    Extended     = 0x00
+    Copy         = 0x01
+    AdvancePlace = 0x02
+    AdvanceLine  = 0x03
+    SetFile      = 0x04
+    SetColumn    = 0x05
+    EndPrologue  = 0x0A
+    First        = 0x0D     // The next ones move the place and the line together
 }
 
 // Describes a value of a record.
@@ -88,8 +88,8 @@ private struct DebugWriter
 {
     program: *const Native.Program
     result:  DebugInfo
-    firsts:  Array!{u32}               // Position of the first byte of each source
-    lines:   Array!{Array!{u32}}       // Offset of each line of each source
+    firsts:  Array!{u32}             // Position of the first byte of each source
+    lines:   Array!{Array!{u32}}     // Offset of each line of each source
 }
 
 // Describes the functions of a program and the lines of its sources.
@@ -158,6 +158,7 @@ private impl DebugWriter
     mtd const rowsOf(range: Native.Range)->[..] const Native.LineRow
     {
         let rows = ref .program.code.map.lines
+
         func find(rows: *const Array!{Native.LineRow}, at: u32)->u64
         {
             var low  = 0_u64

@@ -12,19 +12,19 @@ struct HostOrigin
 // Gives a function of the sources a name that other files can refer to.
 struct FunctionExport
 {
-    public name:   string                   // Full name in the source, as [[Compiler.IrFunction.name]]
-    public symbol: maybe string = null      // Name for the other files, or null for the last part of `name`
+    public name:   string     // Full name in the source, as [[Compiler.IrFunction.name]]
+    public symbol: maybe string = null     // Name for the other files, or null for the last part of `name`
 }
 
 // Selects how [[Compiler.compileProgram]] turns sources into a file.
 struct ProgramOptions
 {
-    public lowering: LoweringOptions                 // Mistakes that the program detects
-    public level:    OptimizationLevel = .Full       // Work of the optimizer
-    public hosts:    [..] const HostOrigin = []      // Functions of the sources without a body
-    public exports:  [..] const FunctionExport = []     // Functions that other files can call
-    public hasDebugInfo: bool           // Let a debugger show the lines of the sources
-    public isTest:   bool               // Run the `#test` functions in place of `#main`
+    public lowering:     LoweringOptions                       // Mistakes that the program detects
+    public level:        OptimizationLevel         = .Full     // Work of the optimizer
+    public hosts:        [..] const HostOrigin     = []        // Functions of the sources without a body
+    public exports:      [..] const FunctionExport = []        // Functions that other files can call
+    public hasDebugInfo: bool                                  // Let a debugger show the lines of the sources
+    public isTest:       bool                                  // Run the `#test` functions in place of `#main`
 
     // Kind of file, and the names in it.
     //
@@ -79,7 +79,7 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
     {
         for ref it in options.hosts where module.hosts[i].name == it.name
         {
-            runtime.imports[i] = it.origin
+            runtime.imports[i]        = it.origin
             runtime.imports[i].symbol = it.origin.symbol orelse lastPart(it.name)
         }
     }

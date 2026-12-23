@@ -8,7 +8,7 @@ struct RuntimeReport
     output:     String     // What it printed
     error:      String     // What it wrote on the error output
     exitCode:   s32
-    writeCount: u32        // Number of writes that the interpreter received
+    writeCount: u32     // Number of writes that the interpreter received
 }
 
 // Parses sources and keeps them as long as a program needs them.

@@ -202,12 +202,58 @@ func program(entry: u32)->NativeOptions => NativeOptions{output: .Executable, en
             b.ret(sum)
             let imports = [NativeImport{null, "libc.so.6"}]
             var options = program(Main)
-            options.constantSize          = 32
-            options.imports               = imports
+            options.constantSize = 32
+            options.imports      = imports
             options.isPositionIndependent = true
             let process = directory.run(ref module, options)
             Swag.require(process.exitCode() == (offset == 8 ? SignalExit + Segmentation : 41))
         }
+    }
+}
+
+// The C library walks the stack from any function to the entry of the process, also after a trap.
+#test
+{
+    const Main = 3_u32
+    let directory = ElfDirectory.create()
+    for isTrap in 2
+    {
+        var module: IrModule
+        addHost(ref module, "backtrace", null, .I32, [.I64, .I32])
+        addHost(ref module, "_exit", null, .Void, [.I32])
+        var b     = IrWriter.start(ref module, "stopped", .Void, [.I32, .I32, .I32])
+        let count = b.call(.CallHost, .I32, 0, [b.op(.SlotAddress, .I64, b.slot(800, 16)), b.integer(.I32, 100)])
+        discard b.call(.CallHost, .Void, 1, [count])
+        b.retVoid()
+
+        // Without a frame, then with one of several pages.
+        b = IrWriter.start(ref module, "small", .I32, [.I32])
+        if isTrap
+        {
+            b.trap(.Assert)
+        }
+        else
+        {
+            discard b.call(.Call, .Void, 0, [0_u32, 0, 0])
+            b.ret(0)
+        }
+
+        b = IrWriter.start(ref module, "large", .I32, [.I32])
+        let place = b.op(.SlotAddress, .I64, b.slot(20_000, 16))
+        b.store(.I32, place, 0)
+        let result = b.call(.Call, .I32, 1, [0_u32])
+        b.ret(b.op(.Add, .I32, result, b.op(.Load, .I32, place)))
+        b = IrWriter.start(ref module, "main", .I32, [.I32])
+        b.ret(b.call(.Call, .I32, 2, [0_u32]))
+
+        let imports = [NativeImport{null, "libc.so.6"}, NativeImport{null, "libc.so.6"}]
+        var options = program(Main)
+        options.trap    = 0
+        options.imports = imports
+
+        // The four functions and the entry, with the call of the trap function.
+        let process = directory.run(ref module, options)
+        Swag.require(process.exitCode() == 5 + cast(s32, isTrap))
     }
 }
 

@@ -65,8 +65,12 @@ func buildSample()->IrModule
     let data        = elf.section(".data.rel.ro")
     let relocations = elf.relocations(".rela.dyn")
     Swag.require(relocations.count == 3 and elf.dynamic(0x6FFF_FFF9) == 2)
-    Swag.require(relocations[0].type == 8 and relocations[0].offset == data.address + 8 and cast(u64, relocations[0].addend) == end)
-    Swag.require(relocations[1].type == 8 and relocations[1].offset == data.address + 48 and cast(u64, relocations[1].addend) == data.address + 5000)
+    Swag.require(relocations[0].type == 8 and
+                 relocations[0].offset == data.address + 8 and
+                 cast(u64, relocations[0].addend) == end)
+    Swag.require(relocations[1].type == 8 and
+                 relocations[1].offset == data.address + 48 and
+                 cast(u64, relocations[1].addend) == data.address + 5000)
     Swag.require(relocations[2].type == 6 and symbols[relocations[2].symbol].name == "getpid")
 
     // The constants are protected with the slots, and the variables follow them on the next page.
@@ -113,8 +117,8 @@ func buildSample()->IrModule
         exports.add(NativeExport{i, names[i].toString()})
     }
 
-    let bytes   = expect buildNative(ref module, {output: .SharedLibrary, exports: exports.toSlice()})
-    let elf     = ElfReader.open(bytes.toSlice(), 3)
+    let bytes = expect buildNative(ref module, {output: .SharedLibrary, exports: exports.toSlice()})
+    let elf   = ElfReader.open(bytes.toSlice(), 3)
     for i in Count where i % 13 == 0
     {
         Swag.require(elf.lookUp(names[i].toString()) == i + 1)

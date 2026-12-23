@@ -5,7 +5,7 @@ using Core
 // Tells how [[Compiler.buildNative]] uses what [[Compiler.addNativeRuntime]] added to a module.
 struct NativeRuntime
 {
-    public trap:    u32                     // Value of [[Compiler.NativeOptions.trap]]
+    public trap:    u32     // Value of [[Compiler.NativeOptions.trap]]
     public imports: Array!{NativeImport}     // Origin of each host function, for [[Compiler.NativeOptions.imports]]
 }
 
@@ -26,7 +26,7 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
 {
     let runtime = lowerRuntime()
     var result: #returntype
-    var linker = Linker{module: module, runtime: ref runtime.module}
+    var linker  = Linker{module: module, runtime: ref runtime.module}
     linker.functions.resize(runtime.module.functions.count)
     linker.functions.fill(NoValue)
 
@@ -88,6 +88,7 @@ private func lowerRuntime()->LoweredProgram
     nativeSyntax.parse(ref native)
 
     Swag.assert(not systemSyntax.diagnostics.hasErrors() and not nativeSyntax.diagnostics.hasErrors())
+
     // Nothing in them can stop: a check would only report a place that is not in the program.
     let options = LoweringOptions{safety: {overflow: false, bounds: false, math: false, nullness: false, asserts: false}}
     let sources = [LoweringSource{ref system, ref systemSyntax, true}, LoweringSource{ref native, ref nativeSyntax}]
@@ -178,7 +179,7 @@ private impl Linker
                 case .Call, .FuncAddress:     inst.a = .require(inst.a)
                 case .CallHost, .HostAddress: inst.a += firstHost
                 case .GlobalAddress:          inst.imm += data
-                default:                      break
+                default: break
                 }
             }
 

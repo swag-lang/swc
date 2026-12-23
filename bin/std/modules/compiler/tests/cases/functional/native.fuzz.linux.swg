@@ -9,7 +9,7 @@ func checkBatch(batch: *ElfBatch, isPositionIndependent: bool)
     let directory = ElfDirectory.create()
     var options   = batch.finish()
     options.isPositionIndependent = isPositionIndependent
-    let check     = verifyModule(ref batch.module)
+    let check = verifyModule(ref batch.module)
     Swag.require(check.isValid(), check.message.toString())
     let bytes   = expect buildNative(ref batch.module, options)
     let file    = directory.add("batch", bytes.toSlice())

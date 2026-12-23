@@ -58,12 +58,12 @@ enum SymbolType: u8
 // Names the kinds of relocation.
 enum RelaType: u32
 {
-    Address      = 1     // 64-bit address
-    Distance     = 2     // 32-bit distance
-    GlobalSlot   = 6     // 64-bit address of a symbol, written by the loader
-    Relative     = 8     // 64-bit address of a byte of the file, written by the loader
-    Offset       = 10    // 32-bit address, for a place in a section that is not loaded
-    SlotDistance = 9     // 32-bit distance to a slot with the address of a symbol
+    Address      = 1      // 64-bit address
+    Distance     = 2      // 32-bit distance
+    GlobalSlot   = 6      // 64-bit address of a symbol, written by the loader
+    Relative     = 8      // 64-bit address of a byte of the file, written by the loader
+    Offset       = 10     // 32-bit address, for a place in a section that is not loaded
+    SlotDistance = 9      // 32-bit distance to a slot with the address of a symbol
 }
 
 // Describes a section of a file.
@@ -189,6 +189,11 @@ impl Writer
         for ref range, i in code.functions where program.hasSymbols and not isExported[i]
         {
             .symbol(names.add(program.module.functions[i].name.toString()), .LocalFunction, section, address + range.start, range.size)
+        }
+
+        if code.trap.size and program.hasSymbols
+        {
+            .symbol(names.add("_trap"), .LocalFunction, section, address + code.trap.start, code.trap.size)
         }
 
         for ref it in code.systemCalls where program.hasSymbols

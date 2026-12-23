@@ -102,7 +102,7 @@ struct Emitter
     routines:   [3] u32         // Offset of each [[Routine]]
     checkStack: bool
     isNative:   bool
-    trap:       u32 = NoValue     // Function that native code calls to stop, if any
+    trap:       u32 = NoValue      // Function that native code calls to stop, if any
     map:        Native.CodeMap     // Describes native code to a debugger
 
     private
@@ -119,7 +119,7 @@ struct Emitter
         jumpsFit:  bool
         isCopying: bool     // The code of another block is being written
         hasCalls:  bool
-        isPrologue: bool     // The prologue was just written
+        atBody:    bool     // The prologue was just written
         moved:     bool     // The prologue moves the stack pointer by `frame`
         frame:     s32
         saved:     u32     // Callee-saved registers to restore
@@ -173,12 +173,13 @@ impl Emitter
         if not .jumpsFit
         {
             .asm.truncate(start, fixups)
-            .sites.count      = sites
-            .map.frames.count = frames
-            .map.lines.count  = lines
+            .map.truncate(frames, lines)
+            .sites.count = sites
             .longJumps   = true
             .emitBody()
         }
+
+        .map.endFunction(.asm.size())
     }
 
     // Returns the offset of the entry of `function` that any code can call.
@@ -394,7 +395,7 @@ private impl Emitter
         }
 
         .emitPrologue()
-        .isPrologue = true
+        .atBody = true
 
         for i in .body.blocks.count
         {
@@ -580,8 +581,8 @@ private impl Emitter
     {
         if .isNative and position
         {
-            .map.addLine(Native.LineRow{.asm.size(), position, .isPrologue})
-            .isPrologue = false
+            .map.addLine(Native.LineRow{.asm.size(), position, .atBody})
+            .atBody = false
         }
     }
 
@@ -2243,19 +2244,25 @@ private impl Emitter
             return
         }
 
+        // A 32-bit result is rounded from the 64-bit one, as `swc` does.
         // Halve what does not fit a signed integer, keeping the lost bit for the rounding.
         asm.testSelf(3, R10)
         let isLarge = asm.skipIf(.Sign)
-        asm.op(double ? 0xF2 : 0xF3, 0x12A, 0x48, target, regOperand(R10))
+        asm.op(0xF2, 0x12A, 0x48, target, regOperand(R10))
         let done = asm.skip()
         asm.bind(isLarge)
         asm.mov(true, R11, R10)
         asm.shiftImm(.Shr, true, regOperand(R10), 1)
         asm.aluImm(.And, false, regOperand(R11), 1)
         asm.alu(.Or, true, R10, regOperand(R11))
-        asm.op(double ? 0xF2 : 0xF3, 0x12A, 0x48, target, regOperand(R10))
-        asm.sse(double, 0x58, target, regOperand(target))
+        asm.op(0xF2, 0x12A, 0x48, target, regOperand(R10))
+        asm.sse(true, 0x58, target, regOperand(target))
         asm.bind(done)
+        if not double
+        {
+            asm.op(0xF2, 0x15A, 0, target, regOperand(target))
+        }
+
         .storePlace(inst.dst, target)
     }
 

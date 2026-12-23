@@ -517,8 +517,8 @@ private impl ImageWriter
     {
         return .base +
                (relocation.isFunction
-                    ? .text + .program.code.functions[relocation.target].start
-                    : .data + relocation.target)
+                ? .text + .program.code.functions[relocation.target].start
+                : .data + relocation.target)
     }
 
     // Writes the distances and the addresses that depend on the place of each part.

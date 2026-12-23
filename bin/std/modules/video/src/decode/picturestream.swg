@@ -285,6 +285,11 @@ impl PictureStream
     mtd const syncRankAt(rank: u64)->u64                                                             => .track().syncRankAt(rank)
     mtd const sampleIndexAtRank(rank: u64)->u32                                                      => .track().sampleIndexAtRank(rank)
     mtd seekTo(rank: u64) { .track().seekTo(rank) }
+
+    // Returns the first rank that decodes without the samples before the installed ones, when the
+    // first of these comes from the middle of a track.
+    mtd firstRankOfWindow(source: *ByteSource)->u64 fail => .kind == .Avc ? try .avc.firstRankOfWindow(source) : 0
+
     mtd releasePending() { .track().releasePending() }
     mtd decodeNext(source: *ByteSource, target: *Image) fail => try .decoder().decodeNext(source, target)
     mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail => try .decoder().decodeNextPlanes(source, target)

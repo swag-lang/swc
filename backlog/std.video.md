@@ -455,12 +455,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   picture as well as it can and continues. This refuses or stops the `er-*.h264` streams,
   `tile_row_order_damaged.hevc`, `attachment631-small.mp4` ("predicted slice has no reference picture") and
   `H264_might_overflow.mkv` ("reorders a reference picture that does not exist") of the FATE suite.
-  H.264 streams that start at a recovery point instead of an IDR picture (`bbc2.sample.h264`,
-  `intra_refresh.h264`) are refused, although broadcasts are always joined there.
+  An MP4 or Matroska file cut out of an H.264 stream with gradual refresh also starts with pictures that
+  miss their references. H.264 Annex B streams already leave those out, and transport streams wait for
+  the next intra picture.
 - Decision: whether `Reader` conceals an error by itself or reports it and lets the caller continue at the
   next key picture. Capture and editing need the report.
-- Next: accept a recovery point as the start of an H.264 stream and as a seek target. Then resume at
-  the next key picture after an error, and publish which pictures are missing.
+- Next: resume at the next key picture or recovery point after an error, and publish which pictures are
+  missing.
 - Done when: each file above plays to its end with the same pictures as FFmpeg outside the damaged
   ranges, and the caller can tell a damaged picture from a correct one.
 - Related: std.video.048

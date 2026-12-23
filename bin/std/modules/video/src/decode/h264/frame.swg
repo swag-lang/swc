@@ -219,6 +219,31 @@ impl Frame
         Swag.assert(.progressWaiters == 0)
     }
 
+    // Paints a prepared picture in middle gray, as intra blocks without detail would.
+    mtd fillFlat()
+    {
+        let middle = 1_u32 << (.bitDepth - 1)
+        for plane in [ref .luma, ref .cb, ref .cr]
+        {
+            if .bitDepth == 8
+            {
+                Memory.set(plane.storage(), cast(u8, middle), plane.count)
+                continue
+            }
+
+            let samples = cast([*] u16, plane.storage())
+            for index in plane.count / 2
+            {
+                samples[index] = cast(u16, middle)
+            }
+        }
+
+        for ref kind in .colKind
+        {
+            deref kind = .Intra
+        }
+    }
+
     // Returns the bytes one sample takes.
     #[Swag.Inline]
     mtd const sampleSize()->u64 => .bitDepth > 8 ? 2_u64 : 1_u64

@@ -3852,3 +3852,30 @@ ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 15 -pix_fmt yuv420p <codec> -
 - License: same as this repository.
 
 The digests in the test come from FFmpeg.
+
+## H.264 recovery points
+
+Generated for this repository by FFmpeg 6.1.1. Each command is run once for each container; the pictures are the
+same in all three:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=3 -pix_fmt yuv420p -c:v libx264 -g 20 -x264-params \
+  intra-refresh=1:bframes=2:b-pyramid=normal:slices=1:threads=1 ffmpeg-h264-gradual-refresh.<extension>
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=3 -pix_fmt yuv420p -c:v libx264 -g 20 -x264-params \
+  open-gop=1:keyint=10:min-keyint=1:bframes=3:b-pyramid=normal:scenecut=0:threads=1 ffmpeg-h264-open-gop.<extension>
+ffmpeg -f lavfi -i testsrc2=s=32x32:r=25:d=40 -pix_fmt yuv420p -c:v libx264 -crf 45 -g 50 -x264-params \
+  intra-refresh=1:bframes=2:threads=1 -cluster_time_limit 1000 ffmpeg-h264-gradual-refresh-long.mkv
+```
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `ffmpeg-h264-gradual-refresh.h264` | 31,871 | `565cbc677d3208935cec8e6c803f4309c9b08e2a5b64dd53b45c4db0164f6168` |
+| `ffmpeg-h264-gradual-refresh.mp4` | 33,372 | `cc1c44d851e600761d939d4fb95f3097e712be767444514040d6be075eebdf4c` |
+| `ffmpeg-h264-gradual-refresh.mkv` | 32,978 | `88a709627ef0669b6330b22f4a4b3c4fe624bc80c376db897f238e01377c3f5e` |
+| `ffmpeg-h264-open-gop.h264` | 32,365 | `bee59d3da38fd0a2f178433beba5b0fb455e6ab31af2a840f6725f0272f37bf1` |
+| `ffmpeg-h264-open-gop.mp4` | 33,815 | `fe5cfabac3cb24161c5bf26b0968a4dea1d3fe024e99ca0b22577875b24722b3` |
+| `ffmpeg-h264-open-gop.mkv` | 33,446 | `859bb46ad353237e1566e8b135f715291f1e11ae4c53eb826c9b913561ec6ae8` |
+| `ffmpeg-h264-gradual-refresh-long.mkv` | 24,331 | `418154d18d50bd839d6e4ac2766dda1df9986e61411a729b8b4a5078627bd501` |
+
+License: same as this repository. FFmpeg decodes the same pictures from the whole streams and from the streams the
+test cuts out of them.

@@ -207,6 +207,7 @@ struct Decoder
     prevPocLsb:         s32
     prevFrameNum:       u32
     prevFrameNumOffset: s32
+    startsRefresh:      bool     // The next picture starts a gradual refresh, and its references were not decoded.
     prevRefFrameNum:    u32 = Swag.U32.Max     // Frame number of the last reference picture, or this when there is none yet.
 
     // Reference marking of the current picture, parsed from its first slice header.
@@ -1117,6 +1118,86 @@ impl Decoder
         return false
     }
 
+    // Reads the frame number of the first slice in an access unit of a stream of progressive frames.
+    mtd const pictureNumber(sample: [..] const u8)->PictureNumber
+    {
+        // The fields before the number take less than this, whatever their values are.
+        const MaxPrefix = 32_u64
+        for unit in .unitsOf(sample) where unit.kind == 1 or unit.kind == 2 or unit.kind == 5
+        {
+            var rbsp: Array!{u8}
+            unescapeRbsp(ref rbsp, unit.bytes[until Math.min(unit.bytes.count, MaxPrefix)])
+            var bits: BitReader
+            bits.init(rbsp.toSlice())
+            discard bits.ue()
+            discard bits.ue()
+            let id = bits.ue()
+            if id >= .ppsSet.count or not .ppsSet[id].valid or .ppsSet[id].spsId >= .spsSet.count
+            {
+                break
+            }
+
+            let sps = ref .spsSet[.ppsSet[id].spsId]
+            if not sps.valid or not sps.frameMbsOnly or sps.separateColourPlanes
+            {
+                break
+            }
+
+            let value = bits.read(sps.log2MaxFrameNum)
+            if bits.overran
+            {
+                break
+            }
+
+            return {isFound: true, isIdr: unit.kind == 5, isReference: unit.isReference, value: value, span: 1_u32 << sps.log2MaxFrameNum}
+        }
+
+        return {}
+    }
+
+    // Returns the recovery point an access unit states, if any.
+    mtd const recoveryPoint(sample: [..] const u8)->RecoveryPoint
+    {
+        for unit in .unitsOf(sample) where unit.kind == 6
+        {
+            var rbsp: Array!{u8}
+            unescapeRbsp(ref rbsp, unit.bytes)
+            let point = RecoveryPoint.find(rbsp.toSlice())
+            if point.isFound
+            {
+                return point
+            }
+        }
+
+        return {}
+    }
+
+    // Splits a length-prefixed access unit, and stops before a unit that exceeds it.
+    private mtd const unitsOf(sample: [..] const u8)->Array!{SampleUnit}
+    {
+        var units: Array!{SampleUnit}
+        var offset = 0_u64
+        while .nalLengthSize and offset + .nalLengthSize < sample.count
+        {
+            var size = 0_u64
+            for .nalLengthSize
+            {
+                size   = (size << 8) | cast(u64, sample[offset])
+                offset += 1
+            }
+
+            if size < 1 or size > sample.count - offset
+            {
+                break
+            }
+
+            units.add({sample[offset] & 0x1F, (sample[offset] & 0x60) != 0, sample[offset + 1 until offset + size]})
+            offset += size
+        }
+
+        return units
+    }
+
     // Dispatches one NAL unit.
     private mtd handleNal(nal: [..] const u8, prepareOnly: bool = false) fail
     {
@@ -1224,6 +1305,12 @@ impl Decoder
             }
 
             let poc = .computePoc(ref slice.header)
+            if .startsRefresh
+            {
+                .startsRefresh = false
+                try .seedReferences(slice.header.frameNum, poc)
+            }
+
             try .startPicture(slice.header.frameNum, poc, deferMotionContexts: not decodeData and not wholePicture)
             if .interlaced
             {
@@ -1529,6 +1616,36 @@ impl Decoder
             {
                 .slideInterlacedWindow(frame)
             }
+        }
+    }
+
+    // Fills the reference buffer with flat pictures for a decode that starts at a gradual refresh.
+    //
+    // The blocks not refreshed yet predict from them. The stream only lets other blocks of the same
+    // kind use the result, and refreshes all of them before the first picture that is shown.
+    private mtd seedReferences(frameNum: u32, poc: s32) fail
+    {
+        let sps = unwrap .sps
+        if not sps.frameMbsOnly or sps.separateColourPlanes
+        {
+            return
+        }
+
+        let maxFrameNum = 1_u32 << sps.log2MaxFrameNum
+        var distance    = Math.max(sps.maxRefFrames, 1)
+        while distance
+        {
+            let frame = try .takeFrame()
+            frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome(), bitDepth: sps.bitDepth)
+            frame.setColorSignal(sps)
+            frame.setWindow(sps)
+            frame.fillFlat()
+            frame.frameNum = (frameNum - #wrap distance) & (maxFrameNum - 1)
+            frame.poc      = poc - #wrap cast(s32, distance) * 2
+            frame.publishParsedRows(frame.progressComplete())
+            frame.publishProgress(frame.progressComplete())
+            .slideReferenceWindow(frame)
+            distance -= 1
         }
     }
 

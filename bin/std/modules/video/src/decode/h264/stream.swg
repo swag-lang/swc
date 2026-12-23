@@ -10,6 +10,7 @@ using Core, Core.Errors, Pixel
 // FFmpeg uses the same automatic ceiling for frame-threaded video decoders.
 private const AvcMaxFrameThreads = 16_u32
 private const AvcMaxReorder      = 34_u64
+private const AvcNoDisplayRank   = Swag.U32.Max     // Of a sample that is decoded and never shown.
 
 // What one picture in flight costs: its samples, the macroblocks and per-block grids the entropy
 // decoder fills, and the reference pictures it still holds.
@@ -27,12 +28,13 @@ struct AvcStream
     decoders:     [AvcMaxFrameThreads] H264.Decoder
     lanes:        FrameLanes!{H264.Frame, AvcMaxFrameThreads}
     payloads:     [AvcMaxFrameThreads] Array!{u8}
-    frames:       Array!{SampleEntry}     // Samples in decode order.
-    rankOfSample: Array!{u32}             // Display rank of each decode-order sample.
-    sampleAtRank: Array!{u32}             // Decode-order sample of each display rank.
-    syncFlags:    Array!{u8}              // Whether each sample starts a clean decode.
-    assumedSync:  bool                    // The first sample was taken to start one for want of any mark.
-    positioned:   bool                    // A position was chosen rather than merely assumed.
+    frames:       Array!{SampleEntry}      // Samples in decode order.
+    rankOfSample: Array!{u32}              // Display rank of each decode-order sample.
+    sampleAtRank: Array!{u32}              // Decode-order sample of each display rank.
+    syncFlags:    Array!{u8}               // Whether each sample starts a clean decode.
+    refreshes:    Array!{RefreshPoint}     // Gradual refreshes a seek can start from, in decode order.
+    assumedSync:  bool                     // The first sample was taken to start one for want of any mark.
+    positioned:   bool                     // A position was chosen rather than merely assumed.
     pending:      Array!{RankedPicture!{H264.Frame}}     // Decoded frames waiting for their display turn.
 
     reachedEnd:         bool
@@ -128,6 +130,7 @@ impl AvcStream
         .decodeLimit = Swag.U64.Max
         .reachedEnd  = false
         .positioned  = false
+        .refreshes.clear()
         try .installFrames(#move frames)
     }
 
@@ -142,11 +145,16 @@ impl AvcStream
         order.reserve(count)
         for index in count
         {
+            if .frames[index].presentationTime == NoDisplaySampleTime
+            {
+                continue
+            }
+
             var position = order.count
             while position > 0 and .frames[cast(u64, order[position - 1])].presentationTime > .frames[index].presentationTime
             {
                 position -= 1
-                if .readsAnnexB and index - position > AvcMaxReorder
+                if .readsAnnexB and order.count - position > AvcMaxReorder
                 {
                     fail InvalidFormatError{"H.264 Annex B stream exceeds the picture reorder limit"}
                 }
@@ -158,7 +166,15 @@ impl AvcStream
         .rankOfSample.clear()
         .sampleAtRank.clear()
         .rankOfSample.resize(count)
-        .sampleAtRank.resize(count)
+        if order.count < count
+        {
+            for ref rank in .rankOfSample
+            {
+                deref rank = AvcNoDisplayRank
+            }
+        }
+
+        .sampleAtRank.resize(order.count)
         for rank in order.count
         {
             .sampleAtRank[rank] = order[rank]
@@ -311,7 +327,7 @@ impl AvcStream
 
         let nextSample = cast(u64, .sampleAtRank[.nextRank])
         var sync       = nextSample
-        while sync > 0 and .syncFlags[sync] == 0
+        while sync > 0 and (.syncFlags[sync] == 0 or .rankOfSample[sync] > .nextRank)
         {
             sync -= 1
         }
@@ -404,6 +420,102 @@ impl AvcStream
         me.IPictureTrack.seekTo(.nextRank)
         .lanes.free(lane)
         return true
+    }
+
+    // Withdraws the mark of a sync sample that predicts from the pictures before it, and starts the
+    // decode somewhere else. Writers mark the pictures that start a gradual refresh this way.
+    private mtd replaceFalseSync(source: *ByteSource, lane: u32) fail
+    {
+        let sample = .startSample
+        let ready  = try .refreshEnd(source, lane, sample)
+        if ready > sample
+        {
+            var index = .refreshes.count
+            while index and .refreshes[index - 1].sample > sample
+            {
+                index -= 1
+            }
+
+            .refreshes.insertAt(index, {sample: cast(u32, sample), ready: cast(u32, ready)})
+        }
+
+        .lanes.free(lane)
+        .syncFlags[sample] = 0
+        .positioned        = false
+
+        // The place chosen for the position went with the mark, and nothing decodes yet.
+        .nextDecode  = 0
+        .startSample = 0
+        me.IPictureTrack.seekTo(.nextRank)
+    }
+
+    // Returns the first rank that a decode from sample 0 shows right. Sample 0 is a sync sample from
+    // the middle of a track, and can be an intra picture or the start of a gradual refresh.
+    //
+    // Returns the maximum value when it is neither, or when its refresh ends outside the window.
+    mtd firstRankOfWindow(source: *ByteSource)->u64 fail
+    {
+        if not .frames.count
+        {
+            return 0
+        }
+
+        var bytes: Array!{u8}
+        try readStoredFrame(source, .frames[0], .prefix.toSlice(), ref bytes)
+        if .decoders[0].startsWithIntra(bytes.toSlice())
+        {
+            return .rankOfSample[0]
+        }
+
+        let ready = try .refreshEnd(source, 0, 0)
+        if not ready
+        {
+            return Swag.U64.Max
+        }
+
+        .refreshes.insertAt(0, {sample: 0, ready: cast(u32, ready)})
+        return .rankOfSample[ready]
+    }
+
+    // Returns the sample whose picture completes the gradual refresh that starts at `sample`, or
+    // zero when none starts there or the stream ends before.
+    private mtd refreshEnd(source: *ByteSource, lane: u32, sample: u64)->u64 fail
+    {
+        const MaxRefreshSamples = 2048_u64
+        let decoder = ref .decoders[lane]
+        var bytes: Array!{u8}
+        var start: PictureNumber
+        var delay: u32
+        for index in sample until Math.min(sample + MaxRefreshSamples, .frames.count)
+        {
+            try readStoredFrame(source, .frames[index], .prefix.toSlice(), ref bytes)
+            let number = decoder.pictureNumber(bytes.toSlice())
+            if not number.isFound
+            {
+                return 0
+            }
+
+            if index == sample
+            {
+                let point = decoder.recoveryPoint(bytes.toSlice())
+                if not point.isFound or not point.isExact or not point.delay
+                {
+                    return 0
+                }
+
+                start = number
+                delay = point.delay
+                continue
+            }
+
+            let distance = (number.value - #wrap start.value) & (start.span - 1)
+            if number.isIdr or number.span != start.span or (number.isReference and distance >= delay)
+            {
+                return index
+            }
+        }
+
+        return 0
     }
 
     // Finds out from the first sample whether a 4:4:4 profile stream has the mistakes
@@ -553,8 +665,11 @@ impl AvcStream
             }
 
             // The references of these pictures were not decoded, and the position the decode was
-            // started for comes after them on screen.
-            if entry.needsBeforeSync and .lastSync == .startSample
+            // started for comes after them on screen. Most containers do not mark them.
+            let isLeading = .startSample != 0 and
+                            .rankOfSample[.nextDecode] < .rankOfSample[.startSample] and
+                            not .refreshAt(.startSample)
+            if (entry.needsBeforeSync or isLeading) and .lastSync == .startSample
             {
                 .nextDecode += 1
                 hasSets     = not .annexSets.count
@@ -584,9 +699,24 @@ impl AvcStream
                 Core.swap(payload, ref .annexPacket)
             }
 
-            if .nextDecode == 0 and not .firstChecked and .yieldsFirstSync(lane, payload.toSlice())
+            let startsRefresh = .nextDecode == .startSample and .lanes.latest == NoFrameLane and .refreshAt(.nextDecode)
+            if .nextDecode == 0 and
+               not .firstChecked and
+               not startsRefresh and
+               .yieldsFirstSync(lane, payload.toSlice())
             {
                 return try .startFrame(source)
+            }
+
+            if .nextDecode and
+               .nextDecode == .startSample and
+               .lanes.latest == NoFrameLane and
+               not startsRefresh and
+               not decoder.startsWithIntra(payload.toSlice())
+            {
+                // The caller asks again, once for each mark that turns out to be wrong.
+                try .replaceFalseSync(source, lane)
+                return true
             }
 
             if .encoderChanges and
@@ -603,6 +733,7 @@ impl AvcStream
                 continue
             }
 
+            decoder.startsRefresh = startsRefresh
             if not try decoder.prepareAccessUnit(payload.toSlice())
             {
                 fail InvalidFormatError{"H.264 access unit carries no picture"}
@@ -633,6 +764,40 @@ impl AvcStream
 
         .reachedEnd = true
         return false
+    }
+
+    // Reports whether a gradual refresh starts at `sample`.
+    private mtd const refreshAt(sample: u64)->bool
+    {
+        for entry in .refreshes where entry.sample == sample
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns the last sample a decode can start from to show `rank`, stored at `sample`, when it is
+    // a gradual refresh after `sync`, and `sync` otherwise.
+    private mtd const refreshBefore(sync, sample, rank: u64)->u64
+    {
+        var index = .refreshes.count
+        while index
+        {
+            index -= 1
+            let entry = .refreshes[index]
+            if entry.sample <= sync
+            {
+                break
+            }
+
+            if entry.sample <= sample and .rankOfSample[entry.ready] <= rank
+            {
+                return entry.sample
+            }
+        }
+
+        return sync
     }
 
     // Keeps every automatic frame context busy.
@@ -690,7 +855,7 @@ impl AvcStream
             }
 
             let decoded = try .decodeStoredSample(source)
-            if decoded.rank < wanted
+            if decoded.rank < wanted or decoded.rank == AvcNoDisplayRank
             {
                 .decoders[0].releaseFrame(unwrap decoded.frame)
                 continue
@@ -716,7 +881,7 @@ internal impl IPictureTrack for AvcStream
 
     mtd impl append(frames, _: [..] const SampleEntry) fail => try .appendFrames(frames)
 
-    mtd const impl frameCount()->u64 => .frames.count
+    mtd const impl frameCount()->u64 => .sampleAtRank.count
 
     mtd const impl sampleIndexAtRank(rank: u64)->u32 => .sampleAtRank[rank]
 
@@ -732,7 +897,7 @@ internal impl IPictureTrack for AvcStream
     mtd const impl syncRankAt(rank: u64)->u64
     {
         var scan = rank
-        while scan < .frames.count
+        while scan < .sampleAtRank.count
         {
             if .syncFlags[cast(u64, .sampleAtRank[scan])] != 0
             {
@@ -742,7 +907,7 @@ internal impl IPictureTrack for AvcStream
             scan += 1
         }
 
-        return .frames.count
+        return .sampleAtRank.count
     }
 
     // Positions the stream so the next decoded frame has display rank `rank`.
@@ -762,8 +927,7 @@ internal impl IPictureTrack for AvcStream
 
         // A leading picture follows its sync sample in the stream and precedes it on screen. Its
         // references lie before that sample, so its decode starts at the one before.
-        let isLeading = .frames[sample].needsBeforeSync
-        while sync > 0 and (.syncFlags[sync] == 0 or (isLeading and .rankOfSample[sync] > wanted))
+        while sync > 0 and (.syncFlags[sync] == 0 or .rankOfSample[sync] > wanted)
         {
             sync -= 1
         }
@@ -774,7 +938,7 @@ internal impl IPictureTrack for AvcStream
         if .syncFlags[sync] == 0
         {
             let first = .syncRankAt(wanted)
-            if first < .frames.count
+            if first < .sampleAtRank.count
             {
                 wanted = first
                 sample = cast(u64, .sampleAtRank[wanted])
@@ -782,6 +946,7 @@ internal impl IPictureTrack for AvcStream
             }
         }
 
+        sync = .refreshBefore(sync, sample, wanted)
         var alreadyPending = false
         for entry in .pending where entry.rank == wanted
         {

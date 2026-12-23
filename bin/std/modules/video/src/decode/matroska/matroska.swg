@@ -3095,6 +3095,7 @@ struct Decoder
         streamSampleCount:           u64
         streamUndisplayedCount:      u64
         windowBaseRank:              u64
+        windowFirstRank:             u64     // First picture of the window that decodes without what precedes it.
         streamOpen:                  bool
         memoryComplete:              bool
         resumeSoundIndexAfterDecode: bool
@@ -3390,7 +3391,8 @@ private impl Decoder
     // Restarts the single demux cursor on the key cluster advertised by Cues.
     mtd seekWindow(index: u64) fail
     {
-        .keyWindow = false
+        .keyWindow       = false
+        .windowFirstRank = 0
         let fileIndex = unwrap .fileIndex
         Atomic.exchange(ref fileIndex.soundPause, 1)
         .resumeSoundIndexAfterDecode = true
@@ -3430,72 +3432,93 @@ private impl Decoder
             return
         }
 
-        let cue = target >= 0 ? layout.cueAtOrBefore(cast(u64, target)) : null
-        if cue
+        // Writers also list the pictures that start a gradual refresh. The one before the position is
+        // only a start when its refresh is complete there, and otherwise an earlier one is.
+        var cueLimit = target
+        while true
         {
-            try layout.resetMediaAt(cue.clusterOffset)
-        }
-        else if target > 0 and layout.cues.isEmpty()
-        {
-            try layout.resetMediaAt(layout.clusterBefore(bytes, cast(u64, target)))
-        }
-        else
-        {
-            try layout.resetMediaAt(layout.segment.data)
-        }
+            let cue = target >= 0 ? layout.cueAtOrBefore(cast(u64, cueLimit)) : null
+            if cue
+            {
+                try layout.resetMediaAt(cue.clusterOffset)
+            }
+            else if target > 0 and layout.cues.isEmpty()
+            {
+                try layout.resetMediaAt(layout.clusterBefore(bytes, cast(u64, target)))
+            }
+            else
+            {
+                try layout.resetMediaAt(layout.segment.data)
+            }
 
-        var reachedTarget: bool
-        while not layout.indexComplete and not reachedTarget
-        {
+            var reachedTarget: bool
+            while not layout.indexComplete and not reachedTarget
+            {
+                let video = ref layout.tracks[layout.selectedVideo]
+                let count = video.videoSamples.count
+                if count == Swag.U64.Max
+                {
+                    fail OverflowError{"Matroska video sample table is too large"}
+                }
+
+                if not (try layout.indexUntil(bytes, count + 1, ref fileIndex.cancel))
+                {
+                    fail BadParameterError{"video reader operation was cancelled"}
+                }
+
+                for sample in video.videoSamples where sample.presentationTime >= target
+                {
+                    reachedTarget = true
+                    break
+                }
+            }
+
             let video = ref layout.tracks[layout.selectedVideo]
-            let count = video.videoSamples.count
-            if count == Swag.U64.Max
+            if video.videoSamples.isEmpty()
             {
-                fail OverflowError{"Matroska video sample table is too large"}
+                fail BadParameterError{"Matroska frame index exceeds the stream frame count"}
             }
 
-            if not (try layout.indexUntil(bytes, count + 1, ref fileIndex.cancel))
+            // Complete one following cluster before handing packets to H.264 so B-picture reorder
+            // across the target cluster boundary is already represented.
+            if not layout.indexComplete
             {
-                fail BadParameterError{"video reader operation was cancelled"}
+                let count = video.videoSamples.count
+                if not (try layout.indexUntil(bytes, count + 1, ref fileIndex.cancel))
+                {
+                    fail BadParameterError{"video reader operation was cancelled"}
+                }
             }
 
-            for sample in video.videoSamples where sample.presentationTime >= target
+            try .replaceAvailableFrames(video)
+            var localRank = 0_u64
+            while localRank < .streamSampleCount and .video.presentationTimeAtRank(localRank) < target
             {
-                reachedTarget = true
-                break
+                localRank += 1
             }
-        }
 
-        let video = ref layout.tracks[layout.selectedVideo]
-        if video.videoSamples.isEmpty()
-        {
-            fail BadParameterError{"Matroska frame index exceeds the stream frame count"}
-        }
-
-        // Complete one following cluster before handing packets to H.264 so B-picture reorder
-        // across the target cluster boundary is already represented.
-        if not layout.indexComplete
-        {
-            let count = video.videoSamples.count
-            if not (try layout.indexUntil(bytes, count + 1, ref fileIndex.cancel))
+            if localRank >= .streamSampleCount
             {
-                fail BadParameterError{"video reader operation was cancelled"}
+                fail BadParameterError{"Matroska frame index exceeds the stream frame count"}
             }
-        }
 
-        try .replaceAvailableFrames(video)
-        var localRank = 0_u64
-        while localRank < .streamSampleCount and .video.presentationTimeAtRank(localRank) < target
-        {
-            localRank += 1
-        }
+            .windowBaseRank = index >= localRank ? index - localRank : 0
+            if not cue
+            {
+                return
+            }
 
-        if localRank >= .streamSampleCount
-        {
-            fail BadParameterError{"Matroska frame index exceeds the stream frame count"}
-        }
+            var media = ByteSource.openMemory(bytes)
+            let first = try .video.firstRankOfWindow(ref media)
+            let start = cast(s64, cue.timestamp * layout.timestampScale)
+            if localRank >= first or start <= 0
+            {
+                .windowFirstRank = Math.min(first, localRank)
+                return
+            }
 
-        .windowBaseRank = index >= localRank ? index - localRank : 0
+            cueLimit = start - 1
+        }
     }
 
     mtd ensureFrames(index: u64) fail
@@ -3543,6 +3566,7 @@ private impl Decoder
         let exactRanks = .countsPictures and .windowBaseRank == 0
         if .keyWindow or
            ahead == Swag.U64.Max or
+           ahead < .windowFirstRank or
            (not exactRanks and ahead > .streamSampleCount + ForwardWalkSamples)
         {
             try .seekWindow(index)
@@ -4190,6 +4214,14 @@ impl IKeyPictureDecoder for Decoder
         try .replaceAvailableFrames(video)
         .keyWindow      = true
         .windowBaseRank = .frameAtTimestamp(cast(f64, video.videoSamples.back().presentationTime))
+
+        // The start of a gradual refresh is listed like a key picture and shows nothing alone.
+        var media = ByteSource.openMemory(bytes)
+        if video.videoSamples.count == 1 and (try .video.firstRankOfWindow(ref media))
+        {
+            return false
+        }
+
         .video.seekTo(.video.syncRankAt(0))
         return true
     }

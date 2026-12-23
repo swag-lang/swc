@@ -1,7 +1,8 @@
 //! Format: H.264/AVC Annex B elementary byte stream.
-//! Supported: Frames, field pairs and lone fields, multiple slices, picture reordering, and IDR seeks.
+//! Supported: Frames, field pairs and lone fields, multiple slices, picture reordering, and seeks to IDR pictures and recovery points.
+//! Supported: Streams cut out of a longer one, whose pictures before the first of those are left out, and those a gradual refresh has not completed.
 //! Supported: Several parameter sets and their redefinition, new picture dimensions included, and MMCO 5 picture order resets.
-//! Not supported: Container timestamps.
+//! Not supported: Container timestamps, and gradual refresh of interlaced pictures and separate colour planes.
 //! Role: This file indexes byte ranges and feeds the decoded-picture stream.
 //
 #global namespace H264
@@ -52,11 +53,22 @@ private struct AnnexIndex
     group:       s64
     order:       s64
     hasPicture:  bool
+    hasDropped:  bool     // Pictures were left out before the first one that can start a decode.
     isReference: bool
     startsIdr:   bool
     awaitsField: bool     // The current frame has only one field so far.
     fieldResets: bool     // That field restarts the picture order and the frame numbers.
     leadStart:   u64      // Where the units found after that field begin, or zero.
+
+    recovery:      RecoveryPoint            // The one that precedes the next picture.
+    startsSync:    bool                     // The current picture and what is shown after it need nothing before it.
+    syncOrder:     s64                      // Order of the last such picture.
+    hasSecondSync: bool                     // The index has such a picture after its first one.
+    isOpenGroup:   bool                     // That picture is no IDR: pictures shown before it can follow it.
+    refreshes:     Array!{RefreshPoint}     // The gradual refreshes, the last of which can still be in progress.
+    isRefreshing:  bool
+    refreshStart:  u32     // Frame number of the picture that started that one.
+    refreshDelay:  u32
 }
 
 // What `AnnexPictureSet.key` holds for the sequence and picture sets of each identifier.
@@ -102,10 +114,11 @@ impl AnnexIndex
             switch kind
             {
             case 1, 2, 5: try .readSlice(source, unit, nal)
+            case 6:       try .readMessages(source, unit)
             case 7, 8:    try .readParameterSet(source, unit)
 
             // Residual partitions follow their slice, and extensions their base picture.
-            case 3, 4, 6, 9, 10, 11, 12, 13, 14, 15, 19, 20, 21: break
+            case 3, 4, 9, 10, 11, 12, 13, 14, 15, 19, 20, 21: break
             case 0:  fail InvalidFormatError{"H.264 Annex B stream carries a reserved NAL header"}
             default: fail UnsupportedFormatError{"H.264 Annex B stream carries an unsupported NAL type"}
             }
@@ -118,7 +131,102 @@ impl AnnexIndex
 
         if not .frames.count
         {
+            if .hasDropped
+            {
+                fail UnsupportedFormatError{"H.264 Annex B stream has no IDR picture or recovery point to start from"}
+            }
+
             fail InvalidFormatError{"H.264 Annex B stream has no coded picture"}
+        }
+
+        try .settleRefreshes()
+    }
+
+    private mtd readMessages(source: *ByteSource, unit: AnnexBNal) fail
+    {
+        let size = Math.min(unit.size - 1, MaxAnnexSliceHeader)
+        if not size
+        {
+            return
+        }
+
+        let bytes = try source.peek(size)
+        unescapeRbsp(ref .probe.rbsp, bytes[until size])
+        let point = RecoveryPoint.find(.probe.rbsp.toSlice())
+        if point.isFound
+        {
+            .recovery = point
+        }
+    }
+
+    // Reports whether a decode can start at the picture of `slice`, which has `recovery` before it.
+    private mtd const canStart(slice: *const Slice, recovery: RecoveryPoint)->bool
+    {
+        if slice.header.isIdr
+        {
+            return true
+        }
+
+        if not recovery.isFound
+        {
+            return false
+        }
+
+        return slice.header.type == SliceTypeI and not recovery.delay or .canRefresh()
+    }
+
+    private mtd const canRefresh()->bool => .probe.sps!.frameMbsOnly and not .probe.sps.separateColourPlanes
+
+    // Follows the gradual refreshes up to the picture of `slice`, the next one of the index.
+    private mtd followRefresh(slice: *const Slice, recovery: RecoveryPoint, isReference, resetsOrder: bool)
+    {
+        let sample = cast(u32, .frames.count)
+        if .isRefreshing
+        {
+            let span     = 1_u32 << .probe.sps!.log2MaxFrameNum
+            let distance = (slice.header.frameNum - #wrap .refreshStart) & (span - 1)
+            if slice.header.isIdr or resetsOrder or (isReference and distance >= .refreshDelay)
+            {
+                .isRefreshing = false
+                .refreshes[.refreshes.count - 1].ready = sample
+            }
+        }
+
+        // A refresh that only comes close to the original is no use to a seek, which has better
+        // places to start from.
+        let isGradual = recovery.isFound and not slice.header.isIdr and not .startsSync
+        if isGradual and not .isRefreshing and .canRefresh() and (recovery.isExact or not sample)
+        {
+            .refreshes.add({sample: sample, ready: sample})
+            .isRefreshing = recovery.delay != 0
+            .refreshStart = slice.header.frameNum
+            .refreshDelay = recovery.delay
+        }
+    }
+
+    // Forgets the refresh the stream ends in, and hides the pictures of the one it starts with.
+    private mtd settleRefreshes() fail
+    {
+        if .isRefreshing
+        {
+            discard .refreshes.popBack()
+        }
+
+        if .frames[0].isSync
+        {
+            return
+        }
+
+        if not .refreshes.count or .refreshes[0].sample
+        {
+            fail UnsupportedFormatError{"H.264 Annex B stream ends before its first refresh is complete"}
+        }
+
+        .frames[0].isSync = true
+        let first = .frames[.refreshes[0].ready].presentationTime
+        for ref frame in .frames where frame.presentationTime < first
+        {
+            frame.presentationTime = NoDisplaySampleTime
         }
     }
 
@@ -173,6 +281,15 @@ impl AnnexIndex
 
         if .hasPicture and samePicture(.firstHeader, slice.header, .isReference, isReference)
         {
+            if .startsSync and not isIdr and slice.header.type != SliceTypeI
+            {
+                .startsSync = false
+                if not .frames.count and .canRefresh()
+                {
+                    .refreshes.add({sample: 0, ready: 0})
+                }
+            }
+
             return
         }
 
@@ -182,9 +299,13 @@ impl AnnexIndex
             try .finishPicture(.leadStart ? .leadStart : unit.start)
         }
 
-        if not .frames.count and not isSecondField and not isIdr
+        let recovery = .recovery
+        .recovery = {}
+        if not .frames.count and not isSecondField and not .canStart(ref slice, recovery)
         {
-            fail UnsupportedFormatError{"H.264 Annex B stream must start with an IDR picture"}
+            .hasDropped = true
+            .start      = unit.payload + unit.size
+            return
         }
 
         if .frames.count and slice.header.noPriorOutput
@@ -217,6 +338,12 @@ impl AnnexIndex
             poc = .probe.computePoc(ref slice.header)
         }
 
+        if not isSecondField
+        {
+            .startsSync = isIdr or (recovery.isFound and not recovery.delay and slice.header.type == SliceTypeI)
+            .followRefresh(ref slice, recovery, isReference, resetsOrder)
+        }
+
         // Each picture order group covers the complete signed POC range.
         let order = .group * (1_s64 << 32) + cast(s64, poc)
         if not isSecondField
@@ -243,12 +370,46 @@ impl AnnexIndex
             fail UnsupportedFormatError{"H.264 Annex B access unit exceeds the size limit"}
         }
 
+        var isLeading = false
+        if .startsSync
+        {
+            .syncOrder   = .order
+            .isOpenGroup = not .startsIdr
+        }
+        else if .isOpenGroup and .order < .syncOrder
+        {
+            // The references of the first ones went with whatever preceded the stream.
+            if not .hasSecondSync
+            {
+                .leaveOut(end)
+                return
+            }
+
+            isLeading = true
+        }
+
         if .frames.count == MaxAnnexFrames
         {
             fail UnsupportedFormatError{"H.264 Annex B stream exceeds 1048576 pictures"}
         }
 
-        .frames.add({.start, size, .order, .startsIdr})
+        .hasSecondSync = .hasSecondSync or (.startsSync and .frames.count != 0)
+        .frames.add({offset: .start, size: size, presentationTime: .order, isSync: .startsSync, needsBeforeSync: isLeading})
+        .start      = end
+        .hasPicture = false
+    }
+
+    // Leaves the current picture out of the index.
+    private mtd leaveOut(end: u64)
+    {
+        // A set between its two fields was recorded for the picture after it.
+        var index = .sets.count
+        while index and .sets[index - 1].sample > .frames.count
+        {
+            index -= 1
+            .sets[index].sample = cast(u32, .frames.count)
+        }
+
         .start      = end
         .hasPicture = false
     }
@@ -294,6 +455,8 @@ impl IDecoder for AnnexBReader
             .stream.annexSets = #move index.sets
         }
 
+        .stream.refreshes = #move index.refreshes
+
         try .stream.open(config.toSlice(), #move index.frames)
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
         return {
@@ -303,12 +466,12 @@ impl IDecoder for AnnexBReader
             displayHeight: display.height,
             codecName: "H.264 / AVC",
             frameRate: rate,
-            frameCount: .stream.frames.count}
+            frameCount: .stream.IPictureTrack.frameCount()}
     }
 
     mtd impl seekFrame(_: *ByteSource, index: u64) fail
     {
-        if index >= .stream.frames.count
+        if index >= .stream.IPictureTrack.frameCount()
         {
             fail BadParameterError{"H.264 Annex B frame index exceeds the frame count"}
         }

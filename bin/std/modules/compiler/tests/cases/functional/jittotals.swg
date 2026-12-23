@@ -209,3 +209,65 @@ private func buildShape(module: *IrModule, shape: Shape)
         Swag.require(into[i] == cast(f32, values[i]))
     }
 }
+
+// Bytes computed from two neighbors work on 16-bit lanes when no bit is lost before the shift. The
+// loop computes the number of the next iteration first, to read the second neighbor.
+#test
+{
+    const Count = 100
+
+    for factor in [150_u32, 179, 180, 1000]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
+        let index = b.value(.I64)
+        b.copy(index, b.integer(.I64, 0))
+        let loop = b.addBlock()
+        let done = b.addBlock()
+        b.jump(loop)
+        b.begin(loop)
+        let next   = b.op(.Add, .I64, index, b.integer(.I64, 1))
+        let first  = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, index)))
+        let second = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, next)))
+        let left   = b.op(.Mul, .I32, first, b.integer(.I32, 78))
+        let right  = b.op(.Mul, .I32, second, b.integer(.I32, factor))
+        let sum    = b.op(.ShrU, .I32, b.op(.Add, .I32, left, right), b.integer(.I32, 8))
+        b.store(.I8, b.op(.Add, .I64, 1, index), b.op(.Truncate, .I8, sum))
+        b.copy(index, next)
+        b.branch(b.op(.LtU, .I64, next, 2), loop, done)
+        b.begin(done)
+        b.ret(index)
+
+        var body: X64.Body
+        body.build(ref module, 0)
+        Swag.require(body.vectorLoops.count == 1)
+        var isWide: bool
+        for ref op in body.vectorOps
+        {
+            isWide = isWide or op.type == .I32
+        }
+
+        // 255 * (78 + 179) is the greatest 16-bit number.
+        Swag.require(isWide == (factor > 179))
+
+        var values: [Count + 1] u8
+        for i in values.count
+        {
+            values[i] = i % 5 == 0 ? 255_u8 : cast(u8, (i * 91) & 255)
+        }
+
+        let program = expect JitProgram.compile(ref module)
+        for count in 1_u64 until Count + 1
+        {
+            var into: [Count + 1] u8
+            Swag.require(cast(Loop, program.address(0))(ref values, ref into, count) == count)
+            for i in count
+            {
+                let wanted = (cast(u32, values[i]) * 78 + cast(u32, values[i + 1]) * factor) >> 8
+                Swag.require(into[i] == cast(u8, wanted & 255))
+            }
+
+            Swag.require(into[count] == 0)
+        }
+    }
+}

@@ -454,8 +454,14 @@ impl Vectorizer
         var isStarted = false
         for k in body.blocks.count
         {
-            let index = cast(u32, k)
-            if .isCandidate(index) and (.analyze(index, 1) or (.stride and .analyze(index, .stride)))
+            let index       = cast(u32, k)
+            let isCandidate = .isCandidate(index)
+            if isCandidate
+            {
+                .restoreCounter(index)
+            }
+
+            if isCandidate and (.analyze(index, 1) or (.stride and .analyze(index, .stride)))
             {
                 if not isStarted
                 {
@@ -516,6 +522,91 @@ private impl Vectorizer
                last.a != last.b and
                (last.a == block or last.b == block) and
                info.end - info.first <= MaxInstructions
+    }
+
+    // Makes the counter of a loop grow in place when the loop computes its next value apart:
+    // `t = i + 1; ...; i = t; if t < n` becomes `...; i = i + 1; if i < n`.
+    //
+    // That comes from a loop that also reads the next element. The scalar loop saves a register too.
+    mtd restoreCounter(block: u32)
+    {
+        let info    = .body().blocks[block]
+        let compare = ref .body().insts[.body().insts[info.end - 1].c]
+        if compare.flags & (.MemA | .MemB)
+        {
+            return
+        }
+
+        for operand in [compare.a, (compare.flags & .ImmB) ? NoValue : compare.b] where operand != NoValue
+        {
+            // Only the copy and the comparison may read the next value.
+            let value = .body().values[operand]
+            if value.defs != 1 or value.uses != 2
+            {
+                continue
+            }
+
+            var sum:   maybe *Inst
+            var copy:  maybe *Inst
+            var isBad: bool
+            for i in info.first until info.end
+            {
+                let inst = ref .body().insts[i]
+                if inst.op == .Nop or inst.dst == NoValue
+                {
+                    continue
+                }
+
+                if inst.dst == operand
+                {
+                    sum   = inst
+                    isBad = inst.op != .Add or
+                            not (inst.flags & .ImmB) or
+                            (inst.flags & (.MemA | .Fused)) or
+                            inst.a == operand
+                    if isBad
+                    {
+                        break
+                    }
+                }
+                else if sum and inst.dst == sum.a
+                {
+                    isBad = copy != null or inst.op != .Copy or inst.a != operand or inst.type != sum.type
+                    copy  = inst
+                    if isBad
+                    {
+                        break
+                    }
+                }
+            }
+
+            if isBad or not sum or not copy or compare.a == compare.b
+            {
+                continue
+            }
+
+            // The counter loses no use: the comparison takes the one of the sum.
+            let counter = sum.a
+            copy.op    = .Add
+            copy.a     = counter
+            copy.imm   = sum.imm
+            copy.flags = sum.flags
+            sum.op     = .Nop
+            sum.dst    = NoValue
+            if compare.a == operand
+            {
+                compare.a = counter
+            }
+            else
+            {
+                compare.b = counter
+            }
+
+            .body().values[counter].uses += 1
+            .body().values[operand].uses = 0
+            .body().values[operand].defs = 0
+            return
+        }
     }
 
     // Finds the operations of loop `block`, whose elements have `fields` fields.
@@ -1353,6 +1444,7 @@ private impl Vectorizer
             return false
         }
 
+        value = .lowOf(value, inst.type == .I8 ? [IrType.I8, .I16] : [inst.type, inst.type])
         let op   = ref .body().vectorOps[value]
         let type = op.type
         op.isRead = true
@@ -1735,12 +1827,108 @@ private impl Vectorizer
         return at
     }
 
+    // Returns the low bits of operation `index` in the first of `types` whose lanes can compute them, or
+    // `index` when none can.
+    mtd lowOf(index: u32, types: [2] IrType)->u32
+    {
+        const MostSteps = 64_u32     // An operation read several times is visited as often
+
+        if .fields > 1
+        {
+            return index
+        }
+
+        for type in types where not isFloat(type)
+        {
+            var steps = MostSteps
+            let low   = .computeLow(index, type, ref steps)
+            if low != NoValue
+            {
+                return low
+            }
+        }
+
+        return index
+    }
+
+    // Does what operation `index` does on lanes of type `type`, not larger than its own. Returns
+    // `NoValue` when the low bits depend on others, or when that takes more than `steps` operations.
+    mtd computeLow(index: u32, type: IrType, steps: *u32)->u32
+    {
+        let op = .body().vectorOps[index]
+        if sizeLog2(op.type) <= sizeLog2(type)
+        {
+            return sizeLog2(op.type) == sizeLog2(type) ? index : NoValue
+        }
+
+        if not deref steps or isFloat(op.type)
+        {
+            return NoValue
+        }
+
+        deref steps -= 1
+        switch op.shape
+        {
+        case .Constant:
+            return .constantOp(type, op.imm)
+
+        case .Widen:
+            if sizeLog2(.body().vectorOps[op.a].type) < sizeLog2(type)
+            {
+                return .widen(op.a, type, op.isSigned)
+            }
+
+            return .computeLow(op.a, type, steps)
+
+        case .Shift:
+
+            // A shift to the right needs every bit, and bytes have no shift.
+            let isLeft = op.b == 6
+            let most   = zeroExtend(type, Swag.U64.Max) >> (op.b == 4 ? 1_u32 : 0)
+            if type == .I8 or
+               op.imm >= 8_u32 << sizeLog2(type) or
+               (not isLeft and .body().vectorOps[op.a].max > most)
+            {
+                return NoValue
+            }
+
+            let a = .computeLow(op.a, type, steps)
+            return a == NoValue ? NoValue : .shiftOp(isLeft ? .Shl : .ShrU, type, a, op.imm)
+
+        case .Binary:
+            for known in [IrOp.Add, .Sub, .Mul, .And, .Or, .Xor]
+            {
+                let code = vectorCodeOf(known, op.type)
+                if code.opcode != op.code.opcode or
+                   code.map != op.code.map or
+                   not vectorCodeOf(known, type).opcode
+                {
+                    continue
+                }
+
+                let a = .computeLow(op.a, type, steps)
+                let b = a == NoValue ? NoValue : .computeLow(op.b, type, steps)
+                return b == NoValue ? NoValue : .binaryOp(known, type, a, b)
+            }
+
+            return NoValue
+
+        default:
+            return NoValue
+        }
+    }
+
     // Returns the low bits of the lanes of operation `index`, in lanes of the size of `type`, which is
     // not larger. A mask can become larger too.
     mtd resize(index: u32, type: IrType)->u32
     {
         let size = sizeLog2(type)
         var at   = index
+        if at != NoValue and sizeLog2(.body().vectorOps[at].type) > size
+        {
+            at = .lowOf(at, [type, type])
+        }
+
         while at != NoValue and sizeLog2(.body().vectorOps[at].type) > size
         {
             let from = .body().vectorOps[at]

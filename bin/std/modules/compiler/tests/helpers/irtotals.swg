@@ -352,9 +352,18 @@ private impl IrTotalWriter
         let bound  = .dice.chance(50) ? b.integer(.I64, 1 + .dice.below(MaxCount - 1)) : b.op(.Add, .I64, least, b.integer(.I64, 1 + .dice.below(40)))
         let given  = .fixed(.dice.pick(Integers))
         let blocks = .beginLoop()
+
+        // The number of the next iteration can be computed first, and serve to read the next elements.
+        let next = b.value(.I64)
+        b.copy(next, b.op(.Add, .I64, .counter, b.integer(.I64, 1)))
         for type, k in types
         {
             .values.add(b.op(.Load, type, .place(slots[k], type)))
+            if .dice.chance(30)
+            {
+                let offset = b.op(.Mul, .I64, next, b.integer(.I64, sizeOf(type)))
+                .values.add(b.op(.Load, type, b.op(.Add, .I64, b.op(.SlotAddress, .I64, slots[k]), offset)))
+            }
         }
 
         if .dice.chance(20)
@@ -384,7 +393,17 @@ private impl IrTotalWriter
             b.store(type, .place(slots[2], type), .integer(type))
         }
 
-        .endLoop(blocks, 1, bound)
+        if .dice.chance(30)
+        {
+            b.copy(.counter, next)
+            b.branch(b.op(.LtU, .I64, next, bound), blocks[0], blocks[1])
+            b.begin(blocks[1])
+        }
+        else
+        {
+            .endLoop(blocks, 1, bound)
+        }
+
         for ref total in totals
         {
             .mix(total.value)

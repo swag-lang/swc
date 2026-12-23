@@ -44,7 +44,8 @@ func damage(damaged: *Array!{u8}, bytes: [..] const u8, random: *Random.Generato
 {
     for name in ["generated-wmv9-narrow", "generated-wmv9-short", "generated-wmv9-halved"]
     {
-        var reader = expect Reader.open(videoFixturePath(Format.toString("%.mkv", name)))
+        let bytes  = fixtureBytes(Format.toString("%.mkv", name))
+        var reader = expect Reader.openMemory("clip.mkv", bytes.toSlice())
         videoRequirePictures(ref reader, name)
     }
 }

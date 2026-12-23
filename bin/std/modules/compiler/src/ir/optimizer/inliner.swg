@@ -6,6 +6,8 @@ using Core
 struct CallOrder
 {
     order:       Array!{u32}
+    cycles:      Array!{u32}     // Where the functions that reach each other start in `order`, then its end
+    cycleOf:     Array!{u32}     // Index in `cycles` for each function
     isRecursive: Array!{bool}
 
     private
@@ -30,7 +32,10 @@ private struct Visit
 impl CallOrder
 {
     // Reads the direct calls of `module`, and orders its functions as Tarjan does.
-    mtd build(module: *const IrModule)
+    //
+    // With `hasAddresses`, taking the address of a function counts as a call: the optimizer can find that
+    // it is one.
+    mtd build(module: *const IrModule, hasAddresses = false)
     {
         let count = module.functions.count
         reset(ref .callers, count, 0)
@@ -39,7 +44,7 @@ impl CallOrder
         for ref function in module.functions
         {
             .firstCall.add(cast(u32, .calls.count))
-            for ref inst in function.code where inst.op == .Call
+            for ref inst in function.code where inst.op == .Call or hasAddresses and inst.op == .FuncAddress
             {
                 .calls.add(inst.a)
                 .callers[inst.a] += 1
@@ -48,8 +53,11 @@ impl CallOrder
 
         .firstCall.add(cast(u32, .calls.count))
         .order.clear()
+        .cycles.clear()
+        .cycles.add(0)
         .open.clear()
         .visits.clear()
+        reset(ref .cycleOf, count, 0)
         reset(ref .isRecursive, count, false)
         reset(ref .number, count, NoValue)
         reset(ref .low, count, 0)
@@ -65,6 +73,9 @@ impl CallOrder
             }
         }
     }
+
+    // Returns the functions that `function` calls.
+    mtd const callsOf(function: u32)->[..] const u32 => .calls.toSlice()[.firstCall[function] until .firstCall[function + 1]]
 }
 
 private impl CallOrder
@@ -123,6 +134,7 @@ private impl CallOrder
             let member = .open.popBack()
             .isOpen[member] = false
             .order.add(member)
+            .cycleOf[member] = cast(u32, .cycles.count - 1)
             if isCycle
             {
                 .isRecursive[member] = true
@@ -133,12 +145,14 @@ private impl CallOrder
                 break
             }
         }
+
+        .cycles.add(cast(u32, .order.count))
     }
 }
 
 // Replaces the calls to small functions by their code.
 //
-// Callees must be optimized before their callers, which [[Compiler.CallOrder]] gives. What comes
+// Callees must be optimized before their callers, which [[Compiler.FunctionQueue]] ensures. What comes
 // from a callee takes the position of the call, the only one that belongs to the source of the
 // caller. What can stop the program keeps its own, so that a stop is reported where it happens.
 struct Inliner
@@ -176,7 +190,9 @@ private const MinAskedBudget  = 2000    // The same, for the functions that ask 
 impl Inliner
 {
     // Replaces calls of function `index`, and tells whether there was one.
-    mtd run(module: *IrModule, index: u32, calls: *const CallOrder)->bool
+    //
+    // `calls` holds the direct calls of the module, and `links` the functions whose address is taken too.
+    mtd run(module: *IrModule, index: u32, calls, links: *const CallOrder)->bool
     {
         let function = ref module.functions[index]
         if calls.firstCall[index] == calls.firstCall[index + 1]
@@ -187,7 +203,7 @@ impl Inliner
         .budget   = Swag.max(function.code.count, MinGrowthBudget)
         .asked    = Swag.max(function.code.count, MinAskedBudget)
         .isCopied = false
-        if not .chooseCalls(module, function, index, calls)
+        if not .chooseCalls(module, function, index, calls, links)
         {
             return false
         }
@@ -198,7 +214,7 @@ impl Inliner
         if .bringsCalls
         {
             .isCopied = true
-            if .chooseCalls(module, function, index, calls)
+            if .chooseCalls(module, function, index, calls, links)
             {
                 .replaceCalls(module, function)
             }
@@ -233,7 +249,7 @@ private impl Inliner
                     }
                 }
 
-                .code.add(inst)
+                deref append(ref .code) = inst
             }
 
             .endBlock(first)
@@ -359,7 +375,7 @@ private impl Inliner
     }
 
     // Selects the calls to replace, and numbers the blocks as they will be afterwards.
-    mtd chooseCalls(module: *IrModule, function: *IrFunction, index: u32, calls: *const CallOrder)->bool
+    mtd chooseCalls(module: *IrModule, function: *IrFunction, index: u32, calls, links: *const CallOrder)->bool
     {
         .newIndex.clear()
         .chosen.clear()
@@ -379,11 +395,13 @@ private impl Inliner
                 let callee = ref module.functions[target]
                 let size   = callee.code.count
 
-                // Nothing tells how many times a call that comes from a copy is in the program.
+                // Nothing tells how many times a call that comes from a copy is in the program. Such a call can
+                // name a function of the same cycle that another thread is changing.
                 let callers = .isCopied ? 2_u32 : calls.callers[target]
                 var chosen  = target != index and
                              not calls.isRecursive[target] and
                              not callee.isKept and
+                             (not .isCopied or links.cycleOf[target] != links.cycleOf[index]) and
                              sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
                              size <= sizeLimitOf(callee, callers, depth > 0) and
                              (function.isStrictFloat or not needsStrictFloat(callee))
@@ -532,11 +550,12 @@ private impl Inliner
 
     mtd emit(call, inst: IrInst)
     {
-        .code.add(inst)
+        let added   = append(ref .code)
         let canStop = inst.op == .Trap or traitsOf(inst.op) & .Divides
+        deref added = inst
         if not canStop or inst.position == 0 or inst.position == NoValue
         {
-            .code.backPtr().position = call.position
+            added.position = call.position
         }
     }
 }

@@ -86,7 +86,7 @@ private struct Carried
 impl LoadForwarder
 {
     // Rewrites the loops, and tells whether there was one. `graph` must know the loops.
-    mtd run(function: *IrFunction, graph: *const FlowGraph, bounds: *IndexSimplifier)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph, bounds: *IndexSimplifier)->bool
     {
         var isReady: bool
         .carried.clear()
@@ -94,7 +94,7 @@ impl LoadForwarder
         {
             if not isReady
             {
-                .definitions.build(function, graph)
+                graph.describeValues(function, ref .definitions)
                 bounds.prepare(function, graph)
                 reset(ref .lastWrite, function.values.count, NoValue)
                 reset(ref .writeCount, function.values.count, 0)

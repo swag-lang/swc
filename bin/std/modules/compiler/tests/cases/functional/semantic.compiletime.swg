@@ -400,6 +400,23 @@
     expectMessages(source, expected)
 }
 
+#test
+{
+    // Constant data can name functions that an evaluation calls, copies or compares.
+    expectOutput("""
+        func twice(n: s32)->s32 => n * 2
+        func triple(n: s32)->s32 => n * 3
+        struct Row { name: string; run: func(s32)->s32 }
+        const Rows: [2] Row = [{"twice", ref twice}, {"triple", ref triple}]
+        func apply(at: u64, n: s32)->s32 { let row = Rows[at]; return row.run(n) }
+        func pick(at: u64)->Row { let row = Rows[at]; return row }
+        const Applied = #run apply(1, 5)
+        const Named   = #run pick(0)
+        const IsSame  = #run Rows[0].run == Rows[1].run
+        #main { Swag.print(Applied, " ", Named.name, " ", Named.run(21), " ", IsSame) }
+        """, "15 twice 42 false")
+}
+
 // What an evaluation allocates for its result is copied to the program, with what it refers to.
 #test
 {

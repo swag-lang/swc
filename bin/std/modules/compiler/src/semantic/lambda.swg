@@ -515,11 +515,16 @@ func insideParens(tree: *const SyntaxTree, node: NodeId)->NodeId
 func firstNode(tree: *const SyntaxTree, node: NodeId)->NodeId
 {
     var result = node
-    var children: Array!{NodeId}
-    tree.children(node, ref children)
-    for child in children where child != 0
+    var nodes: Array!{NodeId}
+    nodes.add(node)
+    while not nodes.isEmpty()
     {
-        result = Math.min(result, firstNode(tree, child))
+        let item = nodes.popBack()
+        if item != 0
+        {
+            result = Math.min(result, item)
+            tree.children(item, ref nodes)
+        }
     }
 
     return result

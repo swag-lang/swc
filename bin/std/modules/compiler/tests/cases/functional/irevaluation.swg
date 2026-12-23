@@ -105,8 +105,12 @@ func addPureShape(module: *IrModule, shape: PureShape)
         var other = IrWriter.start(ref module, "other", result, [.I64])
         other.ret(other.call(.Call, result, 0, [0]))
 
+        var kept: KeptFunctions
+        kept.start(ref module)
+        var links: CallOrder
+        links.build(ref module)
         var evaluator: CallEvaluator
-        evaluator.start(ref module)
+        evaluator.start(ref module, ref kept, ref links)
         Swag.require(evaluator.run(ref module, caller.function()) == (shape < FirstKeptShape))
         Swag.require(not evaluator.run(ref module, other.function()))
         Swag.require(verifyModule(ref module).isValid())
@@ -145,8 +149,12 @@ func addPureShape(module: *IrModule, shape: PureShape)
             function.isStrictFloat = true
         }
 
+        var kept: KeptFunctions
+        kept.start(module)
+        var links: CallOrder
+        links.build(module)
         var evaluator: CallEvaluator
-        evaluator.start(module)
+        evaluator.start(module, ref kept, ref links)
         for i in FuzzInputs.count
         {
             let args  = inputsOf(i)

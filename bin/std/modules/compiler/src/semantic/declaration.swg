@@ -2067,7 +2067,9 @@ func resolveSignature(program: *Program, index: u32)
     let list = isPlain ? tree.child(info.node, Slot.FunctionDecl.Params) : tree.child(info.node, Slot.AttrDecl.Params)
     if list != 0
     {
-        collectParams(ref body, tree.listOf(list, 0), ref params)
+        let items = tree.listOf(list, 0)
+        params.grow(params.count + items.count)
+        collectParams(ref body, items, ref params)
         for ref param, i in params where param.isVariadic and
                                          i + 1 != params.count and
                                          (isPlain or not (program.types.get(param.type).flags & .Open))

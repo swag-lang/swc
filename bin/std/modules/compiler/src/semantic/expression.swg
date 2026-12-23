@@ -345,7 +345,7 @@ func findEverywhere(body: *Body, name: NameId)->Found
     let isHidden = found.symbol != 0 and
                    program.symbols[found.symbol].parent == space and
                    not program.units[body.unit].isOwn and
-                   isProvided(program.names.get(name))
+                   isProvided(program, name)
     return isHidden ? Found{} : found
 }
 
@@ -983,11 +983,17 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
     let own     = directField(program, layout, name)
     for i in layout.fieldCount
     {
-        let field = deref ref program.types.fields[layout.firstField + i]
+        // The own field of a struct hides the ones that it borrows.
+        let known = ref program.types.fields[layout.firstField + i]
+        if not isTuple and known.name != name and (own or not known.isUsing)
+        {
+            continue
+        }
+
+        let field = deref known
         let isIt  = isTuple ? Format.toString("item%", i) == text : field.name == name
         if not isIt
         {
-            // The own field of a struct hides the ones that it borrows.
             if not field.isUsing or own
             {
                 continue

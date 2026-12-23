@@ -26,6 +26,20 @@ func decodePlanar(encoding: SoundFileEncoding, channels: u32, packet: [..] const
     Swag.require((expect decodePlanar(.Pcm16, 2, [])).isEmpty())
 }
 
+// Single precision keeps the 24 bits of a sample.
+#test
+{
+    var codec: PlanarCodec
+    codec.configure(.PcmPlanar, .Float32, #typeof(PlanarCodec), unwrap Swag.getContext().allocator)
+    let itf: IPacketCodec = ref codec
+    expect itf.initialize([cast(u8, SoundFileEncoding.Pcm24)], 48_000, 2)
+    var output: [4] f32
+    let packet: [12] u8 = [1, 0, 0, 0xFF, 0xFF, 0xFF, 0x56, 0x34, 0x12, 0, 0, 0x80]
+    Swag.require(expect itf.decodePacket(output.buffer, #sizeof(output), packet) == #sizeof(output))
+    const Scale = 8_388_608.0_f32
+    Swag.require(output[0] * Scale == 1 and output[1] * Scale == 0x123456 and output[2] * Scale == -1 and output[3] == -1)
+}
+
 // Channels of different lengths, and samples of no fixed width, are refused.
 #test
 {

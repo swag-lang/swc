@@ -55,6 +55,8 @@ struct Sequence
     rateDivisor:   u32  = 1
     displayWidth:  u32     // What the display extension states, zero when it is absent.
     displayHeight: u32
+    primaryCode:   u32  = 2     // Codes of H.273, two for unspecified.
+    transferCode:  u32  = 2
     matrixCode:    u32
 }
 
@@ -165,7 +167,8 @@ impl Sequence
         reader.bitPos += 3
         if reader.flag()
         {
-            reader.bitPos += 16
+            .primaryCode  = reader.read(8)
+            .transferCode = reader.read(8)
             .matrixCode   = reader.read(8)
         }
 

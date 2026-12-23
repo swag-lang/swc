@@ -403,7 +403,7 @@ impl Drawing
         return effectRange
     }
 
-    internal mtd const paintSvgFilterScope(painter: *Painter, index: u64, drawingToSurface: Transform2, visible: Rectangle, cancellable: bool)->bool
+    internal mtd paintSvgFilterScope(painter: *Painter, index: u64, drawingToSurface: Transform2, visible: Rectangle, cancellable: bool)->bool
     {
         let effectRange = ref .filterScopes[index - 1]
         let entry       = unwrap .filters.tryFind(effectRange.filterId)

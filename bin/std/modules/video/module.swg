@@ -120,8 +120,9 @@ The built-in formats cover these streams.
   reports how long its pictures take to encode and how many slots the capture missed.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
-- [[Video.Reader.readTracks]] lists the tracks of an ISO-BMFF or Matroska file before it is opened,
-  and tells which ones this module decodes. When it decodes the sound of such a file and not its
+- [[Video.Reader.readTracks]] lists the tracks of an ISO-BMFF, Matroska, AVI, transport or program stream
+  file before it is opened, and tells which ones play. [[Video.TrackInfo.obstacle]] says why another does
+  not. When this module decodes the sound of an ISO-BMFF or Matroska file and not its
   pictures, the reader opens with the sound tracks, no picture, and the codec it lacks in
   [[Video.StreamInfo.unavailablePictureCodec]].
 - ISO-BMFF and Matroska readers describe every declared track ([[Video.TrackInfo]]) and chapter
@@ -207,23 +208,22 @@ The built-in formats cover these streams.
 - MPEG-1 and MPEG-2 video decodes 8-bit 4:2:0 and 4:2:2 pictures, progressive or interlaced, coded
   as frames or as pairs of fields. Both fields of an interlaced picture share one frame, on
   alternate lines. A picture that is damaged, incomplete, or whose reference is missing fails
-  instead of being concealed, and so does a change of the picture dimensions.
+  instead of being concealed. When the dimensions change along the stream, each picture has its own.
 
 - Apple ProRes video decodes every 422 and 4444 profile, progressive or interlaced. Both fields of
   an interlaced picture share one frame, on alternate lines. Every picture is a seek point. Planes
-  are reduced to 8 bits, in 4:2:2 or 4:4:4. A 4444 picture that carries alpha gives an RGBA image
-  with straight alpha; planes leave alpha out. ProRes RAW is refused, and so are a damaged or
+  of 8 bits are in 4:2:2 or 4:4:4, and deep ones keep 10 or 12. A 4444 picture that carries alpha gives an RGBA image
+  with straight alpha, and deep planes with an alpha of 8 or 16 bits; planes of 8 bits leave alpha out. ProRes RAW is refused, and so are a damaged or
   incomplete picture and a change of the picture dimensions.
 - Avid DNxHD and DNxHR (VC-3) video decodes every compression identifier of SMPTE ST 2019-1, progressive or
-  interlaced, in 4:2:0, 4:2:2, 4:4:4, and RGB of 8, 10, or 12 bits. Every picture is a seek point. Planes are
-  reduced to 8 bits. Alpha is left out.
+  interlaced, in 4:2:0, 4:2:2, 4:4:4, and RGB of 8, 10, or 12 bits. Every picture is a seek point. Alpha is left out.
 - VC-1 (SMPTE ST 421) video decodes the simple, main, and advanced profiles, and so Windows Media Video 9, in
   progressive pictures, interlaced frames, and pairs of fields. Matroska, MP4, AVI, ASF, MXF, and transport stream readers
   give its pictures. A picture coded at half the size of its sequence is enlarged to it.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
   VC-1, MPEG-1, or MPEG-2 pictures and expose its ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
-  DVB subtitles, one track for each service, and Blu-ray PGS subtitles are exposed as pictures. The
+  The AC-3 frames that a disc stores inside a TrueHD track play too. DVB subtitles, one track for each service, and Blu-ray PGS subtitles are exposed as pictures. The
   CEA-608 and CEA-708 captions stored in the pictures, and the subtitle pages of teletext, are exposed as text.
   Packets of 188, 192, and 204 bytes are recognized from their content.
   [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
@@ -232,7 +232,8 @@ The built-in formats cover these streams.
   beginning while a background thread indexes the rest. [[Video.Reader.decodeFrameNear]] shows a
   picture past the part indexed so far without waiting for what precedes it. Random access
   starts at IDR, BLA, and CRA pictures and at H.264 recovery points. The 33-bit clock may wrap,
-  and a stream that restarts its clock, such as joined recordings, continues on one timeline.
+  and a stream that restarts its clock, such as joined recordings, continues on one timeline, also when
+  its program number or its packet identifiers change.
   Pictures damaged by lost packets are left out up to the next random access picture, and lost
   sound becomes silence, so what remains keeps its time. A program that is scrambled or changes
   its sequence parameters fails to open.
@@ -271,17 +272,28 @@ The built-in formats cover these streams.
   The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
   display timeline.
 
-H.265 readers for MP4, Matroska, and Annex B support progressive YCbCr pictures
+H.265 readers for MP4, Matroska, transport streams, and Annex B support progressive YCbCr pictures
 with 4:2:0, 4:2:2, or 4:4:4 sampling, and monochrome pictures, at 8, 9, 10, or 12 bits, which can
 differ between luma and chroma. This covers the Main, Main 10 and format range extension
 profiles up to 12 bits, with PCM and lossless units, transform skip at every size, residual DPCM,
-cross-component prediction, chroma quantizer offsets and high-precision weighting. The fields
-of MP4, Matroska and transport streams are shown one by one. Extended precision, separate color planes, and
+cross-component prediction, chroma quantizer offsets and high-precision weighting. The two fields of
+a frame are shown together. Extended precision, separate color planes, and
 the screen content and scalable extensions are not decoded.
 [[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
 The planar output of a monochrome picture retains the decoded luma and supplies neutral 4:2:0
 chroma planes.
+
+[[Video.Reader.decodeFrameDeepInto]] gives the same pictures as [[Video.DeepFrame]], whose samples of sixteen bits
+hold what H.264, H.265, VP9, AV1, ProRes and DNxHD decode without rounding, with the alpha of ProRes 4444. Both
+frames carry a [[Video.FrameColor]]: the range, primaries, transfer, matrix, chroma location, mastering display and
+content light level that the picture declares or, where it declares none, those of its MP4 or Matroska container.
+Their [[Video.FieldOrder]] says whether the rows of a picture were captured at once or as two fields, and which one
+came first.
+The eight-bit frames and images of a PQ or HLG picture of these codecs hold sRGB colors: their light is computed
+as for stills, with [[Pixel.HdrDiffuseWhite]] as the white of sRGB, and brighter light is clipped without tone
+mapping. [[Video.DeepFrame.convertToLinear]] keeps that light. Pictures without a matrix use BT.601 or BT.709 after
+their size, and PQ or HLG pictures without primaries or matrix use BT.2020.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF pictures (`.heic`, `.heif`, `.hif`, `.hej2k`, `.heics`, `.heifs`)
 to the Pixel image registry. The decoder reads supported 8-, 9-, 10-, and 12-bit YCbCr HEVC

@@ -669,6 +669,8 @@ Matroska files without a picture track.
 | `flac-stereo-44100.mka` | `flac-stereo-44100.flac` | `2cde454d1f8d79ba8d747b9f2561ff6be6e93efe3b8d60a15b1daac1b266f8e7` |
 | `opus-stereo-48000.mka` | `opus-stereo-48000.opus` | `bec80d8c6fbb1e11cf59e75000ed7a4047d697a341cf1d57148df02240f90eaa` |
 | `mp3-and-default-dts.mka` | `mp3-stereo-44100.mp3`, then `dts-stereo-44100.dts` as the default track | `55b7bc740fc29960769d65cbb4aa08e0f4ea64d882a678178200b0d0955ac268` |
+| `eac3-7.1-short-frames-48000.mka` | `eac3-7.1-48000.eac3`, with three frames of two blocks in each Matroska block | `fba273f0e6b575caa9714099c0385bc0af4b1162d9087ffaae0129d34c5f706d` |
+| `eac3-7.1-zlib-48000.mka` | the same, compressed with zlib by a script | `beb39ce9fec4a033c93a4c101279fb5e983e24cc79334474e7df2dfa0f60d5a9` |
 | `wavpack-quad.mka` | `fate-hybrid-4.0-32bit.wv` | `5c900babf5566e607c26c493e4339c2b432d1eb24c8ee0c73594e818cf7d612b` |
 
 - License: that of the copied fixtures.
@@ -787,3 +789,17 @@ The stereo PCM ones hold a rising and a falling line in 300 sample frames, and t
 | `quicktime-pcm-u8-faststart.m4a` | `3bb019f81d573414b860426e1c4037c2f68c5fd9a2bbba3f41347b6d0aa02948` |
 | `quicktime-pcm-u8.m4a` | `37c03ae1c85b5e365b09c9be007d2a411effbbb6d44ded6274c818bde922789c` |
 | `caf/pcm-s16be-5.1.caf` | `24ed6e334cf52abc79c7ddfe682626ba83a3fbeaf3be8bc7d2582d0cfa06ba6b` |
+
+## Sound of more than 16 bits
+
+These files hold 4,096 synthetic stereo frames: a sine at 440 Hz and one at 660 Hz, both at 80 percent of full scale,
+with a noise of 40 steps that reaches the lowest bits. FFmpeg 6.1.1 coded them, and decodes them to the samples that
+were coded. The checksums in `precise.swg` are CRC-32 values of the Float32 samples that FFmpeg gives, except for the
+24-bit mono files of Monkey's Audio, which that version does not decode right, and the DTS-HD files, whose references
+are described above. License: same as this repository.
+
+| Fixture | Content | SHA-256 |
+| --- | --- | --- |
+| `alac-stereo24-96000.m4a` | 24 bits, ALAC | `3881ffde9034797a514d394477992f5cb3d8f9b4bb6c24372310d67d2991565b` |
+| `flac-stereo24-96000.oga` | the same samples, FLAC | `ac850e1c9d86ea6a05fadf6569874e95631cd51ec5930b9f17751c233a20a1dd` |
+| `wavpack-stereo32-48000.wv` | 32 bits, WavPack | `161b37068cb872478b79c91ec80d2e30073627201080b0134f56799700e816f6` |

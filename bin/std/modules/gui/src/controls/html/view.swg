@@ -2544,6 +2544,46 @@ internal impl HtmlView
         .loadText(source)
     }
 
+    // Shows `source` as the beginning of an in-memory HTML document whose rest is still being produced.
+    //
+    // The view presents it like a long document it has begun to load: [[Gui.HtmlView.isLoading]] stays true and
+    // a destination further on waits until [[Gui.HtmlView.completeText]] supplies the whole document. Only the
+    // first 64 KiB of `source` are shown, so the interface never waits for them.
+    public mtd setOpeningText(source: string)
+    {
+        .resetSource("", "", "")
+        .feedOpening(source)
+    }
+
+    // Supplies the whole in-memory HTML document whose beginning [[Gui.HtmlView.setOpeningText]] shows.
+    //
+    // `source` starts with the same text, and the reader keeps the place reached in it. The document replaces
+    // its beginning in one step: at once when it is short, or once a worker has laid it out in a progressive
+    // view, as [[Gui.HtmlView.createText]] describes. Without an opening on screen, the call is
+    // [[Gui.HtmlView.setText]].
+    public mtd completeText(source: string)
+    {
+        if .sourceDone or .preparation or not .fileName.isEmpty()
+        {
+            .setText(source)
+            return
+        }
+
+        if .progressive and source.count >= HtmlPreparedSourceSize
+        {
+            .startPreparation(.Load, source)
+            return
+        }
+
+        let top     = .scroll.scrollPosition().y
+        let passage = top > 0 ? .readingPosition() : HtmlReadingPosition{}
+        .setText(source)
+        if top > 0 and not .restoreReadingPosition(passage)
+        {
+            .scroll.setScrollPos(0, top)
+        }
+    }
+
     // Extracts parsed text content from HTML source without creating a view.
     //
     // The result follows parser text order and resolves character references. Elements the parser

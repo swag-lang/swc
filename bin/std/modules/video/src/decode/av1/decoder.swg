@@ -12,6 +12,7 @@ const SequenceHeaderUnit    = 1_u32
 const TemporalDelimiterUnit = 2_u32
 const FrameHeaderUnit       = 3_u32
 const TileGroupUnit         = 4_u32
+const MetadataUnit          = 5_u32
 const FrameUnit             = 6_u32
 const RepeatedHeaderUnit    = 7_u32
 const TileListUnit          = 8_u32
@@ -83,6 +84,7 @@ struct Decoder
         // The picture shown last.
         surface:      Surface
         shown:        u32 = PictureCount
+        messages:     ColorMessageState
         grained:      [3] Array!{u8}
         grainScratch: GrainScratch
     }
@@ -96,8 +98,12 @@ impl Decoder
         .hasSequence = false
         .pending     = false
         .shown       = PictureCount
+        .messages    = {}
         .forgetReferences()
     }
+
+    // Keeps the metadata decoded so far for every sequence, once the units a container states are decoded.
+    mtd endSetup() { .messages.setup = .messages.current; }
 
     private mtd forgetReferences()
     {
@@ -161,6 +167,9 @@ impl Decoder
                     shows = true
                 }
 
+            case MetadataUnit:
+                .messages.current.readUnitOfAv1(unit.payload)
+
             case TileListUnit:
                 fail UnsupportedFormatError{"AV1 decoding does not support tile lists"}
             }
@@ -199,9 +208,11 @@ impl Decoder
             .forgetReferences()
         }
 
-        .sequence    = header
-        .hasSequence = true
-        .layers      = header.operatingPoints[0].layers
+        // The metadata of a sequence follows its header.
+        .messages.current = .messages.setup
+        .sequence         = header
+        .hasSequence      = true
+        .layers           = header.operatingPoints[0].layers
     }
 
     // Decodes a unit that holds a header with all or the first of its tiles.
@@ -461,7 +472,9 @@ impl Decoder
             shiftX: picture.shiftX,
             shiftY: picture.shiftY,
             matrix: .sequence.matrix,
-            fullRange: .sequence.fullRange}
+            fullRange: .sequence.fullRange,
+            color: .sequence.color()}
+        .messages.current.apply(ref .surface.color)
         for plane in picture.planeCount
         {
             .surface.planes[plane] = picture.planes[plane].storage()

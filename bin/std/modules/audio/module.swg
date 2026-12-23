@@ -21,11 +21,14 @@ DTS-HD Master Audio plays the lossless sound of its extension substreams, with o
 plays with the channels, the finer samples and the higher bands that its lossy extensions add. DTS Express is not
 supported.
 
+Every sound decodes to PCM16 with [[Audio.SoundFile.decodePcm16]], or to Float32 with [[Audio.SoundFile.decodeFloat32]],
+which holds every sample of up to 24 bits exactly. Voices play the precision that a sound has.
+
 The high-level API revolves around three objects: [[Audio.SoundFile]] describes
 decoded or streamable source data, [[Audio.Voice]] controls one playback
 instance, and [[Audio.Bus]] groups voices for shared volume and routing. The
 default Windows backend is XAudio2; Linux uses FAudio through the SDL audio device driver.
-[[Audio.Wav.Writer]] writes mono or stereo PCM16 recordings in bounded memory, updates a
+[[Audio.Wav.Writer]] writes mono or stereo recordings of 16-bit or 24-bit PCM in bounded memory, updates a
 playable file prefix on every flush, fills silence gaps, and can resume from that prefix after an
 interruption. A recording that passes 4 GiB becomes an RF64 file.
 [[Audio.Flac.Writer]] compresses PCM16 recordings into resumable native FLAC files.

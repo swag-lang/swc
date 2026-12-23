@@ -462,6 +462,16 @@ impl SoundFile
     // Returns whether this source is made of independently indexed packets.
     mtd const isPacketStream()->bool => not .packets.isEmpty()
 
+    // Returns the format a voice asks its device to play. Devices mix in single precision, and take these as they are.
+    internal mtd const voiceEncoding()->SoundFileEncoding
+    {
+        switch .encoding
+        {
+        case .Pcm8, .Pcm16, .Pcm24, .Pcm32, .Float32: return .encoding
+        default: return .preciseEncoding()
+        }
+    }
+
     // Returns whether indexed packets need the compressed packet codec.
     internal mtd const usesPacketCodec()->bool => isPacketEncoding(.encoding) and not .packets.isEmpty()
 
@@ -748,9 +758,15 @@ impl SoundFile
     mtd const hasUnmappedLayout()->bool => .unmappedLayout
 
     // Returns the storage width of one channel sample, in bits.
+    //
+    // For packets of a lossless codec, this is [[Audio.SoundFile.sampleValidBits]] in whole bytes.
     mtd const sampleStorageBits()->u32 => .bitsPerSample
 
     // Returns the significant width of one sample, in bits.
+    //
+    // Packets of FLAC, ALAC, WavPack, Monkey's Audio, DVD linear PCM and lossless DTS-HD have the width of the samples
+    // they were made from. Lossy packets have none, and give 16. [[Audio.SoundFile.preciseEncoding]] tells which
+    // output keeps the precision of either.
     mtd const sampleValidBits()->u16 => .validBitsPerSample
 
     // Returns the playback duration in seconds.
@@ -1026,6 +1042,7 @@ impl SoundFile
         // Dependent substreams add their channels to the ones of the independent frame. A container can count
         // channels that the packets do not have.
         var speakerMask = options.speakerMask
+        var losslessBits:  u32
         var layeredConfig: Array!{u8}
         if encoding == .Eac3
         {
@@ -1066,6 +1083,7 @@ impl SoundFile
                 speakerMask   = Dts.waveMask(format.speakers)
                 channels      = Swag.countOnes(speakerMask)
                 layeredConfig = Dts.extendedConfig(format)
+                losslessBits  = format.sampleBits
             }
 
             let info = catch Dts.firstFrameInfo(ref source, packets) orelse {}
@@ -1078,6 +1096,7 @@ impl SoundFile
             }
         }
 
+        let sampleBits = losslessBits ? losslessBits : codedSampleBits(encoding, decoderConfig, ref source, packets)
         with var result: #returntype
         {
             .layout              = options.layout
@@ -1085,8 +1104,8 @@ impl SoundFile
             .encoding            = encoding
             .sampleRate          = sampleRateHz
             .channelCount        = channels
-            .bitsPerSample       = 16
-            .validBitsPerSample  = 16
+            .bitsPerSample       = (sampleBits + 7) & ~7_u32
+            .validBitsPerSample  = cast(u16, sampleBits)
             .waveSpeakerMask     = speakerMask
             .timelineStart       = options.timelineStartSeconds
             .packetCodecResolver = resolve

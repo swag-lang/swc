@@ -839,27 +839,11 @@ private impl Reader
     }
 }
 
-// Returns the part before the document body, which holds the automatic styles.
-private func contentHead(source: string)->string
-{
-    var scan = Package.Scanner.create(source)
-    var token: Package.Token
-    while scan.next(ref token)
-    {
-        if token.kind == .Start and token.isElement("body")
-        {
-            return source[0 until token.nameStart - 1]
-        }
-    }
-
-    return source
-}
-
 private func readStyles(common, content: string)->Styles fail
 {
     var styles: #returntype
     try styles.read(common)
-    try styles.read(contentHead(content))
+    try styles.read(Odf.contentHead(content))
     styles.finish()
     return styles
 }

@@ -34,6 +34,18 @@ private func requireSamePcm(value, reference: *const SoundFile)
     requireSamePcm(ref value, ref reference)
 }
 
+// A block of E-AC-3 can hold several short frames, each with its dependent one, compressed or not.
+#test
+{
+    let reference = expect SoundFile.load(audioGetTestFixturePath("eac3-7.1-48000.eac3"))
+    for name in ["eac3-7.1-short-frames-48000.mka", "eac3-7.1-zlib-48000.mka"]
+    {
+        let value = expect SoundFile.load(audioGetTestFixturePath(name))
+        Swag.require(value.packetCount() == 3 and value.sampleFrameCount() == 4_608)
+        requireSamePcm(ref value, ref reference)
+    }
+}
+
 // The default track plays, not the first, from its own first sample.
 #test
 {
@@ -206,7 +218,7 @@ private func dolbyInMatroska(storage: PacketStorage)->Array!{u8} fail
 
         // A sound that moves takes its restoration with it.
         let copy  = sound
-        let voice = expect Voice.create(ref copy)
+        let voice = expect audioCreatePcm16Voice(ref copy)
         defer voice.destroy()
         let buffer = expect voice.readBuffer()
         Swag.require(buffer.size >= 1536 * 6 * #sizeof(s16))

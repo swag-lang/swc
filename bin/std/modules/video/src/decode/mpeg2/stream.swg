@@ -27,8 +27,8 @@ struct Mpeg2Stream
     origin:             u64             // Sample the decode in flight began with.
     nextDecode:         u64             // Decoding-order sample the decoder is about to read.
     started:            bool
-    shown:              PictureArea     // The part of the coded pictures that is handed over.
-    width:              s32             // The size of this part.
+    shown:              PictureArea     // The part of the coded pictures that is handed over, or nothing for all.
+    width:              s32             // The size of what is handed over.
     height:             s32
     sampleAspectWidth:  u32 = 1
     sampleAspectHeight: u32 = 1
@@ -40,9 +40,9 @@ impl Mpeg2Stream
     mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}) fail
     {
         try .decoder.configure(config)
-        .shown  = {width: .decoder.sequence.width, height: .decoder.sequence.height}
-        .width  = cast(s32, .shown.width)
-        .height = cast(s32, .shown.height)
+        .shown  = {}
+        .width  = cast(s32, .decoder.sequence.width)
+        .height = cast(s32, .decoder.sequence.height)
 
         let aspect = .decoder.sequence.sampleAspect()
         .sampleAspectWidth  = aspect.width
@@ -55,11 +55,7 @@ impl Mpeg2Stream
     mtd show(area: PictureArea)
     {
         let sequence = ref .decoder.sequence
-        let isInside = area.width <= sequence.width and
-                       area.height <= sequence.height and
-                       area.x <= sequence.width - area.width and
-                       area.y <= sequence.height - area.height
-        if not isInside or not area.width or not area.height or ((area.x | area.y) & 1)
+        if not area.fitsIn(sequence.width, sequence.height)
         {
             return
         }
@@ -233,7 +229,7 @@ internal impl IPictureDecoder for Mpeg2Stream
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let frame = try .nextFrame(source)
-        frame.writePlanar(ref .decoder.sequence, .shown, target)
+        frame.writePlanar(.shown, target)
         .nextRank += 1
     }
 
@@ -241,8 +237,10 @@ internal impl IPictureDecoder for Mpeg2Stream
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail
     {
         let frame = try .nextFrame(source)
-        frame.writePlanar(ref .decoder.sequence, .shown, ref .packed)
+        frame.writePlanar(.shown, ref .packed)
         .packed.view().convertToRgb(target)
         .nextRank += 1
     }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail { try decodeWidened(me, source, target) }
 }

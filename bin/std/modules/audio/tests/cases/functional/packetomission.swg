@@ -14,7 +14,7 @@ func decodeAll(sound: *const SoundFile, firstFrame = 0_u64)->Array!{s16}
 // Playback after a seek gives the same samples as decoding the whole sound.
 func requirePlayback(sound: *const SoundFile, expected: *const Array!{s16}, firstFrame: u64)
 {
-    let voice = expect Voice.create(sound)
+    let voice = expect audioCreatePcm16Voice(sound)
     defer voice.destroy()
     expect voice.seekSampleFrame(firstFrame)
     var at = firstFrame * sound.channelCount

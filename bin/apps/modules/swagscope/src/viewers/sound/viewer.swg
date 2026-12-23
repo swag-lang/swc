@@ -33,10 +33,61 @@ private func isMatroskaMovie(fileName: string)->bool => Path.hasExtension(fileNa
 
 private func hasEbmlHeader(head: [..] const u8)->bool => head.count >= 4 and Slice.equals(head[until 4], [0x1A_u8, 0x45, 0xDF, 0xA3])
 
-// Checks whether a movie container can be opened as sound. A late track table is read only
-// by callers that run the file classification off the UI thread.
-func hasMatroskaSound(fileName: string, head: [..] const u8, readLateTracks: bool)->bool
+// Tells an ISO movie from a sound file that borrowed its extension, by the type of its first box.
+private func isIsoMovie(fileName: string, head: [..] const u8)->bool
 {
+    if head.count < 8 or not isIsoMovieName(fileName)
+    {
+        return false
+    }
+
+    let box = cast(string, head[4 until 8])
+    return box == "ftyp" or
+           box == "moov" or
+           box == "mdat" or
+           box == "wide" or
+           box == "free" or
+           box == "skip"
+}
+
+// Whether the extension is one that films in an ISO container have.
+func isIsoMovieName(fileName: string)->bool
+{
+    for extension in [".mp4", ".m4v", ".mov", ".3gp", ".f4v"] where Path.hasExtension(fileName, extension)
+    {
+        return true
+    }
+
+    return false
+}
+
+// Whether sound is all that the tracks of a movie offer.
+private func hasSoundAlone(fileName: string)->bool
+{
+    var isHeard = false
+    let tracks  = catch Reader.readTracks(fileName) orelse {}
+    for ref track in tracks where track.isPlayable
+    {
+        if track.kind == .Picture
+        {
+            return false
+        }
+
+        isHeard = isHeard or track.kind == .Sound
+    }
+
+    return isHeard
+}
+
+// Checks whether a movie container can be opened as sound. Its track table is read from the file only
+// by callers that run the file classification off the UI thread.
+func hasMovieSound(fileName: string, head: [..] const u8, readLateTracks: bool)->bool
+{
+    if isIsoMovie(fileName, head)
+    {
+        return readLateTracks and hasSoundAlone(fileName)
+    }
+
     if not isMatroskaMovie(fileName) or not hasEbmlHeader(head)
     {
         return false
@@ -61,18 +112,17 @@ private struct MovieSound
 // fallback also keeps the alternate tracks so the reader can choose what to hear.
 private func openSound(fileName: string, movie: maybe *MovieSound = null)->SoundFile fail
 {
-    if isMatroskaMovie(fileName)
+    var isMovie = false
+    if isMatroskaMovie(fileName) or isIsoMovieName(fileName)
     {
         // A native sound file may have reached this viewer through signature detection.
         var source = try File.openReadLive(fileName)
-        var head: [4] u8
+        var head: [8] u8
         let count  = try source.read(head)
-        if not hasEbmlHeader(head[until count])
-        {
-            return try SoundFile.load(fileName, preloadData: false)
-        }
+        isMovie = isMatroskaMovie(fileName) ? hasEbmlHeader(head[until count]) : isIsoMovie(fileName, head[until count])
     }
-    else
+
+    if not isMovie
     {
         return try SoundFile.load(fileName, preloadData: false)
     }

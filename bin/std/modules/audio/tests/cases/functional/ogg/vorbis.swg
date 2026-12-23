@@ -164,7 +164,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 
     var sound  = expect SoundFile.load(audioGetTestFixturePath("vorbis-transient-44100.ogg").toString())
     let wanted = expect audioDecodeSoundPcm16(ref sound)
-    let voice  = expect Voice.create(ref sound)
+    let voice  = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
 
     const Target = 44_100_u64

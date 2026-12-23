@@ -115,7 +115,7 @@ private func bakeOpacity(color, opacity: Pixel.Image, sampler: Sampler, material
 
 private func straightTexels(image: Pixel.Image, format: Pixel.PixelFormat)->Pixel.Image
 {
-    return image.pixelFormat.hasAlpha() ? image.convertedAlphaTo(.Straight).convertedTo(format) : image.convertedTo(format)
+    return image.pixelFormat.hasAlpha() ? image.convertedAlphaTo(.Straight).convertedSamplesTo(format) : image.convertedSamplesTo(format)
 }
 
 private func bakeTexels!{T}(color, opacity: Pixel.Image, sampler: Sampler, width, height: s32, format: Pixel.PixelFormat, one: f32)->Pixel.Image

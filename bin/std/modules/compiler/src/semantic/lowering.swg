@@ -1,0 +1,458 @@
+#global public
+
+using Core
+
+// Chooses which mistakes of the program its code detects while it runs.
+//
+// A detected mistake is a [[Compiler.IrOp.Trap]]. Without its check, an arithmetic overflow wraps
+// and a wrong index reaches other memory.
+struct SafetyOptions
+{
+    public overflow: bool = true     // Integer arithmetic, shifts and conversions
+    public bounds:   bool = true     // Indices and ranges
+    public math:     bool = true     // Integer divisions by zero
+    public nullness: bool = true     // `!` and `unwrap` applied to `null`
+    public asserts:  bool = true     // `Swag.assert`; `Swag.require` always runs
+    public cases:    bool = true     // `!` and `unwrap` applied to a payload that is not the active one
+}
+
+// Configures [[Compiler.lowerSources]].
+struct LoweringOptions
+{
+    public safety:        SafetyOptions                             // Mistakes the code detects
+    public system:        Swag.TargetOs             = #os           // Value of `#os`
+    public hasTests:      bool                      = true          // Check the `#test` functions; they are left out without it
+    public needsStart:    bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`
+    public modules:       [..] const LoweringModule = []            // Modules of the sources, or nothing for sources without a name
+    public testTags:      [..] const String         = []            // Tags of the tests to keep, or of those to leave out after `!`
+    public isDevmode:     bool                                      // The allocator of the program looks for its mistakes
+    public configuration: string                    = "devmode"     // Value of `#cfg`
+    public skipsValues:   bool                                      // Leave out the analysis of the values, which only finds more mistakes
+    public isFile:        bool                                      // The program has a process of its own, or shares one that expects it
+    public isRuntime:     bool                                      // The sources are those of the runtime, which declare all that others find in it
+    public tellsAdded:    bool                                      // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
+    public context:       u64                                       // First argument given to the host functions behind `Swag.print`
+}
+
+// Gives one parsed source to [[Compiler.lowerSources]].
+struct LoweringSource
+{
+    public file:   *const SourceFile     // Text
+    public syntax: *SyntaxUnit           // Its syntax, without errors; receives the messages
+    public isHost: bool                  // Its functions have no body: the host provides them
+    public module: u32                   // Its module in [[Compiler.LoweringOptions.modules]], which can be empty
+}
+
+// Describes one module of a program that is made of several.
+struct LoweringModule
+{
+    public space:      string         = ""     // Namespace that holds its declarations, or nothing for a script
+    public needs:      [..] const u32 = []     // Modules whose public declarations it can use, those behind them included
+    public isImported: bool     // Another module needs it: only what the program uses is checked and written
+}
+
+// Names what makes a function run without being called by name.
+enum EntryKind: u8
+{
+    Test     // `#test`
+    Main     // `#main`
+    Run      // `#run`, before the program starts
+    Init     // `#init`, when the program starts, then `#premain`
+    Drop     // `#drop`, when the program ends
+    Stop     // What follows them when the code of the program goes away before the process ends
+    Need     // `#init` of a module that another one needs, before any `#run`
+}
+
+// Refers to a function that runs without being called by name.
+struct LoweredEntry
+{
+    public kind:     EntryKind     // When it runs
+    public function: u32           // Index in [[Compiler.IrModule.functions]]
+    public position: u32           // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
+}
+
+// Holds the code of a program.
+struct LoweredProgram
+{
+    public module:     IrModule     // Code and data, only usable without errors
+    public entries:    Array!{LoweredEntry}     // Functions that run without being called by name
+    public errorCount: u32          // Number of errors added to the sources
+
+    // Error in what the compiler adds to the program, such as a source of the runtime, with its place there. Empty
+    // without one, or without [[Compiler.LoweringOptions.tellsAdded]].
+    public addedError: String
+
+    // Errors that were not reported because something not supported yet was left out, which can be their only reason.
+    public withheldNames, withheldOthers: u32
+}
+
+// Names the functions the host provides for what the IR has no operation for.
+//
+// They appear in [[Compiler.IrModule.hosts]] when the program needs them, named `Swag.PrintText`
+// and so on. The rounding ones take and return a 64-bit float. The printing ones take
+// [[Compiler.LoweringOptions.context]] first.
+enum RuntimeCall: u8
+{
+    PrintText         // An address, a count, and a byte that proves both ends can be read
+    PrintSigned       // A signed 64-bit integer
+    PrintUnsigned     // An unsigned 64-bit integer, or a rune
+    PrintFloat        // A 64-bit float
+    PrintBool         // `true` or `false`
+    PrintAddress      // An address
+    Floor             // Largest whole number that is not above
+    Ceil              // Smallest whole number that is not below
+    Round             // Nearest whole number, away from zero when there are two
+    Trunc             // Whole part
+}
+
+// The limits of the numeric types and what the compiler words need, which every program finds in the
+// `Swag` namespace.
+private const LimitsText = """
+namespace Swag
+{
+    var __isInterpreted: u64
+    enum TargetOs { Windows, Linux }
+    enum TargetArch { X86_64 }
+    enum CompilerCommand { Test, Format, Build }
+    #[Swag.EnumFlags]
+    enum SafetyWhat: u16
+    {
+        BoundCheck = 0x0001, Overflow = 0x0002, Math = 0x0004, DynCast = 0x0008, Switch = 0x0010, Bool = 0x0020
+        NaN = 0x0040, Unreachable = 0x0080, Null = 0x0100, Memory = 0x0200, Expect = 0x0400, Lifecycle = 0x0800
+        Assert = 0x1000, Assume = 0x2000, ValueBorrow = 0x4000, None = 0x0000, All = 0xFFFF
+    }
+    enum Operator
+    {
+        Add, Sub, Mul, Div, Mod, BitAnd, BitOr, BitXor, Shl, Shr, Not, Pos, Neg, BitNot, AddAssign, SubAssign
+        MulAssign, DivAssign, ModAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign
+    }
+    impl Operator
+    {
+        mtd symbol()->string
+        {
+            const Symbols = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "not", "+", "-", "~",
+                             "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="]
+            return Symbols[cast(u32, deref me)]
+        }
+    }
+    struct BaseError { message: maybe string }
+    struct SystemError
+    {
+        using base: BaseError
+        errorID:    u64
+    }
+    struct SourceCodeLocation
+    {
+        fileName, funcName: maybe string
+        lineStart, colStart, lineEnd, colEnd: u32
+    }
+    namespace S8  { const Min = -128_s8, Max = 127_s8 }
+    namespace S16 { const Min = -32768_s16, Max = 32767_s16 }
+    namespace S32 { const Min = -2147483648_s32, Max = 2147483647_s32 }
+    namespace S64 { const Min = -9223372036854775808_s64, Max = 9223372036854775807_s64 }
+    namespace U8  { const Min = 0_u8, Max = 255_u8 }
+    namespace U16 { const Min = 0_u16, Max = 65535_u16 }
+    namespace U32 { const Min = 0_u32, Max = 4294967295_u32 }
+    namespace U64 { const Min = 0_u64, Max = 18446744073709551615_u64 }
+    namespace F32
+    {
+        const Min = -3.40282347e+38_f32, Max = 3.40282347e+38_f32, MinNormal = 1.17549435082228750797e-38_f32
+        const NaN = cast #bit (f32, 0x7F800001), Inf = cast #bit (f32, 0x7F800000), NegInf = cast #bit (f32, 0xFF800000)
+        const MantBits = 23, ExpBits = 8, Bias = -127
+    }
+    namespace F64
+    {
+        const Min = -1.7976931348623157e+308_f64, Max = 1.7976931348623157e+308_f64, MinNormal = 2.2250738585072014e-308_f64
+        const NaN = cast #bit (f64, 0x7FF8000000000001), Inf = cast #bit (f64, 0x7FF0000000000000), NegInf = cast #bit (f64, 0xFFF0000000000000)
+        const MantBits = 52, ExpBits = 11, Bias = -1023
+    }
+}
+"""
+
+// What stands behind the errors in flight, and what the code of a program calls whatever it does.
+const FailureText = """
+namespace Swag
+{
+    struct Error
+    {
+        kind: u64
+        origin: u64
+        #[Swag.Align(16)]
+        content: [240] u8
+        texts: u64
+        text: [760] u8
+    }
+    impl Error
+    {
+        mtd const isEmpty()->bool => .kind == 0
+        mtd const value()->maybe any
+        {
+            if .kind == 0 { return null }
+            settleError(cast(*Error, cast(u64, me)))
+            let words = [cast(u64, ref .content[0]), .kind]
+            return deref cast(*const maybe any, ref words)
+        }
+        mtd reset() { .kind = 0 }
+        mtd capture(error: maybe any)
+        {
+            if error == null { .kind = 0 }
+            else { keepError(me, error) }
+        }
+        mtd const raise() fail { if .kind != 0 { fail unwrap .value() } }
+    }
+    func lengthOf(text: maybe [*] const u8)->u64
+    {
+        var count = 0_u64
+        if text != null { while text[count] != 0 { count += 1 } }
+        return count
+    }
+    func equalTexts(left, right: maybe string)->bool => (left orelse "") == (right orelse "")
+    func multiplyWide(left, right, first, second: u64, high: *u64)->u64
+    {
+        const Mask = 0xFFFF_FFFF_u64
+        let low    = (left & Mask) * (right & Mask)
+        let middle = (left >> 32) * (right & Mask) + (low >> 32)
+        let other  = (left & Mask) * (right >> 32) + (middle & Mask)
+        let sum    = ((other << 32) | (low & Mask)) + #wrap first
+        let total  = sum + #wrap second
+        let top    = (left >> 32) * (right >> 32) + (middle >> 32) + (other >> 32)
+        deref high = top + (sum < first ? 1 : 0) + (total < second ? 1 : 0)
+        return total
+    }
+    func keepError(target: *Error, error: any)
+    {
+        let words  = cast([*] const u64, ref error)
+        let source = cast([*] const u8, words[0])
+        let size   = cast([*] const u32, words[1])[8]
+        Swag.assert(size <= 240)
+        for i in size { target.content[i] = source[i] }
+        target.kind = words[1]
+        target.origin = cast(u64, target)
+        target.texts = textsOf(words[1])
+        let fields = cast([*] u64, ref target.content[0])
+        var used = 0_u64
+        for i in 30
+        {
+            let count = (target.texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
+            if count == 0 { continue }
+            let text = cast([*] const u8, fields[i])
+            Swag.require(count <= 760 - used)
+            for j in count { target.text[used + j] = text[j] }
+            fields[i] = cast(u64, ref target.text[used])
+            used += count
+        }
+    }
+    func textsOf(kind: u64)->u64 => kind & 0
+    func settleError(target: *Error)
+    {
+        let address = cast(u64, target)
+        if target.origin == 0 or target.origin == address { return; }
+        let fields = cast([*] u64, ref target.content[0])
+        for i in 30
+        {
+            if (target.texts >> cast(u32, i)) & 1 != 0 and fields[i + 1] != 0
+            {
+                fields[i] = fields[i] + #wrap (address - #wrap target.origin)
+            }
+        }
+        target.origin = address
+    }
+    func reportError(target: *Error)
+    {
+        let error = target.value()
+        if error == null { return; }
+        if error is BaseError as base
+        {
+            let message = base.message
+            if message != null { Swag.print("error: ", message, "\\n"); return; }
+        }
+        if error is string as text { Swag.print("error: ", deref text, "\\n"); return; }
+        Swag.print("error: nothing handles an error of the program\\n")
+    }
+    func keepCastError(target: *Error)
+    {
+        catch { fail BaseError{"source value cannot be converted to the requested type"} } into deref target
+    }
+}
+"""
+
+// Returns whether something starts a program: a `#test` or its `#main`.
+private func hasStart(entries: [..] const LoweredEntry)->bool
+{
+    for entry in entries where entry.kind == .Test or entry.kind == .Main
+    {
+        return true
+    }
+
+    return false
+}
+
+// Checks parsed sources together and writes their code.
+//
+// The messages are added to the syntax units, which must have no error yet. Nothing is kept: every
+// result is returned. The addresses of the host functions are left empty in the module, for the
+// caller to set by name.
+//
+// The machine parameters of a function follow those of the source, except that:
+// - a string or a slice is an address, then a count;
+// - a struct or an array is the address of a value the function does not change;
+// - a result of one of these types is written at an address given before every argument;
+// - a function that can fail then takes the address of a `Swag.Error`, whose first word is zero, and
+//   writes its error there.
+//
+// The position of an instruction counts the bytes from the start of the first source, each source
+// being followed by one more byte. With a single source, it is an offset in its text.
+func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions = {})->LoweredProgram
+{
+    var own = options.isRuntime ? Semantic.glueText() : String.from(LimitsText)
+    if not options.isRuntime
+    {
+        own.append(FailureText)
+    }
+
+    let limits = SourceFile.fromText("swag", own.toString())
+    var syntax: SyntaxUnit
+    syntax.parse(limits, {allowReserved: true})
+
+    var program: Semantic.Program
+    var result:  LoweredProgram
+    program.clear()
+    program.checks   = Semantic.checksOf(options.safety)
+    program.context  = options.context
+    program.system   = options.system
+    program.hasTests = options.hasTests
+    program.testTags.add(options.testTags)
+    program.isFile        = options.isFile
+    program.hasRuntime    = options.isRuntime
+    program.isDevmode     = options.isDevmode
+    program.configuration = options.configuration
+
+    // The limits come first, so that declaring them again is an error in the source that does it.
+    var base = 0_u32
+    program.units.reserve(sources.count + 1 + Semantic.LibrarySources)
+    program.units.add({ref limits, ref syntax, 0, true, true, true})
+    for ref source in sources
+    {
+        let hasModule = source.module < options.modules.count
+        let isLazy    = hasModule and options.modules[source.module].isImported
+        program.units.add({source.file, source.syntax, base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule})
+        base += cast(u32, source.file.count()) + 1
+    }
+
+    program.units[0].base = base
+    Semantic.addModules(ref program, options.modules)
+    Semantic.lowerProgram(ref program)
+    if not options.skipsValues
+    {
+        Semantic.reportValues(ref program)
+    }
+
+    if program.library.contextUnit != 0
+    {
+        Semantic.linkTraps(ref program, sources)
+    }
+
+    // What the compiler declares is not seen by the caller, but must not fail in silence.
+    for ref unit in program.units where unit.isOwn and
+                                        unit.syntax.diagnostics.hasErrors() and
+                                        sources.count != 0 and
+                                        not options.isRuntime
+    {
+        let what  = ref unit.syntax.diagnostics.items[0]
+        let place = (cast #unconst (*SourceFile, unit.source)).locationOf(what.start)
+        let text  = Format.toString("%:%:%: %", unit.source.path, place.line, place.column, what.message)
+        if options.tellsAdded and result.addedError.isEmpty()
+        {
+            result.addedError = text
+        }
+        else if not options.tellsAdded
+        {
+            program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", text})
+        }
+    }
+
+    if program.library.contextUnit != 0
+    {
+        result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(ref program, program.isFile ? "__startProgram" : "__startHosted")})
+    }
+
+    for ref info in program.functions
+    {
+        switch info.kind
+        {
+        case .Test where not Semantic.isSelected(program, info.attributes.uses):
+
+            // Its code is checked all the same.
+            break
+
+        case .Test:
+            result.entries.add(LoweredEntry{.Test, info.target, Semantic.positionOf(program, info.unit, info.node)})
+
+        case .Main:
+            result.entries.add(LoweredEntry{.Main, info.target})
+
+        case .Run:
+            result.entries.add(LoweredEntry{.Run, info.target})
+
+        case .Init:
+            result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
+
+        case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
+             .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
+            break
+        }
+    }
+
+    // Those of every module come after all their `#init`, and before the rest.
+    for ref info in program.functions where info.kind == .PreMain
+    {
+        result.entries.add(LoweredEntry{.Init, info.target})
+    }
+
+    // What starts first ends last, and the variables of the program after it.
+    for i in reversed(program.functions.count) where program.functions[i].kind == .Drop
+    {
+        result.entries.add(LoweredEntry{.Drop, program.functions[i].target})
+    }
+
+    for ref info in program.functions where info.kind == .Globals
+    {
+        result.entries.add(LoweredEntry{.Drop, info.target})
+    }
+
+    if options.needsStart and not hasStart(result.entries.toSlice())
+    {
+        // Nothing starts or ends in a module without test: only what runs at compile time does.
+        let entries = #move result.entries
+        for entry in entries where entry.kind == .Run or entry.kind == .Need
+        {
+            result.entries.add(entry)
+        }
+    }
+
+    if program.library.contextUnit != 0
+    {
+        result.entries.add(LoweredEntry{.Stop, Semantic.runtimeEntry(ref program, program.isFile ? "__stopProgram" : "__stopHosted")})
+    }
+
+    result.errorCount = result.addedError.isEmpty() ? 0 : 1
+    for ref source in sources
+    {
+        result.errorCount += source.syntax.diagnostics.errorCount
+    }
+
+    for _, id in program.withheld
+    {
+        if id == .SemaErrUnknownSymbol
+        {
+            result.withheldNames += 1
+        }
+        else
+        {
+            result.withheldOthers += 1
+        }
+    }
+
+    result.module = #move program.module
+    return result
+}

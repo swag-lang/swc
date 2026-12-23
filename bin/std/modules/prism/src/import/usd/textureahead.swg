@@ -56,7 +56,7 @@ func decodeTexture(path: string, bytes: [..] const u8, options: ImportOptions)->
     let limits = Pixel.DecodeOptions{maxInputBytes: options.maxInputBytes,
                                      maxPixels: options.maxImagePixels,
                                      maxDecodedBytes: options.maxImageBytes}
-    result.image  = catch Pixel.Image.decode(name, bytes, limits) { return result; }
+    result.image  = catch decodeTexels(name, bytes, limits) { return result; }
     result.blocks = Gltf.blockImage(bytes, options.textureCompression, limits)
     return result
 }

@@ -3547,6 +3547,24 @@ encode cabac-444 yuv444p 6 "$moving" bff=1:direct=temporal:bframes=2:b-adapt=0:r
 encode cabac-pcm yuv420p 3 "$noise" interlaced=1:qp=1:subme=7:psy=0:bframes=0
 ```
 
+### Sound that a disc stores without naming it
+
+FFmpeg 6.1.1 wrote a tone as AC-3 and as TrueHD, and a short film with AAC in the transport stream of a
+disc. A script then cut the two sounds into the PES packets of one track, as a disc does: those of AC-3
+have the stream identifier extension 0x76, and the others 0x72.
+
+```sh
+ffmpeg -f lavfi -i "sine=440:r=48000:d=0.25" -c:a ac3 -b:a 64k -flags +bitexact ffmpeg-ac3-sine.ac3
+ffmpeg -f lavfi -i "sine=440:r=48000:d=0.25" -c:a truehd -strict -2 -flags +bitexact sine.thd
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25:d=0.4 -f lavfi -i sine=440:d=0.4 \
+  -c:v libx264 -preset veryfast -c:a aac -b:a 64k -flags +bitexact -fflags +bitexact ffmpeg-m2ts-private-aac.m2ts
+```
+
+- `ffmpeg-ac3-sine.ac3`: 2,048 bytes, SHA-256: `f0fffca01dfacbf4c18f6ad1480498dadc144a7955fbb283ffebf8cad44cf9ed`.
+- `synthetic-ts-truehd-ac3.ts`: 15,792 bytes, SHA-256: `10d97d44a6a6a174f9d5e25f9b081578094f892bbf1cf97836194f69d21f09d0`.
+- `ffmpeg-m2ts-private-aac.m2ts`: 12,288 bytes, SHA-256: `7af01211e138a9f2de56062b9b874db838cf1c42908ed1d37c483b4c57951197`.
+- License: same as this repository.
+
 ### MPEG transport streams
 
 FFmpeg 6.1.1 generated the `ffmpeg-ts-*` streams from its own synthetic sources. The `.sha256`
@@ -3833,7 +3851,14 @@ roll-up of two rows, and the digital channel two services, whose windows appear,
 gives the captions of the MPEG-2 pictures to the first picture of `generated-vc1-progressive-1.mkv` and to 98
 skipped ones. The
 decode of the first field by FFmpeg has the same text at the same times. The bare streams are FFmpeg copies
-of the pictures of the transport streams, with `-bsf:v filter_units=remove_types=9` and `=35`.
+of the pictures of the transport streams, with `-bsf:v filter_units=remove_types=9` and `=35`. The
+`ffmpeg-captions-*` files are copies with `-bitexact -map 0:v -c copy`. The captions of `ffmpeg-c608.mov`
+lie in a track of their own, that FFmpeg wrote with the first field alone:
+
+```sh
+ffmpeg -bitexact -f lavfi -i "movie=generated-ts-captions-avc.ts[out+subcc]" -map 0:v -map 0:s \
+  -c:v libx264 -preset veryfast -bf 0 -qp 40 -a53cc 0 -c:s copy ffmpeg-c608.mov
+```
 
 | File | Bytes | SHA-256 |
 |---|---:|---|
@@ -3844,6 +3869,13 @@ of the pictures of the transport streams, with `-bsf:v filter_units=remove_types
 | `generated-captions.h264` | 9,946 | `1c481469965154df2ebd9c7bf45e1528a5c1dadac89a1fe5ca17629b73ff4402` |
 | `generated-captions.hevc` | 7,337 | `5a01adda444bdeb7f7d1e1e3c888d282f527f99dff82fa68e6910809eb8f1777` |
 | `generated-captions.m2v` | 21,082 | `975dbf827b0ec012cd3ad3cbb2a9ba2b40570997199a12c2cc1e6ee6268859b6` |
+| `ffmpeg-captions-avc.mp4` | 12,456 | `2de1685a49c2377212146e86a0b810a1050eb11c2a173e52c43613df82b77d22` |
+| `ffmpeg-captions-hevc.mp4` | 10,360 | `dd08502ce110db0452c02c638b10892fb6cc7dd9ae71d6874558659d632301dd` |
+| `ffmpeg-captions-mpeg2.mp4` | 22,920 | `435622c8d682fed64cf1dab2045a617a32411293edf993010479a2b7df1d4d01` |
+| `ffmpeg-captions-avc.mkv` | 11,926 | `255c04df231f2c8b6c56d150645b3cb6d0be33d173ce47d719cc8cb2f434fdc0` |
+| `ffmpeg-captions-hevc.mkv` | 9,546 | `2b482494b3c1fb669b56bcc56c189abbc8f1024fed5b46380a3f4ae5dd6a5f7d` |
+| `ffmpeg-captions-mpeg2.mkv` | 22,407 | `7ad178a6b426f3cff455929ce2d2c0e4e7fe10e4bfc512ed58e6e70ba327387c` |
+| `ffmpeg-c608.mov` | 10,002 | `2a71790b29604526b58a6f645fceb4d6acc8b1dce2fac530e5dc2f69c3f39396` |
 
 License: same as this repository.
 
@@ -3980,13 +4012,18 @@ ffmpeg -f lavfi -i "testsrc2=s=64x96:r=50:d=0.44,tinterlace=interleave_top,separ
 
 A script made `generated-hevc-fields-bottom.hevc` from it. The picture timing messages say that the bottom
 field comes first and that each field goes with the next or the previous one, and one second field that
-nothing predicts from is gone. Each `.sha256` file holds one digest a frame, of its three planes: the
+nothing predicts from is gone. The same command with another output name and `-flags +bitexact
+-fflags +bitexact` in place of `-f hevc` gave the Matroska, MP4 and transport stream files, where each
+field is a sample of its own. Each `.sha256` file holds one digest a frame, of its three planes: the
 fields that FFmpeg decodes, on alternate rows, and both times the same one where the other is gone.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `ffmpeg-hevc-fields.hevc` | 3,224 | `1123f9434f971d9db03754b42a0744e94c86c3e222c7ce9b5b24a549d680affd` |
 | `generated-hevc-fields-bottom.hevc` | 3,121 | `0778736fb9305d6674d36e97d5614de436db69f9e7745b34c94d02e9d85979ca` |
+| `ffmpeg-hevc-fields.mkv` | 3,837 | `98782f12c6073503596c8e8a47416f57ecbddd4bcc347d6c3a8015bba6468062` |
+| `ffmpeg-hevc-fields.mp4` | 4,284 | `afc29c6b7913a42109f87f2f0e2bcce8e5b4b5240e480df7556ce0758bb8d9eb` |
+| `ffmpeg-hevc-fields.ts` | 8,084 | `5cbeafa8ca70ece1a0d7d5991a526281ba06be530db8b4b0d8c951096435d417` |
 
 License: same as this repository.
 
@@ -4291,3 +4328,48 @@ ffmpeg -f dts -i dts-hd-stereo-192000.dts -c copy -bitexact ffmpeg-ts-dts-hd-ste
 - `dts-hd-stereo-192000.pcm`: SHA-256
   `7882cdf9ef7301457a5bcd797d02b4d1fe99ee78f4ce3b42add1e2bc3e62b4bc`.
 - License: same as this repository.
+
+## High dynamic range pictures
+
+FFmpeg 6.1.1, with libx265, libx264, SVT-AV1 1.7.0 and libvpx, made five pictures of 70x66 in each stream. Every group has three.
+
+```sh
+source="nullsrc=s=70x66:r=25,format=yuv420p10le,geq=lum='64+mod(X*13+Y*3+N*29,877)'\
+:cb='512+mod(X*7+N*11,300)-150':cr='512+mod(Y*9+N*5,300)-150'"
+display='G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50)'
+color='-pix_fmt yuv420p10le -color_primaries bt2020 -colorspace bt2020nc -color_range tv'
+make() { ffmpeg -f lavfi -i "$source" -frames:v 5 -threads 1 $color "$@"; }
+make -color_trc smpte2084 -c:v libx265 -preset fast -tag:v hvc1 -x265-params "pools=none:frame-threads=1:wpp=0:\
+bframes=2:b-adapt=0:keyint=3:min-keyint=3:open-gop=0:scenecut=0:qp=12:info=0:log-level=error:hdr10=1:\
+repeat-headers=1:chromaloc=2:master-display=$display:max-cll=1000,400" ffmpeg-hevc-pq.mp4
+make -color_trc smpte2084 -c:v libx264 -preset fast -x264-params "keyint=3:min-keyint=3:scenecut=0:bframes=2:\
+b-adapt=0:qp=12:chromaloc=2:mastering-display=$display:cll=1000,400" ffmpeg-h264-pq.mp4
+make -color_trc smpte2084 -c:v libsvtav1 -preset 8 -g 3 -crf 10 -svtav1-params "lp=1:mastering-display=\
+G(0.265,0.690)B(0.150,0.060)R(0.680,0.320)WP(0.3127,0.3290)L(1000,0.005):content-light=1000,400:\
+chroma-sample-position=topleft" ffmpeg-av1-pq.mp4
+make -color_trc arib-std-b67 -c:v libvpx-vp9 -profile:v 2 -g 3 -crf 12 -b:v 0 vp9-hlg.webm
+ffmpeg -i ffmpeg-hevc-pq.mp4 -c copy ffmpeg-hevc-pq.mkv
+ffmpeg -i ffmpeg-hevc-pq.mp4 -c copy -bsf:v hevc_mp4toannexb ffmpeg-hevc-pq.hevc
+ffmpeg -i ffmpeg-hevc-pq.mp4 -c copy -bsf:v hevc_mp4toannexb ffmpeg-hevc-pq.ts
+ffmpeg -i ffmpeg-av1-pq.mp4 -frames:v 1 -c copy -f avif ffmpeg-av1-pq.avif
+ffmpeg -i edited-vp9-hlg.webm -c copy -strict unofficial ffmpeg-vp9-hlg.mp4
+```
+
+`edited-vp9-hlg.webm` is `vp9-hlg.webm` with the same display and light levels added to its Colour element, and without
+its index. FFmpeg reads them back, and writes them as `mdcv` and `clli` boxes in the MP4 file.
+`edited-hevc-main12-hlg.hevc` holds the parameter sets and the picture of `edited-hevc-main12-hlg.heic`, with start codes.
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `ffmpeg-av1-pq.avif` | 927 | `b34ca35b49e8ebbda2e4065ab2e12db8521c2ce9f4d5ba35fe22b9323cb40636` |
+| `edited-hevc-main12-hlg.hevc` | 523 | `f5dd08dc628ee31154a33ed41e2409154512badd1988f8f41a607f467765831f` |
+| `ffmpeg-hevc-pq.hevc` | 2,592 | `248df4ecb8d4ab23292e04d6697bc030b8cf93faa1f375b1a697e7c9cde3a4b9` |
+| `ffmpeg-hevc-pq.mkv` | 3,289 | `2cff2437c54b678735fe9c2541f51b6bef28bad5c5416988e6cc5ae415fa721f` |
+| `ffmpeg-av1-pq.mp4` | 2,605 | `0cd30be9d905e95c13f41c05c40f1a69a8e5f08d493d47b1ae205d2eb2334b3d` |
+| `ffmpeg-h264-pq.mp4` | 5,404 | `165f4138de9820e8a7fe54add2e1adcdb69e1b1dfde32a75bc7c1cd4782b453e` |
+| `ffmpeg-hevc-pq.mp4` | 3,408 | `5133151daa8cfd3f3c15710ce8e9b655c64a4571e9c11dc8539a3173ab5f0297` |
+| `ffmpeg-vp9-hlg.mp4` | 2,243 | `cc2fa514969cf8089ff5536d867e06278318553b295049142f9645defe48d721` |
+| `ffmpeg-hevc-pq.ts` | 4,136 | `90dd923d111dd00aebb0858ebc85e208a4948cd5a9b84b6f2295044ce3ada28a` |
+| `edited-vp9-hlg.webm` | 1,858 | `5c669785e36168fa225939488c8ce3a4a91afe97ca4ebbdc92e2bb7ad7c705b1` |
+
+License: same as this repository.

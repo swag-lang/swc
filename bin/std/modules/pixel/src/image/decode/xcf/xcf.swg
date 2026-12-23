@@ -192,6 +192,9 @@ internal impl Layout
         return .sampleBytes == 2 and .sampleEncoding == .Unsigned ? .RGBA16 : .RGBAF32
     }
 
+    // Images are composed in linear light when their output holds it.
+    mtd const outputEncoding()->ColorEncoding => .outputFormat().isFloat() ? .Linear : .Unspecified
+
     func read(bytes: [..] const u8)->Layout fail
     {
         var input: Input = {bytes: bytes}
@@ -549,7 +552,9 @@ internal impl IImageDecoder for Decoder
         try options.checkImage(layout.width, layout.height, layout.outputFormat())
         if not options.decodePixels
         {
-            return Image.describe(layout.width, layout.height, layout.outputFormat())
+            var described = Image.describe(layout.width, layout.height, layout.outputFormat())
+            described.setColorEncoding(layout.outputEncoding())
+            return described
         }
 
         var directory: Input = {buffer, layout.layerTable}

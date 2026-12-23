@@ -12,10 +12,12 @@ using Core, Pixel
 #[Swag.NoCopy]
 struct Frame
 {
-    planes:  [3] Array!{u8}     // Luma, blue-difference chroma, red-difference chroma.
-    strides: [3] u64
-    sample:  u64 = Swag.U64.Max     // Decoding-order sample the frame came from.
-    isReady: bool     // Every macroblock of both fields is reconstructed.
+    planes:   [3] Array!{u8}     // Luma, blue-difference chroma, red-difference chroma.
+    strides:  [3] u64
+    sample:   u64 = Swag.U64.Max     // Decoding-order sample the frame came from.
+    sequence: Sequence     // What the stream states about it: a later sequence can have another size.
+    order:    FieldOrder
+    isReady:  bool     // Every macroblock of both fields is reconstructed.
 }
 
 impl Frame
@@ -36,16 +38,25 @@ impl Frame
             }
         }
 
-        .isReady = false
+        .sequence = deref sequence
+        .isReady  = false
     }
 
-    // Hands the part `shown` of the picture over as three tightly packed planes.
-    mtd const writePlanar(sequence: *const Sequence, shown: PictureArea, target: *PlanarFrame)
+    // Hands the part `stated` of the picture over as three tightly packed planes, or all of it when the part is
+    // empty or belongs to a picture of another size.
+    mtd const writePlanar(stated: PictureArea, target: *PlanarFrame)
     {
-        let is422 = sequence.chromaFormat == Chroma422
+        let sequence = ref .sequence
+        let shown    = stated.fitsIn(sequence.width, sequence.height) ? stated : PictureArea{0, 0, sequence.width, sequence.height}
+        let is422    = sequence.chromaFormat == Chroma422
         target.resize(cast(s32, shown.width), cast(s32, shown.height), fullHeightChroma: is422)
         target.studioRange = true
         target.matrix      = sequence.yuvMatrix()
+        target.color       = {range: .Limited,
+                              primaries: colorCode(sequence.primaryCode),
+                              transfer: colorCode(sequence.transferCode),
+                              matrix: colorCode(sequence.matrixCode)}
+        target.fieldOrder = .order
 
         let chromaRows = cast(u64, target.chromaHeight())
         let chromaTop  = is422 ? shown.y : shown.y / 2

@@ -146,6 +146,8 @@ struct Frame
     lumaRange:   u32      // Multiplier of the samples to show in eighths, or zero.
     chromaRange: u32
     matrix:      YuvMatrix
+    color:       FrameColor
+    order:       FieldOrder
 }
 
 // Returns `count` macroblocks, or as many as half their samples take, section 8.1.1.3.
@@ -185,6 +187,7 @@ impl Frame
         .lumaRange   = sequence.lumaRange
         .chromaRange = sequence.chromaRange
         .matrix      = sequence.yuvMatrix()
+        .color       = sequence.color()
         .isHalf      = [false, false]
         .refDistance = 0
         .isReduced   = false
@@ -217,6 +220,7 @@ impl Frame
         .lumaRange   = other.lumaRange
         .chromaRange = other.chromaRange
         .kinds       = [PictureType.Predicted, .Predicted]
+        .order       = other.order
     }
 
     // Returns a plane as prediction reads it.
@@ -294,6 +298,8 @@ impl Frame
         target.resize(.width, .height)
         target.studioRange = true
         target.matrix      = .matrix
+        target.color       = .color
+        target.fieldOrder  = .order
         let chromaWidth  = cast(u64, (.width + 1) / 2)
         let chromaHeight = cast(u64, (.height + 1) / 2)
         .writePlane(0, target.luma.storage(), cast(u64, .width), cast(u64, .height), .lumaRange)

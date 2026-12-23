@@ -12,20 +12,19 @@ using Core, Core.Errors, Pixel
 #[Swag.NoCopy]
 struct Stream
 {
-    decoder:        Decoder
-    packets:        PacketTrack
-    setup:          FrameHeader     // The header of the first frame, which every other one agrees with.
-    planes:         PlanarFrame     // The planes a packed picture is converted from.
-    declaredMatrix: u16
+    decoder: Decoder
+    packets: PacketTrack
+    setup:   FrameHeader     // The header of the first frame, which every other one agrees with.
+    planes:  PlanarFrame     // The planes a packed picture is converted from.
+    output:  DisplayOutput
 }
 
 impl Stream
 {
     // Installs the samples of a track. `config` begins as its first sample does.
-    mtd open(config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8, declaredMatrix: u16) fail
+    mtd open(config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8) fail
     {
         try .setup.read(config)
-        .declaredMatrix      = declaredMatrix
         .packets.isIntraOnly = true
         try .packets.open(frames, prefix, [])
     }
@@ -40,7 +39,7 @@ impl Stream
         }
 
         let stored = try .packets.readPacket(source, .packets.displayed[.packets.next])
-        try .decoder.decode(stored, .declaredMatrix)
+        try .decoder.decode(stored, .output.declared.matrix)
         let header = ref .decoder.header
         if header.width != .setup.width or
            header.height != .setup.height or
@@ -62,7 +61,25 @@ internal impl IPictureDecoder for Stream
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let frame = try .decodePicture(source)
+        let color = frame.color(ref .decoder.header)
+        if .output.begin(ref color)
+        {
+            frame.copyDeep(ref .output.deep)
+            try .output.show(target)
+            return
+        }
+
         frame.writePlanar(target)
+        target.color = .output.color
+    }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+    {
+        let frame = try .decodePicture(source)
+        let color = frame.color(ref .decoder.header)
+        discard .output.begin(ref color)
+        frame.copyDeep(target)
+        .output.describe(target)
     }
 
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail

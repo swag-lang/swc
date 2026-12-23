@@ -453,3 +453,11 @@ backends are the supported architecture. Refresh measurements before using them 
 - Next: skip the publication for commands that produce no artifact.
 - Done when: two `sema` runs in a row succeed on an executable that publishes its dependencies, with
   a workspace test.
+
+### compiler.build.127 — Report two modules that import each other
+
+- Evidence: `swc sema -w` on a workspace where the setup files of `alpha` and `beta` import each other
+  ends with a segmentation fault (exit code 139) and no message, on every run.
+- Next: detect the cycle when the dependencies are ordered, before any setup code runs.
+- Done when: the command names the modules of the cycle and the location of each import, and a test
+  covers cycles of one, two and three modules.

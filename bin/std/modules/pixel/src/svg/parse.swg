@@ -2303,7 +2303,7 @@ private func prependTranslation(transform: Math.Transform2, x, y: f32)->Math.Tra
 
 // Maps path coordinates with each multiply rounded before the translation.
 #[Swag.Inline]
-private func mapPoint(state: *GroupState, x, y: f32)->Vector2
+private func mapPoint(state: *const GroupState, x, y: f32)->Vector2
 {
     let transform = ref state.transform
     return {Math.mulAdd(y, transform.m21, x * transform.m11) + transform.tx,
@@ -5244,7 +5244,7 @@ private impl Parser
             let cached = .externalImages.tryFind(key)
             if (cached or .externalImages.count < MaxCachedRasterFiles) and Image.canLoad(fullPath.toString())
             {
-                let file     = try File.MappedFile.open(fullPath.toString())
+                var file     = try File.MappedFile.open(fullPath.toString())
                 let fileSize = try file.size()
                 if fileSize <= MaxCachedRasterBytes
                 {
@@ -5395,7 +5395,7 @@ private impl Parser
         return face
     }
 
-    mtd addTextRun(text: #move String, state: *GroupState, geo: *AttributeMap, block: *SvgText, first: bool) fail
+    mtd addTextRun(text: #move String, state: *const GroupState, geo: *AttributeMap, block: *SvgText, first: bool) fail
     {
         if text.isEmpty()
         {
@@ -7570,7 +7570,13 @@ private const InkFringeMargin = 2.0_f32
 
 private impl Drawing
 {
-    mtd const pathsFor(shape: *const Shape)->*LinePathList
+    mtd const pathsFor(shape: *const Shape)->*const LinePathList
+    {
+        let index = shape.geometry - 1
+        return ref .contours[index / ContourChunkSize][index % ContourChunkSize]
+    }
+
+    mtd pathsFor(shape: *const Shape)->*LinePathList
     {
         let index = shape.geometry - 1
         return ref .contours[index / ContourChunkSize][index % ContourChunkSize]
@@ -7588,7 +7594,7 @@ private impl Drawing
         shape.geometry = .contourCount
     }
 
-    mtd const materializeShape(shape: *const Shape)->*LinePathList
+    mtd materializeShape(shape: *const Shape)->*LinePathList
     {
         if shape.deferred == .None
         {
@@ -7636,14 +7642,19 @@ private impl Drawing
         return primitive.contours.paths
     }
 
-    mtd const strokeFor(shape: *const Shape)->maybe *ShapeStroke
+    mtd const strokeFor(shape: *const Shape)->maybe *const ShapeStroke
+    {
+        return shape.stroke ? ref .strokes[shape.stroke - 1] : null
+    }
+
+    mtd strokeFor(shape: *const Shape)->maybe *ShapeStroke
     {
         return shape.stroke ? ref .strokes[shape.stroke - 1] : null
     }
 
     // Returns the rectangle this shape can ink, its contours plus whatever a stroke adds
     // around them.
-    mtd const shapeInkBounds(shape: *const Shape, materialized = false)->Rectangle
+    mtd shapeInkBounds(shape: *const Shape, materialized = false)->Rectangle
     {
         var result: #returntype
         if materialized
@@ -8169,7 +8180,7 @@ impl Drawing
     //
     // Fills follow the fill rule of each shape, normalized when the document is parsed, and
     // strokes honor width, caps, and joins scaled by `scale`.
-    mtd const paint(painter: *Painter, x, y: f32, scale = 1.0_f32)
+    mtd paint(painter: *Painter, x, y: f32, scale = 1.0_f32)
     {
         // Contours are flattened in drawing units, so a magnified drawing needs the scale to
         // reach the tolerance or its curves show their segments. Shown smaller than its own
@@ -8190,7 +8201,7 @@ impl Drawing
     }
 
     // Materializes the shared stops when this placement first reaches the painter.
-    private mtd const gradientBrushAt(index: u64)->*Brush
+    private mtd gradientBrushAt(index: u64)->*Brush
     {
         let entry = ref .gradientBrushes[index - 1]
         if entry.stops and entry.brush.gradientStops.isEmpty()
@@ -8201,7 +8212,7 @@ impl Drawing
         return ref entry.brush
     }
 
-    private mtd const paintShapeCore(painter: *Painter, shape: *Shape, paintFill = true, cancellable = false)
+    private mtd paintShapeCore(painter: *Painter, shape: *Shape, paintFill = true, cancellable = false)
     {
         let paths = .materializeShape(shape)
         if paintFill and shape.hasFill
@@ -8261,7 +8272,7 @@ impl Drawing
         }
     }
 
-    private mtd const rasterizePatternTile(pattern: *const Pattern, key: *const PatternTileKey, pixelWidth, pixelHeight: s32)->Image
+    private mtd rasterizePatternTile(pattern: *const Pattern, key: *const PatternTileKey, pixelWidth, pixelHeight: s32)->Image
     {
         var cpu:      RenderCpu
         let renderer: IRenderer = ref cpu
@@ -8298,13 +8309,13 @@ impl Drawing
         return result
     }
 
-    private mtd const paintPattern(painter: *Painter, shape: *Shape, pattern: *const Pattern, cache: maybe *PatternRaster = null)
+    private mtd paintPattern(painter: *Painter, shape: *Shape, pattern: *const Pattern, cache: maybe *PatternRaster = null)
     {
-        let paths = .materializeShape(shape)
-        paths.flatten(.Normal)
+        let outline = .materializeShape(shape)
+        outline.flatten(.Normal)
         var min = Vector2.Max
         var max = Vector2.Min
-        for path in paths.paths
+        for path in outline.paths
         {
             min = Vector2.min(min, path.minBounds)
             max = Vector2.max(max, path.maxBounds)
@@ -8353,7 +8364,8 @@ impl Drawing
         let texture = painter.renderer().addImage(deref tile)
         var brush   = Brush.createTiled(texture)
 
-        painter.fillPath(paths, brush, shape.evenOdd ? .EvenOdd : .NonZero)
+        // Painting the tile can have materialized other shapes.
+        painter.fillPath(.materializeShape(shape), brush, shape.evenOdd ? .EvenOdd : .NonZero)
         painter.releaseTexture(texture)
     }
 
@@ -8576,7 +8588,7 @@ impl Drawing
         painter.releaseTexture(texture)
     }
 
-    private mtd const paintFilteredShape(painter: *Painter, shape: *Shape, filter: *const SvgFilter, x, y, scale: f32, outerTransform, drawingTransform: Transform2)
+    private mtd paintFilteredShape(painter: *Painter, shape: *Shape, filter: *const SvgFilter, x, y, scale: f32, outerTransform, drawingTransform: Transform2)
     {
         var layer: Layer
         var begin: LayerBeginInfo
@@ -8633,7 +8645,7 @@ impl Drawing
         painter.setTransform(drawingTransform)
     }
 
-    internal mtd const paintImpl(painter: *Painter, x, y: f32, scale: f32, cancellable = false, filterScope: u64 = 0)
+    internal mtd paintImpl(painter: *Painter, x, y: f32, scale: f32, cancellable = false, filterScope: u64 = 0)
     {
         #[Swag.Inline]
         func transformAxisAlignedBounds(transform: Transform2, rect: Rectangle)->Rectangle
@@ -8843,7 +8855,7 @@ impl Drawing
     }
 
     // Starting a region clears the previous mask. Resetting disables it.
-    private mtd const setPaintClip(painter: *Painter, incoming: s64)
+    private mtd setPaintClip(painter: *Painter, incoming: s64)
     {
         if not incoming
         {
@@ -8877,7 +8889,7 @@ impl Drawing
     // An application that already owns a renderer should pass it to the overload
     // below instead: filling the supersampled buffer is the whole cost here, and a
     // GPU backend does it in a fraction of the time.
-    mtd const rasterize(width, height: s32, supersample: u8 = 2)->Image
+    mtd rasterize(width, height: s32, supersample: u8 = 2)->Image
     {
         Swag.assert(width > 0 and height > 0)
 
@@ -8899,7 +8911,7 @@ impl Drawing
     // The renderer must be ready to draw — its context selected and [[Pixel.IRenderer.init]]
     // called — because this records a complete painter submission and executes it.
     // Returns an invalid image when the backend cannot allocate, draw, or read a tile.
-    mtd const rasterize(renderer: IRenderer, width, height: s32, supersample: u8 = 2)->Image
+    mtd rasterize(renderer: IRenderer, width, height: s32, supersample: u8 = 2)->Image
     {
         Swag.assert(width > 0 and height > 0)
         return .rasterizeWithSampleTileSide(renderer, width, height, supersample, RasterSampleTileSide)
@@ -8912,7 +8924,7 @@ impl Drawing
     // Adjacent regions at the same scale share a pixel grid when their offsets differ
     // by whole pixels. Returns an invalid image for invalid dimensions, allocation failure,
     // or when it observes task cancellation through [[Swag.isCancelled]].
-    mtd const rasterizeRegion(x, y: f32, width, height: s32, scale: f32)->Image
+    mtd rasterizeRegion(x, y: f32, width, height: s32, scale: f32)->Image
     {
         return .rasterizeRegionTransformed(width, height, {m11: scale, m22: scale, tx: -x, ty: -y})
     }
@@ -8922,7 +8934,7 @@ impl Drawing
     //
     // `x` and `y` locate the region within the full image. Returns an invalid image for invalid
     // dimensions, allocation failure, or when it observes task cancellation.
-    mtd const rasterizeRegion(x, y: f32, width, height: s32, viewport: Vector2)->Image
+    mtd rasterizeRegion(x, y: f32, width, height: s32, viewport: Vector2)->Image
     {
         if viewport.x <= 0 or
            viewport.y <= 0 or
@@ -8938,7 +8950,7 @@ impl Drawing
         return .rasterizeRegionTransformed(width, height, transform)
     }
 
-    private mtd const rasterizeRegionTransformed(width, height: s32, transform: Transform2)->Image
+    private mtd rasterizeRegionTransformed(width, height: s32, transform: Transform2)->Image
     {
         if width <= 0 or
            height <= 0 or
@@ -8967,7 +8979,7 @@ impl Drawing
         return .rasterizeTransformed(renderer, width, height, 1, RasterSampleTileSide, ref cpu, transform, viewport: true)
     }
 
-    internal mtd const rasterizeSvgFilterSource(width, height: s32, transform: Transform2, rangeIndex: u64)->Image
+    internal mtd rasterizeSvgFilterSource(width, height: s32, transform: Transform2, rangeIndex: u64)->Image
     {
         var cpu:      RenderCpu
         let renderer: IRenderer = ref cpu
@@ -8990,7 +9002,7 @@ impl Drawing
     }
 
     // Rasterizes with an explicit sampled-tile bound for module tests.
-    internal mtd const rasterizeWithSampleTileSide(renderer: IRenderer, width, height: s32, supersample: u8, sampleTileSide: s32, cpu: maybe *RenderCpu = null)->Image
+    internal mtd rasterizeWithSampleTileSide(renderer: IRenderer, width, height: s32, supersample: u8, sampleTileSide: s32, cpu: maybe *RenderCpu = null)->Image
     {
         Swag.assert(width > 0 and height > 0)
         Swag.assert(sampleTileSide > 0)
@@ -9000,7 +9012,7 @@ impl Drawing
         return .rasterizeTransformed(renderer, width, height, ss, sampleTileSide, cpu, transform)
     }
 
-    private mtd const rasterizeTransformed(renderer: IRenderer, width, height, ss, sampleTileSide: s32, cpu: maybe *RenderCpu, transform: Transform2, viewport = false, filterScope: u64 = 0)->Image
+    private mtd rasterizeTransformed(renderer: IRenderer, width, height, ss, sampleTileSide: s32, cpu: maybe *RenderCpu, transform: Transform2, viewport = false, filterScope: u64 = 0)->Image
     {
         if cpu and
            .filterStarts.isEmpty() and
@@ -9415,7 +9427,7 @@ impl Drawing
         evenOdd: bool
     }
 
-    private mtd const blendScanShapesInRows(result: *Image, transform: Transform2, tileSide: s32, items: [..] const DrawingItem)->bool
+    private mtd blendScanShapesInRows(result: *Image, transform: Transform2, tileSide: s32, items: [..] const DrawingItem)->bool
     {
         let workers = Math.min(cast(u64, Swag.workerCount()), 8_u64)
         if workers < 2 or
@@ -9561,7 +9573,7 @@ impl Drawing
         return true
     }
 
-    private mtd const rasterizeScanFills(width, height, sampleTileSide: s32, transform: Transform2, cancellable = false)->Image
+    private mtd rasterizeScanFills(width, height, sampleTileSide: s32, transform: Transform2, cancellable = false)->Image
     {
         var result = Image.create(width, height, .BGRA8)
         if not result.isValid()
@@ -9645,7 +9657,7 @@ impl Drawing
         return cancellable and Swag.isCancelled() ? Image{} : #move result
     }
 
-    private mtd const blendScanShape(result: *Image, scratch: *ScanScratch, transform: Transform2, tileSide: s32, index: u64)
+    private mtd blendScanShape(result: *Image, scratch: *ScanScratch, transform: Transform2, tileSide: s32, index: u64)
     {
         let shape = ref .shapes[index]
         .scanFills[shape.scanFill - 1].blend(.pathsFor(shape), transform, result, scratch, tileSide, shape.fillColor, shape.evenOdd)

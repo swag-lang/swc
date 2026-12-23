@@ -2312,3 +2312,29 @@ func refreshPictureSubtitle(view: *Film.Panel)
     let scaled = Film.shownPictureSize(ref view.video, 58, 38)
     Swag.require(scaled.width == 96 and scaled.height == 64)
 }
+
+// The technical sheet lists the sound that no decoder reads, with the reason.
+#test
+{
+    var bytes = expect File.readAllBytes(scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4"))
+    let entry = Slice.findSubslice(bytes.toSlice(), "mp4a")
+    Swag.require(entry != Swag.U64.Max)
+    bytes[entry + 3] = 'x'
+    let path = Testing.tempFilePath("scope-unheard-", ".mp4")
+    expect File.writeAllBytes(path, bytes.toSlice())
+    defer discard catch File.delete(path)
+
+    var host: Testing.HeadlessHost
+    host.setup(320, 240)
+    let result = openTestViewer(Film.viewerPlugin(), ref host.root, path)
+    let view   = assume cast(*Film.Panel, result.view)
+    waitForVideoFrame(view)
+    var found = 0_u32
+    for ref row in view.information.rows where row.field == .Track
+    {
+        Swag.require(Utf8.contains(row.value.toString(), "mp4x") and Utf8.contains(row.value.toString(), Film.texts().ui_ObstacleCodec))
+        found += 1
+    }
+
+    Swag.require(found == 1 and view.video.audioTrackCount() == 0)
+}

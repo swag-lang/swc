@@ -18,7 +18,7 @@ model, asset import, the renderer, and the GPU abstraction under them.
 
 ## Model formats
 
-Prism imports glTF, USD, OBJ, FBX, 3MF, STL and PLY, then COLLADA and 3D Studio. These formats are
+Prism imports glTF, USD, OBJ, FBX, COLLADA, 3D Studio, 3MF, STL and PLY. These formats are
 left out on purpose, so no entry tracks them: Blender (`.blend`), Alembic, STEP, IGES, X3D and VRML, LightWave,
 AutoCAD DXF, AMF, OFF, MagicaVoxel and MikuMikuDance. An application can still add one with
 `Scene.registerImporter`.
@@ -1232,23 +1232,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: an uncolored scan shows its relief as points, and every remaining gap is either read or
   stated in the documentation as a choice.
 - Related: std.prism.006, std.prism.193, std.prism.194
-
-### std.prism.202 — Import COLLADA scenes
-
-- Evidence: older model libraries and the asset pipelines of the 2000s hold COLLADA files (`.dae`). They
-  describe the same scene model as glTF, with polygons, common materials and animation curves.
-- Next: a built-in importer written from the Khronos 1.4.1 and 1.5 specifications.
-- Done when: geometry, materials and textures, the node tree, cameras, lights, the up axis and the unit,
-  skins, morph targets and animation import; damaged files are refused; and Scope opens `.dae` files.
-- Related: app.scope.model.005
-
-### std.prism.203 — Import 3D Studio scenes
-
-- Evidence: 3D Studio files (`.3ds`) are the other common format of older model libraries.
-- Next: a built-in importer for the meshes, smoothing groups, materials and maps, the object hierarchy
-  with its pivots, the keyframes, cameras and lights.
-- Done when: those import; damaged files are refused; and Scope opens `.3ds` files.
-- Related: app.scope.model.005
 
 ## Previous entry identifiers
 

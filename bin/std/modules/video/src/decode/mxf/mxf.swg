@@ -267,7 +267,7 @@ impl StreamIndex
             }
 
             let codec = isPlayable ? String.from(.info.codecName) : found.unsupported
-            .container.tracks.add(TrackInfo{id: track.trackId, kind: .Picture, codecId: codec, isDefault: isPlayable, isPlayable: isPlayable})
+            .container.tracks.add(TrackInfo{id: track.trackId, kind: .Picture, codecId: codec, isDefault: isPlayable, isPlayable: isPlayable, obstacle: isPlayable ? .None : found.unsupported.isEmpty() ? .Unselected : .Codec})
         }
 
         return name
@@ -291,7 +291,7 @@ impl StreamIndex
 
             if not unsupported.isEmpty()
             {
-                .container.tracks.add(TrackInfo{id: track.trackId, kind: .Sound, codecId: unsupported})
+                .container.tracks.add(TrackInfo{id: track.trackId, kind: .Sound, codecId: unsupported, obstacle: .Codec})
                 continue
             }
 
@@ -330,7 +330,8 @@ impl StreamIndex
                     kind: .Sound,
                     codecId: String.from(codec),
                     isDefault: isOpen and .sounds.count == 1,
-                    isPlayable: isOpen})
+                    isPlayable: isOpen,
+                    obstacle: isOpen ? .None : .Data})
             }
 
             index += isPaired ? 2 : 1
@@ -478,6 +479,7 @@ impl StreamIndex
     }
 
     mtd decodeNext(source: *ByteSource, target: *Image) fail => try .pictures.video.decodeNext(.coded.activeSource(source), target)
+    mtd decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail     => try .pictures.video.decodeNextDeep(.coded.activeSource(source), target)
     mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail => try .pictures.video.decodeNextPlanes(.coded.activeSource(source), target)
 }
 
@@ -508,6 +510,11 @@ impl IDeferredDecoder for Decoder
     mtd impl frameRate()->FrameRate   => .index.whole.frameRate()
     mtd impl durationInSeconds()->f64 => .index.whole.durationInSeconds()
     mtd impl requestCancel() { .index.whole.requestCancel() }
+}
+
+impl IDeepDecoder for Decoder
+{
+    mtd impl decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail => try .index.decoding().decodeNextDeep(source, target)
 }
 
 impl ITimedDecoder for Decoder

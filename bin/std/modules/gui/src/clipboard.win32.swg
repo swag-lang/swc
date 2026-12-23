@@ -226,6 +226,7 @@ func addImage(image: Image, remember = true)->bool
 
         g_Fake.hasImg = true
         g_Fake.img    = Image.create(image.width, image.height, image.pixelFormat, image.pixels.toSlice(), image.alphaMode)
+        g_Fake.img.setColorEncoding(image.colorEncoding)
         return true
     }
 

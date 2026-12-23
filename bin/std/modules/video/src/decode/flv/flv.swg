@@ -152,7 +152,7 @@ impl StreamIndex
                 }
             }
 
-            .container.tracks.add(TrackInfo{id: track.track, kind: .Sound, codecId: track.name, isDefault: not track.track, isPlayable: isOpen})
+            .container.tracks.add(TrackInfo{id: track.track, kind: .Sound, codecId: track.name, isDefault: not track.track, isPlayable: isOpen, obstacle: isOpen ? .None : track.isPlayable ? .Data : .Codec})
         }
     }
 
@@ -169,10 +169,10 @@ impl StreamIndex
         if pictures.isFound
         {
             let codec = isPlayable ? String.from(.info.codecName) : pictures.unsupported
-            .container.tracks.add(TrackInfo{id: pictures.track, kind: .Picture, codecId: codec, isDefault: true, isPlayable: isPlayable})
+            .container.tracks.add(TrackInfo{id: pictures.track, kind: .Picture, codecId: codec, isDefault: true, isPlayable: isPlayable, obstacle: isPlayable ? .None : pictures.unsupported.isEmpty() ? .Data : .Codec})
             for track in pictures.others
             {
-                .container.tracks.add(TrackInfo{id: track, kind: .Picture})
+                .container.tracks.add(TrackInfo{id: track, kind: .Picture, obstacle: .Unselected})
             }
         }
 
@@ -234,6 +234,11 @@ impl IDeferredDecoder for Decoder
     mtd impl frameRate()->FrameRate   => .index.whole.frameRate()
     mtd impl durationInSeconds()->f64 => .index.whole.durationInSeconds()
     mtd impl requestCancel() { .index.whole.requestCancel() }
+}
+
+impl IDeepDecoder for Decoder
+{
+    mtd impl decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail => try .index.decoding().pictures.video.decodeNextDeep(source, target)
 }
 
 impl ITimedDecoder for Decoder

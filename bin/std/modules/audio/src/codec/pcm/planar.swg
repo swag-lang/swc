@@ -1,5 +1,5 @@
 //! Format: Linear PCM whose packets hold the samples of each channel apart.
-//! Supported: Every fixed-width encoding, converted to interleaved PCM16.
+//! Supported: Every fixed-width encoding, converted to interleaved PCM16 or Float32.
 //! Not supported: Channels of different encodings.
 //! Role: This file owns the interleaving of channels that a container stores in tracks of their own.
 //
@@ -9,10 +9,22 @@ using Core, Core.Errors
 struct PlanarCodec
 {
     using base:  Codec
-    converter:   CodecPcmToPcm16
-    apart:       Array!{s16}     // The converted samples of one channel.
+    toPcm16:     CodecPcmToPcm16
+    toFloat32:   CodecPcmToFloat32
+    apart:       Array!{u8}     // The converted samples of one channel.
     sampleBytes: u64
     channels:    u64
+}
+
+// Puts the samples of one channel between those of the others.
+private func interleave!{T}(destination: [*] void, apart: [*] const u8, channel, channels, frames: u64)
+{
+    let output  = cast([*] T, destination)
+    let samples = cast([*] const T, apart)
+    for frame in frames
+    {
+        output[frame * channels + channel] = samples[frame]
+    }
 }
 
 impl IPacketCodec for PlanarCodec
@@ -28,7 +40,9 @@ impl IPacketCodec for PlanarCodec
             stored = value
         }
 
-        .converter.configure(stored, .Pcm16, #typeof(CodecPcmToPcm16), unwrap Swag.getContext().allocator)
+        let allocator = unwrap Swag.getContext().allocator
+        .toPcm16.configure(stored, .Pcm16, #typeof(CodecPcmToPcm16), allocator)
+        .toFloat32.configure(stored, .Float32, #typeof(CodecPcmToFloat32), allocator)
         .sampleBytes = pcmSampleBits(stored) / 8
         .channels    = channels
         if not .sampleBytes or not channels
@@ -48,23 +62,29 @@ impl IPacketCodec for PlanarCodec
             fail InvalidFormatError{"planar PCM packet does not hold the same samples of every channel"}
         }
 
-        let frames = packet.count / frameBytes
-        let size   = frames * .channels * #sizeof(s16)
+        let outputBytes = .base.sampleBytes()
+        let frames      = packet.count / frameBytes
+        let size        = frames * .channels * outputBytes
         if destinationSize < size
         {
             fail BadParameterError{"planar PCM destination is too small"}
         }
 
-        .apart.resize(frames)
-        let output    = cast([*] s16, destination)
-        let converter = cast(ICodec, ref .converter)
+        .apart.resize(frames * outputBytes)
+        let toPcm16:   ICodec = ref .toPcm16
+        let toFloat32: ICodec = ref .toFloat32
+        let converter = .base.writesFloat32() ? toFloat32 : toPcm16
         for channel in .channels where frames != 0
         {
             let stored = packet[channel * frames * .sampleBytes to]
-            discard try converter.decode(.apart.storage(), frames * #sizeof(s16), stored.buffer, frames * .sampleBytes)
-            for frame in frames
+            discard try converter.decode(.apart.storage(), .apart.count, stored.buffer, frames * .sampleBytes)
+            if .base.writesFloat32()
             {
-                output[frame * .channels + channel] = .apart[frame]
+                interleave!{f32}(destination, .apart.storage(), channel, .channels, frames)
+            }
+            else
+            {
+                interleave!{s16}(destination, .apart.storage(), channel, .channels, frames)
             }
         }
 
@@ -72,4 +92,4 @@ impl IPacketCodec for PlanarCodec
     }
 }
 
-internal func planarPacketCodec()->PacketCodecDesc => describePacketCodec!{PlanarCodec}(independentFrames: true)
+internal func planarPacketCodec()->PacketCodecDesc => describePacketCodec!{PlanarCodec}(independentFrames: true, canWriteFloat32: true)

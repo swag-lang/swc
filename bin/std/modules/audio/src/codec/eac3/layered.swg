@@ -1,7 +1,7 @@
 //! Format: Dolby Digital Plus (E-AC-3) sound made of several substreams.
 //! Supported: An independent AC-3 or E-AC-3 frame, alone or followed by the dependent substreams that replace and add channels, through eight channels with a WAVE position.
 //! Not supported: Channels without a WAVE position, such as wide and direct surround ones, whose substream is left out.
-//! Role: This file finds the substreams of a packet, decodes each with its own state, and puts their channels in WAVE order.
+//! Role: This file finds the substreams of a packet, which can hold several short frames one after the other, decodes each with its own state, and puts their channels in WAVE order.
 //
 #global namespace Dolby
 #global internal
@@ -56,8 +56,17 @@ struct AccessUnit
     sampleRate:  u32
     frames:      u32
     channels:    u32     // Channels of all the substreams, each position counted once.
+    offset:      u64     // Where it is in its packet.
+    byteSize:    u64
     speakerMask: u32
 }
+
+// Returns whether a frame of the first programme starts here, in E-AC-3 or in AC-3.
+private func isMainFrame(bytes: [..] const u8)->bool
+    => bytes.count >= 7 and
+       bytes[0] == 0x0B and
+       bytes[1] == 0x77 and
+       (bytes[5] >> 3 <= 10 or (bytes[2] >> 6 != 1 and (bytes[2] & 0x38) == 0))
 
 private func isDependentFrame(bytes: [..] const u8)->bool
     => bytes.count >= 6 and
@@ -214,6 +223,7 @@ impl AccessUnit
             offset += info.frameBytes
         }
 
+        result.byteSize = offset
         result.channels = Swag.countOnes(result.speakerMask)
         if not (result.speakerMask & BackSpeakers)
         {
@@ -222,6 +232,35 @@ impl AccessUnit
         }
 
         return result
+    }
+
+    // Finds the unit after this one in the same packet, past the frames of another programme. A container can
+    // put the short frames that last as long as one of six blocks together.
+    //
+    // Returns false when no complete one is left.
+    mtd next(packet: [..] const u8)->bool
+    {
+        var offset = .offset + .byteSize
+        while offset < packet.count
+        {
+            let rest = packet[offset until]
+            if isMainFrame(rest)
+            {
+                deref me = catch read(rest) { return false }
+                .offset  = offset
+                return true
+            }
+
+            let other = catch eac3FrameInfo(rest) { return false }
+            if not other.frameBytes
+            {
+                return false
+            }
+
+            offset += other.frameBytes
+        }
+
+        return false
     }
 
     // Finds a packet with dependent substreams among the first ones of a sound.
@@ -277,12 +316,12 @@ private struct Eac3PacketCodec
     legacyCore:  Array!{Ac3DecodePipeline}     // Decoder of a core in AC-3, once there is one.
     dependents:  Array!{Eac3Decoder}           // Decoders of the layers, once there are some.
     speakerMask: u32                           // Positions of the output channels when the layers play.
-    scratch:     Array!{s16}                   // Sound of one substream.
+    scratch:     Array!{f32}                   // Sound of one substream.
 }
 
 private impl Eac3PacketCodec
 {
-    mtd decodeCore(unit: *const AccessUnit, packet: [..] const u8, destination: [*] s16) fail
+    mtd decodeCore!{T}(unit: *const AccessUnit, packet: [..] const u8, destination: [*] T) fail
     {
         let frame = packet[until unit.core.byteSize]
         if unit.isEnhanced
@@ -301,7 +340,7 @@ private impl Eac3PacketCodec
     }
 
     // Puts the channels of `substream` from the scratch buffer at their place in the output.
-    mtd place(substream: Substream, frames: u32, destination: [*] s16)
+    mtd place!{T}(substream: Substream, frames: u32, destination: [*] T)
     {
         for channel in substream.channels
         {
@@ -312,7 +351,7 @@ private impl Eac3PacketCodec
             }
 
             var target = destination + Swag.countOnes(.speakerMask & (speaker - 1))
-            var source = .scratch.storage() + channel
+            var source = cast([*] const T, .scratch.storage()) + channel
             for frames
             {
                 target[0] = source[0]
@@ -326,11 +365,11 @@ private impl Eac3PacketCodec
     //
     // The channels that only they carry stay silent when they are missing or damaged, and the core still
     // plays in its own ones.
-    mtd decodeLayers(unit: *const AccessUnit, packet: [..] const u8, destination: [*] s16) fail
+    mtd decodeLayers!{T}(unit: *const AccessUnit, packet: [..] const u8, destination: [*] T) fail
     {
         .scratch.resize(cast(u64, unit.frames) * MaxChannels)
-        Memory.clear(destination, cast(u64, unit.frames) * .channels * #sizeof(s16))
-        try .decodeCore(unit, packet, .scratch.storage())
+        Memory.clear(destination, cast(u64, unit.frames) * .channels * #sizeof(T))
+        try .decodeCore(unit, packet, cast([*] T, .scratch.storage()))
         .place(unit.core, unit.frames, destination)
         if .dependents.count < unit.layerCount
         {
@@ -342,13 +381,35 @@ private impl Eac3PacketCodec
             let layer = unit.layers[index]
             let state = ref .dependents[index]
             state.configure(.sampleRate, layer.channels)
-            catch state.decode(packet[layer.offset until layer.offset + layer.byteSize], .scratch.storage())
+            catch state.decode(packet[layer.offset until layer.offset + layer.byteSize], cast([*] T, .scratch.storage()))
             {
                 state.resetState()
                 continue
             }
 
             .place(layer, unit.frames, destination)
+        }
+    }
+
+    // Decodes the unit that `bytes` starts with.
+    mtd decodeUnit!{T}(unit: *const AccessUnit, bytes: [..] const u8, output: [*] T) fail
+    {
+        if unit.sampleRate != .sampleRate
+        {
+            fail InvalidFormatError{"E-AC-3 packet sample rate differs from its container track"}
+        }
+
+        if .speakerMask
+        {
+            try .decodeLayers(unit, bytes, output)
+        }
+        else if unit.core.channels == .channels
+        {
+            try .decodeCore(unit, bytes, output)
+        }
+        else
+        {
+            fail InvalidFormatError{"E-AC-3 packet channel layout differs from its container track"}
         }
     }
 }
@@ -384,34 +445,35 @@ impl IPacketCodec for Eac3PacketCodec
 
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
-        let unit     = try AccessUnit.read(packet)
-        let required = cast(u64, unit.frames) * .channels * #sizeof(s16)
-        if destinationSize < required
+        var unit    = try AccessUnit.read(packet)
+        var written = 0_u64
+        while true
         {
-            fail BadParameterError{"E-AC-3 destination buffer is too small"}
+            let size = cast(u64, unit.frames) * .channels * .base.sampleBytes()
+            if size > destinationSize - written
+            {
+                fail BadParameterError{"E-AC-3 destination buffer is too small"}
+            }
+
+            let output = cast([*] u8, destination) + written
+            if .base.writesFloat32()
+            {
+                try .decodeUnit(ref unit, packet[unit.offset until], cast([*] f32, output))
+            }
+            else
+            {
+                try .decodeUnit(ref unit, packet[unit.offset until], cast([*] s16, output))
+            }
+
+            written += size
+            if not unit.next(packet)
+            {
+                break
+            }
         }
 
-        if unit.sampleRate != .sampleRate
-        {
-            fail InvalidFormatError{"E-AC-3 packet sample rate differs from its container track"}
-        }
-
-        let output = cast([*] s16, destination)
-        if .speakerMask
-        {
-            try .decodeLayers(ref unit, packet, output)
-        }
-        else if unit.core.channels == .channels
-        {
-            try .decodeCore(ref unit, packet, output)
-        }
-        else
-        {
-            fail InvalidFormatError{"E-AC-3 packet channel layout differs from its container track"}
-        }
-
-        return required
+        return written
     }
 }
 
-func eac3PacketCodec()->PacketCodecDesc => describePacketCodec!{Eac3PacketCodec}()
+func eac3PacketCodec()->PacketCodecDesc => describePacketCodec!{Eac3PacketCodec}(canWriteFloat32: true)

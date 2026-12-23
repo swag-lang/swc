@@ -47,6 +47,20 @@ func decodeElement(mask: u8, channels: u32, packet: [..] const u8)->Array!{s16} 
     Swag.require(Slice.equals(apart.toSlice(), [Swag.S16.Min, Swag.S16.Max, 0x500, Swag.S16.Max, Swag.S16.Min, 0x600]))
 }
 
+// Single precision keeps the 24 bits of a sample.
+#test
+{
+    let packet = element([0x123456_u32, 0xFFFFFF, 0x800000, 0, 0, 0, 0, 0], 0x07)
+    var codec: Aes3Codec
+    codec.configure(.PcmAes3, .Float32, #typeof(Aes3Codec), unwrap Swag.getContext().allocator)
+    let itf: IPacketCodec = ref codec
+    expect itf.initialize([0x07], 48_000, 3)
+    var output: [3] f32
+    Swag.require(expect itf.decodePacket(output.buffer, #sizeof(output), packet.toSlice()) == #sizeof(output))
+    const Scale = 8_388_608.0_f32
+    Swag.require(output[0] * Scale == 0x123456 and output[1] * Scale == -1 and output[2] == -1)
+}
+
 // An element that lacks samples, and a mask that does not fit the track, are refused.
 #test
 {

@@ -1,5 +1,5 @@
 //! Format: Linear PCM of the 8-channel AES3 element, SMPTE ST 331 clause 7.1.
-//! Supported: Samples of up to 24 bits from the channels asked for, converted to interleaved PCM16.
+//! Supported: Samples of up to 24 bits from the channels asked for, converted to interleaved PCM16 or Float32.
 //! Not supported: Compressed sound and data inside the AES3 channels, and the validity, user and status bits.
 //! Role: This file owns the layout of these elements, which D-10 recordings keep their sound in.
 //
@@ -73,7 +73,7 @@ impl IPacketCodec for Aes3Codec
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
         let frames = cast(u64, (try aes3Element(packet)).sampleFrames)
-        let size   = frames * .count * #sizeof(s16)
+        let size   = frames * .count * .base.sampleBytes()
         if packet.count - Aes3HeaderBytes < frames * Aes3FrameBytes
         {
             fail InvalidFormatError{"AES3 element is truncated"}
@@ -85,16 +85,23 @@ impl IPacketCodec for Aes3Codec
         }
 
         // A word holds the channel number, the start of a block, the 24 bits of the sample from the lowest one
-        // on, and four bits about it, figure 2. Its high half has the 12 highest bits.
-        let output = cast([*] s16, destination)
+        // on, and four bits about it, figure 2.
         for frame in frames
         {
             let words = packet[Aes3HeaderBytes + frame * Aes3FrameBytes to]
             for index in .count
             {
                 let at     = cast(u64, .channels[index]) * 4
-                let sample = Math.make32(words[at + 3], words[at + 2], words[at + 1], words[at]) >> 12
-                output[frame * .count + index] = cast #bit(s16, cast(u16, sample & 0xFFFF))
+                let sample = cast #bit(s32, (Math.make32(words[at + 3], words[at + 2], words[at + 1], words[at]) & 0x0FFF_FFF0) << 4)
+                let place  = frame * .count + index
+                if .base.writesFloat32()
+                {
+                    cast([*] f32, destination)[place] = cast(f32, sample) * sampleStep(32)
+                }
+                else
+                {
+                    cast([*] s16, destination)[place] = cast(s16, sample >> 16)
+                }
             }
         }
 
@@ -102,4 +109,4 @@ impl IPacketCodec for Aes3Codec
     }
 }
 
-internal func aes3PacketCodec()->PacketCodecDesc => describePacketCodec!{Aes3Codec}(independentFrames: true)
+internal func aes3PacketCodec()->PacketCodecDesc => describePacketCodec!{Aes3Codec}(independentFrames: true, canWriteFloat32: true)

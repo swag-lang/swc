@@ -237,9 +237,9 @@ private func convertLabRow(source: [*] const u8, target: [*] u8, pixels: u64, sa
         let a     = signedChroma ? cast(s32, cast #bit(s8, lab[1])) : cast(s32, lab[1]) - 128
         let b     = signedChroma ? cast(s32, cast #bit(s8, lab[2])) : cast(s32, lab[2]) - 128
         let light = Icc.labToLinearSrgb(cast(f32, lab[0]) * (100.0 / 255.0), cast(f32, a), cast(f32, b))
-        target[x * 3]     = Icc.linearToSrgbByte(light.x)
-        target[x * 3 + 1] = Icc.linearToSrgbByte(light.y)
-        target[x * 3 + 2] = Icc.linearToSrgbByte(light.z)
+        target[x * 3]     = linearToSrgbByte(light.x)
+        target[x * 3 + 1] = linearToSrgbByte(light.y)
+        target[x * 3 + 2] = linearToSrgbByte(light.z)
     }
 }
 

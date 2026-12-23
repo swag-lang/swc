@@ -259,6 +259,10 @@ private func surfaceFormat(header: *const ParsedFrameHeader, current: SurfaceFor
         result.namesMatrix = current.namesMatrix
     }
 
+    // The color spaces of VP9 as codes of H.273.
+    const MatrixCodes = [2_u8, 6, 1, 6, 7, 9, 2, 0]
+    result.matrixCode = result.namesMatrix ? MatrixCodes[header.colorSpace] : 2
+
     switch header.colorSpace
     {
     case 0, 1, 3: result.matrix = .Bt601

@@ -54,14 +54,18 @@ impl IWnd for RichDocumentPage
             return
         }
 
-        with .view = HtmlView.createText(me, .document.html, .styleFor(ref .document), progressive: true)
+        // The document opens in a view already at its place, which lays its first screens out once.
+        let margin = .themeMetrics().floating_Inset
+        with .view = HtmlView.createText(me, "", .styleFor(ref .document), progressive: true)
         {
-            .dockStyle = .Center
+            .dockStyle   = .Center
+            .margin      = {margin, 0, margin, 0}
+            .linkHandler = me.linkHandler
         }
 
-        let margin = .themeMetrics().floating_Inset
-        .view.margin      = {margin, 0, margin, 0}
-        .view.linkHandler = .linkHandler
+        .status.hide()
+        .applyLayout()
+        .view.setText(.document.html)
         if .openLinks
         {
             .view.sigLinkActivated += func|page = me|(_, url)
@@ -75,8 +79,6 @@ impl IWnd for RichDocumentPage
 
         .search.view = .view
         .outline?.bindHtml(.view)
-        .status.hide()
-        .applyLayout()
         .services.showDetails(me, .document.details())
         .services.loadingChanged(me)
     }

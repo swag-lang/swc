@@ -175,15 +175,15 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   asserted signal, and headless tests can inspect sample-level gain changes and playback boundaries.
 - Related: std.audio.003, std.audio.014
 
-### std.audio.019 — Schedule playback and bounded loops by sample frame
+### std.audio.019 — Schedule playback by sample frame
 
-- Evidence: `Voice.play` starts immediately and its loop flag repeats the complete source.
-  Miniaudio supports scheduled start and stop times and per-source loop points in PCM frames.
+- Evidence: `Voice.play` starts immediately. `Voice.setLoopRange` repeats a range by its frames, and
+  always forward. Changing the range of a running voice restarts it from the frame it plays, which can
+  be heard. Miniaudio supports scheduled start and stop times.
   [Miniaudio engine and data source API](https://github.com/mackron/miniaudio/blob/master/miniaudio.h)
-- Next: define a shared engine-frame clock and validated loop endpoints, with progress and seek
-  semantics across a loop for contiguous PCM and independently indexed packets.
-- Done when: two voices can start on the same scheduled frame and a nonzero loop range repeats
-  without an extra or skipped sample across buffer boundaries; seek, pause and stop are deterministic.
+- Next: define a shared engine-frame clock, and let a voice take or leave a range without restarting.
+- Done when: two voices can start on the same scheduled frame, and a range starts and ends on the
+  scheduled frame without an extra or skipped sample; seek, pause and stop are deterministic.
 - Related: std.audio.003, std.audio.018
 
 ### std.audio.022 — Decode the low-delay and xHE-AAC profiles
@@ -212,17 +212,15 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   depth intact, and Core-only or unsupported streams report the actual decoded capability.
 - Related: std.audio.001
 
-### std.audio.026 — Show and use the markers and loops of a sound
+### std.audio.026 — Compare the markers of Core Audio files and write markers
 
 - Evidence: `SoundMarkers.read` gives the cue points, labels and `smpl` loops of WAVE files, the `MARK` points
   and `INST` loops of AIFF files, and the `mark`, `regn` and `strg` chunks of CAF files (`src/file/markers.swg`).
   The CAF ones follow Apple's specification and synthetic files: no sample and no other reader was at hand.
-  Nothing uses the markers: Scope does not show them, a voice cannot loop over a range, and the writers do not
-  keep them.
+  Scope shows the markers and plays the loops. The writers do not keep them.
 - Next: compare a CAF file that Apple's tools wrote with markers and regions.
-- Decision: whether Scope shows the markers and plays the loops (app.scope.audio.004, app.scope.audio.008).
-- Done when: the markers of the three formats agree with reference readers, and the applications show them.
-- Related: std.audio.019, app.scope.audio.004, app.scope.audio.008
+- Done when: the markers of the three formats agree with reference readers.
+- Related: app.scope.audio.004
 
 ### std.audio.027 — Read the remaining codecs of Apple Core Audio Format
 

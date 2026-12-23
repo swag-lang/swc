@@ -28,7 +28,8 @@ default Windows backend is XAudio2; Linux uses FAudio through the SDL audio devi
 playable file prefix on every flush, fills silence gaps, and can resume from that prefix after an
 interruption. A recording that passes 4 GiB becomes an RF64 file.
 [[Audio.Flac.Writer]] compresses PCM16 recordings into resumable native FLAC files.
-[[Audio.SoundMarkers.read]] gives the cue points and the loops of WAVE, AIFF and Core Audio files.
+[[Audio.SoundMarkers.read]] gives the cue points and the loops of WAVE, AIFF and Core Audio files,
+and [[Audio.Voice.setLoopRange]] repeats such a loop without a gap.
 [[Audio.SoundFile.fromSource]] makes a sound of samples computed while they play, through
 [[Audio.ISampleSource]]. [[Audio.Midi.Synthesizer]] is a small General MIDI synthesizer without a
 sound bank, and [[Audio.Midi.SequencePlayer]] plays timed MIDI messages through it.

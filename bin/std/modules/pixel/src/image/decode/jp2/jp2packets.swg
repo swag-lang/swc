@@ -208,6 +208,7 @@ internal struct TilePackets
 {
     bounds:     Rect
     components: Array!{PacketComponent}
+    private hasTrailingData: bool     // The packets end before the data of the tile.
 }
 
 private func ceilPowerOfTwo(value: s64, exponent: u32)->u32
@@ -485,6 +486,13 @@ private func readHtContributions(block: *CodeBlock, bits: *PacketBits, mixed: bo
     }
 }
 
+// How a code block keeps the width of its length field from one layer to the next.
+private enum LengthMode
+{
+    Cumulative
+    PerLayer     // Some encoders start again at three bits, against the standard.
+}
+
 // Reads the packets of a tile in the order of its progression. Packed packet headers come from
 // their own stream. Otherwise each header precedes its data.
 private struct PacketReader
@@ -496,6 +504,7 @@ private struct PacketReader
     headers:    Cursor
     hasHeaders: bool
     reduction:  u32
+    lengthMode: LengthMode
     pending:    Array!{Contribution}
     nextLayer:  Array!{[33] u32}     // By component and resolution, for progression changes.
 }
@@ -528,6 +537,11 @@ private impl PacketReader
 
     mtd readBlock(block: *CodeBlock, bits: *PacketBits, style: u8) fail
     {
+        if .lengthMode == .PerLayer
+        {
+            block.numLengthBits = 3
+        }
+
         if style & HighThroughput and block.coder != .Arithmetic
         {
             try readHtContributions(block, bits, hasMixedBlocks(style), ref .pending)
@@ -573,6 +587,12 @@ private impl PacketReader
 
     mtd read(component, level, precinct, layer: u32) fail
     {
+        // Some encoders leave out the empty packets at the end of a tile.
+        if .isAtEnd()
+        {
+            return
+        }
+
         let coding = ref .parameters.codings[component]
         let layout = ref .tile.components[component].resolutions[level]
         if coding.sop
@@ -907,14 +927,9 @@ private func precinctsCoincide(stream: *const Stream, parameters: *const Paramet
     return true
 }
 
-// Gathers the code blocks of a tile. `reduction` leaves out the highest resolutions of every component.
-internal func readTilePackets(stream: *const Stream, index: u32, data: *const TileData, reduction: u32)->TilePackets fail
+private func readTilePackets(stream: *const Stream, index: u32, data: *const TileData, reduction: u32, lengthMode: LengthMode)->TilePackets fail
 {
     let parameters = data.parametersOf(stream)
-    if reduction > parameters.minLevels()
-    {
-        fail UnsupportedFormatError{"JPEG 2000 tile has fewer resolutions than the preview needs"}
-    }
 
     // LRCP puts higher-resolution packets between quality layers. Their headers establish
     // lengths for later layers even when their compressed samples will never be decoded.
@@ -939,7 +954,7 @@ internal func readTilePackets(stream: *const Stream, index: u32, data: *const Ti
 
     var reader = PacketReader{
         stream: stream, parameters: parameters, tile: ref result, body: {data.payload()},
-        headers: {data.packetHeaders.toSlice()}, hasHeaders: data.hasPacketHeaders, reduction: reduction}
+        headers: {data.packetHeaders.toSlice()}, hasHeaders: data.hasPacketHeaders, reduction: reduction, lengthMode: lengthMode}
     if changing
     {
         reader.nextLayer.resize(stream.geometry.count)
@@ -960,10 +975,37 @@ internal func readTilePackets(stream: *const Stream, index: u32, data: *const Ti
         try reader.readUniform(levels)
     }
 
-    if (interleaved or not reduction) and (reader.body.remaining() or not reader.isAtEnd())
+    result.hasTrailingData = (interleaved or not reduction) and (reader.body.remaining() != 0 or not reader.isAtEnd())
+    return result
+}
+
+// Gathers the code blocks of a tile. `reduction` leaves out the highest resolutions of every component.
+internal func readTilePackets(stream: *const Stream, index: u32, data: *const TileData, reduction: u32)->TilePackets fail
+{
+    let parameters = data.parametersOf(stream)
+    if reduction > parameters.minLevels()
     {
-        fail InvalidFormatError{"JPEG 2000 tile part has trailing packet data"}
+        fail UnsupportedFormatError{"JPEG 2000 tile has fewer resolutions than the preview needs"}
     }
 
-    return result
+    var error: Swag.Error
+    var tile = #move catch readTilePackets(stream, index, data, reduction, .Cumulative) into error orelse TilePackets{}
+    if error.isEmpty() and not tile.hasTrailingData
+    {
+        return #move tile
+    }
+
+    // Packets that do not fill the tile can come from an encoder with the other length mode.
+    if parameters.coding.layers > 1
+    {
+        var other = #move catch readTilePackets(stream, index, data, reduction, .PerLayer) orelse TilePackets{hasTrailingData: true}
+        if not other.hasTrailingData
+        {
+            return #move other
+        }
+    }
+
+    // Some writers pad the tile after its last packet.
+    try error.raise()
+    return #move tile
 }

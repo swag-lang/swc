@@ -395,6 +395,9 @@ private struct Label
     room:     f64     // Points of the first line that the label takes at least.
     followed: String
     run:      Docx.RunFormat
+    picture:  String     // The picture of the label in the package, and its size in points.
+    across:   f64
+    tall:     f64
 }
 
 // One open `text:list` and the item that is open in it.
@@ -1344,7 +1347,8 @@ private impl Reader
                 let numbers = ref .listRuns[list.run]
                 numbers.advance(style, depth, list.value, list.numbered)
                 list.pending = false
-                result       = {style.label(numbers, depth), spot.room, level.followed, level.run}
+                let text = style.label(numbers, depth)
+                result = {text, .labelRoom(ref level, spot, text, properties), level.followed, level.run, level.picture, level.across, level.tall}
             }
 
             if result.text.isEmpty()
@@ -1382,7 +1386,34 @@ private impl Reader
 
         let spot = level.place(left, first, ownLeft, ownFirst)
         apply(properties, spot)
-        return {text, spot.room, level.followed, level.run}
+        return {text, .labelRoom(level, spot, text, properties), level.followed, level.run}
+    }
+
+    // The width that a label takes before its text. The tab after a label that is wider than its own room ends at the
+    // next default stop, counted from the margin of the text.
+    mtd const labelRoom(level: *const Odf.ListLevel, spot: Odf.LabelPlace, text: string, properties: *const Odf.Properties)->f64
+    {
+        if not level.aligned or level.followed != "listtab" or not level.picture.isEmpty()
+        {
+            return spot.room
+        }
+
+        var units = 0.0_f64
+        for c in text
+        {
+            units += c == '.' or c == ':' or c == ' ' or c == '(' or c == ')' ? 0.28 : 0.5
+        }
+
+        let size  = level.run.size ? level.run.size : properties.run.size ? properties.run.size : 24
+        let start = spot.left + spot.first
+        let end   = start + units * cast(f64, size) / 2
+        if end <= start + spot.room + 1
+        {
+            return spot.room
+        }
+
+        let stops = Math.max(Math.floor((end - spot.left) / .styles.tabs) + 1, 1)
+        return spot.left + stops * .styles.tabs - start
     }
 
     // Writes the label ahead of the text, over the room that the hanging first line leaves for it.
@@ -1403,7 +1434,18 @@ private impl Reader
 
         var run = .run
         run.overlay(ref label.run)
-        run.appendHtml(ref .paragraph, escaped)
+        let across  = cast(u32, Math.round(Math.clamp(label.across, 0, 144) * 96 / 72))
+        let tall    = cast(u32, Math.round(Math.clamp(label.tall, 0, 144) * 96 / 72))
+        let picture = label.picture.isEmpty() ? String{} : .image(label.picture.toString(), across, tall, label.text.toString())
+        if picture.isEmpty()
+        {
+            run.appendHtml(ref .paragraph, escaped)
+        }
+        else
+        {
+            .paragraph += picture
+        }
+
         .textChars += label.text.count
         if label.room > 0
         {
@@ -2201,6 +2243,21 @@ private impl Reader
             }
         }
 
+        // How far below the top of its paragraph the frame starts. The line of its character adds to an offset that the
+        // file measures from that character.
+        var below = 0.0_f64
+        if (frame.anchor == "paragraph" or frame.anchor == "char") and
+           frame.placedUp and
+           .fromParagraphTop(frame)
+        {
+            below = frame.y
+            if frame.anchor == "char" and (frame.style.placeUpFrom == "char" or frame.style.placeUpFrom == "line")
+            {
+                let size = cast(f64, .run.size ? .run.size : 24) * 0.5
+                below += .coverTop(frame, Math.max(area / (size * GlyphFactor), 1), size * LineFactor) - frame.y
+            }
+        }
+
         var css: String = "box-sizing:border-box;max-width:100%;"
         css += frame.style.cellCss
         if frame.measure > 0
@@ -2240,13 +2297,10 @@ private impl Reader
 
         if not over and
            not side.count and
-           frame.anchor == "paragraph" and
-           frame.placedUp and
-           frame.y > 0 and
-           .fromParagraphTop(frame)
+           below > 0
         {
             // A block frame starts below the offset its file records and pushes the text down.
-            css += Format.toString("margin-top:%pt;", numbers.format(frame.y, 3))
+            css += Format.toString("margin-top:%pt;", numbers.format(below, 3))
         }
 
         var box: String = "<div style=\""
@@ -2275,16 +2329,11 @@ private impl Reader
             // The covering frames come first, so that the offsets measure from the paragraph's top.
             .floats.insert(0, box.toString())
         }
-        else if side.count and
-                frame.anchor == "paragraph" and
-                frame.placedUp and
-                frame.y > 0 and
-                .fromParagraphTop(frame) and
-                .lateFloats.isEmpty()
+        else if side.count and below > 0 and .lateFloats.isEmpty()
         {
             // The text above the frame runs the full width, so the frame waits for the line it reaches.
             .lateFloats = box
-            .lateAt     = frame.y
+            .lateAt     = below
         }
         else
         {

@@ -72,8 +72,10 @@ impl ImageCatalog
         return result
     }
 
-    // The encoded bytes of a bitmap or vector picture and its media type, within the catalog's bounds.
-    internal mtd encoded(id: string, mediaType: *string)->Array!{u8}
+    // The encoded bytes of a bitmap or vector picture and its media type, within the catalog's bounds. A bitmap that
+    // is too large, or in a format that a page cannot hold, comes back smaller or converted; `natural` then receives
+    // its original size in pixels.
+    internal mtd encoded(id: string, mediaType: *string, natural: maybe *Math.Vector2 = null)->Array!{u8}
     {
         var result: #returntype
         if not id.count or .archive == null
@@ -83,42 +85,34 @@ impl ImageCatalog
 
         for ref link in .links where link.id == id
         {
-            let path      = link.path.toString()
-            let extension = Path.lowercaseExtension(path)
-            if extension == ".png"
-            {
-                deref mediaType = "image/png"
-            }
-            else if extension == ".jpg" or extension == ".jpeg"
-            {
-                deref mediaType = "image/jpeg"
-            }
-            else if extension == ".gif"
-            {
-                deref mediaType = "image/gif"
-            }
-            else if extension == ".webp"
-            {
-                deref mediaType = "image/webp"
-            }
-            else if extension == ".svg"
-            {
-                deref mediaType = "image/svg+xml"
-            }
-            else
-            {
-                return result
-            }
-
+            let path  = link.path.toString()
+            let kind  = pictureKind(path)
             let entry = .archive.tryFindEntry(path)
-            if not entry or
-               entry.uncompressedSize > 2 * 1024 * 1024 or
-               .encodedBytes + entry.uncompressedSize > 8 * 1024 * 1024
+            if not kind.mediaType.count or
+               not entry or
+               entry.uncompressedSize > LargePictureBytes or
+               .encodedBytes >= CatalogBytes
             {
                 return result
             }
 
-            let bytes = catch Archive.Zip.loadEntry(.fileName, entry) { return result; }
+            var bytes = catch Archive.Zip.loadEntry(.fileName, entry) orelse Array!{u8}{}
+            if bytes.isEmpty()
+            {
+                return result
+            }
+
+            deref mediaType = kind.mediaType
+            if kind.converted or (bytes.count > EmbeddedPictureBytes and kind.mediaType != "image/svg+xml")
+            {
+                bytes = reducedPicture(bytes.toSlice(), kind.mediaType, mediaType, natural)
+            }
+
+            if bytes.count > EmbeddedPictureBytes or .encodedBytes + bytes.count > CatalogBytes
+            {
+                return result
+            }
+
             .encodedBytes += bytes.count
             return bytes
         }
@@ -129,57 +123,129 @@ impl ImageCatalog
     // Produces a self-contained image only after a bounded metadata decode succeeds.
     internal mtd html(id: string, width, height: u32, description: string)->String
     {
-        if not id.count or .archive == null
+        var mediaType: string = ""
+        let bytes = .encoded(id, ref mediaType)
+        if bytes.isEmpty() or mediaType == "image/svg+xml"
         {
             return {}
         }
 
-        for ref link in .links where link.id == id
-        {
-            let path      = link.path.toString()
-            let extension = Path.lowercaseExtension(path)
-            var mediaType: string
-            if extension == ".png"
-            {
-                mediaType = "image/png"
-            }
-            else if extension == ".jpg" or extension == ".jpeg"
-            {
-                mediaType = "image/jpeg"
-            }
-            else if extension == ".gif"
-            {
-                mediaType = "image/gif"
-            }
-            else if extension == ".webp"
-            {
-                mediaType = "image/webp"
-            }
-            else
-            {
-                return {}
-            }
+        return embeddedImageHtml(bytes.toSlice(), mediaType, width, height, description)
+    }
+}
 
-            let entry = .archive.tryFindEntry(path)
-            if not entry or
-               entry.uncompressedSize > 2 * 1024 * 1024 or
-               .encodedBytes + entry.uncompressedSize > 8 * 1024 * 1024
-            {
-                return {}
-            }
+// A page holds pictures of up to `EmbeddedPictureBytes`; a larger file is read and drawn smaller.
+private const EmbeddedPictureBytes = 2 * 1024 * 1024_u64
+private const LargePictureBytes    = 64 * 1024 * 1024_u64
+private const CatalogBytes         = 8 * 1024 * 1024_u64
+private const LargePicturePixels   = 48 * 1024 * 1024_u64
+private const ReducedLongestSide   = 1920
 
-            let bytes  = catch Archive.Zip.loadEntry(.fileName, entry) { return {} }
-            let result = embeddedImageHtml(bytes.toSlice(), mediaType, width, height, description)
-            if not result.isEmpty()
-            {
-                .encodedBytes += bytes.count
-            }
+private struct PictureKind
+{
+    mediaType: string = ""
+    converted: bool     // A page cannot hold the format, so the picture is encoded again.
+}
 
-            return result
-        }
+private func pictureKind(path: string)->PictureKind
+{
+    let extension = Path.lowercaseExtension(path)
+    switch extension.toString()
+    {
+    case ".png":          return {"image/png", false}
+    case ".jpg", ".jpeg", ".jpe", ".jfif": return {"image/jpeg", false}
+    case ".gif":          return {"image/gif", false}
+    case ".webp":         return {"image/webp", false}
+    case ".svg":          return {"image/svg+xml", false}
+    case ".bmp", ".dib":  return {"image/bmp", true}
+    case ".tif", ".tiff": return {"image/tiff", true}
+    default:              return {}
+    }
+}
 
+// Decodes a picture within bounds, limits its longest side and encodes it for a page.
+private func reducedPicture(bytes: [..] const u8, sourceType: string, mediaType: *string, natural: maybe *Math.Vector2)->Array!{u8}
+{
+    var decoder: ImageFileDecoder
+    switch sourceType
+    {
+    case "image/png":  decoder = ImageCodecs.pngDecoder()
+    case "image/jpeg": decoder = ImageCodecs.jpgDecoder()
+    case "image/gif":  decoder = ImageCodecs.gifDecoder()
+    case "image/webp": decoder = ImageCodecs.webpDecoder()
+    case "image/bmp":  decoder = ImageCodecs.bmpDecoder()
+    case "image/tiff": decoder = ImageCodecs.tiffDecoder()
+    default: return {}
+    }
+
+    var options = DecodeOptions{decodeMetadata: false}
+    options.maxInputBytes   = LargePictureBytes
+    options.maxPixels       = LargePicturePixels
+    options.maxDecodedBytes = LargePicturePixels * 4
+    var image = catch decoder.decode(bytes, options) { return {} }
+    if not image.isValid()
+    {
         return {}
     }
+
+    if let size = natural
+    {
+        deref size = {cast(f32, image.width), cast(f32, image.height)}
+    }
+
+    let longest = Math.max(image.width, image.height)
+    if longest > ReducedLongestSide
+    {
+        let scale = cast(f64, ReducedLongestSide) / longest
+        image.resize(Math.max(cast(s32, Math.round(image.width * scale)), 1), Math.max(cast(s32, Math.round(image.height * scale)), 1), .Bilinear)
+    }
+
+    if sourceType != "image/jpeg"
+    {
+        // Keep exact pixels when they fit. Transparency has no other format, so such a picture shrinks until it fits.
+        let opaque = isOpaquePicture(ref image)
+        while true
+        {
+            let exact = catch Png.encodeToBytes(image) orelse Array!{u8}{}
+            if exact.isEmpty()
+            {
+                return {}
+            }
+
+            if exact.count <= EmbeddedPictureBytes
+            {
+                deref mediaType = "image/png"
+                return exact
+            }
+
+            if opaque or image.width < 64 or image.height < 64
+            {
+                break
+            }
+
+            image.resize(image.width / 2, image.height / 2, .Bilinear)
+        }
+    }
+
+    deref mediaType = "image/jpeg"
+    return catch image.encodeToBytes(".jpg", Jpg.EncodeOptions{quality: 88}) orelse {}
+}
+
+private func isOpaquePicture(image: *Image)->bool
+{
+    if not image.pixelFormat.hasAlpha()
+    {
+        return true
+    }
+
+    image.convertTo(.RGBA8)
+    let pixels = image.pixels.toSlice()
+    for index in image.byteCount / 4 where pixels[index * 4 + 3] != 255
+    {
+        return false
+    }
+
+    return true
 }
 
 struct ImageBackdrop

@@ -121,6 +121,22 @@ impl BitmapFill
     }
 }
 
+enum CellSide
+{
+    Left
+    Top
+    Right
+    Bottom
+}
+
+// One line around a table cell, in canvas pixels. A line without a width is not drawn.
+struct CellEdge
+{
+    width: f32
+    kind:  String
+    color: String
+}
+
 struct Paint
 {
     fill:           String
@@ -146,6 +162,7 @@ struct Paint
     lineEnabled:    Docx.FormatSwitch
     lineDashed:     Docx.FormatSwitch
     roundedJoin:    Docx.FormatSwitch
+    lineCap:        String     // `butt`, `round` or `square`.
     pathRule:       String
     dashName:       String
     markerStart:    String
@@ -154,6 +171,8 @@ struct Paint
     markerCentered: [2] Docx.FormatSwitch
     fillAlpha:      f32     = 1
     lineAlpha:      f32     = 1
+    edges:          [4] CellEdge     // The lines around a table cell, by `CellSide`.
+    edgeMask:       u32
     limited:        bool
 }
 
@@ -277,6 +296,11 @@ private impl Paint
             .roundedJoin = other.roundedJoin
         }
 
+        if other.lineCap.count
+        {
+            .lineCap = other.lineCap
+        }
+
         if other.dashName.count
         {
             .dashName = other.dashName
@@ -320,8 +344,50 @@ private impl Paint
             .pathRule = other.pathRule
         }
 
-        .mask    |= other.mask
-        .limited = .limited or other.limited
+        for side in 4 where other.edgeMask & (1_u32 << side)
+        {
+            .edges[side] = other.edges[side]
+        }
+
+        .edgeMask |= other.edgeMask
+        .mask     |= other.mask
+        .limited  = .limited or other.limited
+    }
+
+    // Reads the lines and the room around the text of a table cell. Draw writes the lines with the paragraph
+    // properties of the cell style, and other producers with its cell properties.
+    mtd readCell(token: *const Package.Token)
+    {
+        for name, index in ["border-left", "border-top", "border-right", "border-bottom"]
+        {
+            let value = token.attribute(name) orelse token.attribute("border")
+            if not value
+            {
+                continue
+            }
+
+            .edgeMask     |= 1_u32 << index
+            .edges[index] = {}
+            let words = Tokenize.split(value, ' '_rune)
+            if words.count != 3
+            {
+                .limited = .limited or value != "none"
+                continue
+            }
+
+            let width = Odf.canvasPoints(words[0])
+            let color = Odf.rgb(words[2])
+            let kind  = words[1]
+            if width.valid and width.value >= 0 and width.value <= 24 and not color.isEmpty()
+            {
+                let known = kind == "dotted" or kind == "dashed" or kind == "double"
+                .edges[index] = {cast(f32, width.value * 4 / 3), known ? kind : "solid", color}
+            }
+            else
+            {
+                .limited = true
+            }
+        }
     }
 
     mtd read(token: *const Package.Token, drawingPage: bool)
@@ -380,7 +446,11 @@ private impl Paint
 
         if let value = token.attribute("stroke-linecap")
         {
-            if value != "butt"
+            if value == "butt" or value == "round" or value == "square"
+            {
+                .lineCap = value
+            }
+            else
             {
                 .limited = true
             }
@@ -666,10 +736,11 @@ private impl Paint
 
 private struct Named
 {
-    name:   String
-    family: String
-    parent: String
-    paint:  Paint
+    name:      String
+    family:    String
+    parent:    String
+    paint:     Paint
+    automatic: bool     // The style belongs to one document part instead of the styles that a reader can choose.
 }
 
 struct Master
@@ -720,6 +791,7 @@ impl Styles
         var current:    Named
         var inStyle   = false
         var isDefault = false
+        var automatic = false
         var layout:     String
         var masterName: String
         var master:     Master
@@ -742,8 +814,10 @@ impl Styles
                     current.parent = token.attribute("parent-style-name") orelse ""
                     inStyle        = current.family == "graphic" or
                                      current.family == "presentation" or
-                                     current.family == "drawing-page"
-                    isDefault = token.isElement("default-style")
+                                     current.family == "drawing-page" or
+                                     current.family == "table-cell"
+                    current.automatic = automatic
+                    isDefault         = token.isElement("default-style")
                     if current.name.count > 256 or current.parent.count > 256
                     {
                         fail Errors.OverflowError{texts().err_TooLarge}
@@ -830,6 +904,16 @@ impl Styles
                 {
                     current.paint.read(ref token, current.family == "drawing-page")
                 }
+                else if inStyle and
+                        current.family == "table-cell" and
+                        (token.isElement("paragraph-properties") or token.isElement("table-cell-properties"))
+                {
+                    current.paint.readCell(ref token)
+                }
+                else if token.isElement("automatic-styles")
+                {
+                    automatic = not token.empty
+                }
 
                 if token.isElement("page-layout")
                 {
@@ -868,6 +952,7 @@ impl Styles
 
             if token.kind == .End or token.empty
             {
+                automatic = automatic and not token.isElement("automatic-styles")
                 if (token.isElement("style") or token.isElement("default-style")) and inStyle
                 {
                     if isDefault
@@ -987,6 +1072,56 @@ impl Styles
         }
 
         return result
+    }
+
+    // The paint and the text of a table cell. Draw gives a cell with a style of its own the standard drawing style beneath
+    // it, and a cell of a table design only the defaults.
+    mtd const cellLook(name: string, base: Docx.RunFormat)->{paint: Paint, run: Docx.RunFormat, alignment: String}
+    {
+        const Standard = "standard"
+        var result: #returntype
+        let entry    = .index.tryFind(key(name, "table-cell"))
+        let designed = entry and not .paints[entry.value].automatic
+        result.paint = designed ? .paint("", "graphic") : .paint(entry or not name.count ? Standard : name, "graphic")
+        result.run   = base
+        let ground = designed ? .typography.lookup("", .Graphic) : .typography.lookup(entry or not name.count ? Standard : name, .Graphic)
+        ground.applyRun(ref result.run)
+        result.alignment = ground.paragraph.alignment
+        if entry
+        {
+            let own = .paint(name, "table-cell")
+            result.paint.overlay(ref own)
+            let text = .typography.lookup(name, .Cell)
+            text.applyRun(ref result.run)
+            if text.paragraph.alignment.count
+            {
+                result.alignment = text.paragraph.alignment
+            }
+        }
+
+        return result
+    }
+
+    // The SVG definition of a named gradient for a box of `size`, or an empty string when SVG has none like it.
+    mtd const gradientSvg(name: string, size: Math.Vector2)->String
+    {
+        if let entry = .gradients.tryFind(String.from(name))
+        {
+            return entry.value.svg(size)
+        }
+
+        return {}
+    }
+
+    // The color halfway through a named gradient, for a shape that cannot show it.
+    mtd const gradientColor(name: string)->String
+    {
+        if let entry = .gradients.tryFind(String.from(name))
+        {
+            return entry.value.middle()
+        }
+
+        return {}
     }
 
     // The CSS for a named gradient, or an empty string when it is undefined or has no CSS form.

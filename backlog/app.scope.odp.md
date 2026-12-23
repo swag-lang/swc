@@ -11,6 +11,8 @@ Reference product: [LibreOffice Impress Guide](https://books.libreoffice.org/en/
   paragraph alignment, gradient and hatch fills and backgrounds, rotated shapes and
   `draw:textarea-vertical-align` (`top`, `middle` and `bottom` on rectangles, custom shapes,
   ellipses and presentation placeholders, `text-anchor.odp`) work.
+  Each outline level takes its type, label and margins from the master's outline styles
+  (`odp/objects/outline.odp`).
   LibreOffice 24.2 collapses a frame that omits its geometry instead of inheriting the master's,
   while Scope deliberately reads its text in the reading layout. Impress ignores
   `draw:transform` on `draw:g` and never writes it, and so does Scope. The reader simplifies
@@ -47,23 +49,22 @@ Reference product: [LibreOffice Impress Guide](https://books.libreoffice.org/en/
 - Evidence: slide 2 of Linux Terminal for Beginners now keeps the named JPEG’s centered crop,
   its two option columns and illustrations on the fitted canvas, and readable automatic ink.
   Impress still preserves the centered title, authored paragraph spacing and the thought
-  cloud’s curved outline and tail. Scope simplifies embedded charts, objects and other paint.
+  cloud’s curved outline and tail. Static tables and embedded charts are drawn
+  (`odp/objects/objects.odp`), without the default grey chart wall and the box of the legend.
   Dashes, line markers and solid fill and stroke opacity draw as Impress 24.2 does on straight
   lines, plain boxes and ellipses (`drawing-paint.odp` page 4: lines are SVG pictures and box
-  strokes SVG overlays centered on the outline). Dashed outlines on rounded or polygonal shapes,
-  markers on paths and polylines, gradient and hatch transparency and round line caps remain
-  simplified, and a plain solid border is still drawn inside the box where Impress centers it. Square, rectangular, radial and
+  strokes SVG overlays centered on the outline), and now on any outline. Gradient and hatch
+  transparency remain simplified. Square, rectangular, radial and
   ellipsoid gradients and hatches, including hatch page backgrounds, draw as stepped polygons
   because HtmlView paints only `linear-gradient(`, with no radial or repeating gradient and no
   CSS transform.
   [Published lesson](https://github.com/Tornike-Skhulukhia/linux_terminal_for_beginners/blob/0e6467c4611e7d8bce7149da5ee6b3b116a0c281/1/1.odp).
-  Open Decision Framework Community’s Overview slide also uses tighter paragraph spacing and
-  generic black bullets in Scope, where Impress keeps the section gaps and gray list markers.
+  Open Decision Framework Community’s Overview slide used tighter paragraph spacing and
+  generic black bullets in Scope, where Impress keeps the section gaps and gray list markers. Spacing
+  and markers now follow the styles, and this deck has not been compared again.
   [Published presentation](https://github.com/open-organization/open-decision-framework/blob/b825bc97a3788dabbb796c23f52e69c2720b04b5/ODF-community.odp).
-- Next: preserve paragraph spacing, list marker styling and cloud
-  callout geometry. Smaller repeating bitmap tiles, authored offsets and automatic ink for
-  other bitmap formats. Cover a style-inherited table, an embedded chart and an authored poster
-  on the fitted canvas.
+- Next: compare the two published decks again. Then smaller repeating bitmap tiles, authored offsets,
+  automatic ink for other bitmap formats, posters, and gradient and hatch transparency.
 - Done when: representative fills, callouts, chart/table content and posters preserve
   their authored appearance and placement, unsupported media and animation are named, and the
   text and notes views remain usable.

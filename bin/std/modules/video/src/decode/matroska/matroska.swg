@@ -756,12 +756,8 @@ private impl Layout
             track.pendingUndisplayed    = 0
             track.pendingUndisplayedKey = false
             track.realVideoClock        = {}
-            track.audioPackets.clear()
+            track.clearSound()
             track.subtitleSamples.clear()
-            track.hasOmittedSound = false
-            track.audioFrameCount = 0
-            track.audioStart      = 0
-            track.hasAudioStart   = false
         }
 
         .videoChunkEnds.clear()

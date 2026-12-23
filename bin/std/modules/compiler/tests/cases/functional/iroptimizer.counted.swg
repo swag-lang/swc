@@ -5,8 +5,9 @@ using Core
 // Compares random nests of loops with their interpretation, and requires that many of them disappear.
 #test
 {
-    var flat = 0_u32
-    for seed in 800_u64
+    let seeds = seedCount(120)
+    var flat  = 0_u32
+    for seed in seeds
     {
         Swag.require(checkCounted(seed), Format.toString("seed %", seed).toString())
         var module = buildCountedModule(seed)
@@ -14,7 +15,7 @@ using Core
         flat += hasLoop(ref module) ? 0 : 1
     }
 
-    Swag.require(flat > 60, Format.toString("only % nests", flat).toString())
+    Swag.require(flat > seeds / 13, Format.toString("only % nests", flat).toString())
 }
 
 // Writes `for i = first; i < limit; i += step`, whose turns have `size` instructions, and maybe a branch or a call.

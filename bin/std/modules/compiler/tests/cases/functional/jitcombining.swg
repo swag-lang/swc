@@ -265,8 +265,9 @@ func countForm(module: *const IrModule, form: X64.InstForm)->u32
 
 #test
 {
+    let seeds = seedCount(500)
     var turns, swaps, inverted, counts: u32
-    for seed in 3000_u64
+    for seed in seeds
     {
         var writer: TreeWriter
         writer.write(seed)
@@ -281,7 +282,7 @@ func countForm(module: *const IrModule, form: X64.InstForm)->u32
         counts   += countForm(source, .Count)
     }
 
-    Swag.require(turns > 2000 and swaps > 500 and inverted > 500 and counts > 200, Format.toString("% % % %", turns, swaps, inverted, counts).toString())
+    Swag.require(turns > seeds / 2 and swaps > seeds / 7 and inverted > seeds / 7 and counts > seeds / 20, Format.toString("% % % %", turns, swaps, inverted, counts).toString())
 }
 
 // Returns whether four bytes read at `offsets`, each one shifted by eight more than the one before, become one

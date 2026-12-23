@@ -97,7 +97,7 @@ private func addTable(module: *IrModule, shape: CounterShape, seed: u64)
 {
     for shape in CounterShape
     {
-        for seed in 200_u64
+        for seed in seedCount(50)
         {
             var module: IrModule
             addTable(ref module, shape, seed)

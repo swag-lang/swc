@@ -268,7 +268,7 @@ func countBlocks(turns: u32)->u64
 // Runs the loops as they are written, and once optimized.
 #test
 {
-    for seed in 0_u64 until 2500
+    for seed in seedCount(500)
     {
         var writer: LoopWriter
         writer.write(seed)

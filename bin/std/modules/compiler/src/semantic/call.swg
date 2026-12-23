@@ -686,13 +686,14 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
     var best      = accepted.count != 0 ? accepted[0] : NoValue
     var unbeaten  = 0_u32
     var strongest = NoValue
-    let isRanked  = accepted.count > 1 and hasRanks(body, site)
+    var isRanked  = accepted.count > 1 and hasRanks(body, site)
     var ranks: Array!{u64}
     var highest   = 0_u64
     for index in accepted where isRanked
     {
         ranks.add(rankOf(body, site, index, ref order))
-        highest = Math.max(highest, ranks.back())
+        highest  = Math.max(highest, ranks.back())
+        isRanked = highest != NoRank
     }
 
     for index, i in accepted
@@ -1217,6 +1218,9 @@ private func hasRanks(body: *Body, site: *const CallSite)->bool
     return true
 }
 
+// Stands for the rank of a function that takes a closure, which is compared by pairs too.
+private const NoRank = Swag.U64.Max
+
 // Returns a number that is higher for a function that fits a call better, as [[compareFunctions]] says.
 private func rankOf(body: *Body, site: *const CallSite, function: u32, order: *Array!{u32})->u64
 {
@@ -1226,7 +1230,13 @@ private func rankOf(body: *Body, site: *const CallSite, function: u32, order: *A
     discard matchArguments(body, site, function, order)
     for i in (site.hasReceiver ? 1_u64 : 0_u64) until site.arguments.count
     {
-        result = result << 2 | fitOf(body, ref site.arguments[i], paramFor(body, function, order, i))
+        let param = paramFor(body, function, order, i)
+        if body.kindOf(param.type) == .Closure
+        {
+            return NoRank
+        }
+
+        result = result << 2 | fitOf(body, ref site.arguments[i], param)
     }
 
     result = result << 1 | (usesDefaults(program, function, order) ? 0_u64 : 1_u64)

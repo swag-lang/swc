@@ -33,6 +33,14 @@ ui_ItemLayer     couche %
 ui_ItemFace      face %
 ui_ItemPage      page
 ui_ItemVariant   variante
+ui_ItemMask masque de la couche %
+ui_ItemOrigin en %, %
+ui_ItemHidden masquée
+ui_ItemClipped écrêtée
+ui_ItemEffects effets non affichés
+ui_ItemDisabled désactivé
+ui_ItemInverted inversé
+ui_ItemAdjusted densité ou contour progressif non affiché
 ui_ProbeAlpha    opacité %
 ui_FrameDelay    délai % ms
 ui_Opaque        aucune, chaque pixel est opaque
@@ -40,6 +48,35 @@ ui_Transparent   % transparents
 ui_Translucent   % translucides
 ui_DetailsMovie % × % px · %
 ui_DetailsStill % × % px · % bits
+
+ui_BlendPassThrough Transfert
+ui_BlendDissolve Fondu
+ui_BlendDarken Obscurcir
+ui_BlendMultiply Produit
+ui_BlendColorBurn Densité couleur +
+ui_BlendLinearBurn Densité linéaire +
+ui_BlendDarkerColor Couleur plus foncée
+ui_BlendLighten Éclaircir
+ui_BlendScreen Superposition
+ui_BlendColorDodge Densité couleur -
+ui_BlendLinearDodge Densité linéaire -
+ui_BlendLighterColor Couleur plus claire
+ui_BlendOverlay Incrustation
+ui_BlendSoftLight Lumière tamisée
+ui_BlendHardLight Lumière crue
+ui_BlendVividLight Lumière vive
+ui_BlendLinearLight Lumière linéaire
+ui_BlendPinLight Lumière ponctuelle
+ui_BlendHardMix Mélange maximal
+ui_BlendDifference Différence
+ui_BlendExclusion Exclusion
+ui_BlendSubtract Soustraction
+ui_BlendDivide Division
+ui_BlendHue Teinte
+ui_BlendSaturation Saturation
+ui_BlendColor Couleur
+ui_BlendLuminosity Luminosité
+ui_BlendUnknown fusion inconnue
 
 ui_FitWidth           Ajuster à la largeur
 ui_FitHeight          Ajuster à la hauteur

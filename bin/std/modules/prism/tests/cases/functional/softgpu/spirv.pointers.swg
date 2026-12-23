@@ -10,13 +10,7 @@ func runPointers(k: s32)->Array!{u32}
     let out = binds.addZeroBuffer(0, 1, 0, 16)
     binds.setPush([cast #bit (u32, k)])
     discard runCompute(ref binds, "variable-pointers.spv", [2, 1, 1])
-    var result: Array!{u32}
-    for i in 16_u32
-    {
-        result.add(binds.word(out, i))
-    }
-
-    return result
+    return binds.words(out, 16)
 }
 
 // A pointer moves by whole elements in both directions, is selected, compared, subtracted, and goes round a loop.
@@ -32,7 +26,7 @@ func runPointers(k: s32)->Array!{u32}
 // Moves a pointer to element 1 of four elements of workgroup memory by `k`.
 func runWorkgroupPointer(k: s32, out: *u32)->SoftGpu.Spirv.Module
 {
-    var module = loadCheckedModule("workgroup-pointer.spv")
+    var module = loadModule("workgroup-pointer.spv", checked: true)
     var binds  = TestBindings{}
     let buffer = binds.addZeroBuffer(0, 0, 0, 1)
     binds.setPush([cast #bit (u32, k)])
@@ -53,9 +47,7 @@ func runWorkgroupPointer(k: s32, out: *u32)->SoftGpu.Spirv.Module
     for k in [3_s32, -2]
     {
         let module = runWorkgroupPointer(k, ref value)
-        Swag.require(module.faults().count == 1)
-        Swag.require(module.faults()[0].kind == .Index)
-        Swag.require(module.faults()[0].message().contains("moves a pointer out of the workgroup memory"))
+        requireOneFault(ref module, .Index, "moves a pointer out of the workgroup memory")
     }
 }
 

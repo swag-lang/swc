@@ -226,6 +226,9 @@ public namespace ImageCodecs
     // Decodes ICO images.
     func icoDecoder()->ImageFileDecoder => fileDecoder!{Ico.Decoder}()
 
+    // Decodes Apple ICNS icons.
+    func icnsDecoder()->ImageFileDecoder => fileDecoder!{Icns.Decoder}()
+
     // Encodes still images as ICO.
     func icoEncoder()->ImageFileEncoder => fileEncoder!{Ico.Encoder}()
 }

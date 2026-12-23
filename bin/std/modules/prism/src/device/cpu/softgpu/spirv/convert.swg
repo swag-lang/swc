@@ -85,16 +85,32 @@ func infinityBits(kind: ScalarKind)->u64
     }
 }
 
-// Returns the bits of component `i` of the kind `kind` at `at`, with the sign of an integer extended.
+// Returns the bits of component `i` of the kind `kind` at `at`, with the sign of an integer extended to 64 bits.
+#[Swag.Inline]
 func readScalar(mem: [*] u32, at: u32, kind: ScalarKind, i: u32)->u64
 {
-    return kind == .F64 ? get64(mem, at + i * 2) : readInteger(mem, at, kind, i)
+    switch kind
+    {
+    case .U64, .S64, .F64: return get64(mem, at + i * 2)
+    case .S8:  return cast #bit (u64, cast(s64, signExtend(mem[at + i], 8)))
+    case .S16: return cast #bit (u64, cast(s64, signExtend(mem[at + i], 16)))
+    case .S32: return cast #bit (u64, cast(s64, cast #bit (s32, mem[at + i])))
+    default:   return mem[at + i]
+    }
 }
 
-// Writes the bits of component `i` of the kind `kind` at `at`.
-func writeScalar(mem: [*] u32, at: u32, kind: ScalarKind, i: u32, bits: u64)
+// Writes the lowest bits of `value` to component `i` of the kind `kind` at `at`.
+#[Swag.Inline]
+func writeScalar(mem: [*] u32, at: u32, kind: ScalarKind, i: u32, value: u64)
 {
-    writeInteger(mem, at, kind, i, bits)
+    if scalarBits(kind) == 64
+    {
+        set64(mem, at + i * 2, value)
+    }
+    else
+    {
+        mem[at + i] = cast(u32, value & 0xFFFF_FFFF) & widthMask(scalarBits(kind))
+    }
 }
 
 // Returns component `i` of the float kind `kind` at `at`, without loss.

@@ -5,7 +5,7 @@ using Core, Pixel, Gui, Viewers
 // Every multi-image codec reaches the same viewer navigation, including unequal image dimensions.
 #test
 {
-    for name in ["webp/imageset-animation.webp", "apng/imageset-animation.apng", "gif/imageset-animation.gif", "tiff/imageset-pages-raw.tiff", "ico/imageset-icons.ico", "dds/imageset-array.dds", "ktx2/imageset-array.ktx2", "exr/imageset-parts.exr", "psd/imageset-layers-0.psd"]
+    for name in ["webp/imageset-animation.webp", "apng/imageset-animation.apng", "gif/imageset-animation.gif", "tiff/imageset-pages-raw.tiff", "ico/imageset-icons.ico", "icns/generated-icons.icns", "dds/imageset-array.dds", "ktx2/imageset-array.ktx2", "exr/imageset-parts.exr", "psd/imageset-layers-0.psd"]
     {
         let fileName = scopeTestFixturePath(name)
         var host: Testing.HeadlessHost
@@ -159,6 +159,34 @@ using Core, Pixel, Gui, Viewers
     }
 
     Swag.require(retired and not view.thumbnailList.isValid(), "retired image panel retained thumbnail work or texture")
+}
+
+func requireShown(view: *Picture.Panel, index: s32, parts: [..] const string)
+{
+    view.imageView.setFrameIndex(index)
+    view.refreshFrame()
+    let text = view.itemText()
+    for part in parts
+    {
+        Swag.require(Utf8.contains(text.toString(), part), text.toString())
+    }
+}
+
+// A document layer tells how its document shows it, and a mask names its layer.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(960, 540)
+    var session = openTestViewer(Picture.viewerPlugin(), ref host.root, scopeTestFixturePath("psd/layers-masks.psd"))
+    let view    = assume cast(*Picture.Panel, session.view)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    let shown  = Picture.texts()
+    let faded  = Format.toString(shown.ui_ProbeAlpha, "50%")
+    let mask   = Format.toString(shown.ui_ItemMask, 1)
+    let origin = Format.toString(shown.ui_ItemOrigin, -1, 3)
+    requireShown(view, 2, [shown.ui_ItemHidden, shown.ui_BlendMultiply, faded.toString()])
+    requireShown(view, 3, [mask.toString(), shown.ui_ItemDisabled, origin.toString()])
+    requireShown(view, 4, [shown.ui_ItemClipped, shown.ui_BlendLinearDodge, shown.ui_ItemEffects])
 }
 
 // Over a set of independent images the summary names the item in view, its size and its place in

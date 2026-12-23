@@ -30,28 +30,18 @@ func runAddresses(checked: bool)
     let out = binds.addBuffer(0, 0, 0, [low(WordsAddress), high(WordsAddress), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     binds.setPush([low(NodesAddress), high(NodesAddress), low(ShapesAddress), high(ShapesAddress)])
 
-    var module = checked ? loadCheckedModule("buffer-reference.spv") : loadModule("buffer-reference.spv")
+    var module = loadModule("buffer-reference.spv", checked)
     module.runCompute(unwrap module.entry("main"), ref binds, [2, 1, 1])
     requireNoFault(ref module)
 
     let results: [11] u32 = [132, bits(3), bits(6), bits(65), 22, 207, 4, 1, 107, 3, 1]
-    for i in 11_u32
-    {
-        Swag.require(binds.word(out, 2 + i) == results[i])
-    }
+    requireWords(binds.words(out, 13).toSlice()[2 until 13], results)
 
     // The matrix of columns is transposed, and one element of the matrix of rows is written.
     let left: [18] u32 = [bits(1), bits(3), bits(2), bits(4), bits(5), bits(6), bits(9), bits(8),
                           6, 20, 21, 22, 5, 4, 50, 51, 52, 53]
-    for i in 18_u32
-    {
-        Swag.require(binds.word(shapes, i) == left[i])
-    }
-
-    for i in 4_u32
-    {
-        Swag.require(binds.word(words, i) == (i + 1) * 100 + 7)
-    }
+    requireWords(binds.words(shapes, 18).toSlice(), left)
+    requireWords(binds.words(words, 4).toSlice(), [107, 207, 307, 407])
 }
 
 #test
@@ -84,7 +74,7 @@ func runAddressFault(address: u64, which: u32, result: *u32)->SoftGpu.Spirv.Modu
     let out   = binds.addZeroBuffer(0, 0, 0, 1)
     binds.setAddress(words, WordsAddress)
     binds.setPush([low(address), high(address), which, 0])
-    var module = loadCheckedModule("buffer-reference-fault.spv")
+    var module = loadModule("buffer-reference-fault.spv", checked: true)
     module.runCompute(unwrap module.entry("main"), ref binds, [1, 1, 1])
     deref result = binds.word(out, 0)
     return module
@@ -102,9 +92,7 @@ func runAddressFault(address: u64, which: u32, result: *u32)->SoftGpu.Spirv.Modu
         {
             let module = runAddressFault(address, which, ref value)
             Swag.require(value == 0)
-            Swag.require(module.faults().count == 1)
-            Swag.require(module.faults()[0].kind == .Index)
-            Swag.require(module.faults()[0].message().contains("an address that no buffer holds"))
+            requireOneFault(ref module, .Index, "an address that no buffer holds")
         }
     }
 
@@ -133,7 +121,7 @@ func runAddressFault(address: u64, which: u32, result: *u32)->SoftGpu.Spirv.Modu
 
     for checked in [false, true]
     {
-        var module = checked ? loadCheckedModule("typed-address.spv") : loadModule("typed-address.spv")
+        var module = loadModule("typed-address.spv", checked)
         var binds  = TestBindings{}
         let out    = binds.addZeroBuffer(0, 0, 0, 6)
         let root   = binds.addBuffer(0, 1, 0, members(3, 7, 0x3E00, 0x4000, 1.25, -5000000000, ShapesAddress))
@@ -144,15 +132,9 @@ func runAddressFault(address: u64, which: u32, result: *u32)->SoftGpu.Spirv.Modu
         module.runCompute(unwrap module.entry("main"), ref binds, [1, 1, 1])
         requireNoFault(ref module)
         let results: [6] u32 = [10, 0xFFFF_FED4, bits(3), bits(3.75), 0xFFFF_FFFE, 7]
-        for i in 6_u32
-        {
-            Swag.require(binds.word(out, i) == results[i])
-        }
+        requireWords(binds.words(out, 6).toSlice(), results)
 
         let left = members(10, 10000, 0x4000, 0x3E00, 0.625, 5000000000, NodesAddress)
-        for i in 20_u32
-        {
-            Swag.require(binds.word(other, i) == left[i])
-        }
+        requireWords(binds.words(other, 20).toSlice(), left)
     }
 }

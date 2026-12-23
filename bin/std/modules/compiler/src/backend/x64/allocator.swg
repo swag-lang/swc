@@ -17,19 +17,6 @@ const MaxInlineBytes = 192_u64
 const MaxVectorBytes = 2048_u64
 const MoveBlockBytes = 128_u64     // Bytes that one turn of this loop moves
 
-// Returns whether dividing by the immediate of `inst` takes the high half of a 128-bit product.
-func dividesByWideProduct(inst: *const Inst)->bool
-{
-    if inst.type != .I64
-    {
-        return false
-    }
-
-    let imm       = inst.imm
-    let magnitude = (inst.op == .DivS or inst.op == .RemS) and cast #bit(s64, imm) < 0 ? 0 - #wrap imm : imm
-    return magnitude > 1 and not Math.isPowerOf2(magnitude)
-}
-
 // Marks a run of instructions where a value must keep its place.
 //
 // Instruction `i` reads its operands at `4 * i`, destroys registers at `4 * i + 2` and writes its
@@ -248,7 +235,7 @@ private impl Allocator
             return abi.callerSaved
 
         case .DivS, .DivU, .RemS, .RemU:
-            if not (inst.flags & .ImmB) or dividesByWideProduct(inst)
+            if not (inst.flags & .ImmB) or dividesByWideProduct(body, inst)
             {
                 return (1_u32 << Rax) | (1_u32 << Rdx)
             }
@@ -515,6 +502,10 @@ private impl Allocator
             {
                 .intervals[inst.a].hintReg   = Rax
                 .intervals[inst.dst].hintReg = inst.op == .DivS or inst.op == .DivU ? Rax : Rdx
+            }
+            else if inst.op == .RemS or inst.op == .RemU
+            {
+                .intervals[inst.dst].hintValue = inst.a
             }
 
         case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not,

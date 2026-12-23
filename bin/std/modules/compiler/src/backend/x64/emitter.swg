@@ -1728,7 +1728,7 @@ private impl Emitter
             }
         }
 
-        .emitDivideMagic(inst, isSigned)
+        .emitDivideMagic(inst)
     }
 
     // Divides a signed integer by a power of two, or by the opposite of one.
@@ -1787,99 +1787,6 @@ private impl Emitter
             asm.alu(.Sub, wide, R10, regOperand(R11))
         }
 
-        .storePlace(inst.dst, R10)
-    }
-
-    // Divides by a constant through a multiplication by its scaled inverse.
-    mtd emitDivideMagic(inst: *const Inst, isSigned: bool)
-    {
-        let asm        = ref .asm
-        let wide       = inst.type == .I64
-        let isQuotient = inst.op == .DivS or inst.op == .DivU
-        let extended   = isSigned ? cast #bit(u64, signExtend(inst.type, inst.imm)) : zeroExtend(inst.type, inst.imm)
-        let magic      = isSigned ? signedMagic(extended, wide ? 64 : 32) : unsignedMagic(extended, wide ? 64 : 32)
-
-        // The wide product leaves rax free, which spares the dividend.
-        let temp = wide ? Rax : R10
-
-        // High half of the product in r11, and the dividend in r10.
-        .loadExtended(R10, inst.a, isSigned)
-        if wide
-        {
-            asm.movImm(Rax, magic.factor)
-            asm.unary(isSigned ? 5 : 4, true, regOperand(R10))
-            asm.mov(true, R11, Rdx)
-        }
-        else if isSigned
-        {
-            asm.extendDword(R10, regOperand(R10))
-            asm.imulImm(true, R11, regOperand(R10), cast(s32, signExtend(.I32, magic.factor)))
-            asm.shiftImm(.Shr, true, regOperand(R11), 32)
-        }
-        else
-        {
-            asm.movImm(R11, magic.factor)
-            asm.imul(true, R11, regOperand(R10))
-            asm.shiftImm(.Shr, true, regOperand(R11), 32)
-        }
-
-        if isSigned
-        {
-            let isDivisorNegative = cast #bit(s64, extended) < 0
-            let isFactorNegative  = signExtend(wide ? .I64 : .I32, magic.factor) < 0
-            if isFactorNegative and not isDivisorNegative
-            {
-                asm.alu(.Add, wide, R11, regOperand(R10))
-            }
-            else if isDivisorNegative and not isFactorNegative
-            {
-                asm.alu(.Sub, wide, R11, regOperand(R10))
-            }
-
-            if magic.shift
-            {
-                asm.shiftImm(.Sar, wide, regOperand(R11), magic.shift)
-            }
-
-            // Add one to a negative quotient, to round toward zero.
-            asm.mov(wide, temp, R11)
-            asm.shiftImm(.Shr, wide, regOperand(temp), wide ? 63 : 31)
-            asm.alu(.Add, wide, R11, regOperand(temp))
-        }
-        else if magic.needsAdd
-        {
-            // ((n - high) / 2 + high) >> (shift - 1)
-            if wide
-            {
-                asm.mov(true, temp, R10)
-            }
-
-            asm.alu(.Sub, wide, temp, regOperand(R11))
-            asm.shiftImm(.Shr, wide, regOperand(temp), 1)
-            asm.alu(.Add, wide, R11, regOperand(temp))
-            if magic.shift > 1
-            {
-                asm.shiftImm(.Shr, wide, regOperand(R11), magic.shift - 1)
-            }
-        }
-        else if magic.shift
-        {
-            asm.shiftImm(.Shr, wide, regOperand(R11), magic.shift)
-        }
-
-        if isQuotient
-        {
-            .storePlace(inst.dst, R11)
-            return
-        }
-
-        asm.imulImm(wide, R11, regOperand(R11), cast #wrap(s32, extended))
-        if not wide
-        {
-            .loadExtended(R10, inst.a, isSigned)
-        }
-
-        asm.alu(.Sub, wide, R10, regOperand(R11))
         .storePlace(inst.dst, R10)
     }
 

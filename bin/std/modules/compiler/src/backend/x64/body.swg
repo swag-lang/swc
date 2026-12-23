@@ -1811,6 +1811,16 @@ private impl Body
             return
         }
 
+        if inst.type == .I64 and bits and not fits32(cast #bit(s64, bits)) and not Math.isPowerOf2(bits)
+        {
+            // The division multiplies by another number, whatever the size of this one.
+            .release(inst.b)
+            inst.b     = NoValue
+            inst.imm   = bits
+            inst.flags |= .ImmB | .NonZero
+            return
+        }
+
         if not .foldImmediate(inst)
         {
             if .isCheckedDivisor(inst.b, block)

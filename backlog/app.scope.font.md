@@ -26,11 +26,13 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
   copied, and damaged metadata produces findings while leaving the specimen usable.
 - Related: app.scope.viewers.006
 
-### app.scope.font.006 — Font metrics cannot be visualized on the specimen or glyph
+### app.scope.font.006 — Font metrics cannot be visualized on the specimen
 
 - Evidence: specimen text is rendered without baseline, ascent/descent, line gap, em square, advance,
-  bearings, bounding boxes, kerning deltas, or pixel-grid overlays.
-- Next: add optional typography guides to specimen and selected glyph views using exact face metrics.
+  bearings, bounding boxes, kerning deltas, or pixel-grid overlays. The selected glyph drawing
+  marks only its baseline, origin and advance.
+- Next: add optional typography guides to the specimen and the remaining ones to the selected glyph
+  view using exact face metrics.
 - Done when: font versus typographic/Windows metrics are distinguished, baseline and advances
   align with rendered output, pixel grid and hinted/unhinted outlines can be compared where
   available, and overlays scale correctly at every sample size.

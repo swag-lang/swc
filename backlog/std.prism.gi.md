@@ -1067,7 +1067,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   when changing probe visibility or coverage limits.
 - Done when: Sponza's indirect light is closer to the path-traced reference than probes plus
   screen in every view, without the arcades' dark bias, at a cost a mid-range GPU affords.
-- Related: std.prism.gi.001, std.prism.gi.002, std.prism.gi.006, std.prism.gi.021 to std.prism.129
+- Related: std.prism.gi.001, std.prism.gi.002, std.prism.gi.006, std.prism.gi.021
 
 ### std.prism.gi.005 — Light scenes with global illumination on devices without ray queries
 
@@ -2801,7 +2801,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: no trace binding exceeds the advertised range,
   and supported placements remain visible through the boundary
   in both traversal modes.
-- Related: std.prism.geometry.055
 
 ### std.prism.gi.121 — Distinguish parallel surfaces in the final gather cache
 

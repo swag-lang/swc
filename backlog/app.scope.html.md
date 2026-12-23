@@ -78,7 +78,8 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
   outline, but lacks explicit preview dimensions or breakpoint inspection. `Panel.setZoom` changes
   default font sizes and the reading measure, leaving author-specified absolute CSS lengths at
   their original size. [Chrome Device Mode](https://developer.chrome.com/docs/devtools/device-mode/)
-  can set viewport dimensions and show media-query breakpoints.
+  can set viewport dimensions and show media-query breakpoints. `HtmlView.setFixedViewport` lays a
+  page out at an authored size for EPUB fixed layouts, and the HTML reader does not use it.
 - Next: add a fit-to-pane default and a custom-width preview whose CSS viewport is independent of
   the host outline, zoom and inspector panes.
 - Done when: changing the preview dimensions consistently toggles supported media queries,

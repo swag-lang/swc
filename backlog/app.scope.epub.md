@@ -76,7 +76,7 @@ runtime dependencies.
 - Evidence: narration audio is prepared on the playback worker. Other resources and chapters
   still extract before the first chapter appears, and the worker checks every chapter for
   optional viewports, notes and Media Overlays. The HTML reader and whole-book search read
-  the private extraction directory.
+  the extracted entries from an in-memory `File.MemoryFolder`.
 - Next: separate package indexing from materializing a chapter. Resolve local CSS and nested
   imports, images, fonts and notes within the same publication, applying a bounded
   cache and cancellation to materialization. Load the saved or requested chapter first.

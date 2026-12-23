@@ -1,8 +1,6 @@
 #global if #os == Swag.TargetOs.Windows
 
 #foreignlib("kernel32")
-#foreignlib("shell32")
-#foreignlib("user32")
 #foreignlib("ucrt")
 
 namespace __Win32RT
@@ -27,11 +25,6 @@ namespace __Win32RT
     alias SetThreadDescriptionFn = func(HANDLE, [*] const u16)->s32
 
     const STD_OUTPUT_HANDLE    = 0xFFFF_FFF5_u32
-    const MB_CANCELTRYCONTINUE = 0x00000006
-    const MB_ICONERROR         = 0x00000010
-    const IDCANCEL             = 2
-    const IDTRYAGAIN           = 10
-    const IDCONTINUE           = 11
     const FALSE: BOOL          = 0
     const TRUE:  BOOL          = 1
     #assert(#sizeof(BOOL) == 4)
@@ -81,9 +74,6 @@ namespace __Win32RT
     const PF_AVX2_INSTRUCTIONS_AVAILABLE = 40_u32
     const CP_UTF8 = 65001_u32
 
-    #[Swag.Foreign("shell32", callconv: Swag.CallConv.C)]
-    func CommandLineToArgvW(commandLine: [*] const u16, count: *s32)->maybe [*] ([*] u16)
-
     #[Swag.Foreign("kernel32", callconv: Swag.CallConv.C)]
     {
         func RtlCaptureContext(contextRecord: *void)
@@ -95,7 +85,6 @@ namespace __Win32RT
         func GetProcAddress(hModule: HANDLE, lpProcName: [*] const u8)->maybe *const void
         func GetCommandLineA()->maybe [*] const u8
         func GetCommandLineW()->maybe [*] const u16
-        func LocalFree(memory: maybe *void)->maybe *void
         func GetEnvironmentVariableA(lpName: [*] const u8, lpBuffer: [*] u8, nSize: DWORD)->DWORD
         func MultiByteToWideChar(codePage, flags: DWORD, source: [*] const u8, sourceSize: s32, target: maybe [*] u16, targetSize: s32)->s32
         func WideCharToMultiByte(codePage, dwFlags: DWORD, lpWideCharStr: [*] const u16, cchWideChar: s32, lpMultiByteStr: maybe [*] u8, cbMultiByte: s32, lpDefaultChar: maybe *const u8, lpUsedDefaultChar: maybe *s32)->s32
@@ -150,11 +139,6 @@ namespace __Win32RT
         func WakeAllConditionVariable(conditionVariable: *CONDITION_VARIABLE)
         func CreateFileMappingW(hFile: HANDLE, lpAttributes: maybe *void, flProtect: DWORD, dwMaximumSizeHigh: DWORD, dwMaximumSizeLow: DWORD, lpName: maybe [*] const WCHAR)->maybe HANDLE
         func MapViewOfFile(hFileMappingObject: HANDLE, dwDesiredAccess: DWORD, dwFileOffsetHigh: DWORD, dwFileOffsetLow: DWORD, dwNumberOfBytesToMap: ULONG64)->maybe *void
-    }
-
-    #[Swag.Foreign("user32", callconv: Swag.CallConv.C)]
-    {
-        func MessageBoxA(hWnd: maybe *const void, lpText: *const void, lpCaption: *const void, uType: u32)->s32
     }
 }
 
@@ -635,65 +619,24 @@ namespace __Win32RT
     func atan2(value1, value2: f64)->f64 => __Win32RT.atan2(value1, value2)
 }
 
-// Decode Windows quoting before converting each argument to process-lifetime UTF-8 storage.
-// Splitting the raw command line loses escaped quotes and backslashes inside quoted arguments.
-#[Swag.Safety(.ValueBorrow, false)]
 func __hostSetupProcessArguments()->bool
 {
     using __Win32RT
-    Swag.processInfo().args = __osCommandLine()
-
-    let wide = GetCommandLineW()
-    if not wide
+    let commandLine = __osCommandLine()
+    Swag.processInfo().args = commandLine
+    if not commandLine
     {
         return false
     }
 
-    var count: s32
-    let values = CommandLineToArgvW(wide, ref count)
-    if not values
-    {
-        return false
-    }
-
-    defer discard LocalFree(values)
-
-    var size = cast(u64, count) * #sizeof(string)
-    for index in count
-    {
-        let bytes = WideCharToMultiByte(CP_UTF8, 0, values[index], -1, null, 0, null, null)
-        if bytes <= 0
-        {
-            return false
-        }
-
-        size += cast(u64, bytes)
-    }
-
-    let memory = VirtualAlloc(null, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)
+    let storage = __windowsArgumentStorage(commandLine)
+    let memory  = VirtualAlloc(null, storage, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)
     if not memory
     {
         return false
     }
 
-    let arguments = cast([*] string, memory)
-    var buffer    = cast([*] u8, memory) + cast(u64, count) * #sizeof(string)
-    var remaining = size - cast(u64, count) * #sizeof(string)
-    for index in count
-    {
-        let bytes = WideCharToMultiByte(CP_UTF8, 0, values[index], -1, buffer, cast(s32, remaining), null, null)
-        if bytes <= 0
-        {
-            discard VirtualFree(memory, 0, MEM_RELEASE)
-            return false
-        }
-
-        arguments[index] = Swag.makeString(buffer, cast(u64, bytes - 1))
-        buffer           += bytes
-        remaining        -= cast(u64, bytes)
-    }
-
-    Swag.processInfo().arguments = Swag.makeSlice(arguments, cast(u64, count))
+    Swag.processInfo().arguments = __splitWindowsCommandLine(commandLine, memory)
     return true
 }
 

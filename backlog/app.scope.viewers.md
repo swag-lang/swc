@@ -7,8 +7,8 @@ integration belongs to [platform.portability.md](platform.portability.md). Reusa
 
 ## Product boundaries and reference products
 
-Each of the 27 plugins registered by `createViewerPluginRegistry` names a reference product in its own
-backlog file. The references are feature inventories for local, read-only opening, reading,
+Most of the 29 file readers registered by `createViewerPluginRegistry` name a reference product in
+their own backlog file. The references are feature inventories for local, read-only opening, reading,
 navigation and inspection; the referenced product may also edit, synchronize or use cloud services.
 Swag Scope is a read-only viewer: it will not create or edit publication content, notes, highlights
 or annotations. Pre-authored EPUB Media Overlay audio is a reading feature; writing bookmarks into
@@ -52,14 +52,13 @@ viewer packages, helper binaries, or network service required to open supported 
    archive view. Include partial PDF rendering, bounded loading and explicit omissions in the
    comparison. [File Viewer Plus 7 documents and formats](https://fileviewerplus.com/support/supported_file_formats)
 3. **PDF navigation, output and shared printing.** Extend the shared print path in
-   app.scope.viewers.002 and add safe embedded-asset inspection in [PDF](app.scope.pdf.md). Use
+   app.scope.viewers.002 and make the listed components navigable in [PDF](app.scope.pdf.md). Use
    mixed text and scanned PDFs to establish search coverage before taking up OCR. Keep
    [EPUB](app.scope.epub.md) and [CBZ](app.scope.comic.md) spread layouts in their reader plans. [File Viewer Plus PDF controls](https://fileviewerplus.com/support/pdf_files),
    [scan and OCR workflow](https://fileviewerplus.com/whats_new)
 4. **Formats that block opening.** Finish the ZIP integrity work and cover the remaining
    7z and RAR variants under [Archive](app.scope.archive.md). Track the supported variants
-   of HEIF, AVIF, JPEG XL and camera RAW in [Image](app.scope.image.md). Add VP9 and AV1
-   picture decoding inside WebM and Matroska in [Video](std.video.md). Files whose picture
+   of HEIF, AVIF, JPEG XL and camera RAW in [Image](app.scope.image.md). Files whose picture
    codec is unavailable can already open their playable audio in [Sound](app.scope.audio.md).
    [File Viewer Plus formats](https://fileviewerplus.com/file_types)
 5. **Multi-file reading.** Extend multipage PDF and Office previews under app.scope.viewers.015.
@@ -89,7 +88,9 @@ are separate product capabilities.
   separate slice. RTF reflows its supported formatted document for printing, including embedded
   images. A loaded document remains the print source if the file changes afterward; an integration
   test exports only page 2 and checks the rendered PDF contains the authored green text.
-- Next: paginate the remaining reader formats. Qualify authored Word and Writer page settings,
+  Pictures print at their full resolution in the shown orientation. EPUB, comics, tables,
+  notebooks, structured binary reports and the other readers print only an image of the visible view.
+- Next: paginate EPUB, comics and tables, then the other readers that print their visible view. Qualify authored Word and Writer page settings,
   bounded local resources and print styles for HTML, and formula layout for Markdown.
 - Done when: each of those viewers can preview and print a range spanning content beyond
   its current position, with the applicable actual-size and fit-to-page choices.
@@ -181,11 +182,11 @@ are separate product capabilities.
   exposes its file name, dimensions, current page or frame number and the available Lens actions.
   Shift plus the arrow keys pans the picture. Native tests cover zoom, panning, rotation and
   page navigation. The MIDI piano roll exposes its note grid through the same semantic source in
-  the Par hauteur mode, with accessible note names and track, pitch, onset, duration and velocity.
+  the Piano Roll mode, with accessible note names and track, pitch, onset, duration and velocity.
   Keyboard navigation selects notes and updates the focused note; a release test samples the
   rendered selected note where two notes overlap.
 - Next: expose the semantic models through the platform bridge in platform.portability.048.
-  Add models and keyboard fixtures for waveforms, piano rolls and video overlays.
+  Add models and keyboard fixtures for waveforms and video overlays.
 - Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
   focus order is stable, animation and playback state are announced without flooding, and the
   shipped platform bridge exposes the same model.
@@ -336,35 +337,20 @@ and open one ordinary file through the real decoder before enabling it in the ap
   import closure and installed-file manifest, and no reader calls an external decoder or service.
 - Related: app.scope.viewers.009, app.scope.viewers.011
 
-### app.scope.viewers.015 — Explorer thumbnails do not yet reflect every reader
+### app.scope.viewers.015 — Widen Explorer thumbnails past their size and page limits
 
-- Evidence: coverless EPUB, DOCX and ODT can show decoded opening text in Explorer.
-  ODP, ODG and FODG can render supported shapes and text in the first page's saved layout.
-  Their preview keeps the text sample when the page requires omitted pictures or unsupported objects.
-  PPTX renders shapes and tables from the first visible slide at up to 320 pixels. It reads at
-  most eight candidate slide and optional XML parts after the manifest and keeps decoded opening
-  text as the fallback for pictures and unresolved theme or layout content.
-  Word and Writer stop after at most 24 paragraphs or 64 KiB of projected text, with a 16 MiB
-  package limit and a 1 MiB main XML limit.
-  ODT can render the opening paragraphs with saved styles at up to 320 pixels. It keeps the
-  decoded text preview when the styles or raster are unavailable.
-  ODS and XLSX draw up to five visible columns and six visible populated rows from the first
-  visible worksheet, using the workbook decoder for displayed values. Smaller occupied ranges
-  retain empty positions between cells. Markdown thumbnails use decoded text from up to 16 KiB
-  of source. Notebooks use the first suitable text or code cell in a bounded 512 KiB input,
-  at up to 16 KiB per cell. Subtitle thumbnails show the first cue the track decoder
-  can read from a bounded source prefix. Explorer can scroll through the first four pages of a
-  selected local PDF, up to 512 pixels per page and a 128 MiB source snapshot. Selection changes
-  cancel old work, and a damaged PDF retains its opening actions and diagnostic.
-- Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
-  model. Render more of the authored Office content and reuse its page provider
-  for a bounded scrollable preview. Keep archive and hexadecimal previews neutral when one
-  page cannot represent the file.
-- Done when: every registered viewer either supplies a representative content image through its
-  own decoder or deliberately declares a neutral preview; first-visible-preview latency,
-  cancellation, damaged-file fallback, and both themes have focused coverage. A multipage
-  preview releases stale requests when the selected file changes.
-- Related: app.scope.viewers.009
+- Evidence: every registered reader draws its own thumbnail in the chosen theme. Rich documents,
+  presentations and workbooks above 16 MiB have none, nor do structured binary reports above 4 MiB
+  and archives above 8 MiB. The archive thumbnail reads ZIP alone. The information sheet scrolls
+  through the first four pages of a selected PDF, while Office documents show one page.
+- Next: draw archive thumbnails through the shared archive reader so TAR, 7z, RAR, CAB and ISO show
+  their entries. Read the first page of an Office package without a whole-file limit, then give
+  the scrollable preview an Office page provider.
+- Done when: each format of a registered reader shows its content or a declared neutral preview,
+  whatever the size of the file. First-visible-preview latency, cancellation, damaged-file fallback
+  and both themes have focused coverage, and a multipage preview releases stale requests when the
+  selected file changes.
+- Related: app.scope.archive.015, app.scope.viewers.009
 
 ### app.scope.viewers.017 — Bound regular-expression search in viewer-owned content
 
@@ -468,8 +454,8 @@ the full bounded body decodes. A damaged message retains readable parts and iden
 or limited content. It reads up to 2 MiB of source, 64 parts, 8 levels of MIME nesting and
 256 KiB of decoded content. Extract Attachments writes the decoded attachments of any mail
 message into a chosen folder, or the `--folder` of the `scope.binary.extractAttachments`
-command: up to 256 files and 64 MiB, existing files kept, and equal names numbered. Local
-attachment preview remains a separate explicit action to qualify. Account access, remote resources and active HTML are outside this reader.
+command: up to 256 files and 64 MiB, existing files kept, and equal names numbered. Explore
+Contents lists the attachments of `.eml`, `.msg` and TNEF files as archive members. Account access, remote resources and active HTML are outside this reader.
 Apple Mail `.emlx` files are read as the same message behind their length line. Outlook `.msg`
 and `.oft` files, and TNEF streams such as `winmail.dat`, open in Binary by default and show the
 same envelope, plain text and attachment groups from their MAPI properties: the subject, sender,
@@ -504,7 +490,7 @@ pixels in both fixtures. Keep headerless files, clinical workflows, patient data
 retrieval outside this slice.
 
 For Visio, reuse the attributed Michael Hahsler CC BY 4.0 presentation in place. The member
-`viewer.chap2-data.pptx!ppt/embeddings/oleObject1.bin` has a Compound File Binary directory entry
+`pptx/chap2-data.pptx!ppt/embeddings/oleObject1.bin` has a Compound File Binary directory entry
 for the `VisioDocument` stream, a 49,664 byte container and a SHA-256 of
 `007e91fe957a03e07ab038ce799d3a28523bce84838feffe1616906dde51e405`. Use it to verify bounded stream
 inventory. Preserve the deck's attribution and verify embedded asset rights before standalone
@@ -528,6 +514,17 @@ Record each fixture's exact variant, licence, source or generation method and ch
 product parsing offline in Swag, and carry the byte limits and cancellation contract from
 [app.scope.viewers.011](app.scope.viewers.md) into any reader work.
 
+### app.scope.viewers.023 — Open flat and template OpenDocument files
+
+- Evidence: the ODF readers claim `.odt`, `.ods`, `.odp`, `.odg` and `.fodg`. Flat `.fodt`, `.fods` and
+  `.fodp` files and `.ott`, `.ots`, `.otp` and `.otg` templates hold the same content, but no reader
+  claims them. Draw already reads the flat form.
+- Next: accept the template media types and suffixes in each reader, then share Draw's flat XML
+  loading with the text, spreadsheet and presentation readers.
+- Done when: a flat and a template fixture of each family open in the reader of their packaged form,
+  with the same limits and with macros and external resources inert.
+- Related: app.scope.docx.013, app.scope.xlsx.032
+
 ## Format coverage
 
 `Today` uses **full** for a dedicated renderer, **structure** for a decoded `Binary` tree,
@@ -539,27 +536,27 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Family | Extensions | Today | Missing | Entry |
 | --- | --- | --- | --- | --- |
 | Plain text | `.txt` | full, streamed | non-resident ranges | [app.scope.text.005](app.scope.text.md) |
-| Key/value configuration | `.ini` `.cfg` `.conf` `.properties` `.env` | code and raw text, plus filtered section/key outline for explicit-section `.ini` | additional suffixes, dialects and richer section navigation | [app.scope.config.002](app.scope.config.md) |
+| Key/value configuration | `.ini` `.cfg` `.conf` `.properties` `.env` | code and raw text, plus filtered section/key outline for `.ini` and `.properties` | additional suffixes, dialects and richer section navigation | [app.scope.config.002](app.scope.config.md) |
 | Other encodings | UTF-16/32, Windows-1252 | full, detected and overridable | legacy encodings and diagnostics | [app.scope.text.004](app.scope.text.md) |
-| Source code | registered extensions, common build/config names, and shebang scripts | full, lexer coloring, explained detection, per-file persistent overrides | outline, folding, overview | [app.scope.code.001](app.scope.code.md), [app.scope.code.002](app.scope.code.md), [app.scope.code.003](app.scope.code.md) |
-| Markdown | `.md` `.markdown` | rendered and raw text with filterable heading outline | current-section tracking, synchronized source, resource diagnostics | [app.scope.markdown.001](app.scope.markdown.md) |
+| Source code | registered extensions, common build/config names, and shebang scripts | full, lexer coloring, explained detection, symbol outline for ten languages | outlines for other languages, folding, overview | [app.scope.code.001](app.scope.code.md), [app.scope.code.002](app.scope.code.md), [app.scope.code.003](app.scope.code.md) |
+| Markdown | `.md` `.markdown` | rendered and raw text with a filterable heading outline that follows the reading position | synchronized source, resource diagnostics | [app.scope.markdown.001](app.scope.markdown.md) |
 | HTML | `.html` `.htm` `.xhtml` | rendered, code, and raw text | DOM/source/resource inspection; advanced engine layout | [app.scope.html.002](app.scope.html.md), [HTML roadmap](std.gui.html.md) |
 | Archived HTML | `.mht` `.mhtml` | generic fallbacks | qualify a local page and embedded resources in the format matrix | [app.scope.viewers.009](app.scope.viewers.md), [app.scope.html.004](app.scope.html.md) |
 | JSON and JSON Lines | `.json` `.jsonl` | Code with a foldable outline, source jumps and copied JSON Pointers for bounded strict JSON | tree filtering, pointer jumps into the tree, large and malformed inputs, JSON Lines, schema facts | [app.scope.json.001](app.scope.json.md) |
 | XML | `.xml` `.xsd` `.xsl` `.xslt` | Code with a bounded namespace-aware UTF-8 element and attribute tree, source jumps, attribute values and copied names, values and paths | text, comments, CDATA and processing instructions, bounded path selection, large and damaged inputs | [app.scope.xml.001](app.scope.xml.md) |
 | YAML | `.yaml` `.yml` | code and raw text | typed tree and paths | [app.scope.config.001](app.scope.config.md) |
 | TOML | `.toml` | Code with bounded table and key paths, typed values, exact source ranges and source fallback | collection expansion, arrays of tables, additional scalar forms, diagnostics and schemas | [app.scope.config.001](app.scope.config.md) |
-| Diff and patch | `.diff` `.patch` | Code with unified-patch highlighting and an alternate raw Text view | file and hunk navigation, old and new line numbers, intraline and side-by-side views | [app.scope.diff.001](app.scope.diff.md) |
+| Diff and patch | `.diff` `.patch` | Code with unified-patch highlighting, a filterable file and hunk outline and an alternate raw Text view | old and new line numbers, intraline and side-by-side views | [app.scope.diff.001](app.scope.diff.md) |
 | Log | `.log` | streamed text, event list with severity groups, event, error and warning jumps, a zoomable timeline by severity, optional opening at the end and bounded live follow on UTF-8 logs | rotation, queries, fields, timelines across files | [app.scope.log.002](app.scope.log.md), [app.scope.log.003](app.scope.log.md), [app.scope.log.004](app.scope.log.md), [app.scope.log.005](app.scope.log.md) |
 | Subtitles | `.srt` `.vtt` `.ass` `.ssa` `.lrc` `.sub` | searchable cue timeline, overlap markers, cue-aware copy/export with parser-loss counts, authored WebVTT IDs and timing settings | source/styled modes, media check | [app.scope.subtitle.002](app.scope.subtitle.md), [app.scope.subtitle.003](app.scope.subtitle.md) |
-| Tabular text | `.csv` `.tsv` `.tab` | progressive opening, background row-window previews, stable single-column sort and cell search, plus raw text | bounded decoding of unusually large records, cancellable analysis, dialect controls, composable filters and typed columns | [app.scope.table.001](app.scope.table.md), [app.scope.table.002](app.scope.table.md) |
-| PDF | `.pdf` | page rendering with bounded isolated transparency groups, axial and radial shadings with supported soft masks, and supported JBIG2 Huffman symbol dictionaries, bookmarks, page-label navigation, page rotation, facing pages, responsive page thumbnails in the outline, bounded page-range PNG export and markers for omitted content where bounds are known and cancellation on document close | opening without a full upfront copy, region/table selection, component navigation and layer toggles | [std.gui.pdf.002](std.gui.pdf.md), [std.gui.pdf.005](std.gui.pdf.md), [std.gui.pdf.014](std.gui.pdf.md), [app.scope.pdf.006](app.scope.pdf.md), [app.scope.pdf.009](app.scope.pdf.md), [std.gui.pdf.056](std.gui.pdf.md) |
-| DOCX | `.docx` | inherited typography, styled headings/outline, paragraphs, tables, pictures, numbered/bulleted lists, bounded default header/footer text, referenced footnotes/endnotes, automatic footnote continuations at measured line breaks and across compatible authored page breaks, odd and even section starts, classic comments, nested tables, vertical merges across grid spans and safe HTTP(S)/mailto hyperlinks | first-page loading, multi-column sections, more complete page-number fields, anchored comments, complex tables/drawings and tracked changes | [app.scope.docx.001](app.scope.docx.md), [app.scope.docx.002](app.scope.docx.md), [app.scope.docx.003](app.scope.docx.md), [app.scope.docx.004](app.scope.docx.md), [app.scope.docx.011](app.scope.docx.md) |
-| XLSX | `.xlsx` | virtual sheets, authored geometry, row/column defaults, common styles, frozen panes, displayed-value search, worker-loaded package facts, active-sheet-first opening, bounded cross-sheet source ranges, saved rectangular print areas, repeated title rows, and supported paper orientation and margins | styled blank regions, broader chart and worksheet fidelity, streaming large source XML parts | [app.scope.xlsx.001](app.scope.xlsx.md), [app.scope.xlsx.028](app.scope.xlsx.md), [app.scope.xlsx.029](app.scope.xlsx.md) |
-| PPTX | `.pptx`, `.ppsx`, `.pptm` | first visible slide before full deck decode, fitted slides, basic geometry with rotation and flips for supported shapes and text, nested groups, simple solid connectors, static tables with horizontal and vertical merges, bar/column/line/area/scatter/pie/doughnut charts with stacking, smoothing, theme colors, axes, legends and labels, cached column and line combos with separate value axes, supported label overrides per data point, inherited solid or stretched duotone theme backgrounds, title list, slide gallery in the outline, text and notes modes; VBA remains inert; legacy presentations and templates receive explicit rejection | table style families and legacy `hMerge`, complex grouped geometry and connector arrowheads, additional combo chart families, advanced chart label placement and text fidelity, remaining backgrounds and master ornaments, omission details, full-screen reading and lazy slides | [app.scope.pptx.002](app.scope.pptx.md), [app.scope.pptx.004](app.scope.pptx.md), [app.scope.pptx.005](app.scope.pptx.md), [app.scope.pptx.006](app.scope.pptx.md), [app.scope.pptx.008](app.scope.pptx.md), [app.scope.pptx.009](app.scope.pptx.md), [app.scope.pptx.010](app.scope.pptx.md), [app.scope.pptx.013](app.scope.pptx.md) |
+| Tabular text | `.csv` `.tsv` `.tab` | progressive opening, background row-window previews, stable sort on several columns, combined column filters, column layout, cell search and CSV, TSV and JSON Lines export, plus raw text | bounded decoding of unusually large records, cancellable column profiles and frequencies, dialect controls and declared column types | [app.scope.table.001](app.scope.table.md), [app.scope.table.002](app.scope.table.md) |
+| PDF | `.pdf` | page rendering with bounded isolated transparency groups, axial and radial shadings with supported soft masks, and supported JBIG2 Huffman symbol dictionaries, bookmarks, page-label navigation, page rotation, facing pages, responsive page thumbnails in the outline, bounded page-range PNG export and markers for omitted content where bounds are known and cancellation on document close | opening without a full upfront copy, table selection, component navigation and layer toggles | [std.gui.pdf.002](std.gui.pdf.md), [std.gui.pdf.005](std.gui.pdf.md), [std.gui.pdf.014](std.gui.pdf.md), [app.scope.pdf.006](app.scope.pdf.md), [app.scope.pdf.009](app.scope.pdf.md), [std.gui.pdf.056](std.gui.pdf.md) |
+| DOCX | `.docx` | inherited typography, styled headings/outline, paragraphs, tables, pictures, numbered/bulleted lists, default, first and even headers and footers, tracked body changes, referenced footnotes/endnotes, automatic footnote continuations at measured line breaks and across compatible authored page breaks, odd and even section starts, classic comments, nested tables, vertical merges across grid spans and safe HTTP(S)/mailto hyperlinks | first-page loading, multi-column sections, more complete page-number fields, anchored comments, complex tables/drawings, equations, macro-enabled documents and templates | [app.scope.docx.001](app.scope.docx.md), [app.scope.docx.002](app.scope.docx.md), [app.scope.docx.003](app.scope.docx.md), [app.scope.docx.004](app.scope.docx.md), [app.scope.docx.011](app.scope.docx.md), [app.scope.docx.013](app.scope.docx.md), [app.scope.docx.014](app.scope.docx.md) |
+| XLSX | `.xlsx` | virtual sheets, authored geometry, row/column defaults, common styles, styled blank regions, frozen panes, displayed-value search, charts, pivot tables, filters, conditional formats, sparklines, validation lists, drawings and notes, worker-loaded package facts, active-sheet-first opening, bounded cross-sheet source ranges, saved rectangular print areas, repeated title rows, and supported paper orientation and margins | broader chart, drawing and worksheet fidelity, macro-enabled workbooks and templates, streaming large source XML parts | [app.scope.xlsx.001](app.scope.xlsx.md), [app.scope.xlsx.008](app.scope.xlsx.md), [app.scope.xlsx.028](app.scope.xlsx.md), [app.scope.xlsx.029](app.scope.xlsx.md), [app.scope.xlsx.032](app.scope.xlsx.md) |
+| PPTX | `.pptx`, `.ppsx`, `.pptm` | first visible slide before full deck decode, fitted slides, basic geometry with rotation and flips for supported shapes and text, nested groups, simple solid connectors, static tables with horizontal and vertical merges, bar/column/line/area/scatter/pie/doughnut charts with stacking, smoothing, theme colors, axes, legends and labels, cached column and line combos with separate value axes, supported label overrides per data point, inherited solid or stretched duotone theme backgrounds, title list, slide gallery in the outline, text and notes modes; VBA remains inert; legacy presentations and templates receive explicit rejection | table style families other than Medium 2 and legacy `hMerge`, complex grouped geometry and authored arrowhead types, additional combo chart families, advanced chart label placement and text fidelity, direct picture and gradient backgrounds, master ornaments, full-screen reading and lazy slides | [app.scope.pptx.002](app.scope.pptx.md), [app.scope.pptx.004](app.scope.pptx.md), [app.scope.pptx.005](app.scope.pptx.md), [app.scope.pptx.006](app.scope.pptx.md), [app.scope.pptx.008](app.scope.pptx.md), [app.scope.pptx.009](app.scope.pptx.md), [app.scope.pptx.010](app.scope.pptx.md), [app.scope.pptx.013](app.scope.pptx.md) |
 | ODT | `.odt` | styled prose, headings and outline, lists, simple tables, pictures, linked notes and comments and tracked changes | first-page loading, authored pages and drawing anchors | [app.scope.odt.001](app.scope.odt.md), [app.scope.odt.003](app.scope.odt.md), [app.scope.odt.006](app.scope.odt.md) |
-| ODG | `.odg` `.fodg` | fitted drawing pages, named outline, unbounded groups with absolute child bounds, nested translations, common vector primitives and freeform polygons, straight connectors, filled regular polygons, standard custom triangles/diamonds/pentagons/hexagons/stars/octagons/parallelograms/trapezoids/crosses/arrows, common flowchart nodes, text frames, solid paint, raster pictures, visible layers and static masters | first-page loading, bounded, rotated or scaled groups and shapes, paths and advanced shapes, stroked or self-intersecting freeform polygons, bitmap backgrounds, curved or multi-segment connectors, complex stroke effects and exact font metrics | [app.scope.odg.001](app.scope.odg.md), [app.scope.odp.002](app.scope.odp.md) |
-| ODS | `.ods` | native sheets, saved formatted values, inherited cell paint, common geometry and displayed-value search | selected-sheet loading, complete number styles, drawings and exact geometry | [app.scope.ods.001](app.scope.ods.md), [app.scope.ods.004](app.scope.ods.md) |
+| ODG | `.odg` `.fodg` | fitted drawing pages, named outline, unbounded groups with absolute child bounds, rotated frames, common vector primitives and freeform polygons, straight connectors, filled regular polygons, standard custom triangles/diamonds/pentagons/hexagons/stars/octagons/parallelograms/trapezoids/crosses/arrows, common flowchart nodes, text frames, solid paint, raster pictures, visible layers and static masters | first-page loading, bounded, rotated or scaled groups, scaled or skewed shapes, curved paths and advanced shapes, stroked or self-intersecting freeform polygons, bitmap backgrounds, curved or multi-segment connectors, complex stroke effects and exact font metrics | [app.scope.odg.001](app.scope.odg.md), [app.scope.odp.002](app.scope.odp.md) |
+| ODS | `.ods` | native sheets, saved formatted values and number styles, inherited cell paint, common geometry, charts, pictures, shapes, notes and displayed-value search | selected-sheet loading, remaining number styles and drawings, conditional formats, validation lists, sparklines and exact geometry | [app.scope.ods.001](app.scope.ods.md), [app.scope.ods.003](app.scope.ods.md), [app.scope.ods.004](app.scope.ods.md), [app.scope.ods.005](app.scope.ods.md) |
 | ODP | `.odp` | fitted slides, basic styles/masters, positioned text/pictures, basic fitted bitmap backgrounds, title list, text and notes modes | complete drawings, remaining background and text styles, master placeholders and lazy slides | [app.scope.odp.001](app.scope.odp.md), [app.scope.odp.003](app.scope.odp.md) |
 | Legacy Office | `.doc` `.xls` `.ppt` | legacy signature, no document projection | container stream inventory and a separate reader decision | [app.scope.binary.016](app.scope.binary.md), [app.scope.viewers.022](app.scope.viewers.md) |
 | EPUB | `.epub` | chapters, EPUB 2/3 contents, landmarks, footnote navigation, book/chapter search, flow and bounded pagination, resume and SMIL Media Overlay audio | fixed-layout spreads, active print-page labels, cue highlighting, lazy extraction, named bookmarks and declared accessibility | [app.scope.epub.001](app.scope.epub.md), [app.scope.epub.002](app.scope.epub.md), [app.scope.epub.004](app.scope.epub.md), [app.scope.epub.006](app.scope.epub.md) |
@@ -590,9 +587,9 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF | `.heic` `.heif` `.hif` `.hej2k` `.heics` `.heifs` | Native HEVC stills, grids, overlays and identity-derived items, JPEG and JPEG 2000 items, 8- and 16-bit uncompressed gray, RGB and YCbCr with alpha, Deflate and zlib, thumbnails, whole-pixel apertures, rotation and mirroring. The image registry opens the first displayable image of supported HEVC sequences, and Video reads the track | HDR transfer, fractional apertures, rotated grid tiles and HEVC writing | [std.video.046](std.video.md), [std.video.055](std.video.md), [std.video.056](std.video.md) |
-| AVIF | `.avif` | SDR stills of 8, 10 and 12 bits, RGB, YUV and monochrome, with alpha and grids. Palette writing of Gray8, Gray10, Gray12 and RGB8 | Transform-coded and alpha writing, HDR and sequences | std.video.045 |
-| JPEG XL | `.jxl` | Native unsigned modular gray and RGB stills with alpha, lossless palette or direct writing, EXIF, ICC and gamma, and single-group squeeze and predicted palettes | VarDCT, remaining modular variants, animation and JPEG reconstruction | [std.pixel.image.027](std.pixel.image.md), [std.pixel.image.063](std.pixel.image.md), [std.pixel.image.064](std.pixel.image.md), [std.pixel.image.076](std.pixel.image.md) |
+| HEIF | `.heic` `.heif` `.hif` `.hej2k` `.heics` `.heifs` | Native HEVC and AV1 stills, grids, overlays and identity-derived items, JPEG and JPEG 2000 items, 8- and 16-bit uncompressed gray, RGB and YCbCr with alpha, Deflate and zlib, thumbnails, whole-pixel apertures, rotation and mirroring. The image registry opens the first displayable image of supported HEVC sequences, and Video reads the track | HDR transfer, fractional apertures, rotated grid tiles and HEVC writing | [std.video.046](std.video.md), [std.video.055](std.video.md), [std.video.056](std.video.md) |
+| AVIF | `.avif` | SDR stills of 8, 10 and 12 bits, RGB, YUV and monochrome, with alpha, grids and overlays. Palette writing of Gray8, Gray10, Gray12 and RGB8 | Transform-coded and alpha writing, HDR and sequences | [std.video.045](std.video.md) |
+| JPEG XL | `.jxl` | Modular and VarDCT pictures and animations, lossless palette or direct writing of gray and RGB with alpha, EXIF, ICC and gamma | VarDCT and animation writing, JPEG reconstruction, float mantissas, HDR transfers and CMYK | [std.pixel.image.027](std.pixel.image.md), [std.pixel.image.063](std.pixel.image.md), [std.pixel.image.064](std.pixel.image.md), [std.pixel.image.076](std.pixel.image.md) |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | EXR parts, layers, views, channels and levels as indexed images, Radiance RGBE in linear RGBF32 | EXR HTJ2K; Radiance XYZE | [Image codec backlog](std.pixel.image.md) |
 | Wavefront rendered raster | `.rla` | Active window, grayscale or RGB with optional matte, unsigned integers through 16 bits and little-endian 32-bit floats | Auxiliary channels, additional images, field rendering and RPF validation | [app.scope.viewers.009](app.scope.viewers.md) |
@@ -607,12 +604,18 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | WAV PCM and float | `.wav` | full, streamed | professional transport/analysis and RF64/BW64 | [app.scope.audio.001](app.scope.audio.md), [std.audio.020](std.audio.md) |
 | Raw YUV4MPEG2 video | `.y4m` | full, silent, streamed by frame | the format carries no sound | — |
 | Motion JPEG video | `.avi` `.mp4` `.m4v` `.mov` | full with supported container audio and generic chroma sampling | professional transport/inspection | [app.scope.video.001](app.scope.video.md) |
-| Compressed audio | `.mp3` `.flac` `.aac` `.ac3` `.eac3` `.ec3` `.dts` `.ogg` `.oga` `.opus` | full, streamed | professional transport and advanced HE-AAC, E-AC-3 and DTS extensions | [app.scope.audio.001](app.scope.audio.md), [std.audio.022](std.audio.md), [std.audio.023](std.audio.md), [std.audio.024](std.audio.md) |
+| Compressed audio | `.mp3` `.mp2` `.flac` `.aac` `.latm` `.loas` `.ac3` `.eac3` `.ec3` `.dts` `.ogg` `.oga` `.opus` | full, streamed | professional transport and advanced HE-AAC, E-AC-3 and DTS extensions | [app.scope.audio.001](app.scope.audio.md), [std.audio.022](std.audio.md), [std.audio.023](std.audio.md), [std.audio.024](std.audio.md) |
 | AIFF and AIFF-C | `.aiff` `.aif` `.aifc` | Audio for 16- and 24-bit PCM | remaining PCM widths and compressed codecs | [std.audio.021](std.audio.md) |
 | MP4 and Matroska audio | `.m4a` `.m4b` `.mka` `.mkv` `.webm` | AAC elementary streams, standalone AAC `.m4a` / `.m4b`, and playable Matroska audio when the picture is absent or unavailable | MP4 tags | [std.video.047](std.video.md), [std.audio.025](std.audio.md), [app.scope.audio.008](app.scope.audio.md) |
 | Video containers | `.mp4` `.mkv` `.webm` `.mov` `.avi` | AVI structure; others identified | ISO-BMFF and EBML trees | [app.scope.binary.011](app.scope.binary.md) |
-| Video playback | `.avi` `.mp4` `.m4v` `.mov` `.mkv` `.webm` | Motion JPEG, uncompressed AVI, H.264, H.265, VP9, AV1, MPEG-4 Part 2 plus VP8 and RV40 in supported Matroska/WebM paths; indexed MP4 frame rank, playback/raw PTS and authored sync status | professional transport/inspection | [app.scope.video.001](app.scope.video.md), [app.scope.video.002](app.scope.video.md) |
+| Video playback | `.avi` `.mp4` `.m4v` `.mov` `.3gp` `.f4v` `.mkv` `.webm` `.ts` `.m2ts` `.mts` `.mpg` `.mpeg` `.vob` `.m2v` `.ivf` `.h264` `.hevc` `.mjpeg` | Motion JPEG, uncompressed AVI, H.264, H.265, VP9, AV1, MPEG-1, MPEG-2, MPEG-4 Part 2 and ProRes, plus VP8 and RV40 in supported Matroska/WebM paths; indexed MP4 frame rank, playback/raw PTS and authored sync status | professional transport/inspection, choice of a transport stream program | [app.scope.video.001](app.scope.video.md), [app.scope.video.002](app.scope.video.md), [app.scope.video.022](app.scope.video.md) |
 | MIDI | `.mid` `.midi` | piano roll, playback and structure | loop and rate, event lanes, scalable timeline, optional score | [app.scope.midi.002](app.scope.midi.md), [app.scope.midi.014](app.scope.midi.md) |
+
+#### 3D models
+
+| Family | Extensions | Today | Missing | Entry |
+| --- | --- | --- | --- | --- |
+| Scenes and meshes | `.gltf` `.glb` `.obj` `.fbx` `.usd` `.usda` `.usdc` `.usdz` `.3mf` `.stl` `.ply` | rendered with camera, light and inspection modes, animation clips and thumbnails of triangle scenes | node tree and material facts, animation timeline, point cloud thumbnails | [app.scope.model.003](app.scope.model.md), [app.scope.model.007](app.scope.model.md), [app.scope.model.006](app.scope.model.md) |
 
 #### Binaries, containers, and developer artifacts
 
@@ -627,7 +630,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | ZIP family | `.zip` `.jar` `.apk` `.vsix` | tree, stored/Deflate previews, bounded nested preview routes and cancellable per-entry ZIP verification with local header and data descriptor checks | member provenance, shared sibling/history budget and encrypted variants | [app.scope.viewers.020](app.scope.viewers.md), [app.scope.archive.002](app.scope.archive.md) |
 | TAR and gzip | `.tar` `.gz` `.tgz` `.tar.gz` `.tar.zst` `.tzst` `.tar.bz2` `.tbz2` `.tar.xz` `.txz` `.deb` | listed and previewable through Archive, with CRC-32 validation of concatenated GZIP members; `.deb` lists its outer members only | repeated TAR.GZ member access and streaming of large compressed TAR | [app.scope.archive.003](app.scope.archive.md), [app.scope.archive.001](app.scope.archive.md) |
 | Other archives | `.7z` `.rar` `.cab` `.cpio` `.iso` standalone `.zst` `.bz2` `.xz` | listed and previewable through Archive: 7z (LZMA, LZMA2, Deflate, bzip2, BCJ and delta filters), stored RAR4 and independent compressed RAR5 members, CAB (stored, MSZIP, LZX), ISO 9660 (Joliet, Rock Ridge), cpio, bare compressed streams; `.msi` stays binary identification | compressed RAR4, solid/multi-volume/encrypted RAR5, 7z PPMd/BCJ2/AES, Quantum CAB, El Torito, UDF | [app.scope.archive.012](app.scope.archive.md), [app.scope.archive.013](app.scope.archive.md), [app.scope.archive.005](app.scope.archive.md) |
-| TrueType fonts | `.ttf` `.ttc` | specimen, collection-face selector, character map, glyph details, and Unicode coverage | metric guides, shaping inspection | [app.scope.font.006](app.scope.font.md), [app.scope.font.007](app.scope.font.md) |
+| TrueType fonts | `.ttf` `.ttc` | specimen, collection-face selector, character map, glyph details with baseline and advance guides, and Unicode coverage | specimen metric guides, shaping inspection | [app.scope.font.006](app.scope.font.md), [app.scope.font.007](app.scope.font.md) |
 | CFF and web fonts | `.otf` `.woff` `.woff2` | CFF/CFF2 OpenType specimen; WOFF1 specimen and routing | WOFF2 support | [std.truetype.002](std.truetype.md) |
 | Program databases | `.pdb` | signature | MSF streams and CodeView match | [app.scope.binary.014](app.scope.binary.md) |
 | Databases | `.sqlite` `.db` | SQLite header facts and bounded schema object catalogue with source offsets | catalogue overflow/UTF-16, DDL and bounded table browse | [app.scope.binary.012](app.scope.binary.md) |

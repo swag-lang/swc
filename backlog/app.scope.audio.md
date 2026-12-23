@@ -78,8 +78,9 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   only for this viewer session. Embedded chapters and cues are unavailable. On the published
   StudioRack harmonica recording, the Technical sheet and lens omit the authored WAVE loop.
   libsndfile reports the half-open range [12,707, 47,222) for that recording.
-- Next: display embedded markers and authored loop boundaries delivered by std.audio.026,
-  then add a temporary marker export that preserves timebase and labels.
+- Next: display the chapters `Video.Reader` already reads from `.m4b` and `.mka` files, and the
+  embedded markers and authored loop boundaries delivered by std.audio.026, then add a temporary
+  marker export that preserves timebase and labels.
 - Done when: embedded and sidecar landmarks show labels and times, previous/next and filtered list
   navigation work, temporary bookmarks can be exported without modifying media, back/forward
   history remains bounded to the session, and invalid cue timing warns.
@@ -133,7 +134,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   [Published MP3](https://raw.githubusercontent.com/0xabad1dea/glorytales/b11b570de5b3072fc5f409a3e515a28e62ae56be/tracks/006-RhythmBattle-170BPM-noloop.mp3)
   Per-channel balance, clipping runs, silence ranges, DC offset, crest factor and navigation to
   signal findings are also missing.
-- Next: make the existing scan cancellable and range-aware, add per-channel peak/RMS/DC and
+- Next: make the existing scan range-aware, add per-channel peak/RMS/DC and
   clipping/silence intervals, then implement a BS.1770 true-peak and integrated-loudness pass at
   declared analysis precision where channel layout is known.
 - Done when: units and thresholds are explicit, whole-file versus selection scope is visible,
@@ -144,7 +145,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 - Evidence: the information sheet gives duration, encoding, approximate payload bitrate, sample
   rate, channels and storage bits. It shows normalized tags from ID3v2, FLAC, Ogg Vorbis and Ogg
-  Opus, and uses declared front artwork ahead of a folder image. Explorer thumbnails favor
+  Opus, and uses declared front artwork ahead of a folder image. Explorer album tiles favor
   folder artwork. The Technical sheet exposes literal Ogg text comments in packet order with
   copyable values. On the original Wesnoth *Underground*, it shows `COMPOSER`, `COPYRIGHT`,
   `DESCRIPTION`, `ENCODER`, `LICENSE` and `WEBSITE`. mpv exposes their values and labels the

@@ -430,7 +430,7 @@ private:
     std::vector<uint32_t>                            nextConcreteTouchCursor_;
     MicroLivenessMatrix                              liveInVirtualBits_;
     std::vector<uint64_t>                            liveInConcreteBits_;
-    std::span<const MicroControlFlowGraph::EdgeList> predecessors_;
+    MicroEdgeLists                                   predecessors_;
     std::vector<uint32_t>                            loopDepth_;
     bool                                             functionHasLoop_ = false;
 

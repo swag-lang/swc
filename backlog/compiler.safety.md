@@ -232,7 +232,24 @@ is the current scorecard.
   that prevent one are listed by the compiler.
 - Related: compiler.safety.036, language.design.071.
 
-### compiler.safety.044 — A view returned by an inlined search is not tracked
+### compiler.safety.044 — A view reached through a second owned block is not tied to its owner
+
+- Evidence: `ConcatBuffer.toSlice` returns `.firstBucket.data`, so the view sits two pointers away
+  from the receiver. With `var b: ConcatBuffer; b.addBytes("abc")`, a module compiles all of these
+  without a diagnostic: `return unwrap b.toSlice()`, and `let v = unwrap b.toSlice()` followed by
+  `b.release()` or by `b.addBytes("def")`, then `v[0]`. The first form is rejected for
+  `Array.toSlice`, whose buffer is one pointer away.
+- Evidence: a JPEG test of `pixel` bound `nnBytes((expect source.encode(name)).toSlice())` and read
+  the bytes of a dropped `ConcatBuffer`. The rule on temporaries missed it for the same reason.
+- Impact: every collection that keeps its elements in nodes or buckets escapes the always-on rules.
+- Next: when a method returns or releases a pointer read out of a block its receiver owns, follow
+  the block to that receiver in the callee summary. A block the receiver only refers to must stay
+  independent, so start from the ownership proof used for `Array`.
+- Done when: the three forms are rejected in every configuration, and a view that a node merely
+  refers to stays accepted.
+- Related: compiler.safety.037.
+
+### compiler.safety.045 — A view returned by an inlined search is not tracked
 
 - Evidence: on 2026-12-23, `let found = find(ref list, 2)` followed by `list.reserve(64)` and a read of `found` was
   accepted when `find` is expanded at the call, by `#[Swag.Inline]` or on its own, and returns the item of
@@ -249,7 +266,7 @@ is the current scorecard.
   three steps again and check `std` and `apps` with `sema`.
 - Done when: the inlined and the called search give the same diagnostic, with no new report in `bin/`.
 
-### compiler.safety.045 — A record returned as a literal mixes what its fields borrow
+### compiler.safety.046 — A record returned as a literal mixes what its fields borrow
 
 - Evidence: on 2026-12-23, `Volume.resolveParent(path)` in Swag Vault returns `{parent: node, name: part}`,
   where `node` views the volume and `part` views `path`. After `let {parent, name} = ...`, removing a

@@ -47,21 +47,65 @@ var borrowGlobalValue:  s32
 }
 
 /**
-A temporary is the same story with a shorter life: it dies at the end of the statement
-that built it, so binding a view of one is already too late. Name the owner first.
+A temporary is the same story with a shorter life: a result returned by value has no name,
+so it dies at the end of the statement that built it. So does every field, array element and
+owned buffer reached through it, whether by 'ref', by a conversion to a view or by a method.
+Using such a view inside the statement is fine; binding or returning it is already too late.
+Name the owner first, or copy the field.
 
-What the temporary holds dies with it. A field of a call result, and a view that one of its
-methods returns, follow the same rule. Reading through the view inside the statement is fine:
+Each outcome of a conditional or of 'orelse' is judged on its own, so one branch that lives
+long enough does not excuse the other. A box is a view too: an 'any' or an interface built
+from a result that has a drop would outlive its value, and is rejected the same way.
 
-```swag
-let items = ref makeOrder().items           // Error: the order is dropped here...
-let view  = makeOrder().items.toSlice()     // Error: ...and its items with it
-let count = makeOrder().items.count         // Fine: 'count' is a copy
+A 'for' loop keeps the temporary it iterates until the loop ends, so the body can name views
+of its elements. Those views cannot leave the loop.
 
-let order = makeOrder()
-let names = order.items.toSlice()           // Fine: 'order' has a name and stays alive
-```
+An error leaves the function like a returned value, so what it names has to outlive that
+function: 'fail' rejects a message built from a local or a temporary. 'Core.Errors.mkString'
+copies the text into storage that travels with the error.
+*/
+struct BorrowParcel
+{
+    label: [4] u8
+    size:  s32
+}
 
+impl BorrowParcel
+{
+    mtd opDrop()
+    {
+        .size = 0
+    }
+
+    mtd const view()->[..] const u8
+    {
+        return cast([..] const u8, .label)
+    }
+}
+
+#test
+{
+    func makeParcel()->BorrowParcel
+    {
+        var result: #returntype
+        result.size = 3
+        return result
+    }
+
+    // let size = ref makeParcel().size        // Uncomment: error, the parcel is already gone
+    // let label = makeParcel().view()         // Uncomment: the same error, through a method
+    // let boxed: const any = makeParcel()     // Uncomment: the same error, through a box
+
+    Swag.require(makeParcel().view().count == 4)     // The view ends with its statement
+    let size = makeParcel().size     // A copied field borrows nothing
+    Swag.require(size == 3)
+
+    let parcel = makeParcel()     // Name the owner, and its views live as long as it does
+    let label  = parcel.view()
+    Swag.require(label.count == 4)
+}
+
+/**
 Storage the RUNTIME keeps counts too. 'Swag.setContext' installs a pointer to what it is
 given, so handing it a frame-local context and leaving without putting the previous one
 back is rejected: every later 'Swag.getContext' would read recycled stack. The scoped spelling

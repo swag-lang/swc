@@ -290,6 +290,13 @@ namespace
         return info;
     }
 
+    // An expansion evaluates an argument once into an unnamed variable, which the body then
+    // reads in place of the parameter. Other anonymous slots belong to an expression.
+    bool isExpandedArgument(const SymbolVariable& symVar)
+    {
+        return symVar.hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage) && symVar.decl() && symVar.decl()->is(AstNodeId::SingleVarDecl);
+    }
+
     const SymbolVariable* identifierVariable(Sema& sema, AstNodeRef nodeRef)
     {
         SemaNodeView view = sema.viewSymbol(nodeRef);
@@ -678,81 +685,6 @@ namespace
         }
     }
 
-    // The call whose result holds the place 'nodeRef' selects by fields and array elements, or
-    // invalid when the place is elsewhere. A pointer, a slice or a reference met on the way
-    // designates storage the result does not hold. 'selected' accepts the result itself.
-    AstNodeRef temporaryResultRef(Sema& sema, AstNodeRef nodeRef, bool selected)
-    {
-        for (uint32_t guard = 0; guard < K_STORAGE_WALK_BUDGET; ++guard)
-        {
-            const AstNodeRef resolvedRef = sema.resolvedNodeRef(nodeRef);
-            if (resolvedRef.isInvalid())
-                return AstNodeRef::invalid();
-
-            const AstNode& node = sema.node(resolvedRef);
-            AstNodeRef     containerRef;
-            if (SemaInline::expansionPayload(sema, resolvedRef) || node.is(AstNodeId::CallExpr))
-                return selected ? resolvedRef : AstNodeRef::invalid();
-
-            if (node.is(AstNodeId::ParenExpr))
-            {
-                nodeRef = node.cast<AstParenExpr>().nodeExprRef;
-                continue;
-            }
-
-            if (node.is(AstNodeId::MemberAccessExpr))
-                containerRef = node.cast<AstMemberAccessExpr>().nodeLeftRef;
-            else if (node.is(AstNodeId::IndexExpr))
-                containerRef = node.cast<AstIndexExpr>().nodeExprRef;
-            else
-                return AstNodeRef::invalid();
-
-            const TypeRef containerTypeRef = expressionTypeRef(sema, containerRef);
-            if (!containerTypeRef.isValid())
-                return AstNodeRef::invalid();
-
-            const TypeInfo& containerType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), containerTypeRef);
-            if (node.is(AstNodeId::IndexExpr) ? !containerType.isArray() : !containerType.isStruct())
-                return AstNodeRef::invalid();
-
-            nodeRef  = containerRef;
-            selected = true;
-        }
-
-        return AstNodeRef::invalid();
-    }
-
-    SemaEscapeInfo temporaryBorrowInfo(Sema& sema, AstNodeRef sourceRef, TypeRef typeRef, bool wholeResult)
-    {
-        const AstNodeRef temporaryRef = temporaryResultRef(sema, sourceRef, wholeResult);
-        if (temporaryRef.isInvalid())
-            return {};
-
-        // The type of a call that returns a reference is the type of the place it designates, so
-        // ask the function.
-        const SymbolFunction* calledFn = nullptr;
-        if (const auto* inlinePayload = SemaInline::expansionPayload(sema, temporaryRef))
-            calledFn = inlinePayload->sourceFunction;
-        else if (const SemaNodeView view = sema.viewSymbol(temporaryRef); view.hasSymbol() && view.sym() && view.sym()->isFunction())
-            calledFn = &view.sym()->cast<SymbolFunction>();
-        if (calledFn && calledFn->returnTypeRef().isValid() && sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), calledFn->returnTypeRef()).isPointerOrReference())
-            return {};
-
-        const TypeRef resultTypeRef = expressionTypeRef(sema, temporaryRef);
-        if (!resultTypeRef.isValid() || !SemaHelpers::isByValueAggregateType(sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), resultTypeRef)))
-            return {};
-
-        // The statement drops an owning result when it ends. Another one keeps its bytes in the
-        // frame, as the storage of a structural cast does.
-        const bool     dropped = TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), resultTypeRef).hasDrop;
-        SemaEscapeInfo info;
-        info.kind             = dropped ? SemaEscapeKind::Temporary : SemaEscapeKind::Materialized;
-        info.sourceRef        = temporaryRef;
-        info.typeRef          = typeRef;
-        info.sourceScopeDepth = sema.currentScopeDepth();
-        return info;
-    }
-
     SemaEscapeInfo storageBorrowInfo(Sema& sema, AstNodeRef sourceRef, TypeRef typeRef, bool allowDirectCarrier = false)
     {
         const TypeRef rawSourceTypeRef = expressionTypeRef(sema, sourceRef);
@@ -780,7 +712,7 @@ namespace
             return variableStorageInfo(sema, *sourceVar, sourceRef, typeRef);
         }
 
-        return temporaryBorrowInfo(sema, sourceRef, typeRef, false);
+        return {};
     }
 
     SemaEscapeInfo directTargetStorageBorrowInfo(Sema& sema, AstNodeRef sourceRef, TypeRef targetTypeRef)
@@ -983,6 +915,44 @@ namespace
         return typeCanCarryBorrowImpl(sema, type.typeRef()) ? &type : nullptr;
     }
 
+    // Copying a value out of a temporary leaves its storage behind. The copy still holds what
+    // the temporary was given when a call built it.
+    SemaEscapeInfo temporaryContentsBorrowInfo(Sema& sema, const SemaEscapeInfo& info)
+    {
+        if (info.isTemporaryBorrow())
+            return deferredCallBorrowInfo(sema, info.sourceRef);
+
+        const auto borrowsTemporary = [](const SemaEscapeDeferredCheck& check) {
+            return check.diagId == DiagnosticId::sanity_err_borrow_temporary && check.sourceRef.isValid();
+        };
+
+        SemaEscapeInfo result = info;
+        result.deferredCalls.clear();
+        for (const auto& snapshot : info.deferredCalls)
+        {
+            if (!snapshot || std::ranges::none_of(snapshot->checks, borrowsTemporary))
+            {
+                result.deferredCalls.push_back(snapshot);
+                continue;
+            }
+
+            auto kept   = std::make_shared<SemaEscapeDeferredCallSnapshot>();
+            kept->edges = snapshot->edges;
+            for (const SemaEscapeDeferredCheck& check : snapshot->checks)
+            {
+                if (borrowsTemporary(check))
+                    result.mergeFrom(deferredCallBorrowInfo(sema, check.sourceRef));
+                else
+                    kept->checks.push_back(check);
+            }
+
+            if (!kept->checks.empty() || !kept->edges.empty())
+                result.deferredCalls.push_back(std::move(kept));
+        }
+
+        return result.deferredCalls.empty() ? SemaEscapeInfo{} : result;
+    }
+
     // A copied aggregate keeps the borrows in its fields, not the address used to
     // reach its slot. Unknown/deeper routes retain the original conservative borrow.
     SemaEscapeInfo aggregatePointeeBorrowInfo(Sema& sema, AstNodeRef pointerRef, TypeRef valueTypeRef, uint32_t& budget, const TypeInfo* knownCarrier = nullptr)
@@ -1015,6 +985,16 @@ namespace
         const TypeInfo* valueType = knownCarrier ? knownCarrier : structuralBorrowCarrierType(sema, valueTypeRef);
         if (!valueType)
             return pointer;
+
+        // An aggregate result is its own contents. Only a load through a pointer copies them.
+        const TypeRef pointerTypeRef = SemaHelpers::unwrapAliasRefType(sema.ctx(), sema.viewStored(pointerRef, SemaNodeViewPartE::Type).typeRef());
+        const bool    isAggregate    = pointerTypeRef.isValid() && SemaHelpers::isByValueAggregateType(sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), pointerTypeRef));
+        if (pointer.isTemporaryBorrow() || (pointer.isDeferredCallBorrow() && !isAggregate))
+        {
+            pointer = temporaryContentsBorrowInfo(sema, pointer);
+            if (!pointer.hasBorrow())
+                return {};
+        }
 
         const TypeRef normalizedValueTypeRef = valueType->typeRef();
         const TypeRef sourceTypeRef          = pointer.sourceVar ? unwrapAliasEnum(sema, pointer.sourceVar->typeRef()) : TypeRef::invalid();
@@ -1115,6 +1095,141 @@ namespace
         return hasOwner;
     }
 
+    // Read the type the call itself has, not the one a conversion or an expansion that
+    // stands in for it gives.
+    bool isResultReturnedByValue(Sema& sema, AstNodeRef nodeRef)
+    {
+        const TypeRef typeRef = sema.viewStored(nodeRef, SemaNodeViewPartE::Type).typeRef();
+        if (typeRef.isInvalid())
+            return false;
+
+        return SemaHelpers::isByValueAggregateType(sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), typeRef));
+    }
+
+    // A call returning an aggregate leaves it in an anonymous slot, and its fields and array
+    // elements live there too. Find that call. Judge it as written: an expanded call
+    // produces the same slot, and expansion depends on the build.
+    SemaEscapeInfo temporaryStorageInfo(Sema& sema, AstNodeRef nodeRef, uint32_t depth = 0)
+    {
+        if (nodeRef.isInvalid() || depth > K_STORAGE_WALK_BUDGET)
+            return {};
+
+        // Walk the written syntax: a conversion or an expansion replaces the node it applies to.
+        const AstNode& node = sema.node(nodeRef);
+        switch (node.id())
+        {
+            case AstNodeId::CallExpr:
+            {
+                if (!isResultReturnedByValue(sema, nodeRef))
+                    return {};
+
+                SemaEscapeInfo info;
+                info.kind             = SemaEscapeKind::Temporary;
+                info.sourceRef        = nodeRef;
+                info.sourceScopeDepth = sema.currentScopeDepth();
+                if (const SemaInlinePayload* inlinePayload = SemaHelpers::effectiveInlinePayload(sema))
+                    info.sourceExpansionRef = inlinePayload->inlineRootRef;
+
+                return info;
+            }
+
+            case AstNodeId::ParenExpr:
+                return temporaryStorageInfo(sema, node.cast<AstParenExpr>().nodeExprRef, depth + 1);
+
+            case AstNodeId::InitializerExpr:
+                return temporaryStorageInfo(sema, node.cast<AstInitializerExpr>().nodeExprRef, depth + 1);
+
+            case AstNodeId::NamedArgument:
+                return temporaryStorageInfo(sema, node.cast<AstNamedArgument>().nodeArgRef, depth + 1);
+
+            // 'try f()' hands back the value of its operand.
+            case AstNodeId::ErrorManagementExpr:
+                return temporaryStorageInfo(sema, node.cast<AstErrorManagementExpr>().nodeExprRef, depth + 1);
+
+            case AstNodeId::MemberAccessExpr:
+            {
+                const AstNodeRef leftRef     = node.cast<AstMemberAccessExpr>().nodeLeftRef;
+                const TypeRef    leftTypeRef = unwrapAliasEnum(sema, sema.viewStored(leftRef, SemaNodeViewPartE::Type).typeRef());
+                if (!isDirectBorrowCarrier(sema, leftTypeRef))
+                    return temporaryStorageInfo(sema, leftRef, depth + 1);
+
+                // A view read out of the result leads to other storage, while the receiver
+                // of an expansion points to the result itself.
+                if (!sema.typeMgr().get(leftTypeRef).isPointerOrReference())
+                    return {};
+
+                const SymbolVariable* pointerVar  = identifierVariable(sema, sema.resolvedNodeRef(leftRef));
+                const SemaEscapeInfo* pointerInfo = pointerVar ? sema.variableEscapeInfo(*pointerVar) : nullptr;
+                return pointerInfo && pointerInfo->isTemporaryBorrow() ? *pointerInfo : SemaEscapeInfo{};
+            }
+
+            case AstNodeId::IndexExpr:
+            {
+                const AstNodeRef indexedRef     = node.cast<AstIndexExpr>().nodeExprRef;
+                const TypeRef    indexedTypeRef = SemaHelpers::unwrapAliasRefType(sema.ctx(), sema.viewStored(indexedRef, SemaNodeViewPartE::Type).typeRef());
+                if (indexedTypeRef.isInvalid() || !sema.typeMgr().get(indexedTypeRef).isArray())
+                    return {};
+
+                return temporaryStorageInfo(sema, indexedRef, depth + 1);
+            }
+
+            default:
+            {
+                const AstNodeRef resolvedRef = sema.resolvedNodeRef(nodeRef);
+                return resolvedRef != nodeRef ? temporaryStorageInfo(sema, resolvedRef, depth + 1) : SemaEscapeInfo{};
+            }
+        }
+    }
+
+    SemaEscapeInfo temporaryBorrowInfo(Sema& sema, AstNodeRef sourceRef, TypeRef typeRef)
+    {
+        SemaEscapeInfo info = temporaryStorageInfo(sema, sourceRef);
+        if (info.hasBorrow())
+            info.typeRef = typeRef;
+
+        return info;
+    }
+
+    // Built-in conversions keep a plain result in the frame, but an owning one is dropped at
+    // the end of its statement wherever it was put.
+    SemaEscapeInfo owningTemporaryBorrowInfo(Sema& sema, AstNodeRef sourceRef, TypeRef typeRef)
+    {
+        SemaEscapeInfo info = temporaryBorrowInfo(sema, sourceRef, typeRef);
+        if (info.hasBorrow() && !hasOwningLifecycle(sema, sema.viewStored(info.sourceRef, SemaNodeViewPartE::Type).typeRef()))
+            return {};
+
+        return info;
+    }
+
+    // A temporary built as the argument of an expansion ends after it. Whatever that
+    // expansion runs can bind it, as long as the binding does not outlive the expansion.
+    bool isTemporaryAliveFor(Sema& sema, AstNodeRef sourceExpansionRef, uint32_t sourceScopeDepth, const SymbolVariable& destination)
+    {
+        if (sourceExpansionRef.isInvalid())
+            return false;
+
+        for (size_t up = 0;; ++up)
+        {
+            const AstNodeRef parentRef = sema.visit().parentNodeRef(up);
+            if (parentRef.isInvalid())
+                return false;
+            if (parentRef == sourceExpansionRef)
+                break;
+        }
+
+        // The locals of an expanded body open their own scopes, whose depths do not compare.
+        if (SemaHelpers::effectiveInlinePayload(sema))
+            return true;
+
+        const uint32_t destinationDepth = sema.variableScopeDepth(destination);
+        return !destinationDepth || destinationDepth >= sourceScopeDepth;
+    }
+
+    bool isTemporaryAliveFor(Sema& sema, const SemaEscapeInfo& info, const SymbolVariable& destination)
+    {
+        return isTemporaryAliveFor(sema, info.sourceExpansionRef, info.sourceScopeDepth, destination);
+    }
+
     SemaEscapeInfo borrowInfoFromCallArgument(Sema& sema, const ResolvedCallArgument& arg, TypeRef resultTypeRef, uint32_t& budget)
     {
         // A by-value aggregate argument copies its fields, including when the
@@ -1129,24 +1244,19 @@ namespace
             return info;
         }
 
-        const AstNodeRef valueRef     = argumentValueRef(sema, arg.argRef);
-        const TypeRef    valueTypeRef = expressionTypeRef(sema, valueRef);
-
-        // A method called on a call result, or on an aggregate it holds, receives the address of
-        // the temporary. A move reference hands over what the result holds, and the callee does not
-        // keep its address.
-        if (resultTypeRef.isValid() && sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), resultTypeRef).isAnyPointer() &&
-            valueTypeRef.isValid() && SemaHelpers::isByValueAggregateType(sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), valueTypeRef)))
-        {
-            info = temporaryBorrowInfo(sema, valueRef, resultTypeRef, true);
-            if (info.hasBorrow())
-                return info;
-        }
-
+        const AstNodeRef valueRef = argumentValueRef(sema, arg.argRef);
         if (!expressionMayExposeStorageBorrow(sema, valueRef))
             return {};
 
-        return storageBorrowInfo(sema, valueRef, resultTypeRef);
+        info = storageBorrowInfo(sema, valueRef, resultTypeRef);
+        if (info.hasBorrow())
+            return info;
+
+        // A move parameter takes the contents of the result over, wherever they were built.
+        if (resultTypeRef.isValid() && sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), resultTypeRef).isMoveReference())
+            return {};
+
+        return temporaryBorrowInfo(sema, valueRef, resultTypeRef);
     }
 
     SemaEscapeInfo borrowInfoFromStorageExpression(Sema& sema, AstNodeRef exprRef, TypeRef resultTypeRef, uint32_t& budget)
@@ -1250,6 +1360,11 @@ namespace
                 return info;
         }
 
+        // The box points at the result itself, which an owner releases with its statement.
+        info = owningTemporaryBorrowInfo(sema, sourceRef, resultTypeRef);
+        if (info.hasBorrow())
+            return info;
+
         const AstNodeRef resolvedSourceRef = sema.resolvedNodeRef(sourceRef);
 
         info.kind             = SemaEscapeKind::Materialized;
@@ -1331,7 +1446,18 @@ namespace
             const AstNodeRef resolvedOperandRef = operandSelfSubst ? operandRef : sema.resolvedNodeRef(operandRef);
             if (resolvedOperandRef.isValid())
             {
+                // The home of an inlined receiver holds the address of the caller's temporary,
+                // which keeps its own release at the end of the statement. A field selected from
+                // a result is likewise addressed in place, never copied to the frame.
+                const auto*    lowering    = sema.loweringPayload<CodeGenLoweringPayload>(castRef);
                 const AstNode& operandNode = sema.node(resolvedOperandRef);
+                if ((lowering && lowering->ufcsReceiverAddress) || operandNode.is(AstNodeId::MemberAccessExpr) || operandNode.is(AstNodeId::IndexExpr))
+                    return temporaryBorrowInfo(sema, operandRef, resultTypeRef);
+
+                info = owningTemporaryBorrowInfo(sema, operandRef, resultTypeRef);
+                if (info.hasBorrow())
+                    return info;
+
                 if (operandNode.is(AstNodeId::CallExpr) ||
                     operandNode.is(AstNodeId::IntrinsicCallExpr) ||
                     operandNode.is(AstNodeId::StructLiteral) ||
@@ -1530,7 +1656,8 @@ namespace
                 }
             }
 
-            return storageBorrowInfo(sema, unary.nodeExprRef, expressionTypeRef(sema, unaryRef), true);
+            SemaEscapeInfo info = storageBorrowInfo(sema, unary.nodeExprRef, expressionTypeRef(sema, unaryRef), true);
+            return info.hasBorrow() ? info : temporaryBorrowInfo(sema, unary.nodeExprRef, expressionTypeRef(sema, unaryRef));
         }
 
         SemaEscapeInfo info = expressionEscapeInfoRec(sema, unary.nodeExprRef, budget);
@@ -2221,6 +2348,10 @@ namespace
             check.noteId    = DiagnosticId::sema_note_borrow_temporary_here;
             check.noteRange = sema.node(info.sourceRef).codeRange(sema.ctx());
         }
+
+        check.sourceRef          = info.sourceRef;
+        check.sourceExpansionRef = info.sourceExpansionRef;
+        check.sourceScopeDepth   = info.sourceScopeDepth;
     }
 
     // 'outsideInline' is set by a caller that has just found no inline context, so the visit
@@ -2265,7 +2396,7 @@ namespace
         // A temporary dies with the statement that built it; the named container is
         // still there on the next one.
         if (storedInfo.isTemporaryBorrow())
-            return true;
+            return !isTemporaryAliveFor(sema, storedInfo, *intoInfo.sourceVar);
 
         // Inline expansions open their own scopes: their depths do not compare with the
         // enclosing function's.
@@ -2680,6 +2811,9 @@ namespace
                 check.callee     = summaryFn;
                 check.paramIndex = static_cast<uint32_t>(summaryParam);
                 check.indirect   = indirect;
+                if (arg.passKind != CallArgumentPassKind::InterfaceObject)
+                    check.argumentField = callerArgumentProjectionField(sema, resolvedRef, *fn, thisParam, arg.argRef);
+
                 fillDeferredCheckDiag(sema, check, info);
 
                 outCapture.checks.push_back(std::move(check));
@@ -2884,29 +3018,43 @@ namespace
         return info;
     }
 
-    // A call result that views a temporary dies with it, at the end of the statement that binds
-    // the result. Bindings of an inline expansion live inside that statement.
-    void judgeBoundTemporaryViews(Sema& sema, AstNodeRef exprRef, const SemaEscapeInfo& info, std::string_view what)
+    // A call result that borrows a temporary argument is already dangling once its statement
+    // ends, whatever becomes of the variable holding it. Judge those borrows at the binding
+    // and keep only the ones that can still escape later. An expansion's own bindings end
+    // within the caller's statement, so they pass the borrow on untouched.
+    void settleTemporaryCallBorrows(Sema& sema, SemaEscapeInfo& ioInfo, const SymbolVariable* destination, AstNodeRef atNodeRef, std::string_view what)
     {
-        if (SemaHelpers::effectiveInlinePayload(sema))
+        if (!ioInfo.isDeferredCallBorrow() || SemaHelpers::effectiveInlinePayload(sema))
             return;
 
-        SemaEscapeDeferredCallSnapshot expired;
-        for (const auto& snapshot : info.deferredCalls)
+        const auto borrowsTemporary = [&](const SemaEscapeDeferredCheck& check) {
+            return check.diagId == DiagnosticId::sanity_err_borrow_temporary && !check.staticSource && !check.routeOnly &&
+                   !(destination && isTemporaryAliveFor(sema, check.sourceExpansionRef, check.sourceScopeDepth, *destination));
+        };
+
+        for (auto& snapshot : ioInfo.deferredCalls)
         {
+            if (!snapshot || std::ranges::none_of(snapshot->checks, borrowsTemporary))
+                continue;
+
+            SemaEscapeDeferredCallSnapshot expired;
+            auto                           remaining = std::make_shared<SemaEscapeDeferredCallSnapshot>();
+            remaining->edges                         = snapshot->edges;
             for (const SemaEscapeDeferredCheck& check : snapshot->checks)
-            {
-                if (check.diagId == DiagnosticId::sanity_err_borrow_temporary)
-                    expired.checks.push_back(check);
-            }
+                (borrowsTemporary(check) ? expired.checks : remaining->checks).push_back(check);
+
+            commitDeferredCallBorrows(sema, expired, atNodeRef, what, false, std::nullopt);
+            snapshot = std::move(remaining);
         }
 
-        commitDeferredCallBorrows(sema, expired, exprRef, what, false, std::nullopt);
+        if (std::ranges::all_of(ioInfo.deferredCalls, [](const auto& snapshot) { return !snapshot || (snapshot->checks.empty() && snapshot->edges.empty()); }))
+            ioInfo = {};
     }
 
     void bindDeferredCallBorrow(Sema& sema, const SymbolVariable& symVar, AstNodeRef exprRef, std::string_view what, const SemaEscapeProjection* projection = nullptr)
     {
-        const SemaEscapeInfo info = deferredCallBorrowInfo(sema, exprRef);
+        SemaEscapeInfo info = deferredCallBorrowInfo(sema, exprRef);
+        settleTemporaryCallBorrows(sema, info, &symVar, exprRef, what);
         if (!info.hasBorrow())
         {
             if (projection)
@@ -2916,8 +3064,6 @@ namespace
 
             return;
         }
-
-        judgeBoundTemporaryViews(sema, exprRef, info, what);
 
         if (projection)
             sema.setProjectionEscapeInfo(*projection, info);
@@ -3199,7 +3345,16 @@ namespace
 
                 const AstNodeRef leftRef     = node.cast<AstMemberAccessExpr>().nodeLeftRef;
                 const TypeRef    leftTypeRef = unwrapAliasEnum(sema, expressionTypeRef(sema, leftRef));
-                SemaEscapeInfo   info        = expressionEscapeInfoRec(sema, leftRef, budget);
+
+                // The buffer of an owning result is released with it.
+                if (isOwnedPayloadCarrier(sema, expressionTypeRef(sema, resolvedRef), identifierVariable(sema, resolvedRef)) && hasOwningLifecycle(sema, leftTypeRef))
+                {
+                    const SemaEscapeInfo temporaryInfo = temporaryBorrowInfo(sema, leftRef, expressionTypeRef(sema, resolvedRef));
+                    if (temporaryInfo.hasBorrow())
+                        return temporaryInfo;
+                }
+
+                SemaEscapeInfo info = expressionEscapeInfoRec(sema, leftRef, budget);
                 if (!info.hasBorrow() && structuralBorrowCarrierType(sema, leftTypeRef))
                     info = deferredCallBorrowInfo(sema, leftRef);
 
@@ -3210,6 +3365,19 @@ namespace
                     const TypeRef memberTypeRef = SemaHelpers::unwrapAliasRefType(sema.ctx(), expressionTypeRef(sema, resolvedRef));
                     if (isDirectBorrowCarrier(sema, memberTypeRef) && !info.viaErasedPayload)
                     {
+                        // The address of a temporary leads to what the call that built it
+                        // returned: a buffer it owns ends with it, a view keeps its own source.
+                        if (info.isTemporaryBorrow() && leftTypeRef.isValid() && sema.typeMgr().get(leftTypeRef).isPointerOrReference())
+                        {
+                            const TypeRef ownerTypeRef = unwrapAliasEnum(sema, sema.typeMgr().get(leftTypeRef).payloadTypeRef());
+                            if (!isOwnedPayloadCarrier(sema, expressionTypeRef(sema, resolvedRef), identifierVariable(sema, resolvedRef)) || !hasOwningLifecycle(sema, ownerTypeRef))
+                                info = deferredCallBorrowInfo(sema, info.sourceRef);
+                            if (info.hasBorrow())
+                                info.typeRef = memberTypeRef;
+
+                            return info;
+                        }
+
                         if (leftTypeRef.isValid())
                         {
                             const TypeInfo& leftType = sema.typeMgr().get(leftTypeRef);
@@ -3577,10 +3745,104 @@ namespace
         commitDeferredCallBorrows(sema, escaping, atNodeRef, what, false, std::nullopt);
     }
 
+    // Collect the values an expression can produce.
+    void collectValueOutcomes(Sema& sema, AstNodeRef exprRef, SmallVector<AstNodeRef>& outcomes, uint32_t depth = 0)
+    {
+        const AstNodeRef resolvedRef = sema.resolvedNodeRef(exprRef);
+        if (resolvedRef.isInvalid())
+            return;
+
+        if (depth <= K_STORAGE_WALK_BUDGET)
+        {
+            const AstNode& node = sema.node(resolvedRef);
+            if (const auto* paren = node.safeCast<AstParenExpr>())
+                return collectValueOutcomes(sema, paren->nodeExprRef, outcomes, depth + 1);
+            if (const auto* init = node.safeCast<AstInitializerExpr>())
+                return collectValueOutcomes(sema, init->nodeExprRef, outcomes, depth + 1);
+
+            if (const auto* conditional = node.safeCast<AstConditionalExpr>())
+            {
+                collectValueOutcomes(sema, conditional->nodeTrueRef, outcomes, depth + 1);
+                collectValueOutcomes(sema, conditional->nodeFalseRef, outcomes, depth + 1);
+                return;
+            }
+
+            if (const auto* coalescing = node.safeCast<AstNullCoalescingExpr>())
+            {
+                collectValueOutcomes(sema, coalescing->nodeLeftRef, outcomes, depth + 1);
+                collectValueOutcomes(sema, coalescing->nodeRightRef, outcomes, depth + 1);
+                return;
+            }
+
+            const auto* management = node.safeCast<AstErrorManagementExpr>();
+            if (management && management->nodeFallbackRef.isValid() && sema.node(management->nodeFallbackRef).isNot(AstNodeId::EmbeddedBlock))
+            {
+                collectValueOutcomes(sema, management->nodeExprRef, outcomes, depth + 1);
+                collectValueOutcomes(sema, management->nodeFallbackRef, outcomes, depth + 1);
+                return;
+            }
+        }
+
+        outcomes.push_back(exprRef);
+    }
+
+    // A box describes the storage of its value. Return what the value itself borrows.
+    SemaEscapeInfo boxedValueEscapeInfo(Sema& sema, AstNodeRef exprRef)
+    {
+        const AstNodeRef resolvedRef = sema.resolvedNodeRef(exprRef);
+        const auto*      cast        = resolvedRef.isValid() ? sema.node(resolvedRef).safeCast<AstCastExpr>() : nullptr;
+        if (!cast)
+            return {};
+
+        const TypeRef resultTypeRef = unwrapAliasEnum(sema, expressionTypeRef(sema, resolvedRef));
+        if (resultTypeRef.isInvalid() || !(sema.typeMgr().get(resultTypeRef).isAny() || sema.typeMgr().get(resultTypeRef).isInterface()))
+            return {};
+        if (!typeCanCarryBorrowImpl(sema, castOperandTypeRef(sema, resolvedRef, cast->nodeExprRef)))
+            return {};
+
+        uint32_t             budget          = K_EXPR_BUDGET;
+        const bool           selfSubstituted = castOperandSelfSubstituted(sema, resolvedRef, cast->nodeExprRef);
+        const SemaEscapeInfo info            = selfSubstituted ? expressionEscapeInfoAt(sema, cast->nodeExprRef, budget) : expressionEscapeInfoRec(sema, cast->nodeExprRef, budget);
+        return info.hasBorrow() ? info : deferredCallBorrowInfo(sema, exprRef);
+    }
+
+    // Provenance keeps one representative of the outcomes of an expression. A temporary is
+    // already dead at the binding, so judge there the ones the representative leaves out.
+    Result checkTemporaryOutcomes(Sema& sema, const SymbolVariable* destination, AstNodeRef exprRef, AstNodeRef atNodeRef, std::string_view what)
+    {
+        if (destination && isExpandedArgument(*destination))
+            return Result::Continue;
+
+        SmallVector<AstNodeRef> outcomes;
+        collectValueOutcomes(sema, exprRef, outcomes);
+        for (const AstNodeRef outcomeRef : outcomes)
+        {
+            if (!typeCanCarryBorrowImpl(sema, expressionTypeRef(sema, outcomeRef)))
+                continue;
+
+            SemaEscapeInfo info = boxedValueEscapeInfo(sema, outcomeRef);
+            if (!info.hasBorrow() && outcomes.size() > 1)
+            {
+                uint32_t budget = K_EXPR_BUDGET;
+                info            = expressionEscapeInfoRec(sema, outcomeRef, budget);
+                if (!info.hasBorrow())
+                    info = deferredCallBorrowInfo(sema, outcomeRef);
+            }
+
+            if (info.isTemporaryBorrow() && !(destination && isTemporaryAliveFor(sema, info, *destination)))
+                return reportBorrowEscape(sema, atNodeRef, info, what);
+
+            settleTemporaryCallBorrows(sema, info, destination, atNodeRef, what);
+        }
+
+        return Result::Continue;
+    }
+
     Result storeOrReportDestinationInfo(Sema& sema, const SymbolVariable& dstVar, AstNodeRef atNodeRef, const SemaEscapeInfo& info, std::string_view what, const SemaEscapeProjection* projection = nullptr)
     {
-        // A borrow of a temporary outlives it as soon as it is bound anywhere.
-        if (info.isTemporaryBorrow())
+        // A borrow of a temporary outlives it as soon as it is bound anywhere, except in a
+        // local of the expansion that took it as an argument.
+        if (info.isTemporaryBorrow() && !(isLocalVariableStorage(sema, dstVar) && isTemporaryAliveFor(sema, info, dstVar)))
             return reportBorrowEscape(sema, atNodeRef, info, what);
 
         if (info.sourceVar == &dstVar)
@@ -3618,10 +3880,12 @@ namespace
                     return reportBorrowEscape(sema, atNodeRef, info, what);
             }
 
+            SemaEscapeInfo kept = info;
+            settleTemporaryCallBorrows(sema, kept, &dstVar, atNodeRef, what);
             if (projection && !projection->components.empty())
-                sema.setProjectionEscapeInfo(*projection, info);
+                sema.setProjectionEscapeInfo(*projection, kept);
             else
-                sema.setVariableEscapeInfo(dstVar, info);
+                sema.setVariableEscapeInfo(dstVar, kept);
 
             return Result::Continue;
         }
@@ -4591,6 +4855,8 @@ namespace
                 const SymbolVariable* mutationField = firstProjectionField(mutation);
                 if (mutationField && check.borrowedPayloadField && mutationField != check.borrowedPayloadField)
                     continue;
+                if (mutationField && check.argumentField && mutationField != check.argumentField)
+                    continue;
 
                 // Every call must preserve storage or expose its payload. The final
                 // invalidation check also requires a payload accessor somewhere along
@@ -5357,13 +5623,15 @@ namespace SemaEscape
             return Result::Continue;
         }
 
+        SWC_RESULT(checkTemporaryOutcomes(sema, &symVar, initRef, initRef, "an initializer"));
+
         bool aggregateHandled = false;
         SWC_RESULT(bindAggregateProjections(sema, aggregateHandled, {.root = &symVar}, initRef, targetTypeRef, "an initializer"));
         if (aggregateHandled)
             return Result::Continue;
 
-        uint32_t             budget = K_EXPR_BUDGET;
-        const SemaEscapeInfo info   = expressionEscapeInfoWithTarget(sema, initRef, targetTypeRef, budget);
+        uint32_t       budget = K_EXPR_BUDGET;
+        SemaEscapeInfo info   = expressionEscapeInfoWithTarget(sema, initRef, targetTypeRef, budget);
         if (!info.hasBorrow())
         {
             // Indirect callbacks can return heap/global/caller storage. Keep that unknown
@@ -5400,17 +5668,16 @@ namespace SemaEscape
         }
 
         // A borrow of a temporary outlives it as soon as it is bound to a variable.
-        // Bindings materialized by an inline expansion live within the enclosing
-        // statement, exactly like the temporary itself: nothing escapes there.
-        if (info.isTemporaryBorrow())
+        // The locals of the expansion that took it as an argument live within the enclosing
+        // statement, exactly like the temporary itself: nothing escapes there, but the
+        // expansion can still return the borrow to the caller's own binding.
+        if (info.isTemporaryBorrow() && !isExpandedArgument(symVar) && !isTemporaryAliveFor(sema, info, symVar))
         {
-            auto reportResult = Result::Continue;
-            if (!SemaHelpers::effectiveInlinePayload(sema))
-                reportResult = reportBorrowEscape(sema, initRef, info, "an initializer");
-
             sema.clearVariableEscapeInfo(symVar);
-            return reportResult;
+            return reportBorrowEscape(sema, initRef, info, "an initializer");
         }
+
+        settleTemporaryCallBorrows(sema, info, &symVar, initRef, "an initializer");
 
         // A parameter borrow in retval storage feeds the return summary, like 'return param'.
         if (info.kind == SemaEscapeKind::Parameter && symVar.hasExtraFlag(SymbolVariableFlagsE::RetVal))
@@ -5422,7 +5689,7 @@ namespace SemaEscape
 
         if (info.sourceVar == &symVar)
             sema.clearVariableEscapeInfo(symVar);
-        else if (isLocalVariableStorage(sema, symVar))
+        else if (isLocalVariableStorage(sema, symVar) || (info.isTemporaryBorrow() && isExpandedArgument(symVar)))
             sema.setVariableEscapeInfo(symVar, info);
         else if ((info.isLocalBorrow() || info.isMaterializedBorrow()) && variableInitializerCanEscape(symVar))
             return reportBorrowEscape(sema, initRef, info, "an initializer");
@@ -5637,6 +5904,8 @@ namespace SemaEscape
             return Result::Continue;
         }
 
+        SWC_RESULT(checkTemporaryOutcomes(sema, dstVar, rightRef, leftRef, "an assignment"));
+
         if (dstVar)
         {
             bool                       aggregateHandled = false;
@@ -5772,7 +6041,8 @@ namespace SemaEscape
         if (!info.hasBorrow())
             info = deferredCallBorrowInfo(sema, exprRef);
 
-        // The loop is the statement that holds a temporary it visits.
+        // The loop keeps a temporary it iterates until it ends, so the alias can be bound
+        // again inside the body.
         if (info.isTemporaryBorrow())
             info.kind = SemaEscapeKind::Materialized;
 
@@ -6134,6 +6404,17 @@ namespace SemaEscape
         if (!typeCanCarryBorrowImpl(sema, returnTypeRef))
             return Result::Continue;
 
+        // Each outcome leaves the function on its own path, with its own borrow.
+        SmallVector<AstNodeRef> outcomes;
+        collectValueOutcomes(sema, exprRef, outcomes);
+        if (outcomes.size() > 1)
+        {
+            for (const AstNodeRef outcomeRef : outcomes)
+                SWC_RESULT(checkReturn(sema, returnRef, outcomeRef, returnTypeRef, inlineSourceFn));
+
+            return Result::Continue;
+        }
+
         uint32_t             budget = K_EXPR_BUDGET;
         const SemaEscapeInfo info   = expressionEscapeInfoWithTarget(sema, exprRef, returnTypeRef, budget);
 
@@ -6194,6 +6475,38 @@ namespace SemaEscape
             return Result::Continue;
 
         return reportBorrowEscape(sema, returnRef, info, "a return value");
+    }
+
+    Result checkRaisedError(Sema& sema, AstNodeRef failRef, AstNodeRef exprRef)
+    {
+        const TypeRef errorTypeRef = expressionTypeRef(sema, exprRef);
+        if (errorTypeRef.isInvalid() || !typeCanCarryBorrowImpl(sema, errorTypeRef))
+            return Result::Continue;
+
+        // Raising a boxed error copies the value it holds, and a caught one keeps its storage.
+        if (sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), errorTypeRef).isAny())
+            return Result::Continue;
+
+        // An inline function is judged on its own, where its locals are not the caller's.
+        const SemaInlinePayload* inlinePayload = SemaHelpers::effectiveInlinePayload(sema);
+        if (inlinePayload && inlinePayload->sourceFunction && !inlinePayload->sourceFunction->attributes().hasMacroOrMixin())
+            return Result::Continue;
+
+        SmallVector<AstNodeRef> outcomes;
+        collectValueOutcomes(sema, exprRef, outcomes);
+        for (const AstNodeRef outcomeRef : outcomes)
+        {
+            uint32_t             budget = K_EXPR_BUDGET;
+            const SemaEscapeInfo info   = expressionEscapeInfoWithTarget(sema, outcomeRef, errorTypeRef, budget);
+            if (!info.hasBorrow())
+                recordDeferredCallBorrow(sema, outcomeRef, failRef, "an error", DeferredCallUse::Store, false);
+            else if (info.isDeferredCallBorrow())
+                emitDeferredCallEscape(sema, info, failRef, "an error", std::nullopt);
+            else if (info.isTemporaryBorrow() || info.isLocalBorrow())
+                return reportBorrowEscape(sema, failRef, info, "an error");
+        }
+
+        return Result::Continue;
     }
 
     void markPassedParameterFieldsWritten(Sema& sema, AstNodeRef callRef)

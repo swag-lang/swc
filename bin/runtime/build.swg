@@ -99,7 +99,7 @@ namespace Swag.Build
             maxNestedTotalInstructions:   u32     // Maximum flattened instructions for a fully unrolled loop nest. Zero selects 768.
             maxPartialBodyInstructions:   u32     // Maximum original instructions for partial indexed-loop unrolling. Zero selects 12.
             partialFactor:                u32     // Scalar copies per partial indexed-loop iteration; clamped to 1..64. Zero selects 4.
-            initializerLookback:          u32     // Maximum preheader instructions searched for the loop counter initializer. Zero selects 8.
+            initializerLookback:          u32     // Maximum preheader instructions searched for the loop counter initializer. Zero selects 32.
             sumInitializerLookback:       u32     // Maximum preheader instructions searched for an accumulator initializer. Zero selects 16.
         }
     }

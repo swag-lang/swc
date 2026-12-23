@@ -1030,7 +1030,7 @@ SWC_TEST_END()
 
 // A sum of products of extended words adds them in pairs. A 64-bit sum cannot: two products of the
 // lowest word exceed a dword. It keeps the products apart, and one that reads a sign-extended 32-bit
-// product through its zero-extended register stays scalar.
+// product through its zero-extended register multiplies doublewords.
 SWC_TEST_BEGIN(LoopUnroll_SumOfWordProductsAddsInPairs)
 {
     constexpr MicroReg left  = MicroReg::virtualIntReg(1);
@@ -1045,9 +1045,9 @@ SWC_TEST_BEGIN(LoopUnroll_SumOfWordProductsAddsInPairs)
     {
         MicroOpBits product;
         MicroOpBits sum;
-        MicroOp     expected; // Move when the loop must stay scalar
+        MicroOp     expected;
     };
-    for (const Shape& shape : {Shape{MicroOpBits::B32, MicroOpBits::B32, MicroOp::VecMaddS16}, Shape{MicroOpBits::B64, MicroOpBits::B64, MicroOp::VecMul32}, Shape{MicroOpBits::B32, MicroOpBits::B64, MicroOp::Move}})
+    for (const Shape& shape : {Shape{MicroOpBits::B32, MicroOpBits::B32, MicroOp::VecMaddS16}, Shape{MicroOpBits::B64, MicroOpBits::B64, MicroOp::VecMul32}, Shape{MicroOpBits::B32, MicroOpBits::B64, MicroOp::VecMul32}})
     {
         MicroBuilder             builder(ctx);
         Runtime::BuildCfgBackend config{};
@@ -1093,7 +1093,7 @@ SWC_TEST_BEGIN(LoopUnroll_SumOfWordProductsAddsInPairs)
             pairs |= ops[4].microOp == MicroOp::VecMaddS16;
             wanted |= ops[4].microOp == shape.expected;
         }
-        if (packed != (shape.expected != MicroOp::Move) || wanted != packed || (pairs && shape.expected != MicroOp::VecMaddS16))
+        if (!packed || !wanted || (pairs && shape.expected != MicroOp::VecMaddS16))
             return Result::Error;
     }
     return Result::Continue;
@@ -1164,7 +1164,7 @@ SWC_TEST_END()
 
 // Two bytes or words extended to 32 bits, added or subtracted there and clamped to the range of the
 // element are one packed saturating operation. Another bound, or an unsigned clamp of a difference
-// that may be negative, keeps the scalar loop.
+// that may be negative, computes and clamps on doublewords, and saturates nothing.
 SWC_TEST_BEGIN(LoopUnroll_ClampedNarrowSumBecomesSaturatingLanes)
 {
     constexpr MicroReg out   = MicroReg::virtualIntReg(1);
@@ -1186,7 +1186,7 @@ SWC_TEST_BEGIN(LoopUnroll_ClampedNarrowSumBecomesSaturatingLanes)
         int64_t     high;
         MicroCond   below;    // Equal leaves the low clamp out
         MicroCond   above;    // Equal leaves the high clamp out
-        MicroOp     expected; // Move when the loop must stay scalar
+        MicroOp     expected; // Move when no saturating operation is exact
     };
     const Shape shapes[] = {
         {MicroOpBits::B16, true, MicroOp::Add, -32768, 32767, MicroCond::Less, MicroCond::Greater, MicroOp::VecSatAddS16},
@@ -1258,6 +1258,7 @@ SWC_TEST_BEGIN(LoopUnroll_ClampedNarrowSumBecomesSaturatingLanes)
         SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
 
         uint32_t saturating = 0;
+        uint32_t wanted     = 0;
         uint32_t packed     = 0;
         for (const MicroInstr& inst : builder.instructions().view())
         {
@@ -1265,10 +1266,11 @@ SWC_TEST_BEGIN(LoopUnroll_ClampedNarrowSumBecomesSaturatingLanes)
             if (!ops || inst.op != MicroInstrOpcode::OpBinaryRegRegReg || ops[3].opBits != MicroOpBits::B256)
                 continue;
             ++packed;
-            saturating += ops[4].microOp == shape.expected;
+            saturating += ops[4].microOp >= MicroOp::VecSatAddS8 && ops[4].microOp <= MicroOp::VecSatSubU16;
+            wanted += ops[4].microOp == shape.expected;
         }
 
-        if (shape.expected == MicroOp::Move ? packed != 0 : saturating == 0 || packed != saturating)
+        if (shape.expected == MicroOp::Move ? !packed || saturating : !wanted || packed != wanted)
             return Result::Error;
     }
     return Result::Continue;
@@ -1360,7 +1362,7 @@ SWC_TEST_END()
 // Bytes and words extended to 32 bits, computed on there and stored back run on lanes of twice
 // their width while an interval shows the lanes hold every value the result depends on. A byte
 // computation that leaves a word before a right shift, or that needs the sign bits of a negative
-// dword, keeps the scalar loop.
+// dword, runs on doublewords, whose packing goes through words.
 SWC_TEST_BEGIN(LoopUnroll_ExtendedElementsRunOnWiderLanes)
 {
     constexpr MicroReg out   = MicroReg::virtualIntReg(1);
@@ -1378,7 +1380,7 @@ SWC_TEST_BEGIN(LoopUnroll_ExtendedElementsRunOnWiderLanes)
         MicroOp     operation; // a = a operation b
         uint64_t    factor;    // then a *= factor
         MicroOp     shift;     // then a shifted right by eight
-        MicroOp     expected;  // the packing of the result, Move when the loop must stay scalar
+        MicroOp     expected;  // the first packing of the result
     };
     const Shape shapes[] = {
         {MicroOpBits::B8, false, MicroOp::Add, 100, MicroOp::ShiftRight, MicroOp::VecPackUS16},
@@ -1386,10 +1388,10 @@ SWC_TEST_BEGIN(LoopUnroll_ExtendedElementsRunOnWiderLanes)
         {MicroOpBits::B8, true, MicroOp::Add, 100, MicroOp::ShiftArithmeticRight, MicroOp::VecPackSS16},
         {MicroOpBits::B16, true, MicroOp::MultiplySigned, 1, MicroOp::ShiftArithmeticRight, MicroOp::VecPackUS32},
         {MicroOpBits::B16, false, MicroOp::MultiplySigned, 1, MicroOp::ShiftRight, MicroOp::VecPackUS32},
-        {MicroOpBits::B8, false, MicroOp::Add, 129, MicroOp::ShiftRight, MicroOp::Move},
-        {MicroOpBits::B8, false, MicroOp::Subtract, 129, MicroOp::ShiftArithmeticRight, MicroOp::Move},
-        {MicroOpBits::B8, false, MicroOp::Subtract, 1, MicroOp::ShiftRight, MicroOp::Move},
-        {MicroOpBits::B8, true, MicroOp::Xor, 1, MicroOp::ShiftArithmeticRight, MicroOp::Move},
+        {MicroOpBits::B8, false, MicroOp::Add, 129, MicroOp::ShiftRight, MicroOp::VecPackUS32},
+        {MicroOpBits::B8, false, MicroOp::Subtract, 129, MicroOp::ShiftArithmeticRight, MicroOp::VecPackUS32},
+        {MicroOpBits::B8, false, MicroOp::Subtract, 1, MicroOp::ShiftRight, MicroOp::VecPackUS32},
+        {MicroOpBits::B8, true, MicroOp::Xor, 1, MicroOp::ShiftArithmeticRight, MicroOp::VecPackUS32},
     };
 
     // The counter starts at zero, and at a small constant as in a loop over the interior of a row.
@@ -1436,18 +1438,16 @@ SWC_TEST_BEGIN(LoopUnroll_ExtendedElementsRunOnWiderLanes)
 
             SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
 
-            uint32_t packs  = 0;
-            uint32_t packed = 0;
+            uint32_t packs = 0;
             for (const MicroInstr& inst : builder.instructions().view())
             {
                 const auto* ops = inst.ops(builder.operands());
                 if (!ops || inst.op != MicroInstrOpcode::OpBinaryRegRegReg || ops[3].opBits != MicroOpBits::B256)
                     continue;
-                ++packed;
                 packs += ops[4].microOp == shape.expected;
             }
 
-            if (shape.expected == MicroOp::Move ? packed != 0 : packs == 0)
+            if (!packs)
                 return Result::Error;
         }
     return Result::Continue;

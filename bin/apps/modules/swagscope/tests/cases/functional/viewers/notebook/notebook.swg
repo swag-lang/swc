@@ -81,7 +81,7 @@ using Core, Gui, Pixel, Viewers
         large += 'x'
     }
 
-    let bounded = Notebook.boundedText(large.toString()).toString()
+    let bounded = Notebook.boundedText(large.toString())
     Swag.require(bounded.count < large.count and Utf8.contains(bounded, "truncated at 64 KiB"))
 }
 

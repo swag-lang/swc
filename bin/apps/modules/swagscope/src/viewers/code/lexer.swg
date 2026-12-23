@@ -231,8 +231,8 @@ func detectLanguage(fileName: string)->SourceLanguage
 // Explains which filename clue selected the language shown by `detectLanguage`.
 func detectionEvidence(fileName: string)->String
 {
-    let baseName = String.toLower(Path.fileName(fileName)).toString()
-    switch baseName
+    let baseName = String.toLower(Path.fileName(fileName))
+    switch baseName.toString()
     {
     case "makefile", "gnumakefile", "bsdmakefile", "justfile", "dockerfile",
          "containerfile", "cmakelists.txt", "rakefile", "gemfile", "vagrantfile",

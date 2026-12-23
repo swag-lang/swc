@@ -250,13 +250,3 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 - Done when: the additional groups and manual legend preserve their saved placement, and every
   group Scope cannot draw is named beside the chart.
 - Related: app.scope.xlsx.001, app.scope.xlsx.015
-
-### app.scope.xlsx.032 — Open macro-enabled workbooks and workbook templates
-
-- Evidence: the workbook reader claims `.xlsx` only, so `.xlsm`, `.xltx` and `.xltm` files, which share
-  its package structure, do not open in the grid. The presentation reader already opens `.pptm` with
-  its VBA part inert.
-- Next: claim the three suffixes, and add a macro-enabled fixture whose `vbaProject.bin` stays unread.
-- Done when: each form opens in the grid and in Explorer previews as an equivalent `.xlsx` does, and no
-  macro, link or template action runs.
-- Related: app.scope.docx.013

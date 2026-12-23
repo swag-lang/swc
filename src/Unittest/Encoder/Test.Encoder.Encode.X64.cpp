@@ -243,6 +243,10 @@ namespace
         ENCODE_CASE("vec_insert_high64_amc_xmm2", "C4 83 E9 22 54 4C 7F 01", b.emitVecInsertHigh64Amc(XMM2, R12, R9, 2, 0x7F, MicroOpBits::B64););
         ENCODE_CASE("vec_insert_high64_amc_xmm9", "C4 43 B1 22 4C 85 00 01", b.emitVecInsertHigh64Amc(XMM9, R13, RAX, 4, 0, MicroOpBits::B64););
         ENCODE_CASE("vec_widen_amc_xmm2", "C4 82 79 30 54 4C 7F", b.emitVecUnaryAmcRegMem(XMM2, R12, R9, 2, 0x7F, MicroOpBits::B64, MicroOp::VecWidenLoU8, MicroOpBits::B128););
+        ENCODE_CASE("vec_widenlou8to32_amc_256", "C4 82 7D 31 54 4C 7F", b.emitVecUnaryAmcRegMem(XMM2, R12, R9, 2, 0x7F, MicroOpBits::B64, MicroOp::VecWidenLoU8To32, MicroOpBits::B256););
+        ENCODE_CASE("vec_widenlos8to32_mem_256", "C4 C2 7D 21 55 7F", b.emitVecUnaryRegMem(XMM2, R13, 0x7F, MicroOp::VecWidenLoS8To32, MicroOpBits::B256););
+        ENCODE_CASE("vec_widenlou8_mem_256", "C4 C2 7D 30 55 7F", b.emitVecUnaryRegMem(XMM2, R13, 0x7F, MicroOp::VecWidenLoU8, MicroOpBits::B256););
+        ENCODE_CASE("vec_widenlos16_amc_256", "C4 82 7D 23 54 4C 7F", b.emitVecUnaryAmcRegMem(XMM2, R12, R9, 2, 0x7F, MicroOpBits::B64, MicroOp::VecWidenLoS16, MicroOpBits::B256););
         ENCODE_CASE("vec_sqrt_mem_xmm2", "C4 C1 78 51 55 7F", b.emitVecUnaryRegMem(XMM2, R13, 0x7F, MicroOp::VecSqrtF32, MicroOpBits::B128););
         ENCODE_CASE("vec_trunc_mem_xmm2", "C4 C1 7A 5B 55 7F", b.emitVecUnaryRegMem(XMM2, R13, 0x7F, MicroOp::VecTruncF32ToS32, MicroOpBits::B128););
         ENCODE_CASE("vec_sqrt_amc_xmm2", "C4 81 78 51 54 4C 7F", b.emitVecUnaryAmcRegMem(XMM2, R12, R9, 2, 0x7F, MicroOpBits::B64, MicroOp::VecSqrtF32, MicroOpBits::B128););
@@ -786,8 +790,11 @@ namespace
         ENCODE_CASE("vec_widenlou8", "C4 E2 79 30 CA", b.emitVecUnaryRegReg(XMM1, XMM2, MicroOp::VecWidenLoU8, MicroOpBits::B128););
         ENCODE_CASE("vec_widenlou16", "C4 E2 79 33 CA", b.emitVecUnaryRegReg(XMM1, XMM2, MicroOp::VecWidenLoU16, MicroOpBits::B128););
         ENCODE_CASE("vec_widenlou32", "C4 E2 79 35 CA", b.emitVecUnaryRegReg(XMM1, XMM2, MicroOp::VecWidenLoU32, MicroOpBits::B128););
+        ENCODE_CASE("vec_widenlou8to32_256", "C4 E2 7D 31 CA", b.emitVecUnaryRegReg(XMM1, XMM2, MicroOp::VecWidenLoU8To32, MicroOpBits::B256););
+        ENCODE_CASE("vec_widenlos8to32", "C4 E2 79 21 CA", b.emitVecUnaryRegReg(XMM1, XMM2, MicroOp::VecWidenLoS8To32, MicroOpBits::B128););
         ENCODE_CASE("vec_widenlou8_ext_dst", "C4 62 79 30 CA", b.emitVecUnaryRegReg(XMM9, XMM2, MicroOp::VecWidenLoU8, MicroOpBits::B128););
         ENCODE_CASE("vec_widenlou8_ext_src", "C4 C2 79 30 C9", b.emitVecUnaryRegReg(XMM1, XMM9, MicroOp::VecWidenLoU8, MicroOpBits::B128););
+        ENCODE_CASE("vec_permute32_256", "C4 42 2D 36 CB", b.emitOpBinaryRegRegReg(XMM9, XMM10, XMM11, MicroOp::VecPermute32, MicroOpBits::B256););
         ENCODE_CASE("vec_sqrtf32", "C5 F8 51 CA", b.emitVecUnaryRegReg(XMM1, XMM2, MicroOp::VecSqrtF32, MicroOpBits::B128););
         ENCODE_CASE("vec_sqrtf64", "C5 F9 51 CA", b.emitVecUnaryRegReg(XMM1, XMM2, MicroOp::VecSqrtF64, MicroOpBits::B128););
         ENCODE_CASE("vec_truncf32tos32", "C5 FA 5B CA", b.emitVecUnaryRegReg(XMM1, XMM2, MicroOp::VecTruncF32ToS32, MicroOpBits::B128););

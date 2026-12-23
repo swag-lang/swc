@@ -129,7 +129,7 @@ Result NativeObjFileWriterCoff::buildObjectFile(ByteArray& outBytes, const Nativ
     const DebugInfoObjectRequest debugInfoRequest = {
         .ctx             = &builder_->ctx(),
         .targetOs        = builder_->ctx().cmdLine().targetOs,
-        .objectPath      = description.objPath,
+        .objectPath      = builder_->objectPath(description),
         .objectIndex     = description.index,
         .symbolScopeHash = builder_->scopedSymbolNames().scopeHash,
         .functions       = debugRecords.functions,

@@ -2,9 +2,6 @@
 
 using Core, Core.Math
 
-// Returns the bytes of a float array.
-func bytesOf(values: [..] const f32)->[..] const u8 => Swag.makeSlice(cast([*] const u8, values.buffer), cast(u64, values.count) * 4)
-
 // Returns the bytes of a u32 array.
 func bytesOfWords(values: [..] const u32)->[..] const u8 => Swag.makeSlice(cast([*] const u8, values.buffer), cast(u64, values.count) * 4)
 

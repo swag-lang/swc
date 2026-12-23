@@ -189,15 +189,6 @@ const PlainVertex = """
     }
     """
 
-// Opens a CPU device that runs mesh pipelines and checks its shaders.
-func openMeshDevice()->*CpuDevice
-{
-    let cache  = Env.variable("PRISM_CPU_TEST_CACHE")
-    let result = expect CpuDevice.open({cacheDirectory: cache.toString(), checkShaders: true, meshShaders: true})
-    result.threads = Env.variable("PRISM_CPU_SERIAL").count == 0
-    return result
-}
-
 // Returns the description of a mesh pipeline that culls nothing.
 func meshPipeline(mesh, fragment: string, task: string = "")->PipelineDesc
 {
@@ -252,7 +243,7 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
 // the interface of the stages do not allow.
 #test
 {
-    let device = openMeshDevice()
+    let device = expect openCpuTestDevice(meshShaders: true)
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let features     = gpu.features()
@@ -284,7 +275,7 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
 // draws read their grids, and their count, from buffers.
 #test
 {
-    let device = openMeshDevice()
+    let device = expect openCpuTestDevice(meshShaders: true)
     defer CpuDevice.close(device)
     let gpu:     IDevice  = device
     let target            = expect gpu.createTarget({width: 16, height: 16})
@@ -334,7 +325,7 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
 // vertices that the primitives share, and a culled primitive draws nothing.
 #test
 {
-    let device = openMeshDevice()
+    let device = expect openCpuTestDevice(meshShaders: true)
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 16, height: 16})
@@ -362,7 +353,7 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
 // The fragment stage reads the number, the layer and the viewport that the mesh stage gives each primitive.
 #test
 {
-    let device = openMeshDevice()
+    let device = expect openCpuTestDevice(meshShaders: true)
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 16, height: 16})
@@ -386,7 +377,7 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
 // A mesh stage draws points, one pixel each.
 #test
 {
-    let device = openMeshDevice()
+    let device = expect openCpuTestDevice(meshShaders: true)
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 16, height: 16})
@@ -406,7 +397,7 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
 // its pipeline, and when a grid exceeds the limit of the device.
 #test
 {
-    let device = openMeshDevice()
+    let device = expect openCpuTestDevice(meshShaders: true)
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 16, height: 16})

@@ -304,6 +304,7 @@ impl Program
         .quiet               = 0
         .hushed              = 0
         .texts               = 0
+        .library.space       = 0
         .library.spaceName   = 0
         .library.mathScope   = 0
         .library.memoryScope = 0

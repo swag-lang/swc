@@ -1853,7 +1853,7 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     let callee = program.symbols[program.function(function).symbol].name
     if record.kind != .Pointer or record.element != value.type
     {
-        return convert(body, value, type, node, {role: .Argument, name: program.names.intern("me"), callee: callee, index: 1})
+        return convert(body, value, type, node, {role: .Argument, name: ReceiverName, callee: callee, index: 1})
     }
 
     // What a method does to a temporary value would be lost, unless the value has an end of its own.

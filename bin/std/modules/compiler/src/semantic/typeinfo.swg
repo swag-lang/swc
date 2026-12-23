@@ -60,6 +60,42 @@ namespace Swag
         let words = [cast(u64, object) + place - slot.offset, cast(u64, slot.type)]
         return deref cast(*const maybe const any, ref words)
     }
+    func holdsPart(type, part: typeinfo, place, goal: u64)->bool
+    {
+        if type == part and place == goal { return true }
+        if type.kind != .Struct { return false }
+        let lent = cast(*const TypeInfoStruct, cast(*const void, type)).usingFields
+        if lent == null { return false }
+        for i in lent.count
+        {
+            let inner = lent[i].pointedType()
+            if inner == null or inner.kind != .Struct { continue }
+            if holdsPart(inner, part, place + lent[i].offset, goal) { return true }
+        }
+        return false
+    }
+    func findOwner(type, goal, part: typeinfo, place, object: u64)->u64
+    {
+        if type == goal and holdsPart(type, part, place, object) { return place }
+        if type.kind != .Struct { return 0 }
+        let lent = cast(*const TypeInfoStruct, cast(*const void, type)).usingFields
+        if lent == null { return 0 }
+        for i in lent.count
+        {
+            let inner = lent[i].pointedType()
+            if inner == null or inner.kind != .Struct { continue }
+            let found = findOwner(inner, goal, part, place + lent[i].offset, object)
+            if found != 0 { return found }
+        }
+        return 0
+    }
+    func ownerOf(object: maybe *const void, place: u64, part, goal: typeinfo)->u64
+    {
+        if object == null { return 0 }
+        let slot = deref cast(*const (maybe *const DynamicStructInfo), cast(u64, object) + place)
+        if slot == null { return 0 }
+        return findOwner(slot.type, goal, part, cast(u64, object) + place - slot.offset, cast(u64, object))
+    }
     func tableOf(type, goal: typeinfo)->maybe *const void
     {
         if type.kind != .Struct { return null }
@@ -110,6 +146,70 @@ namespace Swag
     {
         if type.kind != .Alias or type.flags & .Strict != .Zero { return type }
         return plainOf(cast(*const TypeInfoAlias, cast(*const void, type)).rawType)
+    }
+    func lends(type, goal: typeinfo, isWritten: bool, depth = 0)->bool
+    {
+        if type == goal { return true }
+        if type.kind != .Struct or depth > 8 { return false }
+        let record = cast(*const TypeInfoStruct, cast(*const void, type))
+        let known  = record.interfaces
+        if known != null and goal.kind == .Interface
+        {
+            for i in known.count
+            {
+                if known[i].pointedType == goal { return true }
+            }
+        }
+        let lent = record.usingFields
+        if lent == null { return false }
+        for i in lent.count
+        {
+            let inner = lent[i].pointedType()
+            if inner == null { continue }
+            var held = inner
+            if inner.kind == .Pointer
+            {
+                if isWritten and inner.flags & .Const != .Zero { continue }
+                held = cast(*const TypeInfoPointer, cast(*const void, inner)).pointedType
+            }
+            if lends(held, goal, isWritten, depth + 1) { return true }
+        }
+        return false
+    }
+    func fits(source, target: typeinfo)->bool
+    {
+        let type = plainOf(source)
+        let goal = plainOf(target)
+        if type == goal { return true }
+        if type.flags & .Nullable != .Zero and goal.flags & .Nullable == .Zero { return false }
+        let isWritten = goal.flags & .Const == .Zero
+        let isRead    = isWritten and type.flags & .Const != .Zero
+        if goal.kind == .Interface
+        {
+            let shape = goal.unqualified orelse goal
+            if type.kind == .Interface { return not isRead and (type.unqualified orelse type) == shape }
+            if type.kind != .Pointer { return lends(type, shape, isWritten) }
+            return not isRead and lends(cast(*const TypeInfoPointer, cast(*const void, type)).pointedType, shape, isWritten)
+        }
+        if type.kind != goal.kind or isRead { return false }
+        if type.kind == .Struct { return lends(type, goal, true) }
+        if type.kind == .Slice
+        {
+            return cast(*const TypeInfoSlice, cast(*const void, type)).pointedType ==
+                   cast(*const TypeInfoSlice, cast(*const void, goal)).pointedType
+        }
+        if type.kind != .Pointer { return false }
+        let part = cast(*const TypeInfoPointer, cast(*const void, type)).pointedType
+        let whole = cast(*const TypeInfoPointer, cast(*const void, goal)).pointedType
+        return part == whole or whole.kind == .Struct and lends(part, whole, isWritten)
+    }
+    func holdsType(value: maybe const any, target: typeinfo)->bool
+    {
+        let type = infoOf(value)
+        if type == null { return false }
+        if type.kind != .Pointer or type.flags & .PointerTypeInfo != .Zero or plainOf(target).kind == .Pointer { return fits(type, target) }
+        let place = cast(u64, value.buffer)
+        return deref cast(*const u64, place) != 0 and fits(cast(*const TypeInfoPointer, cast(*const void, type)).pointedType, target)
     }
     func compareTypes(typeA, typeB: maybe typeinfo, how: TypeCmpFlags)->bool
     {
@@ -305,6 +405,22 @@ func describe(program: *Program, type: TypeId, isReadOnly = false)->u64
     if known != null
     {
         let offset = known.value
+        if not table.isBusy and
+           not table.waiting.isEmpty() and
+           program.library.infoType != Native.Invalid and
+           not isOpen(program, goal)
+        {
+            // Its fields were being computed when it was first needed.
+            for waiting, i in table.waiting where waiting == key
+            {
+                table.waiting.removeAtOrdered(i)
+                table.order.add(key)
+                program.writeData(offset + #offsetof(Swag.TypeInfo.sizeof), 4, program.types.sizeOf(goal))
+                completeInfos(program)
+                break
+            }
+        }
+
         if not table.isBusy and not table.guessed.isEmpty() and table.guessed.contains(key)
         {
             // More can be known by now.
@@ -518,6 +634,7 @@ private func completeInfo(program: *Program, key: u64)
     flags |= lifetime & .Drop ? .HasDrop : .Zero
     flags |= lifetime & .PostCopy ? .HasPostCopy : .Zero
     flags |= lifetime & .PostMove ? .HasPostMove : .Zero
+    flags |= holdsIdentity(types, type) ? .HasDynamicStorage : .Zero
     flags &= lifetime & .Unique ? ~.CanCopy : ~.Zero
     if type == Native.Void or type == Native.Null
     {
@@ -619,16 +736,6 @@ private func writeIdentity(program: *Program, offset: u64, record: string)
     program.relocate(offset + place, identity)
 }
 
-// Tells in the default value of a struct which type the whole of its first part has.
-func writeWhole(program: *Program, offset: u64, layout: StructLayout)
-{
-    discard loadReflection(program)
-    let whole = program.addData(#sizeof(Swag.DynamicStructInfo), 8)
-    program.relocate(offset + layout.identity, whole)
-    program.relocate(whole + #offsetof(Swag.DynamicStructInfo.type), describe(program, layout.type))
-    program.writeData(whole + #offsetof(Swag.DynamicStructInfo.offset), 8, layout.identity)
-}
-
 // Writes in a field the distance from its end to `target`, which stays right wherever the data is.
 private func writeDistance(program: *Program, offset, target: u64)
 {
@@ -682,6 +789,14 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
     if layout.symbol != 0
     {
         writeInterfaces(program, offset, type, layout.symbol)
+    }
+
+    var places: Array!{u64}
+    addIdentities(types, type, 0, ref places)
+    if not places.isEmpty()
+    {
+        program.relocate(offset + #offsetof(Swag.TypeInfoStruct.dynamicSlots), identityRecords(program, type, places.toSlice()))
+        program.writeData(offset + #offsetof(Swag.TypeInfoStruct.dynamicSlots) + 8, 8, places.count)
     }
 
     const Hooks: [?] LifetimeFlags = [.Drop, .PostCopy, .PostMove]

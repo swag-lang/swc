@@ -153,7 +153,9 @@ struct StructLayout
     state:        ResolveState      // Whether the fields are known
     isUnset:      bool              // Its default value is being computed
     isDynamic:    bool              // Its values tell the type of the whole they are in
-    identity:     u32               // Offset of the word that tells it
+    ownsIdentity: bool              // It holds the word that tells it, and not one of its parts
+    holdsIdentity: bool             // A value inside it tells such a type, or itself
+    identity:     u32               // Offset of the first word that tells it
     tag:          TypeId            // Enum that tells which field a tagged union holds, or `Invalid`
     firstCase:    u32               // First of its cases in [[Compiler.Semantic.TypeTable.cases]], one for each value of the tag
 }
@@ -511,6 +513,7 @@ impl TypeTable
             // What a struct lends brings the word that tells the whole.
             let field = ref .fields[i]
             let isIt  = field.isUsing and .kindOf(field.type) == .Struct
+            .structs[index].holdsIdentity = .structs[index].holdsIdentity or holdsIdentity(me, field.type)
             if isIt and not hasIdentity and .structOf(field.type).isDynamic
             {
                 hasIdentity = true
@@ -521,11 +524,15 @@ impl TypeTable
 
         if layout.isDynamic and not hasIdentity
         {
-            size  = Memory.align(size, 8)
-            .structs[index].identity = cast(u32, size)
+            let least = layout.pack != 0 ? Math.min(layout.pack, 8) : 8_u32
+            size  = Memory.align(size, least)
+            .structs[index].identity     = cast(u32, size)
+            .structs[index].ownsIdentity = true
             size  += 8
-            align = Math.max(align, 8)
+            align = Math.max(align, least)
         }
+
+        .structs[index].holdsIdentity = .structs[index].holdsIdentity or .structs[index].isDynamic
 
         with .records[layout.type]
         {

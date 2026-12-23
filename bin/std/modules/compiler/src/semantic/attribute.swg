@@ -183,7 +183,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"Deprecated", .Function | .Struct | .Enum | .EnumValue, .Unsupported},
         {"NoCopy", .Struct, .Flag, .NoCopy},
         {"Signal", .Struct, .Unsupported},
-        {"DynCast", .Struct, .Unsupported},
+        {"DynCast", .Struct, .Flag, .DynCast},
         {"Operators", .Struct, .Operators},
         {"OperatorIgnore", .Field, .None},
         {"Owns", .Field, .None},

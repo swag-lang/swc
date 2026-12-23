@@ -10,6 +10,7 @@ private struct SwitchState
     value:    Operand             // What is compared, or `Nothing` for conditions
     after:    u32                 // Block that follows the statement
     entries:  Array!{u32}         // Block of the statements of each section
+    tests:    Array!{u32}         // Block of the tests of each section, when the type of the value is compared
     known:    Array!{Operand}     // Constants already met, without condition
     places:   Array!{NodeId}      // Where each of them is written
     facts:    Array!{u32}         // What is known before the statement
@@ -65,6 +66,12 @@ func lowerSwitch(body: *Body, node: NodeId)
         discard i
     }
 
+    let isTyped = state.value.isValue() and (body.kindOf(state.value.type) == .Any or isDynamicPointer(program, state.value.type) and not isInfoPointer(program, state.value.type))
+    for child in cases
+    {
+        state.tests.add(isTyped and body.operatorOf(child) != .KwdDefault or declaresName(body, child) ? builder.addBlock() : NoValue)
+    }
+
     var other = NoValue
     body.jumps.add(JumpScope{kind: .Switch, onBreak: state.after, defers: body.defers.count})
     for child, i in cases
@@ -90,7 +97,20 @@ func lowerSwitch(body: *Body, node: NodeId)
         // The tests of the sections follow each other, and jump over the statements.
         let next = builder.addBlock()
         let mark = openScope(body)
-        lowerLabels(body, ref state, child, state.entries[i], next, i != 0 and fallsThrough(body, cases[i - 1]))
+        let isEntered = i != 0 and fallsThrough(body, cases[i - 1])
+        let isTested  = state.tests[i] != NoValue
+        if isTested
+        {
+            // `fallthrough` goes on with the tests of the next section: its name needs a value.
+            builder.jump(state.tests[i])
+            beginAfter(builder, state.tests[i])
+            if isEntered
+            {
+                forgetChanged(body, tree.child(cases[i - 1], Slot.SwitchCaseStmt.Body))
+            }
+        }
+
+        lowerLabels(body, ref state, child, state.entries[i], next, isEntered and not isTested)
         lowerSection(body, ref state, cases, i)
         closeScope(body, mark)
         beginAfter(builder, next)
@@ -216,10 +236,25 @@ private func lowerSection(body: *Body, state: *SwitchState, cases: [..] const u3
     }
 
     beginAfter(builder, state.entries[index])
-    body.jumps.backPtr().onNext = isLast ? NoValue : state.entries[index + 1]
+    let isTested = not isLast and state.tests[index + 1] != NoValue
+    body.jumps.backPtr().onNext = isLast ? NoValue : isTested ? state.tests[index + 1] : state.entries[index + 1]
     lowerBlock(body, isLast and falls ? children[0 until children.count - 1] : children)
     mergeSection(body, body.jumps.count - 1)
+    if not builder.isDead
+    {
+        // The variable of the case ends here.
+        runDefers(body, body.jumps.back().defers, false)
+    }
+
     builder.jump(state.after)
+}
+
+// Returns whether a section of a `switch` without a value declares a variable.
+private func declaresName(body: *Body, node: NodeId)->bool
+{
+    let tree   = body.tree()
+    let values = tree.childList(node, Slot.SwitchCaseStmt.Values)
+    return values.count == 1 and tree.kindOf(values[0]) == .SingleVarDecl and tree.child(values[0], Slot.SingleVarDecl.Init) != 0
 }
 
 // Goes to `entry` when a section matches, or to `next`.
@@ -231,7 +266,6 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
     let builder    = ref body.builder
     let values     = tree.childList(node, Slot.SwitchCaseStmt.Values)
     let constraint = tree.child(node, Slot.SwitchCaseStmt.Where)
-    let matched    = constraint != 0 ? builder.addBlock() : entry
     if not isEntered
     {
         state.labels.clear()
@@ -239,10 +273,38 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
     }
 
     state.isLoose = state.isLoose or values.count == 0
+    if state.value.kind == .Nothing and declaresName(body, node)
+    {
+        // The variable also ends when the section does not match.
+        let missed = builder.addBlock()
+        discard declareBinding(body, values[0], constraint != 0, missed)
+        let facts = saveFacts(body)
+        if constraint != 0
+        {
+            discard lowerCondition(body, constraint, entry, missed)
+        }
+        else
+        {
+            builder.jump(entry)
+        }
+
+        beginAfter(builder, missed)
+        if not builder.isDead
+        {
+            runDefers(body, body.jumps.back().defers, false)
+        }
+
+        builder.jump(next)
+        restoreFacts(body, ref facts)
+        applyFacts(body, constraint, true)
+        return
+    }
+
+    let matched = constraint != 0 ? builder.addBlock() : entry
     for label in values
     {
         let other  = builder.addBlock()
-        let isLink = isDynamicPointer(body.program, state.value.type) and tree.kindOf(label) == .AsCastExpr
+        let isLink = state.value.isValue() and isDynamicPointer(body.program, state.value.type) and namesType(body, state, label)
         if state.value.isValue() and (isLink or body.kindOf(state.value.type) == .Any)
         {
             matchType(body, state, label, matched, other, constraint != 0, values.count == 1 and not isEntered)
@@ -252,7 +314,12 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
 
         switch tree.kindOf(label)
         {
-        case .SingleVarDecl, .AsCastExpr:
+        case .SingleVarDecl:
+            body.report(.SemaErrSwitchBindingHasExpr, label)
+            state.value = Operand.error()
+            builder.jump(other)
+
+        case .AsCastExpr:
             discard body.unsupported(label, "this case")
             builder.jump(other)
 
@@ -310,6 +377,19 @@ private func proveLabels(body: *Body, state: *const SwitchState)
     }
 }
 
+// Returns whether a label is a type that the target of the pointer is compared with. A description is
+// compared as a value, unless its label gives a name.
+private func namesType(body: *Body, state: *const SwitchState, label: NodeId)->bool
+{
+    let kind = body.tree().kindOf(label)
+    if kind == .AsCastExpr or isInfoPointer(body.program, state.value.type)
+    {
+        return kind == .AsCastExpr
+    }
+
+    return kind != .RangeExpr and kind != .SingleVarDecl and lookAt(body, label).kind == .Type
+}
+
 // Goes to `matched` when a dynamic value holds the type of a label, or to `other`, and declares the name
 // given to the address of this value.
 private func matchType(body: *Body, state: *SwitchState, label: NodeId, matched, other: u32, isGuarded, canBind: bool)
@@ -339,8 +419,13 @@ private func matchType(body: *Body, state: *SwitchState, label: NodeId, matched,
     body.locate(label)
     let isLink  = isDynamicPointer(body.program, state.value.type)
     let isInfo  = isLink and isDynamicPointer(body.program, found.type)
-    let held    = isLink ? boxWhole(body, state.value, label) : state.value
-    let place   = testDynamic(body, held, isInfo ? body.typeOf(found.type).element : found.type, isBound)
+    var place   = isLink ? nearPart(body, state.value, found.type, label) : Operand.nothing()
+    if place.kind == .Nothing
+    {
+        let held = isLink ? boxWhole(body, state.value, label) : state.value
+        place = testDynamic(body, held, isInfo ? body.typeOf(found.type).element : found.type, isBound)
+    }
+
     let present = testNonZero(body, place)
     builder.branch(body.scalar(present), matched, other)
     if isBound
@@ -363,6 +448,14 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
     let tree    = body.tree()
     let builder = ref body.builder
     let value   = state.value
+    if tree.kindOf(label) == .NullLiteral and
+       isDynamicPointer(body.program, value.type) and
+       not body.program.types.allowsNull(value.type)
+    {
+        // This pointer is never null.
+        return Operand.boolean(false)
+    }
+
     if tree.kindOf(label) != .RangeExpr
     {
         let constant = labelValue(body, value, label)

@@ -1752,6 +1752,11 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
 {
     let tree      = body.tree()
     let modifiers = tree.node(node).modifiers
+    if targetInfo(body, tree.child(node, Slot.CastExpr.Type)).isValue()
+    {
+        return body.unsupported(node, "a cast to a type known at run time")
+    }
+
     let type      = resolveType(body, tree.child(node, Slot.CastExpr.Type))
     let operand   = tree.child(node, Slot.CastExpr.Value)
     completeType(body.program, type)
@@ -1769,9 +1774,8 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
                      value.isValue() and
                      value.kind != .Constant and
                      not (value.flags & .Checked) and
-                     body.kindOf(type) == body.kindOf(value.type) and
-                     not types.allowsNull(type) and
-                     (body.acceptsFailure or body.propagates)
+                     (body.kindOf(type) == body.kindOf(value.type) or isAddressKind(body.kindOf(type)) and isAddressKind(body.kindOf(value.type))) and
+                     not types.allowsNull(type)
     if modifiers == 0 and
        not isDynamic and
        value.isValue() and

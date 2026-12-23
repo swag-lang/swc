@@ -435,6 +435,9 @@ enum DiagnosticId: u16
     SemaErrStaticSwitchCaseDuplicate
     SemaErrStaticSwitchMultipleDefault
     SemaErrMissingEnumValue
+    SemaErrDowncastDynamic
+    SemaErrDynamicLayout
+    SemaErrSwitchBindingHasExpr
 }
 
 // Holds the English text of one message.
@@ -968,4 +971,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteAttributeDeclaredUsage,              "sema_note_attribute_declared_usage",                .Note,    "the attribute declares what it accepts here"},
     {.SemaErrStaticSwitchCaseDuplicate,            "sema_err_static_switch_case_duplicate",             .Error,   "duplicate static case value '{value}'; [help] remove the duplicate case value"},
     {.SemaErrStaticSwitchMultipleDefault,          "sema_err_static_switch_multiple_default",           .Error,   "static switch has more than one 'default' section; [help] keep one 'default' section"},
-    {.SemaErrMissingEnumValue,                     "sema_err_missing_enum_value",                       .Error,   "enum value '{tok}' needs an explicit initializer for underlying type '{type}'; [help] assign a value to '{tok}'"}]
+    {.SemaErrMissingEnumValue,                     "sema_err_missing_enum_value",                       .Error,   "enum value '{tok}' needs an explicit initializer for underlying type '{type}'; [help] assign a value to '{tok}'"},
+    {.SemaErrDowncastDynamic,                      "sema_err_downcast_dynamic",                         .Error,   "cannot downcast a pointer to '{type}' because it has no dynamic identity; [help] mark that struct or a by-value 'using' parent with '#[Swag.DynCast]'"},
+    {.SemaErrDynamicLayout,                        "sema_err_dynamic_layout",                           .Error,   "cannot overlap storage containing a '#[Swag.DynCast]' struct; [help] keep those fields in separate storage"},
+    {.SemaErrSwitchBindingHasExpr,                 "sema_err_switch_binding_has_expr",                  .Error,   "a case binding needs a switch without an expression; [help] put the value in the case condition"}]

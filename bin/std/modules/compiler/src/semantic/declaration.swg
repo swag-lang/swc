@@ -1344,6 +1344,12 @@ private func layoutStruct(program: *Program, index: u32)
         program.types.structs[index].state = .Done
     }
 
+    if program.types.structs[index].holdsIdentity and not checkIdentities(program, symbol.unit, index)
+    {
+        program.types.structs[index].state = .Failed
+        return
+    }
+
     if kind != .StructDecl and tag == Native.Invalid
     {
         // One field can end with it. Nothing tells which of several to end.
@@ -1612,7 +1618,7 @@ private func buildDefault(body: *Body, index: u32)
 
     if layout.isDynamic
     {
-        writeWhole(program, offset, layout)
+        writeIdentities(program, offset, layout.type)
     }
 }
 

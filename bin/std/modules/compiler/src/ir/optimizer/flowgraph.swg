@@ -26,6 +26,8 @@ struct FlowGraph
 
     private
     {
+        definitions:      Definitions     // What `describeValues` found last
+        hasDefinitions:   bool
         successors:       Array!{u32}     // Two for each block, `NoValue` standing for none
         hasFrontiers:     bool
         hasLoops:         bool
@@ -136,6 +138,24 @@ impl FlowGraph
 
         .numberTree()
     }
+
+    // Gives the definitions of the values of `function`, for which the graph is built.
+    //
+    // They are found once for all the passes that leave the code as it is. After any other change of
+    // `function`, [[Compiler.FlowGraph.forgetValues]] must be called.
+    mtd describeValues(function: *IrFunction, result: *Definitions)
+    {
+        if not .hasDefinitions or .definitions.isVariable.count != function.values.count
+        {
+            .definitions.build(function, me)
+            .hasDefinitions = true
+        }
+
+        result.copy(ref .definitions)
+    }
+
+    // States that the code of the function has changed.
+    mtd forgetValues() { .hasDefinitions = false }
 
     // Finds the natural loops of a graph that is built.
     mtd findLoops()
@@ -495,8 +515,18 @@ func reset!{T}(array: *Array!{T}, count: u64, value: T)
 {
     // The new elements need no default value: every one is written below.
     array.clear()
-    discard array.emplaceAddress(cast(u32, count))
-    array.fill(value)
+    let first = array.emplaceAddress(cast(u32, count))
+    #static if T == bool
+    {
+        if count
+        {
+            Memory.set(first, cast(u8, value), count)
+        }
+    }
+    else
+    {
+        array.fill(value)
+    }
 }
 
 // Walks the dominator tree, entering each block before the ones it dominates and leaving it after.

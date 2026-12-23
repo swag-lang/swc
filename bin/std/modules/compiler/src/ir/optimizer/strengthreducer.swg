@@ -44,14 +44,14 @@ private struct CounterProduct
 impl StrengthReducer
 {
     // Rewrites the loops, and tells whether there was one. `graph` must know the loops.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
         if not graph.loops.count or not hasProduct(function, graph)
         {
             return false
         }
 
-        .definitions.build(function, graph)
+        graph.describeValues(function, ref .definitions)
         .findAddresses(function)
         .findProducts(function, graph)
         if not .products.count or not .checkCounters(function, graph)

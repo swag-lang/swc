@@ -13,6 +13,7 @@ struct DeadCodeEliminator
         firstDefinition: Array!{u32}     // Definitions of each value, as linked lists
         nextDefinition:  Array!{u32}
         isLive:          Array!{bool}
+        isRead:          Array!{bool}     // A live instruction reads the value
         work:            Array!{u32}
         newValue:        Array!{u32}
         newSlot:         Array!{u32}
@@ -96,9 +97,14 @@ private impl DeadCodeEliminator
 
     mtd findDefinitions(function: *IrFunction)
     {
+        // Every entry of the last two arrays is written before it is read.
+        let count = cast(u32, function.code.count)
         reset(ref .firstDefinition, function.values.count, NoValue)
-        reset(ref .nextDefinition, function.code.count, NoValue)
-        reset(ref .isLive, function.code.count, false)
+        reset(ref .isRead, function.values.count, false)
+        .nextDefinition.clear()
+        .isLive.clear()
+        discard .nextDefinition.emplaceAddress(count)
+        discard .isLive.emplaceAddress(count)
         for ref inst, i in function.code
         {
             if writesValue(inst)
@@ -109,26 +115,47 @@ private impl DeadCodeEliminator
         }
     }
 
+    // Going backward meets most reads before what they need.
     mtd markLive(function: *IrFunction)
     {
         .work.clear()
-        for ref inst, i in function.code
+        var at = cast(u32, function.code.count)
+        while at != 0
         {
+            at -= 1
+            let inst   = ref function.code[at]
             let traits = traitsOf(inst.op)
-            if traits & .Effect or traits & .Divides and .canTrap(function, inst)
+            let isLive = traits & .Effect or
+                         traits & .Writes and
+                         inst.dst != NoValue and
+                         .isRead[inst.dst] or
+                         traits & .Divides and
+                         .canTrap(function, inst)
+            .isLive[at] = isLive
+            if isLive
             {
-                .isLive[i] = true
-                .work.add(cast(u32, i))
+                .markReads(function, inst, at)
+                while .work.count != 0
+                {
+                    let later = .work.popBack()
+                    .markReads(function, ref function.code[later], at)
+                }
             }
         }
+    }
 
-        while .work.count != 0
+    // Marks what `inst` reads. The definitions from `at` on were already met, and become live here.
+    #[Swag.Inline]
+    mtd markReads(function: *IrFunction, inst: *IrInst, at: u32)
+    {
+        visitReads(function, inst)
         {
-            let inst = ref function.code[.work.popBack()]
-            visitReads(function, inst)
+            let value = deref operand
+            if not .isRead[value]
             {
-                var definition = .firstDefinition[deref operand]
-                while definition != NoValue
+                .isRead[value] = true
+                var definition = .firstDefinition[value]
+                while definition != NoValue and definition >= at
                 {
                     if not .isLive[definition]
                     {
@@ -138,9 +165,6 @@ private impl DeadCodeEliminator
 
                     definition = .nextDefinition[definition]
                 }
-
-                // Its definitions are all marked.
-                .firstDefinition[deref operand] = NoValue
             }
         }
     }

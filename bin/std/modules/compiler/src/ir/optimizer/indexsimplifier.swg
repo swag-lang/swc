@@ -58,7 +58,7 @@ private const Unbounded = Swag.U64.Max
 impl IndexSimplifier
 {
     // Rewrites the addresses, and tells whether there was one. `graph` must know the loops.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
         if graph.loops.count == 0
         {
@@ -69,12 +69,14 @@ impl IndexSimplifier
         var isWidened = .widenIndices(function, graph)
         if isWidened
         {
+            graph.forgetValues()
             .prepare(function, graph)
         }
 
         if .widenCounters(function, graph)
         {
             isWidened = true
+            graph.forgetValues()
             .prepare(function, graph)
         }
 
@@ -84,9 +86,9 @@ impl IndexSimplifier
 
 private impl IndexSimplifier
 {
-    internal mtd prepare(function: *IrFunction, graph: *const FlowGraph)
+    internal mtd prepare(function: *IrFunction, graph: *FlowGraph)
     {
-        .definitions.build(function, graph)
+        graph.describeValues(function, ref .definitions)
         reset(ref .firstWriter, function.values.count, NoValue)
         .writers.clear()
         for ref block, i in function.blocks

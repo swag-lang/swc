@@ -60,6 +60,17 @@ func isComplexScript(c: rune)->bool
     return (c >= 0x0590 and c <= 0x08FF) or (c >= 0xFB1D and c <= 0xFDFF) or (c >= 0xFE70 and c <= 0xFEFF)
 }
 
+// Whether UTF-8 text has a byte that starts the encoding of a complex-script character, or of a neighbour of one.
+private func mayHoldComplexScript(text: string)->bool
+{
+    for byte in text where byte >= 0xD6 and (byte <= 0xE0 or byte == 0xEF)
+    {
+        return true
+    }
+
+    return false
+}
+
 // The script tag of a theme `a:font` entry that a language of `w:lang w:bidi` is written in.
 func themeScriptOf(language: string)->string
 {
@@ -791,6 +802,13 @@ impl RunFormat
     {
         if .hidden == .On
         {
+            return
+        }
+
+        // Most runs hold no letter of a complex script, and ask for no complex-script formatting either.
+        if .rtl != .On and .complexScript != .On and not mayHoldComplexScript(content)
+        {
+            .appendRun(output, content)
             return
         }
 

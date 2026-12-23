@@ -197,16 +197,35 @@ in the `compiler.*` files.
   callbacks from other threads, and report a trap or a stack overflow. 395 sources of `bin/unittests/jit` pass, and
   399 on Linux. Its code has no unwind table (`RtlAddFunctionTable`), and an access to a bad address ends the
   compiler itself, on both systems.
-- Next: turn a fault inside JIT code into a stop of the program, then run the tests of the module on Windows.
-- Done when: the tests of the module pass on Windows in Release and in `devmode`, and a trap in JIT
-  code returns to the host.
+- Evidence: on 2026-12-23, on Windows 11, the 2398 tests of the module pass in Release and in `devmode`. They
+  had never linked there. One fault was in the module: the text of the Windows runtime had an unused parameter,
+  which the analysis refuses. `lowerRuntime` only asserts that its text has no error, so `swcs` in Release hid it.
+- Evidence: on 2026-12-23, on almost the same sources, `swcs suite` passes 401 sources of `bin/unittests/jit` on
+  Windows 11 and 405 on Linux.
+- Evidence: on 2026-12-23, Windows 11 and Ubuntu 24.04 compared on the same sources. Four sources pass on Linux
+  only, and none on Windows only. All four hold `#global if #os == Swag.TargetOs.Windows`, so Linux passes them
+  without reading them. No source that both systems compile gives two results.
+- Evidence: `functions/call_constexpr_foreign.swg:10:15`, `callback_windows.swg:60:27` and `foreign_link.swg:9:20`
+  give `sema_err_compiler_error`, `it calls a function that only the running program has`: each calls a foreign
+  function at compile time. `foreign.swg:34:20` is refused with `the call of a foreign function that does not follow
+  the C convention is not supported yet by this compiler`: the default convention of `Swag.Foreign`, at compile time.
+- Next: turn a fault inside JIT code into a stop of the program. The Linux form is being written; it leaves a
+  file for the vectored handler and `RtlAddFunctionTable` of Windows.
+- Next: load the library of a foreign function when the compile-time evaluation calls it, on both systems. Then
+  let the suite count apart a source that its `#global if` leaves out.
+- Done when: the tests of the module pass on Windows in Release and in `devmode`, the same sources pass on both
+  systems, and a trap in JIT code returns to the host.
 - Related: std.compiler.010
 
 ### std.compiler.019 — Build the compiler with itself
 
 - Evidence: `swcs` builds itself for Linux and, from either system, for Windows, in about 1.6 s. Under Wine, the
   Windows program builds a second generation, which builds an identical third one.
-- Next: add this check to the repository health campaign, with a real Windows.
+- Evidence: on 2026-12-23, on Windows 11, the `swcs` that `swc` builds makes a first generation, and the first,
+  the second and the third generations are identical files. Each build takes 0.5 s.
+- Evidence: the `swcs` that swc builds is not equal to its next generations. Its evaluation at compile time uses the
+  code that swc generates, so it repeats the defect of compiler.codegen.060, and its first generation does not.
+- Next: add this check to the repository health campaign, and run the suites with the first generation too.
 - Done when: the second and the third generation are identical files on each host, and that check is
   part of the repository health campaign.
 - Evidence: the module uses only what `core` and the language offer, so it is its own first large
@@ -281,3 +300,17 @@ in the `compiler.*` files.
   function cannot be changed. `N.D.make().get()`, with the namespace `N` in front, is accepted.
 - Next: find the type through the whole path of names when the receiver of a call is checked.
 - Done when: both forms give `sema_err_cannot_cast_const` at the same place as swc.
+
+### std.compiler.028 — Account for the two wrong sources of `bin/unittests/native`
+
+- Evidence: `swcs suite -d bin/unittests/native` reports two sources whose assertion does not hold, on Linux and on
+  Windows alike, so neither comes from the system.
+- Evidence: `operators/fresh_aggregate_ownership.swg:24` counts lifecycle calls that this compiler avoids. The
+  difference is intended and described in `docs/design/compiler/README.md`.
+- Evidence: `lifecycle_return_storage_local.swg:45` counts the moves of a returned local. This compiler makes one
+  move where `swc` makes none, for locals of separate scopes and for a local that a closure captures by `ref`.
+  In one other case it makes none and `swc` makes one. The values are right.
+- Next: build the returned local in the storage of the caller in these cases. Then let the suite know an intended
+  difference, so that it reports no wrong source.
+- Done when: the suite reports no wrong source on both systems, without an assertion removed.
+- Related: std.compiler.017

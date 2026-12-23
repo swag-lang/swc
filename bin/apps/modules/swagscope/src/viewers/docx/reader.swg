@@ -236,7 +236,7 @@ internal struct Reader
     tableRowColumns:          [8]u8
     tablePaint:               [8] TablePaintState
     tableShapes:              Array!{TableShape}
-    defaultTabStop:           s32 = 709
+    defaultTabStop:           s32    = 709
     cellPaint:                TablePaintReader
     cellRuns:                 [8] RunFormat
     skipMergedCell:           bool
@@ -250,8 +250,8 @@ internal struct Reader
     imageWidth:               u32
     imageHeight:              u32
     shape:                    AnchoredShape
-    sourceText:               String     // The markup being read: the document part, or the content of a text box.
-    sourceBase:               u64        // Where that markup starts in the document part.
+    sourceText:               string = ""     // The markup being read: the document part, or the content of a text box. The caller keeps it.
+    sourceBase:               u64             // Where that markup starts in the document part.
     textBoxDepth:             u32
     pendingDrawings:          Array!{PendingDrawing}     // Drawings anchored in the open paragraph that stand outside its lines.
     paragraphHasDrawing:      bool
@@ -1746,8 +1746,15 @@ private impl Reader
         return result
     }
 
+    // Writes the links that lead from each note back to its references, which are known once the body is read.
     internal mtd resolveFootnoteReturns()
     {
+        if .footnoteReferences.isEmpty()
+        {
+            return
+        }
+
+        var returns: HashTable!{String, String}
         for id in .footnoteReferences
         {
             var markup: String
@@ -1767,9 +1774,41 @@ private impl Reader
                                           returnText)
             }
 
-            let placeholder = Format.toString("<!--swagscope:docx-footnote-returns:%-->", id)
-            .document.html.replace(placeholder.toString(), markup.toString())
+            returns.add(id, markup)
         }
+
+        const Marker = "<!--swagscope:docx-footnote-returns:"
+        let source = .document.html.toString()
+        var at     = Utf8.indexOf(source, Marker)
+        if at == Swag.U64.Max
+        {
+            return
+        }
+
+        var result: String
+        result.reserve(source.count + source.count / 16)
+        var copied = 0_u64
+        while at != Swag.U64.Max
+        {
+            let start = at + Marker.count
+            let close = Utf8.indexOf(source, "-->", start)
+            if close == Swag.U64.Max
+            {
+                break
+            }
+
+            if let markup = returns.tryFind(String.from(source[start until close]))
+            {
+                result.append(source[copied until at])
+                result.append(markup.value)
+                copied = close + 3
+            }
+
+            at = Utf8.indexOf(source, Marker, start)
+        }
+
+        result.append(source[copied to])
+        .document.html = #move result
     }
 
     mtd appendInline(value: string)
@@ -3130,8 +3169,8 @@ private impl Reader
 
         // A tab of a paragraph or heading stays a tab character: the HTML engine places it on the ruler, which
         // measures the text before it.
-        var plainContent = String.from(content)
-        var blockCss     = String.from(css)
+        var tabbedCss:     String
+        var tabbedContent: String
         if firstTab != Swag.U64.Max
         {
             // An item of a list starts where the list's padding puts it: 2em of the default size for the lists that draw
@@ -3145,15 +3184,18 @@ private impl Reader
                 shift += own ? 24.0_f64 : 30.0_f64
             }
 
-            blockCss += .paragraphFormat.tabRuler(.defaultTabStop, shift)
+            tabbedCss     = css
+            tabbedCss     += .paragraphFormat.tabRuler(.defaultTabStop, shift)
+            tabbedContent = content
+            tabbedContent.replace(ParagraphTabMarker, "\t")
         }
 
-        plainContent.replace(ParagraphTabMarker, "\t")
+        let blockCss = firstTab == Swag.U64.Max ? css.toString() : tabbedCss.toString()
         .writePendingDrawings(.drawingGap)
         let opened = .sectionHtml.count
         .sectionHtml += "<"
         .sectionHtml += tag
-        if not blockCss.isEmpty()
+        if blockCss.count
         {
             .sectionHtml += " style=\""
             Package.appendHtmlEscaped(ref .sectionHtml, blockCss)
@@ -3161,16 +3203,16 @@ private impl Reader
         }
 
         .sectionHtml += ">"
-        .sectionHtml += plainContent
+        .sectionHtml += firstTab == Swag.U64.Max ? content : tabbedContent.toString()
         .sectionHtml += "</"
         .sectionHtml += tag
         .sectionHtml += ">"
         .lastBlock   = {end: .sectionHtml.count, style: .paragraphId, format: .paragraphFormat}
-        if not blockCss.isEmpty()
+        if blockCss.count
         {
             // The declarations follow the tag as they are: their characters need no escape.
-            let written = .sectionHtml[opened to]
-            let limit   = Utf8.indexOf(written, "\">")
+            let limit   = Utf8.indexOf(.sectionHtml[opened to], "\">")
+            let written = .sectionHtml[opened until opened + limit]
             let after   = Utf8.indexOf(written, "margin-bottom:")
             let bottom  = Utf8.indexOf(written, "border-bottom:")
             if after < limit

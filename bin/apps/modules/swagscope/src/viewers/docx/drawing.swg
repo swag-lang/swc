@@ -379,7 +379,7 @@ private impl Reader
                 if not shape.boxDepth
                 {
                     // The markup of the text box is the source between its start tag and its end tag.
-                    shape.boxStart = Utf8.indexOf(.sourceText.toString(), '>'_rune, token.nameStart) + 1
+                    shape.boxStart = Utf8.indexOf(.sourceText, '>'_rune, token.nameStart) + 1
                 }
 
                 shape.boxDepth += 1
@@ -601,7 +601,7 @@ private impl Reader
                            sourceBase: .sourceBase + start}
         inner.sourceText = .sourceText[start until end - 2]
         .shareCatalogs(ref inner)
-        var scan = Package.Scanner.create(inner.sourceText.toString())
+        var scan = Package.Scanner.create(inner.sourceText)
         var token: Package.Token
         while scan.next(ref token)
         {

@@ -105,14 +105,13 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
   reference's first page.
 - Related: app.scope.odt.001, app.scope.odt.003, app.scope.viewers.009
 
-### app.scope.odt.006 — Present the first page of a large ODT before projecting the full body
+### app.scope.odt.006 — Present the first page of an ODT that begins with a very long block
 
-- Evidence: styling and laying out a long body no longer hold the window, but its first screens still
-  wait for the loader to validate and read all of `content.xml`, scan it for automatic styles and
-  build the whole document.
-- Next: resolve automatic styles independently of body projection and build the selected page
-  and its referenced assets from a bounded source.
-- Done when: later body content and unrelated images do not delay first content, and navigation,
-  search, print and cancellation preserve the opened revision.
+- Evidence: a long text shows its first pages from the start of `content.xml` while the rest is read.
+  Only finished blocks are shown, so a text whose first table or section does not end in the first
+  4 MB of that part still waits for the whole projection. So does one whose first paragraph holds a
+  named comment whose range does not end there.
+- Next: take the rows a table has finished as the opening, with the table closed after them, and check
+  that the column widths match those of the whole table.
+- Done when: a text made of one very long table shows its first rows before the rest is read.
 - Related: app.scope.odt.001, app.scope.docx.011, app.scope.viewers.009
-

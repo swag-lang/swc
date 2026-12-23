@@ -67,7 +67,7 @@ const Program = """
     text.replace("AT_real", address(cast(*const void, ref real)))
     text.replace("AT_pair", address(cast(*const void, ref pair)))
     text.replace("AT_large", address(cast(*const void, ref large)))
-    expectOutput(text, "789 4123 3.50000000,5.0 7.50000000 101,-88 0,4,65545,5.75000000 123")
+    expectOutput(text, "789 4123 3.50000000,5.0 7.50000000 101,-88 0,4,65545,5.75000000 123", callsAddresses: true)
 }
 
 func address(value: *const void)->String => Format.toString("%_u64", cast(u64, value))

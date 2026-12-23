@@ -1268,7 +1268,14 @@ private impl Emitter
             .emitAlu(inst, .Sub)
 
         case .And:
-            .emitAlu(inst, .And)
+            if inst.form == .AndNot
+            {
+                .emitAndNot(inst)
+            }
+            else
+            {
+                .emitAlu(inst, .And)
+            }
 
         case .Or:
             .emitAlu(inst, .Or)
@@ -1290,13 +1297,27 @@ private impl Emitter
             }
 
         case .Shl:
-            .emitShift(inst, .Shl)
+            if inst.form == .Rotate
+            {
+                .emitRotate(inst)
+            }
+            else
+            {
+                .emitShift(inst, .Shl)
+            }
 
         case .ShrS:
             .emitShift(inst, .Sar)
 
         case .ShrU:
-            .emitShift(inst, .Shr)
+            if inst.form == .Rotate
+            {
+                .emitRotate(inst)
+            }
+            else
+            {
+                .emitShift(inst, .Shr)
+            }
 
         case .Neg:
             .emitUnary(inst, 3)
@@ -1732,6 +1753,43 @@ private impl Emitter
             .asm.shiftBy(what, wide, target, .source(inst.a, R10), count)
         }
 
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitRotate(inst: *const Inst)
+    {
+        let wide   = inst.type == .I64
+        let target = .intTarget(inst.dst)
+        if not (inst.flags & .ImmB)
+        {
+            // The count goes in the only register that can hold it, once the value has left it.
+            let place = target == Rcx or .livesIn(inst.b, target) ? R10 : target
+            .load(place, inst.a)
+            .load(Rcx, inst.b)
+            .asm.rotateBy(inst.op == .Shl ? .Rol : .Ror, wide, place)
+            .storePlace(inst.dst, place)
+            return
+        }
+
+        let source = .source(inst.a, target)
+        let amount = cast(u8, inst.imm)
+        if source.reg == target
+        {
+            .asm.shiftImm(.Rol, wide, regOperand(target), amount)
+        }
+        else
+        {
+            .asm.rotateRight(wide, target, source, (wide ? 64_u8 : 32) - amount)
+        }
+
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitAndNot(inst: *const Inst)
+    {
+        let target = .intTarget(inst.dst)
+        .asm.andNot(inst.type == .I64, target, .registerOf(inst.a, R10), .second(inst))
+        .noteZeroFlag(target, inst.type == .I64)
         .storePlace(inst.dst, target)
     }
 
@@ -2779,6 +2837,11 @@ private impl Emitter
         {
             let target = .intTarget(inst.dst)
             .asm.loadZero(sizeLog2(inst.type), target, mem)
+            if inst.form == .SwapBytes
+            {
+                .asm.swapBytes(sizeLog2(inst.type), target)
+            }
+
             .storePlace(inst.dst, target)
         }
     }

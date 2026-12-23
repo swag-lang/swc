@@ -276,7 +276,7 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
 }
 
 // Lowers a loop over the numbers from `low` to `high`, which have the same type.
-private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low, high: Operand, isInclusive: bool)
+private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low, high: Operand, includesHigh: bool)
 {
     let builder  = ref body.builder
     let kind     = body.kindOf(low.type)
@@ -284,9 +284,19 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
     let isSigned = TypeTable.isSigned(kind)
     let mark     = openScope(body)
     let inner    = body.tree().slot(node, 3)
-    let last     = body.scalar(body.detach(high))
     let isNamed  = names.count != 0 and names[0] != NoToken
     let name     = isNamed ? body.program.nameOf(body.unit, names[0]) : 0_u32
+
+    // Stopping before the next number is simpler, when there is one and the counter cannot jump over it.
+    let highest     = maskOf(type) >> (isSigned ? 1 : 0)
+    let hasNext     = includesHigh and
+                      high.kind == .Constant and
+                      (high.bits & maskOf(type)) != highest and
+                      not (isNamed and changesName(body, inner, name))
+    let isInclusive = includesHigh and not hasNext
+    let last        = hasNext
+                      ? builder.constant(type, (high.bits + #wrap 1) & maskOf(type))
+                      : body.scalar(body.detach(high))
 
     // The body can change the counter itself, which then decides the next iteration.
     var held = variableStorage(body, name, low.type)

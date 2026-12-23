@@ -942,6 +942,22 @@ private impl ValueNumbering
             }
 
         case .Truncate:
+
+            // The low bits of `extend(x) & c` are `x & c`, which needs no wider register.
+            // The numbers of its operands are in no known order.
+            let first = fact.op == .And ? .constantOf(fact.a) : Folded{}
+            let mask  = fact.op == .And and not first.isKnown ? .constantOf(fact.b) : first
+            let wide  = mask.isKnown ? .facts[first.isKnown ? fact.b : fact.a] : Fact{}
+            if mask.isKnown and (wide.op == .ExtendU or wide.op == .ExtendS) and .facts[wide.a].result == inst.type
+            {
+                let narrow = .holderOf(wide.a)
+                if narrow != NoValue
+                {
+                    deref inst = {op: .And, type: inst.type, dst: inst.dst, a: narrow, b: .constant(inst.type, mask.bits & maskOf(inst.type))}
+                    return .simplifyBinary(inst)
+                }
+            }
+
             if source == NoValue or fact.op != .ExtendS and fact.op != .ExtendU and fact.op != .Truncate
             {
                 break
@@ -1144,6 +1160,15 @@ private impl ValueNumbering
             inst.b  = .constant(type, 0_u64 - #wrap bits)
 
         case .Add, .Or, .Xor, .And, .Mul:
+
+            // `(32 - x) & 31` is `-x & 31`.
+            let from = inst.op == .And and fact.op == .Sub ? .constantOf(fact.a) : Folded{}
+            if from.isKnown and from.bits != 0 and (from.bits & bits) == 0 and isPowerOfTwo(bits + #wrap 1)
+            {
+                inst.a = .materialize(.compute(.Sub, type, .numberOfConstant(type, 0), fact.b))
+                return NoValue
+            }
+
             return .simplifyAssociative(inst, a, bits, ones)
 
         case .Shl, .ShrU, .ShrS:

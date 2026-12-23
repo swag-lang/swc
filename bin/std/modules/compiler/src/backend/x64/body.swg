@@ -114,6 +114,9 @@ enum InstForm: u8
     Mask          // `Eq` and `Ne`: compares `a & b` with zero
     Carry         // `Eq` and `Ne`: compares with zero the last bit that the shift before threw away
     SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
+    Rotate        // `Shl` and `ShrU`: the bits that go out come back on the other side
+    AndNot        // `And`: `~a & b`
+    SwapBytes     // `Load`: the first byte is the highest one
     Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }
 
@@ -233,6 +236,7 @@ struct Body
         unroller:   Unroller
         packer:     Packer
         switcher:   Switcher
+        combiner:   Combiner
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
@@ -295,6 +299,7 @@ impl Body
         .packer.run(me, function.hasNewResult)
         .unroller.run(me)
         .switcher.run(me)
+        .combiner.run(me)
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()
@@ -1320,14 +1325,20 @@ private impl Body
     // Takes the count of a shift before it was cut to the bits that the machine reads.
     mtd dropCountMask(inst: *Inst)
     {
-        let def   = .onlyDef(inst.b)
         let count = inst.type == .I64 ? 63_u64 : 31
+        var def   = .onlyDef(inst.b)
+        if def and (def.op == .Truncate or def.op == .ExtendU) and def.flags == .Zero and .isStable(def.a, .values[inst.b].lastDef)
+        {
+            // The type of the count does not matter, only its low bits.
+            def = .onlyDef(def.a)
+        }
+
         if not def or
            def.op != .And or
            not (def.flags & .ImmB) or
            (def.imm & count) != count or
            (inst.type != .I32 and inst.type != .I64) or
-           not .isStable(def.a, .values[inst.b].lastDef)
+           not .isStable(def.a, .values[def.dst].lastDef)
         {
             return
         }
@@ -2263,6 +2274,7 @@ private impl Body
             // `x & 4 == 4` is `x & 4 != 0`.
             if not mask or
                mask.op != .And or
+               mask.form != .None or
                not (mask.flags & .ImmB) or
                mask.imm != compare.imm or
                not Math.isPowerOf2(zeroExtend(compare.type, compare.imm))
@@ -2286,6 +2298,7 @@ private impl Body
 
         let at = .values[compare.a].lastDef - 1
         if mask.op != .And or
+           mask.form != .None or
            mask.type != compare.type or
            mask.flags & .MemB or
            at < first or
@@ -2375,6 +2388,7 @@ private impl Body
 
         let at = .values[compare.a].lastDef - 1
         if load.op != .Load or
+           load.form != .None or
            load.type != compare.type or
            at < first or
            at > user or

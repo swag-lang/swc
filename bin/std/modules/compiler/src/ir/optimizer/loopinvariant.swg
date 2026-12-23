@@ -7,6 +7,8 @@ using Core
 // A computation goes directly before the outermost loop where its operands do not change. Only what
 // cannot trap moves, since it then runs even if the loop would not have reached it. A load also
 // needs a loop that does not write memory, and an address that is read in any case.
+//
+// In `(x * a) * b`, when only `x` changes, nothing can leave. Written `x * (a * b)`, a product does.
 struct LoopInvariantMover
 {
     private
@@ -22,6 +24,7 @@ struct LoopInvariantMover
         newIndex:    Array!{u32}
         landing:     Array!{u32}     // Block added before each loop, or `NoValue`
         loopAt:      Array!{u32}     // Loop each block is the header of, or `NoValue`
+        reads:       Array!{u32}     // Number of reads of each value, once something needs it
         code:        Array!{IrInst}
         blocks:      Array!{IrBlock}
     }
@@ -54,6 +57,7 @@ impl LoopInvariantMover
             for at in range.first until range.first + range.count
             {
                 let inst = ref function.code[at]
+                .groupInvariants(function, graph, inst, block)
                 let loop = .outermostLoop(function, graph, inst, block, certain)
                 if traitsOf(inst.op) & .Divides
                 {
@@ -89,6 +93,7 @@ private impl LoopInvariantMover
         reset(ref .lastMoved, graph.loops.count, NoValue)
         .writers.clear()
         .moved.clear()
+        .reads.clear()
 
         for ref block, i in function.blocks where graph.loopOf[i] != NoValue
         {
@@ -195,6 +200,93 @@ private impl LoopInvariantMover
         }
 
         return best
+    }
+
+    // Makes `(x op a) op b` compute `a op b` before the loop, when only `x` changes in it.
+    //
+    // Sums of addresses are the work of [[Compiler.IndexSimplifier]].
+    mtd groupInvariants(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, block: u32)
+    {
+        switch inst.op
+        {
+        case .Add:
+            if inst.type == .I64
+            {
+                return
+            }
+
+        case .Mul, .And, .Or, .Xor:
+            break
+
+        default:
+            return
+        }
+
+        if not isInteger(inst.type) or .definitions.isVariable[inst.dst]
+        {
+            return
+        }
+
+        let loop    = graph.loopOf[block]
+        let isFirst = .isInvariant(graph, inst.a, loop)
+        if isFirst == .isInvariant(graph, inst.b, loop)
+        {
+            return
+        }
+
+        let kept  = isFirst ? inst.a : inst.b
+        let inner = isFirst ? inst.b : inst.a
+        if .definitions.isVariable[inner] or .home[inner] != loop or .definitions.at[inner] == NoValue
+        {
+            return
+        }
+
+        let def = ref function.code[.definitions.at[inner]]
+        if def.op != inst.op or def.type != inst.type
+        {
+            return
+        }
+
+        let isOther = .isInvariant(graph, def.a, loop)
+        let changed = isOther ? def.b : def.a
+        let other   = isOther ? def.a : def.b
+        if isOther == .isInvariant(graph, def.b, loop) or .definitions.isVariable[changed] or .countReads(function, inner) != 1
+        {
+            return
+        }
+
+        var sum = IrInst{op: inst.op, type: inst.type, a: other, b: kept, position: inst.position}
+        sum.dst = function.addValue(inst.type)
+        .home.add(loop)
+        .firstWriter.add(NoValue)
+        .reads.add(1)
+        .definitions.isVariable.add(false)
+        .definitions.writes.add(1)
+        .definitions.at.add(NoValue)
+        .definitions.block.add(block)
+        .definitions.isConstant.add(false)
+        inst.a = changed
+        inst.b = sum.dst
+
+        let target = .outermostLoop(function, graph, ref sum, block, false)
+        .move(graph, ref sum, target)
+    }
+
+    mtd countReads(function: *IrFunction, value: u32)->u32
+    {
+        if .reads.count == 0
+        {
+            reset(ref .reads, function.values.count, 0)
+            for ref inst in function.code
+            {
+                visitReads(function, inst)
+                {
+                    .reads[deref operand] += 1
+                }
+            }
+        }
+
+        return .reads[value]
     }
 
     mtd hasSafeDivisor(function: *IrFunction, inst: *const IrInst)->bool

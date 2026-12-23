@@ -855,3 +855,42 @@ for i in 3 { list.items[i] = 1; deref list = other } }""",
            }"""
     expectOutput(source, "7")
 }
+
+// The last number of a loop is reached once, at the end of each type, below zero, and when the body moves
+// the counter past it.
+#test
+{
+    let source =
+        """func count(last: s8)->u32
+           {
+               var turns = 0_u32
+               for i in -128_s8 to last { turns += i == last ? 1000 : 1 }
+               return turns
+           }
+
+           func countFrom(first: u32)->u32
+           {
+               var turns = 0_u32
+               for i in first to 4 { turns += 1 + i }
+               return turns
+           }
+
+           #main
+           {
+               var a, b, c, d, e, f, g: u32
+               for i in 250_u8 to 255 { a += i }
+               for i in 250_u8 to 254 { b += i }
+               for i in 125_s8 to 127 { c += cast(u32, i) }
+               for i in -3_s8 to -1 { d += cast(u32, -i) }
+               e = countFrom(5)
+               for 0 to 0 { f += 1 }
+               for i in 250_u8 to 254
+               {
+                   g += 1
+                   if i == 252 { i = 255 }
+               }
+
+               Swag.print(a, " ", b, " ", c, " ", d, " ", e, " ", f, " ", g, " ", count(-128), " ", count(127))
+           }"""
+    expectOutput(source, "1515 1260 378 6 0 1 3 1000 1255")
+}

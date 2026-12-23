@@ -207,16 +207,16 @@ namespace Swag
         return count
     }
     func equalTexts(left, right: maybe string)->bool => (left orelse "") == (right orelse "")
+    #[Swag.Inline]
     func multiplyWide(left, right, first, second: u64, high: *u64)->u64
     {
-        const Mask = 0xFFFF_FFFF_u64
-        let low    = (left & Mask) * (right & Mask)
-        let middle = (left >> 32) * (right & Mask) + (low >> 32)
-        let other  = (left & Mask) * (right >> 32) + (middle & Mask)
-        let sum    = ((other << 32) | (low & Mask)) + #wrap first
-        let total  = sum + #wrap second
-        let top    = (left >> 32) * (right >> 32) + (middle >> 32) + (other >> 32)
-        deref high = top + (sum < first ? 1 : 0) + (total < second ? 1 : 0)
+        var top: u64
+        let low = Swag.mulWide(left, right, ref top)
+        let sum = low + #wrap first
+        top += sum < first ? 1 : 0
+        let total = sum + #wrap second
+        top += total < second ? 1 : 0
+        deref high = top
         return total
     }
     func keepError(target: *Error, error: any)

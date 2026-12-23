@@ -173,8 +173,7 @@ impl Panel
             .translateTrackFinder()
             field.sigTextChanged += func|view = me, field|(_)
             {
-                let arg = Format.toString("--query=%", field.text())
-                view.sendCommandEvent(TraceCommands.FilterTracks, [arg.toString()])
+                view.sendCommand!{TrackFilterRequest}(TraceCommands.FilterTracks, {query: field.text()})
             }
 
             field.hookOnEvent = func|view = me|(_, evt)
@@ -190,8 +189,7 @@ impl Panel
                     let timeline = unwrap view.timeline
                     for ref row in timeline.rows where row.row == 0
                     {
-                        let arg = Format.toString("--track=%", row.track)
-                        view.sendCommandEvent(TraceCommands.SelectTrack, [arg.toString()])
+                        view.sendCommand!{TrackSelectionRequest}(TraceCommands.SelectTrack, {track: row.track})
                         break
                     }
 

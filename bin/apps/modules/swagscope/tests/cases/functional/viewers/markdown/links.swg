@@ -138,11 +138,12 @@ func settleMarkdown(host: *HeadlessHost, zoom: *MarkdownText.ZoomButton)
     Swag.require(Path.equals(returned.view.sourceFileName(), first))
 }
 
-// The lens finds the way back by ordinary words and by its command name, and offers it at rest
-// while it leads somewhere.
+// The lens finds the way back by ordinary words, and by its command name in the console. It offers
+// it at rest while it leads somewhere.
 func requireLensBack(window: *ViewerWindow, disabled: bool)
 {
-    for query in ["", "return", "file.back", ViewerCommands.DocumentBack]
+    let named = Format.toString(">%", ViewerCommands.DocumentBack)
+    for query in ["", "return", "file.goBack", ">back", named.toString()]
     {
         window.lens.open(query)
         var found = false
@@ -151,7 +152,7 @@ func requireLensBack(window: *ViewerWindow, disabled: bool)
             for ref entry in section!.entries
             {
                 Swag.require(entry.commandId() != "scope.markdown.back", "one way back is enough")
-                if entry.id != ViewerCommands.DocumentBack
+                if entry.id != ViewerCommands.DocumentBack and entry.bindId != ViewerCommands.DocumentBack
                 {
                     continue
                 }

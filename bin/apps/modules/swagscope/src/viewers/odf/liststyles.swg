@@ -17,6 +17,7 @@ struct ListLevel
     start:    u32 = 1
     display:  u32 = 1            // How many levels the label shows, its own included.
     run:      Docx.RunFormat     // What the label changes in the formatting of its paragraph.
+    scale:    f64 = 1            // The size of the label as a part of the size of the text, when it has none of its own.
     aligned:  bool               // The label stands on the margins of the level; otherwise its width adds to those of the paragraph.
     left:     f64                // Points. The margin of the text, and the offset of its first line from it.
     first:    f64
@@ -25,6 +26,9 @@ struct ListLevel
     width:    f64
     gap:      f64
     followed: String     // What separates the label from the text: `listtab`, `space` or `nothing`.
+    picture:  String     // The picture that a level shows as its mark, in the package, and its size in points.
+    across:   f64
+    tall:     f64
 }
 
 struct ListStyle
@@ -86,7 +90,9 @@ impl ListLevel
         .suffix  = token.attribute("num-suffix") orelse ""
         if token.isElement("list-level-style-image")
         {
-            .bullet = "•"
+            // The mark stands in for a picture that cannot be shown.
+            .bullet  = "•"
+            .picture = token.attribute("href") orelse ""
         }
         else if token.isElement("list-level-style-bullet")
         {
@@ -107,6 +113,12 @@ impl ListLevel
         {
             let value = points(token.attribute(name) orelse "0")
             return value.valid ? value.value : 0
+        }
+
+        if token.isElement("list-level-properties") and .picture.count
+        {
+            .across = length(token, "width")
+            .tall   = length(token, "height")
         }
 
         if token.isElement("list-level-label-alignment")
@@ -145,6 +157,27 @@ impl ListLevel
             // The tab ends at its stop, or at the margin when the label starts before it.
             let start = result.left + result.first
             result.room = Math.max(.tab > start and (result.first >= 0 or .tab < result.left) ? .tab - start : -result.first, 0)
+        }
+
+        return result
+    }
+
+    // The formatting of the label of a paragraph whose text has the formatting `run`.
+    mtd const labelRun(run: Docx.RunFormat)->Docx.RunFormat
+    {
+        var result = run
+        if not .bullet.isEmpty()
+        {
+            // A mark stays upright and light beside a slanted or a heavy text.
+            result.bold      = .Inherit
+            result.italic    = .Inherit
+            result.underline = .Inherit
+        }
+
+        result.overlay(ref .run)
+        if not .run.size and .scale != 1
+        {
+            result.size = cast(u32, Math.clamp(Math.round(cast(f64, run.size ? run.size : 24) * .scale), 1, 800))
         }
 
         return result

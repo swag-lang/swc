@@ -2,76 +2,6 @@
 
 using Core
 
-func makeNamedFontFile(family, style, typographicFamily, typographicStyle: string, weight: u16)->String
-{
-    func read32(bytes: *Array!{u8}, offset: u64)->u32 => cast(u32, bytes[offset]) << 24 |
-                                                         cast(u32, bytes[offset + 1]) << 16 |
-                                                         cast(u32, bytes[offset + 2]) << 8 |
-                                                         bytes[offset + 3]
-
-    func write16(bytes: *Array!{u8}, offset: u64, value: u16)
-    {
-        bytes[offset]     = cast(u8, value >> 8)
-        bytes[offset + 1] = cast(u8, value & 255)
-    }
-
-    func write32(bytes: *Array!{u8}, offset: u64, value: u32)
-    {
-        for index in 4
-        {
-            bytes[offset + index] = cast(u8, (value >> ((3 - index) * 8)) & 255)
-        }
-    }
-
-    var names: Array!{u8}
-    names.resize(54)
-    write16(ref names, 2, 4)
-    write16(ref names, 4, 54)
-    const Ids = [1_u16, 2, 16, 17]
-    for text, index in [family, style, typographicFamily, typographicStyle]
-    {
-        let record = 6 + index * 12
-        write16(ref names, record, 3)
-        write16(ref names, record + 2, 1)
-        write16(ref names, record + 4, 0x409)
-        write16(ref names, record + 6, Ids[index])
-        write16(ref names, record + 8, cast(u16, text.count * 2))
-        write16(ref names, record + 10, cast(u16, names.count - 54))
-        for byte in text
-        {
-            names.add(0_u8)
-            names.add(byte)
-        }
-    }
-
-    var bytes      = expect File.readAllBytes(getTestFixturePath("segoeui.ttf"))
-    let tableCount = cast(u32, bytes[4]) << 8 | bytes[5]
-    var foundNames, foundWeight: bool
-    for table in tableCount
-    {
-        let record = 12_u64 + table * 16
-        let offset = read32(ref bytes, record + 8)
-        let tag    = read32(ref bytes, record)
-        if tag == 0x6E616D65
-        {
-            write32(ref bytes, record + 8, cast(u32, bytes.count))
-            write32(ref bytes, record + 12, cast(u32, names.count))
-            bytes.add(names.toSlice())
-            foundNames = true
-        }
-        else if tag == 0x4F532F32
-        {
-            write16(ref bytes, offset + 4, weight)
-            foundWeight = true
-        }
-    }
-
-    Swag.require(foundNames and foundWeight)
-    let path = makeTempImagePath(".ttf")
-    discard expect File.writeAllBytes(path, bytes.toSlice())
-    return path
-}
-
 #test
 {
     let regular = makeNamedFontFile("Catalog Sans", "Regular", "Catalog Sans", "Regular", 400)
@@ -98,4 +28,21 @@ func makeNamedFontFile(family, style, typographicFamily, typographicStyle: strin
     Swag.require(legacy.path == light and legacy.metadata.typographicStyleName == "Light")
     Swag.require((unwrap catalog.findFace("Catalog Sans SemiBold")).path == semibold)
     Swag.require((unwrap catalog.findFace("Another Family", .Bold)).path == unrelated)
+}
+
+// A family answers to the name another language of Windows shows, after its ordinary names.
+#test
+{
+    let gothic = makeNamedFontFile("Catalog Gothic", "Regular", "Catalog Gothic", "Regular", 400, "カタログ ゴシック")
+    defer discard catch File.delete(gothic)
+    let homonym = makeNamedFontFile("カタログ ゴシック", "Regular", "Catalog Other", "Regular", 400)
+    defer discard catch File.delete(homonym)
+    var catalog: FontCatalog
+    discard expect catalog.addFile(gothic)
+    let localized = catalog.toSlice()[0].metadata.localizedFamilyNames
+    Swag.require(localized.count == 1 and localized[0] == "カタログ ゴシック")
+    Swag.require((unwrap catalog.findFace("カタログ ゴシック")).path == gothic)
+    Swag.require(catalog.familyNames().count == 1)
+    discard expect catalog.addFile(homonym)
+    Swag.require((unwrap catalog.findFace("カタログ ゴシック")).path == homonym)
 }

@@ -53,11 +53,10 @@ impl TextureMapping
 {
     func of(reference: TextureRef)->TextureMapping
     {
-        let transform = reference.transform
-        let cosine    = transform.rotation.cos()
-        let sine      = transform.rotation.sin()
-        return {{cosine * transform.scale.x, sine * transform.scale.y, transform.offset.x, cast(f32, Math.min(reference.texCoord, 3))},
-                {-sine * transform.scale.x, cosine * transform.scale.y, transform.offset.y, 0}}
+        let offset = reference.transform.offset
+        let axes   = reference.transform.axes()
+        return {{axes.u.x, axes.u.y, offset.x, cast(f32, Math.min(reference.texCoord, 3))},
+                {axes.v.x, axes.v.y, offset.y, 0}}
     }
 
     mtd const apply(uv: Vector2)->Vector2

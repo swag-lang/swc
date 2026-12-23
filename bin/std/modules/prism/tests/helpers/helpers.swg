@@ -168,11 +168,16 @@ func failsToSubmit(device: Prism.IDevice, commands: *const Prism.CommandList)->b
     return error.value() != null
 }
 
-// Opens the Vulkan device under the Khronos validation layer, which must be installed, compiling
-// shaders at once rather than drawing with a fallback, so that every frame read back is exact.
-func openTestDevice()->*Prism.VulkanDevice
+// Opens a Vulkan device, by default under the Khronos validation layer, which must be installed,
+// and compiling shaders at once rather than drawing with a fallback, so that every frame read back
+// is exact.
+//
+// The devices of a process take turns on one native device and keep its pipelines, which are most
+// of the cost of a test: see [[Vulkan.SharedGpu]]. A test of the opening, the closing or the shader
+// cache of a device calls [[Prism.VulkanDevice.open]].
+func openTestDevice(options: Prism.VulkanDeviceOptions = {validation: true, shaderFallbacks: false})->*Prism.VulkanDevice
 {
-    return expect Prism.VulkanDevice.open({validation: true, shaderFallbacks: false})
+    return expect Prism.VulkanDevice.openObserved(options, null, loader: Vulkan.Loader.sharing())
 }
 
 // Requires that the validation layer reported nothing, then closes the device.

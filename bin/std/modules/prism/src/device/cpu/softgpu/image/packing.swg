@@ -27,6 +27,30 @@ func halfToFloat(half: u32)->f32
     return (half & 0x8000) != 0 ? -magnitude : magnitude
 }
 
+// Converts four consecutive 16-bit half floats, as [[Prism.SoftGpu.Image.halfToFloat]] does.
+internal func halvesToFloats(source: [*] const u8)->Math.Vector4
+{
+    // Normal half floats and zeros only need their exponents rebased and their fields moved.
+    let packed    = Math.Simd.splat(Math.readLittleEndian!{u64}(source))
+    let halves    = Swag.vecWidenLo(cast #bit(Math.Simd.U16x8, packed))
+    let magnitude = halves & 0x7FFF_u32
+    let zero      = magnitude == Math.Simd.splat(0_u32)
+    let normal    = (magnitude - 0x400_u32) < Math.Simd.splat(0x7800_u32)
+    if Swag.vecAll(zero | normal)
+    {
+        let bits = ((halves & 0x8000_u32) << 16) | (((magnitude + 0x1C000_u32) << 13) & ~zero)
+        var result: Math.Vector4
+        Math.Simd.store(ref result.x, cast #bit(Math.Simd.F32x4, bits))
+        return result
+    }
+
+    return {
+        halfToFloat(readU16(source)),
+        halfToFloat(readU16(source + 2)),
+        halfToFloat(readU16(source + 4)),
+        halfToFloat(readU16(source + 6))}
+}
+
 // Packs two floats as half floats: `value.x` in the low 16 bits (GLSL `packHalf2x16`).
 func packHalf2x16(value: Math.Vector2)->u32 => floatToHalf(value.x) | (floatToHalf(value.y) << 16)
 

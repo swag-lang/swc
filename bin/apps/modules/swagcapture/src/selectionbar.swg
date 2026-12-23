@@ -360,8 +360,7 @@ impl SelectionBar
                     .sigPressed += func|bar = me, main = me.main, vertical|(btn)
                     {
                         let align  = alignOfUserData(btn.userData)
-                        let option = Format.toString("--align=%", Reflection.enumName(FormTextAlign, ref align, fullyQualified: false))
-                        main.sendCommandEvent(ActionProperties.TextAlignment, [option.toString(), vertical ? "--vertical=true" : "--vertical=false"])
+                        main.sendCommand!{TextAlignmentOptions}(ActionProperties.TextAlignment, {align: align, vertical: vertical})
                         for item in bar.items
                         {
                             if item.wnd is IconButton as other where other.flags.has(.Radio) and alignIsVertical(other.userData) == vertical
@@ -432,8 +431,7 @@ impl SelectionBar
             .sigChanged += func|main = me.main|(wnd)
             {
                 let value  = (assume cast(*Stepper, wnd)).value
-                let option = Format.toString("--number=%", value)
-                main.sendCommandEvent(ActionProperties.StepNumber, [option.toString()])
+                main.sendCommand!{StepNumberOptions}(ActionProperties.StepNumber, {number: value})
             }
         }
 

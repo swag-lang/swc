@@ -49,7 +49,8 @@ impl ChromaLayout
 
     mtd const rowBytes(width: u64)->u64 => ((width + .horizontal - 1) / .horizontal) * .unitBytes()
 
-    // Converts `rows` complete lines of a block to interleaved RGB.
+    // Converts `rows` complete lines of a block to interleaved RGB. The target can be the source when no
+    // samples share their chroma.
     mtd const convert(source: [*] const u8, target: [*] u8, width, rows: u64)
     {
         #[Swag.Inline]
@@ -121,6 +122,7 @@ struct BlockReader
     palette:      [..] const u32 = []
     samples:      SampleLayout
     chroma:       ChromaLayout
+    leveled:      bool     // JPEG samples need the conversion of `chroma`.
     format:       PixelFormat
     width:        u64
     height:       u64
@@ -338,8 +340,17 @@ private impl BlockReader
             }
             else
             {
-                options.keepJpegRgbSamples = .samples.photometric == PHOTO_RGB
+                options.keepJpegRgbSamples = .samples.photometric == PHOTO_RGB or .leveled
                 result = try Image.decodeWith!{Jpg.Decoder}(stream, options)
+                if .leveled
+                {
+                    result.convertTo(.RGB8)
+                    for y in cast(u64, result.height)
+                    {
+                        let row = result.pixels.storage() + y * cast(u64, result.rowStride)
+                        .chroma.convert(row, row, cast(u64, result.width), 1)
+                    }
+                }
             }
         }
 

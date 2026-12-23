@@ -20,6 +20,7 @@ enum ByteOp: u8
     Sub64
     Sub32
     Mul64
+    MulHigh
     Mul64I
     Mul32
     Mul32I

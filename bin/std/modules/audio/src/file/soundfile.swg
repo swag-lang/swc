@@ -11,6 +11,7 @@ private enum SoundFileLoader
 {
     Wav
     Aiff
+    Caf
     Flac
     Mp3
     Mp2
@@ -20,6 +21,10 @@ private enum SoundFileLoader
     Eac3
     Dts
     Ogg
+    Matroska
+    Mp4
+    WavPack
+    Ape
 }
 
 private impl SoundFileLoader
@@ -28,17 +33,22 @@ private impl SoundFileLoader
     {
         switch #complete me
         {
-        case .Wav:  return Audio.Wav.matchesFileHeader(bytes)
-        case .Aiff: return Audio.Aiff.matchesFileHeader(bytes)
-        case .Flac: return Audio.Flac.matchesFileHeader(bytes)
-        case .Mp3:  return Audio.Mp3.matchesFileHeader(bytes)
-        case .Mp2:  return Audio.Mp2.matchesFileHeader(bytes)
-        case .Aac:  return Audio.Aac.matchesFileHeader(bytes)
-        case .Latm: return Audio.Aac.matchesLatmFileHeader(bytes)
-        case .Ac3:  return Dolby.matchesAc3FileHeader(bytes)
-        case .Eac3: return Dolby.matchesEac3FileHeader(bytes)
-        case .Dts:  return Audio.Dts.matchesFileHeader(bytes)
-        case .Ogg:  return Audio.Ogg.matchesFileHeader(bytes)
+        case .Wav:      return Audio.Wav.matchesFileHeader(bytes)
+        case .Aiff:     return Audio.Aiff.matchesFileHeader(bytes)
+        case .Caf:      return Audio.Caf.matchesFileHeader(bytes)
+        case .Flac:     return Audio.Flac.matchesFileHeader(bytes)
+        case .Mp3:      return Audio.Mp3.matchesFileHeader(bytes)
+        case .Mp2:      return Audio.Mp2.matchesFileHeader(bytes)
+        case .Aac:      return Audio.Aac.matchesFileHeader(bytes)
+        case .Latm:     return Audio.Aac.matchesLatmFileHeader(bytes)
+        case .Ac3:      return Dolby.matchesAc3FileHeader(bytes)
+        case .Eac3:     return Dolby.matchesEac3FileHeader(bytes)
+        case .Dts:      return Audio.Dts.matchesFileHeader(bytes)
+        case .Ogg:      return Audio.Ogg.matchesFileHeader(bytes)
+        case .Matroska: return Audio.Matroska.matchesFileHeader(bytes)
+        case .Mp4:      return Audio.Mp4.matchesFileHeader(bytes)
+        case .WavPack:  return Audio.WavPack.matchesFileHeader(bytes)
+        case .Ape:      return Audio.Ape.matchesFileHeader(bytes)
         }
     }
 }
@@ -49,9 +59,10 @@ private struct SoundFileFormatSpec
     loader:     SoundFileLoader
 }
 
-private const SoundFileFormats: [11] SoundFileFormatSpec = [
+private const SoundFileFormats: [16] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".wav"], .Wav},
     SoundFileFormatSpec{[".aiff", ".aif", ".aifc"], .Aiff},
+    SoundFileFormatSpec{[".caf"], .Caf},
     SoundFileFormatSpec{[".flac"], .Flac},
     SoundFileFormatSpec{[".mp3"], .Mp3},
     SoundFileFormatSpec{[".mp2", ".m2a", ".mpa"], .Mp2},
@@ -59,8 +70,12 @@ private const SoundFileFormats: [11] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".latm", ".loas"], .Latm},
     SoundFileFormatSpec{[".ac3"], .Ac3},
     SoundFileFormatSpec{[".eac3", ".ec3"], .Eac3},
-    SoundFileFormatSpec{[".dts"], .Dts},
-    SoundFileFormatSpec{[".ogg", ".oga", ".opus"], .Ogg}]
+    SoundFileFormatSpec{[".dts", ".dtshd"], .Dts},
+    SoundFileFormatSpec{[".ogg", ".oga", ".opus"], .Ogg},
+    SoundFileFormatSpec{[".mka"], .Matroska},
+    SoundFileFormatSpec{[".m4a", ".m4b"], .Mp4},
+    SoundFileFormatSpec{[".wv"], .WavPack},
+    SoundFileFormatSpec{[".ape"], .Ape}]
 
 private const SoundFileProbeBytes = 4 * 1024_u64
 
@@ -133,10 +148,10 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts:          return 6
-    case .Flac, .Alac, .Vorbis, .Opus, .PcmDvd:        return 8
-    case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2: return 2
-    default: return 0
+    case .Ac3: return 6
+    case .AacLc, .AacLatm, .Dts, .Eac3, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack: return 8
+    case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2, .Ape: return 2
+    default:   return 0
     }
 }
 
@@ -165,10 +180,10 @@ enum SoundFileEncoding
     Pcm24          // Signed, uncompressed 24-bit little-endian PCM.
     Pcm32          // Signed, uncompressed 32-bit little-endian PCM.
     Float32        // Uncompressed 32-bit IEEE floating-point samples.
-    AacLc          // MPEG-4 AAC Low Complexity access units.
+    AacLc          // MPEG-4 AAC Low Complexity access units, which HE-AAC extends.
     Ac3            // Dolby Digital AC-3 sync frames.
     Eac3           // Dolby Digital Plus E-AC-3 sync frames.
-    Dts            // DTS Coherent Acoustics Core frames.
+    Dts            // DTS Coherent Acoustics frames, with the extensions of DTS-HD.
     Flac           // Free Lossless Audio Codec frames, raw or inside Ogg pages.
     Mp3            // MPEG-1, MPEG-2, and MPEG-2.5 Layer III frames.
     Mp2            // MPEG-1 and MPEG-2 Layer II frames.
@@ -182,13 +197,15 @@ enum SoundFileEncoding
     Pcm16Be        // Signed, uncompressed 16-bit big-endian PCM.
     Pcm24Be        // Signed, uncompressed 24-bit big-endian PCM.
     PcmDvd         // Linear PCM of DVD video, whose deep samples come in groups of four.
-    AacLatm        // AAC Low Complexity access units inside MPEG-4 LATM multiplex elements.
+    AacLatm        // AAC access units inside MPEG-4 LATM multiplex elements.
     Pcm8Signed     // Signed, uncompressed 8-bit PCM.
     Pcm32Be        // Signed, uncompressed 32-bit big-endian PCM.
     Float32Be      // IEEE 32-bit floating-point samples in big-endian order.
     Float64Be      // IEEE 64-bit floating-point samples in big-endian order.
     AdpcmImaQt     // IMA ADPCM packets of a QuickTime file: 64 samples a channel in 34 bytes.
     Alac           // Apple Lossless Audio Codec packets.
+    WavPack        // WavPack blocks, one packet holding those of every channel.
+    Ape            // Monkey's Audio frames, cut into pieces that follow each other.
 }
 
 // Configures an indexed compressed sound stream.
@@ -208,6 +225,25 @@ struct PacketStreamOptions
         // Packet offsets then address the stream the layout presents. The sound borrows the layout,
         // which must outlive it and every voice playing it.
         layout: maybe IByteLayout
+
+        // Bytes the container took off the front of every packet, given back to the decoder.
+        packetPrefix: [..] const u8 = []
+
+        // Size of each packet once inflated, zero for silence, for a container that deflated the
+        // packets one by one with zlib. Empty for packets stored as they are.
+        //
+        // Restored packets exclude a `layout`, and a prefix excludes deflated packets.
+        inflatedSizes: [..] const u32 = []
+
+        // The stored channel for each one in WAVE order, for a container that stores them in another order.
+        //
+        // The sound then plays, seeks and decodes in WAVE order. Only fixed-width samples and
+        // [[Audio.SoundFileEncoding.AdpcmImaQt]] take it, and it excludes `layout`, a prefix and deflated packets.
+        channelOrder: [..] const u8 = []
+
+        // The container states a channel layout that WAVE positions cannot express, and the channels
+        // stay in their stored order. See [[Audio.SoundFile.hasUnmappedLayout]].
+        hasUnmappedLayout: bool
     }
 }
 
@@ -236,6 +272,17 @@ internal impl SoundPacket
 {
     // Returns whether some of what the packet decodes to is not part of the sound.
     mtd const isTrimmed()->bool => .omittedBefore != 0 or .omittedAfter != 0
+
+    // Returns this packet with every duration multiplied.
+    mtd const scaled(factor: u32)->SoundPacket fail
+    {
+        if .decodedFrames() * factor > Swag.U32.Max
+        {
+            fail OverflowError{"sound packet duration is too large"}
+        }
+
+        return {.sourceOffset, .byteSize, .sampleFrameCount * factor, .omittedBefore * factor, .omittedAfter * factor}
+    }
 
     // Returns the number of sample frames the decoder produces.
     mtd const decodedFrames()->u64 => cast(u64, .omittedBefore) + .sampleFrameCount + .omittedAfter
@@ -321,9 +368,12 @@ struct SoundFile
         packetCodecResolver: maybe PacketCodecResolver
         sampleSource:        maybe ISampleSource     // Computes the samples of a sound that stores none.
         layout:              maybe IByteLayout       // Mapping of the payload offsets onto the file, when they differ.
+        restored:            RestoredPackets         // The same for packets their container changed, empty for any other.
+        reordered:           ReorderedFrames         // The same for channels stored in another order than that of WAVE.
         mediaName:           Array!{u8}              // Human-readable track name copied from the container.
         mediaLanguage:       Array!{u8}              // Media language code copied from the container.
         leadingTrim:         u64                     // Decoded priming frames before audible frame zero.
+        usesBandReplication: bool                    // HE-AAC packets need the header of an earlier one.
         trailingTrim:        u64                     // Decoded padding frames after the audible stream.
         timelineStart:       f64                     // Position of frame zero on an enclosing media timeline.
 
@@ -340,6 +390,7 @@ struct SoundFile
         bitsPerSample:      u32      // Storage width of one channel sample, in bits.
         durationSeconds:    f32      // Playback duration in seconds.
         validBitsPerSample: u16      // Significant bits per sample, at most `bitsPerSample`.
+        unmappedLayout:     bool     // The channels are in an order that no speaker mask describes.
         incomplete:         bool     // The source declares or holds more sound than this value plays.
     }
 }
@@ -450,6 +501,94 @@ impl SoundFile
         }
 
         return index
+    }
+
+    // Returns the packet to start decoding from, to hear packet `index` as it sounds in sequence.
+    //
+    // A transform codec needs the overlap of the packet before. HE-AAC needs more: only some packets
+    // state how the others describe the high bands.
+    internal mtd const prerollPacket(index: u64)->u64
+    {
+        const MaxReplicationPreroll = 64_u64
+
+        // Only the first piece of a Monkey's Audio frame says where the frame is.
+        if .encoding == .Ape
+        {
+            var first = index
+            while first and .packets[first].byteSize <= Ape.LastPieceMarkerBytes
+            {
+                first -= 1
+            }
+
+            return first
+        }
+
+        if .encoding == .Mp3
+        {
+            return catch .reservoirStart(index) orelse .packetBefore(index)
+        }
+
+        let nearest = .packetBefore(index)
+        if not .usesBandReplication
+        {
+            return nearest
+        }
+
+        var source = catch .openSource(.ReadWrite) { return nearest }
+        var result = nearest
+        for MaxReplicationPreroll
+        {
+            if Aac.startsReplication(.packetConfig(result), .encoding == .AacLatm, ref source, .packets[result])
+            {
+                return result
+            }
+
+            let previous = .packetBefore(result)
+            if previous == result
+            {
+                return result
+            }
+
+            result = previous
+        }
+
+        return nearest
+    }
+
+    // Returns the MP3 packet to decode first so that packet `index` has the samples of uninterrupted decoding.
+    private mtd const reservoirStart(index: u64)->u64 fail
+    {
+        // More packets than it takes to hold a full reservoir at the lowest bit rates.
+        const MaxReservoirPackets = 128
+
+        var source = try .openSource(.ReadWrite)
+        var first  = .packetBefore(index)
+
+        // The filter banks keep one granule of overlap and less than one of history, so the last two
+        // granules before the target are decoded in full. An MPEG-2 packet holds only one.
+        var data = try Mp3.readPacketMainData(ref source, .packets[first])
+        if data.granules == 1
+        {
+            first = .packetBefore(first)
+            data  = try Mp3.readPacketMainData(ref source, .packets[first])
+        }
+
+        // The packets before those only bring the main data they borrow.
+        var missing = data.borrowed
+        for MaxReservoirPackets
+        {
+            let previous = .packetBefore(first)
+            if not missing or previous == first
+            {
+                break
+            }
+
+            data    = try Mp3.readPacketMainData(ref source, .packets[previous])
+            missing -= Math.min(missing, data.size)
+            first   = previous
+        }
+
+        return first
     }
 
     // Returns the recording of a chained file that holds packet `index`.
@@ -596,6 +735,12 @@ impl SoundFile
     // Returns the speaker-position mask, or zero when the source omits it.
     mtd const speakerChannelMask()->u32 => .waveSpeakerMask
 
+    // Returns whether the source states a channel layout that WAVE positions cannot express.
+    //
+    // The channels are then in the order of the source, and [[Audio.SoundFile.speakerChannelMask]] is
+    // zero. Uncompressed sound in a layout that WAVE can express plays in the order of WAVE instead.
+    mtd const hasUnmappedLayout()->bool => .unmappedLayout
+
     // Returns the storage width of one channel sample, in bits.
     mtd const sampleStorageBits()->u32 => .bitsPerSample
 
@@ -630,8 +775,8 @@ impl SoundFile
 
     // Loads and validates a sound file.
     //
-    // `preloadData` keeps the complete PCM, float, or G.711 WAVE payload or the integer
-    // PCM AIFF/AIFF-C payload in memory. Otherwise voices stream it from `path`. Packet
+    // `preloadData` keeps the complete PCM, float, or G.711 WAVE payload or the
+    // PCM of an AIFF, AIFF-C or Core Audio file in memory. Otherwise voices stream it from `path`. Packet
     // formats, including ADPCM WAVE, are always streamed.
     // A recognized extension selects the decoder. Without one, the selection follows
     // [[Audio.SoundFile.tryDetectFormat]]. Unrecognized formats, unsupported encodings, and malformed
@@ -656,8 +801,13 @@ impl SoundFile
         case .Ac3, .Eac3: return Dolby.openElementaryStream(path)
         case .Dts:        return Dts.openElementaryStream(path)
         case .Ogg:        return Ogg.openFile(path)
+        case .Matroska:   return Matroska.openFile(path)
+        case .Mp4:        return Mp4.openFile(path)
+        case .WavPack:    return WavPack.openFile(path)
+        case .Ape:        return Ape.openFile(path)
         case .Wav:        return Wav.openFile(path, preloadData)
         case .Aiff:       return Aiff.openFile(path, preloadData)
+        case .Caf:        return Caf.openFile(path, preloadData)
         }
     }
 
@@ -704,10 +854,19 @@ impl SoundFile
     // The packet table and decoder configuration are copied, while media bytes stay in
     // `path` and are read only as playback reaches them. Memory holds the compact packet index,
     // never the compressed media payload. `frameCount` is validated against the sum of packet
-    // durations. `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
-    // voice seeking and playback positions remain local to this sound. AAC, AC-3, E-AC-3, and DTS
-    // support up to six channels; MP3, MP2, and ADPCM support up to two; FLAC, ALAC, Vorbis, Opus,
-    // and DVD linear PCM support up to eight. The optional display name and language are copied from `options` and
+    // durations.
+    //
+    // An AAC stream can turn out to be HE-AAC. When its packets are given with the 1024 frames of
+    // the coded channels, the sample rate, the channel count, the durations and the trims of
+    // `options` become those of the decoded sound. [[Audio.aacFormat]] tells them beforehand.
+    //
+    // `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
+    // voice seeking and playback positions remain local to this sound. AC-3
+    // supports up to six channels; DTS supports up to eight; MP3, MP2, and ADPCM support up to two; AAC, E-AC-3, FLAC, ALAC, Vorbis, Opus,
+    // and DVD linear PCM support up to eight.
+    //
+    // The packets of an E-AC-3 stream can hold dependent substreams after the frame that `channels`
+    // describes. The sound then has the channels of all of them, up to eight. The optional display name and language are copied from `options` and
     // remain valid for this value's lifetime.
     func openPacketStream(path: string,
                           encoding: SoundFileEncoding,
@@ -743,7 +902,10 @@ impl SoundFile
 
     // Opens the stream that the payload offsets of this sound address.
     internal mtd const openSource(share: File.FileShare)->ByteSource fail
-        => try ByteSource.openFile(.path.toString(), share, .layout)
+    {
+        let layout: maybe IByteLayout = .reordered.count ? .reordered : .restored.count ? .restored : .layout
+        return try ByteSource.openFile(.path.toString(), share, layout)
+    }
 
     internal mtd const resolvePacketCodec()->PacketCodecDesc fail
     {
@@ -761,14 +923,17 @@ impl SoundFile
 
     private func openPacketStreamWith(path: string,
                                       encoding: SoundFileEncoding,
-                                      sampleRateHz,
-                                      channels: u32,
-                                      frameCount: u64,
-                                      packets: [..] const SoundPacket,
+                                      statedRate,
+                                      statedChannels: u32,
+                                      statedFrames: u64,
+                                      storedPackets: [..] const SoundPacket,
                                       decoderConfig: [..] const u8,
                                       options: PacketStreamOptions,
                                       resolve: PacketCodecResolver)->SoundFile fail
     {
+        var sampleRateHz = statedRate
+        var channels     = statedChannels
+        var frameCount   = statedFrames
         if not isPacketEncoding(encoding)
         {
             fail UnsupportedFormatError{"unsupported packetized sound encoding"}
@@ -784,7 +949,7 @@ impl SoundFile
             fail UnsupportedFormatError{"packetized sound encoding does not support this channel count"}
         }
 
-        if not packets.count
+        if not storedPackets.count
         {
             fail BadParameterError{"packetized sound needs packets"}
         }
@@ -797,8 +962,115 @@ impl SoundFile
         try checkSpeakerMask(options.speakerMask, channels)
         try checkTimelineStart(options.timelineStartSeconds)
 
-        let source     = try ByteSource.openFile(path, .ReadWrite, options.layout)
+        // Nothing past this point sees the stored form of the packets.
+        var restored:        RestoredPackets
+        var restoredPackets: Array!{SoundPacket}
+        var source  = try ByteSource.openFile(path, .ReadWrite, options.layout)
+        var packets = storedPackets
+        if options.packetPrefix.count or options.inflatedSizes.count
+        {
+            restoredPackets = try restored.index(storedPackets, options, source.size())
+            packets         = restoredPackets.toSlice()
+            source          = try source.openLayout(restored, .ReadWrite)
+        }
+
+        var reordered: ReorderedFrames
+        if options.channelOrder.count
+        {
+            if encoding != .AdpcmImaQt or options.layout or restoredPackets.count
+            {
+                fail BadParameterError{"channel order applies to uncompressed sound that its container does not transform"}
+            }
+
+            restoredPackets = try reordered.index(storedPackets, options.channelOrder, cast(u32, Adpcm.ImaQtBlockBytes), channels, source.size())
+            packets         = restoredPackets.toSlice()
+            source          = try source.openLayout(reordered, .ReadWrite)
+        }
+
         let sourceSize = source.size()
+
+        // A codec that takes the same encoding in place of the built-in one sees what the container states.
+        var frameScale = 1_u32
+        var usesBandReplication = false
+        if encoding == .AacLc or encoding == .AacLatm
+        {
+            let format = catch Aac.streamFormat(decoderConfig, encoding == .AacLatm, ref source, packets) orelse {}
+            if format.usesBandReplication
+            {
+                var first = 0_u64
+                while first < packets.count and not packets[first].byteSize
+                {
+                    first += 1
+                }
+
+                let isCoded = first < packets.count and packets[first].decodedFrames() == Aac.FrameSamples
+                frameScale          = isCoded ? format.packetFrames / Aac.FrameSamples : 1
+                sampleRateHz        = format.sampleRate
+                channels            = format.channels
+                usesBandReplication = true
+                if frameCount > Swag.U64.Max / frameScale
+                {
+                    fail OverflowError{"sound packet table is too large"}
+                }
+
+                frameCount *= frameScale
+            }
+        }
+
+        // Dependent substreams add their channels to the ones of the independent frame. A container can count
+        // channels that the packets do not have.
+        var speakerMask = options.speakerMask
+        var layeredConfig: Array!{u8}
+        if encoding == .Eac3
+        {
+            let unit = Dolby.AccessUnit.findLayered(ref source, packets)
+            if unit.layerCount
+            {
+                channels      = unit.channels
+                speakerMask   = unit.speakerMask
+                layeredConfig = Dolby.layeredConfig(speakerMask)
+            }
+            else if unit.channels and unit.channels < channels
+            {
+                channels    = unit.channels
+                speakerMask = unit.speakerMask
+            }
+        }
+        // A container can describe the core alone, while the access units have more channels or a higher rate.
+        else if encoding == .Dts
+        {
+            let format = try Dts.extendedFormat(ref source, packets)
+            var stated: u64
+            for packet in packets where packet.byteSize
+            {
+                stated = packet.decodedFrames()
+                break
+            }
+
+            // Access units of another duration than the container states play their core.
+            let isExtended = format.sampleRate != 0 and
+                             stated != 0 and
+                             format.frames % stated == 0 and
+                             frameCount <= Swag.U64.Max / (format.frames / stated)
+            if isExtended
+            {
+                frameScale    = cast(u32, format.frames / stated)
+                frameCount    *= frameScale
+                sampleRateHz  = format.sampleRate
+                speakerMask   = Dts.waveMask(format.speakers)
+                channels      = Swag.countOnes(speakerMask)
+                layeredConfig = Dts.extendedConfig(format)
+            }
+
+            let info = catch Dts.firstFrameInfo(ref source, packets) orelse {}
+            if not isExtended and
+               info.channels and
+               (info.channels < channels or (info.extended and info.channels == channels + 1))
+            {
+                channels    = info.channels
+                speakerMask = info.speakerMask
+            }
+        }
 
         with var result: #returntype
         {
@@ -809,14 +1081,15 @@ impl SoundFile
             .channelCount        = channels
             .bitsPerSample       = 16
             .validBitsPerSample  = 16
-            .waveSpeakerMask     = options.speakerMask
+            .waveSpeakerMask     = speakerMask
             .timelineStart       = options.timelineStartSeconds
             .packetCodecResolver = resolve
+            .usesBandReplication = usesBandReplication
             .mediaName.add(cast([..] const u8, options.displayName))
             .mediaLanguage.add(cast([..] const u8, options.language))
         }
 
-        if not result.waveSpeakerMask
+        if not result.waveSpeakerMask and not options.hasUnmappedLayout
         {
             switch channels
             {
@@ -831,16 +1104,21 @@ impl SoundFile
             }
         }
 
-        result.leadingTrim  = options.leadingTrimFrames
-        result.trailingTrim = options.trailingTrimFrames
+        result.restored       = #move restored
+        result.reordered      = #move reordered
+        result.unmappedLayout = options.hasUnmappedLayout
+        result.leadingTrim    = Math.min(options.leadingTrimFrames, frameCount) * frameScale
+        result.trailingTrim   = Math.min(options.trailingTrimFrames, frameCount) * frameScale
         result.packets.reserve(packets.count)
         result.packetStarts.reserve(packets.count)
-        result.decoderConfig.add(decoderConfig)
+        result.decoderConfig.add(layeredConfig.isEmpty() ? decoderConfig : layeredConfig.toSlice())
 
         var decodedFrames = 0_u64
         var payloadBytes  = 0_u64
-        for packet in packets
+        for stated in packets
         {
+            let packet = try stated.scaled(frameScale)
+
             // A packet may complete no frame at all: the first Vorbis packet of a stream only
             // primes the overlap of the next one. One without payload is silence, so it needs
             // a duration.
@@ -886,7 +1164,7 @@ impl SoundFile
             fail InvalidFormatError{"sound padding consumes every audible frame"}
         }
 
-        if result.trailingTrim and result.trailingTrim >= packets[packets.count - 1].sampleFrameCount
+        if result.trailingTrim and result.trailingTrim >= result.packets.back().sampleFrameCount
         {
             fail BadParameterError{"sound padding consumes the final packet"}
         }
@@ -897,12 +1175,16 @@ impl SoundFile
         result.availableFields = .Format |
                                  .SampleRate |
                                  .ChannelCount |
-                                 .SpeakerMask |
                                  .BitsPerSample |
                                  .ValidBitsPerSample |
                                  .Duration |
                                  .FrameCount |
                                  .Data
+        if not options.hasUnmappedLayout
+        {
+            result.availableFields |= .SpeakerMask
+        }
+
         return result
     }
 
@@ -948,11 +1230,27 @@ impl SoundFile
         try checkTimelineStart(options.timelineStartSeconds)
 
         let bytesPerFrame = cast(u64, channels) * cast(u64, (bitsPerSample / 8))
-        let source        = try ByteSource.openFile(path, .ReadWrite, options.layout)
-        let sourceSize    = source.size()
+        var source        = try ByteSource.openFile(path, .ReadWrite, options.layout)
+        var reordered:    ReorderedFrames
+        var movedPackets: Array!{SoundPacket}
+        var presented     = packets
+        if options.channelOrder.count
+        {
+            if options.layout
+            {
+                fail BadParameterError{"channel order applies to uncompressed sound that its container does not transform"}
+            }
+
+            movedPackets = try reordered.index(packets, options.channelOrder, bitsPerSample / 8, channels, source.size())
+            presented    = movedPackets.toSlice()
+            source       = try source.openLayout(reordered, .ReadWrite)
+        }
+
+        let sourceSize = source.size()
 
         with var result: #returntype
         {
+            .unmappedLayout     = options.hasUnmappedLayout
             .layout             = options.layout
             .path               = path
             .encoding           = encoding
@@ -961,7 +1259,7 @@ impl SoundFile
             .bitsPerSample      = bitsPerSample
             .validBitsPerSample = cast(u16, bitsPerSample)
             .timelineStart      = options.timelineStartSeconds
-            .waveSpeakerMask    = options.speakerMask ? options.speakerMask : channels == 1 ? 0x0004 : channels == 2 ? 0x0003 : 0
+            .waveSpeakerMask    = options.speakerMask or options.hasUnmappedLayout ? options.speakerMask : channels == 1 ? 0x0004 : channels == 2 ? 0x0003 : 0
             .mediaName.add(cast([..] const u8, options.displayName))
             .mediaLanguage.add(cast([..] const u8, options.language))
         }
@@ -969,7 +1267,7 @@ impl SoundFile
         result.packets.reserve(packets.count)
         result.packetStarts.reserve(packets.count)
 
-        for packet in packets
+        for packet in presented
         {
             if not packet.sampleFrameCount or packet.isTrimmed()
             {
@@ -999,6 +1297,7 @@ impl SoundFile
             result.dataSize   += storedBytes
         }
 
+        result.reordered       = #move reordered
         result.durationSeconds = frameSeconds(result.frameCount, sampleRateHz)
         result.availableFields = .Format |
                                  .SampleRate |

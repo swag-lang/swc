@@ -403,4 +403,24 @@ impl CellStyles
 
         return CellLook{limited: index != 0 or not .styles.isEmpty()}
     }
+
+    // Returns whether a cell of `sheet` uses a style that the grid draws only in part.
+    mtd const drawsLimited(sheet: *const Sheet)->bool
+    {
+        var limited: Array!{bool}
+        for ref look in .styles
+        {
+            limited.add(look.limited)
+        }
+
+        for ref row in sheet.rows
+        {
+            for ref cell in row.cells where cell.style < limited.count ? limited[cell.style] : .look(cell.style).limited
+            {
+                return true
+            }
+        }
+
+        return false
+    }
 }

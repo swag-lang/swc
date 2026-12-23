@@ -288,7 +288,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     defer discard catch File.delete(bad)
     expect File.writeAllBytes(bad, [0x00_u8])
 
-    expect view.runViewCommand(ModelCommands.LoadSky, ["--file", sky])
+    expect view.runViewCommand(ModelCommands.LoadSky, ["file:", sky])
     let deadline = Time.monotonicMilliseconds() + 10_000
     while view.skyLoad.started and Time.monotonicMilliseconds() < deadline
     {
@@ -297,7 +297,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     }
 
     Swag.require(view.skyPath == sky and view.settings.environmentBackground and not view.settings.solarSky)
-    expect view.runViewCommand(ModelCommands.LoadSky, ["--file", bad])
+    expect view.runViewCommand(ModelCommands.LoadSky, ["file:", bad])
     let failureDeadline = Time.monotonicMilliseconds() + 10_000
     while view.skyLoad.started and Time.monotonicMilliseconds() < failureDeadline
     {
@@ -392,11 +392,11 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     {
         found = entry.id == "scope.model.configure" and
                 entry.arguments.count == 1 and
-                entry.arguments[0] == "--diagnostic=reflections"
+                entry.arguments[0] == "diagnostic: reflections"
     }
 
     Swag.require(found)
-    view.sendCommandEvent("scope.model.configure", ["--diagnostic=reflections"])
+    view.sendCommandEvent("scope.model.configure", ["diagnostic: reflections"])
     Swag.require(view.renderView() == .Reflections and view.diagnostic().name == "reflections")
     let reflections = Viewers.Model.renderSettings(view.prism.render, ref view.settings, false, view.renderView())
     Swag.require(reflections.screenSpace.reflections.enabled)

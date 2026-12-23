@@ -175,6 +175,123 @@ func readFontFile(path: string, faceIndex: u32)->{ bytes: Array!{u8}, faceIndex:
     return {bytes: #move bytes, faceIndex: faceIndex}
 }
 
+// The tables 'metadataIn' reads, and how much of each it looks at. Only the names need the whole table.
+private struct MetadataTable
+{
+    tag:   u32
+    limit: u32
+}
+
+private const MetadataTables: [4] MetadataTable = [{TAG_NAME, Swag.U32.Max}, {TAG_HEAD, 54}, {TAG_OS2, 100}, {TAG_POST, 32}]
+
+// Reads the metadata of every face in a file without reading its outlines.
+//
+// Listing the fonts of a machine opens hundreds of files, whose largest hold tens of megabytes.
+func readFileMetadataIn(path: string)->Array!{FaceMetadata} fail
+{
+    var stream = try File.openRead(path)
+    let length = try stream.size()
+    var header: [12] u8
+    if not try stream.readExact(header)
+    {
+        try fault(.UnknownFormat)
+    }
+
+    var result: #returntype
+    let signature = try readU32(header, 0)
+    if signature == TAG_WOFF or not stream.canSeek
+    {
+        try stream.seek(.Begin, 0)
+        let bytes = try readCompleteFont(ref stream, length)
+        for index in try countFacesIn(bytes.toSlice())
+        {
+            result.add(try metadataIn(bytes.toSlice(), index))
+        }
+
+        return result
+    }
+
+    var source = FontInput{length: length, stream: ref stream}
+    if signature != TAG_TTCF
+    {
+        let tables = try readMetadataTables(ref source, 0)
+        result.add(try metadataIn(tables.toSlice(), 0))
+        return result
+    }
+
+    let faceCount = try readU32(header, 8)
+    if not faceCount
+    {
+        try fault(.UnknownFormat)
+    }
+
+    if cast(u64, faceCount) * 4 > length - 12
+    {
+        try fault(.BrokenFile)
+    }
+
+    var offsets: Array!{u8}
+    offsets.resize(cast(u64, faceCount) * 4)
+    try source.readAt(12, offsets.toSlice())
+    for index in faceCount
+    {
+        let tables = try readMetadataTables(ref source, try readU32(offsets.toSlice(), cast(u64, index) * 4))
+        result.add(try metadataIn(tables.toSlice(), 0))
+    }
+
+    return result
+}
+
+// Copies the metadata tables of one face into a small font of its own.
+private func readMetadataTables(source: *FontInput, faceOffset: u64)->Array!{u8} fail
+{
+    var header: [12] u8
+    try source.readAt(faceOffset, header)
+    try checkSfntVersion(header, 0)
+
+    var directory: Array!{u8}
+    directory.resize(cast(u64, try readU16(header, 4)) * 16)
+    try source.readAt(faceOffset + 12, directory.toSlice())
+
+    var result: #returntype
+    result.add(header)
+    result.resize(12 + MetadataTables.count * 16)
+    var kept = 0_u16
+    for wanted in MetadataTables
+    {
+        var record = 0_u64
+        while record < directory.count and (try readU32(directory.toSlice(), record)) != wanted.tag
+        {
+            record += 16
+        }
+
+        if record == directory.count
+        {
+            continue
+        }
+
+        let offset = cast(u64, try readU32(directory.toSlice(), record + 8))
+        let length = try readU32(directory.toSlice(), record + 12)
+        if offset > source.length or length > source.length - offset
+        {
+            try fault(.BrokenFile)
+        }
+
+        let size   = Math.min(length, wanted.limit)
+        let target = result.count
+        result.resize(target + size)
+        try source.readAt(offset, result.toSlice()[target to])
+
+        let fields: [4] u32 = [Math.nativeToBigEndian(wanted.tag), 0, Math.nativeToBigEndian(cast(u32, target)), Math.nativeToBigEndian(size)]
+        Memory.copy(unwrap result.buffer + 12 + cast(u64, kept) * 16, ref fields, 16)
+        kept += 1
+    }
+
+    let encodedCount = Math.nativeToBigEndian(kept)
+    Memory.copy(unwrap result.buffer + 4, ref encodedCount, 2)
+    return result
+}
+
 func readFontSnapshot(path: string)->Array!{u8} fail
 {
     var stream = try File.openRead(path)

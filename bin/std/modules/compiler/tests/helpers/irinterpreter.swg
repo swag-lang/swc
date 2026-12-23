@@ -262,6 +262,9 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
     case .Sub:
         return a - #wrap b
 
+    case .MulHigh:
+        return highOf(a, b)
+
     case .Mul:
         return a * #wrap b
 
@@ -428,4 +431,13 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
     }
 
     Swag.panic("operation not interpreted", #curlocation)
+}
+
+// Returns the high half of a product, from the products of its halves.
+private func highOf(a, b: u64)->u64
+{
+    const Mask = 0xFFFF_FFFF_u64
+    let middle = (a >> 32) * (b & Mask) + ((a & Mask) * (b & Mask) >> 32)
+    let other  = (a & Mask) * (b >> 32) + (middle & Mask)
+    return (a >> 32) * (b >> 32) + (middle >> 32) + (other >> 32)
 }

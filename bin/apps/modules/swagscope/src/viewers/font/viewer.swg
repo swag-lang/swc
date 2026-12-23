@@ -661,7 +661,7 @@ private impl Panel
             for name, index in names
             {
                 let label  = index == selectedFace ? Format.toString("✓ %", deref name) : deref name
-                let option = Format.toString("--face=%", index + 1)
+                let option = Format.toString("face: %", index + 1)
                 .addItem(label, "scope.font.chooseFace", icon).setArguments([option.toString()])
             }
         }
@@ -678,7 +678,7 @@ private impl Panel
         }
 
         var options: FaceOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if not options.face or options.face > .faceCount
         {
             return
@@ -824,12 +824,12 @@ private impl Panel
                                    list: false)
 
         let strings = texts()
-        entries.addArgumentCommand("scope.font.chooseFace", strings.ui_ChooseFace, .GoTo, func|view = me|(args) { view.chooseFace(args) }, disabled: .faceCount < 2, argumentHelp: "Use --face with the one-based number of the face. Without it the list of faces opens.", argumentType: FaceOptions)
+        entries.addArgumentCommand("scope.font.chooseFace", strings.ui_ChooseFace, .GoTo, func|view = me|(args) { view.chooseFace(args) }, disabled: .faceCount < 2, argumentHelp: "Use face: with the one-based number of the face. Without it the list of faces opens.", argumentType: FaceOptions)
         if entries.query.count and .faceCount > 1
         {
             for name, index in .faceNames
             {
-                let option = Format.toString("--face=%", index + 1)
+                let option = Format.toString("face: %", index + 1)
                 entries.addInvocation("scope.font.chooseFace", [option.toString()], deref name, .GoTo, checked: .faceIndex == index)
             }
         }

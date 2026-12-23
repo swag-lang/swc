@@ -111,9 +111,9 @@ impl Decoder
     // Adds function `index`, whose code waits for its first call. Returns false when its frame is too large.
     mtd addFunction(index: u32)->bool
     {
-        let function = .prepare(index)
-        .function = function
-        let frame = .placeSlots()
+        .select(index)
+        let function = unwrap .function
+        let frame    = .placeSlots()
         if frame > MaxFrameSize
         {
             return false
@@ -145,10 +145,10 @@ impl Decoder
     // Writes the code of function `index`.
     mtd decodeFunction(index: u32)
     {
-        let function = .prepare(index)
+        .select(index)
+        let function = unwrap .function
         let first    = cast(u32, .code.count)
-        .function = function
-        .scratch  = cast(u32, function.values.count)
+        .scratch = cast(u32, function.values.count)
         discard .placeSlots()
         .inspectValues()
 
@@ -180,17 +180,17 @@ impl Decoder
 
 private impl Decoder
 {
-    // Returns function `index` in a form that has no vector value.
-    mtd prepare(index: u32)->*const IrFunction
+    // Makes function `index` the current one, with its vector values in memory.
+    mtd select(index: u32)
     {
-        let function = ref .module!.functions[index]
-        if not hasVectorValues(function)
+        var function = ref .module!.functions[index]
+        if hasVectorValues(function)
         {
-            return function
+            spillVectorValues(function, ref .spilled)
+            function = ref .spilled
         }
 
-        spillVectorValues(function, ref .spilled)
-        return ref .spilled
+        .function = function
     }
 
     // Gives each slot its offset, and returns the size of the frame.
@@ -642,6 +642,9 @@ private impl Decoder
             {
                 .emitNarrow(d, type)
             }
+
+        case .MulHigh:
+            .emit(.MulHigh, d, inst.a, inst.b)
 
         case .CountOnes:
             .emit(.CountOnes, d, inst.a)

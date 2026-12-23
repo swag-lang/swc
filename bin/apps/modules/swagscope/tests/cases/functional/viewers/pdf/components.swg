@@ -44,7 +44,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     expect Directory.create(folder)
     defer discard catch Directory.delete(folder, recurse: true)
 
-    view.runExtract(true, ["--path", folder.toString()])
+    view.runExtract(true, ["path:", folder.toString()])
     var listing: String
     for ref child in expect Directory.enumerate(folder, {})
     {
@@ -63,7 +63,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     // Poppler's `pdfimages -j` writes the same 717 bytes for this object.
     Swag.require(jpeg.count == 717 and digest == "310392DBA7063FA2816169A20D47500769D9CEDD4D6C149CC08BD3AF1E2A2487")
 
-    view.runExtract(false, ["--path", folder.toString()])
+    view.runExtract(false, ["path:", folder.toString()])
     let table = expect File.readAllBytes(Path.combine(folder, "data.csv"))
     Swag.require(table.toSlice() == cast([..] const u8, "id,name\n1,alpha\n2,beta\n"))
     let notes = expect File.readAllBytes(Path.combine(folder, "notes.txt"))
@@ -72,7 +72,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 
     // A second extraction refuses to replace the files the first one wrote.
     discard expect File.writeAllBytes(Path.combine(folder, "data.csv"), cast([..] const u8, "kept"))
-    view.runExtract(false, ["--path", folder.toString()])
+    view.runExtract(false, ["path:", folder.toString()])
     let kept = expect File.readAllBytes(Path.combine(folder, "data.csv"))
     Swag.require(kept.toSlice() == cast([..] const u8, "kept"))
 }

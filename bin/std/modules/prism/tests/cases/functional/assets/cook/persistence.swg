@@ -29,7 +29,7 @@ using Core
     var network: CookWriteGate
     var blocker: Swag.Work
     var cache:   Cook.Cache
-    cache.open({tiers: tiers})
+    cache.open({tiers: tiers, sharedTimeout: PatientTimeout})
     let tier = cache.tiers[1]
     blocker.submit(func|ref network|() { network.hold(Cook.Cache.PackExtension) }, executor: ref tier.executor)
     cache.beforeLocalWrite = func|ref gate|(name: string) { gate.hold(name) }

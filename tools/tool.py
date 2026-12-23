@@ -188,6 +188,10 @@ def workspace_stages(compiler, bin_root, options, *, windows=False, modules=None
 WORKSPACE_TEST_TIMEOUT_SECONDS = 1200
 # The Vulkan tests of a module draw on the CPU under lavapipe, in one process.
 LAVAPIPE_TEST_TIMEOUT_SECONDS = 3600
+LAVAPIPE = Path('/usr/share/vulkan/icd.d/lvp_icd.json')
+VULKAN_TAG = 'integration.renderer.vulkan'
+# Tests that render hundreds of frames: seconds on a GPU, minutes on lavapipe.
+LONG_VULKAN_TAG = VULKAN_TAG + '.long'
 
 
 def module_stage(compiler, bin_root, workspace, action, module, options, *, child_compiler=False):
@@ -242,12 +246,24 @@ def tagged_modules(bin_root, *, windows, files=()):
                 yield workspace, cases.parents[1].name, tags
 
 
+def vulkan_environment(environment):
+    """Return `environment` set to run Vulkan tests under the validation layer, on Linux on lavapipe."""
+    result = dict(environment)
+    # Devices that Prism opens for itself, as a View does, run under the validation layer too, and
+    # stop the test on any message.
+    result.setdefault('SWAG_PRISM_VALIDATION', '1')
+    # Render on the Mesa CPU driver unless the caller chose drivers.
+    if LAVAPIPE.exists() and not result.get('VK_ICD_FILENAMES') and not result.get('VK_DRIVER_FILES'):
+        result['VK_DRIVER_FILES'] = str(LAVAPIPE)
+    return result
+
+
 def default_integration_tags(windows):
     host = 'windows' if windows else 'linux'
     # Prism draws only through Vulkan; its tests need the validation layer. Linux hosts run them
     # under lavapipe, Windows hosts when the Vulkan SDK, which holds the layer, is installed: a GPU
-    # with several queues shows defects that lavapipe hides.
-    vulkan = ('integration.renderer.vulkan',) if not windows or os.environ.get('VULKAN_SDK') else ()
+    # with several queues shows defects that lavapipe hides. The long tests are explicit on lavapipe.
+    vulkan = (VULKAN_TAG,) if not windows else (VULKAN_TAG, LONG_VULKAN_TAG) if os.environ.get('VULKAN_SDK') else ()
     return ('integration.renderer.opengl', *vulkan, f'integration.host.{host}',
             'integration.application.journey', 'integration.desktop.input')
 
@@ -311,7 +327,7 @@ def test_pass_stages(compiler, bin_root, test_pass, options, *, devmode, windows
         if module_tags:
             found.update(module_tags)
             filters = [arg for tag in module_tags for arg in ('--test-tag', tag)]
-            if not windows and 'integration.renderer.vulkan' in module_tags and \
+            if not windows and any(tag in module_tags for tag in (VULKAN_TAG, LONG_VULKAN_TAG)) and \
                option_value(options, ('--run-timeout',), None) is None:
                 filters += ['--run-timeout', str(LAVAPIPE_TEST_TIMEOUT_SECONDS)]
             stages.append(module_stage(compiler, bin_root, workspace, 'test', module, [*options, *filters]))
@@ -445,17 +461,6 @@ def run_vault_integration(compiler, bin_root, options, environment):
         return result
 
 
-def prepare_scope_command(command):
-    if '--workspace' in command:
-        workspace = Path(command[command.index('--workspace') + 1])
-        module = (command[command.index('--workspace-module') + 1]
-                  if '--workspace-module' in command else None)
-        if workspace.name == 'apps' and module in (None, 'swagscope'):
-            from scope_shaderc import link_options
-            return [*command, *link_options(workspace.parent, sys.platform == 'win32')]
-    return command
-
-
 def execute(stages, environment, *, keep_going=False):
     passed = set()
     first_failure = 0
@@ -466,8 +471,7 @@ def execute(stages, environment, *, keep_going=False):
             if not keep_going:
                 return first_failure
             continue
-        command = prepare_scope_command(stage.command)
-        result = subprocess.run(command, env=environment, check=False)
+        result = subprocess.run(stage.command, env=environment, check=False)
         stage_failure = result.returncode if result.returncode >= 0 else 128 - result.returncode
         if stage_failure:
             first_failure = first_failure or stage_failure
@@ -546,8 +550,6 @@ def main(arguments=None):
         list_integrations(bin_root, windows=windows)
         return 0
     default = bin_root / (('swc.dm' if devmode else 'swc') + ('.exe' if windows else ''))
-    if not devmode and not default.is_file():
-        default = bin_root / 'published' / ('windows' if windows else 'linux') / default.name
     compiler = Path(os.environ.get('SWC_DEVMODE_COMPILER' if devmode else 'SWC_COMPILER', str(default))).absolute()
     coverage_help = tool == 'coverage' and any(flag in arguments for flag in ('-h', '--help'))
     if not compiler.is_file() and not coverage_help:

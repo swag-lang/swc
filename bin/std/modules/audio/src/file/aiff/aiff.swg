@@ -1,6 +1,6 @@
 //! Format: Audio Interchange File Format and AIFF-C.
-//! Supported: Uncompressed signed 16- and 24-bit PCM, including AIFF-C NONE and sowt, and 16-bit twos.
-//! Not supported: Other sample widths, nonintegral rates, compression, markers, loops, and writing.
+//! Supported: Uncompressed PCM of 1 to 32 bits, IEEE Float32 and Float64, and G.711 A-law and mu-law, with the AIFF-C spellings of each.
+//! Not supported: Nonintegral rates, compression into blocks, markers, loops, and writing.
 //! Role: Validates the FORM, COMM, FVER, and SSND chunks and exposes the original PCM payload.
 //
 #global namespace Aiff
@@ -19,7 +19,7 @@ private struct Common
 {
     channels:   u16
     frames:     u32
-    bits:       u16
+    bits:       u16     // Meaningful bits of a sample, which fill the high end of its bytes.
     sampleRate: u32
     encoding:   SoundFileEncoding
 }
@@ -65,7 +65,7 @@ private func readCommon(source: *ByteSource, bytes: u64, aifc: bool)->Common fai
         fail InvalidFormatError{"AIFF declares no channels"}
     }
 
-    var littleEndian = false
+    var compression = "NONE"
     if aifc
     {
         let nameBytes = 1 + cast(u64, header[22])
@@ -74,24 +74,111 @@ private func readCommon(source: *ByteSource, bytes: u64, aifc: bool)->Common fai
             fail InvalidFormatError{"truncated AIFF-C compression name"}
         }
 
-        let compression = header[18 until 22]
-        let bigEndian   = compression == cast([..] const u8, "NONE") or
-                          (compression == cast([..] const u8, "twos") and result.bits == 16)
-        littleEndian = compression == cast([..] const u8, "sowt")
-        if not littleEndian and not bigEndian
-        {
-            fail UnsupportedFormatError{"unsupported AIFF-C compression"}
-        }
+        compression = cast(string, header[18 until 22])
     }
 
-    switch result.bits
+    result.encoding = try encodingOf(compression, result.bits)
+
+    // Some writers state another width beside a compression that implies one.
+    if not isIntegerPcm(compression)
     {
-    case 16: result.encoding = littleEndian ? .Pcm16 : .Pcm16Be
-    case 24: result.encoding = littleEndian ? .Pcm24 : .Pcm24Be
-    default: fail UnsupportedFormatError{"unsupported AIFF PCM sample width"}
+        result.bits = cast(u16, pcmSampleBits(result.encoding))
     }
 
     return result
+}
+
+// Returns whether a compression stores integers of the width that the common chunk states.
+private func isIntegerPcm(compression: string)->bool
+{
+    return compression == "NONE" or compression == "twos" or compression == "sowt" or compression == "raw "
+}
+
+// Returns how the samples are stored, in the whole bytes that hold `bits`.
+private func encodingOf(compression: string, bits: u16)->SoundFileEncoding fail
+{
+    switch compression
+    {
+    case "fl32", "FL32": return .Float32Be
+    case "fl64", "FL64": return .Float64Be
+    case "alaw", "ALAW": return .ALaw
+    case "ulaw", "ULAW": return .MuLaw
+    case "in24":         return .Pcm24Be
+    case "in32":         return .Pcm32Be
+    case "42ni":         return .Pcm24
+    case "23ni":         return .Pcm32
+    }
+
+    if not isIntegerPcm(compression)
+    {
+        fail UnsupportedFormatError{"unsupported AIFF-C compression"}
+    }
+
+    let isLittleEndian = compression == "sowt"
+    switch (cast(u32, bits) + 7) / 8
+    {
+    case 1:  return compression == "raw " ? .Pcm8 : .Pcm8Signed
+    case 2:  return isLittleEndian ? .Pcm16 : .Pcm16Be
+    case 3:  return isLittleEndian ? .Pcm24 : .Pcm24Be
+    case 4:  return isLittleEndian ? .Pcm32 : .Pcm32Be
+    default: fail UnsupportedFormatError{"unsupported AIFF PCM sample width"}
+    }
+}
+
+// Returns whether the chunks from `offset` on have names and end exactly where the form does.
+private func chunksFit(file: *File.FileStream, offset, formEnd: u64)->bool fail
+{
+    // A form holds a handful of chunks. The limit bounds the reads a hostile one asks for.
+    const MaxChunks = 1024
+    var position = offset
+    for MaxChunks
+    {
+        if position == formEnd
+        {
+            return true
+        }
+
+        var header: [8] u8
+        if position > formEnd or
+           formEnd - position < header.count or
+           not (try file.readExactAt(position, header))
+        {
+            return false
+        }
+
+        for letter in header[until 4] where letter < ' ' or letter > '~'
+        {
+            return false
+        }
+
+        let size = cast(u64, Math.readBigEndian!{u32}(header, 4))
+        position += header.count + size + (size & 1)
+    }
+
+    return false
+}
+
+// Returns where the chunk after the sound chunk starts.
+//
+// GarageBand leaves out the byte that pads a sound chunk of odd length. The chunks after it then
+// make sense without that byte only, which is the sole case where it is not skipped.
+internal func soundChunkEnd(file: *File.FileStream, payloadAt, size: u64)->u64 fail
+{
+    let packedEnd = payloadAt + size
+    let paddedEnd = packedEnd + (size & 1)
+    var form: [8] u8
+    if packedEnd == paddedEnd or not (try file.readExactAt(0, form))
+    {
+        return paddedEnd
+    }
+
+    let formEnd = 8 + cast(u64, Math.readBigEndian!{u32}(form, 4))
+    if formEnd > try file.size() or (try chunksFit(file, paddedEnd, formEnd))
+    {
+        return paddedEnd
+    }
+
+    return (try chunksFit(file, packedEnd, formEnd)) ? packedEnd : paddedEnd
 }
 
 func openFile(path: string, preloadData: bool)->SoundFile fail
@@ -139,6 +226,12 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
         let available = formEnd - payloadAt
         var size      = cast(u64, Math.readBigEndian!{u32}(header, 4))
         var padded    = size + (size & 1)
+        if kind == "SSND" and size & 1
+        {
+            var file = try File.open(path, .Open, .Read, .ReadWrite)
+            padded = (try soundChunkEnd(ref file, payloadAt, size)) - payloadAt
+        }
+
         if padded > available
         {
             if cut and seenSound
@@ -211,7 +304,8 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
         fail InvalidFormatError{"incomplete AIFF format header"}
     }
 
-    let bytesPerFrame = cast(u64, common.channels) * (common.bits / 8)
+    let sampleBits    = pcmSampleBits(common.encoding)
+    let bytesPerFrame = cast(u64, common.channels) * (sampleBits / 8)
     var frames        = cast(u64, common.frames)
     if frames * bytesPerFrame > availableBytes
     {
@@ -230,7 +324,7 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
     result.encoding           = common.encoding
     result.sampleRate         = common.sampleRate
     result.channelCount       = common.channels
-    result.bitsPerSample      = common.bits
+    result.bitsPerSample      = sampleBits
     result.validBitsPerSample = common.bits
     result.frameCount         = frames
     result.dataOffset         = dataOffset

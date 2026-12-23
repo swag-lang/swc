@@ -15,7 +15,7 @@ const ShallowDepth = 10_u32
 const DeepDepth    = 12_u32
 
 // The basis cos(k * pi / 16) * sqrt(2), with fourteen fractional bits for ten-bit samples.
-private const ShallowBasis: [8] s32 = [0, 22_725, 21_407, 19_265, 16_384, 12_873, 8867, 4520]
+const ShallowBasis: [8] s32 = [0, 22_725, 21_407, 19_265, 16_384, 12_873, 8867, 4520]
 
 // The basis with fifteen fractional bits, for twelve-bit samples.
 private const DeepBasis: [8] s32 = [0, 45_451, 42_813, 38_531, 32_767, 25_746, 17_734, 9041]
@@ -56,7 +56,7 @@ private func lift(value: Simd.S16x8)->Simd.S32x8 => cast #bit(Simd.S32x8, interl
 
 // Transforms the eight columns `rows` holds. Sums wrap at 32 bits, which no valid block reaches.
 #[Swag.Inline]
-private func transformColumns!{IsDeep: bool}(rows: *[8] Simd.S16x8, bias: s32, shift: u32)
+func transformColumns!{IsDeep: bool}(rows: *[8] Simd.S16x8, bias: s32, shift: u32)
 {
     const Basis = IsDeep ? DeepBasis : ShallowBasis
     const W1    = low(Basis[1])

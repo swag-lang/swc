@@ -146,6 +146,7 @@ struct MaterialLibrary
     images:  ImageStore
     entries: Array!{MaterialEntry}
     lookup:  HashTable!{u32, u32}     // Entry of each object already read.
+    asked:   Array!{string}           // Properties of the material being read whose texture was looked for.
 }
 
 impl MaterialLibrary
@@ -230,6 +231,7 @@ impl MaterialLibrary
     {
         let reader = PropertyReader{.graph, object}
         var result = MaterialEntry{object: object}
+        .asked.clear()
         for shader, index in Shaders where reader.has(shader.probe)
         {
             result.shader = cast(u32, index)
@@ -249,7 +251,33 @@ impl MaterialLibrary
         result.textured.name = result.plain.name
         .setNumbers(ref result, reader, ref result.plain, textured: false)
         .setNumbers(ref result, reader, ref result.textured, textured: true)
+        .noteOtherMaps(object)
         return result
+    }
+
+    // Lists the textures of `object` that feed a property no map of a scene stands for.
+    private mtd noteOtherMaps(object: u32)
+    {
+        let graph = .graph
+        for link in graph.childrenOf(object) where link.property.count
+        {
+            let kind = graph.objects[link.object].kind
+            if kind != .Texture and kind != .LayeredTexture
+            {
+                continue
+            }
+
+            var isAsked: bool
+            for name in .asked
+            {
+                isAsked = isAsked or Utf8.compare(link.property, name, .Latin1NoCase) == 0
+            }
+
+            if not isAsked
+            {
+                .scene.noteIgnored(Format.toString("FBX % map", validName(link.property)))
+            }
+        }
     }
 
     // Sets the numbers of `material` to the ones `reader` gives `entry`, with its textures when
@@ -278,24 +306,42 @@ impl MaterialLibrary
 
     // Returns the texture object feeding property `name` of `object`, or `Missing`. A layered
     // texture gives its first layer.
-    private mtd const textureOf(object: u32, name: string)->u32
+    private mtd textureOf(object: u32, name: string)->u32
     {
         if not name.count
         {
             return Missing
         }
 
+        .asked.add(name)
         for link in .graph.childrenOf(object) where Utf8.compare(link.property, name, .Latin1NoCase) == 0
         {
             switch .graph.objects[link.object].kind
             {
             case .Texture:        return link.object
-            case .LayeredTexture: return .graph.childOf(link.object, .Texture)
+            case .LayeredTexture: return .firstLayer(link.object)
             default:              break
             }
         }
 
         return Missing
+    }
+
+    // Returns the texture under the others in layered texture `object`, or `Missing`.
+    private mtd firstLayer(object: u32)->u32
+    {
+        var count: u32
+        for link in .graph.childrenOf(object) where .graph.objects[link.object].kind == .Texture
+        {
+            count += 1
+        }
+
+        if count > 1
+        {
+            .scene.noteIgnored(IgnoredLayers)
+        }
+
+        return .graph.childOf(object, .Texture)
     }
 
     // Puts a loaded texture in `slot` of the textured material, and reports whether there is one.
@@ -319,10 +365,18 @@ impl MaterialLibrary
         let emissive = .textureOf(object, "EmissiveColor")
         discard .assign(entry, .BaseColor, base, .images.load(base, .AsStored))
         discard .assign(entry, .Emissive, emissive, .images.load(emissive, .AsStored))
-        if isPhong({.graph, object})
+        if .graph.document.isFromBlender()
         {
+            // The images are those of the metalness and the roughness.
+            .assignSurface(entry, .textureOf(object, "ReflectionFactor"), .shininessMapOf(object), {})
+        }
+        else if isPhong({.graph, object})
+        {
+            // The image holds shares of the exponent beside it, as `map_Ns` does in an MTL library.
+            let stated   = statedShininess({.graph, object}, 0)
             let specular = .textureOf(object, "SpecularColor")
             discard .assign(entry, .SpecularColor, specular, .images.load(specular, .AsStored))
+            .assignSurface(entry, Missing, .shininessMapOf(object), {exponent: stated > 0 ? stated : Obj.DefaultMaxShininess})
         }
 
         let normal = .textureOf(object, "NormalMap")
@@ -336,6 +390,33 @@ impl MaterialLibrary
         .assignOpacity(entry, opacity != Missing ? opacity : .textureOf(object, "TransparencyFactor"), base)
     }
 
+    // Returns the texture that gives the width of the highlight of `object`, or `Missing`.
+    private mtd shininessMapOf(object: u32)->u32
+    {
+        let result = .textureOf(object, "ShininessExponent")
+        let legacy = .textureOf(object, "Shininess")
+        return result != Missing ? result : legacy
+    }
+
+    // Packs the images of `metallicMap` and `roughnessMap` in the texture a surface reads.
+    private mtd assignSurface(entry: *MaterialEntry, metallicMap, roughnessMap: u32, curve: ScalarCurve)
+    {
+        let packed = .images.loadMetallicRoughness(metallicMap, roughnessMap, curve)
+        if .assign(entry, .MetallicRoughness, packed.hasRoughness ? roughnessMap : metallicMap, packed.reference)
+        {
+            entry.mapsMetalness = packed.hasMetalness
+            entry.mapsRoughness = packed.hasRoughness
+        }
+    }
+
+    // Returns the Phong exponent of a material. A curve on the legacy name counts only for a file
+    // that lacks the other one.
+    private func statedShininess(reader: PropertyReader, fallback: f32)->f32
+    {
+        let legacy = reader.amount("Shininess", fallback)
+        return Math.max(reader.amount("ShininessExponent", legacy), 0)
+    }
+
     // Only a Phong material states a highlight.
     private func isPhong(reader: PropertyReader)->bool
     {
@@ -347,6 +428,10 @@ impl MaterialLibrary
     // importer: the roughness is the square root of the width of the highlight,
     // `sqrt(2 / (shininess + 2))`. A connected texture replaces the color of its property, not the
     // factor beside it.
+    //
+    // Blender writes the material of its metallic surface under the names of a Phong one: the
+    // reflection is the metalness, the exponent `100 * (1 - roughness)^2`, and the specular factor
+    // half the specular level, whose usual value of one half reflects 4 percent of the light.
     private func setClassic(entry: *const MaterialEntry, reader: PropertyReader, material: *Material, textured: bool)
     {
         func tint(entry: *const MaterialEntry, reader: PropertyReader, slot: TextureSlot, textured: bool, name: string, fallback: Vector3, factor: f32)->Vector3
@@ -358,12 +443,18 @@ impl MaterialLibrary
         material.metallic  = 0
         material.baseColor = {diffuse.x, diffuse.y, diffuse.z, classicOpacity(reader)}
         material.emissive  = tint(entry, reader, .Emissive, textured, "EmissiveColor", {}, reader.amount("EmissiveFactor", 1))
-        if isPhong(reader)
+        let isRough = textured and entry.mapsRoughness
+        if reader.graph.document.isFromBlender()
         {
-            // A curve on the legacy name counts only for a file that lacks the other one.
-            let legacy    = reader.amount("Shininess", 20)
-            let shininess = Math.max(reader.amount("ShininessExponent", legacy), 0)
-            material.roughness      = Obj.roughnessFromShininess(shininess)
+            const UsualSpecular = 0.25_f32
+            let level = reader.amount("SpecularFactor", UsualSpecular) / UsualSpecular
+            material.metallic       = textured and entry.mapsMetalness ? 1 : Math.saturate(reader.amount("ReflectionFactor", 0))
+            material.roughness      = isRough ? 1 : Math.saturate(1 - Math.sqrt(statedShininess(reader, 25)) / 10)
+            material.specular.color = Vector3{1, 1, 1} * Math.max(level, 0)
+        }
+        else if isPhong(reader)
+        {
+            material.roughness      = isRough ? 1 : Obj.roughnessFromShininess(statedShininess(reader, 20))
             material.specular.color = tint(entry, reader, .SpecularColor, textured, "SpecularColor", {1, 1, 1}, reader.amount("SpecularFactor", 1))
         }
 
@@ -421,16 +512,11 @@ impl MaterialLibrary
         discard .assign(entry, .Normal, normalMap, .images.load(normalMap, .AsStored))
         discard .assign(entry, .Occlusion, occlusionMap, .images.load(occlusionMap, .AsStored))
         discard .assign(entry, .SpecularColor, specularMap, .images.load(specularMap, .AsStored))
-        let metallicMap  = .mapOf(object, names.metallicMap)
-        let roughnessMap = .mapOf(object, names.roughnessMap)
-        let isGlossy     = PropertyReader{.graph, object}.amount(names.glossy, 0) == 1
-        let packed       = .images.loadMetallicRoughness(metallicMap, roughnessMap, isGlossy)
-        if .assign(entry, .MetallicRoughness, packed.hasRoughness ? roughnessMap : metallicMap, packed.reference)
-        {
-            entry.mapsMetalness = packed.hasMetalness
-            entry.mapsRoughness = packed.hasRoughness
-        }
-
+        let isGlossy = PropertyReader{.graph, object}.amount(names.glossy, 0) == 1
+        .assignSurface(entry,
+                       .mapOf(object, names.metallicMap),
+                       .mapOf(object, names.roughnessMap),
+                       isGlossy ? ScalarCurve{1, -1} : {})
         .assignOpacity(entry, .mapOf(object, names.opacityMap), baseMap)
     }
 
@@ -438,9 +524,6 @@ impl MaterialLibrary
     // factor it feeds, not the weight beside it.
     private func setPhysical(entry: *const MaterialEntry, reader: PropertyReader, names: *const ShaderNames, material: *Material, textured: bool)
     {
-        // Share of the light a dielectric reflects at normal incidence, which the scene scales by a color.
-        const DielectricReflectance = 0.04_f32
-
         func isMapped(entry: *const MaterialEntry, slot: TextureSlot, textured: bool)->bool => textured and entry.textured.texture(slot).isPresent()
         let white: Vector3 = {1, 1, 1}
         let base = (isMapped(entry, .BaseColor, textured) ? white : reader.color(names.baseColor, white)) * reader.amount(names.baseWeight, 1)
@@ -465,7 +548,7 @@ impl MaterialLibrary
     }
 
     // Returns the texture feeding `name`, unless the switch Stingray writes beside it is off.
-    private mtd const mapOf(object: u32, name: string)->u32
+    private mtd mapOf(object: u32, name: string)->u32
     {
         const StingrayMap = "Maya|TEX_"
         if Utf8.startsWith(name, StingrayMap)
@@ -473,6 +556,7 @@ impl MaterialLibrary
             let toggle = Format.toString("Maya|use_%", name[StingrayMap.count to])
             if .graph.realProperty(object, toggle, 1) == 0
             {
+                .asked.add(name)
                 return Missing
             }
         }

@@ -21,7 +21,7 @@ private func traitsOf(op: IrOp)->OpTrait
 {
     switch op
     {
-    case .Add, .Mul, .And, .Or, .Xor:          return .Commutes | .Pure | .TwoOperands
+    case .Add, .Mul, .MulHigh, .And, .Or, .Xor: return .Commutes | .Pure | .TwoOperands
     case .Sub, .Shl, .ShrS, .ShrU:             return .Pure | .TwoOperands
     case .DivS, .DivU, .RemS, .RemU:           return .TwoOperands
     case .AddF, .MulF:                         return .Commutes | .Pure | .TwoOperands | .Float
@@ -903,9 +903,10 @@ private impl Body
             return false
         }
 
-        if isVector(def.type)
+        // The other operand of a vector operation can be in memory.
+        if def.type >= .V128
         {
-            return def.imm != 0
+            return false
         }
 
         if not isFloat(def.type)
@@ -1130,6 +1131,9 @@ private impl Body
 
         case .MemZero:
             inst.c = .foldAddress(inst.a, 0)
+
+        case .MulHigh:
+            .foldLoads(inst)
 
         case .MemEqual:
             var size: u64

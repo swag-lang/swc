@@ -38,7 +38,7 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
         case .FloatToIntS, .FloatToIntU, .FloatToFloat, .BitCast:              traits = Unary
         case .Sub, .Shl, .ShrS, .ShrU:                                         traits = Binary
         case .AddF, .SubF, .MulF, .DivF:                                       traits = Binary
-        case .Add, .Mul, .And, .Or, .Xor:                                      traits = Binary | IrTraits.Commutes
+        case .Add, .Mul, .MulHigh, .And, .Or, .Xor:                            traits = Binary | IrTraits.Commutes
         case .DivS, .DivU, .RemS, .RemU:                                       traits = Binary | IrTraits.Divides
         case .Eq, .Ne, .EqF, .NeF:                                             traits = Binary | IrTraits.Compares | IrTraits.Commutes
         case .LtS, .LeS, .LtU, .LeU, .LtF, .LeF:                               traits = Binary | IrTraits.Compares

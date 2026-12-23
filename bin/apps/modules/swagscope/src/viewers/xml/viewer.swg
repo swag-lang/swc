@@ -146,8 +146,7 @@ impl Panel
                     let index = cast(u64, line.userData1)
                     if index - 1 != panel.selectedAttribute
                     {
-                        let option = Format.toString("--index=%", index)
-                        panel.sendCommandEvent(StructureCommand, [option.toString(), "--attribute"])
+                        panel.sendCommand!{StructureOptions}(StructureCommand, {index: index, attribute: true})
                     }
                 }
                 else
@@ -155,8 +154,7 @@ impl Panel
                     let index = cast(u64, line.userData0)
                     if index - 1 != panel.selected
                     {
-                        let option = Format.toString("--index=%", index)
-                        panel.sendCommandEvent(StructureCommand, [option.toString()])
+                        panel.sendCommand!{StructureOptions}(StructureCommand, {index: index})
                     }
                 }
             }
@@ -189,7 +187,7 @@ impl Panel
                                    func|panel = me|(arguments)
                                    {
                                        var options: StructureOptions
-                                       let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+                                       let parsed = catch Commands.parse(ref options, arguments) { return; }
                                        if parsed.isSet(ref options.index)
                                        {
                                            if not options.index
@@ -224,7 +222,7 @@ impl Panel
                                        }
                                    },
                                    disabled: .rows.isEmpty(),
-                                   argumentHelp: "Use --index with the one-based number of the row to select, and --attribute=true to target an attribute.",
+                                   argumentHelp: "Use index: with the one-based number of the row to select, and attribute: true to target an attribute.",
                                    argumentType: StructureOptions)
 
         let hasElement   = .selected < .document.elements.count

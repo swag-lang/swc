@@ -12,6 +12,7 @@ public struct EditDlg
     public readonly
     {
         late label: *Label                  // Optional help line under the editor.
+        hint:       maybe *HintLabel        // Keys of the multi-line editor, when no help line replaces them.
         edit:       maybe *EditBox          // Single-line editor, when created in single-line mode.
         richEdit:   maybe *RichEditCtrl     // Rich editor, when created in multi-line mode.
     }
@@ -83,13 +84,17 @@ public impl EditDlg
         dlg.addActions(options)
         dlg.sendResizeEvent()
 
-        var appliedOptions = options
-        if not appliedOptions.message.count
+        if not options.message.count
         {
-            appliedOptions.message = strings().dlg_MultiLineHint
+            with dlg.hint = HintLabel.create(unwrap dlg.contentView)
+            {
+                .dockStyle = .Top
+                .margin.y  = dlg.themeMetrics().dialog_BtnPadding * 2
+                .addHint(Input.formatKeyShortcut(.Shift, .Return), strings().dlg_MultiLineHint)
+            }
         }
 
-        dlg.applyOptions(appliedOptions)
+        dlg.applyOptions(options)
         return dlg
     }
 
@@ -142,6 +147,11 @@ public impl EditDlg
             let wording = Math.ceil(.label.itf.measureContent(Math.Point{.label.position.width, 0}).y)
             .label.position.height = wording
             contentHeight += wording + .label.margin.y
+        }
+
+        if let hint = .hint
+        {
+            contentHeight += hint.position.height + hint.margin.y
         }
 
         // The rich editor keeps its authored height while the surface is fitted around it.

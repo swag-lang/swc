@@ -127,9 +127,9 @@ internal func writeSampleFile()->String
     host.thenActivateOptionRow(Hex.texts().ui_FormatFloat)
     view.showOptions()
     Swag.require(host.autoHandled and grid.grouping == .Float32)
-    view.sendCommandEvent(Hex.ConfigureReading, ["--row-width=16", "--value-width", "32", "--format", "Signed", "--big-endian"])
+    view.sendCommandEvent(Hex.ConfigureReading, ["rowWidth: 16", "valueWidth:", "32", "format:", "Signed", "bigEndian: true"])
     Swag.require(view.rowWidthIndex == 2 and view.bigEndian and grid.grouping == .Signed32)
-    view.sendCommandEvent(Hex.ConfigureReading, ["--row-width", "8", "--value-width", "16", "--format", "Float"])
+    view.sendCommandEvent(Hex.ConfigureReading, ["rowWidth:", "8", "valueWidth:", "16", "format:", "Float"])
     Swag.require(view.rowWidthIndex == 2 and grid.grouping == .Signed32)
     view.setValueWidth(0)
 }
@@ -863,7 +863,7 @@ internal func writeSampleFile()->String
     Swag.require(view.grid.selectionStart() == start + BlockSize * 2 and view.grid.selectionLength() == BlockSize)
     let offset = Format.toString("%", start)
     let bytes  = Format.toString("%", BlockSize)
-    view.sendCommandEvent("scope.hex.goTo", ["--offset", offset.toString(), "--length", bytes.toString()])
+    view.sendCommandEvent("scope.hex.goTo", ["offset:", offset.toString(), "length:", bytes.toString()])
     Swag.require(view.grid.selectionStart() == start and view.grid.selectionLength() == BlockSize)
 }
 
@@ -940,7 +940,7 @@ internal func writeSampleFile()->String
 
     Swag.require(copied == 1 and Clipboard.getString() == "SHA-256 [0x0000000000000001, 0x0000000000000004) ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 
-    view.sendCommandEvent(Hex.ConfigureAnalysis, ["--crc32=false", "--crc64"])
+    view.sendCommandEvent(Hex.ConfigureAnalysis, ["crc32: false", "crc64: true"])
     Swag.require(not view.analysisView.algorithms.crc32 and
                  view.analysisView.algorithms.crc64 and
                  view.analysisView.algorithms.sha256)
@@ -1744,7 +1744,7 @@ internal func writeSampleFile()->String
     var goTo = 0
     for ref entry in results.sections[0]!.entries where entry.title == Hex.texts().ui_GoTo
     {
-        goTo += entry.detail == Input.formatKeyShortcut(.Control, .G) ? 1 : 0
+        goTo += entry.shortcut == Input.formatKeyShortcut(.Control, .G) ? 1 : 0
     }
 
     Swag.require(goTo == 1)

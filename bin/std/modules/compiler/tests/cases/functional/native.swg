@@ -83,7 +83,7 @@ const Libc: [2] NativeImport = [{library: "libc.so.6"}, {library: "libc.so.6"}]
 {
     let module  = buildSample()
     let imports = [NativeImport{"_exit", "libc.so.6"}, NativeImport{"_exit", "libc.so.6"}]
-    let bytes   = expect buildNative(ref module, {output: .Executable, entry: 0, imports: imports})
+    let bytes   = expect buildNative(ref module, {output: .Executable, format: .Elf, entry: 0, imports: imports})
     let elf     = ElfReader.open(bytes.toSlice(), 2)
     Swag.require(elf.symbols(".dynsym").count == 2 and elf.relocations(".rela.dyn").count == 1)
 }

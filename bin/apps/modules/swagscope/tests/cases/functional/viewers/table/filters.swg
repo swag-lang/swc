@@ -80,8 +80,8 @@ func requireRows(view: *Table.Panel, rows: [..] const u32, loc: Swag.SourceCodeL
     var host: Testing.HeadlessHost
     let view = openShipments(ref host)
     view.revealLine(5)
-    view.sendCommandEvent("scope.table.filterColumn", ["--column=1", "--filter=paris"])
-    view.sendCommandEvent("scope.table.filterColumn", ["--column=2", "--filter=<100"])
+    view.sendCommandEvent("scope.table.filterColumn", ["column: 1", "filter: paris"])
+    view.sendCommandEvent("scope.table.filterColumn", ["column: 2", "filter: <100"])
     requireRows(view, [2_u32, 5])
     Swag.require(view.list.focusIndex == 1 and view.focusedRow() == 5)
     Swag.require(view.footSum == "76" and view.strip.isVisible() and view.strip.entries.count == 2)
@@ -104,17 +104,17 @@ func requireRows(view: *Table.Panel, rows: [..] const u32, loc: Swag.SourceCodeL
 {
     var host: Testing.HeadlessHost
     let view = openShipments(ref host)
-    view.sendCommandEvent("scope.table.sortColumn", ["--column=4", "--descending=false"])
-    view.sendCommandEvent("scope.table.thenByColumn", ["--column=2", "--descending=true"])
+    view.sendCommandEvent("scope.table.sortColumn", ["column: 4", "descending: false"])
+    view.sendCommandEvent("scope.table.thenByColumn", ["column: 2", "descending: true"])
     requireRows(view, [0_u32, 2, 5, 4, 1, 3])
-    view.sendCommandEvent("scope.table.sortColumn", ["--column=4", "--descending=true"])
+    view.sendCommandEvent("scope.table.sortColumn", ["column: 4", "descending: true"])
     requireRows(view, [5_u32, 4, 1, 0, 2, 3])
     Swag.require(view.strip.entries.count == 1)
 
     Swag.require(view.addFilter(0, "paris"))
     requireRows(view, [5_u32, 0, 2])
 
-    view.sendCommandEvent("scope.table.removeSort", ["--column=4"])
+    view.sendCommandEvent("scope.table.removeSort", ["column: 4"])
     requireRows(view, [0_u32, 2, 5])
     Swag.require(view.sortColumn == 1 and view.thenBy.isEmpty())
     view.sendCommandEvent("scope.table.clearSort")
@@ -220,7 +220,7 @@ func requireRows(view: *Table.Panel, rows: [..] const u32, loc: Swag.SourceCodeL
     let first = window.searchMatches.count
     Swag.require(first > 0 and first < Rows and window.searchIndex == 0)
 
-    view.sendCommandEvent("scope.table.sortColumn", ["--column=1", "--descending=false"])
+    view.sendCommandEvent("scope.table.sortColumn", ["column: 1", "descending: false"])
     for 5000 where not view.indexed or not window.searchComplete
     {
         advance(ref host)

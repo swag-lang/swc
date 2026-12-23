@@ -114,6 +114,12 @@ private func computeInteger(op: IrVector, type: IrType, a, b: u64)->u64
     case .AndNot:       return ~a & b
     case .Eq:           return a == b ? ones : 0
     case .Gt:           return x > y ? ones : 0
+    case .MulAdd52Low, .MulAdd52High:
+        const Low = (1_u64 << 52) - 1
+        var high: u64
+        let low = Swag.mulWide(a & Low, b & Low, ref high)
+        return op == .MulAdd52Low ? low & Low : high << 12 | low >> 52
+
     case .Abs:          return x < 0 ? 0 - #wrap a : a
     default:            unreachable
     }
@@ -334,6 +340,34 @@ private impl Lanes
                 .write(type, i, .a(type, 0))
             }
 
+        case .RotateRight:
+            let width = cast(u32, sizeOf(type) * 8)
+            for i in count
+            {
+                let value = .a(type, i)
+                .write(type, i, selector ? value >> selector | value << (width - selector) : value)
+            }
+
+        case .PickHalves:
+            for i in 32
+            {
+                let half  = selector >> cast(u32, i / 16 * 4) & 3
+                let place = cast(u64, half & 1) * 16 + i % 16
+                .write(.I8, i, half < 2 ? .a(.I8, place) : .b(.I8, place))
+            }
+
+        case .Blend:
+            for i in count
+            {
+                .write(.I32, i, selector >> cast(u32, i) & 1 ? .b(.I32, i) : .a(.I32, i))
+            }
+
+        case .PermuteLanes:
+            for i in count
+            {
+                .write(.I32, i, .a(.I32, i / 4 * 4 + (.b(.I32, i) & 3)))
+            }
+
         case .PermuteWide:
             for i in 8
             {
@@ -380,7 +414,11 @@ private impl Lanes
                 let a   = .a(type, i)
                 let b   = .b(type, i)
                 let old = read(ref .target[0], type, i)
-                if op >= .And and op <= .AndNot or not isFloat(type)
+                if op == .MulAdd52Low or op == .MulAdd52High
+                {
+                    .write(type, i, old + #wrap computeInteger(op, type, a, b))
+                }
+                else if op >= .And and op <= .AndNot or not isFloat(type)
                 {
                     .write(type, i, computeInteger(op, type, a, b))
                 }

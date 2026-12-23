@@ -14,6 +14,8 @@ const SliceTypeP = 0_u32
 const SliceTypeB = 1_u32
 const SliceTypeI = 2_u32
 
+private const ExtendedProfile = 88_u8
+
 // Everything a slice header declares, before reference lists are resolved.
 struct SliceHeader
 {
@@ -178,11 +180,6 @@ impl Slice
 
         .header.allSameType = rawType >= 5
         .header.type        = rawType % 5
-        if .header.type > SliceTypeI
-        {
-            fail UnsupportedFormatError{"video decoder does not support H.264 SP and SI slices"}
-        }
-
         if .header.type != SliceTypeI and isIdr
         {
             fail InvalidFormatError{"H.264 IDR picture carries a predicted slice"}
@@ -196,6 +193,17 @@ impl Slice
 
         let pps = ref dec.ppsSet[.header.ppsId]
         let sps = ref dec.spsSet[pps.spsId]
+        if .header.type > SliceTypeI
+        {
+            // Only one profile has these slices. In any other the header is damaged.
+            if sps.profile != ExtendedProfile
+            {
+                fail InvalidFormatError{"H.264 slice has a type its profile excludes"}
+            }
+
+            fail UnsupportedFormatError{"video decoder does not support H.264 SP and SI slices"}
+        }
+
         if dec.current and dec.sps != sps
         {
             fail InvalidFormatError{"H.264 slices of one picture use several sequence parameter sets"}
@@ -571,6 +579,7 @@ impl Slice
             reference.picNum       = reference.frameNumWrap
         }
 
+        dec.absentReference.isMissing = true
         var initial: [2] Array!{*Frame}
         if dec.interlaced
         {
@@ -625,6 +634,19 @@ impl Slice
             initial[1][1] = first
         }
 
+        // Nobody knows where a lost picture stood in these lists, so none of their places can be
+        // trusted. The slice still names the pictures it moves by their numbers.
+        if .header.type == SliceTypeB and .hasLostPlace()
+        {
+            for list in 2_u64
+            {
+                for i in initial[list].count
+                {
+                    initial[list][i] = ref dec.absentReference
+                }
+            }
+        }
+
         for list in 2_u64
         {
             if list == 1 and .header.type != SliceTypeB
@@ -643,19 +665,19 @@ impl Slice
             .refCount[list] = wanted
             for index in wanted
             {
-                let frame = initial[list][Math.min(cast(u64, index), initial[list].count - 1)]
-                if frame.serial < 0 and not frame.hasLayoutOf(current)
-                {
-                    fail InvalidFormatError{"H.264 picture predicts from a picture of another sequence"}
-                }
-
                 let entry = ref .refs[list, index]
+                let frame = index < initial[list].count ? initial[list][index] : ref dec.absentReference
                 if frame.frame().isMissing
                 {
-                    // No block of a valid stream predicts from a frame that was never sent.
+                    // No block of a valid stream predicts from a frame that is not there.
                     entry.frame = null
                     entry.poc   = frame.poc
                     continue
+                }
+
+                if frame.serial < 0 and not frame.hasLayoutOf(current)
+                {
+                    fail InvalidFormatError{"H.264 picture predicts from a picture of another sequence"}
                 }
 
                 entry.frame  = frame
@@ -686,7 +708,22 @@ impl Slice
     // Reports whether the initial list of a B slice leaves a skipped frame out: it is ordered by
     // the order counts, and type 0 gives none to that frame.
     #[Swag.Inline]
-    mtd skipsMissing(reference: *Frame)->bool => reference.isMissing and .header.type == SliceTypeB and .dec!.sps!.pocType == 0
+    mtd skipsMissing(reference: *Frame)->bool
+    {
+        let sps = unwrap .dec!.sps
+        return reference.isMissing and sps.gapsAllowed and sps.pocType == 0 and .header.type == SliceTypeB
+    }
+
+    // Reports whether a reference picture was lost along with its order count.
+    private mtd const hasLostPlace()->bool
+    {
+        for reference in .dec!.shortRefs where reference.hasLostOrder
+        {
+            return true
+        }
+
+        return false
+    }
 
     // Parses the explicit prediction weights of both lists.
     internal mtd parseWeights(hasChroma: bool) fail
@@ -799,10 +836,10 @@ impl Slice
         let maxFrameNum = 1_s32 << (dec.sps!.log2MaxFrameNum + (isField ? 1_u32 : 0_u32))
         let currentNum  = isField ? cast(s32, .header.frameNum) * 2 + 1 : cast(s32, .header.frameNum)
 
-        // The list is modified at its declared size; extend with repeats before inserting.
+        // The list is modified at its declared size; extend it before inserting.
         while list.count < cast(u64, wanted) and list.count
         {
-            list.add(list.back())
+            list.add(ref dec.absentReference)
         }
 
         var insertPos  = 0_u64

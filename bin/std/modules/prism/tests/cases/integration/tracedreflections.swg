@@ -464,7 +464,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
 
 // A mirror sees a white emitter through the back of a thin green pane. The pane should filter
 // its light, while an opaque pane in the same position should block it.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

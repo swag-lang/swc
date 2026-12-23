@@ -9,7 +9,13 @@ func optimizedCopy(module: *const IrModule)->IrModule
 {
     var result = deref module
     optimizeModule(ref result, .Full)
-    Swag.require(verifyModule(ref result).isValid())
+    let state = verifyModule(ref result)
+    if not state.isValid()
+    {
+        Console.println(state.message)
+    }
+
+    Swag.require(state.isValid())
     return result
 }
 
@@ -214,4 +220,144 @@ func buildSpilledConstants(type: IrType, hasCall: bool, bits: u64, count: u32)->
 
     b.ret(hash)
     return module
+}
+
+// The end of a vector and the start of the next one are read without memory, from the lanes of the two.
+#test
+{
+    for offset in [4_u64, 8, 15]
+    {
+        var module: IrModule
+        module.data.resize(16)
+        var b    = IrWriter.start(ref module, "f", .I64, [.I64, .I64])
+        let pair = b.op(.SlotAddress, .I64, b.slot(32, 16))
+        let part = b.op(.SlotAddress, .I64, b.slot(16, 16))
+        for i in 4_u64
+        {
+            b.store(.I64, pair, b.op(.Mul, .I64, cast(u32, i % 2), b.integer(.I64, 0x0123_4567_89AB + i)), i * 8)
+        }
+
+        let next = b.op(.Add, .I64, pair, b.integer(.I64, 16))
+        b.emit({op: .Vector, type: .I32, dst: NoValue, a: pair, b: pair, imm: pair, detail: vectorDetail(.Add, false)})
+        b.emit({op: .Vector, type: .I32, dst: NoValue, a: next, b: next, imm: next, detail: vectorDetail(.Add, false)})
+        let across = b.op(.Add, .I64, pair, b.integer(.I64, cast(s64, offset)))
+        b.emit({op: .MemCopy, dst: NoValue, a: part, b: across, imm: 16, detail: 1})
+        b.emit({op: .Vector, type: .I8, dst: NoValue, a: part, b: part, imm: part, detail: vectorDetail(.Add, false)})
+        b.ret(b.op(.Xor, .I64, b.op(.Load, .I64, part), b.op(.Load, .I64, part, imm: 8)))
+
+        let result = optimizedCopy(ref module)
+        var before: Interpreter
+        var after:  Interpreter
+        Swag.require(before.load(ref module).isValid() and after.load(ref result).isValid())
+        let one = before.call(0, [0x1234_5678_9ABC, 77])
+        let two = after.call(0, [0x1234_5678_9ABC, 77])
+        Swag.require(one.isFinished() and two.isFinished() and one.value == two.value)
+        Swag.require(compileVariant(ref result, 0).call(0, 0x1234_5678_9ABC, 77, 0, 0) == one.value)
+        Swag.require(countOps(ref result.functions[0], .Store) == 0 and countOps(ref result.functions[0], .Load) == 0)
+    }
+}
+
+// An operation that the processor may not have stays behind the test of it, when any other one leaves the loop.
+#test
+{
+    for op in [IrVector.RotateRight, .Splat]
+    {
+        var module: IrModule
+        var b       = IrWriter.start(ref module, "f", .I64, [.I64, .I64, .I64])
+        let total   = b.value(.I64)
+        let counter = b.value(.I64)
+        let loop    = b.addBlock()
+        let has     = b.addBlock()
+        let next    = b.addBlock()
+        let end     = b.addBlock()
+        let from = b.op(.SlotAddress, .I64, b.slot(16, 16))
+        let into = b.op(.SlotAddress, .I64, b.slot(16, 16))
+        b.store(.I64, from, 0)
+        b.store(.I64, from, 2, 8)
+        b.copy(total, b.integer(.I64, 0))
+        b.copy(counter, b.integer(.I64, 0))
+        b.jump(loop)
+        b.begin(loop)
+        b.branch(b.op(.Eq, .I64, b.op(.And, .I64, b.op(.Mul, .I64, 1, counter), b.integer(.I64, 6)), b.integer(.I64, 2)), has, next)
+        b.begin(has)
+        b.emit({op: .Vector, type: .I32, dst: NoValue, a: into, b: from, imm: from, detail: vectorDetail(op, false, op == .Splat ? 0 : 7)})
+
+        // A division keeps the branch.
+        b.copy(total, b.op(.Add, .I64, b.op(.DivU, .I64, total, b.op(.Or, .I64, counter, b.integer(.I64, 1))), b.op(.Load, .I64, into)))
+        b.jump(next)
+        b.begin(next)
+        b.copy(counter, b.op(.Add, .I64, counter, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, counter, b.integer(.I64, 50)), loop, end)
+        b.begin(end)
+        b.ret(total)
+
+        let result = optimizedCopy(ref module)
+        let f      = ref result.functions[0]
+        var graph: FlowGraph
+        graph.build(f)
+        graph.findLoops()
+        var found = false
+        for block in graph.order
+        {
+            let range = f.blocks[block]
+            for at in range.first until range.first + range.count
+            {
+                let inst = ref f.code[at]
+                if inst.op == .Packed and vectorOpOf(inst.detail) == op
+                {
+                    found = true
+                    Swag.require((graph.loopOf[block] != NoValue) == (op == .RotateRight))
+                }
+            }
+        }
+
+        Swag.require(found)
+    }
+}
+
+// A constant whose place is on the stack fills all of it.
+#test
+{
+    for bits in [0_u64, 0x0102_0304_0506_0708]
+    {
+        for type in [IrType.V128, .V256]
+        {
+            var module: IrModule
+            var leaf = IrWriter.start(ref module, "leaf", .I64, [.I64])
+            leaf.ret(leaf.op(.Add, .I64, 0, 0))
+
+            var b       = IrWriter.start(ref module, "f", .I64, [.I64])
+            let vector  = b.value(type)
+            let counter = b.value(.I64)
+            let loop    = b.addBlock()
+            let end     = b.addBlock()
+            b.emit({op: .Const, type: type, dst: vector, imm: bits})
+            b.copy(counter, b.integer(.I64, 0))
+            b.jump(loop)
+            b.begin(loop)
+
+            // The value changes, and no register keeps it during the call.
+            let detail = packedDetail(.Add, .I64, type == .V256)
+            discard b.call(.Call, .I64, 0, [counter])
+            b.emit({op: .Packed, type: type, dst: vector, a: vector, b: vector, imm: vector, detail: detail})
+            b.copy(counter, b.op(.Add, .I64, counter, b.integer(.I64, 1)))
+            b.branch(b.op(.LtU, .I64, counter, 0), loop, end)
+            b.begin(end)
+            var total = b.integer(.I64, 0)
+            for i in sizeOf(type) / 8
+            {
+                let lane = b.value(.I64)
+                b.emit({op: .Packed, type: .I64, dst: lane, a: vector, b: vector, imm: vector, detail: packedDetail(.Extract, .I64, type == .V256, cast(u8, i))})
+                total = b.op(.Add, .I64, b.op(.Mul, .I64, total, b.integer(.I64, 3)), lane)
+            }
+
+            b.ret(total)
+            Swag.require(verifyModule(ref module).isValid())
+            let expected = bits * 8 * (type == .V256 ? 40_u64 : 4)
+            for v in VariantCount
+            {
+                Swag.require(compileVariant(ref module, v).call(1, 3, 0, 0, 0) == expected)
+            }
+        }
+    }
 }

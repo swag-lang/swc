@@ -258,7 +258,8 @@ impl IrFuzzer
         {
         case 0 to 5:
             let left = .pick(type)
-            .keep(b.binary(IntOps[.random(6)], type, left, .pick(type)))
+            let op   = type == .I64 and not .random(8) ? IrOp.MulHigh : IntOps[.random(6)]
+            .keep(b.binary(op, type, left, .pick(type)))
 
         case 6:
             let limit = b.constant(type, widthOf(type) * 8 - 1)

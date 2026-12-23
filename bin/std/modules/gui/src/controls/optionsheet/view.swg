@@ -1423,18 +1423,24 @@ private impl View
             break
         }
 
-        if not row.shortcut.isEmpty()
+        if not row.shortcut.isEmpty() or not row.reading.isEmpty()
         {
-            let shortcutColor = row.disabled ? colors.popupItem_DisabledText : (hot ? colors.popupItem_HotRightText : colors.popupItem_RightText)
-            var format        = .textFormat(fadeColor(shortcutColor, opacity), .Right)
-            format.font = theme.createDefaultFontFamilyFs(metrics.menuPopup_ShortcutSize)
             let line = row.detail.isEmpty() ? rect : Math.Rectangle{rect.x, rect.y + 2, rect.width, rect.height * 0.5}
             if row.kind == .Toggle or row.icon.isValid() and row.kind == .Choice
             {
                 right -= metrics.menuPopup_IconTextMargin
             }
 
-            right = .drawTrailingText(painter, row.shortcut, right, line, format)
+            if not row.shortcut.isEmpty()
+            {
+                let ink = row.disabled ? colors.popupItem_DisabledText : (hot ? colors.popupItem_HotRightText : colors.softText)
+                right -= keyCapsWidth(me, row.shortcut)
+                paintKeyCaps(me, painter, right, line.vertCenter(), row.shortcut, fadeColor(ink, opacity))
+            }
+
+            var format = .textFormat(valueColor, .Right)
+            format.font = theme.createDefaultFontFamilyFs(metrics.menuPopup_ShortcutSize)
+            right       = .drawTrailingText(painter, row.reading, right, line, format)
         }
 
         // The wording fills what is left between the two ends.

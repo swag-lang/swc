@@ -3,6 +3,95 @@
 
 using Core
 
+enum EdgeKind { None, Dotted, Dashed, Solid, Double }
+enum CellSide { Left, Right, Top, Bottom }
+
+struct EdgeLine
+{
+    kind:  EdgeKind
+    width: f64     // In points.
+    color: String
+}
+
+// What a cell style says beyond the plain CSS of its content.
+struct CellLook
+{
+    edges:    [CellSide] EdgeLine
+    edged:    [CellSide] bool     // The style says something of that edge.
+    fill:     String     // The background color, or empty.
+    painted:  bool       // The style says something of the background.
+    align:    String     // `top`, `middle` or `bottom`, or empty.
+    turn:     s32        // The text reads upwards when negative, and downwards when positive.
+    directed: bool       // The style says how the text reads.
+}
+
+func edgeCss(kind: EdgeKind)->string
+{
+    switch kind
+    {
+    case .Dotted: return "dotted"
+    case .Dashed: return "dashed"
+    case .Solid:  return "solid"
+    case .Double: return "double"
+    default:      return "none"
+    }
+}
+
+// Reads `0.5pt solid #000000`. The page has no equivalent of some patterns, which take the closest one.
+private func parseEdge(value: string)->{ line: EdgeLine, valid: bool }
+{
+    if value == "none" or value == "hidden"
+    {
+        return {{}, true}
+    }
+
+    let words = Tokenize.split(value, ' '_rune)
+    if words.count != 3
+    {
+        return {{}, false}
+    }
+
+    let width = points(words[0])
+    let color = rgb(words[2])
+    if not width.valid or width.value < 0 or width.value > 24 or color.isEmpty()
+    {
+        return {{}, false}
+    }
+
+    var line = EdgeLine{.Solid, width.value, color}
+    switch words[1]
+    {
+    case "solid", "groove", "ridge", "inset", "outset":
+        break
+
+    case "dotted":
+        line.kind = .Dotted
+
+    case "dashed", "fine-dashed", "dash-dot", "dash-dot-dot":
+        line.kind = .Dashed
+
+    case "double", "double-thin":
+        line.kind = .Double
+
+    default:
+
+        // The other styles draw two lines of unequal widths, such as `thin-thick-medium-gap`.
+        if not Utf8.endsWith(words[1], "-gap")
+        {
+            return {{}, false}
+        }
+
+        line.kind = .Double
+    }
+
+    if width.value == 0
+    {
+        line = {}
+    }
+
+    return {line, true}
+}
+
 // ODF properties adapt to the existing reading typography and point-based paragraph model.
 struct Properties
 {
@@ -22,7 +111,10 @@ struct Properties
     section:     PageGeometry     // The columns a text section declares: `style:section-properties`.
     listStyle:   String           // The list style that a paragraph style names, which can be empty: `style:list-style-name`.
     listNamed:   bool
-    padTop:      f64     // Cell padding in points, which a row of the column flow estimate adds.
+    look:        CellLook
+    separate:    bool     // Each cell of the table draws its own borders: `table:border-model`.
+    rightFirst:  bool     // The first column of the table is the rightmost.
+    padTop:      f64      // Cell padding in points, which a row of the column flow estimate adds.
     padBottom:   f64
     padLeft:     f64
     padRight:    f64
@@ -33,6 +125,8 @@ struct Properties
     rowHeight:   f64     // The authored minimum or fixed height of a row in points, or 0.
     limited:     bool
 }
+
+private const BorderNames = ["border", "border-left", "border-right", "border-top", "border-bottom"]
 
 impl Properties
 {
@@ -98,6 +192,9 @@ impl Properties
         .tableShare  = other.tableShare > 0 ? other.tableShare : .tableShare
         .columnWidth = other.columnWidth > 0 ? other.columnWidth : .columnWidth
         .rowHeight   = other.rowHeight > 0 ? other.rowHeight : .rowHeight
+        .overlayLook(ref other.look)
+        .separate   = .separate or other.separate
+        .rightFirst = .rightFirst or other.rightFirst
         if other.padded
         {
             .padTop    = other.padTop
@@ -106,6 +203,29 @@ impl Properties
             .padRight  = other.padRight
             .padded    = true
         }
+    }
+
+    private mtd overlayLook(other: *const CellLook)
+    {
+        for edged, side in other.edged where edged
+        {
+            .look.edges[side] = other.edges[side]
+            .look.edged[side] = true
+        }
+
+        if other.painted
+        {
+            .look.fill    = other.fill
+            .look.painted = true
+        }
+
+        if other.directed
+        {
+            .look.turn     = other.turn
+            .look.directed = true
+        }
+
+        .look.align = other.align.isEmpty() ? .look.align : other.align
     }
 
     mtd readText(token: *const Package.Token, fonts: *const HashTable!{String, String}, automaticColors: bool)
@@ -369,6 +489,7 @@ impl Properties
     mtd readRow(token: *const Package.Token)
     {
         let numbers: Globalization.NumberFormatInfo
+        .readBackground(token)
         let minimum = token.attribute("min-row-height") orelse ""
         let fixed   = token.attribute("row-height") orelse ""
         let value   = minimum.count ? minimum : fixed
@@ -400,7 +521,7 @@ impl Properties
     // Carries the authored table measure and alignment into the HTML reading projection.
     mtd readTable(token: *const Package.Token)
     {
-        .readCell(token)
+        .readBox(token)
         let numbers: Globalization.NumberFormatInfo
         if let value = token.attribute("width")
         {
@@ -436,7 +557,9 @@ impl Properties
             }
         }
 
-        for edge in ["margin-left", "margin-right"]
+        .separate   = token.attribute("border-model") == "separating"
+        .rightFirst = Utf8.startsWith(token.attribute("writing-mode") orelse "", "rl")
+        for edge in ["margin-left", "margin-right", "margin-top", "margin-bottom"]
         {
             if let value = token.attribute(edge)
             {
@@ -462,7 +585,54 @@ impl Properties
         }
     }
 
+    private mtd readBackground(token: *const Package.Token)
+    {
+        let value = token.attribute("background-color") orelse ""
+        if value.count
+        {
+            .look.fill    = rgb(value)
+            .look.painted = true
+            .limited      = .limited or (.look.fill.isEmpty() and value != "transparent")
+        }
+    }
+
     mtd readCell(token: *const Package.Token)
+    {
+        .readBox(token)
+        .readBackground(token)
+        for name, index in BorderNames
+        {
+            let value = token.attribute(name)
+            if not value
+            {
+                continue
+            }
+
+            let edge = parseEdge(value)
+            .limited = .limited or not edge.valid
+            for _, side in .look.edges where not index or cast(u64, side) == index - 1
+            {
+                .look.edges[side] = edge.line
+                .look.edged[side] = true
+            }
+        }
+
+        let align = token.attribute("vertical-align") orelse ""
+        if align == "top" or align == "middle" or align == "bottom"
+        {
+            .look.align = align
+        }
+
+        let mode = token.attribute("writing-mode") orelse ""
+        if mode.count and mode != "page"
+        {
+            .look.directed = true
+            .look.turn     = Utf8.startsWith(mode, "bt") ? -1 : (Utf8.startsWith(mode, "tb") ? 1 : 0)
+        }
+    }
+
+    // The background and the padding, in CSS.
+    private mtd readBox(token: *const Package.Token)
     {
         let numbers: Globalization.NumberFormatInfo
         if let value = token.attribute("background-color")
@@ -520,8 +690,14 @@ impl Properties
                 .limited = true
             }
         }
+    }
 
-        for name in ["border", "border-left", "border-right", "border-top", "border-bottom"]
+    // A frame style carries the box look of the frame and how its anchor lets text flow.
+    mtd readGraphic(token: *const Package.Token)
+    {
+        let numbers: Globalization.NumberFormatInfo
+        .readBox(token)
+        for name in BorderNames
         {
             let value = token.attribute(name)
             if not value
@@ -529,42 +705,18 @@ impl Properties
                 continue
             }
 
-            if value == "none"
+            let edge = parseEdge(value)
+            .limited = .limited or not edge.valid
+            if edge.valid and edge.line.kind == .None
             {
                 .cellCss += Format.toString("%:none;", name)
-                continue
             }
-
-            let words = Tokenize.split(value, ' '_rune)
-            if words.count != 3
+            else if edge.valid
             {
-                .limited = true
-                continue
-            }
-
-            let width = points(words[0])
-            let kind  = words[1]
-            let color = rgb(words[2])
-            if width.valid and
-               width.value >= 0 and
-               width.value <= 24 and
-               not color.isEmpty() and
-               (kind == "solid" or kind == "dotted" or kind == "dashed" or kind == "double")
-            {
-                .cellCss += Format.toString("%:%pt % #%;", name, numbers.format(width.value, 3), kind, color)
-            }
-            else
-            {
-                .limited = true
+                .cellCss += Format.toString("%:%pt % #%;", name, numbers.format(edge.line.width, 3), edgeCss(edge.line.kind), edge.line.color)
             }
         }
-    }
 
-    // A frame style carries the box look of the frame and how its anchor lets text flow.
-    mtd readGraphic(token: *const Package.Token)
-    {
-        let numbers: Globalization.NumberFormatInfo
-        .readCell(token)
         .wrap        = token.attribute("wrap") orelse ""
         .placement   = token.attribute("horizontal-pos") orelse ""
         .placeFrom   = token.attribute("horizontal-rel") orelse ""

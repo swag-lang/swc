@@ -75,6 +75,7 @@ enum IrOp: u8
     LeadingZeros       // d = number of bits above the highest one of a, or the width when a is zero
     TrailingZeros      // d = number of bits below the lowest one of a, or the width when a is zero
     SwapBytes          // d = the bytes of a in the other order
+    MulHigh            // d = the high half of the 128 bits of a * b, unsigned; `T` is `I64`
     Prefetch           // brings the memory at a closer, whatever the address; changes nothing
     Breakpoint         // stops in the debugger, or ends the program when there is none
     Load               // d: T = memory at a + imm (signed offset)

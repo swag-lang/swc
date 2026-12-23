@@ -1022,7 +1022,7 @@ impl GridView
             return
         }
 
-        .sendCommandEvent(Action.GoTo, ["--position", dialog.text()])
+        .sendCommand!{OffsetCommandOptions}(Action.GoTo, {position: dialog.text()})
     }
 
     // Moves the caret to the offset `text` names, and reports whether `text` names one.
@@ -1153,7 +1153,7 @@ impl GridView
     }
 }
 
-private struct OffsetCommandOptions
+struct OffsetCommandOptions
 {
     #[CommandLine.ArgParams(help: "Position, as the viewer writes it.")]
     position: String
@@ -1178,14 +1178,14 @@ impl GridView
             return
         }
 
-        if arguments.count == 1 and not CommandLine.isOption(arguments[0], {})
+        if arguments.count == 1 and not Commands.isNamed(#typeof(OffsetCommandOptions), arguments[0])
         {
             discard .goToTypedOffset(arguments[0])
             return
         }
 
         var options: OffsetCommandOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if parsed.isSet(ref options.position) and
            not parsed.isSet(ref options.offset) and
            not parsed.isSet(ref options.length) and
@@ -1281,7 +1281,7 @@ impl IActionUI for Action
             evt.disabled      = not grid.doc.fileSize
             evt.name          = texts().ui_GoTo
             evt.shortcut      = "Ctrl G"
-            evt.argumentHelp  = "Use --position with the viewer's offset syntax, or --offset with a zero-based byte offset. Add --length to highlight a range and --select to select without a search highlight."
+            evt.argumentHelp  = "Use position: with the viewer's offset syntax, or offset: with a zero-based byte offset. Add length: to highlight a range and select: to select without a search highlight."
             evt.argumentType  = OffsetCommandOptions
         }
 

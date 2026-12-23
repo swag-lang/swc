@@ -9,7 +9,7 @@ dlg_ConfirmTitle Veuillez confirmer
 dlg_ConfirmText  Voulez-vous continuer ?
 dlg_ErrorTitle   Erreur
 dlg_InfoTitle    Information
-dlg_MultiLineHint Appuyez sur Maj+Entrée pour ajouter une nouvelle ligne
+dlg_MultiLineHint ajouter une nouvelle ligne
 
 print_Command              Imprimer…
 print_Title                Imprimer
@@ -66,6 +66,15 @@ optionSheet_Title         Options
 
 key_Space  Espace
 key_Escape Échap
+key_Shift  Maj
+key_Delete Suppr
+key_Backspace Retour
+key_Insert Inser
+key_Home   Début
+key_End    Fin
+key_PageUp Page préc.
+key_PageDown Page suiv.
+key_PrintScreen Impr. écran
 key_Tab    Tab
 
 lens_Commands Commandes
@@ -77,10 +86,11 @@ lens_Stay        rester
 lens_Complete    compléter
 lens_Examples    Exemples
 lens_NeedsArguments Arguments requis
+lens_Unavailable Indisponible : %
 lens_UnclosedQuote  Guillemet non fermé
-lens_UnknownOption  Option inconnue %
+lens_UnknownOption  Argument inconnu %
 lens_InvalidValue  Valeur invalide %
-lens_AmbiguousOption  Option ambiguë %
+lens_AmbiguousOption  Argument ambigu %
 lens_TypeNumber  nombre
 lens_TypeText  texte
 lens_CommandUnavailable  Cette commande n'est plus disponible
@@ -157,7 +167,7 @@ browser_EmptyFolder  Ce dossier est vide
 browser_NoMatch      Rien ne correspond
 browser_Chosen       % choisis · %
 browser_TipRecent    Dossiers récents
-browser_TipUp        Dossier parent (Alt+Haut)
+browser_TipUp        Dossier parent
 browser_FileName     Nom du fichier
 browser_Folders      Dossiers
 browser_DateToday    Aujourd'hui · %

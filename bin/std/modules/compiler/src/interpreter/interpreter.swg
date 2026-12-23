@@ -871,6 +871,11 @@ private impl Interpreter
             case .Mul64:
                 registers[inst.d] = registers[inst.a] * #wrap registers[inst.b]
 
+            case .MulHigh:
+                var high: u64
+                discard Swag.mulWide(registers[inst.a], registers[inst.b], ref high)
+                registers[inst.d] = high
+
             case .Mul64I:
                 registers[inst.d] = registers[inst.a] * #wrap inst.immediate()
 

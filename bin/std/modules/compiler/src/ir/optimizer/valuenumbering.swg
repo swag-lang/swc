@@ -1050,6 +1050,11 @@ private impl ValueNumbering
             return .simplifyMulAdd(inst)
         }
 
+        if inst.op == .Packed
+        {
+            return .simplifyPacked(inst)
+        }
+
         if traits & .ReadsB
         {
             return .simplifyBinary(inst)
@@ -1099,6 +1104,123 @@ private impl ValueNumbering
         }
 
         return NoValue
+    }
+
+    // Simplifies an operation on the integer lanes of a vector, where every 8 bytes of a constant are the same.
+    mtd simplifyPacked(inst: *IrInst)->u32
+    {
+        let op    = vectorOpOf(inst.detail)
+        let lane  = packedLane(inst.detail)
+        let isInt = lane >= .I8 and lane <= .I64
+        if not isInt or op == .Extract or op == .Insert or op == .Constant or op == .Splat
+        {
+            return NoValue
+        }
+
+        let a     = .numberOf(inst.a)
+        let b     = .numberOf(inst.b)
+        let left  = .constantOf(a)
+        let right = .constantOf(b)
+        switch op
+        {
+        case .And:
+            if left.isKnown and left.bits == 0 or right.isKnown and right.bits == Swag.U64.Max
+            {
+                return a
+            }
+
+            if right.isKnown and right.bits == 0 or left.isKnown and left.bits == Swag.U64.Max or a == b
+            {
+                return b
+            }
+
+        case .Or, .Xor, .Add:
+            if left.isKnown and left.bits == 0
+            {
+                return b
+            }
+
+            if right.isKnown and right.bits == 0
+            {
+                return a
+            }
+
+        case .Shl, .ShrU:
+            let width = cast(u64, sizeOf(lane)) * 8
+            if right.isKnown and right.bits == 0
+            {
+                return a
+            }
+
+            // No bit that can be one stays.
+            if lane == .I64 and right.isKnown and (right.bits >= width or op == .ShrU and .bitsOf(a) >> right.bits == 0)
+            {
+                return .numberOfConstant(inst.type, 0)
+            }
+
+        case .MulWideU:
+            if .bitsOf(a) & 0xFFFF_FFFF == 0 or .bitsOf(b) & 0xFFFF_FFFF == 0
+            {
+                return .numberOfConstant(inst.type, 0)
+            }
+
+            // Only the low half of each lane is read.
+            .dropLowMask(ref inst.a)
+            .dropLowMask(ref inst.b)
+            inst.imm = inst.a
+
+        default:
+            break
+        }
+
+        return NoValue
+    }
+
+    // Returns the bits of the 64-bit lanes of a vector that can be one.
+    mtd bitsOf(number: u32)->u64
+    {
+        let known = .constantOf(number)
+        if known.isKnown
+        {
+            return known.bits
+        }
+
+        let fact = .facts[number]
+        if fact.op != .Packed
+        {
+            return Swag.U64.Max
+        }
+
+        let detail = cast(u32, fact.imm >> 32)
+        let right  = .constantOf(fact.b)
+        if not right.isKnown
+        {
+            return Swag.U64.Max
+        }
+
+        switch vectorOpOf(detail)
+        {
+        case .And:  return right.bits
+        case .ShrU: return packedLane(detail) != .I64 ? Swag.U64.Max : right.bits < 64 ? Swag.U64.Max >> right.bits : 0
+        default:    return Swag.U64.Max
+        }
+    }
+
+    // Reads a vector before the mask that keeps the low half of its 64-bit lanes at least.
+    mtd dropLowMask(value: *u32)
+    {
+        let fact = .facts[.numberOf(deref value)]
+        if fact.op != .Packed or vectorOpOf(cast(u32, fact.imm >> 32)) != .And
+        {
+            return
+        }
+
+        let mask = .constantOf(fact.b)
+        if mask.isKnown and mask.bits & 0xFFFF_FFFF == 0xFFFF_FFFF
+        {
+            let source = .holderOf(fact.a)
+            deref value = source == NoValue ? deref value : source
+        }
     }
 
     mtd simplifyMulAdd(inst: *IrInst)->u32

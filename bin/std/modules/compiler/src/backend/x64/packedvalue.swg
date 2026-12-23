@@ -26,7 +26,7 @@ impl Body
             return
         }
 
-        if inst.c != NoValue or op == .SignMask or op == .Extract or isSha(op)
+        if inst.c != NoValue or op == .SignMask or op == .Extract or isSha(op) or isExtended(op)
         {
             return
         }
@@ -115,7 +115,7 @@ impl Emitter
     }
 
     // Returns the register that holds `value`: its own, or `scratch`.
-    private mtd vectorIn(value: u32, scratch: Reg)->Reg
+    mtd vectorIn(value: u32, scratch: Reg)->Reg
     {
         let reg = .body.values[value].remat ? NoReg : .regOf(value)
         if reg != NoReg
@@ -178,6 +178,12 @@ impl Emitter
             break
         }
 
+        if isExtended(op)
+        {
+            .emitExtendedValue(inst, op, isWide, lane, selectorOf(detail))
+            return
+        }
+
         let target = .floatTarget(inst.dst)
         if op == .Select
         {
@@ -206,11 +212,16 @@ impl Emitter
         {
             // The operand that the instruction can read in memory is the last one.
             let isTurned = op == .ByteAlign or op == .PermuteWide
-            let first    = isUnary(op) ? NoValue : isTurned ? inst.b : inst.a
-            let last     = isUnary(op) or isTurned ? inst.a : inst.b
-            let left     = first == NoValue ? NoReg : .vectorIn(first, scratch)
+            var first    = isUnary(op) ? NoValue : isTurned ? inst.b : inst.a
+            var last     = isUnary(op) or isTurned ? inst.a : inst.b
             let isMemory = inst.flags & (.MemA | .MemB) != .Zero
-            let source   = isMemory ? memOperand(.addressOf(inst.c)) : .source(last, NoReg)
+            if first != NoValue and not isMemory and commutes(op, lane) and .regOf(first) == NoReg and .regOf(last) != NoReg
+            {
+                swap(ref first, ref last)
+            }
+
+            let left   = first == NoValue ? NoReg : .vectorIn(first, scratch)
+            let source = isMemory ? memOperand(.addressOf(inst.c)) : .source(last, NoReg)
             .asm.vex(isWide, form.prefix, form.map, form.opcode, target, left, source, trail.has ? 1 : 0, form.w)
             if trail.has
             {

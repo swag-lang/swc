@@ -1,0 +1,36 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_16bit_storage : require
+// 16-bit floats in memory: vectors, arrays, and matrices by columns and by rows.
+layout(local_size_x = 1) in;
+struct S
+{
+    float16_t   a;
+    f16vec3     b;
+    f16mat3x2   c;
+    float16_t   e[3];
+    float       f;
+};
+layout(std430, set = 0, binding = 0) readonly buffer In { S s[2]; layout(row_major) f16mat3x2 d[2]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { S s[2]; layout(row_major) f16mat3x2 d[2]; float16_t r[]; } outb;
+layout(std140, set = 0, binding = 2) uniform Uni { float16_t e[2]; f16mat2 m; } uni;
+layout(push_constant) uniform Push { f16vec2 a; float16_t b; } push;
+shared f16vec3 kept[2];
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    S s = inb.s[i];
+    s.a += 1.0hf;
+    outb.s[i] = s;
+    outb.s[i].c[1u + i] = inb.d[i][i];       // A column of each order.
+    outb.d[i] = inb.d[i] + s.c;
+    outb.d[i][i][1] = s.c[2][0];             // One component of a matrix by rows.
+    kept[i] = s.b;
+    uint at = i * 6u;
+    outb.r[at + 0u] = kept[i][1u + i] * push.b;
+    outb.r[at + 1u] = uni.e[i];
+    outb.r[at + 2u] = uni.m[i].y;
+    outb.r[at + 3u] = push.a[i];
+    outb.r[at + 4u] = inb.d[1u - i][2].x;
+    outb.r[at + 5u] = float16_t(s.f);
+}

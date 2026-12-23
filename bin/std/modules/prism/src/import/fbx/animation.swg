@@ -96,7 +96,7 @@ private const MaterialPaths: [..] const AnimationPath = [
 
 private const LightPaths: [..] const AnimationPath = [.LightColor, .LightIntensity, .LightRange, .InnerConeAngle, .OuterConeAngle]
 
-private const CameraPaths: [..] const AnimationPath = [.VerticalFov, .CameraAspect, .NearPlane, .FarPlane, .XMagnify, .YMagnify]
+private const CameraPaths: [..] const AnimationPath = [.VerticalFov, .CameraAspect, .NearPlane, .FarPlane, .XMagnify, .YMagnify, .XShift, .YShift]
 
 private const VisibilityProperty = "Visibility"
 
@@ -571,6 +571,8 @@ private impl ClipBuilder
         case "OuterAngle", "Cone angle": return 45
         case "FieldOfView": return 40
         case "FocalLength": return 35
+        case "FilmWidth":   return 0.816
+        case "FilmHeight":  return 0.612
         default: return 0
         }
     }
@@ -924,7 +926,10 @@ private impl ClipBuilder
                 let count = path.components()
                 let rest  = isLight ? lightNumbers(ref builder.scene.lights[target], path) :
                             cameraNumbers(ref builder.scene.cameras[target], path)
-                addPart(.budget, channels, target, path, ref baked.sampler, first, rest[0 until count])
+
+                // The size of an area light belongs to the model that places it.
+                let factor = path == .LightIntensity ? builder.scene.lights[target].luminancePerCandela() : 1
+                addPart(.budget, channels, target, path, ref baked.sampler, first, rest[0 until count], factor)
                 first += count
             }
         }
@@ -1062,8 +1067,9 @@ private impl ClipBuilder
         addChannel(budget, channels, node, path, try .sample(budget, sources, cast(u32, rest.count), evaluate), rest)
     }
 
-    // Adds the numbers of `sampler` from `first` on, as many as `rest` holds, as a channel.
-    func addPart(budget: *BakeBudget, channels: *Array!{BakedChannel}, target: u32, path: AnimationPath, sampler: *const AnimationSampler, first: u32, rest: [..] const f32)
+    // Adds the numbers of `sampler` from `first` on, as many as `rest` holds, multiplied by `factor`,
+    // as a channel.
+    func addPart(budget: *BakeBudget, channels: *Array!{BakedChannel}, target: u32, path: AnimationPath, sampler: *const AnimationSampler, first: u32, rest: [..] const f32, factor = 1_f32)
     {
         if sampler.times.isEmpty()
         {
@@ -1074,7 +1080,10 @@ private impl ClipBuilder
         part.sampler.values.reserve(sampler.times.count * rest.count)
         for index in sampler.times.count
         {
-            part.sampler.values.add(sampler.values.toSlice()[index * sampler.components + first until (index * sampler.components + first + rest.count)])
+            for value in sampler.values.toSlice()[index * sampler.components + first until (index * sampler.components + first + rest.count)]
+            {
+                part.sampler.values.add(value * factor)
+            }
         }
 
         addChannel(budget, channels, target, path, #move part, rest)

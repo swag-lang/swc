@@ -59,7 +59,7 @@ func checkRecovers(allocator: *Allocator, itf: IAllocator)
     checkSegments(allocator)
     freeOne(itf, again)
     Swag.assert(allocator.stats().countAlloc == 0)
-    Swag.assert(allocator.firstAbandoned == null)
+    Swag.assert(allocator.abandonedCount == 0)
 
     allocator.releaseAll()
     let after = allocator.stats()

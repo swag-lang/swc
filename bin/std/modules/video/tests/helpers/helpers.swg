@@ -15,6 +15,33 @@ func videoGoldenPath(name: string)->String => Path.combine(testSourceRoot(), "go
 // Returns the SHA-256 of every picture of a fixture, 32 bytes each.
 func videoPictureHashes(name: string)->Array!{u8} => expect File.readAllBytes(videoFixturePath(Format.toString("%.sha256", name)))
 
+// Checks every picture of a stream in order, then from the last to the first, against the digests of
+// the planes stored in `name`.sha256.
+func videoRequirePictures(reader: *Reader, name: string)
+{
+    const DigestSize = 32_u64
+    let hashes = videoPictureHashes(name)
+    let count  = hashes.count / DigestSize
+    Swag.require(reader.hasPlanarFrames() and reader.frameCount() == count)
+
+    var picture: PlanarFrame
+    for step in count * 2
+    {
+        let index = step < count ? step : count * 2 - 1 - step
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        var hash: Hash.Sha256
+        hash.reset()
+        hash.update(picture.luma.toSlice())
+        hash.update(picture.chromaB.toSlice())
+        hash.update(picture.chromaR.toSlice())
+        for word, at in hash.finalize()
+        {
+            let offset = index * DigestSize + at * 4
+            Swag.require(word == Math.make32(hashes[offset], hashes[offset + 1], hashes[offset + 2], hashes[offset + 3]))
+        }
+    }
+}
+
 // Reads the next packet of a fixture that stores each after its big-endian size.
 func readStoredPacket(source: *ByteSource)->Array!{u8} fail
 {
@@ -224,11 +251,13 @@ func waitForMatroskaAudio(reader: *Reader, count: u32)
 }
 
 // Returns the MD5 of every picture as planes, luminance then both chrominances.
-func videoPlanesDigest(reader: *Reader)->String
+//
+// A Matroska reader only counts its pictures once it reaches the last one, so `count` states them.
+func videoPlanesDigest(reader: *Reader, count = 0_u64)->String
 {
     var digest: Hash.Md5
     digest.reset()
-    for index in reader.frameCount()
+    for index in count ? count : reader.frameCount()
     {
         var planes: PlanarFrame
         expect reader.decodeFramePlanesInto(ref planes, index)
@@ -238,4 +267,30 @@ func videoPlanesDigest(reader: *Reader)->String
     }
 
     return Hash.Md5.toString(digest.finalize())
+}
+
+// Returns the first byte of `tag`, or the byte count when it is absent.
+func mp4FindTag(bytes: [..] const u8, tag: string)->u64
+{
+    if tag.count > bytes.count
+    {
+        return bytes.count
+    }
+
+    for offset in bytes.count - tag.count + 1
+    {
+        var matches = true
+        for index in tag.count where bytes[offset + index] != tag[index]
+        {
+            matches = false
+            break
+        }
+
+        if matches
+        {
+            return offset
+        }
+    }
+
+    return bytes.count
 }

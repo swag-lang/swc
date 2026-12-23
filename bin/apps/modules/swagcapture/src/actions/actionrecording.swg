@@ -15,7 +15,7 @@ impl ActionRecording
     const Ids = [Start, Pause, Stop, ScreenMenu]
 }
 
-private struct RecordingScreenOptions
+struct RecordingScreenOptions
 {
     screen: u64
     all:    bool
@@ -51,6 +51,7 @@ impl IActionUI for ActionRecording
         {
         case .Configure:
             evt.name   = texts.ui_MenuCaptureSetup
+            evt.argumentType = #typeof(RecordingArguments)
             icon       = .Options
             evt.hidden = not prepared and not (cxt.wnd is InPlaceEditWnd and g_CaptureMedia != .Picture)
 
@@ -74,6 +75,11 @@ impl IActionUI for ActionRecording
         case .ScreenMenu, .SelectScreen:
             evt.name   = texts.act_RecordingScreenChoice
             icon       = .OpenFile
+            if cxt.id == SelectScreen
+            {
+                evt.argumentType = #typeof(RecordingScreenOptions)
+            }
+
             evt.hidden = not recorder or not prepared or not recorder.screenSelection
 
         case ActionCapture.CancelRecording:
@@ -144,7 +150,7 @@ impl IActionUI for ActionRecording
 
         case .SelectScreen:
             var options: RecordingScreenOptions
-            let parsed = catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
             if options.all and not parsed.isSet(ref options.screen)
             {
                 recorder.selectScreen(Swag.U64.Max)
@@ -174,11 +180,11 @@ func describeRecordingScreens(results: *Lens.Results, target: *Wnd, recorder: *c
     for index in recorder.main.monitors.count
     {
         let title  = Format.toString(texts.ui_AimScreen, index + 1)
-        let option = Format.toString("--screen=%", index + 1)
+        let option = Format.toString("screen: %", index + 1)
         addRecordingScreenChoice(results, section, target, title, option, recorder.screenIndex == index)
     }
 
-    addRecordingScreenChoice(results, section, target, texts.ui_AimAllScreens, "--all", recorder.screenIndex == Swag.U64.Max)
+    addRecordingScreenChoice(results, section, target, texts.ui_AimAllScreens, "all: true", recorder.screenIndex == Swag.U64.Max)
 }
 
 private func addRecordingScreenChoice(results: *Lens.Results, section: *Lens.Section, target: *Wnd, title, option: string, checked: bool)

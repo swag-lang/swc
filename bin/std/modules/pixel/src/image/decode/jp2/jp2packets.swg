@@ -157,12 +157,23 @@ internal struct SegmentData
     passes: u32
 }
 
+internal enum BlockCoder: u8
+{
+    Undecided     // Only empty passes were read so far.
+    Arithmetic
+    HighThroughput
+}
+
+// High-throughput blocks have a pair of segments per set of passes. The first one holds the cleanup
+// pass, which codes the block again for one more bit plane, and the second one its refinements.
 internal struct CodeBlock
 {
     bounds:        Rect
-    bitPlanes:     u32
+    bitPlanes:     u32     // Includes the shift of the region of interest.
+    emptyPlanes:   u32     // Bit planes before the first high-throughput cleanup pass.
     passes:        u32
     numLengthBits: u32 = 3
+    coder:         BlockCoder
     segments:      Array!{SegmentData}
 }
 
@@ -197,6 +208,7 @@ internal struct TilePackets
 {
     bounds:     Rect
     components: Array!{PacketComponent}
+    private hasTrailingData: bool     // The packets end before the data of the tile.
 }
 
 private func ceilPowerOfTwo(value: s64, exponent: u32)->u32
@@ -253,12 +265,12 @@ private func makePrecinct(bounds: Rect, expX, expY: u32)->Precinct
     return result
 }
 
-private func makeResolution(tile: Rect, stream: *const Stream, quantization: *const Quantization, component, number: u32)->PacketResolution fail
+private func makeResolution(tile: Rect, precision: u32, parameters: *const Parameters, quantization: *const Quantization, component, number: u32)->PacketResolution fail
 {
-    let coding = ref stream.codings[component]
+    let coding = ref parameters.codings[component]
     let shift  = coding.levels - number
     let bounds = resolutionBounds(tile, shift)
-    var result = PacketResolution{roiShift: stream.roiShifts[component]}
+    var result = PacketResolution{roiShift: parameters.roiShifts[component]}
     if not bounds.width() or not bounds.height()
     {
         return result
@@ -290,7 +302,7 @@ private func makeResolution(tile: Rect, stream: *const Stream, quantization: *co
         band.bounds       = number ? bandBounds(tile, shift, orientation) : bounds
         band.offsetX      = (orientation & 1) ? lower.width() : 0
         band.offsetY      = (orientation & 2) ? lower.height() : 0
-        band.quantization = try bandQuantization(quantization, index, stream.geometry.precisions[component])
+        band.quantization = try bandQuantization(quantization, index, precision)
         if band.bounds.width() and band.bounds.height()
         {
             band.precincts.reserve(result.precinctCount)
@@ -339,16 +351,8 @@ private func passesInSegment(style: u8, segment: u64)->u32
     return (segment & 1) ? 2 : 1
 }
 
-private func readContributions(block: *CodeBlock, bits: *PacketBits, style: u8, roiShift: u32, pending: *Array!{Contribution}) fail
+private func readLengthPrefix(block: *CodeBlock, bits: *PacketBits) fail
 {
-    var passes = try bits.passCount()
-    let planes = block.bitPlanes + roiShift
-    if not planes or planes > 30 or passes + block.passes > 3 * planes - 2
-    {
-        fail InvalidFormatError{"JPEG 2000 code block has too many coding passes"}
-    }
-
-    block.passes += passes
     while try bits.read()
     {
         block.numLengthBits += 1
@@ -357,6 +361,27 @@ private func readContributions(block: *CodeBlock, bits: *PacketBits, style: u8, 
             fail InvalidFormatError{"JPEG 2000 segment length prefix is too large"}
         }
     }
+}
+
+private func floorLog2(value: u32)->u32 => 31 - Swag.leadingZeros(value)
+
+private func readSegmentLength(block: *CodeBlock, bits: *PacketBits, passes: u32)->u32 fail
+{
+    let count = block.numLengthBits + floorLog2(passes)
+    if count > 32
+    {
+        fail InvalidFormatError{"JPEG 2000 segment length exceeds 32 bits"}
+    }
+
+    return try bits.field(count)
+}
+
+private func readContributions(block: *CodeBlock, bits: *PacketBits, style: u8, pending: *Array!{Contribution}) fail
+{
+    var passes = try bits.passCount()
+    block.coder  = .Arithmetic
+    block.passes += passes
+    try readLengthPrefix(block, bits)
 
     while passes
     {
@@ -370,70 +395,137 @@ private func readContributions(block: *CodeBlock, bits: *PacketBits, style: u8, 
         let data     = ref block.segments[index]
         let capacity = passesInSegment(style, index) - data.passes
         let part     = Math.min(passes, capacity)
-        let bitCount = block.numLengthBits + 31 - Swag.leadingZeros(part)
-        if bitCount > 32
-        {
-            fail InvalidFormatError{"JPEG 2000 segment length exceeds 32 bits"}
-        }
-
-        let count = try bits.field(bitCount)
+        let count    = try readSegmentLength(block, bits, part)
         pending.add({block, index, count})
         data.passes += part
         passes      -= part
     }
 }
 
-// High-throughput blocks have one cleanup segment and one segment for both refinement passes.
-// Each group of three passes before the last cleanup stands for a bit plane without data.
-private func readHtContributions(block: *CodeBlock, bits: *PacketBits, pending: *Array!{Contribution}) fail
+private const PassesPerSet = 3_u32
+
+// Reads the first passes with data of a block that can use high-throughput coding. Groups of three
+// empty passes stand for bit planes that the block leaves out. Returns the passes still to read.
+private func readFirstHtSegment(block: *CodeBlock, bits: *PacketBits, passes: u32, mixed: bool, pending: *Array!{Contribution})->u32 fail
+{
+    // The cleanup pass is the last one that starts a set, unless every pass is a refinement.
+    let refinements = (block.passes + passes - 1) % PassesPerSet
+    let hasCleanup  = passes > refinements
+    let part        = hasCleanup ? passes - refinements : passes
+    var count       = try readSegmentLength(block, bits, part)
+
+    // In a mixed stream, the encoder keeps the highest bit of a high-throughput length clear.
+    let highestBit    = block.numLengthBits + floorLog2(part) - 1
+    let startsCleanup = count > 1 and block.numLengthBits > 3 and not (count >> highestBit)
+    if hasCleanup and count and (not mixed or startsCleanup)
+    {
+        block.coder       = .HighThroughput
+        block.passes      += part
+        block.emptyPlanes = (block.passes - 1) / PassesPerSet
+        block.segments.add({})
+        block.segments.add({})
+        block.segments[0].passes = 1
+        pending.add({block, 0, count})
+        return passes - part
+    }
+
+    // Any other length covers all the passes, as for an arithmetic-coded segment.
+    for floorLog2(passes) - floorLog2(part)
+    {
+        count = (count << 1) | (try bits.read())
+    }
+
+    block.passes += passes
+    if not count
+    {
+        return 0
+    }
+
+    if not mixed
+    {
+        fail InvalidFormatError{"JPEG 2000 high-throughput block has refinements without a cleanup pass"}
+    }
+
+    block.coder = .Arithmetic
+    block.segments.add({passes: block.passes})
+    pending.add({block, 0, count})
+    return 0
+}
+
+private func readHtContributions(block: *CodeBlock, bits: *PacketBits, mixed: bool, pending: *Array!{Contribution}) fail
 {
     var passes = try bits.passCount()
-    var empty: u32
-    if not block.passes
+    if block.passes + passes > PassesPerSet * block.bitPlanes
     {
-        empty = (passes - 1) / 3
-        if empty >= block.bitPlanes
-        {
-            fail InvalidFormatError{"JPEG 2000 high-throughput block has too many coding passes"}
-        }
-
-        block.bitPlanes -= empty
-        passes -= empty * 3
-        block.segments.resize(2)
-    }
-    else if block.passes + passes > 3
-    {
-        fail UnsupportedFormatError{"JPEG 2000 high-throughput block has more than one cleanup pass"}
+        fail InvalidFormatError{"JPEG 2000 high-throughput block has too many coding passes"}
     }
 
-    while try bits.read()
+    try readLengthPrefix(block, bits)
+    if block.coder == .Undecided
     {
-        block.numLengthBits += 1
-        if block.numLengthBits > 24
-        {
-            fail InvalidFormatError{"JPEG 2000 segment length prefix is too large"}
-        }
+        passes = try readFirstHtSegment(block, bits, passes, mixed, pending)
     }
 
+    // One segment holds a cleanup pass and another both refinement passes.
     while passes
     {
-        let refinement = block.passes != 0
-        let part       = refinement ? passes : 1
-        let coded      = refinement ? part : empty * 3 + 1
-        let count      = try bits.field(block.numLengthBits + 31 - Swag.leadingZeros(coded))
-        pending.add({block, refinement ? 1 : 0, count})
+        let position = block.passes % PassesPerSet
+        let part     = position ? Math.min(passes, PassesPerSet - position) : 1_u32
+        let count    = try readSegmentLength(block, bits, part)
+        if not position
+        {
+            block.segments.add({})
+            block.segments.add({})
+        }
+
+        let index = block.segments.count - (position ? 1 : 2)
+        block.segments[index].passes += part
         block.passes += part
         passes       -= part
+        pending.add({block, index, count})
     }
 }
 
-private func readPacket(source: *Cursor, layout: *PacketResolution, precinct, layer: u32, coding: *const Coding, pending: *Array!{Contribution}, retain: bool) fail
+// How a code block keeps the width of its length field from one layer to the next.
+private enum LengthMode
 {
-    if coding.sop and
-       source.remaining() >= 2 and
-       source.bytes[source.offset] == 0xFF and
-       source.bytes[source.offset + 1] == 0x91
+    Cumulative
+    PerLayer     // Some encoders start again at three bits, against the standard.
+}
+
+// Reads the packets of a tile in the order of its progression. Packed packet headers come from
+// their own stream. Otherwise each header precedes its data.
+private struct PacketReader
+{
+    stream:     *const Stream
+    parameters: *const Parameters
+    tile:       *TilePackets
+    body:       Cursor
+    headers:    Cursor
+    hasHeaders: bool
+    reduction:  u32
+    lengthMode: LengthMode
+    pending:    Array!{Contribution}
+    nextLayer:  Array!{[33] u32}     // By component and resolution, for progression changes.
+}
+
+private impl PacketReader
+{
+    mtd const isAtEnd()->bool => not (.hasHeaders ? .headers.remaining() : .body.remaining())
+
+    // Offset that progression changes refer to.
+    mtd const offset()->u64 => .hasHeaders ? .headers.offset : .body.offset
+
+    mtd skipStartMarker() fail
     {
+        let source = ref .body
+        if source.remaining() < 2 or
+           source.bytes[source.offset] != 0xFF or
+           source.bytes[source.offset + 1] != 0x91
+        {
+            return
+        }
+
         discard try source.word()
         if (try source.word()) != 4
         {
@@ -443,73 +535,161 @@ private func readPacket(source: *Cursor, layout: *PacketResolution, precinct, la
         discard try source.word()     // Packet sequence number is local to the tile part.
     }
 
-    pending.count = 0
-    var bits = PacketBits{source}
-    if try bits.read()
+    mtd readBlock(block: *CodeBlock, bits: *PacketBits, style: u8) fail
     {
-        for ref band in layout.bands where band.precincts.count
+        if .lengthMode == .PerLayer
         {
-            let region = ref band.precincts[precinct]
-            for ref block, index in region.blocks
+            block.numLengthBits = 3
+        }
+
+        if style & HighThroughput and block.coder != .Arithmetic
+        {
+            try readHtContributions(block, bits, hasMixedBlocks(style), ref .pending)
+        }
+        else
+        {
+            try readContributions(block, bits, style, ref .pending)
+        }
+    }
+
+    mtd readBand(band: *PacketBand, precinct, layer, roiShift: u32, style: u8, bits: *PacketBits) fail
+    {
+        let region = ref band.precincts[precinct]
+        for ref block, index in region.blocks
+        {
+            let leaf     = cast(u32, index)
+            let seen     = block.passes != 0
+            let included = seen ? (try bits.read()) != 0 : try region.inclusion.below(leaf, layer + 1, bits)
+            if not included
             {
-                let leaf     = cast(u32, index)
-                let seen     = block.passes != 0
-                let included = seen ? (try bits.read()) != 0 : try region.inclusion.below(leaf, layer + 1, ref bits)
-                if included
+                continue
+            }
+
+            if not seen
+            {
+                let maximum = band.quantization.magnitudeBits + roiShift
+                var lowest  = 1_u32
+                while not (try region.zeroPlanes.below(leaf, lowest, bits))
                 {
-                    if not seen
+                    lowest += 1
+                    if lowest > maximum
                     {
-                        let maximum = band.quantization.magnitudeBits
-                        var lowest  = 1_u32
-                        while not (try region.zeroPlanes.below(leaf, lowest, ref bits))
-                        {
-                            lowest += 1
-                            if lowest > maximum + cast(u32, layout.roiShift != 0)
-                            {
-                                fail InvalidFormatError{"JPEG 2000 code block bit-plane count is invalid"}
-                            }
-                        }
-
-                        block.bitPlanes = maximum + 1 - lowest
-                    }
-
-                    if coding.style & HighThroughput
-                    {
-                        try readHtContributions(block, ref bits, pending)
-                    }
-                    else
-                    {
-                        try readContributions(block, ref bits, coding.style, layout.roiShift, pending)
+                        fail InvalidFormatError{"JPEG 2000 code block bit-plane count is invalid"}
                     }
                 }
+
+                block.bitPlanes = maximum + 1 - lowest
+            }
+
+            try .readBlock(block, bits, style)
+        }
+    }
+
+    mtd read(component, level, precinct, layer: u32) fail
+    {
+        // Some encoders leave out the empty packets at the end of a tile.
+        if .isAtEnd()
+        {
+            return
+        }
+
+        let coding = ref .parameters.codings[component]
+        let layout = ref .tile.components[component].resolutions[level]
+        if coding.sop
+        {
+            try .skipStartMarker()
+        }
+
+        .pending.count = 0
+        let source = .hasHeaders ? ref .headers : ref .body
+        var bits   = PacketBits{source}
+        if try bits.read()
+        {
+            for ref band in layout.bands where band.precincts.count
+            {
+                try .readBand(band, precinct, layer, layout.roiShift, coding.style, ref bits)
+            }
+        }
+
+        try bits.finish()
+        if coding.eph and (try source.word()) != 0xFF92
+        {
+            fail InvalidFormatError{"JPEG 2000 packet end-of-header marker is missing"}
+        }
+
+        let retained = level + .reduction <= coding.levels
+        for ref entry in .pending
+        {
+            let chunk = try .body.take(entry.bytes)
+            if retained
+            {
+                entry.block.segments[entry.segment].bytes.add(chunk)
             }
         }
     }
 
-    try bits.finish()
-    if coding.eph and (try source.word()) != 0xFF92
+    // Reads the packets of one layer and resolution for every component that has it.
+    mtd readLayer(level, layer: u32) fail
     {
-        fail InvalidFormatError{"JPEG 2000 packet end-of-header marker is missing"}
-    }
-
-    for ref entry in deref pending
-    {
-        let chunk = try source.take(entry.bytes)
-        if retain
+        for ref component, index in .tile.components where level < component.resolutions.count
         {
-            entry.block.segments[entry.segment].bytes.add(chunk)
+            for precinct in component.resolutions[level].precinctCount
+            {
+                try .read(cast(u32, index), level, precinct, layer)
+            }
         }
     }
-}
 
-private func readLayer(source: *Cursor, tile: *TilePackets, stream: *const Stream, level, layer: u32, pending: *Array!{Contribution}, retain: bool) fail
-{
-    for c in stream.geometry.count
+    // Reads the tile when its progression never changes, up to the given count of resolutions.
+    mtd readUniform(levels: u32) fail
     {
-        let layout = ref tile.components[c].resolutions[level]
-        for precinct in layout.precinctCount
+        let coding = ref .parameters.coding
+        switch coding.order
         {
-            try readPacket(source, layout, precinct, layer, ref stream.codings[c], pending, retain)
+        case .LRCP:
+            for layer in coding.layers
+            {
+                for level in levels
+                {
+                    try .readLayer(level, layer)
+                }
+            }
+
+        case .RLCP:
+            for level in levels
+            {
+                for layer in coding.layers
+                {
+                    try .readLayer(level, layer)
+                }
+            }
+
+        case .RPCL where precinctsCoincide(.stream, .parameters):
+
+            // Each precinct index then names the same region in every component.
+            for level in levels
+            {
+                for precinct in .tile.components[0].resolutions[level].precinctCount
+                {
+                    for component in .stream.geometry.count
+                    {
+                        for layer in coding.layers
+                        {
+                            try .read(component, level, precinct, layer)
+                        }
+                    }
+                }
+            }
+
+        case .RPCL, .PCRL, .CPRL:
+            let progression = Progression{endResolution: levels, endComponent: .stream.geometry.count, order: coding.order}
+            for position in .spatialPackets(progression)
+            {
+                for layer in coding.layers
+                {
+                    try .read(position.component, position.resolution, position.precinct, layer)
+                }
+            }
         }
     }
 }
@@ -521,128 +701,106 @@ private struct PacketPosition
     component, resolution, precinct: u32
 }
 
-private func spatialPackets(tile: Rect, stream: *const Stream, progression: Progression, nextLayers: [..] const ([33] u32) = [])->Array!{PacketPosition}
+private impl PacketReader
 {
-    var positions: Array!{PacketPosition}
-    for component in progression.firstComponent until progression.endComponent
+    mtd const spatialPackets(progression: Progression)->Array!{PacketPosition}
     {
-        let coding = ref stream.codings[component]
-        let bounds = stream.geometry.componentBounds(tile, component)
-        let dx     = stream.geometry.samplingX[component]
-        let dy     = stream.geometry.samplingY[component]
-        for level in progression.firstResolution until progression.endResolution
+        let tile     = .tile.bounds
+        let geometry = ref .stream.geometry
+        var positions: Array!{PacketPosition}
+        for component in progression.firstComponent until progression.endComponent
         {
-            if nextLayers.count and nextLayers[component][level] >= progression.endLayer
+            let coding = ref .parameters.codings[component]
+            let bounds = geometry.componentBounds(tile, component)
+            let dx     = geometry.samplingX[component]
+            let dy     = geometry.samplingY[component]
+            for level in progression.firstResolution until Math.min(progression.endResolution, coding.levels + 1)
             {
-                continue
-            }
-
-            let scale = coding.levels - level
-            let image = resolutionBounds(bounds, scale)
-            if not image.width() or not image.height()
-            {
-                continue
-            }
-
-            let ex   = cast(u32, coding.precincts[level] & 15)
-            let ey   = cast(u32, coding.precincts[level] >> 4)
-            let x0   = image.x0 >> ex
-            let y0   = image.y0 >> ey
-            let cols = ceilPowerOfTwo(image.x1, ex) - x0
-            let rows = ceilPowerOfTwo(image.y1, ey) - y0
-            var before, after: u32
-            switch progression.order
-            {
-            case .RPCL:
-                before = level
-                after  = component
-
-            case .CPRL:
-                before = component
-                after  = level
-
-            case .PCRL:
-                after = (component << 8) | level
-
-            case .LRCP, .RLCP:
-                unreachable
-            }
-
-            for y in rows
-            {
-                for x in cols
+                if .nextLayer.count and .nextLayer[component][level] >= progression.endLayer
                 {
-                    // Initial precincts can intersect a tile on an unaligned edge.
-                    // All other positions use the precinct origin on the reference grid.
-                    let px = Math.max(cast(u64, tile.x0), (cast(u64, x0 + x) << (ex + scale)) * dx)
-                    let py = Math.max(cast(u64, tile.y0), (cast(u64, y0 + y) << (ey + scale)) * dy)
-                    positions.add({before, after, (py << 32) | px, component, level, y * cols + x})
+                    continue
+                }
+
+                let scale = coding.levels - level
+                let image = resolutionBounds(bounds, scale)
+                if not image.width() or not image.height()
+                {
+                    continue
+                }
+
+                let ex   = cast(u32, coding.precincts[level] & 15)
+                let ey   = cast(u32, coding.precincts[level] >> 4)
+                let x0   = image.x0 >> ex
+                let y0   = image.y0 >> ey
+                let cols = ceilPowerOfTwo(image.x1, ex) - x0
+                let rows = ceilPowerOfTwo(image.y1, ey) - y0
+                var before, after: u32
+                switch progression.order
+                {
+                case .RPCL:
+                    before = level
+                    after  = component
+
+                case .CPRL:
+                    before = component
+                    after  = level
+
+                case .PCRL:
+                    after = (component << 8) | level
+
+                case .LRCP, .RLCP:
+                    unreachable
+                }
+
+                for y in rows
+                {
+                    for x in cols
+                    {
+                        // Initial precincts can intersect a tile on an unaligned edge.
+                        // All other positions use the precinct origin on the reference grid.
+                        let px = Math.max(cast(u64, tile.x0), (cast(u64, x0 + x) << (ex + scale)) * dx)
+                        let py = Math.max(cast(u64, tile.y0), (cast(u64, y0 + y) << (ey + scale)) * dy)
+                        positions.add({before, after, (py << 32) | px, component, level, y * cols + x})
+                    }
                 }
             }
         }
+
+        positions.sort(func(a, b)
+        {
+            if a.before != b.before
+            {
+                return a.before <=> b.before
+            }
+
+            if a.coordinate != b.coordinate
+            {
+                return a.coordinate <=> b.coordinate
+            }
+
+            return a.after <=> b.after
+        })
+        return #move positions
     }
 
-    positions.sort(func(a, b)
-    {
-        if a.before != b.before
-        {
-            return a.before <=> b.before
-        }
-
-        if a.coordinate != b.coordinate
-        {
-            return a.coordinate <=> b.coordinate
-        }
-
-        return a.after <=> b.after
-    })
-    return #move positions
-}
-
-private func readSpatialPackets(source: *Cursor, tile: *TilePackets, stream: *const Stream, levels, lastResolution: u32, pending: *Array!{Contribution}) fail
-{
-    let progression = Progression{endResolution: levels, endComponent: stream.geometry.count, order: stream.coding.order}
-    let positions   = spatialPackets(tile.bounds, stream, progression)
-    for position in positions
-    {
-        let layout = ref tile.components[position.component].resolutions[position.resolution]
-        for layer in stream.coding.layers
-        {
-            try readPacket(source, layout, position.precinct, layer, ref stream.codings[position.component], pending, position.resolution <= lastResolution)
-        }
-    }
-}
-
-private struct PocPackets
-{
-    source:         *Cursor
-    tile:           *TilePackets
-    stream:         *const Stream
-    pending:        *Array!{Contribution}
-    lastResolution: u32
-    nextLayer:      Array!{[33] u32}     // By component and resolution.
-}
-
-private impl PocPackets
-{
-    mtd readLayer(level, layer: u32, bounds: Progression)->bool fail
+    mtd readVolumeLayer(level, layer: u32, bounds: Progression)->bool fail
     {
         for c in bounds.firstComponent until bounds.endComponent
         {
-            if layer < .nextLayer[c][level]
+            let component = ref .tile.components[c]
+            if layer < .nextLayer[c][level] or level >= component.resolutions.count
             {
                 continue
             }
 
-            let layout = ref .tile.components[c].resolutions[level]
-            for precinct in layout.precinctCount
+            for precinct in component.resolutions[level].precinctCount
             {
-                if not .source.remaining()
+                if .isAtEnd()
                 {
                     return false
                 }
 
-                try readPacket(.source, layout, precinct, layer, ref .stream.codings[c], .pending, level <= .lastResolution)
+                try .read(c, level, precinct, layer)
             }
         }
 
@@ -654,7 +812,8 @@ private impl PocPackets
         var first = bounds.endLayer
         for component in bounds.firstComponent until bounds.endComponent
         {
-            if .tile.components[component].resolutions[level].precinctCount
+            let resolutions = ref .tile.components[component].resolutions
+            if level < resolutions.count and resolutions[level].precinctCount
             {
                 first = Math.min(first, .nextLayer[component][level])
             }
@@ -671,12 +830,12 @@ private impl PocPackets
             first = Math.min(first, .firstLayer(level, bounds))
         }
 
-        if first >= bounds.endLayer or not .source.remaining()
+        if first >= bounds.endLayer or .isAtEnd()
         {
             return
         }
 
-        if .source.offset < headerOffset
+        if .offset() < headerOffset
         {
             fail InvalidFormatError{"JPEG 2000 progression was declared after its first packet"}
         }
@@ -688,7 +847,7 @@ private impl PocPackets
             {
                 for level in bounds.firstResolution until bounds.endResolution
                 {
-                    if not try .readLayer(level, layer, bounds)
+                    if not try .readVolumeLayer(level, layer, bounds)
                     {
                         return
                     }
@@ -700,7 +859,7 @@ private impl PocPackets
             {
                 for layer in .firstLayer(level, bounds) until bounds.endLayer
                 {
-                    if not try .readLayer(level, layer, bounds)
+                    if not try .readVolumeLayer(level, layer, bounds)
                     {
                         return
                     }
@@ -708,24 +867,16 @@ private impl PocPackets
             }
 
         case .RPCL, .PCRL, .CPRL:
-            let positions = spatialPackets(.tile.bounds, .stream, bounds, .nextLayer.toSlice())
-            for position in positions
+            for position in .spatialPackets(bounds)
             {
-                let layout = ref .tile.components[position.component].resolutions[position.resolution]
                 for layer in .nextLayer[position.component][position.resolution] until bounds.endLayer
                 {
-                    if not .source.remaining()
+                    if .isAtEnd()
                     {
                         return
                     }
 
-                    try readPacket(.source,
-                                   layout,
-                                   position.precinct,
-                                   layer,
-                                   ref .stream.codings[position.component],
-                                   .pending,
-                                   position.resolution <= .lastResolution)
+                    try .read(position.component, position.resolution, position.precinct, layer)
                 }
             }
         }
@@ -744,27 +895,30 @@ private impl PocPackets
     mtd readHeaders(header: PocHeader) fail
     {
         var records = Cursor{header.records}
-        while records.remaining() and .source.remaining()
+        while records.remaining() and not .isAtEnd()
         {
             var bounds = try readProgression(ref records)
             bounds.endComponent  = Math.min(bounds.endComponent, .stream.geometry.count)
-            bounds.endResolution = Math.min(bounds.endResolution, .stream.coding.levels + 1)
-            bounds.endLayer      = Math.min(bounds.endLayer, .stream.coding.layers)
+            bounds.endResolution = Math.min(bounds.endResolution, .parameters.maxLevels() + 1)
+            bounds.endLayer      = Math.min(bounds.endLayer, .parameters.coding.layers)
             try .readVolume(bounds, header.offset)
         }
     }
 }
 
 // Tells whether the precincts of every component cover the same region of the tile.
-private func precinctsCoincide(stream: *const Stream)->bool
+private func precinctsCoincide(stream: *const Stream, parameters: *const Parameters)->bool
 {
     let geometry = ref stream.geometry
-    let shared   = stream.coding.levels + 1
+    let first    = ref parameters.codings[0]
+    let shared   = first.levels + 1
     for c in geometry.count
     {
+        let coding = ref parameters.codings[c]
         if geometry.samplingX[c] != 1 or
            geometry.samplingY[c] != 1 or
-           not Slice.equals(stream.codings[c].precincts[until shared], stream.codings[0].precincts[until shared])
+           coding.levels != first.levels or
+           not Slice.equals(coding.precincts[until shared], first.precincts[until shared])
         {
             return false
         }
@@ -773,95 +927,85 @@ private func precinctsCoincide(stream: *const Stream)->bool
     return true
 }
 
-internal func readTilePackets(stream: *const Stream, index: u32, bytes: [..] const u8, lastResolution: u32, progression: [..] const PocHeader = [])->TilePackets fail
+private func readTilePackets(stream: *const Stream, index: u32, data: *const TileData, reduction: u32, lengthMode: LengthMode)->TilePackets fail
 {
+    let parameters = data.parametersOf(stream)
+
     // LRCP puts higher-resolution packets between quality layers. Their headers establish
     // lengths for later layers even when their compressed samples will never be decoded.
-    let order       = stream.coding.order
-    let changing    = progression.count or stream.progression.count
+    let order       = parameters.coding.order
+    let changing    = data.progression.count or stream.progression.count
     let interleaved = changing or order == .LRCP or order == .PCRL or order == .CPRL
-    let spatial     = order == .PCRL or order == .CPRL or (order == .RPCL and not precinctsCoincide(stream))
-    let levels      = 1 + (interleaved ? stream.coding.levels : lastResolution)
+    let levels      = 1 + parameters.maxLevels() - (interleaved ? 0_u32 : reduction)
     var result      = TilePackets{bounds: stream.geometry.tileBounds(index)}
     result.components.resize(stream.geometry.count)
-    for c in stream.geometry.count
+    for ref component, at in result.components
     {
-        let quantization = try readQuantization(stream.quantization[c])
-        let component    = stream.geometry.componentBounds(result.bounds, c)
-        for r in levels
+        let c            = cast(u32, at)
+        let quantization = try readQuantization(parameters.quantization[c])
+        let bounds       = stream.geometry.componentBounds(result.bounds, c)
+        let precision    = stream.geometry.precisions[c]
+        for r in Math.min(levels, parameters.codings[c].levels + 1)
         {
-            var resolution = try makeResolution(component, stream, ref quantization, c, r)
-            result.components[c].resolutions.add(#move resolution)
+            var resolution = try makeResolution(bounds, precision, parameters, ref quantization, c, r)
+            component.resolutions.add(#move resolution)
         }
     }
 
-    var source = Cursor{bytes}
-    var pending: Array!{Contribution}
-    let layers = stream.coding.layers
+    var reader = PacketReader{
+        stream: stream, parameters: parameters, tile: ref result, body: {data.payload()},
+        headers: {data.packetHeaders.toSlice()}, hasHeaders: data.hasPacketHeaders, reduction: reduction, lengthMode: lengthMode}
     if changing
     {
-        var packets = PocPackets{source: ref source, tile: ref result, stream: stream, pending: ref pending, lastResolution: lastResolution}
-        packets.nextLayer.resize(stream.geometry.count)
-        if progression.count
+        reader.nextLayer.resize(stream.geometry.count)
+        if data.progression.count
         {
-            for header in progression
+            for header in data.progression
             {
-                try packets.readHeaders(header)
+                try reader.readHeaders(header)
             }
         }
         else
         {
-            try packets.readHeaders({0, stream.progression})
+            try reader.readHeaders({0, stream.progression})
         }
-    }
-    else if order == .LRCP
-    {
-        for layer in layers
-        {
-            for level in levels
-            {
-                try readLayer(ref source, ref result, stream, level, layer, ref pending, level <= lastResolution)
-            }
-        }
-    }
-    else if order == .RLCP
-    {
-        for level in levels
-        {
-            for layer in layers
-            {
-                try readLayer(ref source, ref result, stream, level, layer, ref pending, level <= lastResolution)
-            }
-        }
-    }
-    else if spatial
-    {
-        try readSpatialPackets(ref source, ref result, stream, levels, lastResolution, ref pending)
     }
     else
     {
-        for level in levels
+        try reader.readUniform(levels)
+    }
+
+    result.hasTrailingData = (interleaved or not reduction) and (reader.body.remaining() != 0 or not reader.isAtEnd())
+    return result
+}
+
+// Gathers the code blocks of a tile. `reduction` leaves out the highest resolutions of every component.
+internal func readTilePackets(stream: *const Stream, index: u32, data: *const TileData, reduction: u32)->TilePackets fail
+{
+    let parameters = data.parametersOf(stream)
+    if reduction > parameters.minLevels()
+    {
+        fail UnsupportedFormatError{"JPEG 2000 tile has fewer resolutions than the preview needs"}
+    }
+
+    var error: Swag.Error
+    var tile = #move catch readTilePackets(stream, index, data, reduction, .Cumulative) into error orelse TilePackets{}
+    if error.isEmpty() and not tile.hasTrailingData
+    {
+        return #move tile
+    }
+
+    // Packets that do not fill the tile can come from an encoder with the other length mode.
+    if parameters.coding.layers > 1
+    {
+        var other = #move catch readTilePackets(stream, index, data, reduction, .PerLayer) orelse TilePackets{hasTrailingData: true}
+        if not other.hasTrailingData
         {
-            // The component grids coincide because Part 1 sampling and resolution overrides
-            // are checked in the main header. RPCL then visits each grid in raster order.
-            for precinct in result.components[0].resolutions[level].precinctCount
-            {
-                for c in stream.geometry.count
-                {
-                    let layout = ref result.components[c].resolutions[level]
-                    for layer in layers
-                    {
-                        try readPacket(ref source, layout, precinct, layer, ref stream.codings[c], ref pending, true)
-                    }
-                }
-            }
+            return #move other
         }
     }
 
-    if (interleaved or lastResolution == stream.coding.levels) and source.remaining()
-    {
-        fail InvalidFormatError{"JPEG 2000 tile part has trailing packet data"}
-    }
-
-    return result
+    // Some writers pad the tile after its last packet.
+    try error.raise()
+    return #move tile
 }

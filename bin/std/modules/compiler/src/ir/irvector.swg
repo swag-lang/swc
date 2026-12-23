@@ -48,6 +48,9 @@ enum IrVector: u8
     Permute            // Each byte is the one of a that the low bits of the byte of b tell, or 0 when its high bit is set
     ByteAlign          // The 16 bytes from byte `selector` of a followed by b, which is at most 16
     PermuteWide        // Each 32-bit lane of the 32 bytes is the one of a that the lane of b tells
+    PermuteLanes       // Each 32-bit lane is the one of the same half of a that the lane of b tells
+    PickHalves         // Each half of the 32 bytes is one of the four of a and of b, that two bits of `selector` tell: 0 and 1, 4 and 5
+    Blend              // Each 32-bit lane is the one of b where a bit of `selector` is set, and the one of a elsewhere
     Splat              // Every lane is the one at a
     Sqrt               // t = square root of a
     Floor              // t = a rounded toward minus infinity
@@ -55,9 +58,12 @@ enum IrVector: u8
     Trunc              // t = a rounded toward zero
     Abs                // t = absolute value of a, wrapping; up to 32 bits
     TruncToInt         // Signed 32-bit integers from 32-bit floats, toward zero; the least one when they do not fit
+    RotateRight        // t = a with each lane turned right by `selector` bits, which are fewer than it has; 32 or 64 bits
     SignMask           // The 32-bit integer at t has the sign of each lane of a; 8, 32 or 64 bits
     Select             // Each byte of t is the one of a when its high bit was set, and the one of b otherwise
     MulAdd             // t = t * a + b, floats, rounded once
+    MulAdd52Low        // t = t + the low 52 bits of the product of the low 52 bits of a and of b, on 64 bits
+    MulAdd52High       // The same with the high 52 bits of the product
     MulCarryless       // The product without carry of the 64 bits of a and of b that bits 0 and 4 of `selector` tell
     AesEncrypt         // One round on state a with key b
     AesEncryptLast     // The last one
@@ -161,7 +167,9 @@ func acceptsLanes(op: IrVector, type: IrType)->bool
     case .Shl, .ShrU:                                           return isInt and type != .I8
     case .ShrS, .PackU, .PackS:                                 return type == .I16 or type == .I32
     case .SignMask:                                             return type == .I8 or type == .I32 or type == .I64
-    case .TruncToInt:                                           return type == .I32
+    case .TruncToInt, .PermuteLanes, .PickHalves, .Blend:       return type == .I32
+    case .RotateRight:                                          return type == .I32 or type == .I64
+    case .MulAdd52Low, .MulAdd52High:                           return type == .I64
     case .Extract, .Insert, .Constant:                          return false
     default:                                                    return isInt
     }
@@ -170,7 +178,21 @@ func acceptsLanes(op: IrVector, type: IrType)->bool
 // Tells whether an operation also reads `t`.
 func readsTarget(op: IrVector)->bool
 {
-    return op == .Select or op == .MulAdd or op == .Sha256Rounds or op == .CpuId
+    return op == .Select or op >= .MulAdd and op <= .MulAdd52High or op == .Sha256Rounds or op == .CpuId
+}
+
+// Tells whether `inst` is an operation that some processors do not have.
+//
+// The program tests the processor before: the operation can never run earlier than where it is.
+func isOptional(inst: *const IrInst)->bool
+{
+    if inst.op != .Packed
+    {
+        return false
+    }
+
+    let op = vectorOpOf(inst.detail)
+    return op == .RotateRight or op >= .MulAdd52Low and op <= .Sha256Rounds
 }
 
 // Tells whether the operand `b` of an operation is not read.

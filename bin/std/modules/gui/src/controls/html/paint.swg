@@ -1424,6 +1424,35 @@ impl HtmlPainter
         return result
     }
 
+    // Reports whether a box can show a part of the match. The text runs of a box follow the
+    // document, so its first and last ones tell without reading the runs between them, which would
+    // take longer than a frame in a long document. Generated text has no node and decides nothing.
+    private mtd const mayHoldSearch(box: *const HtmlBox)->bool
+    {
+        var first = 0_u64
+        while first < box.items.count and
+              box.items[first].kind != .Text and
+              box.items[first].kind != .Space
+        {
+            first += 1
+        }
+
+        if first == box.items.count
+        {
+            return false
+        }
+
+        var last = box.items.count - 1
+        while box.items[last].kind != .Text and box.items[last].kind != .Space
+        {
+            last -= 1
+        }
+
+        let head = box.items[first].node
+        let tail = box.items[last].node
+        return (head == HtmlNoNode or head <= .searchEndNode) and (tail == HtmlNoNode or tail >= .searchNode)
+    }
+
     // Reports the union of the laid-out runs covered by the current search range, in canvas
     // coordinates. It is exactly the band `paintSearchHit` fills, so a marker drawn over the view
     // frames what the view highlighted rather than a second rectangle beside it. Presentation
@@ -1436,9 +1465,14 @@ impl HtmlPainter
         }
 
         var found: bool
-        for box, boxIndex in .layout.boxes
+        for ref box, boxIndex in .layout.boxes
         {
-            for item in box.items where item.visible
+            if not .mayHoldSearch(box)
+            {
+                continue
+            }
+
+            for ref item in box.items where item.visible
             {
                 let range = .searchRangeInNode(item.node)
                 if not range.has or range.end <= item.sourceStart or range.start >= item.sourceEnd

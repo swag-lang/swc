@@ -1058,7 +1058,7 @@ impl Panel
         {
             .id     = ViewerCommands.GoToLine
             .target = me
-            .arguments.add(Format.toString("--position=%", query))
+            .arguments.add(Format.toString("position: %", query))
             .lead = lead
         }
 
@@ -1753,7 +1753,7 @@ impl IWnd for Panel
         if evt.accepted
         {
             let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
-            let position  = CommandLine.isOption(arguments[0], {}) ? Viewer.positionArgument(arguments.toSlice()) : String.from(arguments[0])
+            let position  = Commands.isNamed(#typeof(Viewer.PositionOptions), arguments[0]) ? Viewer.positionArgument(arguments.toSlice()) : String.from(arguments[0])
             if not position.isEmpty()
             {
                 .goToPosition(position)
@@ -1959,7 +1959,7 @@ impl Panel
                                    func|view = me|(arguments)
                                    {
                                        var options: RenameBookmarkOptions
-                                       discard catch CommandLine.parse(ref options, arguments) { return; }
+                                       discard catch Commands.parse(ref options, arguments) { return; }
                                        if options.bookmark and options.bookmark <= view.bookmarks.count
                                        {
                                            view.promptRenameBookmark(options.bookmark - 1)
@@ -1967,7 +1967,7 @@ impl Panel
                                    },
                                    disabled: .bookmarks.isEmpty(),
                                    list: false,
-                                   argumentHelp: "Use --bookmark with the one-based number of the bookmark to rename.",
+                                   argumentHelp: "Use bookmark: with the one-based number of the bookmark to rename.",
                                    argumentType: RenameBookmarkOptions)
         for bookmark, index in .bookmarks
         {

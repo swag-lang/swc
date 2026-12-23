@@ -468,6 +468,31 @@ func prepareFrame(packet: [..] const u8, destinationSize: u64, sampleRate, chann
     return result
 }
 
+// What a seek needs to know about the main data of a packet.
+struct PacketMainData
+{
+    borrowed: u64     // Bytes of earlier packets it starts with.
+    size:     u64     // Bytes the packet itself brings.
+    granules: u32
+}
+
+func readPacketMainData(source: *ByteSource, packet: SoundPacket)->PacketMainData fail
+{
+    var bytes: [8] u8
+    if packet.byteSize < bytes.count
+    {
+        fail InvalidFormatError{"MP3 frame header is truncated"}
+    }
+
+    try source.seek(packet.sourceOffset)
+    try source.readExact(bytes)
+    let header   = try readHeader(bytes)
+    let sideInfo = 4 + (header.hasCrc ? 2_u64 : 0)
+    let start    = Math.readBigEndian!{u16}(bytes, sideInfo)
+    let used     = sideInfo + header.sideInfoBytes
+    return {header.isMpeg1 ? start >> 7 : start >> 8, header.frameBytes - Math.min(used, header.frameBytes), header.granules}
+}
+
 // The samples one frame decodes to, one plane a channel.
 alias FrameSamples = [2, 1152] f32
 

@@ -213,6 +213,20 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
         return Operand.error()
     }
 
+    // Without anything to add, the two halves are operations of their own.
+    if arguments.count == 2
+    {
+        body.locate(node)
+        let builder = ref body.builder
+        let left    = body.scalar(arguments[0])
+        let right   = body.scalar(arguments[1])
+        let address = body.scalar(high)
+        let top     = builder.compute(.MulHigh, .I64, left, right)
+        let low     = builder.compute(.Mul, .I64, left, right)
+        builder.store(.I64, address, 0, top)
+        return Operand.value(Native.U64, low)
+    }
+
     while arguments.count < 4
     {
         arguments.add(Operand.constant(Native.U64, 0))

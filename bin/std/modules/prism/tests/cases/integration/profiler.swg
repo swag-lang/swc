@@ -155,13 +155,13 @@ func profiledCube()->Prism.Scene
                                       }}
     var catalog: Commands.Catalog
     expect provider.register(ref catalog, "main", "Headless View")
-    expect catalog.run("main", Prism.ViewCommands.SetPipelineStatistics.name, ["--enabled=true"])
+    expect catalog.run("main", Prism.ViewCommands.SetPipelineStatistics.name, ["enabled: true"])
 
-    requireError(try catalog.run("main", Prism.ViewCommands.Camera.name, ["--yaw-degrees=20", "--pitch-degrees=-90", "--distance=1", "--x=0", "--y=0", "--z=0"]))
+    requireError(try catalog.run("main", Prism.ViewCommands.Camera.name, ["yawDegrees: 20", "pitchDegrees: -90", "distance: 1", "x: 0", "y: 0", "z: 0"]))
     Swag.require(camera.position() == previous.position())
 
     var change: Prism.CameraChange
-    expect catalog.run("main", Prism.ViewCommands.Camera.name, ["--yaw-degrees=20", "--pitch-degrees=-15", "--distance=4", "--x=1", "--y=2", "--z=3"], func|ref change|(value) fail
+    expect catalog.run("main", Prism.ViewCommands.Camera.name, ["yawDegrees: 20", "pitchDegrees: -15", "distance: 4", "x: 1", "y: 2", "z: 3"], func|ref change|(value) fail
     {
         if value is Prism.CameraChange as cameraChange
         {
@@ -217,7 +217,7 @@ func profiledCube()->Prism.Scene
     expect provider.register(ref catalog, "main", "Headless View")
 
     var unavailable: Prism.ViewPick
-    expect catalog.run("main", Prism.ViewCommands.Pick.name, ["--x=32", "--y=24"], func|ref unavailable|(value) fail
+    expect catalog.run("main", Prism.ViewCommands.Pick.name, ["x: 32", "y: 24"], func|ref unavailable|(value) fail
     {
         if value is Prism.ViewPick as result
         {
@@ -227,7 +227,7 @@ func profiledCube()->Prism.Scene
     Swag.require(not unavailable.available)
 
     var moved: Prism.CameraChange
-    expect catalog.run("main", Prism.ViewCommands.MoveCamera.name, ["--yaw-degrees=10", "--dolly-factor=2"], func|ref moved|(value) fail
+    expect catalog.run("main", Prism.ViewCommands.MoveCamera.name, ["yawDegrees: 10", "dollyFactor: 2"], func|ref moved|(value) fail
     {
         if value is Prism.CameraChange as result
         {
@@ -262,7 +262,7 @@ func profiledCube()->Prism.Scene
     Swag.require(status.failure.isEmpty() and status.drawnMeshRegions == 0)
     let statusJson = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.status"}""")
     Swag.require(Utf8.contains(statusJson, "drawnMeshRegions"))
-    let pixel = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.pick","arguments":["--x=32","--y=24"]}""")
+    let pixel = expect Mcp.runTargetCommand(ref catalog, #raw """{"target":"main","name":"prism.view.pick","arguments":{"x":32,"y":24}}""")
     Swag.require(Utf8.contains(pixel, #raw """"hit":true"""))
     let stale = view.pickFrame(32, 24, moved.frameRequest + 1)
     Swag.require(not stale.available and stale.frameRequest == moved.frameRequest)
@@ -295,8 +295,8 @@ func profiledCube()->Prism.Scene
     Swag.require(Utf8.contains(cooks, "textures") and Utf8.contains(cooks, "bc1") and Utf8.contains(cooks, "bc5"))
     Swag.require(view.takeActivity().has(.Upload))
 
-    requireError(try catalog.run("main", Prism.ViewCommands.Pick.name, ["--x=32"]))
-    requireError(try catalog.run("main", Prism.ViewCommands.MoveCamera.name, ["--dolly-factor=0"]))
+    requireError(try catalog.run("main", Prism.ViewCommands.Pick.name, ["x: 32"]))
+    requireError(try catalog.run("main", Prism.ViewCommands.MoveCamera.name, ["dollyFactor: 0"]))
     Swag.require(view.status().requestedFrame == moved.frameRequest)
 
     view.setPresentedFrame(moved.frameRequest)

@@ -26,7 +26,7 @@ using Core, Gui
     pane.filter.setText("")
     Swag.require(pane.paths.count == 1)
 
-    Swag.require(window.runWindowCommand(ViewerCommands.OpenViewerRecent, ["--path", second.toString()]))
+    Swag.require(window.runWindowCommand(ViewerCommands.OpenViewerRecent, ["path:", second.toString()]))
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentFile == second and window.recentViewerKey() == "hex")
     Swag.require(window.viewerRecent.count == 3 and window.recentPanel == null)
@@ -55,8 +55,8 @@ using Core, Gui
     window.folderHistory.clear()
     Swag.require(window.viewerRecent.count == 1 and not window.keepViewerRecent)
     Swag.require(not Utf8.contains(saveViewerState(window), "sensitive-title.txt"))
-    Swag.require(window.runWindowCommand(ViewerCommands.KeepViewerRecent, ["--enabled", "true"]))
-    Swag.require(window.runWindowCommand(ViewerCommands.KeepViewerRecent, ["--enabled", "true"]))
+    Swag.require(window.runWindowCommand(ViewerCommands.KeepViewerRecent, ["enabled:", "true"]))
+    Swag.require(window.runWindowCommand(ViewerCommands.KeepViewerRecent, ["enabled:", "true"]))
     Swag.require(window.keepViewerRecent and Utf8.contains(saveViewerState(window), "sensitive-title.txt"))
 
     Swag.require(window.runCommand(ViewerCommands.ViewerRecent))

@@ -29,7 +29,7 @@ struct ThemeBackgroundCache
 
 impl ThemeBackgroundCache
 {
-    mtd resolve(parts: *const Package.PartReader, part, source: string, index: u64, placeholder: string, theme: *const SlideTheme)->ThemeBackground
+    mtd resolve(parts: *const Package.PartReader, part, source: string, index: u64, placeholder: string, theme: *const SlideTheme, size: Math.Vector2 = {1280, 720})->ThemeBackground
     {
         let map = Format.toString("%/%/%/%", theme.colorMap[0], theme.colorMap[1], theme.colorMap[2], theme.colorMap[3])
         for ref entry in .entries where entry.part == part and
@@ -46,7 +46,17 @@ impl ThemeBackgroundCache
             return {}
         }
 
-        let next = readThemeBackground(parts, part, source, index, placeholder, theme)
+        var next = readThemeBackground(parts, part, source, index, placeholder, theme)
+        if next.color.isEmpty() and not next.picture.toSlice().count
+        {
+            // Gradients, patterns and pictures that are cropped or tiled follow the rules of a direct fill.
+            let entry = themeFill(source, index)
+            if entry.count
+            {
+                next = .resolveDirect(parts, part, Format.toString("<p:bgPr>%</p:bgPr>", entry), size, theme, placeholder)
+            }
+        }
+
         if next.picture.toSlice().count > MaxBytes - .bytes
         {
             return {}
@@ -58,7 +68,7 @@ impl ThemeBackgroundCache
     }
 
     // Reads the `bgPr` element that `part` states itself. Slides that repeat one picture share its markup.
-    mtd resolveDirect(parts: *const Package.PartReader, part, source: string, size: Math.Vector2, theme: *const SlideTheme)->ThemeBackground
+    mtd resolveDirect(parts: *const Package.PartReader, part, source: string, size: Math.Vector2, theme: *const SlideTheme, placeholder: string = "")->ThemeBackground
     {
         let fill = directFill(source)
         switch fill.kind
@@ -67,11 +77,11 @@ impl ThemeBackgroundCache
             return {}
 
         case "solidFill":
-            let color = theme.transformedColor(fill.source, linearTintShade: true)
+            let color = theme.transformedColor(fill.source, linearTintShade: true, placeholder: placeholder)
             return {color: color, simplified: color.isEmpty()}
 
         case "gradFill":
-            let gradient = readDrawingGradient(fill.source, theme)
+            let gradient = readDrawingGradient(fill.source, theme, placeholder)
             if gradient.css.isEmpty()
             {
                 return {simplified: true}
@@ -79,6 +89,10 @@ impl ThemeBackgroundCache
 
             return {picture: sharedMarkup(Format.toString("<div style=\"position:absolute;left:0;top:0;width:100vw;height:100vh;background:%;pointer-events:none\"></div>", gradient.css)),
                     simplified: gradient.approximate}
+
+        case "pattFill":
+            let html = patternHtml(source, size, theme, placeholder)
+            return {picture: sharedMarkup(html), simplified: html.isEmpty()}
 
         case "blipFill":
             break
@@ -116,7 +130,7 @@ impl ThemeBackgroundCache
         }
 
         .directBytes += html.count
-        let result = ThemeBackground{picture: sharedMarkup(html), simplified: hasPictureEffects(fill.source)}
+        let result = ThemeBackground{picture: sharedMarkup(html), simplified: images.simplified or hasPictureEffects(fill.source)}
         .entries.add(ThemeBackgroundEntry{placeholder: key, fill: result})
         return result
     }
@@ -142,7 +156,7 @@ private func directFill(source: string)->DirectFill
         {
             if depth == 1
             {
-                for name in ["noFill", "solidFill", "gradFill", "blipFill"] where token.isElement(name)
+                for name in ["noFill", "solidFill", "gradFill", "blipFill", "pattFill"] where token.isElement(name)
                 {
                     result.kind = name
                 }
@@ -215,6 +229,23 @@ private func directPicture(source: string, size: Math.Vector2, theme: *const Sli
                                  size.y * 9525,
                                  source)
     return catch SlideShape.parse(markup, theme) orelse {}
+}
+
+// The layer that repeats a pattern over the slide.
+private func patternHtml(source: string, size: Math.Vector2, theme: *const SlideTheme, placeholder: string)->String
+{
+    var shape: SlideShape
+    shape.positioned = true
+    shape.bounds     = {0, 0, size.x, size.y}
+    shape.setPattern(drawingPatternTile(source, theme, placeholder))
+    var images: Package.ImageCatalog
+    shape.bakePicture(ref images)
+    if shape.fillImage.isEmpty()
+    {
+        return {}
+    }
+
+    return Format.toString("<img alt=\"\" style=\"display:block;position:absolute;left:0;top:0;width:100vw;height:100vh;max-width:none;pointer-events:none\" src=\"data:image/png;base64,%\">", shape.fillImage)
 }
 
 private func directPictureHtml(shape: *SlideShape, images: *Package.ImageCatalog)->String

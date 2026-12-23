@@ -1377,18 +1377,8 @@ namespace
                     }
 
                     const uint32_t dstReg = allocReg();
-                    if (nonDestructive_)
-                    {
-                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = dstReg, .src = lhsReg, .src2 = rhsReg, .op = vecOp}))
-                            return K_INVALID_ID;
-                    }
-                    else
-                    {
-                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = lhsReg}))
-                            return K_INVALID_ID;
-                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = rhsReg, .op = vecOp}))
-                            return K_INVALID_ID;
-                    }
+                    if (!emitBinary(dstReg, lhsReg, rhsReg, vecOp))
+                        return K_INVALID_ID;
                     plan_->arithmeticOps++;
                     remember(tuple, tupleHash, sorted, sortedHash, dstReg);
                     return dstReg;
@@ -1432,18 +1422,8 @@ namespace
                                 return K_INVALID_ID;
 
                             const uint32_t dstReg = allocReg();
-                            if (nonDestructive_)
-                            {
-                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = dstReg, .src = lhsReg, .src2 = splatReg, .op = vecOp}))
-                                    return K_INVALID_ID;
-                            }
-                            else
-                            {
-                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = lhsReg}))
-                                    return K_INVALID_ID;
-                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = splatReg, .op = vecOp}))
-                                    return K_INVALID_ID;
-                            }
+                            if (!emitBinary(dstReg, lhsReg, splatReg, vecOp))
+                                return K_INVALID_ID;
                             plan_->arithmeticOps++;
                             remember(tuple, tupleHash, sorted, sortedHash, dstReg);
                             return dstReg;
@@ -1619,6 +1599,15 @@ namespace
                 return false;
             instructions.push_back(instruction);
             return true;
+        }
+
+        // An operation between two registers, in whichever form the target offers.
+        bool emitBinary(uint32_t dstReg, uint32_t lhsReg, uint32_t rhsReg, MicroOp op)
+        {
+            if (nonDestructive_)
+                return append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegRegReg, .dst = dstReg, .src = lhsReg, .src2 = rhsReg, .op = op});
+            return append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::Copy, .dst = dstReg, .src = lhsReg}) &&
+                   append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::BinaryRegReg, .dst = dstReg, .src = rhsReg, .op = op});
         }
 
         // A shift by an immediate, in whichever form the target offers.

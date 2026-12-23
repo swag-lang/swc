@@ -136,8 +136,7 @@ namespace InstructionCombine
             return false;
         if (!ctx.claimAll({masked.instRef, cmpRef}))
             return false;
-        MicroInstrOperand rewritten[3] = {cmp[0], cmp[1], cmp[2]};
-        rewritten[2].setImmediateValue(ApInt(0xFFFF, 32));
+        const auto rewritten = MicroOperands::with<3>(cmp, 2, ApInt(0xFFFF, 32));
         ctx.emitErase(masked.instRef);
         ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpRegImm, rewritten);
         return true;
@@ -359,9 +358,7 @@ namespace InstructionCombine
         if (!initOps || !jumpOps || !loadOps || !copyOps || !labelOps ||
             jumpOps[0].cpuCond == MicroCond::Unconditional || jumpOps[2].valueU64 != labelOps[0].valueU64 ||
             initOps[2].opBits != cmp[4].opBits || copyOps[2].opBits != cmp[4].opBits ||
-            loadOps[3].opBits != cmp[4].opBits || loadOps[4].opBits != cmp[3].opBits ||
-            loadOps[1].reg != cmp[0].reg || loadOps[2].reg != cmp[1].reg ||
-            loadOps[5].valueU64 != cmp[5].valueU64 || loadOps[6].valueU64 != cmp[6].valueU64 ||
+            MicroMatch::loadedCell(loadOps) != MicroMatch::storedCell(cmp) ||
             initOps[1].reg != cmp[2].reg || copyOps[0].reg != initOps[0].reg || copyOps[1].reg != loadOps[0].reg)
             return false;
         const MicroReg result   = initOps[0].reg;
@@ -425,8 +422,7 @@ namespace InstructionCombine
                     return false;
                 // A materialized label can be entered without following the
                 // explicit CFG predecessors, bypassing the compared read.
-                const auto addressTaken = cfg.addressTakenLabelIndices();
-                if (std::ranges::find(addressTaken, index) != addressTaken.end())
+                if (cfg.isAddressTaken(index))
                     return false;
                 const uint32_t relativeIndex = index - first;
                 uint64_t&      visitedWord   = visited[relativeIndex >> 6u];
@@ -726,8 +722,7 @@ namespace InstructionCombine
             !ctx.claimAll({sumDef.instRef, cmpRef, selectRef}))
             return false;
 
-        MicroInstrOperand rewritten[4] = {selectOps[0], selectOps[1], selectOps[2], selectOps[3]};
-        rewritten[2].cpuCond           = MicroCond::AboveOrEqual;
+        const auto rewritten = MicroOperands::with<4>(selectOps, 2, MicroCond::AboveOrEqual);
         ctx.emitErase(cmpRef);
         ctx.emitRewrite(selectRef, MicroInstrOpcode::LoadCondRegReg, rewritten);
         return true;
@@ -801,8 +796,7 @@ namespace InstructionCombine
 
         if (!ctx.claimAll({firstRef, selectRef}))
             return false;
-        MicroInstrOperand rewritten[4] = {ops[0], ops[1], ops[2], ops[3]};
-        rewritten[1].reg               = source;
+        const auto rewritten = MicroOperands::with<4>(ops, 1, source);
         ctx.emitErase(firstRef);
         ctx.emitRewrite(selectRef, MicroInstrOpcode::LoadCondRegReg, rewritten);
         return true;

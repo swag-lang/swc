@@ -657,31 +657,16 @@ namespace
         if (jumpOrdinal != headerOrdinal + 7 || jumpOrdinal + 1 >= order.size())
             return false;
 
-        const MicroInstr* load = storage.ptr(order[headerOrdinal + 1]);
-        const MicroInstr* copy = storage.ptr(order[headerOrdinal + 2]);
-        const MicroInstr* sum  = storage.ptr(order[headerOrdinal + 3]);
-        const MicroInstr* fold = storage.ptr(order[headerOrdinal + 4]);
-        const MicroInstr* step = storage.ptr(order[headerOrdinal + 5]);
-        const MicroInstr* cmp  = storage.ptr(order[headerOrdinal + 6]);
-        const MicroInstr* jump = storage.ptr(order[jumpOrdinal]);
-        if (!load || !copy || !sum || !fold || !step || !cmp || !jump ||
-            load->op != MicroInstrOpcode::LoadAmcRegMem || copy->op != MicroInstrOpcode::LoadRegReg ||
-            sum->op != MicroInstrOpcode::OpBinaryRegReg || fold->op != MicroInstrOpcode::OpBinaryRegReg ||
-            step->op != MicroInstrOpcode::OpBinaryRegImm || cmp->op != MicroInstrOpcode::CmpRegImm)
+        std::array<MicroInstrOpcode, 7>         ops;
+        std::array<const MicroInstrOperand*, 7> args;
+        if (!readLoopBody(ops, args, storage, operands, order, relocsBySlot, headerOrdinal) ||
+            ops[0] != MicroInstrOpcode::LoadAmcRegMem || ops[1] != MicroInstrOpcode::LoadRegReg ||
+            ops[2] != MicroInstrOpcode::OpBinaryRegReg || ops[3] != MicroInstrOpcode::OpBinaryRegReg ||
+            ops[4] != MicroInstrOpcode::OpBinaryRegImm || ops[5] != MicroInstrOpcode::CmpRegImm)
             return false;
-        for (uint32_t o = headerOrdinal + 1; o <= jumpOrdinal; ++o)
-            if (relocsBySlot.contains(order[o].get()))
-                return false;
 
-        const auto* loadOps = load->ops(operands);
-        const auto* copyOps = copy->ops(operands);
-        const auto* sumOps  = sum->ops(operands);
-        const auto* foldOps = fold->ops(operands);
-        const auto* stepOps = step->ops(operands);
-        const auto* cmpOps  = cmp->ops(operands);
-        const auto* jumpOps = jump->ops(operands);
-        if (!loadOps || !copyOps || !sumOps || !foldOps || !stepOps || !cmpOps || !jumpOps ||
-            loadOps[3].opBits != MicroOpBits::B32 || loadOps[4].opBits != MicroOpBits::B64 ||
+        const auto [loadOps, copyOps, sumOps, foldOps, stepOps, cmpOps, jumpOps] = args;
+        if (loadOps[3].opBits != MicroOpBits::B32 || loadOps[4].opBits != MicroOpBits::B64 ||
             loadOps[5].valueU64 != 4 || loadOps[6].hasWideImmediateValue() || loadOps[6].valueU64 != 0 ||
             copyOps[2].opBits != MicroOpBits::B64 || copyOps[1].reg != loadOps[0].reg ||
             sumOps[0].reg != copyOps[0].reg || sumOps[1].reg != loadOps[2].reg ||
@@ -759,8 +744,8 @@ namespace
         const MicroInstrRef                                                            headerRef     = order[headerOrdinal];
         const MicroInstrRef                                                            bodyRef       = order[headerOrdinal + 1];
         const MicroInstrRef                                                            afterRef      = order[jumpOrdinal + 1];
-        const MicroInstrOperand                                                        scalarCmp[3]  = {cmpOps[0], cmpOps[1], cmpOps[2]};
-        const MicroInstrOperand                                                        scalarStep[4] = {stepOps[0], stepOps[1], stepOps[2], stepOps[3]};
+        auto                                                                           scalarCmp     = MicroOperands::with<3>(cmpOps);
+        const auto                                                                     scalarStep    = MicroOperands::with<4>(stepOps);
         const MicroInstrOperand                                                        jumpBits      = jumpOps[1];
         SmallVector<std::pair<MicroInstrOpcode, SmallVector<MicroInstrOperand, 8>>, 6> scalarBody;
         if (hasTail)
@@ -776,8 +761,7 @@ namespace
         const uint64_t    groupId       = builder.createLabel().get();
         const uint64_t    tailId        = hasTail ? builder.createLabel().get() : 0;
         const uint64_t    doneId        = hasTail ? builder.createLabel().get() : 0;
-        MicroInstrOperand vectorStep[4] = {stepOps[0], stepOps[1], stepOps[2], stepOps[3]};
-        vectorStep[3].setImmediateValue(ApInt(twoVectors ? 8 : 4, 64));
+        const auto        vectorStep    = MicroOperands::with<4>(stepOps, 3, ApInt(twoVectors ? 8 : 4, 64));
         const auto insert = [&](MicroInstrRef before, MicroInstrOpcode op, std::span<const MicroInstrOperand> args) {
             storage.insertDerivedBefore(operands, before, op, args);
         };
@@ -861,21 +845,15 @@ namespace
             // original scalar loop for the remaining one to seven elements.
             const auto tailLabel = MicroOperands::value(tailId);
             insert(afterRef, MicroInstrOpcode::Label, tailLabel);
-            MicroInstrOperand tailCmp[3] = {scalarCmp[0], scalarCmp[1], scalarCmp[2]};
+            const auto tailCmp = MicroOperands::with<3>(scalarCmp);
             insert(afterRef, MicroInstrOpcode::CmpRegImm, tailCmp);
-            MicroInstrOperand skipTail[3] = {};
-            skipTail[0].cpuCond           = MicroCond::AboveOrEqual;
-            skipTail[1]                   = jumpBits;
-            skipTail[2].valueU64          = doneId;
+            const auto skipTail = MicroOperands::list(MicroCond::AboveOrEqual, jumpBits, doneId);
             insert(afterRef, MicroInstrOpcode::JumpCond, skipTail);
             for (const auto& [op, args] : scalarBody)
                 insert(afterRef, op, args);
             insert(afterRef, MicroInstrOpcode::OpBinaryRegImm, scalarStep);
             insert(afterRef, MicroInstrOpcode::CmpRegImm, scalarCmp);
-            MicroInstrOperand tailJump[3] = {};
-            tailJump[0].cpuCond           = MicroCond::Below;
-            tailJump[1]                   = jumpBits;
-            tailJump[2].valueU64          = tailId;
+            const auto tailJump = MicroOperands::list(MicroCond::Below, jumpBits, tailId);
             insert(afterRef, MicroInstrOpcode::JumpCond, tailJump);
             const auto doneLabel = MicroOperands::value(doneId);
             insert(afterRef, MicroInstrOpcode::Label, doneLabel);
@@ -1164,11 +1142,9 @@ namespace
         address[2].reg                  = counter;
         address[3].opBits               = MicroOpBits::B64;
         address[4].opBits               = MicroOpBits::B64;
-        MicroInstrOperand vectorStep[4] = {step[0], step[1], step[2], step[3]};
-        vectorStep[3].setImmediateValue(ApInt(lanes, 64));
-        const MicroInstrOperand scalarLatch[3] = {latch[0], latch[1], latch[2]};
-        MicroInstrOperand       vectorLatch[3] = {latch[0], latch[1], latch[2]};
-        vectorLatch[1].reg                     = vectorEnd;
+        auto       vectorStep                  = MicroOperands::with<4>(step, 3, ApInt(lanes, 64));
+        const auto scalarLatch                 = MicroOperands::with<3>(latch);
+        const auto vectorLatch                 = MicroOperands::with<3>(latch, 1, vectorEnd);
         const auto addSum                      = MicroOperands::regRegOp(sum, pointer, sumBits, MicroOp::Add);
 
         struct InvariantAddress
@@ -1349,10 +1325,7 @@ namespace
         else
         {
             emitter.emit(MicroInstrOpcode::LoadAddrAmcRegMem, address);
-            MicroInstrOperand vectorLoad[4] = {};
-            vectorLoad[0].reg               = data;
-            vectorLoad[1].reg               = pointer;
-            vectorLoad[2].opBits            = MicroOpBits::B128;
+            const auto vectorLoad = MicroOperands::list(data, pointer, MicroOpBits::B128, MicroOperands::Unused{});
             emitter.emit(MicroInstrOpcode::LoadVecRegMem, vectorLoad);
             if (bytes)
             {
@@ -1396,10 +1369,7 @@ namespace
             emitter.jump(MicroCond::Below, reduceId);
 
             emitter.emit(MicroInstrOpcode::LoadAddrAmcRegMem, address);
-            MicroInstrOperand loadQword[4] = {};
-            loadQword[0].reg               = vectorEnd;
-            loadQword[1].reg               = pointer;
-            loadQword[2].opBits            = MicroOpBits::B64;
+            const auto loadQword = MicroOperands::list(vectorEnd, pointer, MicroOpBits::B64, MicroOperands::Unused{});
             emitter.emit(MicroInstrOpcode::LoadRegMem, loadQword);
             // VMOVQ from a GP register clears the rest of the SIMD register.
             emitCopy(data, vectorEnd, MicroOpBits::B64);
@@ -1599,7 +1569,7 @@ namespace
         std::copy_n(loadB, 7, accessB);
         std::copy_n(loadC, 7, accessC);
         std::copy_n(store, 7, storeC);
-        const MicroInstrOperand remaining[3] = {latch[0], latch[1], latch[2]};
+        const auto remaining = MicroOperands::with<3>(latch);
 
         const LoopEmitter emitter{storage, operands, headerRef};
         const auto        emitAddress = [&](MicroReg dst, const MicroInstrOperand* access, uint8_t baseIndex, uint8_t indexIndex) {
@@ -5255,32 +5225,17 @@ namespace
     {
         if (jumpOrdinal != headerOrdinal + 7 || jumpOrdinal + 1 >= order.size())
             return false;
-        const MicroInstr* boundCmp  = storage.ptr(order[headerOrdinal + 1]);
-        const MicroInstr* boundExit = storage.ptr(order[headerOrdinal + 2]);
-        const MicroInstr* byteCmp   = storage.ptr(order[headerOrdinal + 3]);
-        const MicroInstr* byteExit  = storage.ptr(order[headerOrdinal + 4]);
-        const MicroInstr* increment = storage.ptr(order[headerOrdinal + 5]);
-        const MicroInstr* copyBack  = storage.ptr(order[headerOrdinal + 6]);
-        const MicroInstr* backEdge  = storage.ptr(order[jumpOrdinal]);
-        if (!boundCmp || !boundExit || !byteCmp || !byteExit || !increment || !copyBack || !backEdge ||
-            boundCmp->op != MicroInstrOpcode::CmpRegReg || boundExit->op != MicroInstrOpcode::JumpCond ||
-            byteCmp->op != MicroInstrOpcode::CmpAmcImm || byteExit->op != MicroInstrOpcode::JumpCond ||
-            increment->op != MicroInstrOpcode::LoadAddrRegMem || copyBack->op != MicroInstrOpcode::LoadRegReg ||
-            backEdge->op != MicroInstrOpcode::JumpCond)
+        std::array<MicroInstrOpcode, 7>         ops;
+        std::array<const MicroInstrOperand*, 7> args;
+        if (!readLoopBody(ops, args, storage, operands, order, relocsBySlot, headerOrdinal) ||
+            ops[0] != MicroInstrOpcode::CmpRegReg || ops[1] != MicroInstrOpcode::JumpCond ||
+            ops[2] != MicroInstrOpcode::CmpAmcImm || ops[3] != MicroInstrOpcode::JumpCond ||
+            ops[4] != MicroInstrOpcode::LoadAddrRegMem || ops[5] != MicroInstrOpcode::LoadRegReg ||
+            ops[6] != MicroInstrOpcode::JumpCond)
             return false;
 
-        for (uint32_t ordinal = headerOrdinal + 1; ordinal <= jumpOrdinal; ++ordinal)
-            if (relocsBySlot.contains(order[ordinal].get()))
-                return false;
-        const auto* boundOps = boundCmp->ops(operands);
-        const auto* boundJmp = boundExit->ops(operands);
-        const auto* byteOps  = byteCmp->ops(operands);
-        const auto* byteJmp  = byteExit->ops(operands);
-        const auto* incOps   = increment->ops(operands);
-        const auto* copyOps  = copyBack->ops(operands);
-        const auto* backOps  = backEdge->ops(operands);
-        if (!boundOps || !boundJmp || !byteOps || !byteJmp || !incOps || !copyOps || !backOps ||
-            boundOps[2].opBits != MicroOpBits::B64 || boundJmp[0].cpuCond != MicroCond::AboveOrEqual ||
+        const auto [boundOps, boundJmp, byteOps, byteJmp, incOps, copyOps, backOps] = args;
+        if (boundOps[2].opBits != MicroOpBits::B64 || boundJmp[0].cpuCond != MicroCond::AboveOrEqual ||
             boundJmp[2].valueU64 != byteJmp[2].valueU64 || byteJmp[0].cpuCond != MicroCond::Equal ||
             byteOps[2].opBits != MicroOpBits::B8 || byteOps[3].opBits != MicroOpBits::B64 ||
             byteOps[4].valueU64 != 1 || byteOps[5].hasWideImmediateValue() || byteOps[5].valueU64 != 0 ||
@@ -5389,10 +5344,7 @@ namespace
         emitJump(MicroCond::Below, scalarId);
         const auto addressOps = MicroOperands::regAmc<8>(ptr, base, counter, MicroOpBits::B64, MicroOpBits::B64, 1, 0);
         insert(MicroInstrOpcode::LoadAddrAmcRegMem, addressOps);
-        MicroInstrOperand loadOps[4] = {};
-        loadOps[0].reg               = bytes;
-        loadOps[1].reg               = ptr;
-        loadOps[2].opBits            = MicroOpBits::B128;
+        const auto loadOps = MicroOperands::list(bytes, ptr, MicroOpBits::B128, MicroOperands::Unused{});
         insert(MicroInstrOpcode::LoadVecRegMem, loadOps);
         const auto vectorOps = MicroOperands::regRegRegOp(bytes, bytes, needles, MicroOpBits::B128, MicroOp::VecCmpEq8);
         insert(MicroInstrOpcode::OpBinaryRegRegReg, vectorOps);
@@ -5547,15 +5499,12 @@ namespace
         const MicroInstrRef     headerRef       = order[headerOrdinal];
         const MicroInstrRef     afterRef        = order[jumpOrdinal + 1];
         const MicroInstrOperand jumpBits        = jumpOps[1];
-        const MicroInstrOperand originalCmp[3]  = {cmpOps[0], cmpOps[1], cmpOps[2]};
-        const MicroInstrOperand originalStep[4] = {stepOps[0], stepOps[1], stepOps[2], stepOps[3]};
+        const auto              originalCmp     = MicroOperands::with<3>(cmpOps);
+        const auto              originalStep    = MicroOperands::with<4>(stepOps);
 
         const auto boundCheck = MicroOperands::regImm(bound, MicroOpBits::B64, ApInt(limits.partialFactor, 64));
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::CmpRegImm, boundCheck);
-        MicroInstrOperand shortJump[3] = {};
-        shortJump[0].cpuCond           = MicroCond::Below;
-        shortJump[1]                   = jumpBits;
-        shortJump[2].valueU64          = headerId;
+        const auto shortJump = MicroOperands::list(MicroCond::Below, jumpBits, headerId);
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::JumpCond, shortJump);
         const auto limitCopy  = MicroOperands::regReg(limit, bound, MicroOpBits::B64);
         const auto groupEntry = storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::LoadRegReg, limitCopy);
@@ -5582,21 +5531,14 @@ namespace
                 storage.insertDerivedBefore(operands, headerRef, src->op, {cloned.data(), cloned.size()});
             }
         }
-        MicroInstrOperand groupStep[4] = {originalStep[0], originalStep[1], originalStep[2], originalStep[3]};
-        groupStep[3].setImmediateValue(ApInt(limits.partialFactor, 64));
+        const auto groupStep = MicroOperands::with<4>(originalStep, 3, ApInt(limits.partialFactor, 64));
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::OpBinaryRegImm, groupStep);
         const auto groupCmp = MicroOperands::regReg(counter, limit, MicroOpBits::B64);
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::CmpRegReg, groupCmp);
-        MicroInstrOperand groupJump[3] = {};
-        groupJump[0].cpuCond           = MicroCond::Below;
-        groupJump[1]                   = jumpBits;
-        groupJump[2].valueU64          = groupId;
+        const auto groupJump = MicroOperands::list(MicroCond::Below, jumpBits, groupId);
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::JumpCond, groupJump);
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::CmpRegReg, originalCmp);
-        MicroInstrOperand exitJump[3] = {};
-        exitJump[0].cpuCond           = MicroCond::AboveOrEqual;
-        exitJump[1]                   = jumpBits;
-        exitJump[2].valueU64          = exitId;
+        const auto exitJump = MicroOperands::list(MicroCond::AboveOrEqual, jumpBits, exitId);
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::JumpCond, exitJump);
         const auto exitLabel = MicroOperands::value(exitId);
         storage.insertDerivedBefore(operands, afterRef, MicroInstrOpcode::Label, exitLabel);

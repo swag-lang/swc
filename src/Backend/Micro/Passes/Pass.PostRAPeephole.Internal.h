@@ -73,6 +73,7 @@ namespace PostRaPeephole
     // Whether the encoder would still have to legalize this form. Legalization has already run,
     // so a rewrite is only allowed to a form that needs none.
     bool hasConformanceIssue(const Context& ctx, const MicroInstr& inst, const MicroInstrOperand* ops);
+    bool hasConformanceIssue(const Context& ctx, const MicroInstr& inst, std::span<const MicroInstrOperand> ops);
     bool hasConformanceIssue(const Context& ctx, MicroInstrOpcode op, std::span<const MicroInstrOperand> ops);
 
     // The indexed loads of `result` then `other` that end before `afterRef`, with the operands that

@@ -59,6 +59,39 @@ namespace MicroMatch
         return isInstruction(inst, ops, MicroInstrOpcode::LoadAmcRegMem) &&
                ops[0].reg == dst && ops[3].opBits == bits && ops[4].opBits == MicroOpBits::B64;
     }
+
+    // The memory one indexed access reaches: 'bits' wide at 'base + index * scale + offset'. Two
+    // equal cells are the same memory only while their registers hold.
+    struct IndexedCell
+    {
+        MicroReg    base;
+        MicroReg    index;
+        MicroOpBits bits      = MicroOpBits::Zero;
+        MicroOpBits indexBits = MicroOpBits::Zero;
+        uint64_t    scale     = 0;
+        uint64_t    offset    = 0;
+
+        bool operator==(const IndexedCell& other) const = default;
+    };
+
+    // The cell read by an instruction laid out as 'LoadAmcRegMem'.
+    inline IndexedCell loadedCell(const MicroInstrOperand* ops)
+    {
+        return {.base = ops[1].reg, .index = ops[2].reg, .bits = ops[3].opBits, .indexBits = ops[4].opBits, .scale = ops[5].valueU64, .offset = ops[6].valueU64};
+    }
+
+    // The cell reached by an instruction laid out as 'LoadAmcMemReg', a comparison with a register
+    // and an update in place included.
+    inline IndexedCell storedCell(const MicroInstrOperand* ops)
+    {
+        return {.base = ops[0].reg, .index = ops[1].reg, .bits = ops[4].opBits, .indexBits = ops[3].opBits, .scale = ops[5].valueU64, .offset = ops[6].valueU64};
+    }
+
+    // The cell read by a 'CmpAmcImm'.
+    inline IndexedCell testedCell(const MicroInstrOperand* ops)
+    {
+        return {.base = ops[0].reg, .index = ops[1].reg, .bits = ops[2].opBits, .indexBits = ops[3].opBits, .scale = ops[4].valueU64, .offset = ops[5].valueU64};
+    }
 }
 
 SWC_END_NAMESPACE();

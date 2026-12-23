@@ -8234,15 +8234,6 @@ namespace
         return jump;
     }
 
-    // Whether two indexed accesses reach the same cell at the same width, while their registers
-    // hold. Each list starts at the base register of its access.
-    bool sameIndexedCell(const MicroInstrOperand* left, const MicroInstrOperand* right)
-    {
-        return left[0].reg == right[0].reg && left[1].reg == right[1].reg &&
-               left[2].opBits == right[2].opBits && left[3].opBits == right[3].opBits &&
-               left[4].valueU64 == right[4].valueU64 && left[5].valueU64 == right[5].valueU64;
-    }
-
     // The compared value is already available in a register before the
     // branch, so an arm that reloads the exact same cell can reuse it. This
     // exposes an ordinary two-copy diamond to the generic if-converter:
@@ -8301,7 +8292,7 @@ namespace
             const auto [reloadIt, reloadRef, reload, reloadOps] = instrAfter(join.armLabelIt, operands);
             if (!MicroMatch::isInstruction(reload, reloadOps, MicroInstrOpcode::LoadAmcRegMem) ||
                 scan.relocated->contains(reloadRef.get()) || reloadOps[0].reg != fallthroughOps[0].reg ||
-                !sameIndexedCell(reloadOps + 1, sourceLoadOps + 1))
+                MicroMatch::loadedCell(reloadOps) != MicroMatch::loadedCell(sourceLoadOps))
                 continue;
 
             MicroStorage::Iterator joinLabelIt = reloadIt;
@@ -8402,7 +8393,7 @@ namespace
             const auto [forwardSubIt, forwardSubRef, forwardSub, forwardSubOps] = instrAfter(forwardCopyIt, operands);
             if (!MicroMatch::isInstruction(forwardSub, forwardSubOps, MicroInstrOpcode::OpBinaryRegAmcMem) ||
                 forwardSubOps[0].reg != forwardCopyOps[0].reg || forwardSubOps[7].microOp != MicroOp::Subtract ||
-                !sameIndexedCell(rightSourceOps + 1, forwardSubOps + 1))
+                MicroMatch::loadedCell(rightSourceOps) != MicroMatch::loadedCell(forwardSubOps))
                 continue;
 
             const auto [forwardResultIt, forwardResultRef, forwardResult, forwardResultOps] = instrAfter(forwardSubIt, operands);
@@ -8416,13 +8407,13 @@ namespace
 
             const auto [reverseLoadIt, reverseLoadRef, reverseLoad, reverseLoadOps] = instrAfter(join.armLabelIt, operands);
             if (!MicroMatch::isInstruction(reverseLoad, reverseLoadOps, MicroInstrOpcode::LoadAmcRegMem) ||
-                !sameIndexedCell(rightSourceOps + 1, reverseLoadOps + 1))
+                MicroMatch::loadedCell(rightSourceOps) != MicroMatch::loadedCell(reverseLoadOps))
                 continue;
 
             const auto [reverseSubIt, reverseSubRef, reverseSub, reverseSubOps] = instrAfter(reverseLoadIt, operands);
             if (!MicroMatch::isInstruction(reverseSub, reverseSubOps, MicroInstrOpcode::OpBinaryRegAmcMem) ||
                 reverseSubOps[0].reg != reverseLoadOps[0].reg || reverseSubOps[7].microOp != MicroOp::Subtract ||
-                !sameIndexedCell(leftSourceOps + 1, reverseSubOps + 1))
+                MicroMatch::loadedCell(leftSourceOps) != MicroMatch::loadedCell(reverseSubOps))
                 continue;
 
             const auto [reverseResultIt, reverseResultRef, reverseResult, reverseResultOps] = instrAfter(reverseSubIt, operands);
@@ -8814,7 +8805,7 @@ namespace
 
             const auto [loadIt, loadRef, load, loadOps] = instrAfter(join.armLabelIt, operands);
             if (!MicroMatch::isInstruction(load, loadOps, MicroInstrOpcode::LoadAmcRegMem) ||
-                scan.relocated->contains(loadRef.get()) || !sameIndexedCell(loadOps + 1, cmpOps))
+                scan.relocated->contains(loadRef.get()) || MicroMatch::loadedCell(loadOps) != MicroMatch::testedCell(cmpOps))
                 continue;
             const MicroOpBits fallbackBits = hasFallbackCopy ? fallthroughOps[2].opBits : fallthroughOps[1].opBits;
             if (fallthroughOps[0].reg != loadOps[0].reg || fallbackBits != loadOps[3].opBits)
@@ -9164,6 +9155,36 @@ namespace
         return false;
     }
 
+    // Moves an instruction above another one, with its operands.
+    void moveInstructionBefore(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef instRef, MicroInstrRef beforeRef)
+    {
+        // The insertion can move both storages.
+        const MicroInstr*                 inst = storage.ptr(instRef);
+        const MicroInstrOpcode            op   = inst->op;
+        SmallVector<MicroInstrOperand, 8> moved;
+        moved.append(inst->ops(operands), inst->numOperands);
+        storage.insertDerivedBefore(operands, beforeRef, op, moved.span());
+        storage.erase(instRef);
+    }
+
+    // Keeps the match of every conditional jump that heads the shape.
+    template<typename SHAPE, typename MATCH>
+    void collectJumpShapes(std::vector<SHAPE>& outShapes, const MicroStorage& storage, const MicroOperandStorage& operands, const MATCH& match)
+    {
+        outShapes.clear();
+        for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
+        {
+            const MicroInstr&        jumpInst = *it;
+            const MicroInstrOperand* jumpOps  = MicroPassHelpers::conditionalJumpOperands(jumpInst, operands);
+            if (!jumpOps)
+                continue;
+
+            SHAPE shape;
+            if (match(shape, it.current, jumpInst, jumpOps))
+                outShapes.push_back(std::move(shape));
+        }
+    }
+
     bool convertDiamondsToConditionalMoves(MicroStorage& storage, MicroOperandStorage& operands, MicroPassContext& context, MicroSsaState& localSsaState, DiamondScanCache& scanCache)
     {
         DiamondScan* scanPtr = ensureDiamondScan(scanCache, storage, operands, context);
@@ -9172,19 +9193,9 @@ namespace
         DiamondScan& scan = *scanPtr;
 
         thread_local std::vector<Diamond> diamonds;
-        diamonds.clear();
-        for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
-        {
-            const MicroInstr&        jumpInst = *it;
-            const MicroInstrOperand* jumpOps  = MicroPassHelpers::conditionalJumpOperands(jumpInst, operands);
-            if (!jumpOps)
-                continue;
-
-            Diamond diamond;
-            if (tryMatchDiamondShape(diamond, scan, it.current, jumpInst, jumpOps, 1, true))
-                diamonds.push_back(std::move(diamond));
-        }
-
+        collectJumpShapes(diamonds, storage, operands, [&](Diamond& diamond, MicroInstrRef jumpRef, const MicroInstr& jumpInst, const MicroInstrOperand* jumpOps) {
+            return tryMatchDiamondShape(diamond, scan, jumpRef, jumpInst, jumpOps, 1, true);
+        });
         if (diamonds.empty())
             return false;
 
@@ -9223,15 +9234,7 @@ namespace
                         const MicroInstrRef next = storage.findNextInstructionRef(from);
                         const MicroInstr*   inst = storage.ptr(from);
                         if (inst->op != MicroInstrOpcode::Label && from != diamond.joinJumpRef)
-                        {
-                            SmallVector<MicroInstrOperand, 8> movedOps;
-                            const MicroInstrOperand*          ops = inst->ops(operands);
-                            for (uint32_t i = 0; i < inst->numOperands; ++i)
-                                movedOps.push_back(ops[i]);
-                            const MicroInstrOpcode op = inst->op;
-                            storage.insertDerivedBefore(operands, diamond.flagsRef, op, movedOps.span());
-                            storage.erase(from);
-                        }
+                            moveInstructionBefore(storage, operands, from, diamond.flagsRef);
                         from = next;
                     }
                 }
@@ -9247,16 +9250,7 @@ namespace
             }
 
             if (diamond.sinkCompare)
-            {
-                const MicroInstr*        flagsInst = storage.ptr(diamond.flagsRef);
-                const MicroInstrOperand* flagsOps  = flagsInst->ops(operands);
-                MicroInstrOperand        sunkOps[3];
-                SWC_ASSERT(flagsInst->numOperands <= 3);
-                for (uint32_t i = 0; i < flagsInst->numOperands; ++i)
-                    sunkOps[i] = flagsOps[i];
-                storage.insertDerivedBefore(operands, diamond.joinLabelRef, flagsInst->op, std::span<const MicroInstrOperand>(sunkOps, flagsInst->numOperands));
-                storage.erase(diamond.flagsRef);
-            }
+                moveInstructionBefore(storage, operands, diamond.flagsRef, diamond.joinLabelRef);
 
             auto movOps = MicroOperands::regRegCond(diamond.result, renamedResult, diamond.cond, diamond.moveBits);
             if (diamond.twoResults)
@@ -9384,19 +9378,9 @@ namespace
         DiamondScan& scan = *scanPtr;
 
         thread_local std::vector<Triangle> triangles;
-        triangles.clear();
-        for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
-        {
-            const MicroInstr&        jumpInst = *it;
-            const MicroInstrOperand* jumpOps  = MicroPassHelpers::conditionalJumpOperands(jumpInst, operands);
-            if (!jumpOps)
-                continue;
-
-            Triangle triangle;
-            if (tryMatchTriangleShape(triangle, scan, it.current, jumpInst, jumpOps))
-                triangles.push_back(std::move(triangle));
-        }
-
+        collectJumpShapes(triangles, storage, operands, [&](Triangle& triangle, MicroInstrRef jumpRef, const MicroInstr& jumpInst, const MicroInstrOperand* jumpOps) {
+            return tryMatchTriangleShape(triangle, scan, jumpRef, jumpInst, jumpOps);
+        });
         if (triangles.empty())
             return false;
 
@@ -9422,16 +9406,7 @@ namespace
             storage.insertDerivedBefore(operands, triangle.arm.refs.front(), MicroInstrOpcode::LoadRegReg, copyOps);
 
             if (triangle.sinkCompare)
-            {
-                const MicroInstr*        flagsInst = storage.ptr(triangle.flagsRef);
-                const MicroInstrOperand* flagsOps  = flagsInst->ops(operands);
-                MicroInstrOperand        sunkOps[3];
-                SWC_ASSERT(flagsInst->numOperands <= 3);
-                for (uint32_t i = 0; i < flagsInst->numOperands; ++i)
-                    sunkOps[i] = flagsOps[i];
-                storage.insertDerivedBefore(operands, triangle.joinLabelRef, flagsInst->op, std::span<const MicroInstrOperand>(sunkOps, flagsInst->numOperands));
-                storage.erase(triangle.flagsRef);
-            }
+                moveInstructionBefore(storage, operands, triangle.flagsRef, triangle.joinLabelRef);
 
             const auto movOps = MicroOperands::regRegCond(triangle.result, renamedResult, triangle.moveCond, MicroOpBits::B64);
             storage.insertDerivedBefore(operands, triangle.joinLabelRef, MicroInstrOpcode::LoadCondRegReg, movOps);
@@ -9704,19 +9679,9 @@ namespace
             return false;
 
         thread_local std::vector<EarlyReturn> candidates;
-        candidates.clear();
-        for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
-        {
-            const MicroInstr&        jumpInst = *it;
-            const MicroInstrOperand* jumpOps  = MicroPassHelpers::conditionalJumpOperands(jumpInst, operands);
-            if (!jumpOps)
-                continue;
-
-            EarlyReturn candidate;
-            if (tryMatchEarlyReturn(candidate, scan, conv, it.current, jumpInst, jumpOps))
-                candidates.push_back(std::move(candidate));
-        }
-
+        collectJumpShapes(candidates, storage, operands, [&](EarlyReturn& candidate, MicroInstrRef jumpRef, const MicroInstr& jumpInst, const MicroInstrOperand* jumpOps) {
+            return tryMatchEarlyReturn(candidate, scan, conv, jumpRef, jumpInst, jumpOps);
+        });
         if (candidates.empty())
             return false;
 
@@ -9734,16 +9699,7 @@ namespace
 
             const MicroInstrRef insertBefore = earlyReturn.tail.epilogueRef.isValid() ? earlyReturn.tail.epilogueRef : earlyReturn.tail.retRef;
             if (earlyReturn.sinkCompare)
-            {
-                const MicroInstr*        flagsInst = storage.ptr(earlyReturn.flagsRef);
-                const MicroInstrOperand* flagsOps  = flagsInst->ops(operands);
-                MicroInstrOperand        sunkOps[3];
-                SWC_ASSERT(flagsInst->numOperands <= 3);
-                for (uint32_t i = 0; i < flagsInst->numOperands; ++i)
-                    sunkOps[i] = flagsOps[i];
-                storage.insertDerivedBefore(operands, insertBefore, flagsInst->op, std::span<const MicroInstrOperand>(sunkOps, flagsInst->numOperands));
-                storage.erase(earlyReturn.flagsRef);
-            }
+                moveInstructionBefore(storage, operands, earlyReturn.flagsRef, insertBefore);
 
             const auto movOps = MicroOperands::regRegCond(tailValue, armValue, earlyReturn.moveCond, earlyReturn.moveBits);
             storage.insertDerivedBefore(operands, insertBefore, MicroInstrOpcode::LoadCondRegReg, movOps);

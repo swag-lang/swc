@@ -1318,8 +1318,7 @@ namespace PostRaPeephole
                 g_walkOwnClaim = false;
                 if (widen && ctx.claimAll({ref}))
                 {
-                    MicroInstrOperand wide[3] = {ops[0], ops[1], ops[2]};
-                    wide[2].opBits            = MicroOpBits::B128;
+                    const auto wide = MicroOperands::with<3>(ops, 2, MicroOpBits::B128);
                     ctx.emitRewrite(ref, inst->op, wide);
                     // The walk goes backwards over the instructions as they were. A widened copy
                     // writes every lane, so nothing before it is observed through the lanes the
@@ -1359,11 +1358,8 @@ namespace PostRaPeephole
             std::ranges::find(useDef.uses, load[0].reg) != useDef.uses.end())
             return false;
 
-        MicroInstrOperand directLoad[4]   = {load[0], load[1], load[2], load[3]};
-        directLoad[0].reg                 = copy[0].reg;
-        MicroInstrOperand retainedCopy[3] = {copy[0], copy[1], copy[2]};
-        retainedCopy[0].reg               = load[0].reg;
-        retainedCopy[1].reg               = copy[0].reg;
+        const auto directLoad   = MicroOperands::with<4>(load, 0, copy[0].reg);
+        const auto retainedCopy = MicroOperands::with<3>(copy, 0, load[0].reg, 1, copy[0].reg);
         if (hasConformanceIssue(ctx, inst, directLoad) ||
             hasConformanceIssue(ctx, *copyInst, retainedCopy) || !ctx.claimAll({ref, copyRef}))
             return false;
@@ -1539,12 +1535,7 @@ namespace PostRaPeephole
 
         // Read the selected bytes at the original load's position. The x64
         // byte order turns an aligned right shift into a displacement.
-        MicroInstrOperand rewritten[5] = {};
-        rewritten[0]                   = narrow[0];
-        rewritten[1]                   = load[1];
-        rewritten[2]                   = narrow[2];
-        rewritten[3]                   = narrow[3];
-        rewritten[4].valueU64          = load[3].valueU64 + shiftBits / 8;
+        const auto rewritten           = MicroOperands::list(narrow[0], load[1], narrow[2], narrow[3], load[3].valueU64 + shiftBits / 8);
         MicroInstr probe               = inst;
         probe.op                       = MicroInstrOpcode::LoadZeroExtRegMem;
         probe.numOperands              = 5;
@@ -1618,7 +1609,7 @@ namespace PostRaPeephole
             rewritten[i] = load[i];
         if (!ctx.claimAll({loadRef, ref}))
             return false;
-        ctx.emitRewrite(ref, MicroInstrOpcode::VecInsertHigh64Amc, std::span{rewritten, 7}, true);
+        ctx.emitRewrite(ref, MicroInstrOpcode::VecInsertHigh64Amc, rewritten, true);
         ctx.emitErase(loadRef);
         return true;
     }
@@ -1644,17 +1635,10 @@ namespace PostRaPeephole
              !ctx.isRegDeadAfter(loadOps[0].reg, ctx.instructionIndex + 1)))
             return false;
 
-        MicroInstrOperand rewritten[7] = {};
-        rewritten[0]                   = cmpOps[0];
-        rewritten[1]                   = loadOps[1];
-        rewritten[2]                   = loadOps[2];
-        rewritten[3]                   = cmpOps[2];
-        rewritten[4]                   = loadOps[4];
-        rewritten[5]                   = loadOps[5];
-        rewritten[6]                   = loadOps[6];
+        const auto rewritten = MicroOperands::list(cmpOps[0], loadOps[1], loadOps[2], cmpOps[2], loadOps[4], loadOps[5], loadOps[6]);
         if (!ctx.claimAll({loadRef, cmpRef}))
             return false;
-        ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpRegAmc, std::span{rewritten, 7}, true);
+        ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpRegAmc, rewritten, true);
         ctx.emitErase(loadRef);
         return true;
     }
@@ -1706,11 +1690,8 @@ namespace PostRaPeephole
 
         const auto [storeRef, storeInst, storeOps] = ctx.nextView(addRef);
         if (!storeInst || storeInst->op != MicroInstrOpcode::LoadAmcMemReg || storeInst->numOperands < 8 || !storeOps ||
-            storeOps[0].reg != loadOps[1].reg || storeOps[1].reg != loadOps[2].reg ||
             storeOps[2].reg != loadOps[0].reg || storeOps[3].opBits != MicroOpBits::B64 ||
-            storeOps[4].opBits != loadOps[4].opBits ||
-            storeOps[5].valueU64 != loadOps[5].valueU64 ||
-            storeOps[6].valueU64 != loadOps[6].valueU64)
+            MicroMatch::storedCell(storeOps) != MicroMatch::loadedCell(loadOps))
             return false;
 
         const MicroReg addend     = addOps[1].reg;
@@ -1723,22 +1704,14 @@ namespace PostRaPeephole
             !ctx.claimAll({loadRef, addRef, storeRef}))
             return false;
 
-        MicroInstrOperand newAddOps[8] = {};
-        newAddOps[0].reg               = addend;
-        newAddOps[1].reg               = loadOps[1].reg;
-        newAddOps[2].reg               = loadOps[2].reg;
-        newAddOps[3].opBits            = loadOps[3].opBits;
-        newAddOps[4].opBits            = storeOps[3].opBits;
-        newAddOps[5]                   = loadOps[5];
-        newAddOps[6]                   = loadOps[6];
-        newAddOps[7].microOp           = MicroOp::FloatAdd;
+        const auto newAddOps = MicroOperands::list(addend, loadOps[1].reg, loadOps[2].reg, loadOps[3].opBits, storeOps[3].opBits, loadOps[5], loadOps[6], MicroOp::FloatAdd);
 
         MicroInstrOperand newStoreOps[8] = {};
         for (uint32_t i = 0; i < 8; ++i)
             newStoreOps[i] = storeOps[i];
         newStoreOps[2].reg = addend;
 
-        ctx.emitRewrite(addRef, MicroInstrOpcode::OpBinaryRegAmcMem, std::span{newAddOps, 8}, true);
+        ctx.emitRewrite(addRef, MicroInstrOpcode::OpBinaryRegAmcMem, newAddOps, true);
         ctx.emitRewrite(storeRef, MicroInstrOpcode::LoadAmcMemReg, std::span{newStoreOps, 8}, true);
         ctx.emitErase(loadRef);
         return true;
@@ -2763,8 +2736,7 @@ namespace PostRaPeephole
                  inst.op != MicroInstrOpcode::LoadRegMem &&
                  !(inst.op == MicroInstrOpcode::OpBinaryRegReg && ops[3].microOp == MicroOp::FloatSqrt)))
                 return false;
-            MicroInstrOperand result[4] = {rootOps[0], rootOps[1], rootOps[2], rootOps[3]};
-            result[0].reg               = dst;
+            const auto result = MicroOperands::with<4>(rootOps, 0, dst);
             if (hasConformanceIssue(ctx, *root, result) || !ctx.claimAll(observed.span()))
                 return false;
             ctx.emitRewrite(rootRef, root->op, result);
@@ -2807,11 +2779,8 @@ namespace PostRaPeephole
         if (!MicroMatch::isBinary(multiply, multiplyOps, src, dst, shiftOps[1].opBits, MicroOp::MultiplySigned))
             return false;
 
-        MicroInstrOperand rewrittenMultiply[4] = {multiplyOps[0], multiplyOps[1], multiplyOps[2], multiplyOps[3]};
-        rewrittenMultiply[0].reg               = dst;
-        rewrittenMultiply[1].reg               = src;
-        MicroInstrOperand rewrittenShift[4]    = {shiftOps[0], shiftOps[1], shiftOps[2], shiftOps[3]};
-        rewrittenShift[0].reg                  = dst;
+        const auto rewrittenMultiply = MicroOperands::with<4>(multiplyOps, 0, dst, 1, src);
+        const auto rewrittenShift    = MicroOperands::with<4>(shiftOps, 0, dst);
         if (hasConformanceIssue(ctx, *multiply, rewrittenMultiply) ||
             hasConformanceIssue(ctx, *shift, rewrittenShift) ||
             !ctx.claimAll({multiplyRef, shiftRef, copyRef}))
@@ -2926,12 +2895,12 @@ namespace PostRaPeephole
 
                 if (temporaryUnused && ctx.claimAll({copyRef, opRef}))
                 {
-                    MicroInstrOperand forwarded[5] = {opOps[0], opOps[1], opOps[2], opOps[3], opOps[4]};
+                    auto forwarded = MicroOperands::with<5>(opOps);
                     if (forwarded[1].reg == dst)
                         forwarded[1].reg = src1;
                     if (forwarded[2].reg == dst)
                         forwarded[2].reg = src1;
-                    ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegRegReg, std::span{forwarded, 5}, true);
+                    ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegRegReg, forwarded, true);
                     ctx.emitErase(copyRef);
                     return true;
                 }

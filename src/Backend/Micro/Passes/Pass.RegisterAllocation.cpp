@@ -1175,8 +1175,8 @@ void MicroRegisterAllocationPass::computeGuardedCallPositions()
                     // unsupported fast-path index, then an absent cached value).
                     // A back edge, indirect entry or unconditional predecessor
                     // does not establish that same guarded-entry shape.
-                    regionIsGuard = !controlFlowGraph_->hasUnsupportedControlFlowForCfgLiveness() &&
-                                    std::ranges::find(controlFlowGraph_->addressTakenLabelIndices(), inner) == controlFlowGraph_->addressTakenLabelIndices().end();
+                    regionIsGuard            = !controlFlowGraph_->hasUnsupportedControlFlowForCfgLiveness() &&
+                                               !controlFlowGraph_->isAddressTaken(inner);
                     const auto& predecessors = controlFlowGraph_->predecessors(inner);
                     for (size_t predIndex = 0; regionIsGuard && predIndex < predecessors.size(); ++predIndex)
                     {

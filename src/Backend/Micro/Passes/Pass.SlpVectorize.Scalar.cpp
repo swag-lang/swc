@@ -20,6 +20,22 @@ namespace
         uint32_t                   roots = 0;
     };
 
+    // Reads of one value take another register. Destructive uses and phis keep the original one.
+    void renameValueUses(const MicroPassContext& context, const MicroSsaState& ssa, uint32_t valueId, MicroReg from, MicroReg to)
+    {
+        for (const auto& use : ssa.valueInfo(valueId)->uses)
+        {
+            if (use.isPhi())
+                continue;
+            const auto* instruction = context.instructions->ptr(use.instRef);
+            auto*       ops         = instruction->ops(*context.operands);
+            const auto  modes       = MicroInstr::info(instruction->op).resolvedRegModes(ops);
+            for (uint32_t operand = 0; operand < modes.size(); ++operand)
+                if (modes[operand] == MicroInstrRegMode::Use && ops[operand].reg == from)
+                    ops[operand].reg = to;
+        }
+    }
+
     // Propagate upper-half observations backwards through copies, scalar
     // arithmetic and phis. A low-half-only value can have its register name
     // separated from later definitions without preserving an unrelated upper half.
@@ -724,17 +740,7 @@ namespace
                 for (const auto& replacement : {std::pair{low.valueId, vector}, std::pair{high.valueId, upper}})
                 {
                     const auto original = replacement.first == low.valueId ? lowReg : highReg;
-                    for (const auto& use : ssa.valueInfo(replacement.first)->uses)
-                    {
-                        if (use.isPhi())
-                            continue;
-                        auto*      instruction = context.instructions->ptr(use.instRef);
-                        auto*      ops         = instruction->ops(*context.operands);
-                        const auto modes       = MicroInstr::info(instruction->op).resolvedRegModes(ops);
-                        for (uint32_t operand = 0; operand < modes.size(); ++operand)
-                            if (modes[operand] == MicroInstrRegMode::Use && ops[operand].reg == original)
-                                ops[operand].reg = replacement.second;
-                    }
+                    renameValueUses(context, ssa, replacement.first, original, replacement.second);
                 }
                 const auto copy = MicroOperands::regReg(destination, vector, MicroOpBits::B128);
                 context.instructions->insertDerivedBefore(*context.operands, packRef, MicroInstrOpcode::LoadRegReg, copy);
@@ -864,18 +870,7 @@ namespace
             const auto* useDef = ssa.instrUseDef(reference);
             uint32_t    value;
             ssa.defValue(useDef->defs[0], reference, value);
-            const auto replacement = *names.find(value);
-            for (const auto& use : ssa.valueInfo(value)->uses)
-            {
-                if (use.isPhi())
-                    continue;
-                auto*      instruction = context.instructions->ptr(use.instRef);
-                auto*      ops         = instruction->ops(*context.operands);
-                const auto modes       = MicroInstr::info(instruction->op).resolvedRegModes(ops);
-                for (uint32_t operand = 0; operand < modes.size(); ++operand)
-                    if (modes[operand] == MicroInstrRegMode::Use && ops[operand].reg == useDef->defs[0])
-                        ops[operand].reg = replacement;
-            }
+            renameValueUses(context, ssa, value, useDef->defs[0], *names.find(value));
         }
         const auto renamed = [&](MicroReg reg) {
             const auto* name = names.find(ssa.reachingValueId(reg, second.reference));
@@ -906,17 +901,7 @@ namespace
         }
         uint32_t value;
         ssa.defValue(first.destination, first.reference, value);
-        for (const auto& use : ssa.valueInfo(value)->uses)
-        {
-            if (use.isPhi())
-                continue;
-            auto*      instruction = context.instructions->ptr(use.instRef);
-            auto*      ops         = instruction->ops(*context.operands);
-            const auto modes       = MicroInstr::info(instruction->op).resolvedRegModes(ops);
-            for (uint32_t operand = 0; operand < modes.size(); ++operand)
-                if (modes[operand] == MicroInstrRegMode::Use && ops[operand].reg == first.destination)
-                    ops[operand].reg = result;
-        }
+        renameValueUses(context, ssa, value, first.destination, result);
         const auto extract = MicroOperands::regRegOpImm(second.destination, result, MicroOpBits::B128, MicroOp::VecShiftRightBytes, ApInt(uint64_t{8}, 64));
         context.instructions->insertDerivedBefore(*context.operands, second.reference, MicroInstrOpcode::OpBinaryRegRegImm, extract);
         context.instructions->erase(first.reference);

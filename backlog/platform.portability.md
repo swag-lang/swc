@@ -390,12 +390,12 @@ products.
 
 ### platform.portability.048 — Accessibility has no portable semantic tree or Windows adapter
 
-- Evidence: the GUI module has no `WM_GETOBJECT` handler, UI Automation provider, MSAA adapter,
-  or common accessibility tree. Its custom controls therefore expose no semantic roles, names,
-  states, or actions to assistive technology. Existing keyboard navigation supplies no such model.
-- Next: define a platform-neutral accessible tree with roles, names, values, states, focus, and
-  actions, validate it through the headless host, then expose it through a Windows UI Automation
-  provider rooted at the surface. No portable widget or event may mention UIA or a native message.
+- Evidence: the GUI module has no `WM_GETOBJECT` handler, UI Automation provider or MSAA adapter.
+  `Gui.Accessibility.ISource` describes the virtual nodes of one control, with roles for grids,
+  graphics and buttons only. Swag Scope implements it for four viewers. Ordinary controls expose no
+  roles, names, states, or actions, and no tree joins the sources of a surface.
+- Next: extend that model to the ordinary controls and to a tree rooted at the surface, validate it
+  through the headless host, then expose it through a Windows UI Automation provider. No portable widget or event may mention UIA or a native message.
 - Done when: Narrator, NVDA, and JAWS can inspect and operate the first supported controls on
   Windows, the semantic tree is backend-independent, and platform.portability.060 can map another OS without changing
   widget APIs.
@@ -1011,14 +1011,15 @@ products.
   [`FSCTL_ENUM_USN_DATA`](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_enum_usn_data)
   and every later change through
   [`FSCTL_READ_USN_JOURNAL`](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_usn_journal),
-  but both need a volume handle that only an elevated process can open.
+  but both need a volume handle that only an elevated process can open. A standard process reads
+  the journal through `FSCTL_READ_UNPRIVILEGED_USN_JOURNAL`, which leaves names out.
 - Implementation: `Core.FileIndex` can enumerate names on a volume when the
   process already has access and checks the journal cursor when opening snapshots.
   Disk Usage hydrates volume records and enumerates hard links, falling back
   to directory scanning when volume access fails. Inaccessible entries are
   reported as partial results.
-- Next: Bind journal replay and its record versions, then expose a portable change
-  cursor. Evaluate a minimal Windows service installed once with consent for
+  `FileIndex.readJournalChanges` replays changes from a stored cursor and reports a gap.
+- Next: Measure enumeration and replay on a real volume, including journal wrap. Evaluate a minimal Windows service installed once with consent for
   privileged volume access.
 - Done when: an NTFS volume of one million entries enumerates in a few seconds, changes made
   while Scope was closed are replayed from the stored cursor, a journal reset or wrap is reported

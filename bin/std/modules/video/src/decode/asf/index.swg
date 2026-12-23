@@ -71,7 +71,7 @@ impl ObjectAssembler
 
             if .hasLast
             {
-                deref lost += (payload.object - .last - 1) & 0xFF
+                deref lost += (payload.object - #wrap .last - #wrap 1) & 0xFF
             }
 
             .isOpen   = true

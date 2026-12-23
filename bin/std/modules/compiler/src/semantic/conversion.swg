@@ -125,6 +125,100 @@ func planCast(program: *Program, value: Operand, target: TypeId, context: CastCo
     return decided
 }
 
+// Decides how an address or a function value of an erased parameter stands for one of its bound. Returns
+// whether the value or the target names such a parameter in a way that this conversion can read.
+//
+// Only an explicit cast states that an object is one of the caller, or that a function receives those of it.
+private func planErased(program: *Program, value: Operand, target: TypeId, context: CastContext, found: *CastPlan)->bool
+{
+    let explicit = context.role == .Explicit
+    let kind     = program.types.kindOf(value.type)
+    var opened   = value
+    opened.type = explicit or kind == .Pointer or kind == .BlockPointer ? openErased(program, value.type) : value.type
+    let goal = explicit ? openErased(program, target) : target
+    if opened.type == value.type and goal == target
+    {
+        return false
+    }
+
+    deref found = planBasic(program, opened, goal, context)
+    return true
+}
+
+// Returns a type of addresses or of functions where the erased parameters are read as their bounds.
+func openErased(program: *Program, type: TypeId)->TypeId
+{
+    let types  = ref program.types
+    let record = deref types.get(type)
+    if record.kind == .Pointer or record.kind == .BlockPointer
+    {
+        let strict = types.get(record.element).strict
+        return strict != 0 and program.erased.contains(strict) ? types.pointingAt(type, types.plainOf(record.element)) : type
+    }
+
+    if record.kind != .Function and record.kind != .Closure
+    {
+        return type
+    }
+
+    var params: Array!{TypeId}
+    let result    = openErased(program, record.element)
+    var isChanged = result != record.element
+    for i in record.count
+    {
+        let given = types.paramOf(type, i)
+        params.add(openErased(program, given))
+        isChanged = isChanged or params.back() != given
+    }
+
+    if not isChanged
+    {
+        return type
+    }
+
+    let plain = types.functionOf(params.toSlice(), result, record.flags & ~(TypeFlags.Named | .Default))
+    return record.kind == .Closure ? types.closureOf(plain) : plain
+}
+
+// Gives a function that receives the bound of an erased parameter the type of one that receives the argument.
+func fitErased(program: *Program, value: Operand, target: TypeId)->Operand
+{
+    let types  = ref program.types
+    let from   = deref types.get(value.type)
+    let result = deref types.get(target)
+    let isCode = from.kind == .Function or from.kind == .Closure and result.kind == .Closure
+    if not isCode or
+       result.kind != .Function and result.kind != .Closure or
+       from.count != result.count or
+       from.strict != 0 or
+       result.strict != 0 or
+       hasSameSignature(types, value.type, target)
+    {
+        return value
+    }
+
+    var params: Array!{TypeId}
+    for i in from.count
+    {
+        let given  = types.paramOf(value.type, i)
+        let wanted = types.paramOf(target, i)
+        let left   = deref types.get(given)
+        let right  = deref types.get(wanted)
+        var offset = 0_u64
+        let isBase = left.kind == .Pointer and
+                     right.kind == .Pointer and
+                     left.flags == right.flags and
+                     findBase(program, right.element, left.element, ref offset) and
+                     offset == 0
+        params.add(isBase ? wanted : given)
+    }
+
+    let plain  = types.functionOf(params.toSlice(), from.element, from.flags & ~(TypeFlags.Named | .Default))
+    var fitted = value
+    fitted.type = from.kind == .Closure ? types.closureOf(plain) : plain
+    return fitted
+}
+
 // Decides how `value` can become a `target` without the functions of the structs.
 private func planBasic(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
@@ -137,6 +231,12 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
     let source   = types.get(value.type)
     let result   = types.get(target)
     let explicit = context.role == .Explicit
+    var found: CastPlan
+    if program.hasErased and planErased(program, value, target, context, ref found)
+    {
+        return found
+    }
+
     if result.kind == .Any and source.kind != .Any and (source.kind != .Null or context.isOpen)
     {
         return planToAny(program, value, target, context)
@@ -261,7 +361,8 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
             return decided.step == .Fail ? refuse() : plan(.Fill)
         }
 
-        if source.kind != .Array or source.count != result.count
+        // Two arrays that other values index are not the same thing.
+        if source.kind != .Array or source.count != result.count or source.index != result.index and not explicit
         {
             return refuse()
         }
@@ -289,7 +390,7 @@ private func planToAny(program: *Program, value: Operand, target: TypeId, contex
 {
     let source = program.types.get(value.type)
     let result = program.types.get(target)
-    if result.strict != 0 or source.kind == .Invalid or source.kind == .Void
+    if result.strict != 0 and context.role != .Explicit or source.kind == .Invalid or source.kind == .Void
     {
         return refuse()
     }
@@ -384,7 +485,14 @@ private func planToFields(program: *Program, value: Operand, target: TypeId, con
             return refuse()
         }
 
-        let piece = Operand.value(types.fields[from].type, 0)
+        // What a variable holds is copied as it is.
+        let piece  = Operand.value(types.fields[from].type, 0)
+        let isKept = value.kind == .Place and not (value.flags & .Temporary) and source.kind == .Record and result.kind == .Struct
+        if isKept and piece.type != field.type
+        {
+            return refuse()
+        }
+
         if planCast(program, piece, field.type, {role: .Field}).step == .Fail
         {
             return refuse()
@@ -625,6 +733,13 @@ private func planToCString(program: *const Program, value: Operand, target: Type
 
 private func planToPointer(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
+    // The bases of a struct are known once its fields are. Nothing else can have asked for them yet.
+    let pointee = program.types.get(value.type).element
+    if program.types.kindOf(pointee) == .Struct and program.types.structOf(pointee).state != .Running
+    {
+        completeType(program, pointee)
+    }
+
     let source     = program.types.get(value.type)
     let result     = program.types.get(target)
     let explicit   = context.role == .Explicit
@@ -880,9 +995,10 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         return Operand.error()
     }
 
-    if value.kind == .Type and acceptsInfo(body.program, target)
+    if (value.kind == .Type or value.kind == .Generic) and acceptsInfo(body.program, target)
     {
-        return convert(body, infoOf(body.program, value.type), target, node, context)
+        let info = valueOfType(body, value)
+        return info.isValue() ? convert(body, info, target, node, context) : rejectNonValue(body, value, node)
     }
 
     if not value.isValue()
@@ -1031,6 +1147,66 @@ func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
     }
 }
 
+// Tells which field keeps a struct from becoming another one. Returns false when none does.
+private func reportFields(body: *Body, source, target: TypeId, node: NodeId, context: CastContext)->bool
+{
+    let program = body.program
+    let types   = ref program.types
+    let from    = types.structOf(source)
+    let into    = types.structOf(target)
+    let first   = program.typeName(source)
+    let second  = program.typeName(target)
+    let index   = Format.toString("%", context.index)
+    let callee  = program.names.get(context.callee)
+    if from.fieldCount != into.fieldCount
+    {
+        let count = Format.toString("%", from.fieldCount)
+        let value = Format.toString("%", into.fieldCount)
+        if context.role == .Argument
+        {
+            body.report(.SemaErrStructCastFieldCount, node, {"type", first}, {"requested-type", second}, {"count", count}, {"value", value}, {"index", index}, {"sym", callee})
+        }
+        else
+        {
+            body.report(.SemaErrStructCastFieldCount, node, {"type", first}, {"requested-type", second}, {"count", count}, {"value", value})
+        }
+
+        return true
+    }
+
+    for i in from.fieldCount
+    {
+        let field = ref types.fields[into.firstField + i]
+        let named = types.kindOf(source) == .Record ? findField(types, from, field.name) : from.firstField + i
+        if named == NoValue
+        {
+            return false
+        }
+
+        let given = types.fields[named].type
+        if given == field.type
+        {
+            continue
+        }
+
+        let name   = program.names.get(field.name)
+        let wanted = program.typeName(field.type)
+        let type   = program.typeName(given)
+        if context.role == .Argument
+        {
+            body.report(.SemaErrStructCastFieldType, node, {"type", first}, {"requested-type", second}, {"value", name}, {"opt-type", type}, {"field-type", wanted}, {"index", index}, {"sym", callee})
+        }
+        else
+        {
+            body.report(.SemaErrStructCastFieldType, node, {"type", first}, {"requested-type", second}, {"value", name}, {"opt-type", type}, {"field-type", wanted})
+        }
+
+        return true
+    }
+
+    return false
+}
+
 func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
 {
     let program = body.program
@@ -1045,6 +1221,11 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
         source = Format.toString("const %", source)
     }
 
+    if program.hasErased and context.role != .Explicit and openErased(program, target) != target
+    {
+        return body.reject(.SemaErrErasedParamForged, node, {"type", source}, {"requested-type", result})
+    }
+
     if problem == .SemaErrDowncastDynamic
     {
         let tree = body.tree()
@@ -1052,6 +1233,13 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
         return body.acceptsFailure or body.propagates
                ? body.reject(problem, what, {"type", program.typeName(body.typeOf(value.type).element)})
                : body.reject(.SemaErrFallibleCastRequiresHandler, node)
+    }
+
+    let given     = program.types.kindOf(value.type)
+    let isStructs = (given == .Struct or given == .Record) and program.types.kindOf(target) == .Struct
+    if problem == .SemaErrCannotCast and isStructs and reportFields(body, value.type, target, node, context)
+    {
+        return Operand.error()
     }
 
     let name   = program.names.get(context.name)

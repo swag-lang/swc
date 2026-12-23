@@ -66,7 +66,8 @@ private func lowerAlone(body: *Body, node: NodeId)
         lowerFallThrough(body, node)
 
     case .UnreachableStmt:
-        if not body.builder.isDead
+        body.isAssumed = body.isAssumed or not body.has(.Unreachable)
+        if not body.builder.isDead and body.has(.Unreachable)
         {
             // Without its guard, the code goes on with what comes after.
             body.isPast = body.isFollowed and not body.has(.Unreachable)
@@ -158,6 +159,18 @@ private func lowerAlone(body: *Body, node: NodeId)
     }
 }
 
+// Returns whether an expression is all that a `#run` evaluates, whose result nobody can want.
+private func isRunOnly(body: *const Body, node: NodeId)->bool
+{
+    if body.function == NoValue
+    {
+        return false
+    }
+
+    let info = body.program.function(body.function)
+    return info.kind == .Run and body.program.treeOf(info.unit).slot(info.node, 0) == node
+}
+
 // Evaluates an expression for what it does.
 private func lowerExpression(body: *Body, node: NodeId)
 {
@@ -189,7 +202,7 @@ private func lowerExpression(body: *Body, node: NodeId)
         let name      = body.program.tokenText(body.unit, tree.node(callee).token)
         let intrinsic = IntrinsicKind.fromName(name)
         let isUpdate  = intrinsic >= .AtomicAdd and intrinsic <= .AtomicXor and intrinsic != .AtomicGet
-        if kind == .CallExpr ? body.isDiscardable : isUpdate
+        if kind == .CallExpr ? body.isDiscardable or isRunOnly(body, node) : isUpdate
         {
             return
         }
@@ -602,13 +615,13 @@ func declareBinding(body: *Body, decl: NodeId, isGuarded: bool, no: u32)->Operan
         let test    = testNonZero(body, local)
         builder.branch(body.scalar(test), present, no)
         builder.begin(present)
-        if local.flags & .Let
+        if tree.kindOf(init) == .IsTypeExpr
         {
             body.locals.backPtr().value.type = body.program.types.withoutFlags(local.type, .Maybe)
         }
         else
         {
-            // A variable can be null again.
+            // The type stays the declared one.
             body.checked.add(addPath(body, 0, cast(u32, body.locals.count)))
         }
     }
@@ -657,11 +670,8 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         builder.jump(yes)
     }
 
+    // As in `swc`, a `where` proves nothing to the code it guards.
     builder.begin(yes)
-    if constraint != 0
-    {
-        applyFacts(body, constraint, true)
-    }
 
     let after = builder.addBlock()
     lowerStatement(body, tree.child(node, Slot.IfVarDecl.Then))
@@ -682,6 +692,11 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     restoreFacts(body, ref facts)
     forgetChanged(body, constraint)
     builder.begin(no)
+    if local.isValue() and body.program.types.allowsNull(local.type)
+    {
+        forgetPath(body, addPath(body, 0, cast(u32, first + 1)))
+    }
+
     lowerStatement(body, tree.child(node, Slot.IfVarDecl.Else))
     if builder.isDead
     {

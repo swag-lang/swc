@@ -84,8 +84,9 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
         return true
     }
 
-    if (kind == .CallExpr or kind == .IndexExpr or kind == .IndexListExpr) and writesThrough(body, node, place)
+    if place.isLoose and kind == .MemberAccessExpr and matchTarget(body, tree.child(node, Slot.MemberAccessExpr.Left), place) != .None
     {
+        // It can be a method that writes its receiver.
         return true
     }
 
@@ -727,7 +728,7 @@ func hasValueAt(body: *Body, index: u32)->bool
 func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
 {
     let local = body.locals[index - 1]
-    if body.isLooking or hasValueAt(body, index)
+    if body.isLooking or body.isCapturing or hasValueAt(body, index)
     {
         return true
     }
@@ -758,6 +759,13 @@ func forgetChanged(body: *Body, nodes: NodeId...)
         if body.paths[path - 1].name == AssignedName
         {
             // What received a first value only gets others.
+            continue
+        }
+
+        let record = deref ref body.paths[path - 1]
+        if record.parent == 0 and record.name <= body.locals.count and body.locals[record.name - 1].value.flags & .Let
+        {
+            // Nothing gives another value to a `let`.
             continue
         }
 

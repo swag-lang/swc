@@ -372,6 +372,11 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
         {
             body.locals.backPtr().isUsed = true
         }
+        else if binder != 0 and body.locals.count > count
+        {
+            // The caller writes this name.
+            body.locals.backPtr().isMixed = code.site.expansion != 0
+        }
     }
 
     let words = isShort ? none : tree.childList(node, Slot.CompilerInject.Instructions)
@@ -644,6 +649,7 @@ private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: b
     let local = body.declareLocal(param.name, param.token, held)
     local.isParam    = not isMixin
     local.isExpanded = true
+    local.isMixed    = false
     local.isUsed     = true
     if value.isValue() and value.flags & .Checked
     {

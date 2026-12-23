@@ -34,7 +34,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Diagnostics | `src/diagnostics/` | `DiagnosticList` | Exists |
 | Tree | `src/syntax/parser.swg`, `syntaxtree.swg`, `astkind.swg` | `SyntaxTree` | Exists |
 | Semantic | `src/semantic/` | `LoweredProgram`: an `IrModule` and its entry points | Exists for a core subset; the rest is refused |
-| Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds and domains |
+| Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds, domains and moved values |
 | IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux and Windows, checked under Wine only |
@@ -188,6 +188,10 @@ it, so discuss the contract before the code.
 - A path that a known condition excludes is not followed. The check of `0 * x` divides by zero on such a path.
 - A variable whose address goes where the analysis does not follow it is forgotten at each call and at each
   write to an unknown place.
+- A moved value is a mask of abandoned bytes for each word of its variable. A write gives them a value again,
+  and a call can do so for all of them. A pointer older than the move cannot write there, a new one can.
+- `Swag.Safety(.Lifecycle)` fills what is moved or dropped with `0xDD`, except a value that holds the identity
+  of its place. A build has it only where the source asks for it, while `swc` puts it in `devmode`.
 - Only the known facts are kept, and only where paths meet. A function of any size is judged: one with loops
   that settle too slowly loses facts instead.
 - `ValueAnalyzer` owns all its state, so functions can be judged at the same time. `skipsValues` leaves the

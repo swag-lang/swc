@@ -215,20 +215,6 @@ in the `compiler.*` files.
   one, and `src/` is removed with its tools and its rules in `.agents/skills/`.
 - Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019
 
-### std.compiler.021 — Optimize and generate the functions of a module in parallel
-
-- Evidence: `optimizeModule` handles the functions of a module one after the other, in the order of their
-  calls, so that the inliner reads bodies that are already optimized. The generation of machine code runs
-  on the same thread. Only the reading, the parsing, the formatter, the documentation and the test suite use
-  the tasks of the runtime.
-- Decision: this comes after every feature of the language is supported.
-- Next: run the generation of machine code by function first, as it only reads the module, and join the
-  code and the relocations in the order of the functions. Then group the functions by depth in the call
-  graph and optimize each group in parallel, with one `Optimizer` for each worker.
-- Done when: builds with 1 and 8 workers give identical files, and the time of both stages for `core` falls
-  with the number of workers on a quiet machine.
-- Related: std.compiler.012, std.compiler.013
-
 ### std.compiler.022 — Report the errors that need the values of a program
 
 - Evidence: the C++ compiler has 22 `sanity_err_*` messages, for example a collection that changes while a
@@ -260,7 +246,7 @@ in the `compiler.*` files.
   stays for the short evaluations, and for the targets without a JIT.
 - Done when: an endless `#run` and an access out of the program are still reported at their place, and the
   semantic pass of `core` spends less than 20 ms in its evaluations.
-- Related: std.compiler.012, std.compiler.021
+- Related: std.compiler.012
 
 ### std.compiler.025 — Keep the semantic pass linear on large bodies and large overload sets
 

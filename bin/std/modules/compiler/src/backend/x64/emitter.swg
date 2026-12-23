@@ -83,6 +83,16 @@ private struct TableUse
     table: u32
 }
 
+// Holds a constant that a part of the code needs. A displacement to the pool counts in requests then,
+// after the bit masks.
+struct PoolRequest
+{
+    parts: [4] u64
+    count: u32     // Number of `parts` used
+}
+
+const RequestSize = cast(u32, #sizeof([4] u64))
+
 // Holds a jump to code that stops the program, written after the function.
 private struct ColdJump
 {
@@ -108,8 +118,11 @@ struct Emitter
     abi:            Abi
     asm:            Assembler
     pool:           Array!{u64}     // Constants, 16-byte aligned
+    isPart:         bool            // The constants are only listed in `requests`, for whoever joins the parts
+    requests:       Array!{PoolRequest}
     sites:          Array!{TrapSite}
     functions:      Array!{u32}     // Offset of the body of each function
+    sizes:          Array!{u32}     // Bytes of the body of each function
     routines:       [4] u32         // Offset of each [[Routine]]
     checkStack:     bool
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
@@ -174,6 +187,8 @@ impl Emitter
         .map.clear()
         .functions.clear()
         .functions.resize(.module.functions.count)
+        .sizes.clear()
+        .sizes.resize(.module.functions.count)
         if not .isNative
         {
             .emitRoutines()
@@ -187,10 +202,22 @@ impl Emitter
     // Writes function `index` of the module.
     mtd emit(index: u32)
     {
+        .prepare(index)
+        .write()
+    }
+
+    // Chooses the instructions and the registers of function `index`.
+    mtd prepare(index: u32)
+    {
         .function = index
         .body.contractFloats = .contractFloats and not .module.functions[index].isStrictFloat
         .body.build(.module, index)
         .allocator.run(ref .body, ref .abi)
+    }
+
+    // Writes the function that was prepared. It can be written several times.
+    mtd write()
+    {
         .emitStub()
 
         let start  = .asm.size()
@@ -198,7 +225,7 @@ impl Emitter
         let sites  = .sites.count
         let frames = .map.frames.count
         let lines  = .map.lines.count
-        .functions[index] = start
+        .functions[.function] = start
         .longJumps        = false
         .farJumps.clear()
         .guessSizes()
@@ -215,7 +242,58 @@ impl Emitter
             .emitBody()
         }
 
+        .sizes[.function] = .asm.size() - start
         .map.endFunction(.asm.size())
+    }
+
+    // Returns whether the function that was prepared has a loop, whose start is aligned.
+    mtd const hasLoop()->bool
+    {
+        for ref block in .body.blocks where block.isLoop
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns the offset of a constant in the pool, where it is added if needed.
+    mtd poolOffset(bits: u64)->s32
+    {
+        // The first entries are the masks. Only the recent ones are worth searching.
+        var i = .pool.count
+        while i > 4 and i + 64 > .pool.count
+        {
+            i -= 1
+            if .pool[i] == bits
+            {
+                return cast(s32, i * 8)
+            }
+        }
+
+        .pool.add(bits)
+        return cast(s32, (.pool.count - 1) * 8)
+    }
+
+    // Returns the offset of 32 bytes that go together.
+    mtd poolOffset(parts: [4] u64)->s32
+    {
+        var i = .pool.count
+        while i >= 8 and i + 64 > .pool.count
+        {
+            i -= 1
+            if i + 4 <= .pool.count and
+               .pool[i] == parts[0] and
+               .pool[i + 1] == parts[1] and
+               .pool[i + 2] == parts[2] and
+               .pool[i + 3] == parts[3]
+            {
+                return cast(s32, i * 8)
+            }
+        }
+
+        .pool.add(parts)
+        return cast(s32, (.pool.count - 4) * 8)
     }
 
     // Returns the offset of the entry of `function` that any code can call.
@@ -500,6 +578,7 @@ private impl Emitter
         .labels.resize(.body.blocks.count)
         .labels.fill(NoLabel)
         .layFrame()
+        .atBody = false
         if .isNative
         {
             .notePrologue()
@@ -1132,42 +1211,16 @@ private impl Emitter
     }
 
     // Returns the place of a constant in the pool.
-    mtd poolMem(bits: u64)->Mem
-    {
-        // The first entries are the masks. Only the recent ones are worth searching.
-        var i = .pool.count
-        while i > 4 and i + 64 > .pool.count
-        {
-            i -= 1
-            if .pool[i] == bits
-            {
-                return Mem{fix: .Pool, disp: cast(s32, i * 8)}
-            }
-        }
-
-        .pool.add(bits)
-        return Mem{fix: .Pool, disp: cast(s32, (.pool.count - 1) * 8)}
-    }
+    mtd poolMem(bits: u64)->Mem => .isPart ? .request({[bits, 0, 0, 0], 1}) : Mem{fix: .Pool, disp: .poolOffset(bits)}
 
     // Returns the place of 32 bytes that go together.
-    mtd poolVector(parts: [4] u64)->Mem
-    {
-        var i = .pool.count
-        while i >= 8 and i + 64 > .pool.count
-        {
-            i -= 1
-            if i + 4 <= .pool.count and
-               .pool[i] == parts[0] and
-               .pool[i + 1] == parts[1] and
-               .pool[i + 2] == parts[2] and
-               .pool[i + 3] == parts[3]
-            {
-                return Mem{fix: .Pool, disp: cast(s32, i * 8)}
-            }
-        }
+    mtd poolVector(parts: [4] u64)->Mem => .isPart ? .request({parts, 4}) : Mem{fix: .Pool, disp: .poolOffset(parts)}
 
-        .pool.add(parts)
-        return Mem{fix: .Pool, disp: cast(s32, (.pool.count - 4) * 8)}
+    // Lists a constant, and returns the place that stands for it until the parts are joined.
+    mtd request(item: PoolRequest)->Mem
+    {
+        .requests.add(item)
+        return Mem{fix: .Pool, disp: cast(s32, .requests.count * RequestSize)}
     }
 
     // Moves an operand to a register, over the width of `type`.

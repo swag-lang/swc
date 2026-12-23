@@ -1,6 +1,6 @@
 //! Format: MPEG-2 transport stream reader, ISO/IEC 13818-1.
 //! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, VC-1, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC and HE-AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, DVB and Blu-ray subtitle pictures, closed captions, teletext subtitles, clock breaks, and lost packets.
-//! Not supported: Scrambled programs, MPEG Layer I sound, teletext, and programs whose pictures change their codec.
+//! Not supported: Scrambled programs, MPEG Layer I sound, and programs whose pictures change their codec.
 //! Role: This file indexes one program in a single pass over the file, or over its beginning, and drives the picture and sound decoders.
 //
 #global namespace MpegTs
@@ -74,11 +74,8 @@ impl StreamIndex
         .options  = options
         .isPrefix = isPrefix
         .cancel   = cancel
-        try .findPackets(source)
-        try .readTables(source)
-        let program = try .selectProgram()
-        .number = program.number
-        let track = program.pictureTrack()
+        let program = try .findProgram(source)
+        let track   = program.pictureTrack()
         if not track
         {
             if .options.pictureOnly
@@ -116,6 +113,105 @@ impl StreamIndex
         default:
             fail UnsupportedFormatError{"MPEG transport stream carries pictures in an unsupported video codec"}
         }
+    }
+
+    // Reads the tables and chooses the program to index.
+    private mtd findProgram(source: *ByteSource)->*const Program fail
+    {
+        try .findPackets(source)
+        try .readTables(source)
+        let result = try .selectProgram()
+        .number = result.number
+        return result
+    }
+
+    // Describes the tracks of the program that `build` would index, from the tables alone.
+    mtd listTracks(source: *ByteSource)->Array!{TrackInfo} fail
+    {
+        var result: #returntype
+        let program  = try .findProgram(source)
+        let pictures = program.pictureTrack()
+        for ref track in program.tracks
+        {
+            if result.count == MaxDescribedTracks
+            {
+                break
+            }
+
+            var info = TrackInfo{id: track.pid, codecId: track.name, language: track.language}
+            if info.language.isEmpty() and track.services.count >= 3
+            {
+                // The first page or service of a subtitle stream starts with its language.
+                info.language = Text.decode(track.services.toSlice()[until 3], .Windows1252)
+            }
+
+            switch track.codec
+            {
+            case .Sound:
+                info.kind = .Sound
+                info.setObstacle(.None)
+                if track.isGuess
+                {
+                    if try .holdsSound(source, track)
+                    {
+                        info.codecId = String.from(soundName(track.encoding))
+                    }
+                    else
+                    {
+                        info.kind = track.part ? .Sound : .Other
+                        info.setObstacle(.Codec)
+                    }
+                }
+
+            case .Subtitle:
+                info.kind = .Subtitle
+                info.setObstacle(.None)
+
+            case .Teletext:
+
+                // The other pages are those of a magazine.
+                var pages: Subtitle.TeletextDecoder
+                info.kind = .Subtitle
+                info.setObstacle(pages.open(track.services.toSlice()) ? .None : .Codec)
+
+            case .Other:
+                info.setObstacle(.Codec)
+
+            default:
+                info.kind      = .Picture
+                info.isDefault = track == pictures
+                info.setObstacle(not track.isSupportedPicture() ? .Codec : info.isDefault ? .None : .Unselected)
+            }
+
+            result.add(#move info)
+        }
+
+        return result
+    }
+
+    // Reads the first packets of a track to tell whether they hold the sound that its type suggests.
+    private mtd holdsSound(source: *ByteSource, track: *const Track)->bool fail
+    {
+        const MaxProbedPackets = 65_536_u64
+
+        var packets = .packetReader(source)
+        var payload = PayloadReader{extension: track.part}
+        var packet: Packet
+        var span:   PayloadSpan
+        for MaxProbedPackets
+        {
+            if not (try packets.next(source, ref packet))
+            {
+                break
+            }
+
+            if packet.pid == track.pid and payload.accept(ref packet, packets.resyncs, ref span)
+            {
+                return startsLikeElementaryFrame(track.encoding, span.bytes)
+            }
+        }
+
+        return false
     }
 
     private mtd findPackets(source: *ByteSource) fail
@@ -189,19 +285,21 @@ impl StreamIndex
         const SoundSlot    = 2_u8
         const SubtitleSlot = SoundSlot + cast(u8, MaxSoundTracks)
 
-        let number   = program.number
+        var number   = program.number
         var clockPid = program.clockPid
         var slots: [PidCount] u8
         for ref track in program.tracks where track.codec == .Sound and not slots[track.pid] and .sounds.count < MaxSoundTracks
         {
             slots[track.pid] = SoundSlot + cast(u8, .sounds.count)
             var sound: SoundIndex
-            sound.encoding       = track.encoding
-            sound.language       = track.language
-            sound.skipsFrames    = .options.pictureOnly
-            sound.drivesClock    = not pictures and .sounds.isEmpty()
-            sound.layout.pid     = track.pid
-            sound.layout.framing = .framing
+            sound.encoding          = track.encoding
+            sound.language          = track.language
+            sound.skipsFrames       = .options.pictureOnly
+            sound.drivesClock       = not pictures and .sounds.isEmpty()
+            sound.payload.extension = track.part
+            sound.layout.extension  = track.part
+            sound.layout.pid        = track.pid
+            sound.layout.framing    = .framing
             .sounds.add(#move sound)
         }
 
@@ -292,9 +390,11 @@ impl StreamIndex
             }
             else if .table.accept(ref packet)
             {
+                number = try .followedProgram(number, codec)
                 for ref known in .table.programs where known.number == number
                 {
                     clockPid = known.clockPid
+                    .followSounds(known, slots, packet.position)
                 }
 
                 let moved = try .movedPictures(number, pictures ? pid : NullPid, codec)
@@ -348,17 +448,82 @@ impl StreamIndex
         }
     }
 
+    // Returns the program that goes on with the selected one: itself, or the one that replaces it with
+    // pictures of the same codec. A recorder or a splice can renumber it.
+    private mtd const followedProgram(number: u32, codec: TrackCodec)->u32 fail
+    {
+        var isComplete = true
+        var result     = number
+        for ref program in .table.programs
+        {
+            if program.number == number and not program.isGone
+            {
+                return number
+            }
+
+            if program.isGone
+            {
+                continue
+            }
+
+            // Its map can come later.
+            isComplete = isComplete and program.hasMap
+            let track = program.pictureTrack()
+            if result == number and
+               program.hasMap and
+               (track ? track.codec == codec : codec == .Other and program.hasSound())
+            {
+                result = program.number
+            }
+        }
+
+        if result == number and isComplete
+        {
+            fail UnsupportedFormatError{"MPEG transport stream replaces its program"}
+        }
+
+        return result
+    }
+
+    // Moves the sounds whose packets are no longer in `program` to a track of the same codec there.
+    private mtd followSounds(program: *const Program, slots: [..] u8, position: u64)
+    {
+        for ref sound in .sounds
+        {
+            let pid = sound.layout.lastPid()
+            var isThere: bool
+            var next:    maybe *const Track
+            for ref track in program.tracks where track.codec == .Sound and track.part == sound.layout.extension
+            {
+                isThere = isThere or track.pid == pid
+                let isSame = track.encoding == sound.encoding or (track.encoding == .Mp3 and sound.encoding == .Mp2)
+                if isSame and
+                   not slots[track.pid] and
+                   (not next or (next.language != sound.language and track.language == sound.language))
+                {
+                    next = track
+                }
+            }
+
+            if isThere or not next
+            {
+                continue
+            }
+
+            // What the last packet left open is cut there.
+            slots[next.pid] = slots[pid]
+            slots[pid]      = 0
+            sound.payload   = {extension: next.part, isBroken: true}
+            sound.layout.moveTo(next.pid, position)
+        }
+    }
+
     // Returns where the pictures of the selected program, found in track `picturePid` so far, go on.
     // Fails when it no longer is what the index was started for.
     private mtd const movedPictures(number, picturePid: u32, codec: TrackCodec)->u32 fail
     {
-        for ref program in .table.programs where program.number == number
+        for ref program in .table.programs where program.number == number and not program.isGone
         {
-            if program.isGone
-            {
-                fail UnsupportedFormatError{"MPEG transport stream replaces its program"}
-            }
-
             for ref track in program.tracks where track.pid == picturePid and track.codec == codec
             {
                 return picturePid
@@ -422,13 +587,25 @@ impl StreamIndex
             fail InvalidFormatError{"MPEG transport stream program shows no picture"}
         }
 
-        let rate = try frameRateOf(shownCount, last - first, parser.frameRate())
+        var rate = try frameRateOf(shownCount, last - first, parser.frameRate())
         .shift    = clock.epochs[0].shift
         .duration = last + cast(s64, Math.round(cast(f64, ClockRate) / rate.framesPerSecond()))
         .pictures = try source.openLayout(ref .layout, .ReadWrite | .Delete)
         captions.keepPictures(index.frames.count)
         .texts = captions.decode(index.displaySeconds().toSlice(), .endInSeconds())
         try index.openStream(ref .video)
+        if .video.kind == PictureKind.Hevc and .video.hevc.showsFields
+        {
+            // Two pictures make a frame, which lasts twice as long.
+            shownCount = .video.hevc.shownCount()
+            if .limit and shownCount > 1 and .video.hevc.endsWithField()
+            {
+                shownCount -= 1
+            }
+
+            let span = .video.presentationTimeAtRank(shownCount - 1) - .video.presentationTimeAtRank(0)
+            rate = try frameRateOf(shownCount, span, try Hevc.frameRateOfFields(rate))
+        }
 
         let width   = .video.width()
         let height  = .video.height()
@@ -771,6 +948,15 @@ impl IDeferredDecoder for Decoder
     mtd impl requestCancel() { .index.requestCancel() }
 }
 
+impl ITrackListDecoder for Decoder
+{
+    mtd impl readTracks(source: *ByteSource)->Array!{TrackInfo} fail
+    {
+        var index: StreamIndex
+        return try index.listTracks(source)
+    }
+}
+
 impl IVideoSignatureProbe for Decoder
 {
     mtd impl matchesSignature(bytes: [..] const u8)->bool => findFraming(bytes, searches: false).stride != 0
@@ -784,6 +970,15 @@ impl IPlanarDecoder for Decoder
     {
         let stream = .decoding()
         try stream.video.decodeNextPlanes(ref stream.pictures, target)
+    }
+}
+
+impl IDeepDecoder for Decoder
+{
+    mtd impl decodeFrameDeep(_: *ByteSource, target: *DeepFrame) fail
+    {
+        let stream = .decoding()
+        try stream.video.decodeNextDeep(ref stream.pictures, target)
     }
 }
 

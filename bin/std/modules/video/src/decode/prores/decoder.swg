@@ -33,8 +33,8 @@ private struct PictureContext
 impl Decoder
 {
     // Decodes one stored frame into `frame`. `declaredMatrix` is the colour matrix the container
-    // states. Alpha takes time of its own, and is decoded for a caller that `wantsAlpha`.
-    mtd decode(stored: [..] const u8, declaredMatrix: u16, wantsAlpha: bool) fail
+    // states. Alpha takes time of its own, and is decoded in the form that `alpha` asks for.
+    mtd decode(stored: [..] const u8, declaredMatrix: u16, alpha: AlphaForm) fail
     {
         let bytes = frameContent(stored)
         var at    = try .header.read(bytes)
@@ -42,7 +42,7 @@ impl Decoder
 
         // The slice table bounds the picture by the bytes there are, before it takes any storage.
         at = try readPicture(bytes, at, ref .header, ref .slices)
-        .frame.prepare(ref .header, .header.yuvMatrix(declaredMatrix), wantsAlpha)
+        .frame.prepare(ref .header, .header.yuvMatrix(declaredMatrix), alpha)
         if not .header.isInterlaced()
         {
             try .decodePicture(bytes, 0, 1)
@@ -117,12 +117,16 @@ private impl PictureContext
             try .decodePlane!{Is444, ChromaBlocks, false}(slice, 2, bytes[chromaEnd until colourEnd], scan.chromaWeights.buffer, scale)
         }
 
+        let stride = frame.strides[0]
+        let start  = (.firstRow + cast(u64, slice.mbY) * 16 * .rowStep) * stride + cast(u64, slice.mbX) * 16
+        let coded  = bytes[colourEnd until bytes.count]
         if not frame.alpha.isEmpty()
         {
-            let stride = frame.strides[0]
-            let row    = .firstRow + cast(u64, slice.mbY) * 16 * .rowStep
-            let target = frame.alpha.storage() + row * stride + cast(u64, slice.mbX) * 16
-            try readAlpha(bytes[colourEnd until bytes.count], .decoder.header.alpha, target, stride * .rowStep, cast(u64, slice.mbCount) * 16)
+            try readAlpha(coded, .decoder.header.alpha, frame.alpha.storage() + start, stride * .rowStep, cast(u64, slice.mbCount) * 16)
+        }
+        else if not frame.deepAlpha.isEmpty()
+        {
+            try readAlpha(coded, .decoder.header.alpha, frame.deepAlpha.storage() + start, stride * .rowStep, cast(u64, slice.mbCount) * 16)
         }
     }
 

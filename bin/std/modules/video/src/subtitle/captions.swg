@@ -1,6 +1,6 @@
 //! Format: Closed captions inside coded pictures, ANSI/CTA-608-E and ANSI/CTA-708-E.
 //! Supported: The `cc_data` of ATSC A/53 in MPEG-2 user data and in H.264 and H.265 supplemental messages, the SCTE 20 form, and the caption blocks of DVD groups.
-//! Not supported: Captions outside the picture track, and extended data services.
+//! Not supported: Extended data services.
 //! Role: This file takes caption bytes out of the pictures and gives them to the two decoders in display order.
 //
 #global internal
@@ -51,20 +51,32 @@ private const MaxPairs = 32 * 1_048_576_u64
 // Collects the caption bytes of a stream while its pictures are indexed.
 struct CaptionData
 {
-    pairs:   Array!{CaptionPair}
-    picture: u32     // The picture the next bytes belong to.
+    pairs:     Array!{CaptionPair}
+    picture:   u32      // The picture the next bytes belong to.
+    isPresent: bool     // The pictures reserve space for captions, even if it holds nothing yet.
 }
 
 impl CaptionData
 {
     private mtd add(kind: CaptionKind, first, second: u8, delay: u8 = 0)
     {
+        .isPresent = true
+
         // Broadcasts fill the space they reserve with pairs of nothing.
         let isAnalog  = kind == .FirstField or kind == .SecondField
         let isPadding = isAnalog and ((first | second) & 0x7F) == 0
         if not isPadding and .pairs.count < MaxPairs
         {
             .pairs.add({kind, first, second, delay, .picture})
+        }
+    }
+
+    // Reads the pairs of one field that a track of its own stores, one for each frame.
+    mtd addFieldPairs(kind: CaptionKind, bytes: [..] const u8)
+    {
+        for index in Math.min(bytes.count / 2, 256_u64)
+        {
+            .add(kind, bytes[index * 2], bytes[index * 2 + 1], cast(u8, index))
         }
     }
 

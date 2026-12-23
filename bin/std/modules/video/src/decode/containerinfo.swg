@@ -16,6 +16,19 @@ enum TrackKind
     Subtitle     // Text or pictures of subtitles.
 }
 
+// Tells why this module does not play a track.
+enum TrackObstacle
+{
+    None           // The track plays.
+    Codec          // No decoder of this module reads its codec, or the variant of it that the container names.
+    Setup          // The container leaves out the setup data that the decoder needs.
+    Packing        // The container compresses or encrypts the packets in a way this module does not undo.
+    Protection     // The packets are encrypted.
+    Disabled       // The container turns the track off.
+    Unselected     // The reader plays another picture track of the file.
+    Data           // The packets hold nothing to play, or cannot be read from this source.
+}
+
 // Describes one track the way its container declares it, whether this module can decode it or not.
 struct TrackInfo
 {
@@ -32,6 +45,19 @@ struct TrackInfo
         // This module decodes the codec the track declares. No packet was read to tell, so a damaged
         // stream or a rarer coding tool can still fail.
         isPlayable: bool
+
+        // Why the track is not playable. A caller tells it to its user next to `codecId`.
+        obstacle: TrackObstacle
+    }
+}
+
+internal impl TrackInfo
+{
+    // States what keeps the track from playing, if anything does.
+    mtd setObstacle(obstacle: TrackObstacle)
+    {
+        .obstacle   = obstacle
+        .isPlayable = obstacle == .None
     }
 }
 

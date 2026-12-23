@@ -527,7 +527,7 @@ are also available.
   video sync frame without moving or stretching sound.
 - `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), AIFF, FLAC, MP3, MPEG
   Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, Opus, WavPack, Monkey's Audio,
-  Matroska sound (`.mka`), and MPEG-4 sound (`.m4a`, `.m4b`) files. A Matroska or WebM file with a decodable sound track and
+  Matroska sound (`.mka`), and MPEG-4 sound (`.m4a`, `.m4b`) files. A Matroska, WebM or MP4 movie with a decodable sound track and
   an unsupported picture track opens in Sound, which names the unavailable picture codec and
   offers the playable audio tracks. A loop can be set, the markers and the loops that WAV, AIFF and
   CAF files hold stand on the waveform and can be played, and ID3, FLAC, Vorbis and Opus tags and

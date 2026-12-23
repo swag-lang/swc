@@ -273,6 +273,10 @@ Its playable Opus tracks and picture track of an unregistered codec test the sou
 the Tracks element starts beyond the initial probe. SHA-256:
 `0cc735a0ae6b89ab584dd57c41021431c89808ac4569e21d41ba322491fca883`.
 
+`mov/ffmpeg-animation-aac.mov` is a byte-identical copy of the synthetic fixture in the same file. Its
+pictures have no decoder and its two AAC tracks have one. SHA-256:
+`0c420c8fdfbeaed3fe7252c12ac4bb47719b6770435e7633be47493b5a0636a0`.
+
 `stl/tetrahedron.stl` and `ply/tetrahedron.ply` are the same generated four-triangle tetrahedron as
 binary STL and ASCII PLY with vertex colors, written by a short Python script and covered by this
 repository's licence. SHA-256: `7e5d8d5f74a722f1da434e3f7d5af75b01297e00cad2bac7f3c5b9737f4d6733`

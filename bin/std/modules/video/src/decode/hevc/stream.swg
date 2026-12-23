@@ -58,6 +58,7 @@ func readConfigurationArrays(decoder: *Decoder, config: [..] const u8, parameter
         }
     }
 
+    decoder.messages.endSetup()
     return cast(u32, (config[21] & 3)) + 1
 }
 
@@ -70,18 +71,6 @@ private const HevcMaxFrameThreads   = 8_u32
 private const HevcNoDisplayRank     = Swag.U32.Max
 private const HevcCraRestart        = 2_u8
 private const HevcBytesPerLanePixel = 6_u64
-
-// Stands for the `pic_struct` of a picture that is not a field.
-const WholePicture = 0xFF_u8
-
-// A frame as its two fields make it, or a picture of its own.
-private struct FieldPair
-{
-    rank:          u32     // Display rank of its first picture.
-    isField:       bool
-    isBottomFirst: bool
-    isAlone:       bool     // The other field is missing.
-}
 
 // Drives an indexed H.265 stream independently of its container.
 //
@@ -105,6 +94,8 @@ struct HevcStream
     pairs:        Array!{FieldPair}     // Every frame shown, when some pictures are fields.
     nextPair:     u64                   // The one the next decode call returns.
     field:        PlanarFrame
+    deepField:    DeepFrame
+    output:       DisplayOutput
 
     nextDecode:          u64     // Next sample to decode.
     nextRank:            u64     // Display rank the next decode call returns.
@@ -122,7 +113,8 @@ struct HevcStream
     annexSets:           Array!{AnnexPictureSet}     // Every definition of a stream that has several, in stream order.
     laneSetEpoch:        [HevcMaxFrameThreads] u64
     width:               s32
-    height:              s32
+    height:              s32     // Of a whole frame when the pictures are fields.
+    showsFields:         bool
     sampleAspectWidth:   u32 = 1
     sampleAspectHeight:  u32 = 1
 }
@@ -249,6 +241,7 @@ impl HevcStream
 
         .width              = cast(s32, sequence.visibleWidth())
         .height             = cast(s32, sequence.visibleHeight())
+        .showsFields        = false
         .sampleAspectWidth  = sequence.sampleAspectWidth
         .sampleAspectHeight = sequence.sampleAspectHeight
     }
@@ -340,59 +333,29 @@ impl HevcStream
     }
 
     // Shows the two fields of a frame together. `structures` holds the `pic_struct` of every sample, table D.2.
-    mtd pairFields(structures: [..] const u8)
+    mtd setStructures(structures: [..] const u8)
     {
-        const TopField              = 1_u8
-        const BottomField           = 2_u8
-        const TopWithPreviousBottom = 9_u8
-        const BottomWithPreviousTop = 10_u8
-        const TopWithNextBottom     = 11_u8
-        const BottomWithNextTop     = 12_u8
-
-        .pairs.clear()
-        var hasField: bool
-        for structure in structures where structure != WholePicture
+        .pairs = pairFields(.sampleAtRank.toSlice(), structures)
+        if not .pairs.isEmpty() and .pairs[0].isField and not .showsFields
         {
-            hasField = true
-            break
-        }
-
-        if not hasField
-        {
-            return
-        }
-
-        var rank = 0_u64
-        while rank < .sampleAtRank.count
-        {
-            let first  = structures[.sampleAtRank[rank]]
-            let second = rank + 1 < .sampleAtRank.count ? structures[.sampleAtRank[rank + 1]] : WholePicture
-            var pair   = FieldPair{rank: cast(u32, rank), isField: first != WholePicture}
-            if pair.isField
-            {
-                // A field that lost its message is the opposite of its neighbor.
-                let isFirstBottom  = first == BottomField or first == BottomWithPreviousTop or first == BottomWithNextTop
-                let isFirstTop     = first == TopField or first == TopWithPreviousBottom or first == TopWithNextBottom
-                let isSecondBottom = second == BottomField or second == BottomWithPreviousTop
-                let isSecondTop    = second == TopField or second == TopWithPreviousBottom
-                let isSecondFirst  = second == TopWithNextBottom or second == BottomWithNextTop
-                pair.isBottomFirst = isFirstBottom or (not isFirstTop and isSecondTop)
-                pair.isAlone       = second == WholePicture or
-                                     isSecondFirst or
-                                     first == TopWithPreviousBottom or
-                                     first == BottomWithPreviousTop or
-                                     (pair.isBottomFirst ? isSecondBottom : isSecondTop)
-            }
-
-            .pairs.add(pair)
-            rank += pair.isField and not pair.isAlone ? 2 : 1
-        }
-
-        if .pairs[0].isField
-        {
-            .height *= 2
+            .height      *= 2
+            .showsFields = true
         }
     }
+
+    // Returns the sample of the second field of a shown frame, or null for a picture of its own.
+    mtd const secondFieldAt(rank: u64)->maybe *const u32
+    {
+        if .pairs.isEmpty() or not .pairs[rank].isField or .pairs[rank].isAlone
+        {
+            return null
+        }
+
+        return ref .sampleAtRank[.pairs[rank].rank + 1]
+    }
+
+    // Returns whether the last frame still waits for the field that a container has yet to index.
+    mtd const endsWithField()->bool => not .pairs.isEmpty() and .pairs.back().isField and .pairs.back().isAlone
 
     // Returns how many frames are shown.
     mtd const shownCount()->u64 => .pairs.isEmpty() ? .sampleAtRank.count : .pairs.count
@@ -607,21 +570,34 @@ impl HevcStream
         .nextRank    = rank
     }
 
-    // Decodes one frame of a stream that has fields into `target`.
-    private mtd decodePair(source: *ByteSource, target: *PlanarFrame) fail
+    // Decodes the picture to show next, or its first field. `writeFrame` takes it.
+    private mtd nextFrame(source: *ByteSource)->*Frame fail
     {
-        let pair = .pairs[.nextPair]
-        .seekToPicture(pair.rank)
-        if not pair.isField
+        if not .pairs.isEmpty()
         {
-            try .decodePicture(source, target)
-            .nextPair += 1
+            .seekToPicture(.pairs[.nextPair].rank)
+        }
+
+        return try .nextDisplayFrame(source)
+    }
+
+    // Writes the frame that starts with `first` into `target`, with its other field if it has one.
+    private mtd writeFrame!{T}(source: *ByteSource, first: *Frame, target, field: *T) fail
+    {
+        if .pairs.isEmpty() or not .pairs[.nextPair].isField
+        {
+            first.write(target)
+            .release(first)
+            .nextPair += .pairs.isEmpty() ? 0 : 1
             return
         }
 
+        let pair = .pairs[.nextPair]
         for index in pair.isAlone ? 1_u64 : 2
         {
-            try .decodePicture(source, ref .field)
+            let picture = index ? try .nextDisplayFrame(source) : first
+            picture.write(field)
+            .release(picture)
             if .nextRank != pair.rank + index + 1
             {
                 fail LostPictureError{"H.265 frame lacks one of its fields"}
@@ -629,33 +605,26 @@ impl HevcStream
 
             if not index
             {
-                target.resize(.field.width, .field.height * 2, .field.chromaShift, .field.fullHeightChroma)
-                target.studioRange = .field.studioRange
-                target.matrix      = .field.matrix
+                target.prepareWeave(field)
             }
-            else if target.width != .field.width or
-                    target.height != .field.height * 2 or
-                    target.chromaB.count != .field.chromaB.count * 2
+            else if target.width != field.width or
+                    target.height != field.height * 2 or
+                    target.chromaB.count != field.chromaB.count * 2
             {
                 fail InvalidFormatError{"H.265 frame has two fields of different dimensions"}
             }
 
             let row = pair.isBottomFirst == (index == 0) ? 1_u64 : 0
-            .field.weaveInto(target, row)
+            field.weaveInto(target, row)
             if pair.isAlone
             {
-                .field.weaveInto(target, 1 - row)
+                field.weaveInto(target, 1 - row)
             }
         }
 
-        .nextPair += 1
-    }
+        target.fieldOrder = pair.isBottomFirst ? .BottomFirst : .TopFirst
 
-    private mtd decodePicture(source: *ByteSource, target: *PlanarFrame) fail
-    {
-        let frame = try .nextDisplayFrame(source)
-        frame.writePlanar(target)
-        .release(frame)
+        .nextPair += 1
     }
 
     // Releases the queued pictures and frees their lanes.
@@ -1129,14 +1098,24 @@ internal impl IPictureDecoder for HevcStream
     // Decodes the picture with the current display rank and hands over its planes unconverted.
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
-        if .pairs.isEmpty()
+        let frame = try .nextFrame(source)
+        if .output.begin(ref frame.color)
         {
-            try .decodePicture(source, target)
+            try .writeFrame(source, frame, ref .output.deep, ref .deepField)
+            try .output.show(target)
+            return
         }
-        else
-        {
-            try .decodePair(source, target)
-        }
+
+        try .writeFrame(source, frame, target, ref .field)
+        target.color = .output.color
+    }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+    {
+        let frame = try .nextFrame(source)
+        discard .output.begin(ref frame.color)
+        try .writeFrame(source, frame, target, ref .deepField)
+        .output.describe(target)
     }
 
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail { try decodeThroughPlanes(me, source, target) }

@@ -137,6 +137,7 @@ struct Sps
     colorPrimaries:          u8 = 2     // H.273 colour_primaries.
     transferCharacteristics: u8 = 2     // H.273 transfer_characteristics.
     matrixCoefficients:      u8 = 2     // H.273 matrix_coefficients; 2 means unspecified.
+    chromaLocation:          ChromaLocation
 
     hasScaling: bool
     scaling4:   [96] u8     // Six weight lists of Table 7-2, in zig-zag scan order.
@@ -518,9 +519,27 @@ impl Sps
                 }
             }
 
+            if bits.overran
+            {
+                fail InvalidFormatError{"H.264 sequence parameter set is truncated"}
+            }
+
+            .chromaLocation = .Unspecified
+            if bits.bit()
+            {
+                .chromaLocation = chromaLocationOf(bits.ue())
+                discard bits.ue()
+            }
+
             if readVuiTiming
             {
                 try .readTiming(ref bits)
+            }
+            else if bits.overran
+            {
+                // Nothing here depends on the end of this structure, which some writers cut short.
+                .chromaLocation = .Unspecified
+                bits.overran    = false
             }
         }
 
@@ -542,12 +561,6 @@ impl Sps
     // AVC counts two clock ticks per progressive picture.
     private mtd readTiming(bits: *BitReader) fail
     {
-        if bits.bit()
-        {
-            discard bits.ue()
-            discard bits.ue()
-        }
-
         if not bits.bit()
         {
             return

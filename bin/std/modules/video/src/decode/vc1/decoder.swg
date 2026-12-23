@@ -397,6 +397,7 @@ impl PictureDecoder
         }
 
         .current.coding      = .header.coding
+        .current.order       = .header.coding == .Progressive ? .Progressive : .header.topFirst ? .TopFirst : .BottomFirst
         .current.kinds       = .header.kinds
         .current.refDistance = .header.refDistance
         .current.isReduced   = .header.isReduced

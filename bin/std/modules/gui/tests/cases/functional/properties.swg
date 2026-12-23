@@ -168,6 +168,34 @@ impl IPropertyNotify for PropHeadlessRoData
     Swag.require(not prop.selItem)
 }
 
+// The number that names an array element is text built for its row, which keeps it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(260, 480)
+    var data: PropMoveData
+    data.dyn.resize(2)
+    let prop = Properties.create(ref host.root, {0, 0, 240, 460})
+    prop.addStruct(data)
+
+    var names: Array!{string}
+    for item in prop.items
+    {
+        let parent = item!.parent
+        if parent and (parent.type == #typeof(data.stat) or parent.type == #typeof(data.dyn))
+        {
+            names.add(item!.typeValue.name orelse "")
+        }
+    }
+
+    let expected: [5] string = ["0", "1", "0", "1", "2"]
+    Swag.require(names.count == expected.count)
+    for name, index in names
+    {
+        Swag.require(name == expected[index])
+    }
+}
+
 // A field kept for persistence can opt out of a generated editor without leaving its structure.
 #test
 {

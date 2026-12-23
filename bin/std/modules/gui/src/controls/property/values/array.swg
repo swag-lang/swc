@@ -18,8 +18,9 @@ internal impl Properties
         var newData = arrData.buffer
         for i in arrData.count
         {
+            let name = Format.toString("%", i)
             var subValue: Swag.TypeValue
-            subValue.name        = Format.toString("%", i).toString()
+            subValue.name        = name.toString()
             subValue.pointedType = valueType
             .addValue(subValue, newData, item)
             newData += valueType.sizeof
@@ -184,8 +185,9 @@ internal impl Properties
 
         for i in arrData.count
         {
+            let name = Format.toString("%", i)
             var subValue: Swag.TypeValue
-            subValue.name        = Format.toString("%", i).toString()
+            subValue.name        = name.toString()
             subValue.pointedType = valueType
             .addValue(subValue, newData, item)
             newData += valueType.sizeof

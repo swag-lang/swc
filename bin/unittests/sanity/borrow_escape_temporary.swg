@@ -610,6 +610,28 @@ func bindViewUnderExpect(ready: bool)->u64
     return bytes.count
 }
 
+struct TempReader
+{
+    total: u64
+    kept:  TempPart
+}
+
+impl TempReader
+{
+    // The view reads the result of the call, not the receiver of this method.
+    mtd readExpanded(source: *const TempWhole)->u64
+    {
+        // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+        let owned = copyPart(source).ownedInline()     // swc-expected-error {{sanity_err_borrow_temporary}}
+        return owned ? .total : 0
+    }
+
+    mtd const keptBytes()->maybe [*] const u8 => .kept.ownedInline()
+}
+
+#[Swag.NoInline]
+func copyPart(source: *const TempWhole)->TempPart => source.part
+
 #[Swag.NoInline]
 func afterFirst(text: string)->string => text[1 to]
 

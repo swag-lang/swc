@@ -240,6 +240,13 @@ namespace
         }
     }
 
+    // An expansion evaluates an argument once into an unnamed variable, which the body then
+    // reads in place of the parameter. Other anonymous slots belong to an expression.
+    bool isExpandedArgument(const SymbolVariable& symVar)
+    {
+        return symVar.hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage) && symVar.decl() && symVar.decl()->is(AstNodeId::SingleVarDecl);
+    }
+
     SemaEscapeInfo variableStorageInfo(Sema& sema, const SymbolVariable& symVar, AstNodeRef sourceRef, TypeRef typeRef)
     {
         if (symVar.isClosureCapture())
@@ -273,9 +280,11 @@ namespace
         else
         {
             // An implicit field access reaches caller-owned storage through 'me'.
-            // Root it at the receiver so returned borrows feed the function summary.
+            // Root it at the receiver so returned borrows feed the function summary. The
+            // variable that holds the argument of an expansion is no such field.
             const SymbolFunction* currentFn = sema.currentFunction();
             if (currentFn &&
+                !isExpandedArgument(symVar) &&
                 currentFn->hasExtraFlag(SymbolFunctionFlagsE::Method) &&
                 !currentFn->parameters().empty())
             {
@@ -288,13 +297,6 @@ namespace
         }
 
         return info;
-    }
-
-    // An expansion evaluates an argument once into an unnamed variable, which the body then
-    // reads in place of the parameter. Other anonymous slots belong to an expression.
-    bool isExpandedArgument(const SymbolVariable& symVar)
-    {
-        return symVar.hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage) && symVar.decl() && symVar.decl()->is(AstNodeId::SingleVarDecl);
     }
 
     const SymbolVariable* identifierVariable(Sema& sema, AstNodeRef nodeRef)

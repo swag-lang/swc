@@ -43,6 +43,7 @@ internal struct Optimizer
     parameters: ParameterPropagator
     evaluator:  CallEvaluator
     inliner:    Inliner
+    indirects:  IndirectResolver
     graph:      FlowGraph
     cfg:        CfgSimplifier
     slots:      SlotPromoter
@@ -105,6 +106,10 @@ internal impl Optimizer
         }
 
         .numberValues(module, function)
+        if level == .Full
+        {
+            .resolveIndirects(module, function, index)
+        }
 
         if level == .Full and .evaluator.run(module, function)
         {
@@ -172,6 +177,33 @@ internal impl Optimizer
 
         .deadCode.run(function)
         .deadCode.compact(function)
+    }
+
+    // Copies the functions that are called through a variable, once their address is known.
+    mtd resolveIndirects(module: *IrModule, function: *IrFunction, index: u32)
+    {
+        // A copy can hold such a call too.
+        const MaxRounds = 3
+        for MaxRounds
+        {
+            if not .indirects.run(module, function)
+            {
+                return
+            }
+
+            // The numbering before can have left blocks that nothing reaches.
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            if not .inliner.runAgain(module, index, ref .calls)
+            {
+                return
+            }
+
+            discard .cfg.run(function)
+            discard .slots.run(function)
+            .forwardSlots(function)
+            .numberValues(module, function)
+        }
     }
 
     // Turns recursive calls into loops, then puts several levels of the other ones in one call.

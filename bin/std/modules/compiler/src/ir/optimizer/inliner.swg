@@ -13,6 +13,8 @@ struct CallOrder
         callers:   Array!{u32}     // Number of calls to each function, before any is replaced
         firstCall: Array!{u32}     // Where the calls of each function start in `calls`
         calls:     Array!{u32}
+        firstLink: Array!{u32}     // The same for `links`
+        links:     Array!{u32}     // The functions that each one calls or takes the address of
         number:    Array!{u32}     // Order of the visit of each function, or `NoValue`
         low:       Array!{u32}     // Earliest function each one reaches
         isOpen:    Array!{bool}
@@ -24,29 +26,38 @@ struct CallOrder
 private struct Visit
 {
     function: u32
-    call:     u32     // Next call to follow
+    link:     u32     // Next link to follow
 }
 
 impl CallOrder
 {
-    // Reads the direct calls of `module`, and orders its functions as Tarjan does.
+    // Reads the direct calls of `module`, and orders its functions as Tarjan does. Taking the address of
+    // a function counts as a call, since the one that does it can find out that it calls it.
     mtd build(module: *const IrModule)
     {
         let count = module.functions.count
         reset(ref .callers, count, 0)
         .calls.clear()
         .firstCall.clear()
+        .links.clear()
+        .firstLink.clear()
         for ref function in module.functions
         {
             .firstCall.add(cast(u32, .calls.count))
-            for ref inst in function.code where inst.op == .Call
+            .firstLink.add(cast(u32, .links.count))
+            for ref inst in function.code where inst.op == .Call or inst.op == .FuncAddress
             {
-                .calls.add(inst.a)
-                .callers[inst.a] += 1
+                .links.add(inst.a)
+                if inst.op == .Call
+                {
+                    .calls.add(inst.a)
+                    .callers[inst.a] += 1
+                }
             }
         }
 
         .firstCall.add(cast(u32, .calls.count))
+        .firstLink.add(cast(u32, .links.count))
         .order.clear()
         .open.clear()
         .visits.clear()
@@ -76,18 +87,18 @@ private impl CallOrder
         .isOpen[function] = true
         deref clock       += 1
         .open.add(function)
-        .visits.add(Visit{function, .firstCall[function]})
+        .visits.add(Visit{function, .firstLink[function]})
     }
 
-    // Follows one call of the function being visited, or ends its visit.
+    // Follows one link of the function being visited, or ends its visit.
     mtd advance(clock: *u32)
     {
         let visit    = .visits.backPtr()
         let function = visit.function
-        if visit.call != .firstCall[function + 1]
+        if visit.link != .firstLink[function + 1]
         {
-            let callee = .calls[visit.call]
-            visit.call += 1
+            let callee = .links[visit.link]
+            visit.link += 1
             if .number[callee] == NoValue
             {
                 .enter(callee, clock)
@@ -211,6 +222,23 @@ impl Inliner
             }
         }
 
+        return true
+    }
+
+    // Does the same for the calls of function `index` that were found since, and the other ones left.
+    mtd runAgain(module: *IrModule, index: u32, calls: *const CallOrder)->bool
+    {
+        let function = ref module.functions[index]
+        .budget   = Swag.max(function.code.count, MinGrowthBudget)
+        .asked    = Swag.max(function.code.count, MinAskedBudget)
+        .folded   = Swag.max(function.code.count, MinFoldedBudget)
+        .isCopied = true
+        if not .chooseCalls(module, function, index, calls)
+        {
+            return false
+        }
+
+        .replaceCalls(module, function)
         return true
     }
 }

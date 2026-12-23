@@ -149,9 +149,9 @@ private func readPageElement(id,
     return content
 }
 
-private func renderPageSlots(source, kind: string, sections: [..] const SectionPageElements, hasEvenPages: bool)->String fail
+// Appends `source` to `output` with the running texts of `kind` in the place of their markers.
+private func renderPageSlots(output: *String, source, kind: string, sections: [..] const SectionPageElements, hasEvenPages: bool, opening: bool) fail
 {
-    var result: String
     let prefix = Format.toString("<!--swagscope:docx-%:", kind)
     var total  = 0_u64
     var sectionPageCounts: Array!{u64}
@@ -229,7 +229,11 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
         physicalPages  += count
     }
 
+    // The number of pages is known once the whole body is read.
     total += blankCount
+    let pageCount = opening ? String.from("…") : Format.toString("%", total)
+    output.reserve(output.count + source.count + source.count / 16)
+
     var offset   = 0_u64
     let isHeader = kind == "header"
     while offset < source.count
@@ -237,7 +241,7 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
         let found = Utf8.indexOf(source[offset to], prefix)
         if found == Swag.U64.Max
         {
-            result += source[offset to]
+            output.append(source[offset to])
             break
         }
 
@@ -245,7 +249,7 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
         let endOffset = Utf8.indexOf(source[at to], "-->")
         if endOffset == Swag.U64.Max
         {
-            result += source[offset to]
+            output.append(source[offset to])
             break
         }
 
@@ -256,7 +260,7 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
         let second = first == Swag.U64.Max ? Swag.U64.Max : Utf8.indexOf(fields[first + 1 to], ":")
         if first == Swag.U64.Max or second == Swag.U64.Max
         {
-            result += source[offset until end + 3]
+            output.append(source[offset until end + 3])
             offset = end + 3
             continue
         }
@@ -274,11 +278,11 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
             let region     = source[offset until at]
             if isHeader and sectionPage == 1 and start.blankBefore
             {
-                appendParityBlank(ref result, region, ref section.references.layout)
+                appendParityBlank(output, region, ref section.references.layout)
             }
             else
             {
-                result += region
+                output.append(region)
             }
 
             var variant = isHeader ? PageElementSlot.HeaderDefault : PageElementSlot.FooterDefault
@@ -299,25 +303,23 @@ private func renderPageSlots(source, kind: string, sections: [..] const SectionP
                 if not markup.isEmpty()
                 {
                     markup.replace("{{SWAGSCOPE_PAGE}}", Format.toString("%", pageNumber))
-                    markup.replace("{{SWAGSCOPE_NUMPAGES}}", Format.toString("%", total))
-                    result += Format.toString("<%>%</%>", kind, markup, kind)
+                    markup.replace("{{SWAGSCOPE_NUMPAGES}}", pageCount)
+                    output.append(Format.toString("<%>%</%>", kind, markup, kind))
                 }
             }
 
-            if result.count > 32 * 1024 * 1024
+            if output.count > 32 * 1024 * 1024
             {
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }
         }
         else
         {
-            result += source[offset until at]
+            output.append(source[offset until at])
         }
 
         offset = end + 3
     }
-
-    return result
 }
 
 private struct SectionPageStart
@@ -391,6 +393,7 @@ impl PageLayout
         var scan      = Package.Scanner.create(source)
         var token:  Package.Token
         var inSection = false
+        scan.skipToTag("sectPr")
         while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("sectPr")
@@ -416,6 +419,11 @@ impl PageLayout
             {
                 return result
             }
+
+            if not inSection
+            {
+                scan.skipToTag("sectPr")
+            }
         }
 
         if scan.damaged
@@ -435,8 +443,18 @@ impl PageLayout
         var token:  Package.Token
         var inSection = false
         var inFormer  = false     // Inside the properties a tracked change replaced.
-        while scan.next(ref token)
+        while true
         {
+            if not inSection and not inFormer
+            {
+                scan.skipToTag("sectPr")
+            }
+
+            if not scan.next(ref token)
+            {
+                break
+            }
+
             if token.kind != .Text and token.isElement("sectPrChange")
             {
                 inFormer = token.kind == .Start and not token.empty
@@ -756,7 +774,19 @@ impl Document
 
     func loadProjection(fileName: string, showMarkup: bool)->Document fail
     {
-        func finishProjection(reader: *Reader, bodySource: string, parts: *const Package.PartReader, relationships: [..] const Package.Relationship) fail
+        let archive = try Archive.Zip.load(fileName)
+        let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
+        let source  = try parts.text("word/document.xml")
+        return try Document.project(source, ref parts, showMarkup)
+    }
+
+    // Projects the main part of an open package. An `opening` is the beginning of that part alone: the number of
+    // its pages is unknown, and what the document lists after its text is left out.
+    //
+    // A cancelled reading stops early and returns an empty document.
+    func project(source: string, parts: *const Package.PartReader, showMarkup: bool, opening = false)->Document fail
+    {
+        func finishProjection(reader: *Reader, bodySource: string, parts: *const Package.PartReader, relationships: [..] const Package.Relationship, opening: bool) fail
         {
             var scan = Package.Scanner.create(bodySource)
             var token: Package.Token
@@ -766,6 +796,12 @@ impl Document
             reader.sourceText     = bodySource
             while scan.next(ref token)
             {
+                if token.kind == .End and token.isElement("p") and Swag.isCancelled()
+                {
+                    reader.document = {}
+                    return
+                }
+
                 reader.readBodyToken(ref token)
 
                 if reader.document.html.count + reader.sectionHtml.count + reader.paragraph.count + reader.run.count > 32 * 1024 * 1024
@@ -808,14 +844,22 @@ impl Document
             }
 
             reader.resolveFootnoteReturns()
-            reader.document.html += reader.endnotesHtml()
+            if not opening
+            {
+                reader.document.html += reader.endnotesHtml()
+            }
+
             if reader.endnoteReferences.count
             {
                 reader.document.endnotesSimplified = true
             }
 
-            reader.document.html += reader.commentsHtml()
-            if reader.showMarkup
+            if not opening
+            {
+                reader.document.html += reader.commentsHtml()
+            }
+
+            if reader.showMarkup and not opening
             {
                 reader.document.html += changesHtml(reader.document.changes.toSlice())
             }
@@ -939,11 +983,10 @@ impl Document
                 html += "\">"
             }
 
-            let pageHtml = try renderPageSlots(reader.document.html, "header", reader.document.sectionElements.toSlice(), hasEvenPages)
-            html += pageHtml
-
-            html = try renderPageSlots(html, "footer", reader.document.sectionElements.toSlice(), hasEvenPages)
-
+            var headed: String
+            try renderPageSlots(ref headed, reader.document.html, "header", reader.document.sectionElements.toSlice(), hasEvenPages, opening)
+            reader.document.html = {}
+            try renderPageSlots(ref html, headed, "footer", reader.document.sectionElements.toSlice(), hasEvenPages, opening)
             html += "</body></html>"
             if html.count > 32 * 1024 * 1024
             {
@@ -953,9 +996,6 @@ impl Document
             reader.document.html = #move html
         }
 
-        let archive   = try Archive.Zip.load(fileName)
-        let parts     = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
-        let source    = try parts.text("word/document.xml")
         let relations = try parts.relationships("word/document.xml")
         var externalRelationships = try parts.externalRelationships("word/document.xml")
         var theme     = Package.OfficeTheme.defaults()
@@ -1004,7 +1044,7 @@ impl Document
         var footnoteRelationships:      Array!{Package.ExternalRelationship}
         footnoteRelationships = catch parts.externalRelationships(footnotesPath) into footnoteRelationshipsError orelse footnoteRelationships
         var footnotesParseError: Swag.Error
-        var footnotes    = catch FootnoteCatalog.parseWithStyles(footnotesSource, styles, footnoteRelationships.toSlice(), defaultTabStop(settingsPath, ref parts)) into footnotesParseError orelse {}
+        var footnotes    = catch FootnoteCatalog.parseWithStyles(footnotesSource, styles, footnoteRelationships.toSlice(), defaultTabStop(settingsPath, parts)) into footnotesParseError orelse {}
         var endnotesPath = Package.relationshipPath(relations.toSlice(), "/endnotes")
         if endnotesPath.isEmpty()
         {
@@ -1039,9 +1079,9 @@ impl Document
         }
 
         // A chart that cannot be read is named where it stands.
-        var charts = catch Pptx.chartsForSlide(source, ref parts, "word/document.xml", ref slideTheme) orelse {}
-        var images = try Package.ImageCatalog.load(fileName,
-                                                   ref archive,
+        var charts = catch Pptx.chartsForSlide(source, parts, "word/document.xml", ref slideTheme) orelse {}
+        var images = try Package.ImageCatalog.load(parts.fileName,
+                                                   parts.archive,
                                                    "word",
                                                    "word/_rels/document.xml.rels",
                                                    texts().err_Invalid,
@@ -1064,8 +1104,12 @@ impl Document
                                                   commentsParseError.value() != null or
                                                   threadsError.value() != null or
                                                   threadError.value() != null}
-        try finishProjection(ref reader, source, ref parts, relations.toSlice())
-        reader.document.properties = Package.DocumentProperties.read(fileName, ref archive)
+        try finishProjection(ref reader, source, parts, relations.toSlice(), opening)
+        if not opening
+        {
+            reader.document.properties = Package.DocumentProperties.read(parts.fileName, parts.archive)
+        }
+
         return #move reader.document
     }
 }

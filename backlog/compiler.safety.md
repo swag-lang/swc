@@ -261,6 +261,11 @@ is the current scorecard.
   not tracked as a view of the collection. And a method is summarized as invalidating views only
   when it hands what its receiver owns to the allocator, while `removeAtOrdered` drops and shifts
   elements in place.
+- Cause of the first gap, read in `SemaEscape.cpp`: `firstReadAfter` walks the written loop body, while
+  only the copy expanded by `opVisit` has resolved names, so no read is found in it. Beside it,
+  `mutationFollowedByLoopExit` accepts any later `return` or `break` in the body, even a conditional
+  one: it has to hold on every path before another element is visited. A correction for both is
+  sketched but was never built.
 - Next: give the loop variable, and a `let` bound to it, the borrow of the visited collection. Then
   summarize the methods that drop or overwrite owned elements in place (`removeAt`,
   `removeAtOrdered`, `removeBack`, `clear`, `insertAt`, `sort`). Count the new reports over `bin/`

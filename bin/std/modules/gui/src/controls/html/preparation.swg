@@ -69,6 +69,13 @@ struct HtmlPreparation
 
 impl HtmlPreparation
 {
+    // Stops the worker before any of the storage it writes is released.
+    mtd opDrop()
+    {
+        .task.cancel()
+        .task.wait()
+    }
+
     // Changes the size the document is laid out in. Returns false once the pass depends on it.
     mtd resize(viewport: Math.Point)->bool
     {

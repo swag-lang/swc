@@ -1,0 +1,16 @@
+; A block that comes before the one that branches to it, and is not the header of a loop.
+               OpCapability Shader
+               OpCapability GroupNonUniform
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+               OpBranch %second
+      %third = OpLabel
+               OpReturn
+     %second = OpLabel
+               OpBranch %third
+               OpFunctionEnd

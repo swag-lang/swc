@@ -105,6 +105,12 @@ func makeRequest(m: *Machine, mem: [*] u32, laneIndex: u32, rec: [*] u32, dims: 
         point[i] = f[coord + i] / divisor
     }
 
+    if dims == 1
+    {
+        // An image of one dimension is a texture of height one, read at the center of its row.
+        point[1] = 0.5
+    }
+
     req.coord = {point[0], point[1], point[2]}
     if arrayed
     {
@@ -169,6 +175,11 @@ func makeRequest(m: *Machine, mem: [*] u32, laneIndex: u32, rec: [*] u32, dims: 
         req.lodMode = .Explicit
     }
 
+    if (mask & 0x80) != 0
+    {
+        req.minLod = f[rec[ImgMinLod]]
+    }
+
     let offsetSlot = (mask & 0x8) != 0 ? rec[ImgConstOffset] : ((mask & 0x10) != 0 ? rec[ImgOffset] : NoValue)
     if offsetSlot != NoValue
     {
@@ -179,6 +190,31 @@ func makeRequest(m: *Machine, mem: [*] u32, laneIndex: u32, rec: [*] u32, dims: 
     }
 
     return req
+}
+
+// Divides the coordinates of a rectangle image, which count texels, by its size.
+func normalizeRectangle(texture: *const Image.Texture, req: *Image.SampleRequest)
+{
+    let width  = cast(f32, texture.width)
+    let height = cast(f32, texture.height)
+    req.coord = {req.coord.x / width, req.coord.y / height, 0}
+    req.dPdx  = {req.dPdx.x / width, req.dPdx.y / height, 0}
+    req.dPdy  = {req.dPdy.x / width, req.dPdy.y / height, 0}
+}
+
+// Gathers one channel of four texels, each at its own offset (`ConstOffsets`): the texel `(i0, j0)` of the footprint
+// that each offset moves.
+func gatherOffsets(texture: *const Image.Texture, sampler: *const Image.Sampler, request: Image.SampleRequest, offsets: [*] s32)->Math.Vector4
+{
+    var req = request
+    var values: [4] f32
+    for i in 4
+    {
+        req.offset = [offsets[i * 2], offsets[i * 2 + 1], 0]
+        values[i]  = Image.Sampling.gather(texture, sampler, req).w
+    }
+
+    return {values[0], values[1], values[2], values[3]}
 }
 
 // Stores up to four floats in the destination words of an instruction.
@@ -232,10 +268,19 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
         var texel: Math.Vector4 = {0, 0, 0, 0}
         if textureMaybe != null and samplerMaybe != null
         {
-            let req     = makeRequest(m, mem, laneIndex, rec, dims, arrayed)
+            var req = makeRequest(m, mem, laneIndex, rec, dims, arrayed)
+            if image.imageDim == 4
+            {
+                normalizeRectangle(textureMaybe, ref req)
+            }
+
             let compare = rec[ImgDref] != NoValue
             let sampler = samplerFor(samplerMaybe, compare)
-            if op == SpvOp.ImageGather or op == SpvOp.ImageDrefGather
+            if (rec[ImgMask] & 0x20) != 0
+            {
+                texel = gatherOffsets(textureMaybe, ref sampler, req, s + rec[ImgConstOffset])
+            }
+            else if op == SpvOp.ImageGather or op == SpvOp.ImageDrefGather
             {
                 texel = Image.Sampling.gather(textureMaybe, ref sampler, req)
             }
@@ -267,31 +312,9 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
         }
 
     case SpvOp.ImageFetch, SpvOp.ImageRead:
-        let coord = rec[ImgCoord]
-        let mask  = rec[ImgMask]
-        var x     = 0
-        var y     = 0
-        var z     = 0
-        var layer = 0_u32
-        if dims > 0
-        {
-            x = s[coord]
-        }
-
-        if dims > 1
-        {
-            y = s[coord + 1]
-        }
-
-        if dims > 2
-        {
-            z = s[coord + 2]
-        }
-
-        if arrayed
-        {
-            layer = mem[coord + dims]
-        }
+        let coord   = rec[ImgCoord]
+        let mask    = rec[ImgMask]
+        let texelAt = texelPosition(image, mem, coord)
 
         var level = 0_u32
         if op == SpvOp.ImageRead
@@ -314,7 +337,7 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
             var texel: Math.Vector4 = {0, 0, 0, 0}
             if textureMaybe != null
             {
-                texel = Image.Sampling.fetch(textureMaybe, x, y, z, level, layer, sample)
+                texel = Image.Sampling.fetch(textureMaybe, texelAt.x, texelAt.y, texelAt.z, level, texelAt.layer, sample)
             }
 
             storeTexel(f, dst, dstWords, texel)
@@ -325,7 +348,7 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
             if textureMaybe != null
             {
                 let texture = textureMaybe
-                texel = texture.fetchUint(x, y, z, level, layer, sample)
+                texel = texture.fetchUint(texelAt.x, texelAt.y, texelAt.z, level, texelAt.layer, sample)
             }
 
             for i in Math.min(dstWords, 4)
@@ -342,29 +365,7 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
 
         let texture = textureMaybe
         let coord   = rec[ImgCoord]
-        var x       = 0
-        var y       = 0
-        var z       = 0
-        var layer   = 0_u32
-        if dims > 0
-        {
-            x = s[coord]
-        }
-
-        if dims > 1
-        {
-            y = s[coord + 1]
-        }
-
-        if dims > 2
-        {
-            z = s[coord + 2]
-        }
-
-        if arrayed
-        {
-            layer = mem[coord + dims]
-        }
+        let texelAt = texelPosition(image, mem, coord)
 
         var sample = 0_u32
         if (rec[ImgMask] & 0x40) != 0
@@ -398,7 +399,7 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
                 value.w = f[texel + 3]
             }
 
-            texture.storeFloat(x, y, z, level, layer, sample, value)
+            texture.storeFloat(texelAt.x, texelAt.y, texelAt.z, level, texelAt.layer, sample, value)
         }
         else
         {
@@ -408,7 +409,7 @@ func execImage(mod: *const Module, bindings: IBindings, m: *Machine, lane: *Lane
                 value[i] = mem[texel + i]
             }
 
-            texture.storeUint(x, y, z, level, layer, sample, value)
+            texture.storeUint(texelAt.x, texelAt.y, texelAt.z, level, texelAt.layer, sample, value)
         }
 
     case SpvOp.ImageQuerySizeLod, SpvOp.ImageQuerySize:

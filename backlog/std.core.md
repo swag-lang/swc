@@ -459,3 +459,20 @@ acting on an entry that proposes a boundary change.
   their observable behavior, and append, growth and teardown timings show no
   regression across trivial and managed element types.
 - Related: compiler.optimization.119
+
+### std.core.073 — Clear the secrets that are held in `let` arrays
+
+- Evidence: `Crypto.secureClear` takes `[..] T`. Given a fixed array declared with `let`, the compiler
+  passes a mutable slice of a copy, without a message: after a function that writes zeros through a
+  `[..] u8`, `let a = make()` still holds its values, and `var b = make()` holds zeros. The call then
+  clears the copy, and the secret stays on the stack.
+- Evidence: about 20 calls under `bin/std/modules/core/src/crypto` have this shape. They include the hashed
+  seed and the scalar of `ed25519.swg`, the pseudo-random key of `hkdf.swg`, the inner hash of `hmac.swg`,
+  the powered number of `rsa.swg` and the subkey of `xchacha20poly1305.swg`. `bin/std/modules/gui/src/controls/pdf`
+  must be checked too.
+- Next: declare these values with `var`, and make `secureClear` refuse a value that is not mutable, for
+  example with a pointer parameter for arrays. Then decide whether the language should reject the
+  conversion of an immutable array to a mutable slice, as every write through it is lost.
+- Done when: a test reads the storage of a secret after its scope clears it, and `secureClear` on a `let`
+  array does not compile.
+- Related: language.design.073.

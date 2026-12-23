@@ -105,6 +105,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound the flag-producer search when folding a floating-point select to min/max.
         inline constexpr uint32_t K_MAX_FLAG_WINDOW = 4;
 
+        // [analysis-budget] Bound the search for the definitions of the values a floating-point clamp compares.
+        inline constexpr uint32_t K_MAX_CLAMP_LOOKBACK = 16;
+
         // [profitability-policy] Limit work speculated from an untaken diamond arm during if-conversion.
         inline constexpr uint32_t K_MAX_IF_CONVERT_ARM_INSTR = 6;
 

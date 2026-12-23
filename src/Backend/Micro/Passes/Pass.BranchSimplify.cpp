@@ -7346,6 +7346,144 @@ namespace
         return changed;
     }
 
+    // A float the branch replaces by the bound it exceeds is a maximum or a minimum:
+    //
+    //     comiss v, max ; jbe .J ; v = max ; .J:   ->   v = minss max, v
+    //
+    // The bound the arm copies is the compared register, or a constant of the same bits. Only the
+    // strict test matches, as for the select above: minss and maxss then keep `v` on equal values
+    // and on a NaN. A register defined ahead of the comparison in the same straight line is not
+    // carried by a loop, whose predicted branch would be faster than a chain of maximums.
+    bool convertFloatClampsToMinMax(MicroStorage& storage, MicroOperandStorage& operands, MicroPassContext& context, BranchScanCache& scanCache)
+    {
+        using MicroOptimizationLimits::BranchSimplify::K_MAX_CLAMP_LOOKBACK;
+
+        BranchScan* scanPtr = ensureBranchScan(scanCache, storage, operands);
+        if (!scanPtr)
+            return false;
+        const auto& order           = scanPtr->layout.order;
+        const auto& labelReferences = scanPtr->labelReferences;
+
+        const auto floatConstant = [&](const MicroInstr* inst, MicroReg reg, MicroOpBits bits) -> std::optional<uint64_t> {
+            const MicroInstrOperand* ops = inst ? inst->ops(operands) : nullptr;
+            if (!ops || ops[0].reg != reg || ops[1].opBits != bits)
+                return std::nullopt;
+            if (inst->op == MicroInstrOpcode::ClearReg)
+                return 0;
+            if (inst->op == MicroInstrOpcode::LoadRegImm && !ops[2].hasWideImmediateValue())
+                return ops[2].valueU64;
+            return std::nullopt;
+        };
+        // The position of the last definition of a register ahead of an instruction, in the same straight line.
+        const auto definitionBefore = [&](size_t ordinal, MicroReg reg) -> std::optional<size_t> {
+            for (uint32_t back = 0; back < K_MAX_CLAMP_LOOKBACK && ordinal-- > 0;)
+            {
+                const MicroInstr* inst = storage.ptr(order[ordinal]);
+                if (!inst)
+                    continue;
+                if (inst->op == MicroInstrOpcode::Label || MicroInstrInfo::isTerminatorInstruction(*inst))
+                    return std::nullopt;
+                if (definesEitherRegister(*inst, operands, context.encoder, reg, reg))
+                    return ordinal;
+                ++back;
+            }
+            return std::nullopt;
+        };
+        const auto next = [&](size_t ordinal) {
+            do
+                ++ordinal;
+            while (ordinal < order.size() && !storage.ptr(order[ordinal]));
+            return ordinal;
+        };
+
+        bool changed = false;
+        for (size_t ordinal = 1; ordinal + 2 < order.size(); ++ordinal)
+        {
+            const MicroInstrRef jumpRef = order[ordinal];
+            const MicroInstr*   jump    = storage.ptr(jumpRef);
+            const MicroInstr*   cmp     = storage.ptr(order[ordinal - 1]);
+            if (!jump || jump->op != MicroInstrOpcode::JumpCond || !cmp || cmp->op != MicroInstrOpcode::CmpRegReg)
+                continue;
+            const MicroInstrOperand* jumpOps = jump->ops(operands);
+            const MicroInstrOperand* cmpOps  = cmp->ops(operands);
+            const MicroCond          cond    = jumpOps[0].cpuCond;
+            const MicroReg           left    = cmpOps[0].reg;
+            const MicroReg           right   = cmpOps[1].reg;
+            const MicroOpBits        bits    = cmpOps[2].opBits;
+            uint32_t                 joinId  = 0;
+            if ((cond != MicroCond::Above && cond != MicroCond::BelowOrEqual) || !left.isVirtualFloat() || !right.isVirtualFloat() || left == right ||
+                (bits != MicroOpBits::B32 && bits != MicroOpBits::B64) || !tryGetJumpTargetLabelId(joinId, *jump, jumpOps))
+                continue;
+
+            // The arm: the copy of the bound, after the constant it may load.
+            size_t                  armEnd   = next(ordinal);
+            const MicroInstr*       constant = armEnd < order.size() ? storage.ptr(order[armEnd]) : nullptr;
+            std::optional<uint64_t> loaded;
+            if (constant && (constant->op == MicroInstrOpcode::LoadRegImm || constant->op == MicroInstrOpcode::ClearReg))
+            {
+                loaded = floatConstant(constant, constant->ops(operands)[0].reg, bits);
+                if (!loaded)
+                    continue;
+                armEnd = next(armEnd);
+            }
+            const MicroInstr* copy = armEnd < order.size() ? storage.ptr(order[armEnd]) : nullptr;
+            if (!copy || copy->op != MicroInstrOpcode::LoadRegReg)
+                continue;
+            const MicroInstrOperand* copyOps  = copy->ops(operands);
+            const size_t             label    = next(armEnd);
+            uint32_t                 labelId  = 0;
+            const MicroInstr*        labelIns = label < order.size() ? storage.ptr(order[label]) : nullptr;
+            if (!labelIns || labelIns->op != MicroInstrOpcode::Label || !tryGetLabelId(labelId, *labelIns, labelIns->ops(operands)) || labelId != joinId)
+                continue;
+
+            const MicroReg value      = copyOps[0].reg;
+            const auto     definition = definitionBefore(ordinal - 1, value);
+            if (!definition || copyOps[2].opBits != bits)
+                continue;
+            // The comparison may read the register the value was copied from.
+            MicroReg compared = value;
+            if (value != left && value != right)
+            {
+                const MicroInstr*        source    = storage.ptr(order[*definition]);
+                const MicroInstrOperand* sourceOps = source->ops(operands);
+                if (source->op != MicroInstrOpcode::LoadRegReg || sourceOps[2].opBits != bits || (sourceOps[1].reg != left && sourceOps[1].reg != right))
+                    continue;
+                compared             = sourceOps[1].reg;
+                const auto redefined = definitionBefore(ordinal - 1, compared);
+                if (!redefined || *redefined > *definition)
+                    continue;
+            }
+            const MicroReg bound = compared == left ? right : left;
+            if (loaded)
+            {
+                // The constant stays: something else may read its register.
+                const MicroReg armReg = constant->ops(operands)[0].reg;
+                const auto     at     = definitionBefore(ordinal - 1, bound);
+                if (copyOps[1].reg != armReg || armReg == left || armReg == right || !at || floatConstant(storage.ptr(order[*at]), bound, bits) != loaded)
+                    continue;
+            }
+            else if (copyOps[1].reg != bound)
+                continue;
+
+            // The arm runs on left > right, or on its opposite. minss and maxss keep their first
+            // operand on a strict order, so the bound comes first unless the arm runs on the opposite.
+            const bool armOnAbove = cond == MicroCond::BelowOrEqual;
+            const bool isMax      = armOnAbove == (bound == left);
+            const auto args       = MicroOperands::regRegRegOp(value, armOnAbove ? bound : value, armOnAbove ? value : bound, bits, isMax ? MicroOp::FloatMax : MicroOp::FloatMin);
+            storage.insertDerivedBefore(operands, jumpRef, MicroInstrOpcode::OpBinaryRegRegReg, args);
+            storage.erase(jumpRef);
+            storage.erase(order[armEnd]);
+            if (lookupCount(labelReferences, joinId) == 1)
+                storage.erase(order[label]);
+            changed = true;
+            ordinal = armEnd;
+        }
+
+        if (changed && context.builder)
+            context.builder->invalidateControlFlowGraph();
+        return changed;
+    }
+
     using MicroOptimizationLimits::BranchSimplify::K_MAX_IF_CONVERT_ARM_INSTR;
 
     // A body instruction a conditional move can perform: a copy or an immediate
@@ -10471,7 +10609,10 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
     // A float select starts at a conditional jump, and building the richer
     // branch scan is unnecessary when the current layout excludes one.
     if (!scanCache.layoutBuilt || scanCache.scan.layout.hasConditionalJump)
+    {
         rewrote(convertFloatSelectsToMinMax(storage, operands, context, scanCache));
+        rewrote(convertFloatClampsToMinMax(storage, operands, context, scanCache));
+    }
     // The small branch-to-cmov pattern starts at a conditional jump.
     if ((!scanCache.layoutBuilt || scanCache.scan.layout.hasConditionalJump) &&
         rewrote(convertBranchesToConditionalMoves(storage, operands, context)))

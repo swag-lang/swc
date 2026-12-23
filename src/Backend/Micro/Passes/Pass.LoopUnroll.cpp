@@ -2212,6 +2212,9 @@ namespace
             floats.erase(reg.packed);
             exactValues.erase(reg.packed);
             wideValues[reg.packed] = value;
+            // A 32-bit instruction reads the low half of an extended doubleword, the lane itself.
+            if (bits == MicroOpBits::B32 && !value.product && value.low.isLane)
+                floats[reg.packed] = {.kind = FloatKind::Lane, .lane = value.low.index};
         };
         // A register the loop carries from one iteration to the next: `acc op= lane` (add, and,
         // or, xor), possibly through a temporary copied from and back into the register. An
@@ -2646,12 +2649,12 @@ namespace
             }
         };
 
-        // A register set once, before the loop, to a constant of these low 32 bits.
-        const auto holdsConstant = [&](MicroReg reg, uint32_t value) {
+        // The value of a register set once, before the loop, to a constant.
+        const auto constantOf = [&](MicroReg reg) -> std::optional<uint64_t> {
             if (!reg.isVirtualInt() || definedInBody(reg))
-                return false;
-            bool     found    = false;
-            uint32_t defCount = 0;
+                return std::nullopt;
+            std::optional<uint64_t> found;
+            uint32_t                defCount = 0;
             for (uint32_t i = 0; i < order.size(); ++i)
             {
                 if (i > header && i <= jump)
@@ -2664,12 +2667,16 @@ namespace
                 if (i < header && defOps && !relocsBySlot.contains(order[i].get()))
                 {
                     if (def->op == MicroInstrOpcode::ClearReg)
-                        found = value == 0;
+                        found = 0;
                     else if (def->op == MicroInstrOpcode::LoadRegImm && !defOps[2].hasWideImmediateValue() && (defOps[1].opBits == MicroOpBits::B32 || defOps[1].opBits == MicroOpBits::B64))
-                        found = static_cast<uint32_t>(defOps[2].valueU64) == value;
+                        found = defOps[2].valueU64 & getBitsMask(defOps[1].opBits);
                 }
             }
-            return found && defCount == 1;
+            return defCount == 1 ? found : std::nullopt;
+        };
+        const auto holdsConstant = [&](MicroReg reg, uint32_t value) {
+            const auto constant = constantOf(reg);
+            return constant && static_cast<uint32_t>(*constant) == value;
         };
 
         // The 32-bit sum or difference of two extended lanes, or of one and a constant of its range.
@@ -2999,7 +3006,30 @@ namespace
             lane.lane = binaryLane(pack, cut.low, cut.high, position).index;
             return lane;
         };
-        // A dword element extended to 64 bits, or the product of two: only a sum reads them.
+        // The upper doubleword of each pair, moved down. The halves of a broadcast are equal.
+        const auto upperHalf = [&](const Operand& operand, uint32_t position) {
+            return operand.isLane ? shiftLane(MicroOp::VecShiftRight64, operand, 32, position) : operand;
+        };
+        // The 64-bit product of an extended element and a constant its extension can stand for.
+        const auto multiplyByConstant = [&](MicroReg dst, MicroReg source, MicroOp op, uint64_t constant, uint32_t position) {
+            if (op != MicroOp::MultiplySigned && op != MicroOp::MultiplyUnsigned)
+                return false;
+            const auto extended = wideValues.find(source.packed);
+            if (extended == wideValues.end() ? !isLane(source) : extended->second.product)
+                return false;
+            WideValue value;
+            value.isSigned = extended != wideValues.end() && extended->second.isSigned;
+            if (constant != (value.isSigned ? static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(constant))) : constant & UINT32_MAX))
+                return false;
+            value.product  = true;
+            value.leftLow  = extended != wideValues.end() ? extended->second.low : Operand{true, floats.find(source.packed)->second.lane};
+            value.rightLow = splatImmediate(constant & UINT32_MAX);
+            useOperand(value.leftLow, position);
+            defineWide(dst, value);
+            return true;
+        };
+        // A dword element extended to 64 bits, or the product of two: a sum reads them, or a shift
+        // that leaves the upper half of the product.
         const auto dwordStep = [&](const Copy& inst, uint32_t position) {
             const auto*    ops = inst.ops;
             const MicroReg dst = ops[0].reg;
@@ -3036,6 +3066,13 @@ namespace
                     const auto    lhs   = wideValues.find(ops[three ? 1 : 0].reg.packed);
                     const auto    rhs   = wideValues.find(ops[three ? 2 : 1].reg.packed);
                     const MicroOp op    = ops[three ? 4 : 3].microOp;
+                    IntInfo       factor;
+                    if (rhs == wideValues.end() && ops[three ? 3 : 2].opBits == MicroOpBits::B64 && intInfo(ops[three ? 2 : 1].reg, factor) && factor.kind == IntKind::Invariant)
+                    {
+                        const auto known    = constants.find(factor.root.packed);
+                        const auto constant = known != constants.end() ? std::optional{known->second} : constantOf(factor.root);
+                        return constant && multiplyByConstant(dst, ops[three ? 1 : 0].reg, op, *constant, position);
+                    }
                     if (ops[three ? 3 : 2].opBits != MicroOpBits::B64 || (op != MicroOp::MultiplySigned && op != MicroOp::MultiplyUnsigned) || lhs == wideValues.end() ||
                         rhs == wideValues.end() || lhs->second.product || rhs->second.product || lhs->second.isSigned != rhs->second.isSigned)
                         return false;
@@ -3044,6 +3081,38 @@ namespace
                     value.product  = true;
                     value.leftLow  = lhs->second.low;
                     value.rightLow = rhs->second.low;
+                    defineWide(dst, value);
+                    return true;
+                }
+                case MicroInstrOpcode::OpBinaryRegImm:
+                {
+                    if (ops[1].opBits != MicroOpBits::B64 || ops[3].hasWideImmediateValue())
+                        return false;
+                    if (multiplyByConstant(dst, dst, ops[2].microOp, ops[3].valueU64, position))
+                        return true;
+                    // The upper half of a product, shifted further: a division by a constant.
+                    const auto     found = wideValues.find(dst.packed);
+                    const uint64_t count = ops[3].valueU64;
+                    if (found == wideValues.end() || !found->second.product || (ops[2].microOp != MicroOp::ShiftRight && ops[2].microOp != MicroOp::ShiftArithmeticRight) || count < 32 || count > 63)
+                        return false;
+                    const WideValue product = found->second;
+                    const bool      keeps   = ops[2].microOp == MicroOp::ShiftArithmeticRight;
+                    if (keeps && !product.isSigned)
+                        return false;
+                    const MicroOp multiply = product.isSigned ? MicroOp::VecMulS32Wide : MicroOp::VecMulU32Wide;
+                    const Operand even     = binaryLane(multiply, product.leftLow, product.rightLow, position);
+                    const Operand odd      = binaryLane(multiply, shiftLane(MicroOp::VecShiftRight64, product.leftLow, 32, position), upperHalf(product.rightLow, position), position);
+                    Statement     join;
+                    join.kind = Statement::Kind::Binary;
+                    join.op   = MicroOp::VecBlend32;
+                    join.lhs  = shiftLane(MicroOp::VecShiftRight64, even, 32, position);
+                    join.rhs  = odd;
+                    join.imm  = 0xAA;
+                    WideValue value;
+                    value.isSigned = keeps;
+                    value.low      = newLane(join, position);
+                    if (count > 32)
+                        value.low = shiftLane(keeps ? MicroOp::VecShiftRightA32 : MicroOp::VecShiftRight32, value.low, count - 32, position);
                     defineWide(dst, value);
                     return true;
                 }
@@ -3458,7 +3527,7 @@ namespace
                 {
                     FloatInfo value;
                     if (relocsBySlot.contains(body[i].ref.get()) || set[0].reg == counter || getNumBits(set[2].opBits) < std::max(getNumBits(width), 32u) ||
-                        exactValues.contains(set[1].reg.packed) || !dataInfo(set[1].reg, value))
+                        exactValues.contains(set[1].reg.packed) || wideValues.contains(set[1].reg.packed) || !dataInfo(set[1].reg, value))
                         return Taken::Failed;
                     defineLane(set[0].reg, value);
                     continue;
@@ -3623,7 +3692,7 @@ namespace
                     const MicroOp multiply = extended.isSigned ? MicroOp::VecMulS32Wide : MicroOp::VecMulU32Wide;
                     const bool    square   = sameOperand(extended.leftLow, extended.rightLow);
                     const Operand left     = shiftLane(MicroOp::VecShiftRight64, extended.leftLow, 32, position);
-                    const Operand right    = square ? left : shiftLane(MicroOp::VecShiftRight64, extended.rightLow, 32, position);
+                    const Operand right    = square ? left : upperHalf(extended.rightLow, position);
                     terms.push_back(binaryLane(multiply, extended.leftLow, extended.rightLow, position));
                     terms.push_back(binaryLane(multiply, left, right, position));
                 }
@@ -4087,11 +4156,13 @@ namespace
                     }
                     if (ops[3].microOp == MicroOp::ConvertInt64ToFloat32 && isLane(ops[1].reg))
                     {
-                        // An unsigned doubleword, whose register has nothing in its upper half. The two
-                        // halves convert exactly, so only their sum rounds.
+                        // A doubleword extended to its register. The two halves of an unsigned one convert
+                        // exactly, so only their sum rounds.
                         FloatInfo source;
                         if (bits != MicroOpBits::B32 || !ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualInt() || !dataInfo(ops[1].reg, source))
                             return false;
+                        const auto extended = wideValues.find(ops[1].reg.packed);
+                        const bool isSigned = extended != wideValues.end() && extended->second.isSigned;
                         const auto convert = [&](const Operand& value) {
                             Statement statement;
                             statement.kind = Statement::Kind::Unary;
@@ -4101,7 +4172,7 @@ namespace
                         };
                         const Operand value = operandOf(source, position);
                         Operand       result;
-                        if (maxOf(value) <= INT32_MAX)
+                        if (isSigned || maxOf(value) <= INT32_MAX)
                             result = convert(value);
                         else
                         {
@@ -4218,7 +4289,7 @@ namespace
                     if (!floatVectorOp(ops[4].microOp, ops[3].opBits, vectorOp))
                         return false;
                     FloatInfo lhs, rhs;
-                    if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() || !ops[2].reg.isVirtualFloat() || !setBits(ops[3].opBits) || floats.contains(ops[0].reg.packed) ||
+                    if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() || !ops[2].reg.isVirtualFloat() || !setBits(ops[3].opBits) ||
                         !floatInfo(ops[1].reg, lhs) || !floatInfo(ops[2].reg, rhs) || (lhs.kind != FloatKind::Lane && rhs.kind != FloatKind::Lane))
                         return false;
                     if (ops[4].microOp == MicroOp::FloatMultiply)
@@ -4613,12 +4684,8 @@ namespace
                     FloatInfo         value;
                     if ((!source.isVirtualFloat() && !source.isVirtualInt()) || (narrow ? !source.isVirtualInt() : !setBits(width)))
                         return false;
-                    if (const auto wide = wideValues.find(source.packed); wide != wideValues.end())
-                    {
-                        if (bits == MicroOpBits::B32)
-                            return false;
+                    if (const auto wide = wideValues.find(source.packed); wide != wideValues.end() && bits != MicroOpBits::B32)
                         value = narrowWide(wide->second, position);
-                    }
                     else if (!dataInfo(source, value))
                         return false;
                     if (amc && ops[3].opBits != MicroOpBits::B64)
@@ -5679,6 +5746,12 @@ namespace
                         }
                         case Statement::Kind::Binary:
                         {
+                            if (statement.op == MicroOp::VecBlend32)
+                            {
+                                const auto args = MicroOperands::regRegRegOpImm(laneRegs[statement.lane][i], operandReg(statement.lhs, i), operandReg(statement.rhs, i), vectorBits, statement.op, statement.imm);
+                                emitter.emit(MicroInstrOpcode::OpTernaryRegRegRegImm, args);
+                                break;
+                            }
                             const auto args = MicroOperands::regRegRegOp(laneRegs[statement.lane][i], operandReg(statement.lhs, i), operandReg(statement.rhs, i), vectorBits, statement.op);
                             emitter.emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
                             break;

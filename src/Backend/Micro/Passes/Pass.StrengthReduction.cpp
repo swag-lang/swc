@@ -363,6 +363,12 @@ namespace
             storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::OpBinaryRegReg, ops);
         }
 
+        void emitNegate(MicroReg reg) const
+        {
+            const auto ops = MicroOperands::regOp(reg, opBits, MicroOp::Negate);
+            storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::OpUnaryReg, ops);
+        }
+
         // wideReg = (wideReg * multiplier) >> shift, in 64 bits.
         void emitMultiplyShift64(MicroReg wideReg, MicroReg magicReg, uint64_t multiplier, MicroOp shiftOp, uint32_t shift) const
         {
@@ -1751,11 +1757,11 @@ namespace
         const bool signBitSet = (immediate >> (bits - 1)) & 1;
         if (isSigned && signBitSet)
         {
-            // The divisor's sign does not affect a remainder. Only -2 produces
-            // a smaller sequence than IDIV; wider powers of two grow the code.
-            // Keeping -1 on IDIV also preserves the INT_MIN % -1 trap.
+            // The divisor's sign does not affect a remainder, and it negates a quotient.
+            // Keeping -1 on IDIV preserves the INT_MIN / -1 trap, and the lowest value has
+            // no magnitude of its own width.
             const uint64_t magnitude = (~immediate + 1) & bitsMask;
-            if (!isModulo || magnitude != 2)
+            if (magnitude == 1 || magnitude == immediate)
                 return false;
             immediate = magnitude;
         }
@@ -1822,6 +1828,8 @@ namespace
 
         if (isModulo)
             emitter.emitRemainderFromQuotient(dstReg, dividendReg, immediate);
+        else if (signBitSet)
+            emitter.emitNegate(dstReg);
 
         storage.erase(instRef);
         return true;

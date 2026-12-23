@@ -222,6 +222,7 @@ struct Body
     private
     {
         vectorizer: Vectorizer
+        unroller:   Unroller
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
@@ -278,6 +279,7 @@ impl Body
         }
 
         .vectorizer.run(me)
+        .unroller.run(me)
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()

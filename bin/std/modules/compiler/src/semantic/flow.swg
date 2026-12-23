@@ -497,7 +497,14 @@ func applyFacts(body: *Body, node: NodeId, isTrue: bool)
         if (isLeft or tree.kindOf(left) == .NullLiteral) and
            operator == (isTrue ? TokenKind.SymBangEqual : TokenKind.SymEqualEqual)
         {
-            addFact(body, isLeft ? left : right)
+            // An explicit cast of a pointer is null when the pointer is.
+            var tested = isLeft ? left : right
+            while tree.kindOf(tested) == .ParenExpr or tree.kindOf(tested) == .CastExpr and tree.node(tested).modifiers == 0
+            {
+                tested = tree.kindOf(tested) == .ParenExpr ? tree.slot(tested, 0) : tree.child(tested, Slot.CastExpr.Value)
+            }
+
+            addFact(body, tested)
         }
         else if operator == .SymEqualEqual or operator == .SymBangEqual
         {

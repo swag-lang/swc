@@ -1718,16 +1718,16 @@ func requireDefault(body: *Body, type: TypeId, token: TokenId)->bool
 
 private func resolveEnum(program: *Program, index: u32)
 {
-    let layout = deref ref program.types.enums[index]
-    if layout.state == .Done or layout.state == .Failed
+    let first = deref ref program.types.enums[index]
+    if first.state == .Done or first.state == .Failed
     {
         return
     }
 
-    let symbol = deref ref program.symbols[layout.symbol]
-    if layout.state == .Running
+    let symbol = deref ref program.symbols[first.symbol]
+    if first.state == .Running
     {
-        reportCycle(program, layout.symbol)
+        reportCycle(program, first.symbol)
         program.types.enums[index].state = .Failed
         return
     }
@@ -1735,6 +1735,17 @@ private func resolveEnum(program: *Program, index: u32)
     program.types.enums[index].state = .Running
     let outer = enterDeclaration(program, symbol.parent)
     defer leaveDeclaration(program, outer)
+    var use    = symbol.attributes.uses
+    var isFlags = first.isFlags
+    while use != 0
+    {
+        let item = program.attributeUses[use - 1]
+        isFlags = isFlags or item.known == 0 and adoptUse(program, use - 1) and program.names.get(program.attributeUses[use - 1].known) == "EnumFlags"
+        use     = item.previous
+    }
+
+    program.types.enums[index].isFlags = isFlags
+    let layout = deref ref program.types.enums[index]
     let tree       = program.treeOf(symbol.unit)
     let typeNode   = tree.child(symbol.node, Slot.EnumDecl.Type)
     var body       = Body.forConstants(program, symbol.unit, symbol.parent)
@@ -1752,14 +1763,12 @@ private func resolveEnum(program: *Program, index: u32)
         else if not TypeTable.isInteger(kind) and
                 not TypeTable.isFloat(kind) and
                 kind != .Bool and
-                kind != .Rune
+                kind != .Rune and
+                kind != .String and
+                kind != .Array and
+                kind != .Slice
         {
-            let isString = kind == .String
-            program.report(symbol.unit,
-                           isString ? .SemaErrNotSupported : .SemaErrInvalidEnumType,
-                           typeNode,
-                           {"type", program.typeName(underlying)},
-                           {"what", "an enum of strings"})
+            program.report(symbol.unit, .SemaErrInvalidEnumType, typeNode, {"type", program.typeName(underlying)})
             isRefused  = true
             underlying = Native.S32
         }
@@ -1815,7 +1824,21 @@ private func resolveEnum(program: *Program, index: u32)
             next = requireKnown(ref body, convert(ref body, value, underlying, init, {role: .Initial}), init)
         }
 
-        var member = EnumMember{token: tree.node(item).token, bits: next.bits, uses: given.uses}
+        else if not isRefused and not TypeTable.isInteger(program.types.kindOf(underlying))
+        {
+            program.report(symbol.unit,
+                           .SemaErrMissingEnumValue,
+                           item,
+                           {"tok", program.names.get(body.nameOf(item))},
+                           {"type", program.typeName(underlying)})
+        }
+
+        var member = EnumMember{
+            token: tree.node(item).token,
+            bits: next.bits,
+            count: next.count,
+            uses: given.uses,
+            isData: next.kind == .Data}
         member.name = body.nameOf(item)
         for i in program.types.enums[index].firstMember until cast(u32, program.types.members.count)
         {
@@ -2161,9 +2184,16 @@ private func describeHost(program: *Program, index: u32)
     program.module.hosts[info.target] = #move host
 }
 
+// Returns whether a function was made by giving values to the parameters of a generic one.
+func isInstance(program: *Program, function: u32)->bool
+{
+    let number = program.function(function).bindings
+    return number != 0 and program.instances[number - 1].function == function
+}
+
 // Returns whether a function writes its result at an address given by the caller.
 func returnsInMemory(program: *const Program, type: TypeId)->bool
 {
-    let kind = program.types.kindOf(type)
+    let kind = program.types.storageKind(type)
     return TypeTable.isAggregate(kind) or TypeTable.isPair(kind)
 }

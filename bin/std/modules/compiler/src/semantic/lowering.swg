@@ -22,6 +22,7 @@ struct LoweringOptions
     public safety:    SafetyOptions           // Mistakes the code detects
     public system:    Swag.TargetOs = #os     // Value of `#os`
     public hasTests:  bool = true             // Check the `#test` functions; they are left out without it
+    public needsStart: bool                   // Without `#test` nor `#main`, leave out `#init` and `#drop`
     public modules:   [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
     public isDevmode: bool                    // The allocator of the program looks for its mistakes
     public isRuntime: bool                    // The sources are those of the runtime, which declare all that others find in it
@@ -263,6 +264,17 @@ namespace Swag
 }
 """
 
+// Returns whether something starts a program: a `#test` or its `#main`.
+private func hasStart(entries: [..] const LoweredEntry)->bool
+{
+    for entry in entries where entry.kind == .Test or entry.kind == .Main
+    {
+        return true
+    }
+
+    return false
+}
+
 // Checks parsed sources together and writes their code.
 //
 // The messages are added to the syntax units, which must have no error yet. Nothing is kept: every
@@ -355,6 +367,16 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     for ref info in program.functions where info.kind == .Globals
     {
         result.entries.add(LoweredEntry{.Drop, info.target})
+    }
+
+    if options.needsStart and not hasStart(result.entries.toSlice())
+    {
+        // Nothing starts or ends in a module without test: only what runs at compile time does.
+        let entries = #move result.entries
+        for entry in entries where entry.kind == .Run
+        {
+            result.entries.add(entry)
+        }
     }
 
     for ref source in sources

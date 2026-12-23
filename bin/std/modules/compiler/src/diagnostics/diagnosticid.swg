@@ -434,6 +434,7 @@ enum DiagnosticId: u16
     SemaNoteAttributeDeclaredUsage
     SemaErrStaticSwitchCaseDuplicate
     SemaErrStaticSwitchMultipleDefault
+    SemaErrMissingEnumValue
 }
 
 // Holds the English text of one message.
@@ -966,4 +967,5 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrOperatorGenerationFieldUnsupported,   "sema_err_operator_generation_field_unsupported",    .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because field '{sym}' does not support it"},
     {.SemaNoteAttributeDeclaredUsage,              "sema_note_attribute_declared_usage",                .Note,    "the attribute declares what it accepts here"},
     {.SemaErrStaticSwitchCaseDuplicate,            "sema_err_static_switch_case_duplicate",             .Error,   "duplicate static case value '{value}'; [help] remove the duplicate case value"},
-    {.SemaErrStaticSwitchMultipleDefault,          "sema_err_static_switch_multiple_default",           .Error,   "static switch has more than one 'default' section; [help] keep one 'default' section"}]
+    {.SemaErrStaticSwitchMultipleDefault,          "sema_err_static_switch_multiple_default",           .Error,   "static switch has more than one 'default' section; [help] keep one 'default' section"},
+    {.SemaErrMissingEnumValue,                     "sema_err_missing_enum_value",                       .Error,   "enum value '{tok}' needs an explicit initializer for underlying type '{type}'; [help] assign a value to '{tok}'"}]

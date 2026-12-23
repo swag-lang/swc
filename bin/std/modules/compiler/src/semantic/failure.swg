@@ -752,6 +752,14 @@ private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = fals
            : body.builder.call(.Call, .I64, target, [parts.first, parts.second, view])
 }
 
+// Returns whether a type is an interface that objects implement, and not a strict alias of one: only a value
+// stored with this alias has it.
+private func isPlainInterface(types: *const TypeTable, type: TypeId)->bool
+{
+    let record = types.get(type)
+    return record.kind == .Interface and record.strict == 0
+}
+
 // Finds the interface that a dynamic value implements, which is null when it does not.
 private func viewInterface(body: *Body, value: Operand, type: TypeId, isWritable: bool)->Operand
 {
@@ -829,7 +837,7 @@ func lowerView(program: *Program, index: u32)
     builder.start(name.toString(), .I64)
     let address = builder.newValue(.I64)
     let kind    = builder.newValue(.I64)
-    let isShape = types.kindOf(goal) == .Interface
+    let isShape = isPlainInterface(types, goal)
     let view    = isShape ? builder.newValue(.I64) : NoValue
     builder.target.paramCount = isShape ? 3 : 2
     for i in program.infos.order.count
@@ -871,7 +879,8 @@ func lowerView(program: *Program, index: u32)
         if isLink or record.flags & .Maybe and not types.allowsNull(goal)
         {
             // A null address holds nothing.
-            let first   = builder.load(.I64, address)
+            let isHeld  = record.kind == .Interface
+            let first   = builder.load(.I64, address, isHeld ? 8_u64 : 0_u64)
             let isNull  = builder.compare(.Eq, .I64, first, builder.constant(.I64, 0))
             let missing = builder.addBlock()
             let present = builder.addBlock()
@@ -972,7 +981,7 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
 func testDynamic(body: *Body, value: Operand, type: TypeId, isBound: bool)->Operand
 {
     let isConst = body.typeOf(value.type).flags & .Const
-    if body.kindOf(type) == .Interface
+    if isPlainInterface(ref body.program.types, type)
     {
         return viewInterface(body, value, type, isConst == .Zero)
     }
@@ -1006,7 +1015,7 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     let held      = kind == .Any ? value : kind == .Interface ? boxObject(body, value) : boxWhole(body, value, node)
     let source    = deref body.typeOf(held.type)
     let isView    = record.kind == .Pointer and record.strict == 0
-    let isShape   = record.kind == .Interface
+    let isShape   = isPlainInterface(ref body.program.types, type)
     let isWritten = (isView or isShape) and not (record.flags & .Const)
     if isWritten and source.flags & .Const
     {

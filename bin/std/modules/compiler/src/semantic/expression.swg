@@ -542,7 +542,7 @@ private func evaluateMember(body: *Body, node: NodeId)->Operand
     let local   = tree.kindOf(subject) == .Identifier ? body.findLocal(body.nameOf(subject)) : 0_u32
     if local != 0 and
        body.locals[local - 1].isUnset and
-       TypeTable.isAggregate(body.kindOf(body.locals[local - 1].value.type))
+       body.isAggregate(body.locals[local - 1].value.type)
     {
         let value = memberOf(body, useLocal(body, local), name, node)
         return value.flags & .Late or requireAssigned(body, local, body.nameOf(name), node) ? value : Operand.error()
@@ -1042,6 +1042,12 @@ private func typeMember(body: *Body, type: TypeId, node: NodeId)->Operand
     return rejectMember(body, what, type, name, node)
 }
 
+// Returns the value of a member of an enum, as one of type `type`.
+func memberValue(type: TypeId, member: *const EnumMember)->Operand
+{
+    return member.isData ? Operand.data(type, member.bits, member.count) : Operand.constant(type, member.bits)
+}
+
 // Returns a value of an enum, or `Nothing` when it has none of this name.
 func enumValue(program: *const Program, type: TypeId, name: NameId)->Operand
 {
@@ -1051,7 +1057,7 @@ func enumValue(program: *const Program, type: TypeId, name: NameId)->Operand
         let member = ref program.types.members[layout.firstMember + i]
         if member.name == name
         {
-            return Operand.constant(type, member.bits)
+            return memberValue(type, member)
         }
     }
 
@@ -2323,7 +2329,9 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     let wasLooking  = body.isLooking
     body.isConstant = false
     body.isLooking  = true
-    var value = evaluate(body, argument)
+    var value = word == .CompilerTypeOf and body.tree().kindOf(argument) == .GenericArgListExpr
+                ? typeOfSpecialized(body, argument)
+                : evaluate(body, argument)
     if isLoose(value)
     {
         value = settle(body, value, argument)
@@ -2334,10 +2342,11 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
        value.isValue() and
        isInfoPointer(program, value.type)
     {
-        // The type is the one that this description is for.
-        body.builder.rewind(mark)
-        body.isConstant = true
-        value = evaluate(body, argument)
+        // The type is the one that this description is for, when it is known.
+        let tried = beginAttempt(program)
+        let known = evaluateConstant(body, argument, value.type, 0)
+        endAttempt(program, tried)
+        value = known.kind == .Data ? known : value
     }
 
     body.isConstant = wasConstant
@@ -2347,6 +2356,11 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     if value.isError()
     {
         return value
+    }
+
+    if value.kind == .Type and value.second != 0
+    {
+        return {kind: .Type, type: value.type, first: 1}
     }
 
     if word == .CompilerIsConstExpr

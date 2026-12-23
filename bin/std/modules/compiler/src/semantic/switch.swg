@@ -157,7 +157,7 @@ private func isSwitchable(body: *Body, type: TypeId)->bool
 {
     let kind = body.kindOf(type)
     return TypeTable.isNumeric(kind) or
-           kind == .Enum or
+           kind == .Enum and not body.isAggregate(type) and body.program.types.storageKind(type) != .Slice or
            kind == .String or
            TypeTable.isDynamic(kind) or
            kind == .Bool or

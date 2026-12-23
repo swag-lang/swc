@@ -73,8 +73,7 @@ impl SourceProgram
             .report()
             if not .lowered.addedError.isEmpty()
             {
-                .writer.error("sema_err_not_supported", .lowered.addedError.toString(),
-                              note: "this source belongs to the runtime or to the compiler, which adds it to the program")
+                .writer.error("sema_err_not_supported", .lowered.addedError.toString(), note: "this source belongs to the runtime or to the compiler, which adds it to the program")
             }
         }
 
@@ -128,7 +127,8 @@ impl SourceProgram
             // One module of a workspace can have no test with the tag.
             if not options.testTags.isEmpty() and passed + refused == 0 and options.workspace.isEmpty()
             {
-                .writer.error("cmd_err_test_filter_no_match", "no '#test' function ran with the active test filters",
+                .writer.error("cmd_err_test_filter_no_match",
+                              "no '#test' function ran with the active test filters",
                               help: "check '--test-tag', or run without it")
             }
 
@@ -707,6 +707,10 @@ func writeProgram(path: string, bytes: [..] const u8, isProgram: bool)->bool
             name.append(0_u8)
             return chmod(name.storage(), ReadAndRun) == 0
         }
+    }
+    else
+    {
+        discard isProgram     // Its name tells it
     }
 
     return true

@@ -123,8 +123,10 @@ in the `compiler.*` files.
 - Evidence: they also write PE executables, libraries and COFF objects, from any host. Under Wine 9, such programs
   print, read their arguments and stop on a trap, `longjmp` crosses their frames, and MinGW links the objects.
   Nothing ran on Windows itself. A Windows program has no debug information, no resources and no library to link
-  with (`.lib`), and a call to C cannot take or return a structure.
-- Next: run the sources of `bin/unittests/native` as Windows programs, then compile the runtime for Windows.
+  with (`.lib`).
+- Evidence: `swcs suite -d bin/unittests/native` passes 1209 sources under Wine and 1205 on Linux. The only
+  difference caused by Windows is a call of a foreign function at compile time.
+- Next: run the same suites on a real Windows.
   Let `lowerSources` return the size of its constants.
 - Done when: `bin/unittests/native` passes from executables and shared libraries emitted on Linux and
   Windows.
@@ -191,19 +193,20 @@ in the `compiler.*` files.
 
 ### std.compiler.017 — Validate the x64 JIT on Windows
 
-- Evidence: the module is developed on Linux. The Windows convention differs in its argument
-  registers, its shadow space, its preserved vector registers, and the unwind tables that a hardware
-  exception needs.
-- Next: run the tests of the module on Windows, then add a host call for each argument class and a
-  fault inside JIT code.
+- Evidence: under Wine 9, `swcs.exe` runs programs with the JIT, which call C with structures, extra arguments and
+  callbacks from other threads, and report a trap or a stack overflow. 395 sources of `bin/unittests/jit` pass, and
+  399 on Linux. Its code has no unwind table (`RtlAddFunctionTable`), and an access to a bad address ends the
+  compiler itself, on both systems.
+- Next: turn a fault inside JIT code into a stop of the program, then run the tests of the module on Windows.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, and a trap in JIT
   code returns to the host.
 - Related: std.compiler.010
 
 ### std.compiler.019 — Build the compiler with itself
 
-- Next: write the command-line program over this module, with the options and the output records of
-  `swc`, then build it with itself three times in a row.
+- Evidence: `swcs` builds itself for Linux and, from either system, for Windows, in about 1.6 s. Under Wine, the
+  Windows program builds a second generation, which builds an identical third one.
+- Next: add this check to the repository health campaign, with a real Windows.
 - Done when: the second and the third generation are identical files on each host, and that check is
   part of the repository health campaign.
 - Evidence: the module uses only what `core` and the language offer, so it is its own first large

@@ -37,7 +37,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds and domains |
 | IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
-| x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
+| x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux and Windows, checked under Wine only |
 | Native | `src/backend/native/` | ELF or PE executable, shared library or object, from an `IrModule` | Exists for Linux and Windows on x86-64, from either host |
 | Driver | `src/driver/` | The commands of `swc` as a library: options in, records out | Exists for sources, modules and workspaces |
 | Formatter | `src/format/` | The formatted text of a source | Exists |
@@ -143,6 +143,10 @@ it, so discuss the contract before the code.
   the same file on Linux and on Windows.
 - A Windows program asks everything from `kernel32.dll`, since the numbers of the system calls change there. The
   process ends with `ExitProcess`, also when other threads still run.
+- The convention of C is that of the target system. The IR has no structure, so `foreign.swg` turns each one into
+  words: on Linux in the registers that its parts choose, on Windows in one integer register for 1, 2, 4 or 8
+  bytes and by the address of a copy for the rest. The backend only sees integers and floats.
+- A program reads the sources of the runtime of its target: `os.win32.swg` or the `os.linux.*.swg` ones.
 - Windows finds how to leave a function from its prologue: pushes, one move of the stack pointer, then the vector
   registers. The epilogue is read from its instructions, so it must stay `add rsp`, `pop`, `ret`.
 - A host function becomes an imported symbol. A Linux program that needs none is a static executable.

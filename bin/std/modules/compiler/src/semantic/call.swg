@@ -2336,12 +2336,7 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
         return Operand.error()
     }
 
-    if record.flags & .Windows
-    {
-        return emitWindowsCall(body, body.scalar(target), values.toSlice(), record.element, site.node)
-    }
-
-    return emitNativeCall(body, NoValue, body.scalar(target), values.toSlice(), isVariadic ? record.count - 1 : record.count, record.element, site.destination, site.node)
+    return emitNativeCall(body, NoValue, body.scalar(target), values.toSlice(), isVariadic ? record.count - 1 : record.count, record.element, site.destination, site.node, record.flags & .Windows != .Zero)
 }
 
 // Writes a call whose arguments are ready.

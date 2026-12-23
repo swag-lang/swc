@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroStorage.h"
 #include "Backend/Micro/Passes/Pass.InstructionCombine.Internal.h"
@@ -409,7 +410,8 @@ namespace InstructionCombine
         const MicroInstrRef      setRef = ctx.nextRef(cmpRef);
         const MicroInstr*        set    = setRef.isValid() ? ctx.instruction(setRef) : nullptr;
         const MicroInstrOperand* setOps = set ? set->ops(*ctx.operands) : nullptr;
-        if (!set || set->op != MicroInstrOpcode::SetCondReg || !setOps || !setOps[0].reg.isVirtualInt() ||
+        if (!MicroMatch::isInstruction(set, setOps, MicroInstrOpcode::SetCondReg) ||
+            !setOps[0].reg.isVirtualInt() ||
             (setOps[1].cpuCond != MicroCond::NotEqual && setOps[1].cpuCond != MicroCond::NotZero) ||
             ctx.isClaimed(setRef) || ctx.isRelocated(setRef) || !ctx.areCpuFlagsDeadAfter(setRef))
             return false;

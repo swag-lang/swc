@@ -54,14 +54,6 @@ internal struct Decoder
     entryCount: u32
 }
 
-func checkBuffer(ptr, last: [*] const u8, size: u64) fail
-{
-    if ptr + size > last
-    {
-        fail InvalidFormatError{"invalid source buffer"}
-    }
-}
-
 // Width/height of 0 in a directory entry means 256
 func dimFromByte(value: u8)->s32 => value == 0 ? 256 : cast(s32, value)
 
@@ -91,22 +83,6 @@ func isPngSignature(p: [*] const u8, size: u64)->bool
 }
 
 func rowStride32(widthBits: u64)->u64 => ((widthBits + 31) / 32) * 4
-
-func packedIndex(src: [*] const u8, bitCount: u16, x: s32)->u32
-{
-    switch bitCount
-    {
-    case 1:
-        return cast(u32, ((src[x / 8] >> cast(u32, (7 - (x & 7)))) & 1))
-
-    case 4:
-        let b = src[x / 2]
-        return cast(u32, ((x & 1) ? (b & 0x0F) : (b >> 4)))
-
-    default:
-        return src[x]
-    }
-}
 
 func maskBit(andRow: [*] const u8, x: s32)->u32 => cast(u32, ((andRow[x / 8] >> cast(u32, (7 - (x & 7)))) & 1))
 
@@ -277,7 +253,7 @@ func decodeIndexedDib!{BIT_COUNT: u16, CHECK_INDEX: bool}(result: *Image, palett
 
         for i in x until width
         {
-            let index = packedIndex(source, BIT_COUNT, i)
+            let index = PackedPixel.indexAt(source, BIT_COUNT, i)
             if CHECK_INDEX and index >= paletteCount
             {
                 fail InvalidFormatError{"invalid palette index"}
@@ -411,7 +387,7 @@ func decodeDib(result: *Image, dib: DibHeader, src, last: [*] const u8) fail
         let target = output + y * width
         for x in width
         {
-            let index = packedIndex(xorRow, dib.bitCount, x)
+            let index = PackedPixel.indexAt(xorRow, dib.bitCount, x)
             if index >= paletteCount
             {
                 fail InvalidFormatError{"invalid palette index"}

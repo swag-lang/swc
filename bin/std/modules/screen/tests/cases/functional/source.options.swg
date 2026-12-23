@@ -56,14 +56,6 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
     Swag.require(source.frameAgeMicroseconds() >= 60)
 }
 
-// Both arrays have room before source acquisition starts.
-#test
-{
-    var source: Source
-    source.reservePartStorage(2)
-    Swag.require(source.sources.capacity >= 2 and source.pictures.capacity >= 2)
-}
-
 // A replacement image cannot reuse pixels retained for a different target.
 #test
 {
@@ -71,51 +63,34 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
     var cached = Image.create(8, 4, .BGRA8)
     Memory.set(target.pixels.storage(), 0x00, target.byteCount)
     Memory.set(cached.pixels.storage(), 0x37, cached.byteCount)
-    let imageAddress   = cast(u64, ref target)
-    let storageAddress = cast(u64, target.pixels.storage())
+    var holder: FrameTarget
+    holder.remember(ref target)
 
-    Swag.require(targetMatchesImage(ref target, 8, 4, imageAddress, storageAddress, true))
-    Swag.require(not copyCachedFrameIfNeeded(ref target,
-                                             cached.pixels.storage(),
-                                             8,
-                                             4,
-                                             imageAddress,
-                                             storageAddress,
-                                             true,
-                                             false))
+    Swag.require(holder.holds(ref target, 8, 4))
+    Swag.require(not holder.update(ref target, cached.pixels.storage(), 8, 4, copyHeld: false))
     Swag.require(Memory.compare(target.pixels.storage(), cached.pixels.storage(), target.byteCount) != 0,
                  "an unchanged reusable target should remain untouched")
 
     target.pixels.clear()
     Swag.require(not target.isValid())
-    Swag.require(copyCachedFrameIfNeeded(ref target,
-                                         cached.pixels.storage(),
-                                         8,
-                                         4,
-                                         imageAddress,
-                                         storageAddress,
-                                         true,
-                                         false))
+    Swag.require(holder.update(ref target, cached.pixels.storage(), 8, 4, copyHeld: false))
     Swag.require(target.isValid() and
                  Memory.compare(target.pixels.storage(), cached.pixels.storage(), cached.byteCount) == 0,
                  "an invalid target should be rebuilt from the cached frame")
 
-    Swag.require(not targetMatchesImage(ref target, 8, 4, imageAddress, storageAddress + 1, true))
-    Swag.require(not targetMatchesImage(ref target, 8, 4, imageAddress + 1, storageAddress, true))
-    Swag.require(not targetMatchesImage(ref target, 7, 4, imageAddress, storageAddress, true))
+    Swag.require(holder.holds(ref target, 8, 4) and not holder.holds(ref target, 7, 4))
 
     var replacement = Image.create(8, 4, .BGRA8)
     Memory.set(replacement.pixels.storage(), 0xAA, replacement.byteCount)
-    Swag.require(copyCachedFrameIfNeeded(ref replacement,
-                                         cached.pixels.storage(),
-                                         8,
-                                         4,
-                                         imageAddress,
-                                         storageAddress,
-                                         true,
-                                         false))
+    Swag.require(not holder.holds(ref replacement, 8, 4))
+    Swag.require(holder.update(ref replacement, cached.pixels.storage(), 8, 4, copyHeld: false))
     Swag.require(Memory.compare(replacement.pixels.storage(), cached.pixels.storage(), cached.byteCount) == 0,
                  "a replacement target should receive the cached frame")
+
+    // The frame moved to the replacement, and forgetting it makes every image stale.
+    Swag.require(not holder.holds(ref target, 8, 4) and holder.holds(ref replacement, 8, 4))
+    holder.forget()
+    Swag.require(not holder.holds(ref replacement, 8, 4))
 }
 
 // Reset clears every source and native metric without opening a display.

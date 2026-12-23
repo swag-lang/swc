@@ -191,12 +191,11 @@ Result MicroWebRenamePass::run(MicroPassContext& context)
         const auto* ops = it->ops(*context.operands);
         if (!ops)
             continue;
-        const auto modes = MicroInstr::info(it->op).resolvedRegModes(ops);
-        for (size_t operand = 0; operand < modes.size(); ++operand)
+        for (const auto& operand : MicroInstr::regOperands(it->op, ops))
         {
-            if (modes[operand] == MicroInstrRegMode::None || !ops[operand].reg.isVirtualFloat() || !candidates.contains(ops[operand].reg.packed))
+            if (!operand.reg.isVirtualFloat() || !candidates.contains(operand.reg.packed))
                 continue;
-            const MicroReg reg = ops[operand].reg;
+            const MicroReg reg = operand.reg;
             if (!hasScalarDoubleWidth(*it, ops))
             {
                 excluded.insert(reg.packed);
@@ -208,13 +207,13 @@ Result MicroWebRenamePass::run(MicroPassContext& context)
                 continue;
             }
             uint32_t inputValue = MicroSsaState::K_INVALID_VALUE;
-            if (modes[operand] == MicroInstrRegMode::Use || modes[operand] == MicroInstrRegMode::UseDef)
+            if (operand.reads())
             {
                 inputValue = ssa->reachingValueId(reg, it.current);
                 if (inputValue == MicroSsaState::K_INVALID_VALUE)
                     excluded.insert(reg.packed);
             }
-            if (modes[operand] == MicroInstrRegMode::Def || modes[operand] == MicroInstrRegMode::UseDef)
+            if (operand.writes())
             {
                 uint32_t definition;
                 if (!ssa->defValue(reg, it.current, definition))
@@ -222,7 +221,7 @@ Result MicroWebRenamePass::run(MicroPassContext& context)
                     excluded.insert(reg.packed);
                     continue;
                 }
-                if (modes[operand] == MicroInstrRegMode::UseDef && inputValue != MicroSsaState::K_INVALID_VALUE)
+                if (operand.mode == MicroInstrRegMode::UseDef && inputValue != MicroSsaState::K_INVALID_VALUE)
                     webs.merge(definition, inputValue);
             }
         }
@@ -267,16 +266,13 @@ Result MicroWebRenamePass::run(MicroPassContext& context)
         auto* ops = it->ops(*context.operands);
         if (!ops)
             continue;
-        const auto modes = MicroInstr::info(it->op).resolvedRegModes(ops);
-        for (size_t operand = 0; operand < modes.size(); ++operand)
+        for (const auto& operand : MicroInstr::regOperands(it->op, ops))
         {
-            if (modes[operand] == MicroInstrRegMode::None)
-                continue;
-            const MicroReg reg = ops[operand].reg;
+            const MicroReg reg = operand.reg;
             if (!candidates.contains(reg.packed) || excluded.contains(reg.packed))
                 continue;
             uint32_t id = MicroSsaState::K_INVALID_VALUE;
-            if (modes[operand] == MicroInstrRegMode::Def || modes[operand] == MicroInstrRegMode::UseDef)
+            if (operand.writes())
                 ssa->defValue(reg, it.current, id);
             else
                 id = ssa->reachingValueId(reg, it.current);
@@ -284,7 +280,7 @@ Result MicroWebRenamePass::run(MicroPassContext& context)
                 continue;
             const MicroReg* name = names.find(webs.root(id));
             if (name && *name != reg)
-                rewrites.push_back({&ops[operand], *name});
+                rewrites.push_back({&ops[operand.index], *name});
         }
     }
     for (const auto& rewrite : rewrites)

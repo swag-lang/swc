@@ -46,29 +46,6 @@ private impl Nv12Frame
             .bytes[count + index * 2 + 1] = valueV
         }
     }
-
-    mtd setPIntraDecoded(frame: *const PlanarFrame)
-    {
-        .width  = frame.width
-        .height = frame.height
-        let lumaSize = cast(u64, .width) * cast(u64, .height)
-        .bytes.resize(lumaSize + lumaSize / 2)
-        Memory.copy(.bytes.storage(), frame.luma.storage(), lumaSize)
-        for pixel in lumaSize / 4
-        {
-            .bytes[lumaSize + pixel * 2]     = frame.chromaB[pixel]
-            .bytes[lumaSize + pixel * 2 + 1] = frame.chromaR[pixel]
-        }
-    }
-}
-
-private func samePIntraPicture(a, b: *const PlanarFrame)->bool
-{
-    return a.width == b.width and
-           a.height == b.height and
-           Memory.compare(a.luma.storage(), b.luma.storage(), a.luma.count) == 0 and
-           Memory.compare(a.chromaB.storage(), b.chromaB.storage(), a.chromaB.count) == 0 and
-           Memory.compare(a.chromaR.storage(), b.chromaR.storage(), a.chromaR.count) == 0
 }
 
 // A flat P input follows a textured IDR whose lossy reconstructed boundaries do not
@@ -95,7 +72,7 @@ private func samePIntraPicture(a, b: *const PlanarFrame)->bool
         var prefix = expect Reader.open(path)
         var decoded: PlanarFrame
         expect prefix.decodeFramePlanesInto(ref decoded, 1)
-        decodedSource.setPIntraDecoded(ref decoded)
+        decodedSource.setDecoded(ref decoded)
     }
 
     let held = expect encoder.encode(ref flat, 6_000, 3_000)
@@ -112,9 +89,9 @@ private func samePIntraPicture(a, b: *const PlanarFrame)->bool
     expect reader.decodeFramePlanesInto(ref p2, 2)
     expect reader.decodeFramePlanesInto(ref p3, 3)
     expect reader.decodeFramePlanesInto(ref p4, 4)
-    Swag.require(samePIntraPicture(ref p1, ref p2))
-    Swag.require(samePIntraPicture(ref p1, ref p3))
-    Swag.require(not samePIntraPicture(ref p3, ref p4))
+    Swag.require(isSamePlanarPicture(ref p1, ref p2))
+    Swag.require(isSamePlanarPicture(ref p1, ref p3))
+    Swag.require(not isSamePlanarPicture(ref p3, ref p4))
 }
 
 // QP 36 also uses flat P intra when it is smaller than inter. A repeated raw
@@ -139,7 +116,7 @@ private func samePIntraPicture(a, b: *const PlanarFrame)->bool
         var prefix = expect Reader.open(path)
         var decoded: PlanarFrame
         expect prefix.decodeFramePlanesInto(ref decoded, 1)
-        decodedSource.setPIntraDecoded(ref decoded)
+        decodedSource.setDecoded(ref decoded)
     }
 
     let held = expect encoder.encode(ref flat, 6_000, 3_000)
@@ -154,8 +131,8 @@ private func samePIntraPicture(a, b: *const PlanarFrame)->bool
     expect reader.decodeFramePlanesInto(ref p1, 1)
     expect reader.decodeFramePlanesInto(ref p2, 2)
     expect reader.decodeFramePlanesInto(ref p3, 3)
-    Swag.require(samePIntraPicture(ref p1, ref p2))
-    Swag.require(samePIntraPicture(ref p1, ref p3))
+    Swag.require(isSamePlanarPicture(ref p1, ref p2))
+    Swag.require(isSamePlanarPicture(ref p1, ref p3))
     var squaredError = 0_u64
     for index in p1.luma.count
     {
@@ -184,5 +161,5 @@ private func samePIntraPicture(a, b: *const PlanarFrame)->bool
     var p1, p2: PlanarFrame
     expect reader.decodeFramePlanesInto(ref p1, 1)
     expect reader.decodeFramePlanesInto(ref p2, 2)
-    Swag.require(samePIntraPicture(ref p1, ref p2))
+    Swag.require(isSamePlanarPicture(ref p1, ref p2))
 }

@@ -43,13 +43,6 @@ func findMarker(bytes: [..] const u8, code: u8)->u64
     return U64.Max
 }
 
-func requireInvalid(bytes: [..] const u8)
-{
-    var error: Swag.Error
-    discard catch Image.decode("damaged.jpg", bytes) into error
-    Swag.require(error.value() is InvalidFormatError)
-}
-
 // Damaged conditioning, a missing restart marker, and a missing end are errors.
 #test
 {
@@ -60,15 +53,15 @@ func requireInvalid(bytes: [..] const u8)
 
     var bytes = original
     bytes[define + 5] = 0x12     // The lower bound exceeds the upper one.
-    requireInvalid(bytes.toSlice())
+    requireInvalidImage("damaged.jpg", bytes.toSlice())
 
     bytes = original
     bytes[define + 4] = 0x24     // Neither a DC nor an AC table.
-    requireInvalid(bytes.toSlice())
+    requireInvalidImage("damaged.jpg", bytes.toSlice())
 
     bytes = original
     bytes[restart + 1] = 0xD5
-    requireInvalid(bytes.toSlice())
+    requireInvalidImage("damaged.jpg", bytes.toSlice())
 
-    requireInvalid(original.toSlice()[until original.count - 2])
+    requireInvalidImage("damaged.jpg", original.toSlice()[until original.count - 2])
 }

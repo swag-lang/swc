@@ -743,9 +743,7 @@ namespace
 
         if (node.is(AstNodeId::VarDeclList))
         {
-            SmallVector<AstNodeRef> children;
-            node.collectChildrenFromAst(children, ast);
-            for (const AstNodeRef childRef : children)
+            for (const AstNodeRef childRef : ast.childrenOf(node))
                 collectGenericMemberNode(ctx, item, file, childRef, restricted, childRootRef, seenNames);
 
             return;
@@ -753,9 +751,7 @@ namespace
 
         if (node.is(AstNodeId::AggregateBody))
         {
-            SmallVector<AstNodeRef> children;
-            node.collectChildrenFromAst(children, ast);
-            for (const AstNodeRef childRef : children)
+            for (const AstNodeRef childRef : ast.childrenOf(node))
                 collectGenericMemberNode(ctx, item, file, childRef, restricted, AstNodeRef::invalid(), seenNames);
 
             return;
@@ -826,11 +822,8 @@ namespace
                 const AstNodeRef bodyRef = declarationBodyRef(file->ast().node(declRef));
                 if (bodyRef.isValid() && file->ast().hasNode(bodyRef))
                 {
-                    SmallVector<AstNodeRef> children;
-                    file->ast().node(bodyRef).collectChildrenFromAst(children, file->ast());
-
                     // A member is 'internal' unless it says otherwise, so the walk starts closed.
-                    for (const AstNodeRef childRef : children)
+                    for (const AstNodeRef childRef : file->ast().childrenOf(bodyRef))
                         collectGenericMemberNode(ctx, item, *file, childRef, true, AstNodeRef::invalid(), seenNames);
                 }
             }

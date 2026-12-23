@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Encoder/Immediate.X64.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -289,7 +290,7 @@ namespace InstructionCombine
         {
             const auto* inst = ctx.storage->ptr(ref);
             const auto* add  = inst ? inst->ops(*ctx.operands) : nullptr;
-            if (!inst || inst->op != MicroInstrOpcode::OpBinaryRegReg || !add ||
+            if (!MicroMatch::isInstruction(inst, add, MicroInstrOpcode::OpBinaryRegReg) ||
                 add[2].opBits != bits || add[3].microOp != MicroOp::Add)
                 return {};
             for (const uint32_t side : {0u, 1u})
@@ -1889,16 +1890,9 @@ namespace InstructionCombine
                     test[2].valueU64 = 1ull << bit.index;
                     ctx.emitInsertBefore(ref, MicroInstrOpcode::TestRegImm, test);
                 }
-                MicroInstrOperand select[4] = {};
-                select[0].reg               = temporary;
-                select[1]                   = ops[1 - side];
-                select[2].cpuCond           = sign ? MicroCond::Sign : MicroCond::NotZero;
-                select[3].opBits            = bits;
+                const auto select = MicroOperands::list(temporary, ops[1 - side], sign ? MicroCond::Sign : MicroCond::NotZero, bits);
                 ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadCondRegReg, select);
-                MicroInstrOperand copy[3] = {};
-                copy[0]                   = ops[0];
-                copy[1].reg               = temporary;
-                copy[2]                   = ops[2];
+                const auto copy = MicroOperands::list(ops[0], temporary, ops[2]);
                 ctx.emitRewrite(ref, MicroInstrOpcode::LoadRegReg, copy);
                 ctx.emitErase(mask.instRef);
                 if (bit.shiftRef.isValid())

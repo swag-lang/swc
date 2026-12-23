@@ -95,4 +95,31 @@ private:
     SemaNodeViewResolveE mode_;
 };
 
+// The named shortcuts of a class that resolves node views through its own 'view' and 'curView'.
+template<typename SELF>
+class SemaNodeViewShortcuts
+{
+public:
+    SemaNodeView viewZero(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Zero); }
+    SemaNodeView viewNode(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Node); }
+    SemaNodeView viewType(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Type); }
+    SemaNodeView viewConstant(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Constant); }
+    SemaNodeView viewSymbol(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Symbol); }
+    SemaNodeView viewTypeConstant(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Type | SemaNodeViewPartE::Constant); }
+    SemaNodeView viewTypeSymbol(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Type | SemaNodeViewPartE::Symbol); }
+    SemaNodeView viewNodeType(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Type); }
+    SemaNodeView viewNodeTypeConstant(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Type | SemaNodeViewPartE::Constant); }
+    SemaNodeView viewNodeTypeSymbol(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Type | SemaNodeViewPartE::Symbol); }
+    SemaNodeView viewNodeTypeConstantSymbol(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Type | SemaNodeViewPartE::Constant | SemaNodeViewPartE::Symbol); }
+    SemaNodeView viewNodeSymbolList(AstNodeRef nodeRef) { return self().view(nodeRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Symbol); }
+
+    SemaNodeView curViewType() { return self().curView(SemaNodeViewPartE::Type); }
+    SemaNodeView curViewConstant() { return self().curView(SemaNodeViewPartE::Constant); }
+    SemaNodeView curViewSymbol() { return self().curView(SemaNodeViewPartE::Symbol); }
+    SemaNodeView curViewNodeTypeConstant() { return self().curView(SemaNodeViewPartE::Node | SemaNodeViewPartE::Type | SemaNodeViewPartE::Constant); }
+
+private:
+    SELF& self() { return static_cast<SELF&>(*this); }
+};
+
 SWC_END_NAMESPACE();

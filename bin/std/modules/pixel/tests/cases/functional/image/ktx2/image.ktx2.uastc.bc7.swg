@@ -39,47 +39,6 @@ func uastcBc7Fixture(blocks: [..] const u8, width, height: u32, channels: u8 = 3
     return result
 }
 
-func nextRandom(state: *u64)->u64
-{
-    var x = deref state
-    x ^= x << 13
-    x ^= x >> 7
-    x ^= x << 17
-    deref state = x
-    return x
-}
-
-// Returns a random valid UASTC block of `mode`: its prefix code, then random fields.
-func randomBlock(mode: u32, state: *u64)->[16] u8
-{
-    var code = 0_u8
-    for i in 128 where Uastc.HuffModes[i] == mode
-    {
-        code = cast(u8, i)
-        break
-    }
-
-    while true
-    {
-        var block: [16] u8
-        let low  = nextRandom(state)
-        let high = nextRandom(state)
-        for i in 8
-        {
-            block[i]     = Math.byteAt(low, i)
-            block[i + 8] = Math.byteAt(high, i)
-        }
-
-        block[0] = (block[0] & 0x80) | code
-        if Uastc.isValidBlock(block.buffer)
-        {
-            return block
-        }
-    }
-
-    unreachable
-}
-
 // Peak signal-to-noise ratio, over RGBA, of the texels of rows `firstY` to `firstY + 3`.
 func rowsPsnr(actual, expected: Image, firstY: s32)->f64
 {
@@ -117,7 +76,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
     {
         for Columns
         {
-            blocks.add(randomBlock(mode, ref state))
+            blocks.add(randomUastcBlock(mode, ref state))
         }
     }
 
@@ -195,7 +154,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
 #test
 {
     var state  = 7_u64
-    let block  = randomBlock(0, ref state)
+    let block  = randomUastcBlock(0, ref state)
     let file   = uastcBc7Fixture(block, 4, 4, channels: 0, transfer: 2)
     var reader = expect ImageReader.decode("srgb.ktx2", nnBytes(file.toSlice()))
     let source = expect reader.readCompressedTexture(0)
@@ -207,7 +166,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
 #test
 {
     var state    = 0x2545F4914F6CDD1D_u64
-    var reserved = randomBlock(1, ref state)
+    var reserved = randomUastcBlock(1, ref state)
     reserved[0] = 0x45
     let invalid = uastcBc7Fixture(reserved, 4, 4)
     var reader  = expect ImageReader.decode("reserved.ktx2", nnBytes(invalid.toSlice()))
@@ -219,7 +178,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
         var blocks: Array!{u8}
         for 16
         {
-            blocks.add(randomBlock(cast(u32, nextRandom(ref state) % Uastc.ModeCount), ref state))
+            blocks.add(randomUastcBlock(cast(u32, nextRandom(ref state) % Uastc.ModeCount), ref state))
         }
 
         let file = uastcBc7Fixture(blocks.toSlice(), 16, 16)

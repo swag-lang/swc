@@ -8,6 +8,7 @@
 SWC_BEGIN_NAMESPACE();
 
 class CodeGen;
+class MicroBuilder;
 class SymbolVariable;
 class TypeInfo;
 struct CodeGenNodePayload;
@@ -24,6 +25,9 @@ namespace CodeGenMemoryHelpers
         MicroReg      cursorReg;
         MicroReg      iterReg;
     };
+
+    // Ends a loop that counts 'countReg' down to zero.
+    void emitCountdownJump(MicroBuilder& builder, MicroReg countReg, MicroLabelRef loopLabel);
 
     ElementLoop beginElementLoop(CodeGen& codeGen, MicroReg addressReg, MicroReg countReg);
     void        endElementLoop(CodeGen& codeGen, const ElementLoop& loop, uint64_t elementSize);

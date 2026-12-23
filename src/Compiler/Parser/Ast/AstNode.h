@@ -101,7 +101,8 @@ struct AstNode
 
     static void collectChildren(SmallVector<AstNodeRef>& out, const Ast& ast, SpanRef spanRef);
     static void collectChildren(SmallVector<AstNodeRef>& out, std::initializer_list<AstNodeRef> nodes);
-    void        collectChildrenFromAst(SmallVector<AstNodeRef>& out, const Ast& ast) const;
+    // Append the children present in the source; an omitted one leaves no entry.
+    void collectChildrenFromAst(SmallVector<AstNodeRef>& out, const Ast& ast) const;
 
     static void collectChildren(const SmallVector<AstNodeRef>& out, const Ast& ast)
     {

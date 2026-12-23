@@ -14,6 +14,7 @@
 #include "Compiler/CodeGen/Core/CodeGenExprView.h"
 #include "Compiler/CodeGen/Core/CodeGenFunctionHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenMemoryHelpers.h"
+#include "Compiler/CodeGen/Core/CodeGenScalarConversion.h"
 #include "Compiler/CodeGen/Core/CodeGenTaggedHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenTypeHelpers.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
@@ -468,20 +469,25 @@ namespace
         return function && !function->isForeign() && function->buildsReturnStorageBlind();
     }
 
+    // The function a call runs or, when only the callee's type is known, the one that types it.
+    const SymbolFunction* calledSignature(CodeGen& codeGen, AstNodeRef callRef)
+    {
+        if (const SymbolFunction* function = CodeGenCallHelpers::selectedCallFunction(codeGen, callRef))
+            return function;
+
+        const AstNode& node = codeGen.node(callRef);
+        if (!node.is(AstNodeId::CallExpr))
+            return nullptr;
+        const SemaNodeView callee = codeGen.viewType(node.cast<AstCallExpr>().nodeExprRef);
+        return callee.type() && callee.type()->isFunction() ? &callee.type()->payloadSymFunction() : nullptr;
+    }
+
     void collectValueArguments(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef callRef)
     {
         if (!codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(callRef))
             return;
 
-        const AstNode&        node     = codeGen.node(callRef);
-        const SymbolFunction* function = CodeGenCallHelpers::selectedCallFunction(codeGen, callRef);
-        if (!function && node.is(AstNodeId::CallExpr))
-        {
-            const auto callee = codeGen.viewType(node.cast<AstCallExpr>().nodeExprRef);
-            if (callee.type() && callee.type()->isFunction())
-                function = &callee.type()->payloadSymFunction();
-        }
-
+        const SymbolFunction* function = calledSignature(codeGen, callRef);
         if (!function || function->parameters().empty())
             return;
 
@@ -511,7 +517,6 @@ namespace
     void exposeNames(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef rootRef)
     {
         SmallVector<AstNodeRef> pending;
-        SmallVector<AstNodeRef> children;
         RefSet<AstNodeRef>      visited;
         pending.push_back(rootRef);
         while (!pending.empty())
@@ -523,10 +528,7 @@ namespace
             if (const SymbolVariable* symVar = privateStorageCandidate(codeGen, ref))
                 exposure.exposed.insert(symVar);
 
-            children.clear();
-            codeGen.node(ref).collectChildrenFromAst(children, codeGen.ast());
-            for (const AstNodeRef child : children)
-                pending.push_back(child);
+            codeGen.node(ref).collectChildrenFromAst(pending, codeGen.ast());
         }
     }
 
@@ -603,9 +605,8 @@ namespace
     {
         exposure.ready = true;
 
-        RefSet<AstNodeRef>      visited;
-        SmallVector<AstNodeRef> children;
-        std::vector<uint32_t>   pending;
+        RefSet<AstNodeRef>    visited;
+        std::vector<uint32_t> pending;
         exposure.visits.push_back({bodyRef, K_NO_PARENT, false});
         pending.push_back(0);
         while (!pending.empty())
@@ -652,12 +653,8 @@ namespace
                     exposure.blindLocals.insert(declVar);
             }
 
-            children.clear();
-            node.collectChildrenFromAst(children, codeGen.ast());
-            for (const AstNodeRef child : children)
+            for (const AstNodeRef child : codeGen.ast().childrenOf(node))
             {
-                if (child.isInvalid())
-                    continue;
                 exposure.visits.push_back({child, index, nested});
                 pending.push_back(static_cast<uint32_t>(exposure.visits.size() - 1));
             }
@@ -677,7 +674,6 @@ namespace
     bool evaluatesWithoutWrites(CodeGen& codeGen, AstNodeRef rootRef, bool skipRoot)
     {
         SmallVector<AstNodeRef> pendingRefs;
-        SmallVector<AstNodeRef> childRefs;
         RefSet<AstNodeRef>      seen;
         pendingRefs.push_back(rootRef);
         bool first = true;
@@ -737,11 +733,9 @@ namespace
                     {
                         if (storedIsStruct(ref))
                             return false;
-                        childRefs.clear();
-                        node.collectChildrenFromAst(childRefs, codeGen.ast());
-                        for (const AstNodeRef child : childRefs)
+                        for (const AstNodeRef child : codeGen.ast().childrenOf(node))
                         {
-                            if (child.isValid() && storedIsStruct(child))
+                            if (storedIsStruct(child))
                                 return false;
                         }
 
@@ -751,10 +745,7 @@ namespace
                         return false;
                 }
 
-                childRefs.clear();
-                node.collectChildrenFromAst(childRefs, codeGen.ast());
-                for (const AstNodeRef child : childRefs)
-                    pendingRefs.push_back(child);
+                node.collectChildrenFromAst(pendingRefs, codeGen.ast());
                 continue;
             }
 
@@ -783,14 +774,7 @@ namespace
                 }
                 else if (codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
                 {
-                    const SymbolFunction* called = CodeGenCallHelpers::selectedCallFunction(codeGen, ref);
-                    if (!called && node.is(AstNodeId::CallExpr))
-                    {
-                        const auto callee = codeGen.viewType(node.cast<AstCallExpr>().nodeExprRef);
-                        if (callee.type() && callee.type()->isFunction())
-                            called = &callee.type()->payloadSymFunction();
-                    }
-
+                    const SymbolFunction* called = calledSignature(codeGen, ref);
                     if (!called || !called->writesNothingVisible())
                         return false;
                     verifiedCall = true;
@@ -873,11 +857,9 @@ namespace
                 }
             }
 
-            childRefs.clear();
-            node.collectChildrenFromAst(childRefs, codeGen.ast());
             const AstNodeRef bodyStartRef = rootExpansion ? codeGen.resolvedNodeRef(rootExpansion->narrowFactsBodyStartRef) : AstNodeRef::invalid();
             bool             reachedBody  = false;
-            for (const AstNodeRef child : childRefs)
+            for (const AstNodeRef child : codeGen.ast().childrenOf(node))
             {
                 // The body of a write-free function runs nothing visible; only its arguments count.
                 if (rootExpansion && bodyStartRef.isValid() && codeGen.resolvedNodeRef(child) == bodyStartRef)
@@ -945,7 +927,6 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
     };
 
     SmallVector<PendingNode> pending;
-    SmallVector<AstNodeRef>  children;
     pending.push_back({bodyRef, hasValueBorrowSafety(codeGen)});
 
     while (!pending.empty())
@@ -996,11 +977,9 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
                 // The statements an expansion opens with are the caller's arguments, evaluated into
                 // locals of their own, and the callee's body starts at 'narrowFactsBodyStartRef'.
                 // Without that boundary nothing is known about them.
-                const AstNodeRef        bodyStartRef = codeGen.resolvedNodeRef(expansion->narrowFactsBodyStartRef);
-                SmallVector<AstNodeRef> rootChildren;
-                codeGen.node(ref).collectChildrenFromAst(rootChildren, codeGen.ast());
-                bool reachedBody = false;
-                for (const AstNodeRef child : rootChildren)
+                const AstNodeRef bodyStartRef = codeGen.resolvedNodeRef(expansion->narrowFactsBodyStartRef);
+                bool             reachedBody  = false;
+                for (const AstNodeRef child : codeGen.ast().childrenOf(ref))
                 {
                     if (!ok || child.isInvalid())
                         continue;
@@ -1037,13 +1016,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
 
         if (enabled && codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
         {
-            const SymbolFunction* function = CodeGenCallHelpers::selectedCallFunction(codeGen, ref);
-            if (!function && node.is(AstNodeId::CallExpr))
-            {
-                const auto callee = codeGen.viewType(node.cast<AstCallExpr>().nodeExprRef);
-                if (callee.type() && callee.type()->isFunction())
-                    function = &callee.type()->payloadSymFunction();
-            }
+            const SymbolFunction* function = calledSignature(codeGen, ref);
 
             // A call that writes nothing its caller can see cannot violate a borrow of its arguments:
             // a borrow is only ever judged by a write.
@@ -1136,9 +1109,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
             }
         }
 
-        children.clear();
-        node.collectChildrenFromAst(children, codeGen.ast());
-        for (const AstNodeRef child : children)
+        for (const AstNodeRef child : codeGen.ast().childrenOf(node))
             pending.push_back({child, bodyEnabled});
     }
 
@@ -1615,25 +1586,11 @@ Result CodeGenSafety::emitLifecyclePoisonLoop(CodeGen& codeGen, const MicroReg a
 
     MicroBuilder&  builder = codeGen.builder();
     const MicroReg fillReg = codeGen.nextVirtualIntRegister();
-    const MicroReg ptrReg  = codeGen.nextVirtualIntRegister();
-    const MicroReg cntReg  = codeGen.nextVirtualIntRegister();
     builder.emitLoadRegImm(fillReg, ApInt(K_LIFECYCLE_POISON_BYTE, 64), MicroOpBits::B64);
-    builder.emitLoadRegReg(ptrReg, addrReg, MicroOpBits::B64);
-    builder.emitLoadRegReg(cntReg, countReg, MicroOpBits::B64);
 
-    const MicroLabelRef loopLabel = builder.createLabel();
-    const MicroLabelRef doneLabel = builder.createLabel();
-    builder.placeLabel(loopLabel);
-    builder.emitCmpRegImm(cntReg, ApInt(0, 64), MicroOpBits::B64);
-    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, doneLabel);
-
-    CodeGenMemoryHelpers::emitMemSet(codeGen, ptrReg, fillReg, static_cast<uint32_t>(elementSizeInBytes));
-
-    builder.emitOpBinaryRegImm(ptrReg, ApInt(elementSizeInBytes, 64), MicroOp::Add, MicroOpBits::B64);
-    builder.emitOpBinaryRegImm(cntReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, loopLabel);
-
-    builder.placeLabel(doneLabel);
+    const auto loop = CodeGenMemoryHelpers::beginElementLoop(codeGen, addrReg, countReg);
+    CodeGenMemoryHelpers::emitMemSet(codeGen, loop.cursorReg, fillReg, static_cast<uint32_t>(elementSizeInBytes));
+    CodeGenMemoryHelpers::endElementLoop(codeGen, loop, elementSizeInBytes);
     return Result::Continue;
 }
 
@@ -2345,22 +2302,16 @@ Result CodeGenSafety::emitFloatToIntCastOverflowCheck(CodeGen& codeGen, const As
     return Result::Continue;
 }
 
-Result CodeGenSafety::emitUnaryMathIntrinsicCall(CodeGen& codeGen, const AstIntrinsicCallExpr& node, Math::FoldIntrinsicUnaryFloatOp op, MaterializeNumericOperandFn materializeOperandFn)
+Result CodeGenSafety::emitUnaryMathIntrinsicCall(CodeGen& codeGen, const AstIntrinsicCallExpr& node, Math::FoldIntrinsicUnaryFloatOp op)
 {
-    SWC_ASSERT(materializeOperandFn != nullptr);
     if (!hasMathRuntimeSafety(codeGen))
         return CodeGenCallHelpers::codeGenCallExprCommon(codeGen, node.nodeExprRef);
 
-    const AstNodeRef          valueRef      = codeGen.ast().oneNode(node.spanChildrenRef);
-    const CodeGenNodePayload& valuePayload  = codeGen.payload(valueRef);
-    const TypeRef             valueTypeRef  = CodeGenExprView::payloadTypeRef(codeGen, valuePayload, valueRef);
-    const TypeRef             resultTypeRef = codeGen.curViewType().typeRef();
-    MicroReg                  valueReg      = MicroReg::invalid();
-    MicroBuilder&             builder       = codeGen.builder();
-    const MicroLabelRef       failLabel     = builder.createLabel();
-    const MicroLabelRef       doneLabel     = builder.createLabel();
-
-    materializeOperandFn(valueReg, codeGen, valuePayload, valueTypeRef, resultTypeRef);
+    const TypeRef       resultTypeRef = codeGen.curViewType().typeRef();
+    MicroBuilder&       builder       = codeGen.builder();
+    const MicroLabelRef failLabel     = builder.createLabel();
+    const MicroLabelRef doneLabel     = builder.createLabel();
+    const MicroReg      valueReg      = CodeGenScalarConversion::materializeOperand(codeGen, codeGen.ast().oneNode(node.spanChildrenRef), resultTypeRef);
     SWC_RESULT(emitUnaryMathDomainCheck(codeGen, valueReg, codeGen.typeMgr().get(resultTypeRef), op, failLabel));
     SWC_RESULT(CodeGenCallHelpers::codeGenCallExprCommon(codeGen, node.nodeExprRef));
     builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, doneLabel);
@@ -2372,9 +2323,8 @@ Result CodeGenSafety::emitUnaryMathIntrinsicCall(CodeGen& codeGen, const AstIntr
     return Result::Continue;
 }
 
-Result CodeGenSafety::emitPowIntrinsicCall(CodeGen& codeGen, const AstIntrinsicCallExpr& node, LoadNumericOperandFn loadOperandFn)
+Result CodeGenSafety::emitPowIntrinsicCall(CodeGen& codeGen, const AstIntrinsicCallExpr& node)
 {
-    SWC_ASSERT(loadOperandFn != nullptr);
     SWC_RESULT(CodeGenCallHelpers::codeGenCallExprCommon(codeGen, node.nodeExprRef));
     if (!hasMathRuntimeSafety(codeGen))
         return Result::Continue;
@@ -2382,8 +2332,7 @@ Result CodeGenSafety::emitPowIntrinsicCall(CodeGen& codeGen, const AstIntrinsicC
     const TypeRef             resultTypeRef = codeGen.curViewType().typeRef();
     const TypeInfo&           resultType    = codeGen.typeMgr().get(resultTypeRef);
     const CodeGenNodePayload& resultPayload = codeGen.payload(codeGen.curNodeRef());
-    MicroReg                  resultReg     = MicroReg::invalid();
-    loadOperandFn(resultReg, codeGen, resultPayload, resultTypeRef);
+    const MicroReg            resultReg     = CodeGenScalarConversion::loadOperand(codeGen, resultPayload, codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), resultTypeRef));
     return emitFloatNanCheck(codeGen, node, resultReg, resultType);
 }
 

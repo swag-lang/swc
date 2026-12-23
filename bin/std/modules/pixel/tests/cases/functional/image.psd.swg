@@ -2,19 +2,9 @@
 
 using Swag, Core
 
-func psdAddU16(result: *ConcatBuffer, value: u16)
-{
-    result.addNative(cast(u8, ((value >> 8) & 0xFF)))
-    result.addNative(cast(u8, (value & 0xFF)))
-}
+func psdAddU16(result: *ConcatBuffer, value: u16) => result.addBigEndian(value)
 
-func psdAddU32(result: *ConcatBuffer, value: u32)
-{
-    result.addNative(cast(u8, ((value >> 24) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 16) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 8) & 0xFF)))
-    result.addNative(cast(u8, (value & 0xFF)))
-}
+func psdAddU32(result: *ConcatBuffer, value: u32) => result.addBigEndian(value)
 
 func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSection: [..] const u8 = "")->ConcatBuffer
 {

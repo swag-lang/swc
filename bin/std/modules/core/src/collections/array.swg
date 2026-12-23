@@ -743,6 +743,22 @@ impl Array
         }
     }
 
+    // Appends the integer `value` to a byte array in little-endian byte order.
+    #[Swag.Inline]
+    mtd addLittleEndian!{V}(value: V)
+        where T == u8
+    {
+        Math.writeLittleEndian!{V}(.emplaceAddress(#sizeof(V)), value)
+    }
+
+    // Appends the integer `value` to a byte array in big-endian byte order.
+    #[Swag.Inline]
+    mtd addBigEndian!{V}(value: V)
+        where T == u8
+    {
+        Math.writeBigEndian!{V}(.emplaceAddress(#sizeof(V)), value)
+    }
+
     // Swaps the elements at `idx0` and `idx1`.
     mtd swap(idx0, idx1: u64)
     {

@@ -7,34 +7,6 @@ const HelmetNames: [5] string = ["glassplastic", "leatherparts", "lenses", "meta
 const AstcOptions: DecodeOptions = {transcodeTarget: .ASTC4x4}
 const Etc2Options: DecodeOptions = {transcodeTarget: .ETC2}
 
-// Squared error of `actual` against `expected`, over RGB or RGBA, as a PSNR.
-func psnr(actual, expected: Image, withAlpha: bool)->f64
-{
-    Swag.require(actual.width == expected.width and actual.height == expected.height)
-    var squared: f64
-    for y in actual.height
-    {
-        for x in actual.width
-        {
-            let a = actual.pixelColor(x, y)
-            let e = expected.pixelColor(x, y)
-            let channels: [4] f64 = [cast(f64, a.r) - e.r, cast(f64, a.g) - e.g, cast(f64, a.b) - e.b, withAlpha ? cast(f64, a.a) - e.a : 0]
-            for c in channels
-            {
-                squared += c * c
-            }
-        }
-    }
-
-    let samples = cast(f64, actual.width) * actual.height * (withAlpha ? 4.0 : 3.0)
-    return squared ? 10.0 * Math.log10(255.0 * 255.0 * samples / squared) : 100.0
-}
-
-func loadFixtureBytes(fileName: string)->Array!{u8}
-{
-    return expect File.readAllBytes(getTestFixturePath(fileName))
-}
-
 // Every level of every FlightHelmet ETC1S texture transcodes to ETC2 RGB blocks that decode to
 // exactly the RGBA8 path, and to ASTC blocks within 32 to 58 dB of it, like BC7.
 #test
@@ -87,15 +59,6 @@ func loadFixtureBytes(fileName: string)->Array!{u8}
 #test
 {
     var state = 0x2545F491_u32
-
-    func next(state: *u32)->u32
-    {
-        deref state ^= deref state << 13
-        deref state ^= deref state >> 17
-        deref state ^= deref state << 5
-        return deref state
-    }
-
     const Limits: [2] DecodeOptions = [{transcodeTarget: .ASTC4x4, maxPixels: 1 << 16, maxFrames: 64}, {transcodeTarget: .ETC2, maxPixels: 1 << 16, maxFrames: 64}]
     var decoded, rejected: u32
     for name in ["metalparts", "rubberwood"]
@@ -107,13 +70,13 @@ func loadFixtureBytes(fileName: string)->Array!{u8}
             var count = bytes.count
             if trial % 8 == 7
             {
-                count = 80 + next(ref state) % cast(u32, bytes.count - 80)
+                count = 80 + nextRandom(ref state) % cast(u32, bytes.count - 80)
             }
             else
             {
-                for 1 + next(ref state) % 4
+                for 1 + nextRandom(ref state) % 4
                 {
-                    bytes[next(ref state) % cast(u32, bytes.count)] ^= cast(u8, 1 + next(ref state) % 255)
+                    bytes[nextRandom(ref state) % cast(u32, bytes.count)] ^= cast(u8, 1 + nextRandom(ref state) % 255)
                 }
             }
 

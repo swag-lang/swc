@@ -311,40 +311,15 @@ func decodeRow!{Big: bool}(layout: *const Layout, source: [*] const u8, target: 
     }
 }
 
-func decodePixels!{Big: bool}(layout: *const Layout, bytes: [..] const u8, image: *Image)
+func decodeStoredRow(layout: *const Layout, source: [*] const u8, target: [*] u8)
 {
-    let target        = image.pixels.storage()
-    let source        = bytes.buffer + layout.offset
-    let stride        = cast(u64, image.rowStride)
-    let bytesPerPixel = cast(u64, image.bytesPerPixel)
-    let orientation   = layout.orientation
-    if not (orientation & 5)
+    if layout.bigEndian
     {
-        for y in layout.rows
-        {
-            let toY = orientation & 2 ? y : layout.rows - 1 - y
-            decodeRow!{Big}(layout, source + y * layout.pitch, target + toY * stride)
-        }
-
-        return
+        decodeRow!{true}(layout, source, target)
     }
-
-    let width  = cast(u64, layout.width)
-    let height = cast(u64, layout.height)
-    var scratch: Array!{u8}
-    scratch.resize(layout.columns * bytesPerPixel)
-    let line = scratch.storage()
-    for y in layout.rows
+    else
     {
-        decodeRow!{Big}(layout, source + y * layout.pitch, line)
-        for x in layout.columns
-        {
-            let axisX = orientation & 4 ? y : x
-            let axisY = orientation & 4 ? x : y
-            let toX   = orientation & 1 ? width - 1 - axisX : axisX
-            let toY   = orientation & 2 ? axisY : height - 1 - axisY
-            Memory.copy(target + toY * stride + toX * bytesPerPixel, line + x * bytesPerPixel, bytesPerPixel)
-        }
+        decodeRow!{false}(layout, source, target)
     }
 }
 
@@ -363,15 +338,7 @@ internal impl IImageDecoder for Decoder
         // Printing density and image sense describe the codes; neither changes
         // which values are stored in the decoded image.
         var image = Image.create(layout.width, layout.height, layout.format)
-        if layout.bigEndian
-        {
-            decodePixels!{true}(ref layout, buffer, ref image)
-        }
-        else
-        {
-            decodePixels!{false}(ref layout, buffer, ref image)
-        }
-
+        Dpx.decodePixels(ref image, ref layout, buffer.buffer + layout.offset, ref decodeStoredRow)
         return #move image
     }
 }

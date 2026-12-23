@@ -7,25 +7,10 @@
 
 using Core, Core.Errors
 
-func writeBgrPixel(dst: [*] u8, b, g, r: u8)
-{
-    dst[0] = b
-    dst[1] = g
-    dst[2] = r
-}
-
-func writeBgraPixel(dst: [*] u8, b, g, r, a: u8)
-{
-    dst[0] = b
-    dst[1] = g
-    dst[2] = r
-    dst[3] = a
-}
-
 func writePalettePixel(dst: [*] u8, palette: [*] const u8, paletteEntrySize, index: u32)
 {
     let entry = palette + cast(u64, index) * paletteEntrySize
-    writeBgrPixel(dst, entry[0], entry[1], entry[2])
+    PackedPixel.writeBgr(dst, entry[0], entry[1], entry[2])
 }
 
 func writeMaskedPixel(dst: [*] u8, pixel: u32, masks: Masks, hasAlpha: bool)
@@ -35,27 +20,11 @@ func writeMaskedPixel(dst: [*] u8, pixel: u32, masks: Masks, hasAlpha: bool)
     let r = maskToByte(pixel, masks.r)
     if hasAlpha
     {
-        writeBgraPixel(dst, b, g, r, masks.a.value ? maskToByte(pixel, masks.a) : 255)
+        PackedPixel.writeBgra(dst, b, g, r, masks.a.value ? maskToByte(pixel, masks.a) : 255)
     }
     else
     {
-        writeBgrPixel(dst, b, g, r)
-    }
-}
-
-func packedIndex(src: [*] const u8, bitCount: u16, x: s32)->u32
-{
-    switch bitCount
-    {
-    case 1:
-        return cast(u32, ((src[x / 8] >> cast(u32, (7 - (x & 7)))) & 1))
-
-    case 4:
-        let b = src[x / 2]
-        return cast(u32, ((x & 1) ? (b & 0x0F) : (b >> 4)))
-
-    default:
-        return src[x]
+        PackedPixel.writeBgr(dst, b, g, r)
     }
 }
 
@@ -360,7 +329,7 @@ func decodePackedPalette(result: *Image, src, last: [*] const u8, palette: [*] c
         var dst    = cast([*] u8, result.pixels.storage()) + cast(u64, dstY) * cast(u64, result.rowStride)
         for x in result.width
         {
-            writePalettePixel(dst, palette, paletteEntrySize, packedIndex(srcRow, bitCount, x))
+            writePalettePixel(dst, palette, paletteEntrySize, PackedPixel.indexAt(srcRow, bitCount, x))
             dst += 3
         }
     }
@@ -400,7 +369,7 @@ func decodeRegionRow(layout: *const Layout, region: ImageRegion, source: [*] con
         }
         else if bits <= 8
         {
-            let index = packedIndex(source, bits, x)
+            let index = PackedPixel.indexAt(source, bits, x)
             if index >= layout.paletteCount
             {
                 fail InvalidFormatError{"BMP pixel index exceeds its palette"}
@@ -504,7 +473,7 @@ func decode16Row(source: [*] const u8, destination: [*] u8, pixelCount: u64, dec
         for count
         {
             let pixel = deref cast(*const u16, src)
-            writeBgrPixel(dst, expandField16(pixel, blue), expandField16(pixel, green), expandField16(pixel, red))
+            PackedPixel.writeBgr(dst, expandField16(pixel, blue), expandField16(pixel, green), expandField16(pixel, red))
             src += 2
             dst += 3
         }

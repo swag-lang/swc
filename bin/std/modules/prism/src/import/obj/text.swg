@@ -4,11 +4,25 @@ using Core, Core.Math
 
 // Text and number reading shared by the parts of the importer, and by the other text formats.
 
+private const MaxEncodingProbe = 4096_u64
+
 func invalidError(format: string, values: ...)->Errors.InvalidFormatError
     => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
 
 func limitError(format: string, values: ...)->Errors.OverflowError
     => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
+
+// Returns the text of a document written in UTF-16 or UTF-32 as UTF-8, empty for any other one,
+// whose bytes are read as they are.
+func wideTextOf(bytes: [..] const u8)->String
+{
+    let encoding = Text.detectEncoding(bytes[until Math.min(bytes.count, MaxEncodingProbe)])
+    switch encoding
+    {
+    case .Utf16Le, .Utf16Be, .Utf32Le, .Utf32Be: return Text.decode(bytes, encoding)
+    default: return {}
+    }
+}
 
 // Splits a document into logical lines: a final `\` joins the next physical line, and a line ends
 // with LF, CR LF or CR alone. A byte order mark is skipped.

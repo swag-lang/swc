@@ -501,6 +501,11 @@ private func readTopology(prim: *const Prim, path: string, code: f64)->Topology 
     var result: #returntype
     result.points       = try pointsOf(prim, path, code)
     result.isLeftHanded = prim.tokenAt("orientation", code, "rightHanded") == "leftHanded"
+    if result.points.isEmpty()
+    {
+        return result
+    }
+
     let countValue = prim.property("faceVertexCounts")?.valueAt(code)
     let indexValue = prim.property("faceVertexIndices")?.valueAt(code)
     if countValue == null or indexValue == null
@@ -559,12 +564,21 @@ private func readTopology(prim: *const Prim, path: string, code: f64)->Topology 
     return result
 }
 
+// Reports whether `prim` has `points` of a type its schema does not allow, which draw nothing.
+private func hasMistypedPoints(prim: *const Prim, code: f64)->bool
+{
+    let value = prim.property("points")?.valueAt(code)
+    return value != null and value.isValid() and not isPointArray(value)
+}
+
+private func isPointArray(value: *const Value)->bool => value.isArray and elementLayout(value.type).count == 3
+
 // Returns the `points` of a point-based prim, empty when it has none.
 func pointsOf(prim: *const Prim, path: string, code: f64)->Array!{Vector3} fail
 {
     var result: #returntype
     let value = prim.property("points")?.valueAt(code)
-    if value == null or elementLayout(value.type).count != 3
+    if value == null or not isPointArray(value)
     {
         return result
     }
@@ -599,6 +613,11 @@ impl SceneReader
         let control = ref drawing.control
         if control.corners.isEmpty()
         {
+            if hasMistypedPoints(element, builder.timeStart)
+            {
+                builder.ignore("UsdGeomPointBased.points that are not an array of 3D vectors")
+            }
+
             return result
         }
 

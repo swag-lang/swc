@@ -72,6 +72,11 @@ private func scopeName(options: *const Options)->String
         return options.directories.count == 1 ? options.directories[0] : Format.toString("% locations", options.directories.count)
     }
 
+    if options.script.length
+    {
+        return options.script
+    }
+
     if options.files.count
     {
         return options.files.count == 1 ? options.files[0] : Format.toString("% files", options.files.count)
@@ -101,6 +106,11 @@ private impl Session
             return ExitCode.CommandLine
         }
 
+        if .options.script.length
+        {
+            return .runScript()
+        }
+
         let paths = collectPaths(.options, .writer)
         if not .writer.errorCount and paths.isEmpty()
         {
@@ -121,6 +131,29 @@ private impl Session
 
         var program = SourceProgram{options: .options, writer: .writer, name: name}
         .runSources(ref program, paths.toSlice(), .options.artifact == .Default ? .Executable : .options.artifact)
+        return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
+    }
+
+    // Runs the command on a script, with the modules that it imports.
+    mtd runScript()->s32
+    {
+        let path = absolutePath(.options.directory, .options.script)
+        if not File.exists(path)
+        {
+            .writer.error("cmd_err_invalid_file", Format.toString("cannot use file '%': path does not exist", .options.script))
+            return ExitCode.CommandLine
+        }
+
+        var set: ModuleSet
+        if not set.load(.options, .writer)
+        {
+            return ExitCode.CompileError
+        }
+
+        var imported = ImportedSources{.options, .writer, ref set}
+        let name     = .options.artifactName.length ? .options.artifactName : set.modules[0].name
+        var program  = SourceProgram{options: .options, writer: .writer, name: name, imports: imported.importsOf(0)}
+        .runSources(ref program, [path], .options.artifact == .Default ? .Executable : .options.artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }
 

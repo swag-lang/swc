@@ -372,6 +372,11 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
         {
             body.locals.backPtr().isUsed = true
         }
+        else if binder != 0 and body.locals.count > count
+        {
+            // The caller writes this name.
+            body.locals.backPtr().isMixed = code.site.expansion != 0
+        }
     }
 
     let words = isShort ? none : tree.childList(node, Slot.CompilerInject.Instructions)
@@ -644,6 +649,7 @@ private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: b
     let local = body.declareLocal(param.name, param.token, held)
     local.isParam    = not isMixin
     local.isExpanded = true
+    local.isMixed    = false
     local.isUsed     = true
     if value.isValue() and value.flags & .Checked
     {
@@ -961,6 +967,17 @@ func swapParamNames(body: *Body, names: *Array!{NameId})
     }
 }
 
+// Returns whether the code being checked can call a macro or a mixin.
+//
+// The runtime only knows those of the program through the arguments of its generic functions.
+private func isKnownMixin(body: *Body, function: u32)->bool
+{
+    let program = body.program
+    return program.instance != 0 or
+           not program.units[body.unit].isOwn or
+           program.units[program.function(function).unit].isOwn
+}
+
 // Returns the macros and the mixins that a node calls by name, one after the other from `start`.
 func nextMixin(body: *Body, node: NodeId, start: u64)->u64
 {
@@ -987,7 +1004,7 @@ func nextMixin(body: *Body, node: NodeId, start: u64)->u64
     let name  = tree.kindOf(callee) == .Identifier ? body.nameOf(callee) : 0_u32
     let known = name == 0 ? null : program.firstMixins.tryFind(name)
     var index = known == null ? Swag.U64.Max : cast(u64, known.value)
-    while index != Swag.U64.Max and index < start
+    while index != Swag.U64.Max and (index < start or not isKnownMixin(body, program.mixins[index].function))
     {
         index = program.mixins[index].next
     }

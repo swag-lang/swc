@@ -12,7 +12,7 @@ struct NativeRuntime
 // Gives a lowered program native functions in place of the host functions of [[Compiler.RuntimeCall]].
 //
 // The printing ones write on the standard output what `Swag.print` writes. They become functions of the
-// module, and need no library. The host functions of the caller keep an empty import, for the caller to fill.
+// module. They need no library on Linux, and `kernel32.dll` on Windows. The host functions of the caller keep an empty import, for the caller to fill.
 //
 // The trap function writes the place and the reason on the error output, as
 // `source.swg:12:5: error: integer overflow`, then ends the process with code 102. The places come from
@@ -21,9 +21,9 @@ struct NativeRuntime
 // Call it before [[Compiler.optimizeModule]]. The functions of the module and their data keep their
 // index and their place, and the new ones follow. A host that supplies its own functions sets
 // [[Compiler.IrHostFunction.address]] instead, or gives its own imports, and does not call it.
-func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = [])->NativeRuntime
+func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = [], system = Swag.TargetOs.Linux)->NativeRuntime
 {
-    let runtime = lowerRuntime()
+    let runtime = lowerRuntime(system)
     var result: #returntype
     var linker  = Linker{module: module, runtime: ref runtime.module}
     linker.functions.resize(runtime.module.functions.count)
@@ -67,9 +67,19 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
     }
 
     // The numbers of `write`, `exit_group`, `open`, `read`, `close`, `mmap` and `munmap`, in the order of the hosts.
-    for number in [1_u32, 231, 2, 0, 3, 9, 11]
+    for number in [1_u32, 231, 2, 0, 3, 9, 11] where system == .Linux
     {
         result.imports.add(NativeImport{systemCall: number})
+    }
+
+    for i in hostCount until module.hosts.count where system == .Windows
+    {
+        // The names of the hosts can still move, and these last as long as the program.
+        const Prefix = "Kernel."
+        for symbol in KernelNames where module.hosts[i].name.toString()[Prefix.count until module.hosts[i].name.length] == symbol
+        {
+            result.imports.add(NativeImport{symbol: symbol, library: "kernel32.dll"})
+        }
     }
 
     Swag.assert(result.imports.count == module.hosts.count)
@@ -77,10 +87,14 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
     return result
 }
 
-private func lowerRuntime()->LoweredProgram
+// The functions of [[Runtime.WindowsSystemText]].
+private const KernelNames = ["GetStdHandle", "WriteFile", "ExitProcess", "GetCommandLineW", "VirtualAlloc", "VirtualFree"]
+
+private func lowerRuntime(target: Swag.TargetOs)->LoweredProgram
 {
-    let system = SourceFile.fromText("system", Runtime.SystemText)
-    let native = SourceFile.fromText("native", Runtime.NativeText)
+    let isWindows = target == .Windows
+    let system    = SourceFile.fromText("system", isWindows ? Runtime.WindowsSystemText : Runtime.LinuxSystemText)
+    let native    = SourceFile.fromText("native", String.join(Runtime.NativeText, isWindows ? Runtime.WindowsText : Runtime.LinuxText))
     var systemSyntax, nativeSyntax: SyntaxUnit
     systemSyntax.parse(ref system)
     nativeSyntax.parse(ref native, {allowReserved: true})
@@ -88,7 +102,7 @@ private func lowerRuntime()->LoweredProgram
     Swag.assert(not systemSyntax.diagnostics.hasErrors() and not nativeSyntax.diagnostics.hasErrors())
 
     // Nothing in them can stop: a check would only report a place that is not in the program.
-    let options = LoweringOptions{safety: {overflow: false, bounds: false, math: false, nullness: false, asserts: false, cases: false}}
+    let options = LoweringOptions{system: target, safety: {overflow: false, bounds: false, math: false, nullness: false, asserts: false, cases: false}}
     let sources = [LoweringSource{ref system, ref systemSyntax, true}, LoweringSource{ref native, ref nativeSyntax}]
     var program = lowerSources(sources, options)
     Swag.assert(program.errorCount == 0)

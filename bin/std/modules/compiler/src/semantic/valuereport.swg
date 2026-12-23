@@ -50,9 +50,19 @@ func reportValues(program: *Program, workers = 0_u32)
         }
     })
 
-    for ref findings in found
+    for ref findings, i in found
     {
-        reportFindings(program, findings)
+        reportFindings(program, findings, list[i])
+    }
+}
+
+// Shows where a variable takes part in the mistake just reported, unless what the source names has no name.
+private func noteAt(program: *Program, id: DiagnosticId, position: u32, name: string)
+{
+    let place = stopPlace(program, position)
+    if place.token != NoToken and name.count != 0
+    {
+        program.reportToken(place.unit, id, place.token, {"sym", name})
     }
 }
 
@@ -66,7 +76,7 @@ func reportFunctionValues(program: *Program, index: u32, analyzer: *ValueAnalyze
 
     let target = program.function(index).target
     analyzer.analyze(ref program.module.functions[target], ref program.marks[target])
-    reportFindings(program, ref analyzer.findings)
+    reportFindings(program, ref analyzer.findings, target)
     return not analyzer.findings.isEmpty()
 }
 
@@ -89,8 +99,10 @@ private func startJudging(program: *Program, index: u32)->bool
     return true
 }
 
-private func reportFindings(program: *Program, findings: *const Array!{ValueFinding})
+// Reports the mistakes found in the function that has these marks.
+private func reportFindings(program: *Program, findings: *const Array!{ValueFinding}, target: u32)
 {
+    let marks = ref program.marks[target]
     for ref finding in deref findings
     {
         // Several instructions, and several instances of a generic function, come from one operation.
@@ -105,6 +117,15 @@ private func reportFindings(program: *Program, findings: *const Array!{ValueFind
         if place.token != NoToken
         {
             program.reportToken(place.unit, finding.id, place.token, {"sym", finding.name}, {"what", finding.what})
+            if finding.view != NoValue
+            {
+                noteAt(program, .SemaNoteBorrowTakenHere, marks.views[finding.view].position, marks.views[finding.view].name)
+            }
+
+            if finding.move != NoValue
+            {
+                noteAt(program, .SanityNoteMoveOrigin, marks.moves[finding.move].position, marks.moves[finding.move].name)
+            }
         }
     }
 }

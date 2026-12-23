@@ -217,7 +217,9 @@ private func readCapture(body: *Body, node: NodeId, isName: bool, item: *Closure
 {
     let program = body.program
     let text    = program.names.get(item.name)
+    body.isCapturing = true
     var value   = isName ? evaluate(body, node) : evaluateGiven(body, node)
+    body.isCapturing = false
     if value.isError()
     {
         return value
@@ -639,6 +641,17 @@ private func statedType(body: *Body, node: NodeId)->TypeId
 // ------------------------------------------------------------------------------------------------
 // Calls
 
+// Returns the declared function that a constant names, or `NoValue`.
+private func functionNamed(program: *Program, value: Operand)->u32
+{
+    for i in program.functions.count where program.function(cast(u32, i)).target == value.first
+    {
+        return program.function(cast(u32, i)).generic == 0 ? cast(u32, i) : NoValue
+    }
+
+    return NoValue
+}
+
 // Returns the function that states what a function value expects, for the call of `node`.
 func describeCallee(body: *Body, target: Operand, node: NodeId)->u32
 {
@@ -683,14 +696,26 @@ func describeCallee(body: *Body, target: Operand, node: NodeId)->u32
         info.container = types.lists[defaults + record.count + 1]
     }
 
+    // The value of a declared function keeps the default values of its parameters.
+    // A type that is written states none.
+    let isTyped = local != 0 and body.locals[local - 1].isTyped
+    let source  = target.kind == .Function and not isTyped and not (record.flags & .Default) ? functionNamed(program, target) : NoValue
+
+    if source != NoValue
+    {
+        info.unit      = program.function(source).unit
+        info.container = program.function(source).container
+    }
+
     for i in record.count
     {
-        let type = types.paramOf(target.type, i)
+        let type  = types.paramOf(target.type, i)
+        let given = source == NoValue ? 0_u32 : program.params[program.function(source).firstParam + i].init
         program.params.add(Parameter{
             name: record.flags & .Named ? types.lists[names + i] : 0,
             token: NoToken,
             type: type,
-            init: record.flags & .Default ? types.lists[defaults + i] : 0,
+            init: record.flags & .Default ? types.lists[defaults + i] : given,
             isVariadic: types.kindOf(type) == .Variadic})
     }
 

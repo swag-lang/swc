@@ -739,14 +739,21 @@ private impl Emitter
             }
         }
 
-        .saved    = .allocator.used & .abi.calleeSaved
-        size      = (size + 7) & ~7_s32
+        .saved = .allocator.used & .abi.calleeSaved
+        size   = (size + 7) & ~7_s32
+        if .abi.kind == .Windows and .saved >> 16 != 0
+        {
+            // The descriptions of the frames count these places in blocks of 16 bytes.
+            align = Math.max(align, 16)
+            size  = (size + 15) & ~15_s32
+        }
+
         .saveBase = size
         size      += cast(s32, Math.countOnes(.saved >> 16)) * 16
 
         // The return address and the saved registers are above the frame.
         let above = 8 + cast(s32, Math.countOnes(.saved & 0xFFFF)) * 8
-        if align == 16 and (size + above) & 15
+        if align >= 16 and (size + above) & 15
         {
             size += 8
         }
@@ -800,7 +807,19 @@ private impl Emitter
         if .moved
         {
             // Touch each page in order: the system only grows the stack one page at a time.
-            if .frame >= PageSize
+            if .frame >= PageSize and .abi.kind == .Windows
+            {
+                // Windows describes a frame by a single move of the stack pointer, which comes after.
+                asm.mov(true, R10, Rsp)
+                asm.lea(true, R11, Mem{base: Rsp, disp: -(.frame & ~(PageSize - 1))})
+                let loop = asm.size()
+                asm.aluImm(.Sub, true, regOperand(R10), PageSize)
+                asm.rm(0, 0x85, 0, R10, Mem{base: R10})
+                asm.alu(.Cmp, true, R10, regOperand(R11))
+                asm.byte(0x75)
+                asm.byte(cast #wrap(u8, loop - #wrap (asm.size() + 1)))
+            }
+            else if .frame >= PageSize
             {
                 asm.lea(true, R11, Mem{base: Rsp, disp: -(.frame & ~(PageSize - 1))})
                 offset += .frame & ~(PageSize - 1)
@@ -814,7 +833,7 @@ private impl Emitter
                 .noteFrame(offset)
             }
 
-            let rest = .frame >= PageSize ? .frame & (PageSize - 1) : .frame
+            let rest = .frame >= PageSize and .abi.kind != .Windows ? .frame & (PageSize - 1) : .frame
             if rest
             {
                 asm.aluImm(.Sub, true, regOperand(Rsp), rest)
@@ -853,7 +872,7 @@ private impl Emitter
     }
 
     // Records where the return address is from here on: `offset` bytes above `base`. `saved` is the
-    // register that was just pushed, if any.
+    // register that was just pushed, if any. A vector register was rather copied `offset` bytes above `base`.
     mtd noteFrame(offset: s32, saved = NoReg, base = Rsp)
     {
         if .isNative
@@ -895,6 +914,10 @@ private impl Emitter
             if isSave
             {
                 .asm.storeVector(mem, reg)
+                if .abi.kind == .Windows
+                {
+                    .noteFrame(disp, saved: reg)
+                }
             }
             else
             {
@@ -1557,7 +1580,7 @@ private impl Emitter
             .emitTruth(inst)
 
         case .Select:
-            .emitSelect(inst)
+            .emitSelect(inst, at)
 
         case .ExtendS:
             .emitExtendSigned(inst)
@@ -2564,7 +2587,7 @@ private impl Emitter
         .storePlace(inst.dst, target)
     }
 
-    mtd emitSelect(inst: *const Inst)
+    mtd emitSelect(inst: *const Inst, at: u32)
     {
         if inst.form == .Count
         {
@@ -2572,12 +2595,17 @@ private impl Emitter
             return
         }
 
-        var test = .emitCondition(inst)
         if isFloat(inst.type)
         {
-            .emitSelectFloat(inst, test)
+            if not .emitMaskedSelect(inst, at)
+            {
+                .emitSelectFloat(inst, .emitCondition(inst))
+            }
+
             return
         }
+
+        var test = .emitCondition(inst)
 
         // A test that needs both flags is false when either move applies.
         var chosen = inst.a
@@ -2614,6 +2642,108 @@ private impl Emitter
 
     #[Swag.Inline]
     mtd const livesIn(value: u32, reg: Reg)->bool => .allocator.places[value] == reg and not .body.values[value].remat
+
+    // Chooses between two floats without a jump, when the condition compares floats of the same type.
+    mtd emitMaskedSelect(inst: *const Inst, at: u32)->bool
+    {
+        if inst.form == .SameFlags or not (inst.flags & .Fused)
+        {
+            return false
+        }
+
+        let compare = ref .body.insts[inst.c]
+        if not (traits(compare.op) & .Float) or compare.type != inst.type
+        {
+            return false
+        }
+
+        // The scratch registers hold the mask and one value.
+        let double     = inst.type == .F64
+        let scratch    = .abi.floatScratch
+        let target     = .floatTarget(inst.dst)
+        let isInverted = (inst.flags & .Invert) == .Invert
+        let yes        = isInverted ? inst.b : inst.a
+        let no         = isInverted ? inst.a : inst.b
+        let isPlain    = not (compare.flags & (.MemA | .MemB))
+        let isMin      = yes == compare.a and no == compare.b
+        let isMax      = yes == compare.b and no == compare.a
+        let isExtreme  = compare.op == .LtF and isPlain and (isMin or isMax)
+        if not isExtreme and not .isInRegister(yes) and not .isInRegister(no)
+        {
+            return false
+        }
+
+        // Another test can read the flags of this one. `at` is not in the block that is copied.
+        if .isCopying or .sharesFlags(at)
+        {
+            discard .emitCondition(inst)
+        }
+
+        // `a < b ? a : b` is the minimum of the machine, which gives its second operand with a NaN or two
+        // zeros. The maximum does the same for `b > a ? b : a`.
+        if isExtreme
+        {
+            let left = .registerOf(yes, scratch)
+            .asm.scalar(double, isMin ? 0x5D : 0x5F, target, left, .source(no, scratch + 1))
+            .storePlace(inst.dst, target)
+            return true
+        }
+
+        // Fill the scratch register with ones or zeros, then take the bits of either value.
+        var code: u8
+        switch compare.op
+        {
+        case .EqF: code = 0
+        case .NeF: code = 4
+        case .LtF: code = 1
+        default:   code = 2
+        }
+
+        var left = scratch
+        if compare.flags & .MemA
+        {
+            .asm.movFloat(double, scratch, memOperand(.addressOf(compare.c)))
+        }
+        else
+        {
+            left = .registerOf(compare.a, scratch)
+        }
+
+        let right = (compare.flags & .MemB) ? memOperand(.addressOf(compare.c)) : .source(compare.b, scratch + 1)
+        .asm.vex(false, double ? .PF2 : .PF3, .Op0F, 0xC2, scratch, left, right, trail: 1)
+        .asm.byte(code)
+        let first  = .registerOf(no, scratch + 1)
+        let second = .registerOf(yes, scratch + 1)
+        .asm.vex(false, .P66, .Op0F3A, double ? 0x4B : 0x4A, target, first, regOperand(second))
+        .asm.byte((scratch - FirstXmm) << 4)
+        .storePlace(inst.dst, target)
+        return true
+    }
+
+    mtd const isInRegister(value: u32)->bool => not .body.values[value].remat and .regOf(value) != NoReg
+
+    // Returns whether an instruction after `at` reads the flags that the one there tests.
+    mtd const sharesFlags(at: u32)->bool
+    {
+        const MaxDistance = 8_u32
+
+        let end = .body.blocks[.block].end
+        for i in at + 1 until Math.min(end, at + 1 + MaxDistance)
+        {
+            let next = ref .body.insts[i]
+            if (next.op == .Select or next.op == .Branch) and next.form == .SameFlags
+            {
+                return true
+            }
+
+            if not .body.keepsFlags(next)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
 
     mtd emitSelectFloat(inst: *const Inst, test: FlagTest)
     {
@@ -4049,6 +4179,11 @@ private impl Emitter
         switch op.shape
         {
         case .Constant:
+            if op.isPooled
+            {
+                return
+            }
+
             if op.imm == Swag.U64.Max
             {
                 asm.vex(true, .P66, .Op0F, 0x76, dst, dst, regOperand(dst))
@@ -4139,6 +4274,13 @@ private impl Emitter
         .asm.vex(true, .P66, .Op0F38, Opcodes[size], dst, NoReg, from)
     }
 
+    // Returns part `c` of the result of operation `index`, or the memory that holds a constant.
+    mtd vectorOperand(index, c: u32)->Operand
+    {
+        let op = ref .body.vectorOps[index]
+        return op.isPooled ? memOperand(.poolVector([op.imm, op.imm, op.imm, op.imm])) : regOperand(op.register(c))
+    }
+
     mtd emitVectorStep(op: *const VectorOp, copies: u32)
     {
         let asm = ref .asm
@@ -4221,6 +4363,13 @@ private impl Emitter
                 .emitFetch(op, c, op.registers(copies), mem)
 
             case .Store:
+                if op.imm
+                {
+                    .emitTripleStore(op, a, c + 1 == registers, mem)
+                    mem.disp += cast(s32, VectorBytes / 4 * 3)
+                    continue
+                }
+
                 if op.c != NoValue
                 {
                     let mask = ops[op.c].register(c)
@@ -4237,7 +4386,7 @@ private impl Emitter
                 asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, NoReg, regOperand(a))
 
             case .Binary:
-                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].register(c)))
+                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, .vectorOperand(op.b, c))
 
             case .MulHigh:
 
@@ -4257,7 +4406,7 @@ private impl Emitter
                 .emitVectorMulAdd(op, dst, a, ops[op.b].register(c), ops[op.c].register(c))
 
             case .Compare:
-                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].register(c)))
+                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, .vectorOperand(op.b, c), trail: 1)
                 asm.byte(cast(u8, op.imm))
 
             case .Shift:
@@ -4265,10 +4414,36 @@ private impl Emitter
                 asm.byte(cast(u8, op.imm))
 
             case .Blend:
-                asm.vex(not .isHalfStep, .P66, .Op0F3A, 0x4C, dst, ops[op.b].register(c), regOperand(a))
+                asm.vex(not .isHalfStep, .P66, .Op0F3A, 0x4C, dst, ops[op.b].register(c), .vectorOperand(op.a, c), trail: 1)
                 asm.byte((ops[op.c].register(c) - FirstXmm) << 4)
             }
         }
+    }
+
+    // Stores the three low bytes of each lane of `a`. What follows them in memory can change unless
+    // `isLast`.
+    mtd emitTripleStore(op: *const VectorOp, a: Reg, isLast: bool, mem: Mem)
+    {
+        const Together = [0x0908_0605_0402_0100_u64, 0x8080_8080_0E0D_0C0A, 0x0908_0605_0402_0100, 0x8080_8080_0E0D_0C0A]
+
+        let asm = ref .asm
+        let dst = op.regs[0]
+        var end = mem
+        end.disp += 12
+        asm.vex(true, .P66, .Op0F38, 0x00, dst, a, memOperand(.poolVector(Together)))
+        asm.vex(false, .None, .Op0F, 0x11, dst, NoReg, memOperand(mem))
+        if not isLast
+        {
+            asm.vex(true, .P66, .Op0F3A, 0x39, dst, NoReg, memOperand(end))
+            asm.byte(1)
+            return
+        }
+
+        .takeHighHalf(dst, dst)
+        asm.vex(false, .P66, .Op0F, 0xD6, dst, NoReg, memOperand(end))
+        end.disp += 8
+        asm.vex(false, .P66, .Op0F3A, 0x16, dst, NoReg, memOperand(end))
+        asm.byte(2)
     }
 
     // Stores the low bits of each lane, two vectors at a time.
@@ -4291,12 +4466,12 @@ private impl Emitter
             var b      = isWide ? ops[op.a].register(c + 1) : second
             if op.b != NoValue
             {
-                let mask = ops[op.b].regs[0]
-                asm.vex(true, .P66, .Op0F, 0xDB, first, a, regOperand(mask))
+                let mask = .vectorOperand(op.b, 0)
+                asm.vex(true, .P66, .Op0F, 0xDB, first, a, mask)
                 a = first
                 if isWide
                 {
-                    asm.vex(true, .P66, .Op0F, 0xDB, second, b, regOperand(mask))
+                    asm.vex(true, .P66, .Op0F, 0xDB, second, b, mask)
                     b = second
                 }
             }
@@ -4415,7 +4590,7 @@ private impl Emitter
         let size = sizeLog2(from.type)
         if op.isInterleaved
         {
-            let high = regOperand(.body.vectorOps[op.b].register(c / 2))
+            let high = .vectorOperand(op.b, c / 2)
             asm.vex(not .isHalfStep, .P66, .Op0F, 0x60 + size, op.regs[c], a, high)
             asm.vex(not .isHalfStep, .P66, .Op0F, 0x68 + size, op.regs[c + 1], a, high)
             return

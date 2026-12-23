@@ -1,4 +1,5 @@
-// What is proven not to be null, and what makes it unknown again.
+// What is proven not to be null, and what makes it unknown again: writing it, or taking its address. As in `swc`,
+// a call does not, whatever the function writes.
 
 private const Methods =
     """struct S { p: maybe *s32, k: s32 }
@@ -26,27 +27,33 @@ private func expectForgotten(code: string, methods = "", caller = #callerlocatio
     expectMessages(readAfter(code, methods).toString(), Format.toString("13:18 %", Message).toString(), caller)
 }
 
-private func expectKept(code: string, caller = #callerlocation)
+// The proof stays, and the read stops the program.
+private func expectStopped(code: string, methods = "", caller = #callerlocation)
 {
-    expectOutput(readAfter(code, "").toString(), "3", caller: caller)
+    expectNullAccess(readAfter(code, methods).toString(), 13, 12, caller)
 }
 
-// A method that changes its receiver, directly or through what holds it.
+private func expectKept(code: string, methods = "", caller = #callerlocation)
+{
+    expectOutput(readAfter(code, methods).toString(), "3", caller: caller)
+}
+
+// A method that changes its receiver ends no proof.
 #test
 {
-    expectForgotten("s.clear()")
+    expectStopped("s.clear()")
     expectForgotten("(ref s).clear()")
-    expectForgotten("with s { .clear() }")
-    expectForgotten("if s.k == 1 { s.clear() }")
-    expectForgotten("scope { s.clear() }")
-    expectForgotten("discard s.take()")
-    expectForgotten("discard 1 + s.take()")
-    expectForgotten("s.k = s.take()")
-    expectForgotten("let t = s.k == 1 ? s.take() : 0; discard t")
-    expectForgotten("discard s.k == 2 and s.take() == 1")
-    expectForgotten("let o = S{null, s.take()}; discard o")
-    expectForgotten("Swag.assert(s.take() == 1)")
-    expectForgotten("s.free()")
+    expectStopped("with s { .clear() }")
+    expectStopped("if s.k == 1 { s.clear() }")
+    expectStopped("scope { s.clear() }")
+    expectStopped("discard s.take()")
+    expectStopped("discard 1 + s.take()")
+    expectStopped("s.k = s.take()")
+    expectStopped("let t = s.k == 1 ? s.take() : 0; discard t")
+    expectKept("discard s.k == 2 and s.take() == 1")
+    expectStopped("let o = S{null, s.take()}; discard o")
+    expectStopped("Swag.assert(s.take() == 1)")
+    expectStopped("s.free()")
 }
 
 // What cannot change it keeps the proof.
@@ -89,47 +96,47 @@ private func expectKept(code: string, caller = #callerlocation)
 {
     let methods = "mtd opSet(v: s32) { .p = null; .k = v }; mtd opIndexSet(i: u64, v: s32) { .p = null; .k = v; discard i }; mtd opIndex(i: u64)->s32 { .p = null; discard i; return 1 }; #[Swag.Implicit] mtd opCast()->bool { .p = null; return true }; mtd opSlice(a, b: u64)->string { .p = null; discard a; discard b; return \"a\" }"
     expectForgotten("s = 1", methods)
-    expectForgotten("s[0] = 1", methods)
-    expectForgotten("discard s[0]", methods)
-    expectForgotten("if s {}", methods)
-    expectForgotten("discard s[0 to 1]", methods)
-    expectForgotten("for i in 2 { discard i; s[0] = 1 }", methods)
+    expectStopped("s[0] = 1", methods)
+    expectStopped("discard s[0]", methods)
+    expectStopped("if s {}", methods)
+    expectStopped("discard s[0 to 1]", methods)
+    expectStopped("for i in 2 { discard i; s[0] = 1 }", methods)
 }
 
 // A `defer` runs at the end of its scope.
 #test
 {
-    expectForgotten("scope { defer s.clear(); other() }")
+    expectStopped("scope { defer s.clear(); other() }")
     expectForgotten("scope { defer change(ref s); other() }")
 }
 
 // Every way out of a statement counts.
 #test
 {
-    expectForgotten("switch s.k { case 1: s.clear(); break; default: break }")
-    expectForgotten("switch s.k { case 1: if s.k == 1 { s.clear(); break }; other(); default: break }")
-    expectForgotten("switch s.k { case 1: s.clear(); fallthrough; default: other() }")
-    expectForgotten("switch { case s.take() == 1: other(); default: break }")
-    expectForgotten("switch s.take() { case 1: other(); default: break }")
-    expectForgotten("if let t = text() { s.clear(); discard t }")
-    expectForgotten("if let t = text() { discard t } else { s.clear() }")
-    expectForgotten("if let t = text() where s.take() == 1 { discard t }")
-    expectForgotten("for i in 2 { if i == 1 { s.clear(); break } }")
-    expectForgotten("for i in 2 { if i == 1 { s.clear(); continue } }")
-    expectForgotten("for i in 2 where s.take() == 1 { discard i }")
-    expectForgotten("for i in s.take() { discard i }")
-    expectForgotten("while s.k < s.take() { break }")
-    expectForgotten("scope(A) { if s.k == 1 { s.clear(); break to A }; other() }")
-    expectForgotten("catch s.fails()")
+    expectStopped("switch s.k { case 1: s.clear(); break; default: break }")
+    expectStopped("switch s.k { case 1: if s.k == 1 { s.clear(); break }; other(); default: break }")
+    expectStopped("switch s.k { case 1: s.clear(); fallthrough; default: other() }")
+    expectStopped("switch { case s.take() == 1: other(); default: break }")
+    expectStopped("switch s.take() { case 1: other(); default: break }")
+    expectStopped("if let t = text() { s.clear(); discard t }")
+    expectKept("if let t = text() { discard t } else { s.clear() }")
+    expectStopped("if let t = text() where s.take() == 1 { discard t }")
+    expectStopped("for i in 2 { if i == 1 { s.clear(); break } }")
+    expectStopped("for i in 2 { if i == 1 { s.clear(); continue } }")
+    expectStopped("for i in 2 where s.take() == 1 { discard i }")
+    expectStopped("for i in s.take() { discard i }")
+    expectStopped("while s.k < s.take() { break }")
+    expectStopped("scope(A) { if s.k == 1 { s.clear(); break to A }; other() }")
+    expectStopped("catch s.fails()")
 }
 
 // Macros, mixins and inline functions.
 #test
 {
     let methods = "#[Swag.Macro] mtd macro() { .p = null }; #[Swag.Mixin] mtd mixin() { .p = null }; #[Swag.Inline] mtd short() { .p = null }"
-    expectForgotten("s.macro()", methods)
-    expectForgotten("s.mixin()", methods)
-    expectForgotten("s.short()", methods)
+    expectStopped("s.macro()", methods)
+    expectStopped("s.mixin()", methods)
+    expectStopped("s.short()", methods)
 }
 
 // A loop runs its body again, after what comes later in it.
@@ -137,10 +144,16 @@ private func expectKept(code: string, caller = #callerlocation)
 {
     for loop in ["for i in 2 { discard i;", "while s.k < 3 { s.k += 1;", "for var i = 0; i < 2; i += 1 {", "for { if s.k == 9 { break };", "for i in [1, 2] { discard i;"]
     {
-        for code in ["s.clear()", "change(ref s)", "with s { .clear() }", "s.free()", "let q = ref s; q.p = null", "defer s.clear()"]
+        for code in ["change(ref s)", "s.p = null", "let q = ref s; q.p = null"]
         {
             let source = Format.toString("%#main { var x = 3_s32; var s = S{ref x, 1}; if s.p { %\nSwag.print(deref s.p); % } } }", Methods, loop, code)
             expectMessages(source.toString(), Format.toString("12:18 %", Message).toString())
+        }
+
+        for code in ["s.clear()", "with s { .clear() }", "s.free()"]
+        {
+            let source = Format.toString("%#main { var x = 3_s32; var s = S{ref x, 1}; if s.p { %\nSwag.print(deref s.p); % } } }", Methods, loop, code)
+            expectNullAccess(source.toString(), 12, 12)
         }
 
         let source = Format.toString("%#main { var x = 3_s32; var s = S{ref x, 1}; if s.p { %\nSwag.print(deref s.p); discard s.look(); break } } }", Methods, loop)
@@ -148,11 +161,11 @@ private func expectKept(code: string, caller = #callerlocation)
     }
 }
 
-// The second part of a condition can change what the first one proved.
+// The second part of a condition calls what writes the path that the first one proved.
 #test
 {
     let source = Format.toString("%#main { var x = 3_s32; var s = S{ref x, 1}; if s.p and s.take() == 1 {\nSwag.print(deref s.p) } }", Methods)
-    expectMessages(source.toString(), Format.toString("12:18 %", Message).toString())
+    expectNullAccess(source.toString(), 12, 12)
     let other = Format.toString("%#main { var x = 3_s32; var s = S{ref x, 1}; if s.take() == 1 and s.p {\nSwag.print(deref s.p) }; if s.p == null { Swag.print(\"n\") } }", Methods)
     expectOutput(other.toString(), "n")
 }
@@ -162,9 +175,8 @@ private func expectKept(code: string, caller = #callerlocation)
 {
     for code in ["\n .clear();", "\n me.clear();", "\n change(me);", "\n catch .fails();"]
     {
-        let source = Format.toString("%impl S { mtd test() { if .p {% Swag.print(deref .p) } } }\n#main { var s: S; s.test() }", Methods, code)
-        let column = 18 + code.count
-        expectMessages(source.toString(), Format.toString("12:% %", column, Message).toString())
+        let source = Format.toString("%impl S { #[Swag.NoInline] mtd test() { if .p {% Swag.print(deref .p) } } }\n#main { var x = 3_s32; var s = S{ref x, 1}; s.test() }", Methods, code)
+        expectNullAccess(source.toString(), 12, cast(u32, 12 + code.count))
     }
 }
 
@@ -173,7 +185,7 @@ private func expectKept(code: string, caller = #callerlocation)
 {
     let types = "struct U { using base: S; o: S; n: s32 }\nimpl U { mtd reset() { .o.p = null; .p = null } }\n"
     let begin = "#main { var x = 3_s32; var u: U; u.p = ref x; u.o.p = ref x;"
-    for code in ["u.base.p = null", "u.base.clear()", "u.clear()", "u.reset()", "change(ref u.base)", "u.base = {}", "u = {}"]
+    for code in ["u.base.p = null", "change(ref u.base)", "u.base = {}", "u = {}"]
     {
         let source = Format.toString("% % % if u.p { %\nSwag.print(deref u.p) } }", Methods, types, begin, code)
         expectMessages(source.toString(), Format.toString("14:18 %", Message).toString())
@@ -187,10 +199,12 @@ private func expectKept(code: string, caller = #callerlocation)
         expectOutput(source.toString(), "3")
     }
 
-    for code in ["u.o.clear()", "u.reset()", "change(ref u.o)"]
+    let changed = Format.toString("% % % if u.o.p { change(ref u.o)\nSwag.print(deref u.o.p) } }", Methods, types, begin)
+    expectMessages(changed.toString(), Format.toString("14:18 %", Message).toString())
+    for code in ["u.clear()", "u.base.clear()", "u.reset()"]
     {
-        let source = Format.toString("% % % if u.o.p { %\nSwag.print(deref u.o.p) } }", Methods, types, begin, code)
-        expectMessages(source.toString(), Format.toString("14:18 %", Message).toString())
+        let source = Format.toString("% % % if u.p { %\nSwag.print(deref u.p) } }", Methods, types, begin, code)
+        expectNullAccess(source.toString(), 14, 12)
     }
 
     for code in ["u.clear()", "u.base.clear()", "change(ref u.base)"]
@@ -219,32 +233,6 @@ private func expectKept(code: string, caller = #callerlocation)
     expectOutput(source, "h74")
 }
 
-#test
-{
-    let source =
-        """enum T { A, B }
-           union P(T) { case .A: a: s32
-            case .B: b: s32 }
-           struct C { f: maybe func(), n: s32 }
-           struct S { p: P, c: C, k: s32 }
-           func gives(s: *S) { s.c.f = null }
-           impl S { mtd clear() { .c = {}; .p = .B{1} }
-            mtd next() { .clear() }
-            mtd hand() { gives(me) }
-            mtd test() { if .c.f { .next()
-              .c.f() }
-             if .c.f { .hand()
-              .c.f() }
-             if .p is .A { .next()
-              Swag.print(.p.a) } } }
-           #main { var s = S{p: .A{7}, c: C{}, k: 0}
-            s.test() }"""
-    let call     = "sema_err_nullable_call: cannot call a 'maybe func()' value that can still be null; [help] test the function value against null before calling. Use '!' only when null would break an invariant"
-    let payload  = "sema_err_tagged_payload_unproven: access to payload 'a' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant"
-    let expected = Format.toString("11:4 %\n13:4 %\n15:18 %", call, call, payload)
-    expectMessages(source, expected.toString())
-}
-
 // The receiver can be a pointer, which stays known when what it points to changes.
 #test
 {
@@ -256,7 +244,7 @@ private func expectKept(code: string, caller = #callerlocation)
     expectOutput(source, "5")
 }
 
-// A method that is not `const` counts when its code writes the field, or hands over what holds it.
+// A method that is not `const` keeps the proof, whether its code writes the field or not.
 #test
 {
     for code in ["", ".k = 1", "if .p { deref .p = 3 }", "discard .p", ".k += .look()", "var o: S; o.clear()", "discard .k; .act2()"]
@@ -265,10 +253,10 @@ private func expectKept(code: string, caller = #callerlocation)
         expectOutput(source.toString(), "3")
     }
 
-    for code in [".p = null", "me.p = null", ".clear()", "me.clear()", ".act2()", "change(me)", "me.change()", "let q = me; q.p = null", "let q = ref .p; deref q = null", "with me { .p = null }", "deref me = {}", "defer .p = null", "changeField(ref .p)", "let f = func|me|() { me.p = null }; f()"]
+    for code in [".p = null", "me.p = null", ".clear()", "me.clear()", "change(me)", "me.change()", "let q = me; q.p = null", "with me { .p = null }", "deref me = {}", "defer .p = null", "changeField(ref .p)", "let f = func|me|() { me.p = null }; f()"]
     {
         let source = Format.toString("%impl S { mtd act() { % }; mtd act2() { .act(); .p = null } }\n#main { var x = 3_s32; var s = S{ref x, 1}; if s.p { s.act()\nSwag.print(deref s.p) } }", Methods, code)
-        expectMessages(source.toString(), Format.toString("13:18 %", Message).toString())
+        expectNullAccess(source.toString(), 13, 12)
     }
 }
 
@@ -330,17 +318,6 @@ private func expectKept(code: string, caller = #callerlocation)
                    return .dec.sps.width + .qp } }
            #main { var s: Sps; var d: Dec; d.sps = ref s; var p: P; p.dec = ref d; Swag.print(p.run()) }"""
     expectOutput(source, "2")
-}
-
-// Something on the way does write the field.
-#test
-{
-    expectMessages("struct V { file: maybe *s32; n: s32 }\nfunc reset(v: *V) { v.n = 0\n    v.file = null }\ninterface IBack { mtd frames(v: *V) }\nstruct Back { x: s32 }\nimpl IBack for Back { mtd impl frames(v: *V) { reset(v) } }\nvar g: Back\nimpl V { mtd frames() { let b: IBack = g; b.frames(me) }\n    mtd read()->s32 { if not .file { return 0 }\n        .frames()\n        return deref .file } }\n#main { var v: V; discard v.read() }",
-                   "11:22 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant")
-    expectMessages("struct Sps { width: s32 }\nstruct Dec { sps: maybe *Sps }\nimpl Dec { mtd drop() { .sps = null } }\nstruct P { dec: maybe *Dec }\nimpl P { mtd apply() { .dec!.drop() }\n    mtd run()->s32 { if not .dec { return 0 }\n        if not .dec.sps { return 1 }\n        .apply()\n        return .dec.sps.width } }\n#main { var p: P; discard p.run() }",
-                   "9:16 sema_err_nullable_member_access: member access through 'maybe *Sps' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant")
-    expectMessages("struct V { file: maybe *s32; n: s32 }\nfunc reset(v: *V) { v.file = null }\nfunc read(v: *V)->s32\n{\n    if not v.file { return 0 }\n    reset(v)\n    return deref v.file\n}\n#main { var v: V; discard read(ref v) }",
-                   "7:18 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant")
 }
 
 // A `ref` to a field of what a pointer leads to is no `ref` to the pointer, and a macro does not change what it does not name.
@@ -405,11 +382,10 @@ private func expectKept(code: string, caller = #callerlocation)
     expectOutput(source, "6")
 }
 
-// A mixin that writes the field is one more writer.
+// A mixin that writes the field stops the program at the read too.
 #test
 {
-    expectMessages("struct Dec { n: s32 }\nstruct P { dec: maybe *Dec; qp: s32 }\nimpl P\n{\n    #[Swag.Mixin]\n    mtd bump() { .dec = null }\n    mtd read()->s32 { .bump(); return .qp }\n    mtd run()->s32\n    {\n        if not .dec { return 0 }\n        discard .read()\n        return .dec.n + .qp\n    }\n}\n#main { var d = Dec{4}; var p = P{ref d, 1}; Swag.print(p.run()) }",
-                   "12:16 sema_err_nullable_member_access: member access through 'maybe *Dec' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant")
+    expectNullAccess("struct Dec { n: s32 }\nstruct P { dec: maybe *Dec; qp: s32 }\nimpl P\n{\n    #[Swag.Mixin]\n    mtd bump() { .dec = null }\n    mtd read()->s32 { .bump(); return .qp }\n    #[Swag.NoInline] mtd run()->s32\n    {\n        if not .dec { return 0 }\n        discard .read()\n        return .dec.n + .qp\n    }\n}\n#main { var d = Dec{4}; var p = P{ref d, 1}; Swag.print(p.run()) }", 12, 23)
 }
 
 // What the search for the type of a result proves does not make a `!` of the code useless.

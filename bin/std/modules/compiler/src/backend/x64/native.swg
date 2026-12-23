@@ -3,11 +3,15 @@
 
 using Core
 
-// Tells how the first function of a process is called, and how the process ends.
+// Tells how the first function of a process is called, and how the process ends. For a Windows library, it tells
+// what runs when a process loads it and unloads it.
 struct ProcessStart
 {
-    entry: u32     // Function that the process runs
+    entry: u32     // Function that the process runs, or none for a library
     exit:  u32 = NoValue     // Host function that ends the process, or none to ask the system
+
+    initialize: u32 = NoValue     // Functions that the entry of a library runs
+    finalize:   u32 = NoValue
 
     // The file can be loaded at any address, and writes its own addresses when it has no loader.
     isRelocatable: bool
@@ -18,7 +22,7 @@ struct ProcessStart
 // The code follows the C convention of `abi`: a function is called at its first byte, from anywhere.
 // It uses no state but the module data, and nothing in it is written. A trap calls function `trap`,
 // or runs an invalid instruction when there is none. With `process`, the code also holds the entry
-// of a Linux process.
+// of a process, or the one that Windows calls in a library.
 //
 // `systemCalls` gives the number of the Linux system call that each host function is, or
 // [[Compiler.NoValue]] for the function of a library.
@@ -38,7 +42,11 @@ func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe
         result.functions.add(Native.Range{emitter.functions[i], emitter.sizes[i]})
     }
 
-    if process
+    if process and abi.kind == .Windows
+    {
+        result.start = process.entry == NoValue ? emitLibraryStart(ref emitter, process) : emitWindowsStart(ref emitter, process)
+    }
+    else if process
     {
         // A program that imports something has a loader, which writes the addresses.
         var hasLoader = process.exit != NoValue and systemCalls[process.exit] == NoValue
@@ -165,6 +173,70 @@ private func emitLinuxStart(emitter: *Emitter, process: *const ProcessStart, wri
     }
 
     asm.undefined()
+    return Native.Range{start, asm.size() - start}
+}
+
+// Writes the entry of a Windows process, which exits with what the entry function returns.
+//
+// The system calls it as any function. The process lasts as long as one of its threads when it returns.
+private func emitWindowsStart(emitter: *Emitter, process: *const ProcessStart)->Native.Range
+{
+    let asm = ref emitter.asm
+    asm.alignCode()
+    asm.need(16 * MaxInstruction)
+    let start = asm.size()
+    emitter.openCallFrame()
+    asm.callTo(.Function, process.entry)
+    let result = process.exit == NoValue ? Rax : Rcx
+    switch emitter.module.functions[process.entry].returnType
+    {
+    case .Void: asm.movImm(result, 0)
+    case .I8:   asm.extend(false, 0, false, result, regOperand(Rax))
+    case .I16:  asm.extend(false, 1, false, result, regOperand(Rax))
+    default:    asm.mov(false, result, Rax)
+    }
+
+    if process.exit != NoValue
+    {
+        asm.callOperand(memOperand(Mem{fix: .Host, target: process.exit}))
+        asm.undefined()
+        return Native.Range{start, asm.size() - start}
+    }
+
+    emitter.closeCallFrame()
+    return Native.Range{start, asm.size() - start}
+}
+
+// Writes the function that Windows calls when a process loads or unloads a library, and when one of its threads
+// starts or ends. The reason is in `edx`, and one is the answer that accepts the library.
+private func emitLibraryStart(emitter: *Emitter, process: *const ProcessStart)->Native.Range
+{
+    const Unloaded = 0_s32
+    const Loaded   = 1_s32
+
+    let asm = ref emitter.asm
+    asm.alignCode()
+    asm.need(32 * MaxInstruction)
+    let start = asm.size()
+    emitter.openCallFrame()
+    for reason in [Loaded, Unloaded]
+    {
+        let function = reason == Loaded ? process.initialize : process.finalize
+        if function == NoValue
+        {
+            continue
+        }
+
+        // The answer of the first call stays far from both reasons, so that only one of them runs.
+        asm.compareImm(2, regOperand(Rdx), reason)
+        let isOther = asm.skipIf(.NotEqual)
+        asm.callTo(.Function, function)
+        asm.movImm(Rdx, 2)
+        asm.bind(isOther)
+    }
+
+    asm.movImm(Rax, 1)
+    emitter.closeCallFrame()
     return Native.Range{start, asm.size() - start}
 }
 
@@ -305,5 +377,26 @@ private func resolveFixups(emitter: *Emitter, systemCalls: [..] const Native.Sys
         case .None, .Context, .CodeSize:
             unreachable
         }
+    }
+}
+
+private impl Emitter
+{
+    // Room for the registers of a call, and what aligns the stack after the return address.
+    const CallFrame = 40_s32
+
+    // Starts a function that makes calls and keeps nothing.
+    mtd openCallFrame()
+    {
+        .asm.aluImm(.Sub, true, regOperand(Rsp), CallFrame)
+        .noteFrame(CallFrame + 8)
+    }
+
+    // Ends it and returns.
+    mtd closeCallFrame()
+    {
+        .asm.aluImm(.Add, true, regOperand(Rsp), CallFrame)
+        .noteFrame(8)
+        .asm.ret()
     }
 }

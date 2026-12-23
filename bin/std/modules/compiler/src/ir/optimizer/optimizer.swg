@@ -54,6 +54,7 @@ internal struct Optimizer
     recursion:  RecursionRemover
     tests:      ConditionMerger
     ifs:        IfConverter
+    closer:     LoopCloser
     rotator:    LoopRotator
     unroller:   LoopUnroller
     indices:    IndexSimplifier
@@ -312,9 +313,17 @@ internal impl Optimizer
     {
         .graph.build(function)
         .graph.findLoops()
+        let isClosed = .closer.run(function, ref .graph)
+        if isClosed
+        {
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
         if not .rotator.run(function, ref .graph)
         {
-            return false
+            return isClosed
         }
 
         discard .cfg.run(function)

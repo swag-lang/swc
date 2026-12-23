@@ -126,6 +126,16 @@ func resolveType(body: *Body, node: NodeId)->TypeId
         body.report(.SemaErrNotType, node)
         return Native.Invalid
 
+    case .MoveRefType:
+        let element = resolveType(body, tree.slot(node, 0))
+        if element != Native.Invalid
+        {
+            let name = Format.toString("#move %", body.program.typeName(element).toString())
+            body.report(.SemaErrMoveRefTypeContext, node, {"type", name})
+        }
+
+        return Native.Invalid
+
     default:
         discard body.unsupported(node, "this type")
         return Native.Invalid
@@ -363,9 +373,10 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
 // Evaluates an initial value for a declared type, or for the type it has when `type` is `Invalid`.
 func evaluateInitial(body: *Body, node: NodeId, type: TypeId, name: NameId)->Operand
 {
+    let isTaken = isTransfer(body, node)
     if type == Native.Invalid
     {
-        let value = evaluate(body, node)
+        let value = isTaken ? evaluateGiven(body, node) : evaluate(body, node)
         if value.isValue() or value.isError()
         {
             return value
@@ -380,7 +391,7 @@ func evaluateInitial(body: *Body, node: NodeId, type: TypeId, name: NameId)->Ope
     }
 
     completeType(body.program, type)
-    let value = evaluate(body, node, type)
+    let value = isTaken ? evaluateGiven(body, node, type) : evaluate(body, node, type)
     if body.typeOf(type).count == OpenCount
     {
         return value

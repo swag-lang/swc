@@ -118,6 +118,11 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
         return evaluateReference(body, node, operand, expected)
     }
 
+    if operator == .ModifierMove or operator == .ModifierFwd or operator == .ModifierCopy
+    {
+        return evaluateTransfer(body, node, expected)
+    }
+
     if operator == .KwdNot
     {
         let value = evaluateValue(body, operand)
@@ -913,8 +918,10 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
     if tree.kindOf(leftNode) == .AutoMemberAccessExpr and tree.kindOf(rightNode) != .AutoMemberAccessExpr
     {
         let mark = body.builder.mark()
+        let ends = body.defers.count
         let peer = evaluate(body, rightNode)
         body.builder.rewind(mark)
+        body.defers.resize(ends)
         let left = evaluate(body, leftNode, peer.isError() ? 0 : peer.type)
         return compareValues(body, body.operatorOf(node), left, evaluate(body, rightNode, left.type), node, leftNode, rightNode)
     }
@@ -1576,6 +1583,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
     let tree    = body.tree()
     let builder = ref body.builder
     let kind    = tree.kindOf(node)
+    let keeps   = body.keepsParts
     if kind == .ParenExpr
     {
         return lowerCondition(body, tree.slot(node, 0), yes, no)
@@ -1587,6 +1595,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         return inner.isKnown() ? Operand.boolean(inner.bits == 0) : inner
     }
 
+    body.keepsParts = false
     if kind == .LogicalExpr
     {
         let isAnd    = body.operatorOf(node) == .KwdAnd
@@ -1619,7 +1628,15 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         return Operand.value(Native.Bool, NoValue)
     }
 
+    // What it builds ends before the paths part, unless both meet again in the same statement.
+    let mark  = body.defers.count
     let value = conditionOf(body, evaluateValue(body, node), node)
+    let test  = value.isKnown() ? NoValue : body.scalar(value)
+    if not keeps
+    {
+        finishTemporaries(body, mark)
+    }
+
     if value.isKnown()
     {
         builder.jump(value.bits != 0 ? yes : no)
@@ -1627,6 +1644,6 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
     }
 
     body.locate(node)
-    builder.branch(body.scalar(value), yes, no)
+    builder.branch(test, yes, no)
     return value
 }

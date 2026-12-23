@@ -31,7 +31,7 @@ private const MissingChecks: SafetyChecks = .DynCast | .Switch | .Bool | .NaN | 
 
 // States what the attributes of a declaration change.
 #[Swag.EnumFlags]
-enum AttributeFlags: u8
+enum AttributeFlags: u16
 {
     Zero        = 0x00
     Flags       = 0x01     // `Swag.EnumFlags`
@@ -41,6 +41,8 @@ enum AttributeFlags: u8
     Open        = 0x10     // `Swag.Incomplete`
     Propagate   = 0x20     // `Swag.Propagate`
     NoInline    = 0x40     // `Swag.NoInline`
+    NoCopy      = 0x80     // `Swag.NoCopy`
+    Inline      = 0x100    // `Swag.Inline`
 }
 
 // Holds the attributes of a declaration.
@@ -109,7 +111,7 @@ private const KnownAttributes: [?] KnownAttribute =
         {"Pack", .Struct, .Pack},
         {"Offset", .Field, .Offset},
         {"CallingConvention", .Function | .Struct | .Field | .Alias | .File | .Block, .Convention},
-        {"Inline", .Function, .None},
+        {"Inline", .Function, .Flag, .Inline},
         {"NoInline", .Function, .Flag, .NoInline},
         {"ConstExpr", .Function | .Struct, .None},
         {"ReadOnly", .Function, .None},
@@ -137,7 +139,7 @@ private const KnownAttributes: [?] KnownAttribute =
         {"BorrowSummary", .Function, .Unsupported},
         {"Propagate", .Function, .Flag, .Propagate},
         {"Deprecated", .Function | .Struct | .Enum | .EnumValue, .Unsupported},
-        {"NoCopy", .Struct, .Unsupported},
+        {"NoCopy", .Struct, .Flag, .NoCopy},
         {"Signal", .Struct, .Unsupported},
         {"DynCast", .Struct, .Unsupported},
         {"Operators", .Struct, .Unsupported},

@@ -201,22 +201,6 @@
 #test
 {
     let source =
-        """struct P { x: s32 }
-           func f(p: #move P)->s32 => p.x
-           #main
-           {
-               var p = P{1}
-               Swag.print(f(#move p))
-           }"""
-    let expected =
-        """2:11 sema_err_not_supported: this type is not supported yet by this compiler
-           6:18 sema_err_not_supported: this operator is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
         """namespace N { const A = 3 }
            using N
            #main { Swag.print(A) }"""
@@ -356,38 +340,6 @@
     let expected =
         """4:16 sema_err_function_not_called: 'f' is a function, and only a call gives its value; [help] call it, as in 'f()'
            5:18 sema_err_function_not_called: 'f' is a function, and only a call gives its value; [help] call it, as in 'f()'"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """struct R { x: s32 }
-           impl R { mtd opDrop() { Swag.print("drop") } }
-           #main
-           {
-               let r = R{1}
-               discard r
-           }"""
-    let expected =
-        """2:14 sema_err_not_supported: the special function 'opDrop' is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """struct R { x: s32 }
-           impl R { mtd opPostCopy() { .x += 1 } }
-           struct Q { r: R }
-           #main
-           {
-               var r = Q{R{1}}
-               var q = r
-               Swag.print(q.r.x)
-           }"""
-    let expected =
-        """2:14 sema_err_not_supported: the special function 'opPostCopy' is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 

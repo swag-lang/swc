@@ -267,9 +267,19 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Main: result.entries.add(LoweredEntry{.Main, info.target})
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{.Init, info.target})
-        case .Drop: result.entries.add(LoweredEntry{.Drop, info.target})
-        case .Normal, .Host, .Equal, .View, .Compute: break
+        case .Normal, .Host, .Drop, .Equal, .View, .Hook, .Globals, .Compute: break
         }
+    }
+
+    // What starts first ends last, and the variables of the program after it.
+    for i in reversed(program.functions.count) where program.functions[i].kind == .Drop
+    {
+        result.entries.add(LoweredEntry{.Drop, program.functions[i].target})
+    }
+
+    for ref info in program.functions where info.kind == .Globals
+    {
+        result.entries.add(LoweredEntry{.Drop, info.target})
     }
 
     for ref source in sources

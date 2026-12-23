@@ -13,6 +13,8 @@ func lowerProgram(program: *Program)
 
     resolveAll(program)
 
+    dropGlobals(program)
+
     // A body can declare other functions, which are added at the end.
     var i, next = 0_u64
     while i < program.functions.count
@@ -102,6 +104,18 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
+    if info.kind == .Hook
+    {
+        lowerHook(program, index)
+        return
+    }
+
+    if info.kind == .Globals
+    {
+        lowerGlobalDrops(program, index)
+        return
+    }
+
     if info.kind == .Equal
     {
         lowerEquality(program, index)
@@ -152,10 +166,11 @@ func lowerFunction(program: *Program, index: u32)
     }
 
     findAddressed(ref body, info.before, node)
+    body.returnedName = isShort ? 0_u32 : findReturned(ref body, info.before, node)
     if info.isInferred and info.returnType == Native.Invalid
     {
         // The result decides the parameters of the machine code, so it is looked at first.
-        openFunction(ref body, info)
+        openFunction(ref body, info, 0)
         if isEntry
         {
             var first = body
@@ -175,9 +190,20 @@ func lowerFunction(program: *Program, index: u32)
 
         program.function(index).returnType = body.returnType
         body.locals.clear()
+        body.defers.clear()
     }
 
-    openFunction(ref body, info)
+    openFunction(ref body, info, node)
+    if isNeverCalled(program, info)
+    {
+        body.dropLocals(0)
+        body.locals.clear()
+        body.builder.trap(.Unreachable)
+        body.builder.finish()
+        program.module.functions[targetOf(program, index)] = #move body.builder.target
+        program.function(index).bodyState = .Done
+        return
+    }
     if program.errors != hadErrors and info.isInferred
     {
         body.locals.clear()
@@ -200,8 +226,24 @@ func lowerFunction(program: *Program, index: u32)
     program.function(index).bodyState = program.errors == hadErrors ? .Done : .Failed
 }
 
-// Starts the machine function and declares its parameters.
-private func openFunction(body: *Body, info: FunctionInfo)
+// Returns whether a function is the form of another one that copies what cannot be copied, which
+// every call refuses.
+private func isNeverCalled(program: *Program, info: FunctionInfo)->bool
+{
+    for i in info.paramCount
+    {
+        let param = deref ref program.params[info.firstParam + i]
+        if param.isForward and not param.isMove and lifetimeOf(program, param.type) & .Unique
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Starts the machine function and declares its parameters, which `content` uses.
+private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
 {
     let program  = body.program
     let result   = body.returnType
@@ -240,7 +282,7 @@ private func openFunction(body: *Body, info: FunctionInfo)
             value = Operand.value(param.type, builder.newValue(body.irType(param.type)))
         }
 
-        value.flags = .Parameter
+        value.flags = param.isMove and value.kind == .Place ? .Mutable : .Parameter
         let local = body.declareLocal(param.name, param.token, value)
         local.isParam = true
         local.isUsed  = param.name == 0 or param.isMe or param.type == Native.Invalid
@@ -253,6 +295,21 @@ private func openFunction(body: *Body, info: FunctionInfo)
         if local.name != 0 and local.value.kind == .Value and body.addressed.contains(local.name)
         {
             // Its address is taken: it moves to the stack.
+            var place = body.addStorage(local.value.type)
+            body.store(place, local.value)
+            place.flags = .Parameter
+            place.local = local.value.local
+            local.value = place
+        }
+
+        let isLent = local.value.kind == .Place and local.value.flags & .Parameter
+        if isLent and
+           info.attributes.flags & .Inline and
+           local.name != 0 and
+           lifetimeOf(program, local.value.type) == .Zero and
+           actsBetween(body, info.before, content)
+        {
+            // An inline function holds the value itself, whatever it or the caller then writes.
             var place = body.addStorage(local.value.type)
             body.store(place, local.value)
             place.flags = .Parameter

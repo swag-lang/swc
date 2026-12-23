@@ -12,6 +12,8 @@ struct Local
     isParam: bool        // Declared by the parameter list
     isUsed:  bool        // Read somewhere
     isUnset: bool        // Declared without a value that its type needs
+    isOwner: bool        // Its value ends with its block, and can leave with the function
+    hasEnd:  IrValue = NoValue     // Whether it received a value, when only the execution tells
 }
 
 // Names what `break` and `continue` can leave.
@@ -33,14 +35,19 @@ struct JumpScope
     defers:     u64               // Number of `defer` statements active outside
 }
 
-// Holds a `defer` statement met in the body.
+// Holds a `defer` statement met in the body, or the end of a value.
 struct Deferred
 {
-    body:       NodeId       // What to run
-    localCount: u64          // Number of names it can see
-    parent:     SymbolId     // Scope it looks names up in
-    modifiers:  u16          // `NodeModifier.Fail` or `NoFail` when it does not always run
-    isLowered:  bool         // Its code was written at least once
+    kind:        DeferKind     // What it is
+    isLowered:   bool          // The code of a statement was written at least once
+    isCancelled: bool          // The value belongs to something else
+    modifiers:   u16           // `NodeModifier.Fail` or `NoFail` when it does not always run
+    body:        NodeId        // Statement to run
+    before:      NodeId        // Node that precedes the statement
+    parent:      SymbolId      // Scope the statement looks names up in
+    local:       u32           // Variable that ends plus one, or zero
+    localCount:  u64           // Number of names the statement can see
+    place:       Operand       // Value that ends
 }
 
 // Checks and lowers one function body, or evaluates a constant expression outside of any.
@@ -84,6 +91,8 @@ struct Body
     subjects:       Array!{Operand}         // Values that a leading dot refers to, the innermost one last
     paths:          Array!{AccessPath}      // Places about which something was proven
     checked:        Array!{u32}             // Paths that are proven not to be null here
+    keepsParts:     bool                    // The values built by the next condition live until the end of the statement
+    returnedName:   NameId                  // Variable that every `return` names, or zero
     destination:    Operand                 // Place the next expression can build its result in
     hiddenFirst:    u64                     // First name a running `defer` cannot see
     hiddenLast:     u64                     // Name after the last one it cannot see

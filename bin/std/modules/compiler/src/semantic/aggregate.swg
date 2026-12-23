@@ -14,6 +14,8 @@ private struct AggregateWriter
     isPlaced:  bool                // `place` is set
     offsets:   Array!{u64}         // Offset of each constant waiting to be written
     values:    Array!{Operand}     // Constants waiting to be written
+    nodes:     Array!{NodeId}      // Where each of them is written
+    owned:     Array!{Operand}     // Elements that would end if the value was never finished
     isPartial: bool                // Some elements keep their default value
     isFailed:  bool                // An element was wrong
 }
@@ -36,12 +38,12 @@ private impl AggregateWriter
 
         for i in .values.count
         {
-            .write(body, .offsets[i], .values[i])
+            .write(body, .offsets[i], .values[i], .nodes[i])
         }
     }
 
     // Adds an element that has its final type.
-    mtd add(body: *Body, offset: u64, value: Operand, destination: Operand)
+    mtd add(body: *Body, offset: u64, value: Operand, node: NodeId, destination: Operand)
     {
         if value.isError()
         {
@@ -51,28 +53,32 @@ private impl AggregateWriter
 
         if not .isPlaced
         {
-            if value.isKnown()
+            if value.isKnown() and not isCopied(body, value)
             {
                 .offsets.add(offset)
                 .values.add(value)
+                .nodes.add(node)
                 return
             }
 
             .settle(body, destination)
         }
 
-        .write(body, offset, value)
+        .write(body, offset, value, node)
     }
 
-    mtd write(body: *Body, offset: u64, value: Operand)
+    mtd write(body: *Body, offset: u64, value: Operand, node: NodeId)
     {
         let target = Operand.place(value.type, .place.first, .place.bits + offset)
-
-        // An element built in its place is already there.
-        let isThere = value.kind == .Place and value.first == target.first and value.bits == target.bits
-        if not isThere
+        if not give(body, target, value, node)
         {
-            body.store(target, value)
+            .isFailed = true
+            return
+        }
+
+        if lifetimeOf(body.program, value.type) & .Drop
+        {
+            .owned.add(own(body, target))
         }
     }
 
@@ -86,7 +92,12 @@ private impl AggregateWriter
 
         if .isPlaced
         {
-            return .place
+            for value in .owned
+            {
+                release(body, value)
+            }
+
+            return own(body, .place)
         }
 
         let record = deref body.typeOf(.type)
@@ -213,7 +224,8 @@ func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
 
 // Evaluates one element for a place whose type is known.
 //
-// A literal is built in the place itself when the whole value already lives in memory.
+// A literal is built in the place itself when the whole value already lives in memory. What a call
+// returns is moved there, which a type can observe.
 private func evaluateElement(body: *Body, writer: *AggregateWriter, node: NodeId, type: TypeId, offset: u64)->Operand
 {
     let kind = body.tree().kindOf(node)
@@ -221,12 +233,12 @@ private func evaluateElement(body: *Body, writer: *AggregateWriter, node: NodeId
        (kind == .StructLiteral or
         kind == .StructInitializerList or
         kind == .ArrayLiteral or
-        kind == .CallExpr)
+        kind == .CallExpr and not (lifetimeOf(body.program, type) & .PostMove))
     {
         body.destination = Operand.place(type, writer.place.first, writer.place.bits + offset, .Temporary)
     }
 
-    let result = evaluateValue(body, node, type)
+    let result = evaluateGiven(body, node, type)
     body.destination = {}
     return result
 }
@@ -311,7 +323,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         isGiven[index] = true
         let context = CastContext{role: .Field, name: field.name, callee: layout.name}
         let value   = evaluateElement(body, ref writer, valueNode, field.type, field.offset)
-        writer.add(body, field.offset, convert(body, value, field.type, valueNode, context), destination)
+        writer.add(body, field.offset, convert(body, value, field.type, valueNode, context), valueNode, destination)
     }
 
     for i in layout.fieldCount
@@ -376,6 +388,7 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
     let isTuple = body.operatorOf(node) == .SymLeftParen
     var fields: Array!{u32}
     var values: Array!{Operand}
+    var nodes:  Array!{NodeId}
     discard body.takeDestination(0)
     for child in children
     {
@@ -388,7 +401,7 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
                    : body.reject(.SemaErrRecordNeedsFieldName, child)
         }
 
-        let value = settle(body, body.detach(evaluateValue(body, valueNode)), valueNode)
+        let value = settle(body, body.detach(evaluateGiven(body, valueNode)), valueNode)
         if value.isError()
         {
             return value
@@ -397,6 +410,7 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
         fields.add(isNamed ? body.nameOf(child) : 0)
         fields.add(value.type)
         values.add(value)
+        nodes.add(valueNode)
     }
 
     let type   = body.program.types.recordOf(fields.toSlice(), isTuple ? .Tuple : .Zero)
@@ -405,7 +419,7 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
     for i in values.count
     {
         let offset = body.program.types.fields[layout.firstField + i].offset
-        writer.add(body, offset, values[i], Operand.nothing())
+        writer.add(body, offset, values[i], nodes[i], Operand.nothing())
     }
 
     return writer.finish(body)
@@ -476,7 +490,7 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     {
         let offset = i * size
         let value  = evaluateElement(body, ref writer, child, element, offset)
-        writer.add(body, offset, convert(body, value, element, child), placed)
+        writer.add(body, offset, convert(body, value, element, child), child, placed)
     }
 
     var result = writer.finish(body)
@@ -521,7 +535,13 @@ func joinArrays(body: *Body, left, right: TypeId)->TypeId
 private func commonElement(body: *Body, children: [..] const u32, first: *Operand)->TypeId
 {
     let mark = body.builder.mark()
-    defer body.builder.rewind(mark)
+    let ends = body.defers.count
+    defer
+    {
+        body.builder.rewind(mark)
+        body.defers.resize(ends)
+    }
+
     var type = Native.Invalid
     var literals: Array!{Operand}
     var nodes:    Array!{NodeId}

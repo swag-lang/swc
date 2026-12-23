@@ -309,6 +309,18 @@ enum DiagnosticId: u16
     SemaNotePreviousNamedArgument
     SemaNoteGenericRequestedHere
     SemaNoteGenericWhereDeclaredHere
+    SemaErrCannotCopyNocopy
+    SemaErrCannotCopyOwning
+    SemaErrDefiniteInitDrop
+    SemaErrFwdNotCopyable
+    SemaErrMoveArgNotCopyable
+    SemaErrMoveArgParamNotMove
+    SemaErrMoveSourceNoDefault
+    SemaErrRelocateModifierConflict
+    SemaErrSpecOpSignature
+    SemaNoteExpectedSignature
+    SemaErrMoveRefTypeContext
+    SemaErrSpecOpOutsideImpl
 }
 
 // Holds the English text of one message.
@@ -705,4 +717,19 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteGenericPreviousDeduction,          "sema_note_generic_previous_deduction",           .Note,    "generic parameter '{value}' was previously deduced from argument {prev-index} here"},
     {.SemaNotePreviousNamedArgument,             "sema_note_previous_named_argument",              .Note,    "previous argument for '{value}' is here"},
     {.SemaNoteGenericRequestedHere,              "sema_note_generic_requested_here",               .Note,    "this specialization originates here"},
-    {.SemaNoteGenericWhereDeclaredHere,          "sema_note_generic_where_declared_here",          .Note,    "the constraint '{value}' is declared here"}]
+    {.SemaNoteGenericWhereDeclaredHere,          "sema_note_generic_where_declared_here",          .Note,    "the constraint '{value}' is declared here"},
+    {.SemaErrCannotCopyNocopy, "sema_err_cannot_copy_nocopy", .Error, "cannot copy a value of type '{type}', because its member type '{requested-type}' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'"},
+    {.SemaErrCannotCopyNocopy, "sema_err_cannot_copy_nocopy", .Error, "cannot copy a value of non-copyable type '{type}'; [help] transfer ownership with '#move', or remove '#[Swag.NoCopy]' from the type"},
+    {.SemaErrCannotCopyOwning, "sema_err_cannot_copy_owning", .Error, "cannot copy a value of type '{type}', because its member type '{requested-type}' owns what its 'opDrop' releases; [help] transfer ownership with '#move', or define 'opPostCopy' on '{requested-type}' to state what a copy owns"},
+    {.SemaErrCannotCopyOwning, "sema_err_cannot_copy_owning", .Error, "cannot copy a value of type '{type}', because it owns what its 'opDrop' releases; [help] transfer ownership with '#move', or define 'opPostCopy' to state what a copy owns"},
+    {.SemaErrDefiniteInitDrop, "sema_err_definite_init_drop", .Error, "'{sym}' may be dropped before it is definitely initialized; [help] initialize it on every path before this assignment or exit"},
+    {.SemaErrFwdNotCopyable, "sema_err_fwd_not_copyable", .Error, "cannot copy a value of non-copyable type '{type}' into a '#fwd' parameter; [help] pass the value with '#move'"},
+    {.SemaErrMoveArgNotCopyable, "sema_err_move_arg_not_copyable", .Error, "cannot copy a value of non-copyable type '{type}' into a '#move' parameter; [help] pass the value with '#move'"},
+    {.SemaErrMoveArgParamNotMove, "sema_err_move_arg_param_not_move", .Error, "cannot pass a '#move' argument to a pointer parameter; [help] remove '#move' from the argument, or declare the parameter type with '#move'"},
+    {.SemaErrMoveSourceNoDefault, "sema_err_move_source_no_default", .Error, "cannot consume a value of type '{type}' with '#move' because its moved-from source has 'opDrop' and needs explicit initialization; [help] give every required field a valid default, or avoid this ownership transfer"},
+    {.SemaErrRelocateModifierConflict, "sema_err_relocate_modifier_conflict", .Error, "'#relocate' cannot be combined with '#move' or '#nodrop'; [help] '#relocate' already implies an uninitialized target and an abandoned source"},
+    {.SemaErrSpecOpSignature, "sema_err_spec_op_signature", .Error, "signature of operator overload '{tok}' does not match its contract"},
+    {.SemaNoteExpectedSignature, "sema_note_expected_signature", .Note, "expected signature: '{value}'"},
+    {.SemaErrMoveRefTypeContext, "sema_err_move_ref_type_context", .Error, "move type '{type}' is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
+    {.SemaErrMoveRefTypeContext, "sema_err_move_ref_type_context", .Error, "a '#move' type is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
+    {.SemaErrSpecOpOutsideImpl, "sema_err_spec_op_outside_impl", .Error, "operator overload '{tok}' is outside a struct implementation block; [help] declare it inside the struct's 'impl' block"}]

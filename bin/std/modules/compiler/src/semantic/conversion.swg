@@ -619,6 +619,14 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         completeType(body.program, body.typeOf(value.type).element)
     }
 
+    if value.flags & .Moved and value.kind == .Place
+    {
+        // Only the conversion takes it.
+        return TypeTable.isAddress(body.kindOf(target))
+               ? body.reject(.SemaErrMoveArgParamNotMove, node)
+               : convert(body, settleMove(body, value, node), target, node, context)
+    }
+
     let decided = planCast(body.program, value, target, context)
     if decided.step == .Fail
     {
@@ -997,7 +1005,7 @@ private func fillArray(body: *Body, value: Operand, target: TypeId, node: NodeId
         return item
     }
 
-    if item.isKnown()
+    if item.isKnown() and not isCopied(body, item)
     {
         let offset = body.program.addData(record.size, record.align)
         for i in record.count
@@ -1009,7 +1017,7 @@ private func fillArray(body: *Body, value: Operand, target: TypeId, node: NodeId
     }
 
     let builder  = ref body.builder
-    let held     = body.detach(item)
+    var held     = body.detach(item)
     let result   = body.addStorage(target)
     let distance = builder.newValue(.I64)
     let next     = builder.addBlock()
@@ -1021,12 +1029,18 @@ private func fillArray(body: *Body, value: Operand, target: TypeId, node: NodeId
         builder.jump(after)
     }
 
+    // Each element is a copy.
+    held.flags &= ~OperandFlags.Owned
     builder.begin(next)
-    body.store(Operand.place(record.element, builder.compute(.Add, .I64, result.first, distance)), held)
+    if not give(body, Operand.place(record.element, builder.compute(.Add, .I64, result.first, distance)), held, node)
+    {
+        return Operand.error()
+    }
+
     builder.copyTo(distance, builder.compute(.Add, .I64, distance, builder.constant(.I64, size)))
     builder.branch(builder.compare(.LtU, .I64, distance, limit), next, after)
     builder.begin(after)
-    return result
+    return own(body, result)
 }
 
 // Makes a struct with only one field from the value of this field.
@@ -1041,11 +1055,12 @@ private func wrapValue(body: *Body, value: Operand, target: TypeId, node: NodeId
         return item
     }
 
-    if not item.isKnown()
+    if not item.isKnown() or isCopied(body, item)
     {
         let place = body.addStorage(target)
-        body.store(Operand.place(field.type, place.first, place.bits + field.offset), item)
-        return place
+        return give(body, Operand.place(field.type, place.first, place.bits + field.offset), item, node)
+               ? own(body, place)
+               : Operand.error()
     }
 
     let record = deref body.typeOf(target)
@@ -1060,10 +1075,11 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
     let program        = body.program
     let source         = deref program.types.structOf(value.type)
     let layout         = deref program.types.structOf(target)
-    let isKnown        = value.kind == .Data
+    let isKnown        = value.kind == .Data and not isCopied(body, value)
     let record         = deref body.typeOf(target)
     let offset         = isKnown ? program.addData(record.size, record.align) : 0_u64
     var place: Operand = isKnown ? Operand.data(target, offset) : body.addStorage(target)
+    let isSplit        = splitOwned(body, value)
     for i in layout.fieldCount
     {
         let field = deref ref program.types.fields[layout.firstField + i]
@@ -1074,7 +1090,9 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
         }
 
         let context = CastContext{role: .Field, name: field.name, callee: layout.name}
-        let piece   = convert(body, placeOfField(body, value, ref other), field.type, node, context)
+        var item    = placeOfField(body, value, ref other)
+        item.flags |= isSplit and lifetimeOf(program, item.type) != .Zero ? .Owned : .Zero
+        let piece = convert(body, item, field.type, node, context)
         if piece.isError()
         {
             return piece
@@ -1084,13 +1102,13 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
         {
             body.storeData(offset + field.offset, piece)
         }
-        else
+        else if not give(body, Operand.place(field.type, place.first, place.bits + field.offset), piece, node)
         {
-            body.store(Operand.place(field.type, place.first, place.bits + field.offset), piece)
+            return Operand.error()
         }
     }
 
-    return place
+    return own(body, place)
 }
 
 // Copies an array with every element in a wider type.

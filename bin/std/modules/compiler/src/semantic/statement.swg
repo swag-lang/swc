@@ -6,6 +6,13 @@ using Core
 // Checks a statement and writes its code.
 func lowerStatement(body: *Body, node: NodeId)
 {
+    let mark = body.defers.count
+    lowerAlone(body, node)
+    finishTemporaries(body, mark)
+}
+
+private func lowerAlone(body: *Body, node: NodeId)
+{
     let tree = body.tree()
     if node == 0
     {
@@ -104,6 +111,18 @@ func lowerStatement(body: *Body, node: NodeId)
         let program = body.program
         program.waitingUsings.add({body.unit, blockSymbol(body), node})
         applyUsings(program, true)
+
+    case .IntrinsicInit:
+        lowerInit(body, node)
+
+    case .IntrinsicDrop:
+        lowerHookCall(body, .Drop, node)
+
+    case .IntrinsicPostCopy:
+        lowerHookCall(body, .PostCopy, node)
+
+    case .IntrinsicPostMove:
+        lowerHookCall(body, .PostMove, node)
 
     case .FailExpr:
         lowerFail(body, node)
@@ -326,6 +345,7 @@ private func lowerIf(body: *Body, node: NodeId)
     let condition = tree.child(node, Slot.IfStmt.Condition)
     let yes       = body.builder.addBlock()
     let no        = body.builder.addBlock()
+    body.keepsParts = true
     discard lowerCondition(body, condition, yes, no)
     let facts = saveFacts(body)
     body.builder.begin(yes)
@@ -643,22 +663,29 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     if inMemory and body.isAggregate(type)
     {
         body.destination       = place
-        body.destination.flags = .Temporary
+        body.destination.flags = .Temporary | .Loose
     }
 
-    var value = evaluateValue(body, valueNode, type)
+    var value = evaluateGiven(body, valueNode, type)
     body.destination = {}
     body.locate(node)
     value = convert(body, value, type, valueNode, {role: .Return, callee: info.symbol != 0 ? program.symbols[info.symbol].name : 0_u32})
     if inMemory
     {
-        let isThere = value.kind == .Place and value.first == place.first and value.bits == 0
-        if not isThere
+        // A variable leaves with the function rather than being copied, then ended.
+        let leaving = leavingLocal(body, value)
+        let ended   = leaving != 0 ? leaveWith(body, place, value, leaving) : Swag.U64.Max
+        if leaving == 0
         {
-            body.store(place, value)
+            discard give(body, place, value, valueNode)
         }
 
         runDefers(body, 0, false)
+        if ended != Swag.U64.Max
+        {
+            body.defers[ended].isCancelled = false
+        }
+
         if not builder.isDead
         {
             builder.leave()
@@ -706,7 +733,12 @@ private func lowerDefer(body: *Body, node: NodeId)
         return
     }
 
-    body.defers.add({body: inner, localCount: body.locals.count, parent: body.parent, modifiers: modifiers})
+    body.defers.add({
+        body: inner,
+        before: body.before,
+        localCount: body.locals.count,
+        parent: body.parent,
+        modifiers: modifiers})
 }
 
 // Runs the `defer` statements met since there were `count` of them, the last one first.
@@ -740,7 +772,21 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
     while i != count
     {
         i -= 1
-        let item      = kept[i - count]
+        let item = kept[i - count]
+        if item.kind != .Statement
+        {
+            if not item.isCancelled and item.kind == .Local
+            {
+                endLocal(body, item)
+            }
+            else if not item.isCancelled
+            {
+                emitHook(body, .Drop, item.place)
+            }
+
+            continue
+        }
+
         let isLeftOut = item.modifiers == (isFailing ? NodeModifier.NoFail : NodeModifier.Fail)
         if (body.builder.isDead or isLeftOut) and (item.isLowered or not isEnd)
         {

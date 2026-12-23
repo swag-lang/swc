@@ -21,7 +21,7 @@ enum OperandKind: u8
 
 // States what an expression accepts, for the checks and the messages that depend on it.
 #[Swag.EnumFlags]
-enum OperandFlags: u8
+enum OperandFlags: u16
 {
     Zero      = 0x00
     Mutable   = 0x01     // Can be assigned
@@ -32,6 +32,10 @@ enum OperandFlags: u8
     Parameter = 0x20     // Read-only because it is a parameter
     Temporary = 0x40     // Lives in storage that nothing else refers to
     Checked   = 0x80     // `maybe` value proven not to be null here
+    Owned     = 0x100    // Built by the current statement, which ends it unless something takes it
+    Moved     = 0x200    // Named by `#move`: what uses it takes its content
+    Relocated = 0x400    // Named by `#relocate`, whose place is then forgotten
+    Loose     = 0x800    // Destination that a call which fails can leave unfinished
 }
 
 // Holds the result of an expression.

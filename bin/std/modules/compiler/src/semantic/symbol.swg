@@ -53,6 +53,8 @@ enum FunctionKind: u8
     Compute     // `#run { ... }` as a value, which only the compiler runs
     View        // Written by the compiler: finds a value of the type `receiver` in an `any`
     Equal       // Written by the compiler: tells whether two values of the type `receiver` are equal
+    Hook       // Written by the compiler: runs the part `hook` of the lifetime of a value of the type `receiver`
+    Globals    // Written by the compiler: ends the variables of the program, after `#drop`
 }
 
 // Holds one parameter.
@@ -66,6 +68,8 @@ struct Parameter
     isMe:       bool        // The receiver of a method
     isVariadic: bool        // Holds every remaining argument
     isConst:    bool        // The receiver cannot be written
+    isMove:     bool        // Its argument is handed over
+    isForward:  bool        // Written `#fwd`, which declares one form that copies and one that moves
 }
 
 // Holds one function, with a body or provided by the host.
@@ -86,6 +90,7 @@ struct FunctionInfo
     node:           NodeId           // Declaration
     before:         NodeId           // Node that precedes all of its own
     receiver:       TypeId           // Type whose `impl` holds it, or `Invalid`
+    hook:           LifetimeFlags    // Part of a lifetime it runs
     firstParam:     u32              // First parameter in [[Compiler.Semantic.Program.params]]
     paramCount:     u32              // Number of parameters
     returnType:     TypeId           // Type of its result

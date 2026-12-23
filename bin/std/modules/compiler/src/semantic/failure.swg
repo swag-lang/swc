@@ -205,6 +205,12 @@ func lowerFail(body: *Body, node: NodeId)
 
     body.failures += 1
     body.locate(node)
+    if lifetimeOf(program, value.type) != .Zero
+    {
+        discard body.unsupported(valueNode, "an error value with a lifetime function")
+        return
+    }
+
     let state = outerState(body)
     let place = Operand.value(program.types.pointerTo(errorType(program)), state)
     if body.kindOf(value.type) == .Any
@@ -407,7 +413,13 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     let assumed  = body.isAssuming
     body.acceptsFailure = true
     body.isAssuming     = guard.word == .KwdAssume
+    // A failure leaves nothing in the place of the result, which the fallback can then fill.
+    let isFallback = guard.handler != 0 and tree.kindOf(guard.handler) != .EmbeddedBlock
+    let started    = body.defers.count
+    let firstCode  = builder.target.code.count
+    body.destination.flags |= isFallback and body.destination.kind == .Place ? .Loose : .Zero
     var value = evaluate(body, guard.operand, expected)
+    body.destination = {}
     if value.isValue()
     {
         value = body.detach(settle(body, value, guard.operand))
@@ -429,15 +441,27 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
         isWrong = true
     }
 
-    let isFallback = guard.handler != 0 and tree.kindOf(guard.handler) != .EmbeddedBlock
-    var result     = value
+    var result = value
     if isFallback and value.isValue()
     {
-        result = body.isAggregate(value.type) ? body.addStorage(value.type) : newRegister(body, value.type)
-        body.store(result, value)
+        if value.flags & .Owned
+        {
+            release(body, value)
+        }
+        else
+        {
+            result = body.isAggregate(value.type) ? body.addStorage(value.type) : newRegister(body, value.type)
+            discard give(body, result, value, guard.operand)
+        }
     }
 
-    let slot = cast(u32, builder.target.slots.count)
+    // What the operand built only exists where it did not fail.
+    if isFallback or isDiscarded or not value.isValue()
+    {
+        finishTemporaries(body, started)
+    }
+
+    let built = setAside(body, started)
     builder.jump(after)
     let passed = saveFacts(body)
     restoreFacts(body, ref facts)
@@ -449,6 +473,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
         builder.trap(.Assert)
         restoreFacts(body, ref passed)
         builder.begin(after)
+        body.defers.add(built.toSlice())
         return isWrong ? Operand.error() : value
     }
 
@@ -465,16 +490,21 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
         if result.kind == .Place and not isWrong
         {
             // This path does not run the instruction that computed the address in the other one.
-            builder.emit({op: .SlotAddress, type: .I64, dst: result.first, a: slot - 1, b: NoValue})
+            builder.repeatAddress(result.first, firstCode)
+            body.destination       = result
+            body.destination.flags = .Temporary
         }
 
-        var other = evaluateValue(body, guard.handler, value.isValue() ? value.type : 0)
+        var other = evaluateGiven(body, guard.handler, value.isValue() ? value.type : 0)
+        body.destination = {}
         other   = isWrong ? other : convert(body, other, value.type, guard.handler)
         isWrong = isWrong or other.isError()
         if not isWrong
         {
-            body.store(result, other)
+            discard give(body, result, other, guard.handler)
         }
+
+        finishTemporaries(body, started)
     }
     else if guard.handler != 0
     {
@@ -493,7 +523,8 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     closeScope(body, mark)
     joinPaths(body, after, passed)
-    return isWrong ? Operand.error() : result
+    body.defers.add(built.toSlice())
+    return isWrong ? Operand.error() : isFallback and value.isValue() ? own(body, result) : result
 }
 
 private func evaluateTry(body: *Body, guard: Guard, node: NodeId, expected: TypeId)->Operand

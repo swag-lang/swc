@@ -78,9 +78,16 @@ func lowerVariables(body: *Body, node: NodeId)
        body.isAggregate(type) and
        body.typeOf(type).count != OpenCount
     {
-        place = body.addStorage(type)
+        place = variableStorage(body, name, type)
         body.destination = place
     }
+    else if tokens.count == 1 and type == Native.Invalid and name == body.returnedName
+    {
+        body.destination = resultPlace(body, name, body.returnType)
+    }
+
+    // A failure leaves before the variable exists.
+    body.destination.flags |= body.destination.kind == .Place ? .Loose : .Zero
 
     var value = evaluateInitial(body, init, type, name)
     body.destination = {}
@@ -93,14 +100,16 @@ func lowerVariables(body: *Body, node: NodeId)
 
     if tokens.count == 1
     {
-        declareVariable(body, tokens[0], value, flags, place)
+        declareVariable(body, tokens[0], value, flags, place, init)
         return
     }
 
-    value = body.detach(value)
+    // Each variable gets a copy.
+    value = body.detach(settleMove(body, value, init))
+    value.flags &= ~(OperandFlags.Owned | .Temporary)
     for token in tokens
     {
-        declareVariable(body, token, value, flags & ~NodeFlag.VarLet, Operand.nothing())
+        declareVariable(body, token, value, flags & ~NodeFlag.VarLet, Operand.nothing(), init)
     }
 }
 
@@ -169,6 +178,7 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
         return
     }
 
+    completeType(body.program, type)
     var place = variableStorage(body, name, type)
     if place.kind == .Place
     {
@@ -194,17 +204,37 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
     {
         discard requireDefault(body, type, token)
     }
+
+    ownLocal(body)
+}
+
+// Returns the place of the result for the variable that every `return` names, which nothing then
+// moves.
+private func resultPlace(body: *Body, name: NameId, type: TypeId)->Operand
+{
+    let isResult = name == body.returnedName and
+                   name != 0 and
+                   type == body.returnType and
+                   body.resultAddress != NoValue and
+                   lifetimeOf(body.program, type) != .Zero
+    return isResult ? Operand.place(type, body.resultAddress, flags: .Temporary) : Operand.nothing()
 }
 
 // Reserves registers, or memory when something needs the address of the variable.
 func variableStorage(body: *Body, name: NameId, type: TypeId)->Operand
 {
+    let result = resultPlace(body, name, type)
+    if result.kind == .Place
+    {
+        return result
+    }
+
     let inMemory = body.isAggregate(type) or body.addressed.contains(name)
     return inMemory ? body.addStorage(type) : newRegister(body, type)
 }
 
 // Declares a name that holds `value`. `place` is where the value was meant to be built.
-func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, place: Operand)
+func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0)
 {
     if token == NoToken
     {
@@ -222,7 +252,8 @@ func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, pla
     }
 
     // What never changes needs no storage when it is known.
-    if isLet and value.isKnown() and not body.addressed.contains(name)
+    let lifetime = lifetimeOf(program, type)
+    if isLet and value.isKnown() and not body.addressed.contains(name) and not (lifetime & .Drop)
     {
         var held = value
         held.flags |= .Let
@@ -234,11 +265,13 @@ func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, pla
     var held: Operand
     if body.isAggregate(type)
     {
-        let isBuilt = value.kind == .Place and value.flags & .Temporary
-        held = isBuilt ? value : place.kind == .Place ? place : body.addStorage(type)
-        if not isBuilt
+        let isOwned = value.flags & .Owned or lifetime == .Zero
+        let isResult = name == body.returnedName and place.kind != .Place
+        let isBuilt  = value.kind == .Place and value.flags & .Temporary and isOwned and not isResult
+        held = isBuilt ? value : place.kind == .Place ? place : variableStorage(body, name, type)
+        if not isBuilt or value.flags & .Owned
         {
-            body.store(held, value)
+            discard give(body, held, value, node)
         }
     }
     else
@@ -250,6 +283,7 @@ func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, pla
     held.flags = isLet ? .Let : held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
     held.local = 0
     discard body.declareLocal(name, token, held)
+    ownLocal(body)
     if body.program.types.allowsNull(type) and isPresent(body, value)
     {
         body.checked.add(addPath(body, 0, cast(u32, body.locals.count)))
@@ -317,7 +351,8 @@ private func unpack(body: *Body, pattern: NodeId, value: Operand, flags: u8)
     }
 
     completeType(program, value.type)
-    let layout = deref program.types.structOf(value.type)
+    let layout  = deref program.types.structOf(value.type)
+    let isSplit = splitOwned(body, value)
     if not isNamed and children.count != layout.fieldCount
     {
         let isMore = children.count > layout.fieldCount
@@ -343,6 +378,11 @@ private func unpack(body: *Body, pattern: NodeId, value: Operand, flags: u8)
         {
             let field = deref ref program.types.fields[layout.firstField + i]
             piece = placeOfField(body, value, ref field)
+        }
+
+        if isSplit and lifetimeOf(program, piece.type) != .Zero
+        {
+            piece.flags |= .Owned
         }
 
         // The fields of a value being replaced are all read first.
@@ -378,7 +418,7 @@ private func assignPiece(body: *Body, node: NodeId, piece: Operand, flags: u8)
             return
         }
 
-        declareVariable(body, token, value, flags, Operand.nothing())
+        declareVariable(body, token, value, flags, Operand.nothing(), node)
     }
 }
 
@@ -393,10 +433,7 @@ func lowerAssignment(body: *Body, node: NodeId)
     let operator  = body.operatorOf(node)
     let modifiers = tree.node(node).modifiers
     let isPlain   = operator == .SymEqual
-    if isPlain and modifiers != 0
-    {
-        discard body.unsupported(node, "this modifier")
-    }
+    let isDropped = modifiers & (NodeModifier.NoDrop | NodeModifier.Relocate) == 0
 
     if tree.kindOf(left) == .AssignList
     {
@@ -409,12 +446,10 @@ func lowerAssignment(body: *Body, node: NodeId)
         if tree.node(left).flags & NodeFlag.PatternDestructuring != 0
         {
             // A tuple of variables is read before any of them is written.
-            var value = settle(body, evaluateValue(body, right), right)
+            var value = settle(body, evaluateWith(body, right, Native.Invalid, modifiers), right)
             if value.kind == .Place and value.flags & .Temporary == .Zero
             {
-                let copy = body.addStorage(value.type)
-                body.store(copy, value)
-                value = copy
+                value = ownCopy(body, value, right)
             }
 
             unpack(body, left, value, 0)
@@ -427,12 +462,15 @@ func lowerAssignment(body: *Body, node: NodeId)
         if tree.kindOf(first) != .AssignIgnore
         {
             let mark = body.builder.mark()
+            let ends = body.defers.count
             let peer = evaluateTarget(body, first)
             body.builder.rewind(mark)
+            body.defers.resize(ends)
             hint = peer.isValue() ? peer.type : hint
         }
 
-        let value = body.detach(evaluateValue(body, right, hint))
+        var value = body.detach(settleMove(body, evaluateWith(body, right, hint, modifiers), right))
+        value.flags &= ~(OperandFlags.Owned | .Temporary)
         for child in tree.childList(left, Slot.AssignList.Children) where tree.kindOf(child) != .AssignIgnore
         {
             assign(body, child, value, right)
@@ -450,9 +488,9 @@ func lowerAssignment(body: *Body, node: NodeId)
 
     if isPlain
     {
-        let value = evaluateValue(body, right, target.type)
+        let value = evaluateWith(body, right, target.type, modifiers)
         body.locate(node)
-        write(body, target, value, right)
+        write(body, target, value, left, right, isDropped)
         proveTarget(body, left, target, value)
         return
     }
@@ -498,7 +536,7 @@ private func lowerCompound(body: *Body, operator: TokenKind, modifiers: u16, tar
     let result = applyBinary(body, operator, modifiers, current, other, node, left, right)
     if not result.isError()
     {
-        write(body, target, convert(body, result, target.type, node), node)
+        write(body, target, convert(body, result, target.type, node), left, node)
     }
 }
 
@@ -508,7 +546,7 @@ private func assign(body: *Body, node: NodeId, value: Operand, valueNode: NodeId
     let target = targetOf(body, node)
     if not target.isError()
     {
-        write(body, target, value, valueNode)
+        write(body, target, value, node, valueNode)
         proveTarget(body, node, target, value)
     }
 }
@@ -532,9 +570,15 @@ private func proveTarget(body: *Body, node: NodeId, target, value: Operand)
     }
 }
 
-private func write(body: *Body, target, value: Operand, valueNode: NodeId)
+private func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropped = true)
 {
     let result = convert(body, value, target.type, valueNode)
+    if target.kind == .Place and not result.isError() and lifetimeOf(body.program, target.type) != .Zero
+    {
+        assignOwned(body, target, result, node, valueNode, isDropped)
+        return
+    }
+
     let isSame = result.kind == .Place and
                  target.kind == .Place and
                  result.first == target.first and
@@ -546,7 +590,7 @@ private func write(body: *Body, target, value: Operand, valueNode: NodeId)
 }
 
 // Evaluates what an assignment writes, which can be a variable that has no value yet or its field.
-private func evaluateTarget(body: *Body, node: NodeId)->Operand
+func evaluateTarget(body: *Body, node: NodeId)->Operand
 {
     let tree  = body.tree()
     let isDot = tree.kindOf(node) == .MemberAccessExpr and tree.node(node).flags & NodeFlag.MemberOptional == 0
@@ -564,9 +608,14 @@ private func evaluateTarget(body: *Body, node: NodeId)->Operand
 // Returns the place an expression names, or reports that nothing can be assigned to it.
 private func targetOf(body: *Body, node: NodeId, isPlain = true)->Operand
 {
+    return checkTarget(body, isPlain ? evaluateTarget(body, node) : evaluate(body, node), node)
+}
+
+// Checks that a value can be written, and tells why it cannot.
+func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
+{
     let program = body.program
     let tree    = body.tree()
-    let target  = isPlain ? evaluateTarget(body, node) : evaluate(body, node)
     if target.isError()
     {
         return target

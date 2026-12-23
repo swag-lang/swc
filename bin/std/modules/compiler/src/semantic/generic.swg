@@ -1068,8 +1068,10 @@ private func lookAt(body: *Body, node: NodeId)->Operand
     let isName = kind == .AutoMemberAccessExpr
     let tried  = isName ? beginAttempt(body.program) : 0_u32
     let mark   = body.builder.mark()
+    let ends   = body.defers.count
     let result = evaluate(body, node)
     body.builder.rewind(mark)
+    body.defers.resize(ends)
     if not isName
     {
         return result

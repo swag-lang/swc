@@ -180,14 +180,17 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
             }
             else
             {
+                let mark = body.defers.count
                 let test = matchLabel(body, state, label, constraint != 0)
+                let held = test.isKnown() ? NoValue : body.scalar(test)
+                finishTemporaries(body, mark)
                 if test.isKnown()
                 {
                     builder.jump(test.bits != 0 ? matched : other)
                 }
                 else
                 {
-                    builder.branch(body.scalar(test), matched, other)
+                    builder.branch(held, matched, other)
                 }
             }
         }

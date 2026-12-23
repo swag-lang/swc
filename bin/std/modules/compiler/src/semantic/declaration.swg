@@ -492,11 +492,14 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     // These would run by themselves or give a meaning to an operator, and nothing calls them yet.
     let name  = program.tokenText(item.unit, tree.slot(item.node, 0))
     let place = program.symbols[item.parent].kind
-    if (place == .Struct or place == .Enum) and
-       name.count > 2 and
-       name[0 to 1] == "op" and
-       name[2] >= 'A' and
-       name[2] <= 'Z'
+    let isSpecial = name.count > 2 and name[0 to 1] == "op" and name[2] >= 'A' and name[2] <= 'Z'
+    if isSpecial and (place == .Namespace or place == .Block)
+    {
+        program.reportToken(item.unit, .SemaErrSpecOpOutsideImpl, tree.slot(item.node, 0), {"tok", name})
+        return
+    }
+
+    if isSpecial and not isLifetimeName(name) and (place == .Struct or place == .Enum)
     {
         let what = Format.toString("the special function '%'", name)
         program.reportToken(item.unit, .SemaErrNotSupported, tree.slot(item.node, 0), {"what", what})
@@ -1407,6 +1410,8 @@ func resolveSignature(program: *Program, index: u32)
     {
         reportSameSignature(program, index)
     }
+
+    checkLifetimeFunction(program, index)
 }
 
 private func receiverType(program: *Program, type: TypeId, isConst: bool)->TypeId
@@ -1445,7 +1450,14 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             params.add(param)
 
         case .SingleVarDecl, .MultiVarDecl:
-            let typeNode = tree.slot(child, 1)
+            var typeNode = tree.slot(child, 1)
+            if tree.kindOf(typeNode) == .MoveRefType
+            {
+                param.isMove = true
+                typeNode     = tree.slot(typeNode, 0)
+            }
+
+            param.isForward = isForwarded(body, typeNode)
             param.init     = tree.slot(child, 2)
             param.typeNode = typeNode
             if body.isPattern
@@ -1533,7 +1545,7 @@ private func reportSameSignature(program: *Program, index: u32)
         var isSame    = isVisible and left.count == right.count
         for i in Math.min(left.count, right.count)
         {
-            isSame = isSame and left[i].type == right[i].type and left[i].type != Native.Invalid
+            isSame = isSame and left[i].type == right[i].type and left[i].isMove == right[i].isMove and left[i].type != Native.Invalid
         }
 
         if isSame

@@ -33,7 +33,10 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
         program.reportAt(body.unit, .SemaErrNotValueExpr, body.builder.position - program.units[body.unit].base, 1)
         return Operand.error()
 
-    case .ParenExpr, .InitializerExpr, .CompilerExpression:
+    case .InitializerExpr:
+        return settleMove(body, evaluateWith(body, tree.slot(node, 0), expected, tree.node(node).modifiers), node)
+
+    case .ParenExpr, .CompilerExpression:
         if tree.node(node).modifiers != 0
         {
             return body.unsupported(node, "this modifier")
@@ -553,6 +556,18 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
     return Operand.nothing()
 }
 
+// Returns `part`, a constant read from a larger one, which stays named when the whole is.
+private func partOf(whole, part: Operand)->Operand
+{
+    var result = part
+    if part.kind == .Data and (whole.local != 0 or whole.flags & .Let)
+    {
+        result.flags |= .Let
+    }
+
+    return result
+}
+
 // Returns the place, or the constant, of a field of `subject`.
 func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
 {
@@ -564,10 +579,11 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
 
     if subject.kind == .Data
     {
-        return body.loadData(field.type, subject.bits + field.offset)
+        return partOf(subject, body.loadData(field.type, subject.bits + field.offset))
     }
 
-    return Operand.place(field.type, subject.first, subject.bits + field.offset, subject.flags & ~OperandFlags.Checked)
+    let flags = subject.flags & ~(OperandFlags.Checked | .Owned | .Moved)
+    return Operand.place(field.type, subject.first, subject.bits + field.offset, flags)
 }
 
 // Returns the member a type gives by name: an enum value, a constant or a function.
@@ -914,7 +930,7 @@ private func elementOf(body: *Body, value: Operand, indexNode, node: NodeId)->Op
 
     if isKnown and value.kind == .Data
     {
-        return body.loadData(element, value.bits + offset.bits * size)
+        return partOf(value, body.loadData(element, value.bits + offset.bits * size))
     }
 
     body.locate(node)
@@ -1253,8 +1269,10 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
     {
         // The other side is only checked.
         let mark  = body.builder.mark()
+        let ends  = body.defers.count
         let other = evaluateValue(body, right, value.type)
         body.builder.rewind(mark)
+        body.defers.resize(ends)
         let type = types.withoutFlags(value.type, .Maybe)
         return convert(body, other, type, right).isError() ? Operand.error() : value
     }
@@ -1285,6 +1303,7 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
     builder.jump(after)
     builder.begin(absent)
     let facts = saveFacts(body)
+    let mark  = body.defers.count
     let other = evaluateValue(body, right, plain)
     mergeFacts(body, ref facts)
     let isNullable = types.allowsNull(value.type) and
@@ -1293,6 +1312,7 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
                      not (other.flags & .Checked)
     let type = isNullable ? value.type : plain
     body.store(result, convert(body, other, type, right))
+    finishTemporaries(body, mark)
     builder.begin(after)
     var output = result
     output.type = type
@@ -1322,6 +1342,31 @@ func invert(body: *Body, value: Operand)->Operand
     return Operand.value(Native.Bool, body.builder.compare(.Eq, .I8, body.scalar(value), zero))
 }
 
+// Writes the value of an arm in the place of the choice.
+//
+// Either arm is copied there when its type can be, so that the result does not depend on which one
+// builds its value. The arm then ends its own. A choice inside another one already holds a copy, and
+// `#move` in one arm asks for the values themselves.
+private func giveArm(body: *Body, target, value: Operand, node: NodeId, isTaken: bool)
+{
+    let flags = lifetimeOf(body.program, target.type)
+    var item  = value
+    let tree  = body.tree()
+    var inner = node
+    while tree.kindOf(inner) == .ParenExpr
+    {
+        inner = tree.slot(inner, 0)
+    }
+
+    let isCopied = not isTaken and tree.kindOf(inner) != .ConditionalExpr
+    if isCopied and flags & .PostCopy and not (flags & .Unique)
+    {
+        item.flags &= ~OperandFlags.Owned
+    }
+
+    discard give(body, target, item, node)
+}
+
 private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
     let tree     = body.tree()
@@ -1341,8 +1386,10 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     body.isConstant = wasConstant and not (known.isKnown() and known.bits == 0)
     builder.begin(onThen)
     applyFacts(body, tree.child(node, Slot.ConditionalExpr.Condition), true)
-    var left    = proven(body, body.detach(evaluateValue(body, thenNode, expected)))
-    let thenEnd = builder.addBlock()
+    let mark     = body.defers.count
+    var left     = proven(body, body.detach(evaluateGiven(body, thenNode, expected)))
+    let leftEnds = setAside(body, mark)
+    let thenEnd  = builder.addBlock()
     builder.jump(thenEnd)
     restoreFacts(body, facts)
     body.isConstant = wasConstant and not (known.isKnown() and known.bits != 0)
@@ -1350,7 +1397,7 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     applyFacts(body, tree.child(node, Slot.ConditionalExpr.Condition), false)
     let isBare = tree.kindOf(elseNode) == .ArrayLiteral and tree.listOf(elseNode, 0).count != 0
     let hint   = expected != 0 or left.isError() or isBare ? expected : left.type
-    var right  = proven(body, body.detach(evaluateValue(body, elseNode, hint)))
+    var right  = proven(body, body.detach(evaluateGiven(body, elseNode, hint)))
     body.isConstant = wasConstant
     restoreFacts(body, facts)
     if left.isError() or right.isError()
@@ -1389,6 +1436,12 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
         // The other arm was only checked.
         builder.jump(after)
         beginSkipped(builder, thenEnd, after)
+        if known.bits != 0
+        {
+            body.defers.resize(mark)
+            body.defers.add(leftEnds.toSlice())
+        }
+
         let type = commonType(body, ref left, ref right, thenNode, elseNode)
         return type == Native.Invalid
                ? rejectArms(body, left, right, node)
@@ -1410,20 +1463,24 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
         return rejectArms(body, left, right, node)
     }
 
+    let isTaken = (left.flags | right.flags) & .Moved != .Zero
     let result = types.kindOf(type) == .Invalid ? Operand.error() : body.isAggregate(type) ? body.addStorage(type) : newRegister(body, type)
     let slot   = cast(u32, builder.target.slots.count)
-    body.store(result, convert(body, right, type, elseNode, joinRole(body, type)))
+    giveArm(body, result, convert(body, right, type, elseNode, joinRole(body, type)), elseNode, isTaken)
+    finishTemporaries(body, mark)
     builder.jump(after)
     builder.begin(thenEnd)
+    body.defers.add(leftEnds.toSlice())
     if result.kind == .Place
     {
         // This arm does not run the instruction that computed the address in the other one.
         builder.emit({op: .SlotAddress, type: .I64, dst: result.first, a: slot - 1, b: NoValue})
     }
 
-    body.store(result, convert(body, left, type, thenNode, joinRole(body, type)))
+    giveArm(body, result, convert(body, left, type, thenNode, joinRole(body, type)), thenNode, isTaken)
+    finishTemporaries(body, mark)
     builder.begin(after)
-    return result
+    return own(body, result)
 }
 
 // Returns a value that was proven not to be null with the type that says so.
@@ -1562,6 +1619,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
 
     // The operand is only looked at: the code it needs is dropped.
     let mark        = body.builder.mark()
+    let ends        = body.defers.count
     let wasConstant = body.isConstant
     let wasLooking  = body.isLooking
     body.isConstant = false
@@ -1570,6 +1628,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     body.isConstant = wasConstant
     body.isLooking  = wasLooking
     body.builder.rewind(mark)
+    body.defers.resize(ends)
     if value.isError()
     {
         return value
@@ -1648,8 +1707,10 @@ private func offsetOf(body: *Body, node: NodeId)->Operand
     }
 
     let mark  = body.builder.mark()
+    let ends  = body.defers.count
     let owner = evaluate(body, tree.child(node, Slot.MemberAccessExpr.Left))
     body.builder.rewind(mark)
+    body.defers.resize(ends)
     let kind = owner.isError() ? TypeKind.Invalid : body.kindOf(owner.type)
     if owner.isError()
     {
@@ -1691,8 +1752,10 @@ func joinText(body: *Body, children: [..] const u32, text: *String)->bool
     for child in children
     {
         let mark  = body.builder.mark()
+        let ends  = body.defers.count
         let value = evaluate(body, child)
         body.builder.rewind(mark)
+        body.defers.resize(ends)
         if value.isError()
         {
             return false
@@ -1742,8 +1805,10 @@ private func nameOfExpression(body: *Body, node: NodeId)->Operand
 
     default:
         let mark  = body.builder.mark()
+        let ends  = body.defers.count
         let value = evaluate(body, node)
         body.builder.rewind(mark)
+        body.defers.resize(ends)
         if value.kind == .Type
         {
             return body.program.stringOperand(body.program.typeName(value.type).toString())

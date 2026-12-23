@@ -82,6 +82,8 @@ struct Program
     errors:        u32                         // Number of errors reported by the analysis
     equalities:    HashTable!{u32, u32}        // Function that compares two values of each type that needs one
     views:         HashTable!{u32, u32}        // Function that finds a value of each type a program looks for in an `any`
+    lifetimes:     HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
+    hooks:         HashTable!{u64, u32}        // Function that runs a part of the lifetime of the values of a type
     needed:        Array!{u32}                 // Functions that are only written because something calls them
     generics:      Array!{GenericDecl}         // Generic declarations
     genericParams: Array!{GenericParam}        // Parameters of every generic declaration
@@ -136,6 +138,8 @@ impl Program
         .relocated.clear()
         .equalities.clear()
         .views.clear()
+        .lifetimes.clear()
+        .hooks.clear()
         .needed.clear()
         .generics.clear()
         .genericParams.clear()

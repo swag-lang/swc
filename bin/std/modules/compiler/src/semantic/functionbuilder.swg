@@ -290,6 +290,26 @@ impl FunctionBuilder
         return .compute(.SlotAddress, .I64, slot)
     }
 
+    // Computes again the address of a stack variable that only the instructions written since there
+    // were `count` could have computed, for a path that does not run them.
+    mtd repeatAddress(address: IrValue, count: u64)
+    {
+        for i in reversed(.target.code.count)
+        {
+            if i < count
+            {
+                return
+            }
+
+            let inst = .target.code[i]
+            if inst.op == .SlotAddress and inst.dst == address
+            {
+                .emit(inst)
+                return
+            }
+        }
+    }
+
     // Copies `size` bytes between two places that do not overlap.
     mtd copyMemory(target: IrValue, targetOffset: u64, source: IrValue, sourceOffset, size: u64)
     {

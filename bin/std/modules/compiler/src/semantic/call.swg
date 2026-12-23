@@ -577,7 +577,7 @@ private func evaluateArguments(body: *Body, site: *CallSite)->bool
             break
 
         default:
-            argument.value       = body.detach(evaluateValue(body, argument.node))
+            argument.value       = body.detach(evaluateGiven(body, argument.node))
             argument.isEvaluated = true
             isRight              = isRight and not argument.value.isError()
         }
@@ -685,36 +685,46 @@ private func isCloser(body: *Body, site: *const CallSite, left, right: u32)->boo
     for i in site.arguments.count
     {
         let argument = ref site.arguments[i]
-        if not argument.isEvaluated
-        {
-            continue
-        }
-
-        let value  = argument.value
-        let first  = isExact(body, value, typeFor(body, left, ref leftOrder, i))
-        let second = isExact(body, value, typeFor(body, right, ref rightOrder, i))
-        if second and not first
+        let first    = fitOf(body, argument, paramFor(body, left, ref leftOrder, i))
+        let second   = fitOf(body, argument, paramFor(body, right, ref rightOrder, i))
+        if second > first
         {
             return false
         }
 
-        isAhead = isAhead or first and not second
+        isAhead = isAhead or first > second
     }
 
     return isAhead
 }
 
-private func typeFor(body: *Body, function: u32, order: *const Array!{u32}, argument: u64)->TypeId
+private func paramFor(body: *Body, function: u32, order: *const Array!{u32}, argument: u64)->Parameter
 {
     for ref param, i in body.program.paramsOf(function)
     {
         if order[i] == argument
         {
-            return param.type
+            return deref param
         }
     }
 
-    return Native.Invalid
+    return {}
+}
+
+// Returns how directly an argument fits a parameter: a value that is moved rather goes where it is
+// taken, as does one without name when both forms come from `#fwd`.
+private func fitOf(body: *Body, argument: *const CallArgument, param: Parameter)->u32
+{
+    let value   = argument.value
+    let isBare  = not argument.isEvaluated or isFresh(value)
+    let isTaken = value.flags & .Moved or param.isForward and isBare
+    let isAsked = param.isMove == isTaken
+    if not argument.isEvaluated
+    {
+        return isAsked ? 1 : 0
+    }
+
+    return not isExact(body, value, param.type) ? 0 : isAsked ? 2 : 1
 }
 
 private func isExact(body: *Body, value: Operand, type: TypeId)->bool
@@ -882,7 +892,7 @@ private func noteMismatch(body: *Body, site: *const CallSite, index: u32, order:
     return false
 }
 
-private func countText(count: u64)->String
+func countText(count: u64)->String
 {
     return Format.toString("% %", count, count == 1 ? "argument" : "arguments")
 }
@@ -989,7 +999,7 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             param.type = body.typeOf(param.type).element
         }
 
-        var value = argument.isEvaluated ? argument.value : evaluateValue(body, argument.node, param.type)
+        var value = argument.isEvaluated ? argument.value : evaluateGiven(body, argument.node, param.type)
         if i == 0 and site.hasReceiver
         {
             value = convertReceiver(body, value, param.type, site.calleeNode, symbol.name)
@@ -1010,7 +1020,29 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             }
         }
 
-        value = lendArray(body, value)
+        value = lendArray(body, passValue(body, value, ref param, argument.node))
+
+        // An inline function takes the value before the next arguments, which can change it.
+        let last = site.arguments.back().node
+        if info.attributes.flags & .Inline and
+           argument.node != 0 and
+           last > argument.node and
+           value.kind == .Place and
+           not (value.flags & .Temporary) and
+           lifetimeOf(program, value.type) == .Zero and
+           actsBetween(body, argument.node, last)
+        {
+            let copy = body.addStorage(value.type)
+            body.store(copy, value)
+            value = copy
+        }
+        else if info.attributes.flags & .Inline and
+                body.kindOf(value.type) == .Array and
+                not (value.flags & .Temporary) and
+                (lifetimeOf(program, value.type) & (LifetimeFlags.PostCopy | .Unique)) == .PostCopy
+        {
+            value = ownCopy(body, value, argument.node)
+        }
 
         // The next arguments can change the variable a value was read from.
         isWrong = isWrong or value.isError()
@@ -1061,7 +1093,7 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     let state = requireHandler(body, info, site.node) ? errorState(body) : NoValue
     return state == NoValue
            ? Operand.error()
-           : emitCall(body, op, targetOf(program, index), values.toSlice(), result, {}, site.node, state)
+           : emitCall(body, op, targetOf(program, index), values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state)
 }
 
 // Puts the last arguments of a call side by side, and returns the slice that views them.
@@ -1097,9 +1129,12 @@ private func lendArray(body: *Body, value: Operand)->Operand
         return value
     }
 
-    let copy = body.addStorage(value.type)
-    body.store(copy, value)
-    return copy
+    if lifetimeOf(body.program, value.type) & .Unique
+    {
+        return value
+    }
+
+    return ownCopy(body, value, 0)
 }
 
 private func noteParameter(body: *Body, param: Parameter, symbol: Symbol)
@@ -1269,7 +1304,7 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
     for ref argument, i in site.arguments
     {
         let type  = program.types.paramOf(target.type, i)
-        let value = lendArray(body, convert(body, evaluateValue(body, argument.node, type), type, argument.node))
+        let value = lendArray(body, settleMove(body, convert(body, evaluateGiven(body, argument.node, type), type, argument.node), argument.node))
         isWrong = isWrong or value.isError()
         values.add(value)
     }
@@ -1348,7 +1383,7 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
         return Operand.value(result, first)
     }
 
-    return body.isPair(result) ? body.detach(storage) : storage
+    return body.isPair(result) ? body.detach(storage) : own(body, storage)
 }
 
 // Returns a function as a value, choosing the overload that has the expected type.

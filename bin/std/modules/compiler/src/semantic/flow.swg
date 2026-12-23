@@ -3,6 +3,21 @@
 
 using Core
 
+// Returns whether the nodes after `before`, up to `last`, can change something in memory.
+func actsBetween(body: *Body, before, last: NodeId)->bool
+{
+    for i in before + 1 to last
+    {
+        let kind = body.tree().kindOf(i)
+        if kind == .CallExpr or kind == .AssignStmt
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
 // Returns whether the code under `node` can change the local variable `name`.
 //
 // It looks at names alone, so another variable of the same name counts too. The name zero stands for
@@ -323,25 +338,58 @@ func forgetProofs(body: *Body)
     }
 }
 
-private func isAssigned(body: *const Body, path: u32)->bool
+func isAssigned(body: *const Body, path: u32)->bool
 {
     let mark = path == 0 ? 0 : findPath(body, path, AssignedName)
     return mark != 0 and body.checked.contains(mark)
 }
 
-// Reports the use of a variable that can still have no value, or of its field `name`.
+// Returns whether a variable certainly has a value.
 //
-// A struct has a value once each of its fields received one.
-func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
+// A struct has one once each of its fields received one.
+func hasValueAt(body: *Body, index: u32)->bool
 {
     let local = body.locals[index - 1]
     let path  = findPath(body, 0, index)
-    if not local.isUnset or body.isLooking or isAssigned(body, path)
+    if not local.isUnset or isAssigned(body, path)
+    {
+        return true
+    }
+
+    let kind = body.kindOf(local.value.type)
+    if path == 0 or kind != .Struct and kind != .Record
+    {
+        return false
+    }
+
+    let layout  = deref body.program.types.structOf(local.value.type)
+    let isTuple = body.typeOf(local.value.type).flags & .Tuple
+    for i in layout.fieldCount
+    {
+        let field = isTuple
+                    ? body.program.names.intern(Format.toString("item%", i))
+                    : body.program.types.fields[layout.firstField + i].name
+        let known = findPath(body, path, field)
+        if known == 0 or not isAssigned(body, known)
+        {
+            return false
+        }
+    }
+
+    return layout.fieldCount != 0
+}
+
+// Reports the use of a variable that can still have no value, or of its field `name`.
+func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
+{
+    let local = body.locals[index - 1]
+    if body.isLooking or hasValueAt(body, index)
     {
         return true
     }
 
     let text = body.program.names.get(local.name)
+    let path = findPath(body, 0, index)
     if name != 0
     {
         if path != 0 and isAssigned(body, findPath(body, path, name))
@@ -351,27 +399,6 @@ func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
 
         body.report(.SemaErrDefiniteInitFieldUse, node, {"value", body.program.names.get(name)}, {"sym", text})
         return false
-    }
-
-    let kind = body.kindOf(local.value.type)
-    if path != 0 and (kind == .Struct or kind == .Record)
-    {
-        let layout  = deref body.program.types.structOf(local.value.type)
-        let isTuple = body.typeOf(local.value.type).flags & .Tuple
-        var isWhole = layout.fieldCount != 0
-        for i in layout.fieldCount
-        {
-            let field = isTuple
-                        ? body.program.names.intern(Format.toString("item%", i))
-                        : body.program.types.fields[layout.firstField + i].name
-            let known = findPath(body, path, field)
-            isWhole = isWhole and known != 0 and isAssigned(body, known)
-        }
-
-        if isWhole
-        {
-            return true
-        }
     }
 
     body.report(.SemaErrDefiniteInitUse, node, {"sym", text})

@@ -320,7 +320,7 @@ private func lowerAbs(body: *Body, node: NodeId, value: Operand)->Operand
     return Operand.value(number.type, builder.compute(.Select, type, builder.compute(.Neg, type, bits), bits, isBelow))
 }
 
-private func rejectArgument(body: *Body, value: Operand, node: NodeId)->Operand
+func rejectArgument(body: *Body, value: Operand, node: NodeId)->Operand
 {
     let name = body.program.tokenText(body.unit, body.tree().node(node).token)
     body.report(.SemaErrNoOverloadMatch, node, {"sym", Format.toString("Swag.%", name)})

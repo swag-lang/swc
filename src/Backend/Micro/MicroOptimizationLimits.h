@@ -778,6 +778,15 @@ namespace MicroOptimizationLimits
         inline constexpr uint32_t K_MAX_VALUE_COPY_DEPTH = 8;
     }
 
+    namespace TailMerge
+    {
+        // [analysis-budget] Rounds of merging, each one level deeper in a tree of shared endings; past it the remaining copies stay.
+        inline constexpr uint32_t K_MAX_ROUNDS = 8;
+
+        // [analysis-budget] Bound the retained copies one path is compared with; the longest match among them wins.
+        inline constexpr uint32_t K_MAX_COMPARED_PATHS = 16;
+    }
+
     namespace ValueNumbering
     {
         // [analysis-budget] Bound alias-chain resolution when comparing value-numbering keys.

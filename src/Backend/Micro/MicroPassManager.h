@@ -24,6 +24,7 @@ class MicroRegisterAllocationPass;
 class MicroPrologEpilogPass;
 class MicroPrologEpilogSanitizePass;
 class MicroColdBlockLayoutPass;
+class MicroTailMergePass;
 class MicroEmitPass;
 
 // Pre-RA optimization passes (operate on virtual registers)
@@ -101,6 +102,7 @@ private:
     std::unique_ptr<MicroPrologEpilogPass>         prologEpilogPass_;
     std::unique_ptr<MicroPrologEpilogSanitizePass> prologEpilogSanitizePass_;
     std::unique_ptr<MicroColdBlockLayoutPass>      coldBlockLayoutPass_;
+    std::unique_ptr<MicroTailMergePass>            tailMergePass_;
     std::unique_ptr<MicroEmitPass>                 emitPass_;
 
     // Pre-RA optimization passes

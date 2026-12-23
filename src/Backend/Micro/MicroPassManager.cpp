@@ -35,6 +35,7 @@
 #include "Backend/Micro/Passes/Pass.StackAdjustNormalize.h"
 #include "Backend/Micro/Passes/Pass.StoreForwardSplit.h"
 #include "Backend/Micro/Passes/Pass.StrengthReduction.h"
+#include "Backend/Micro/Passes/Pass.TailMerge.h"
 #include "Backend/Micro/Passes/Pass.ValueBorrowFastPath.h"
 #include "Backend/Micro/Passes/Pass.ValueNumbering.h"
 #include "Backend/Micro/Passes/Pass.VecLoopPromote.h"
@@ -527,6 +528,7 @@ MicroPassManager::MicroPassManager()
     prologEpilogPass_         = std::make_unique<MicroPrologEpilogPass>();
     prologEpilogSanitizePass_ = std::make_unique<MicroPrologEpilogSanitizePass>();
     coldBlockLayoutPass_      = std::make_unique<MicroColdBlockLayoutPass>();
+    tailMergePass_            = std::make_unique<MicroTailMergePass>();
     emitPass_                 = std::make_unique<MicroEmitPass>();
 
     // Pre-RA optimization passes
@@ -737,6 +739,10 @@ void MicroPassManager::configureDefaultPipeline(const Runtime::BuildCfgBackend& 
         addPostRaOptimPass(*postRaLoopRotatePass_);
     }
     addFinalPass(*prologEpilogSanitizePass_);
+    // On the final operations, once the frame has settled: the exits of a scope then drop the
+    // same locals through the same instructions.
+    if (costly)
+        addFinalPass(*tailMergePass_);
     // Last, so the prologue and epilogue rewrites above still read a function that ends
     // with its return.
     if (optimize)
